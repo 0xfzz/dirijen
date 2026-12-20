@@ -21,6 +21,7 @@
  * (`<home>/.dirijen/plugins`) is deliberately not scanned: a machine path must
  * never enter tracked CSS, so plugins installed outside the repo are limited to
  * the primitives the shared kit already ships. */
+@source "../../../../plugin-annotation/src/**/*.{ts,tsx}";
 @source "../../../../../plugins/*/src/**/*.{ts,tsx}";
 @source "../../../../../.ansambel/plugins/*/src/**/*.{ts,tsx}";
 
@@ -1057,10 +1058,6 @@
 
 .crew-dock[data-world="ambient"] {
   background: color-mix(in oklab, var(--card) 84%, var(--info) 6%);
-}
-
-.crew-dock[data-world="aquarium"] {
-  background: color-mix(in oklab, var(--card) 82%, #38bdf8 8%);
 }
 
 .crew-creature[data-state="needs-you"] .crew-needs-chip {

@@ -48,6 +48,7 @@ import {
   TabsTrigger,
   Textarea,
 } from '@dirijen/web-sdk/ui';
+import { capitalize } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretRight,
@@ -89,10 +90,6 @@ function descendantCount(participantId: string, participants: readonly CoordPart
     stack.push(...(childrenByParent.get(next.id) ?? []));
   }
   return count;
-}
-
-function capitalize(value: string): string {
-  return value === '' ? value : `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }
 
 export interface ParticipantDetailProps {

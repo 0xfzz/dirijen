@@ -1,5 +1,5 @@
 import type { SessionFilesTextData } from '@dirijen/web-sdk';
-import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import { buildPromptReference, errorMessage, referencePath } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Alert,
@@ -15,7 +15,7 @@ import {
   Slot,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { copyToClipboard, formatFileSize } from '@dirijen/web-sdk/ui/format';
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -38,7 +38,6 @@ import {
   type FilePreviewRegistry,
   type FileRef,
   fileKindIcon,
-  formatBytes,
   formatMtime,
   kindLabel,
 } from './previewers/types.tsx';
@@ -102,7 +101,7 @@ export function FilePreview({
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setTextError(error instanceof Error ? error.message : 'Unable to read file');
+          setTextError(errorMessage(error, 'Unable to read file'));
         }
       });
     return () => {
@@ -190,7 +189,9 @@ export function FilePreview({
                     {formatMiddlePath(file.path)}
                   </span>
                 ) : null}
-                <span className="shrink-0 tabular-nums">{formatBytes(size)}</span>
+                <span className="shrink-0 tabular-nums">
+                  {formatFileSize(size, { empty: '—', preciseKb: true }) ?? '—'}
+                </span>
                 {mtime ? (
                   <span className="hidden wide:inline-flex shrink-0 items-center gap-1">
                     <Clock size={10} aria-hidden="true" />

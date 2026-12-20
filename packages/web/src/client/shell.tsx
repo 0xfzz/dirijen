@@ -1,8 +1,6 @@
 import { MAX_WORKSPACE_PANE_SESSIONS, type Session, type Workspace } from '@dirijen/web-sdk';
 import {
-  InspectorCapabilityToken,
   provideScopedCapability,
-  registerCommand,
   resolveScopedCapability,
   ShellActionCapabilityToken,
   TextBufferCapabilityToken,
@@ -11,9 +9,8 @@ import {
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SelectionMentionAction } from '@/files/selection-mention-action.tsx';
-import { toggleCrewStripVisible } from './coordination/lifecycle/preferences.ts';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -27,21 +24,27 @@ import {
   useShellTitle,
 } from './hooks/use-shell-effects.ts';
 import { requestComposerMention } from './lib/composer-mention.ts';
+import { focusSearchSignal } from './lib/shell-signals.ts';
 import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
-import type { Route } from './router/route.ts';
 import type { SettingsSectionId } from './settings/settings-dialog.tsx';
+/**
+ * The three-region shell:
+ *
+ *   sessions sidebar (collapsible) · main thread (1–4 panes, 1 composer) · inspector (toggleable)
+ *
+ * On wide viewports, the sessions sidebar starts open and the inspector starts
+ * collapsed so the reading column gets calm breathing room; both are toggleable
+ * from the header and resizable with persisted widths. On compact viewports,
+ * both side regions become overlay sheets.
+ */
+import { LazyShellDialogs, type ShellProps } from './shell/shell-contracts.ts';
+import { useShellCommands } from './shell/use-shell-commands.ts';
 import { useShellLayout } from './shell/use-shell-layout.ts';
 import { forgetSessionTitle, sessionListTitle, sessionTitle } from './sidebar/session-title.ts';
-import { WorkspaceShellTemplate } from './templates/index.ts';
-
-const LazyShellDialogs = lazy(() =>
-  import('./shell-dialogs.tsx').then((mod) => ({ default: mod.ShellDialogs })),
-);
-
-import { focusSearchSignal } from './lib/shell-signals.ts';
 import { SessionsSidebar, type SidebarActions } from './sidebar/sessions-sidebar.tsx';
+import { WorkspaceShellTemplate } from './templates/index.ts';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
 import { toggleSessionArchive } from './thread/controls/archive.ts';
 import { refusalOf } from './thread/controls/refusal.tsx';
@@ -55,28 +58,8 @@ import {
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
 import { type PaneActions, ThreadPane } from './thread/thread-pane.tsx';
 
-interface ShellProps {
-  /** Current location: `/session/<id>`, `/pane/<id>`, or home. */
-  route: Route;
-  onSelect: (sessionId: string | null) => void;
-  onOpenPlugins?: (() => void) | undefined;
-  onOpenGallery?: (() => void) | undefined;
-  onLogout?: (() => void) | undefined;
-  /** Opens Settings on the requested section, used by `/plugins` deep links. */
-  initialSettingsTab?: SettingsSectionId | undefined;
-  onCloseSettings?: (() => void) | undefined;
-}
+export type { ShellProps } from './shell/shell-contracts.ts';
 
-/**
- * The three-region shell:
- *
- *   sessions sidebar (collapsible) · main thread (1–4 panes, 1 composer) · inspector (toggleable)
- *
- * On wide viewports, the sessions sidebar starts open and the inspector starts
- * collapsed so the reading column gets calm breathing room; both are toggleable
- * from the header and resizable with persisted widths. On compact viewports,
- * both side regions become overlay sheets.
- */
 export function Shell({
   route,
   onSelect,
@@ -298,105 +281,17 @@ export function Shell({
     status.error,
   ]);
 
-  useEffect(() => {
-    const inspectorRef = provideScopedCapability(
-      InspectorCapabilityToken,
-      { surface: 'inspector', sessionId: session?.id, workspaceId: session?.workspaceId },
-      {
-        openPanel: (panelId) => {
-          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
-          openDetailDrawer(panelId as InspectorTab);
-        },
-        close: () => {
-          inspectorStateRef.current = { ...inspectorStateRef.current, open: false };
-          setDetailOpen(false);
-          setDetailMaximized(false);
-        },
-        activePanel: () => (inspectorStateRef.current.open ? inspectorStateRef.current.tab : null),
-        isOpen: () => inspectorStateRef.current.open,
-      },
-    );
-    const disposers = [
-      inspectorRef,
-      registerCommand(
-        {
-          id: 'inspector.openPanel',
-          title: 'Open inspector panel',
-          category: 'Inspector',
-          handler: (ctx) => {
-            const tab =
-              typeof ctx.args === 'string' && ctx.args !== ''
-                ? (ctx.args as InspectorTab)
-                : inspectorStateRef.current.tab;
-            inspectorStateRef.current = { open: true, tab };
-            openDetailDrawer(tab);
-          },
-        },
-        { pluginId: 'host', layer: 'builtin', order: 40 },
-      ),
-      registerCommand(
-        {
-          id: 'crew.toggleStrip',
-          title: 'Toggle agent strip',
-          category: 'Agents',
-          handler: () => {
-            toggleCrewStripVisible();
-          },
-        },
-        { pluginId: 'host', layer: 'builtin', order: 42 },
-      ),
-      registerCommand(
-        {
-          id: 'inspector.close',
-          title: 'Close inspector panel',
-          category: 'Inspector',
-          handler: () => {
-            inspectorStateRef.current = { ...inspectorStateRef.current, open: false };
-            setDetailOpen(false);
-            setDetailMaximized(false);
-          },
-        },
-        { pluginId: 'host', layer: 'builtin', order: 41 },
-      ),
-      ...(hasOpenPlugins
-        ? [
-            registerCommand(
-              {
-                id: 'nav.openPlugins',
-                title: 'Open plugins manager',
-                category: 'Navigation',
-                handler: () => setSettingsDialog({ open: true, tab: 'plugins' }),
-              },
-              { pluginId: 'host', layer: 'builtin', order: 50 },
-            ),
-          ]
-        : []),
-      ...(hasOpenGallery
-        ? [
-            registerCommand(
-              {
-                id: 'nav.openGallery',
-                title: 'Open UI components gallery',
-                category: 'Navigation',
-                handler: () => onOpenGalleryRef.current?.(),
-              },
-              { pluginId: 'host', layer: 'builtin', order: 51 },
-            ),
-          ]
-        : []),
-    ];
-    return () => {
-      for (const dispose of disposers.reverse()) dispose();
-    };
-  }, [
-    hasOpenGallery,
-    hasOpenPlugins,
+  useShellCommands({
+    session,
+    inspectorStateRef,
     openDetailDrawer,
-    session?.id,
-    session?.workspaceId,
     setDetailOpen,
     setDetailMaximized,
-  ]);
+    hasOpenPlugins,
+    hasOpenGallery,
+    openPluginsSettings: () => setSettingsDialog({ open: true, tab: 'plugins' }),
+    onOpenGallery: () => onOpenGalleryRef.current?.(),
+  });
 
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);

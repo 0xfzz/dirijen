@@ -1,0 +1,74 @@
+{
+  "id": "virtual-android",
+  "displayName": "Virtual Android",
+  "description": "Mirror and control an authorized Android device or emulator through scrcpy, then annotate screenshots and attach them to the composer with device context.",
+  "apiVersion": "^2.0.0",
+  "layer": "user",
+  "priority": 100,
+  "server": "./dist/server.js",
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:contribute", "commands:register", "wire:routes", "storage:kv", "composer:providers"],
+  "settingsSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "adbPath": {
+        "type": "string",
+        "title": "ADB executable path",
+        "description": "Optional path to adb. Leave as 'adb' to search PATH, or override with DIRIJEN_VIRTUAL_ANDROID_ADB.",
+        "default": "adb"
+      },
+      "scrcpyServerPath": {
+        "type": "string",
+        "title": "scrcpy server jar path",
+        "description": "Optional path to scrcpy-server.jar. Leave empty to search alongside scrcpy or common share directories. Can be set with DIRIJEN_VIRTUAL_ANDROID_SCRCPY_SERVER.",
+        "default": ""
+      },
+      "scrcpyServerVersion": {
+        "type": "string",
+        "title": "scrcpy server version",
+        "description": "Optional pin for the scrcpy server version passed as the protocol handshake. Empty detects it from scrcpy-server when possible.",
+        "default": ""
+      },
+      "maxSize": {
+        "type": "number",
+        "title": "Max video dimension",
+        "description": "Longest video edge in pixels passed to scrcpy max_size (240–2560).",
+        "minimum": 240,
+        "maximum": 2560,
+        "default": 720
+      },
+      "videoBitRate": {
+        "type": "number",
+        "title": "Video bitrate (bps)",
+        "description": "H.264 video bitrate passed to scrcpy.",
+        "minimum": 250000,
+        "maximum": 50000000,
+        "default": 4000000
+      },
+      "maxFps": {
+        "type": "number",
+        "title": "Max FPS",
+        "description": "Frame rate cap passed to scrcpy (1–120).",
+        "minimum": 1,
+        "maximum": 120,
+        "default": 30
+      },
+      "idleMinutes": {
+        "type": "number",
+        "title": "Idle stop (minutes)",
+        "description": "Stop the mirror after this many minutes without viewing or input (0 = never).",
+        "minimum": 0,
+        "maximum": 1440,
+        "default": 10
+      },
+      "stayAwake": {
+        "type": "boolean",
+        "title": "Keep device awake",
+        "description": "Pass stay_awake while mirrored.",
+        "default": true
+      }
+    }
+  }
+}

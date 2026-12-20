@@ -173,19 +173,21 @@ function threadSeedKey(sessionId: string): string {
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), timeoutMs);
-        if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+        onAbort = () => resolve(undefined);
+        if (timeout.aborted) resolve(undefined);
+        else timeout.addEventListener('abort', onAbort, { once: true });
       }),
     ]);
   } catch {
     return undefined;
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    if (onAbort !== undefined) timeout.removeEventListener('abort', onAbort);
   }
 }
 

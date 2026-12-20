@@ -12,13 +12,14 @@
  * passing an unsorted list.
  */
 
-import { existsSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { readJsonFile } from '@dirijen/platform';
+import { existsSync, readdir, stat } from '@dirijen/platform/fs';
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
   isPluginManifest,
+  isRecord,
   PLUGIN_SOURCE_RANK,
   type PluginLayer,
   type PluginSourceType,
@@ -50,16 +51,12 @@ export function layerForSource(source: PluginSourceType): PluginLayer {
 
 const MANIFEST_FILE = 'dirijen.plugin.json';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** Read `package.json#version` when a manifest does not declare its own version. */
 async function packageVersion(dir: string): Promise<string | undefined> {
   const pkgPath = join(dir, 'package.json');
   if (!existsSync(pkgPath)) return undefined;
   try {
-    const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as unknown;
+    const pkg = await readJsonFile<unknown>(pkgPath);
     return isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : undefined;
   } catch {
     return undefined;
@@ -71,7 +68,7 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   const manifestPath = join(dir, MANIFEST_FILE);
   if (existsSync(manifestPath)) {
     try {
-      const parsed = JSON.parse(await readFile(manifestPath, 'utf8')) as unknown;
+      const parsed = await readJsonFile<unknown>(manifestPath);
       const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
       if (isRecord(candidate) && isPluginManifest(candidate)) {
         const manifest: DirijenPluginManifest = candidate;
@@ -87,7 +84,7 @@ export async function readPluginManifest(dir: string): Promise<DirijenPluginMani
   const pkgPath = join(dir, 'package.json');
   if (!existsSync(pkgPath)) return null;
   try {
-    const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as unknown;
+    const pkg = await readJsonFile<unknown>(pkgPath);
     if (!isRecord(pkg) || !isRecord(pkg['dirijen'])) return null;
     const candidate = pkg['dirijen'];
     if (!isPluginManifest(candidate)) return null;

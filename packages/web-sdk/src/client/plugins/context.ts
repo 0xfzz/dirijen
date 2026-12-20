@@ -1,4 +1,5 @@
-import type { PaneTemplateSpec, StreamItem } from '../../contracts/api.ts';
+import type { PaneTemplateSpec, StreamItem, UploadedAttachment } from '../../contracts/api.ts';
+import type { PromptReference } from '../../contracts/prompt-reference.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayTranslator } from '../../display/types.ts';
 import { hasGrantedCapability, type PluginCapability, type PluginLayer } from '../../plugins/manifest.ts';
@@ -15,6 +16,7 @@ import {
 } from '../../ui/runtime/plugin-runtime-registry.ts';
 import type {
   AdapterApi,
+  AttachmentsApi,
   AttentionApi,
   CoordinationApi,
   FilesApi,
@@ -38,6 +40,7 @@ import {
   registerCommandInterceptor,
   registerKeybinding,
 } from './command-bus.ts';
+import { attachComposerArtifact, enqueueComposerArtifact } from './composer-attachments.ts';
 import {
   type ComposerPromptMode,
   type ComposerSubmitInterceptor,
@@ -50,6 +53,7 @@ import { type InspectorPanelRegistration, registerInspectorPanel } from './inspe
 import { registerPaneTemplate } from './pane-templates.ts';
 import {
   type CapabilityToken,
+  ComposerAttachmentCapabilityToken,
   getActiveScope,
   provideScopedCapability,
   resolveScopedCapability,
@@ -125,7 +129,25 @@ export interface PluginWireClientSlices {
   readonly adapters: AdapterApi;
   readonly coordination: CoordinationApi;
   readonly system: SystemApi;
+  readonly attachments: AttachmentsApi;
 }
+
+export interface ComposerArtifactAttachInput {
+  readonly blob: Blob;
+  readonly fileName: string;
+  readonly mediaType?: string | undefined;
+  /** Render context from the host-returned attachment (including workspacePath). */
+  readonly buildContext?: ((uploaded: UploadedAttachment) => string) | undefined;
+  /** Build a structured mention reference (annotation, etc.) from the attachment. */
+  readonly buildReference?: ((uploaded: UploadedAttachment) => PromptReference) | undefined;
+  readonly scope?: ScopeSnapshot | undefined;
+}
+
+const activeScope = (): ScopeSnapshot => getActiveScope();
+
+export type ComposerArtifactAttachResult =
+  | { readonly status: 'attached'; readonly uploaded: UploadedAttachment }
+  | { readonly status: 'queued'; readonly queuedId: string };
 
 export interface ClientPluginSdk {
   readonly pluginId?: string;
@@ -183,6 +205,7 @@ export interface ClientPluginSdk {
   readonly api?: {
     readonly call: <T>(method: string, path: string, body?: unknown, asText?: boolean) => Promise<T>;
     readonly openSseStream: <T>(opts: OpenSseStreamOptions<T>) => EventStream;
+    openStream?: (path: string, opts?: { readonly signal?: AbortSignal | undefined }) => Promise<Response>;
   };
   /** Typed interface-C domain client slices backed by the host `WireClient`. */
   readonly client?: PluginWireClientSlices;
@@ -233,6 +256,12 @@ export interface ClientPluginSdk {
         readonly scope?: ScopeSnapshot;
       },
     ) => boolean;
+    /**
+     * Upload an artifact to the active composer's session, render its context
+     * from the returned attachment, and attach both. When no composer is mounted
+     * (full-page plugin routes), queue it for the next composer mount.
+     */
+    attachArtifact: (input: ComposerArtifactAttachInput) => Promise<ComposerArtifactAttachResult>;
   };
   readonly thread: {
     addEventFolder: <TState = unknown>(
@@ -305,6 +334,7 @@ function buildWireSlices(client: unknown): PluginWireClientSlices | undefined {
     adapters: full,
     coordination: full,
     system: full,
+    attachments: full,
   });
 }
 
@@ -314,7 +344,7 @@ export function createClientPluginSdk(options: {
   layer?: PluginLayer | string;
   /** Explicit grants; when omitted the host grant store for `pluginId` is used. */
   capabilities?: readonly PluginCapability[];
-  client?: Pick<WireClient, 'call' | 'openSseStream'> | WireClient;
+  client?: Pick<WireClient, 'call' | 'openSseStream'> & Partial<Pick<WireClient, 'openBinaryStream'>>;
   events?: { readonly subscribe: (listener: (item: StreamItem) => void) => () => void };
 }): ClientPluginSdk {
   const sdkPluginId = options.pluginId ?? 'plugin';
@@ -388,6 +418,7 @@ export function createClientPluginSdk(options: {
   const eventsHub = options.events;
   const clientCall = options.client?.call;
   const clientStream = options.client?.openSseStream;
+  const clientBinaryStream = options.client?.openBinaryStream;
   const clientSlices = buildWireSlices(options.client);
   const settingsAccess = createPluginSettingsAccess({
     pluginId: sdkPluginId,
@@ -465,6 +496,9 @@ export function createClientPluginSdk(options: {
               track(() => stream.close());
               return stream;
             },
+            ...(clientBinaryStream !== undefined
+              ? { openStream: (path, opts) => clientBinaryStream(path, opts) }
+              : {}),
           },
         }
       : {}),
@@ -553,6 +587,29 @@ export function createClientPluginSdk(options: {
           mode: opts?.mode ?? 'replace',
           ...(opts?.onBusy !== undefined ? { onBusy: opts.onBusy } : {}),
         });
+      },
+      attachArtifact: async (input) => {
+        if (!allowed('composer:providers')) {
+          throw new Error("Plugin lacks the 'composer:providers' capability required to attach artifacts.");
+        }
+        const capability =
+          resolveScopedCapability(ComposerAttachmentCapabilityToken, input.scope) ??
+          resolveScopedCapability(ComposerAttachmentCapabilityToken, {
+            surface: 'composer',
+            ...(activeScope().sessionId !== undefined ? { sessionId: activeScope().sessionId } : {}),
+          });
+        if (capability === undefined) {
+          const queuedId = enqueueComposerArtifact({
+            blob: input.blob,
+            fileName: input.fileName,
+            ...(input.mediaType !== undefined ? { mediaType: input.mediaType } : {}),
+            ...(input.buildContext !== undefined ? { buildContext: input.buildContext } : {}),
+            ...(input.buildReference !== undefined ? { buildReference: input.buildReference } : {}),
+          });
+          return { status: 'queued', queuedId };
+        }
+        const uploaded = await attachComposerArtifact(capability, input);
+        return { status: 'attached', uploaded };
       },
     },
     thread: {

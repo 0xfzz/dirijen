@@ -1,5 +1,4 @@
 import type { FileKind, SessionFilesTextData } from '@dirijen/web-sdk';
-import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import type { ReactNode } from 'react';
 
 export interface FileRef {
@@ -87,10 +86,6 @@ export const unsupportedFilePreviewSpec: FilePreviewAdapterSpec = {
   wantsText: false,
   supports: () => true,
 };
-
-export function formatBytes(size: number | undefined): string {
-  return formatFileSize(size, { empty: '—', preciseKb: true }) ?? '—';
-}
 
 export function formatMtime(mtimeMs: number | undefined): string {
   if (mtimeMs === undefined || mtimeMs === 0) return '';

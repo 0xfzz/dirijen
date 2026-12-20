@@ -19,6 +19,20 @@ export type {
 // plugins that validate their own settings (PRD §5.2).
 export * as v from 'valibot';
 export type {
+  PromptReferenceContextGroupSpec,
+  PromptReferenceFormatContext,
+  PromptReferenceKindRegistrationOptions,
+  PromptReferenceKindSpec,
+} from '../contracts/prompt-reference-kinds.ts';
+export {
+  formatPromptReferencesContext,
+  getPromptReferenceKind,
+  listPromptReferenceKinds,
+  parsePromptReferenceWire,
+  promptReferenceKindLabel,
+  registerPromptReferenceKind,
+} from '../contracts/prompt-reference-kinds.ts';
+export type {
   LifecycleManagerOptions,
   PluginLifecycleStore,
   PluginServerModule,
@@ -50,6 +64,7 @@ export type {
   PluginHostServices,
   PluginKvScope,
   PluginLogBuffer,
+  PluginPromptReferenceRegistry,
   PluginRouteMount,
   PluginScopedDb,
   PluginScopedLogger,
@@ -77,6 +92,8 @@ export {
   readBoundedRequestBytes,
   statusForErrorCode,
 } from './http.ts';
+export type { MountPluginRoutesOptions, PluginAppOptions } from './plugin-app.ts';
+export { createPluginApp, guardPluginRoute, mountPluginRoutes } from './plugin-app.ts';
 export type { SettingsValidation } from './settings.ts';
 export { validatePluginSettings } from './settings.ts';
 export { createSseResponse } from './sse.ts';

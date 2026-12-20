@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/protocol';
 import { ArrowUp, Check, FolderPlus, FolderSimple, GitBranch, House, Plus, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FsDirsResponse } from '../../../contracts/index.ts';
@@ -57,7 +58,7 @@ export function FolderBrowser({
           setFilter('');
         })
         .catch((caught: unknown) => {
-          setError(caught instanceof Error ? caught.message : String(caught));
+          setError(errorMessage(caught));
         })
         .finally(() => {
           setLoading(false);
@@ -97,7 +98,7 @@ export function FolderBrowser({
         onSelect(next.path);
       })
       .catch((caught: unknown) => {
-        setError(caught instanceof Error ? caught.message : String(caught));
+        setError(errorMessage(caught));
       })
       .finally(() => {
         setCreatingBusy(false);

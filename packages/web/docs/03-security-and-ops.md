@@ -54,7 +54,7 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
 | `--adapter` | `DIRIJEN_ADAPTERS` | — | Additional adapter module/specifier (repeatable CLI flag or comma-separated env var) |
 | `--adapter-dir` | `DIRIJEN_WEB_ADAPTER_DIRS` | — | Additional adapter directory / root (repeatable CLI flag or comma-separated env var) |
-| `--no-default-adapters` | `DIRIJEN_WEB_NO_DEFAULT_ADAPTERS` | `false` | Boot with zero built-in adapters |
+| `--no-default-adapters` | `DIRIJEN_WEB_NO_DEFAULT_ADAPTERS` | `false` | Skip the builtin discovery scope |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | SQLite & attachment state directory |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in milliseconds |

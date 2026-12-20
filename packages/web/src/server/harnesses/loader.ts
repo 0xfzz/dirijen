@@ -16,9 +16,9 @@
  */
 
 import { type AdapterSpec, defineExecAdapter } from '@dirijen/exec';
+import { importContainedModule, resolveContainedEntry } from '@dirijen/platform';
 import type { AgentAdapter } from '@dirijen/protocol';
 import { Cause, Effect, Exit, Option } from 'effect';
-import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import type { DiscoveredHarness } from './discovery.ts';
 import {
   formatHarnessLoadFailure,

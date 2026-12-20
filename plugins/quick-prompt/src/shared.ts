@@ -1,3 +1,5 @@
+import { isRecord } from '@dirijen/web-sdk';
+
 export const PLUGIN_ID = 'quick-prompt';
 
 export type QuickPromptAction = 'insert' | 'send';
@@ -34,10 +36,6 @@ export const DEFAULT_QUICK_PROMPTS: readonly QuickPromptItem[] = [
     action: 'insert',
   },
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /**
  * Normalize an untrusted array of quick-prompt items into valid entries,

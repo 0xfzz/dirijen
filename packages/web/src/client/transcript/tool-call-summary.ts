@@ -1,202 +1,23 @@
-import type { Block } from '@dirijen/web-sdk';
 import { shortPath } from '@dirijen/web-sdk/ui/format';
 import { asRecord } from './change-extractors/partial-json.ts';
+import {
+  formatToolAction,
+  previewKeysFor,
+  resolvedKind,
+  type ToolCallBlock,
+  type ToolKind,
+  titlePolicyFor,
+} from './tool-catalog.ts';
 
-export type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;
-export type ToolKind = NonNullable<ToolCallBlock['kind']>;
-
-export interface ToolKindRule {
-  readonly kind: ToolKind;
-  readonly exact?: readonly string[] | undefined;
-  readonly includes?: readonly string[] | undefined;
-}
-
-/** Ordered data table classifying adapter-specific tool names into canonical `ToolKind` categories. */
-export const DEFAULT_TOOL_KIND_RULES: readonly ToolKindRule[] = [
-  { kind: 'think', includes: ['todo', 'plan'] },
-  { kind: 'execute', exact: ['sh', 'exec'], includes: ['command', 'bash', 'shell', 'terminal'] },
-  { kind: 'search', includes: ['grep', 'find', 'glob', 'search'] },
-  { kind: 'delete', exact: ['rm'], includes: ['delete', 'remove', 'unlink'] },
-  { kind: 'move', exact: ['mv'], includes: ['move', 'rename'] },
-  { kind: 'read', exact: ['ls', 'list'], includes: ['view', 'read', 'list_dir', 'list_files'] },
-  { kind: 'edit', includes: ['edit', 'write', 'replace', 'patch'] },
-  { kind: 'fetch', includes: ['url', 'web', 'fetch'] },
-];
-
-export function resolvedKind(
-  kind: ToolKind | undefined,
-  name: string,
-  rules: readonly ToolKindRule[] = DEFAULT_TOOL_KIND_RULES,
-): ToolKind {
-  if (kind !== undefined) return kind;
-  const lower = name.toLowerCase();
-  for (const rule of rules) {
-    if (rule.exact?.includes(lower)) return rule.kind;
-    if (rule.includes?.some((token) => lower.includes(token))) return rule.kind;
-  }
-  return 'other';
-}
-
-const CANONICAL_TOOL_LABELS: Readonly<Record<string, string>> = {
-  read: 'Read',
-  read_file: 'Read',
-  view: 'Read',
-  view_file: 'Read',
-  view_file_outline: 'Outline',
-  view_outline: 'Outline',
-  view_code_item: 'Symbol',
-  ls: 'List',
-  list: 'List',
-  list_dir: 'List',
-  list_files: 'List',
-  edit: 'Edit',
-  edit_file: 'Edit',
-  multiedit: 'Edit',
-  multi_edit: 'Edit',
-  replace_file_content: 'Edit',
-  multi_replace_file_content: 'Edit',
-  str_replace: 'Edit',
-  str_replace_editor: 'Edit',
-  update_file: 'Edit',
-  write: 'Write',
-  write_file: 'Write',
-  write_to_file: 'Write',
-  create_file: 'Write',
-  notebookedit: 'Notebook',
-  notebook_edit: 'Notebook',
-  apply_patch: 'Patch',
-  patch: 'Patch',
-  delete: 'Delete',
-  delete_file: 'Delete',
-  remove_file: 'Delete',
-  rm: 'Delete',
-  move: 'Move',
-  move_file: 'Move',
-  rename: 'Move',
-  rename_file: 'Move',
-  mv: 'Move',
-  bash: 'Shell',
-  bash_execution: 'Shell',
-  shell: 'Shell',
-  run_command: 'Shell',
-  powershell: 'Shell',
-  sh: 'Shell',
-  exec: 'Shell',
-  terminal: 'Shell',
-  grep: 'Search',
-  grep_search: 'Search',
-  glob: 'Find',
-  find: 'Find',
-  find_by_name: 'Find',
-  web_search: 'Web search',
-  search_web: 'Web search',
-  websearch: 'Web search',
-  web_fetch: 'Fetch',
-  webfetch: 'Fetch',
-  fetch: 'Fetch',
-  read_url_content: 'Fetch',
-  task: 'Agent',
-  agent: 'Agent',
-  todowrite: 'Plan',
-  todo_write: 'Plan',
-  ask_question: 'Question',
-};
-
-/** Normalize adapter-specific tool identifiers into consistent readable labels. */
-export function formatToolAction(name: string): string {
-  const trimmed = name.trim();
-  if (trimmed === '') return 'Tool';
-  const lower = trimmed.toLowerCase();
-  const mapped = CANONICAL_TOOL_LABELS[lower];
-  if (mapped !== undefined) return mapped;
-
-  if (lower.startsWith('mcp__')) {
-    const parts = trimmed.slice(5).split('__').filter(Boolean);
-    if (parts.length >= 2) return `${parts[0]} / ${parts.slice(1).join('_')}`;
-  }
-  if (lower.startsWith('mcp:')) {
-    const parts = trimmed.slice(4).split(':').filter(Boolean);
-    if (parts.length >= 2) return `${parts[0]} / ${parts.slice(1).join(':')}`;
-  }
-  if (trimmed.includes('/') && !trimmed.startsWith('/')) {
-    const slashIdx = trimmed.indexOf('/');
-    const server = trimmed.slice(0, slashIdx).trim();
-    const tool = trimmed.slice(slashIdx + 1).trim();
-    if (server !== '' && tool !== '') return `${server} / ${tool}`;
-  }
-  return trimmed;
-}
-
-const EXECUTE_PREVIEW_KEYS = [
-  'CommandLine',
-  'command',
-  'cmd',
-  'Description',
-  'description',
-  'toolSummary',
-] as const;
-const SEARCH_PREVIEW_KEYS = [
-  'Query',
-  'query',
-  'pattern',
-  'Pattern',
-  'regex',
-  'Regex',
-  'glob',
-  'Glob',
-  'SearchPath',
-  'SearchDirectory',
-  'DirectoryPath',
-  'directory_path',
-  'path',
-] as const;
-const FETCH_PREVIEW_KEYS = ['Url', 'url', 'uri', 'Query', 'query'] as const;
-const DEFAULT_PREVIEW_KEYS = [
-  'AbsolutePath',
-  'Path',
-  'TargetFile',
-  'targetFile',
-  'file_path',
-  'filePath',
-  'notebook_path',
-  'DirectoryPath',
-  'directory_path',
-  'path',
-  'filepath',
-  'CommandLine',
-  'command',
-  'cmd',
-  'SearchPath',
-  'SearchDirectory',
-  'Query',
-  'query',
-  'pattern',
-  'Pattern',
-  'Url',
-  'url',
-  'toolSummary',
-  'Description',
-  'description',
-  'skill',
-  'subagent_type',
-  'title',
-  'prompt',
-  'question',
-] as const;
+export type { ToolCallBlock, ToolKind, ToolKindRule } from './tool-catalog.ts';
+export {
+  DEFAULT_TOOL_KIND_RULES,
+  formatToolAction,
+  resolvedKind,
+} from './tool-catalog.ts';
 
 function clipPreview(text: string): string {
   return text.length > 90 ? `${text.slice(0, 89)}…` : text;
-}
-
-const PREVIEW_KEYS_BY_KIND: Partial<Record<ToolKind, readonly string[]>> = {
-  execute: EXECUTE_PREVIEW_KEYS,
-  search: SEARCH_PREVIEW_KEYS,
-  fetch: FETCH_PREVIEW_KEYS,
-};
-
-function previewKeysFor(kind: ToolKind | undefined, name: string | undefined): readonly string[] {
-  const k = name !== undefined ? resolvedKind(kind, name) : kind;
-  return (k !== undefined ? PREVIEW_KEYS_BY_KIND[k] : undefined) ?? DEFAULT_PREVIEW_KEYS;
 }
 
 /** Extract a concise 1-line summary of what the tool did so rows are scannable without expanding. */
@@ -301,11 +122,9 @@ export function resolveToolSummary(
     };
   }
 
-  // Agy titles file tools as `File <path>` (e.g. `File packages/web/src/...`).
-  if (
-    (kind === 'read' || kind === 'edit' || kind === 'delete' || kind === 'move') &&
-    lowerTitle.startsWith('file ')
-  ) {
+  // File-kind tools may prefix their title with a verb, or carry the bare path.
+  const titlePolicy = titlePolicyFor(kind);
+  if (titlePolicy === 'file' && lowerTitle.startsWith('file ')) {
     const fileTail = rawTitle.slice(5).trim();
     if (fileTail !== '') {
       return {
@@ -315,9 +134,8 @@ export function resolveToolSummary(
     }
   }
 
-  // OpenCode and Codex often put the bare file path or exact command directly in `title`.
   if (
-    (kind === 'read' || kind === 'edit' || kind === 'delete' || kind === 'move') &&
+    titlePolicy === 'file' &&
     (looksLikePathText(rawTitle) ||
       primaryPath?.endsWith(rawTitle) === true ||
       (fallbackTarget !== undefined && rawTitle.includes(fallbackTarget.replace(/^…\//, ''))))
@@ -329,7 +147,7 @@ export function resolveToolSummary(
   }
 
   if (
-    kind === 'execute' &&
+    titlePolicy === 'command' &&
     fallbackTarget !== undefined &&
     (rawTitle === fallbackTarget || formatPreviewValue(rawTitle) === fallbackTarget)
   ) {
@@ -401,7 +219,7 @@ function withExitCode(text: string, exitCode: number | undefined): string {
   return text;
 }
 
-/** Extract human-readable text from common harness tool_result wrappers (Claude, ACP, Codex, Agy, OpenCode). */
+/** Extract human-readable text from common tool result envelopes. */
 export function extractReadableResult(result: unknown): unknown {
   if (result === undefined) return undefined;
   if (typeof result === 'string') return result;

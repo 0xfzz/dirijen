@@ -8,7 +8,7 @@
   "server": "./dist/server.js",
   "client": "./dist/client.js",
   "styles": "./dist/styles.css",
-  "capabilities": ["ui:contribute", "commands:register", "wire:routes", "storage:kv"],
+  "capabilities": ["ui:contribute", "commands:register", "wire:routes", "storage:kv", "composer:providers"],
   "settingsSchema": {
     "type": "object",
     "additionalProperties": true,

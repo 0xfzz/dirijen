@@ -180,6 +180,38 @@ test('sessionId exposes the unverified sid claim of the current access token', (
   assert.equal(transport.sessionId(), null);
 });
 
+test('openBinaryStream retries once after 401 refresh with shared URL/auth handling', async () => {
+  let attempts = 0;
+  let refreshes = 0;
+  const transport = createHttpTransport({
+    baseUrl: 'http://localhost/',
+    token: 'tok_old',
+    fetchImpl: (async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/auth/refresh')) {
+        refreshes += 1;
+        return new Response(JSON.stringify({ accessToken: 'tok_new', expiresAt: Date.now() + 60_000 }), {
+          status: 200,
+        });
+      }
+      if (url === 'http://localhost/api/plugins/demo/stream') {
+        attempts += 1;
+        if (attempts === 1) return new Response('unauthorized', { status: 401 });
+        const auth = new Headers(init?.headers).get('authorization');
+        assert.equal(auth, 'Bearer tok_new');
+        return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      }
+      return new Response('missing', { status: 404 });
+    }) as typeof fetch,
+  });
+
+  const response = await transport.openBinaryStream('/api/plugins/demo/stream');
+  assert.equal(response.status, 200);
+  assert.equal(attempts, 2);
+  assert.equal(refreshes, 1);
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3]);
+});
+
 test('session refresh settles false when the refresh body stalls', async () => {
   const captured: { signal?: AbortSignal; started?: Promise<void> } = {};
   const transport = createHttpTransport({ fetchImpl: stalledBodyFetch(captured), requestTimeoutMs: 40 });

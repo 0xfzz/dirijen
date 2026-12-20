@@ -13,6 +13,8 @@
  *   `@dirijen/web-sdk/client`   — browser runtime hooks and wire ports
  *   `@dirijen/web-sdk/server`   — Bun/Hono plugin server context
  */
+
+export { errorMessage, toError } from '@dirijen/protocol';
 export * from './adapters/manifest.ts';
 export * from './contracts/index.ts';
 export * from './display/types.ts';
@@ -29,3 +31,4 @@ export {
   listExtensionPoints,
   type RegisteredContribution,
 } from './shared/extension-registry.ts';
+export { clamp, formatIdentifierLabel, isRecord, sleep } from './shared/primitives.ts';

@@ -1,5 +1,7 @@
 import type { PromptReference, Session } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { CoordinationApi, CoordParticipantDto, SessionApi } from '@dirijen/web-sdk/client';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
   AlertDescription,
@@ -26,6 +28,13 @@ export type DelegateSessionDialogClient = {
   readonly sessions?: SessionApi['sessions'] | undefined;
   readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
 };
+
+interface DelegateResourceData {
+  readonly sessions: readonly Session[];
+  readonly participants: readonly CoordParticipantDto[];
+}
+
+const EMPTY_DELEGATE_DATA: DelegateResourceData = { sessions: [], participants: [] };
 
 export interface DelegateSessionCandidate {
   readonly session: Session;
@@ -122,49 +131,35 @@ function DelegateSessionPanel({
   readonly onAddReference: (reference: PromptReference) => void;
   readonly onSelectDone: () => void;
 }) {
-  const [sessions, setSessions] = useState<readonly Session[]>([]);
-  const [participants, setParticipants] = useState<readonly CoordParticipantDto[]>([]);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [retryNonce, setRetryNonce] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce forces a refetch
-  useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setError(null);
-    setActiveIndex(0);
-    let live = true;
-    setLoading(true);
-    const loadSessions: Promise<readonly Session[]> =
-      client.sessions !== undefined ? client.sessions({ archived: false }) : Promise.resolve([]);
-    const loadParticipants: Promise<{ readonly participants: readonly CoordParticipantDto[] }> =
-      client.coordinationParticipants !== undefined
-        ? client.coordinationParticipants().catch(() => ({ participants: [] }))
-        : Promise.resolve({ participants: [] });
-    void Promise.all([loadSessions, loadParticipants])
-      .then(([loadedSessions, loadedParticipants]) => {
-        if (!live) return;
-        setSessions(loadedSessions);
-        setParticipants(loadedParticipants.participants);
-      })
-      .catch((caught: unknown) => {
-        if (live) {
-          setSessions([]);
-          setParticipants([]);
-          setError(caught instanceof Error ? caught.message : 'Could not load sessions.');
-        }
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, open, retryNonce]);
+  const resource = useAsyncResource<DelegateResourceData>({
+    enabled: open,
+    deps: [client],
+    initialData: EMPTY_DELEGATE_DATA,
+    resetOnError: true,
+    onStart: () => {
+      setQuery('');
+      setActiveIndex(0);
+    },
+    formatError: (caught) => errorMessage(caught, 'Could not load sessions.'),
+    load: async () => {
+      const loadSessions: Promise<readonly Session[]> =
+        client.sessions !== undefined ? client.sessions({ archived: false }) : Promise.resolve([]);
+      const loadParticipants: Promise<{ readonly participants: readonly CoordParticipantDto[] }> =
+        client.coordinationParticipants !== undefined
+          ? client.coordinationParticipants().catch(() => ({ participants: [] }))
+          : Promise.resolve({ participants: [] });
+      const [loadedSessions, loadedParticipants] = await Promise.all([loadSessions, loadParticipants]);
+      return { sessions: loadedSessions, participants: loadedParticipants.participants };
+    },
+  });
+  const sessions = resource.data?.sessions ?? EMPTY_DELEGATE_DATA.sessions;
+  const participants = resource.data?.participants ?? EMPTY_DELEGATE_DATA.participants;
+  const loading = resource.loading;
+  const error = resource.error;
 
   const candidates = useMemo(
     () =>
@@ -251,12 +246,7 @@ function DelegateSessionPanel({
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
               <span className="min-w-0 flex-1 break-words">{error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setRetryNonce((value) => value + 1)}
-              >
+              <Button type="button" variant="outline" size="xs" onClick={resource.retry}>
                 Retry
               </Button>
             </AlertDescription>

@@ -9,7 +9,7 @@
  */
 
 import type { CoordService } from '@dirijen/coordination';
-import type { Session } from '@dirijen/protocol';
+import { isRecord, type Session } from '@dirijen/protocol';
 import {
   type AgentAttachOptions,
   type AgentCostTier,
@@ -89,10 +89,6 @@ const SPAWN_OPTION_KEYS: ReadonlySet<string> = new Set([
   'permissionMode',
   'maxCostTier',
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function invalid(message: string): never {
   throw new HttpError(400, 'INVALID_BODY', message);

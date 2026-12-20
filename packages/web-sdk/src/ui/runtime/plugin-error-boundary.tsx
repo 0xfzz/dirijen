@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/protocol';
 import { WarningCircle } from '@phosphor-icons/react';
 import { Component, type ReactNode } from 'react';
 import { Button } from '../components/ui/button.tsx';
@@ -109,7 +110,7 @@ export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, Plu
   static getDerivedStateFromError(error: unknown): Partial<PluginErrorBoundaryState> {
     return {
       failed: true,
-      errorMessage: error instanceof Error ? error.message : String(error),
+      errorMessage: errorMessage(error),
     };
   }
 

@@ -4,6 +4,7 @@
  * bridge into the full Agents inspector.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { CoordMessageDto } from '@dirijen/web-sdk/client';
 import {
   type AgentAvatarExpression,
@@ -162,7 +163,7 @@ export function CrewGlanceCard({
       setReplyOpen(false);
       onResponded(view.id);
     } catch (caught) {
-      const raw = caught instanceof Error ? caught.message : String(caught);
+      const raw = errorMessage(caught);
       if (/already (answered|resolved)|\bINVALID_STATE\b/i.test(raw)) {
         setError('Already answered — refreshed.');
         onResponded(view.id);

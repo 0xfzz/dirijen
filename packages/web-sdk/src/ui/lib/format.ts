@@ -2,6 +2,13 @@
  * Display formatting helpers for paths, relative timestamps, byte sizes, and clipboard copies.
  */
 
+export { formatIdentifierLabel } from '../../shared/primitives.ts';
+
+/** Uppercase the first character of a non-empty label. */
+export function capitalize(value: string): string {
+  return value === '' ? value : `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+}
+
 export function folderName(cwd: string): string {
   const parts = cwd.split(/[\\/]+/).filter(Boolean);
   return parts.at(-1) ?? cwd;

@@ -38,6 +38,7 @@ import type {
   CoordRunState,
   CoordStateEntryDto,
 } from '../contracts/coordination.ts';
+import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
 import type { HttpError } from '../shared/http-error.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
@@ -288,6 +289,11 @@ export interface PluginRouteMount {
   use(path: string, middleware: MiddlewareHandler): void;
 }
 
+/** Narrow prompt-reference registration port exposed to server plugins. */
+export interface PluginPromptReferenceRegistry {
+  register(spec: PromptReferenceKindSpec, options?: { readonly priority?: number | undefined }): () => void;
+}
+
 /**
  * Everything a plugin's server module receives. Fields are optional-by-nature
  * but present in the web kernel; a headless/embedded host may pass partial
@@ -308,6 +314,12 @@ export interface PluginServerContext {
   readonly harness: PluginHarnessAccess;
   readonly events?: PluginEventsAccess;
   readonly services: PluginHostServices;
+  /**
+   * Register a prompt-reference kind owned by this plugin. The host validates
+   * wire references and formats outbound context through this spec; disposal
+   * runs automatically when the plugin stops/reloads.
+   */
+  readonly promptReferences: PluginPromptReferenceRegistry;
   /** Route registrar; the web kernel always provides one. */
   readonly routes?: PluginRouteMount;
 }

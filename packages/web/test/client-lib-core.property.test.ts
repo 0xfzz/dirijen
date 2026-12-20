@@ -21,6 +21,7 @@ import {
   registerTheme,
 } from '@dirijen/web-sdk/client';
 import { PluginRecoveryCard } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import * as fc from 'fast-check';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
@@ -81,7 +82,6 @@ import {
 import {
   createFilePreviewRegistry,
   defaultFilePreviewSpecs,
-  formatBytes,
   formatMtime,
   kindLabel,
   unsupportedFilePreviewSpec,
@@ -783,7 +783,7 @@ test('client/attention, composer, files, git, sidebar, router pure logic & prope
   }
   assert.equal(reg.resolve({ path: 'a.mp4', name: 'a.mp4', fileKind: 'video' }).id, 'media');
   assert.equal(reg.resolve({ path: 'a.bin', name: 'a.bin', fileKind: 'binary' }).id, 'unsupported');
-  assert.equal(formatBytes(undefined), '—');
+  assert.equal(formatFileSize(undefined, { empty: '—', preciseKb: true }) ?? '—', '—');
   assert.equal(formatMtime(undefined), '');
   assert.ok(formatMtime(1_700_000_000_000).length > 0);
   assert.equal(kindLabel('binary'), 'Binary');

@@ -1,5 +1,7 @@
 import type { CatalogProfileDto, PromptReference } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { CoordinationApi } from '@dirijen/web-sdk/client';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
   AlertDescription,
@@ -24,6 +26,8 @@ import { buildAgentProfileReference } from './mention-sources.ts';
 export type SpawnAgentDialogClient = {
   readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
 };
+
+const EMPTY_CATALOG_PROFILES: readonly CatalogProfileDto[] = [];
 
 export interface SpawnAgentDialogProps {
   readonly open: boolean;
@@ -76,43 +80,29 @@ function SpawnAgentPanel({
   readonly onAddReference: (reference: PromptReference) => void;
   readonly onSelectDone: () => void;
 }) {
-  const [entries, setEntries] = useState<readonly CatalogProfileDto[]>([]);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [retryNonce, setRetryNonce] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce forces a refetch
-  useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setError(null);
-    setActiveIndex(0);
-    const catalog = client.coordinationCatalog;
-    if (catalog === undefined) {
-      setEntries([]);
-      setLoading(false);
-      return;
-    }
-    let live = true;
-    setLoading(true);
-    void catalog(cwd !== undefined && cwd.trim() !== '' ? { cwd } : undefined)
-      .then((res) => {
-        if (!live) return;
-        setEntries(res.entries ?? []);
-      })
-      .catch((caught: unknown) => {
-        if (live) setError(caught instanceof Error ? caught.message : 'Could not load the Agent Catalog.');
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, cwd, open, retryNonce]);
+  const resource = useAsyncResource<readonly CatalogProfileDto[]>({
+    enabled: open,
+    deps: [client, cwd],
+    initialData: EMPTY_CATALOG_PROFILES,
+    onStart: () => {
+      setQuery('');
+      setActiveIndex(0);
+    },
+    formatError: (caught) => errorMessage(caught, 'Could not load the Agent Catalog.'),
+    load: async () => {
+      const catalog = client.coordinationCatalog;
+      if (catalog === undefined) return EMPTY_CATALOG_PROFILES;
+      const res = await catalog(cwd !== undefined && cwd.trim() !== '' ? { cwd } : undefined);
+      return res.entries ?? EMPTY_CATALOG_PROFILES;
+    },
+  });
+  const entries = resource.data ?? EMPTY_CATALOG_PROFILES;
+  const loading = resource.loading;
+  const error = resource.error;
 
   const displayed = useMemo(() => filterCatalogProfileEntries(entries, query), [entries, query]);
 
@@ -186,12 +176,7 @@ function SpawnAgentPanel({
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
               <span className="min-w-0 flex-1 break-words">{error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setRetryNonce((value) => value + 1)}
-              >
+              <Button type="button" variant="outline" size="xs" onClick={resource.retry}>
                 Retry
               </Button>
             </AlertDescription>

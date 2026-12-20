@@ -9,6 +9,7 @@
  * routes can encode shared frames once across subscribers.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { Context } from 'hono';
 
 const DEFAULT_SSE_KEEPALIVE_MS = 15_000;
@@ -101,7 +102,7 @@ export function createSseResponse(
             sendComment('ping');
           }, DEFAULT_SSE_KEEPALIVE_MS);
         } catch (error) {
-          console.debug('[sse] connect failed:', error instanceof Error ? error.message : String(error));
+          console.debug('[sse] connect failed:', errorMessage(error));
           finish();
         }
       })();

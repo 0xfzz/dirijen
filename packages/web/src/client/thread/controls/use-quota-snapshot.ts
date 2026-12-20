@@ -1,6 +1,7 @@
 import type { QuotaWindow } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { AdapterApi } from '@dirijen/web-sdk/client';
-import { useCallback, useEffect, useState } from 'react';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 
 export interface QuotaSnapshot {
   readonly quota: QuotaWindow[] | undefined;
@@ -19,44 +20,20 @@ export function useQuotaSnapshot(
   adapterId: string | undefined,
   open: boolean,
 ): QuotaSnapshot {
-  const [quota, setQuota] = useState<QuotaWindow[] | undefined>(undefined);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const enabled = open && client !== undefined && adapterId !== undefined && adapterId.trim() !== '';
+  const queryClient = enabled ? client : undefined;
+  const queryAdapterId = enabled ? adapterId : undefined;
+  const resource = useAsyncResource<QuotaWindow[]>({
+    enabled,
+    deps: [adapterId, client],
+    initialData: undefined,
+    resetOnLoad: true,
+    load: () => {
+      if (queryClient === undefined || queryAdapterId === undefined) return Promise.resolve([]);
+      return queryClient.adapterQuota(queryAdapterId);
+    },
+    formatError: (caught) => errorMessage(caught, 'Unable to load quota usage.'),
+  });
 
-  useEffect(() => {
-    void retryNonce;
-    if (!open || client === undefined || adapterId === undefined || adapterId.trim() === '') {
-      setLoading(false);
-      return;
-    }
-    let live = true;
-    setQuota(undefined);
-    setError(null);
-    setLoading(true);
-    void client
-      .adapterQuota(adapterId)
-      .then((windows) => {
-        if (live) {
-          setQuota(windows);
-          setError(null);
-        }
-      })
-      .catch((caught: unknown) => {
-        if (live) {
-          setQuota(undefined);
-          setError(caught instanceof Error ? caught.message : 'Unable to load quota usage.');
-        }
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [adapterId, client, open, retryNonce]);
-
-  const retry = useCallback(() => setRetryNonce((value) => value + 1), []);
-
-  return { quota, loading, error, retry };
+  return { quota: resource.data, loading: resource.loading, error: resource.error, retry: resource.retry };
 }

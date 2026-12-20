@@ -1,14 +1,20 @@
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readJsonFile } from '@dirijen/platform';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from '@dirijen/platform/fs';
 import type {
   Attachment,
   MessageAttachment,
   PromptAttachmentInput,
   UploadedAttachment,
 } from '@dirijen/web-sdk';
-import { extensionForMimeType, resolveAttachmentMediaType } from '@dirijen/web-sdk';
+import {
+  ATTACHMENT_WORKSPACE_DIR,
+  extensionForMimeType,
+  normalizeWorkspaceAttachmentPath,
+  resolveAttachmentMediaType,
+} from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 
@@ -16,6 +22,22 @@ import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 const VALID_ID_RE = /^att_[a-f0-9-]+$/i;
+const ATTACHMENT_WORKSPACE_SEGMENTS = ATTACHMENT_WORKSPACE_DIR.split('/');
+
+/** Parse a file/data URI or absolute path into a filesystem path when possible. */
+export function attachmentDiskPath(uri: string): string | undefined {
+  const trimmed = uri.trim();
+  if (trimmed === '' || trimmed.startsWith('data:')) return undefined;
+  if (trimmed.startsWith('file://')) {
+    try {
+      return fileURLToPath(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
+  return undefined;
+}
 
 export interface StoredAttachment {
   id: string;
@@ -66,9 +88,10 @@ function sanitizeStorageFileName(displayName: string, mediaType: string): string
 
 function basenameFromUri(uri: string): string {
   if (uri.startsWith('data:')) return 'inline-attachment';
+  const filePath = attachmentDiskPath(uri);
+  if (filePath !== undefined) return basename(filePath) || 'attachment';
   try {
-    const pathname = uri.startsWith('file:') ? decodeURIComponent(new URL(uri).pathname) : uri;
-    return basename(pathname) || 'attachment';
+    return basename(uri) || 'attachment';
   } catch {
     return 'attachment';
   }
@@ -112,7 +135,7 @@ export async function createAttachmentStore(
     } else if (stateDir) {
       // One-time import from legacy `attachments/index.json`
       try {
-        const saved = JSON.parse(await readFile(legacyIndexFile, 'utf8')) as StoredAttachment[];
+        const saved = await readJsonFile<StoredAttachment[]>(legacyIndexFile);
         const insertStmt = webDb.db.prepare(
           `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
@@ -165,7 +188,14 @@ export async function createAttachmentStore(
     }
     const parentDir = dirname(resolvedPath);
     const grandParentDir = dirname(parentDir);
-    if (basename(parentDir) === 'attachments' && basename(grandParentDir) === '.ansambel') {
+    const leaf = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 1];
+    const parent = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 2];
+    if (
+      leaf !== undefined &&
+      parent !== undefined &&
+      basename(parentDir) === leaf &&
+      basename(grandParentDir) === parent
+    ) {
       return resolvedPath;
     }
     throw new HttpError(403, 'FORBIDDEN', 'attachment path escapes storage root');
@@ -183,12 +213,15 @@ export async function createAttachmentStore(
       const name = sanitizeDisplayName(input.name, mediaType);
       const storageName = sanitizeStorageFileName(name, mediaType);
       const id = `att_${crypto.randomUUID()}`;
+      const cwdRoot = input.cwd && input.cwd.trim() !== '' ? resolve(input.cwd) : undefined;
       const targetRoot =
-        input.cwd && input.cwd.trim() !== '' ? resolve(input.cwd, '.ansambel', 'attachments') : resolvedRoot;
+        cwdRoot !== undefined ? resolve(cwdRoot, ...ATTACHMENT_WORKSPACE_SEGMENTS) : resolvedRoot;
       if (targetRoot !== resolvedRoot) {
         await mkdir(targetRoot, { recursive: true, mode: 0o700 });
       }
       const filePath = ensureContained(join(targetRoot, `${id}-${storageName}`));
+      const workspacePath =
+        cwdRoot !== undefined ? normalizeWorkspaceAttachmentPath(relative(cwdRoot, filePath)) : null;
 
       await writeFile(filePath, input.data, { mode: 0o600 });
       const record: StoredAttachment = {
@@ -209,6 +242,7 @@ export async function createAttachmentStore(
         size: record.size,
         uri: pathToFileURL(filePath).href,
         previewUrl: `/api/attachments/${id}`,
+        ...(workspacePath !== null ? { workspacePath } : {}),
       };
     },
 

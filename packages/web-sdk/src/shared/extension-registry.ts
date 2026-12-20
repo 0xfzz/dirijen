@@ -7,6 +7,7 @@
  * wrap, or replace any built-in contribution cleanly.
  */
 
+import { toError } from '@dirijen/protocol';
 import type { PluginCapability, PluginLayer } from '../plugins/manifest.ts';
 
 export type ExtensionCapabilityRequirement = PluginCapability | readonly PluginCapability[];
@@ -108,7 +109,7 @@ function evaluateWhen<TSpec, TContext>(
   } catch (error) {
     onError?.({
       pluginId: entry.pluginId,
-      error: error instanceof Error ? error : new Error(String(error)),
+      error: toError(error),
     });
     return false;
   }

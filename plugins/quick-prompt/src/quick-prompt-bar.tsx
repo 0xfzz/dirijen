@@ -1,4 +1,5 @@
 import type { Session } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { HostStoreSnapshot } from '@dirijen/web-sdk/client';
 import {
   useHostStore,
@@ -103,7 +104,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             ...(busy ? { onBusy: 'queue' } : {}),
           })
           .catch((error: unknown) => {
-            const msg = error instanceof Error ? error.message : 'Failed to send quick prompt';
+            const msg = errorMessage(error, 'Failed to send quick prompt');
             toast.push(msg, 'destructive');
           });
       }
@@ -117,7 +118,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
       try {
         await setItems(normalizeQuickPrompts(nextItems));
       } catch (error: unknown) {
-        toast.push(error instanceof Error ? error.message : 'Failed to save quick prompts', 'destructive');
+        toast.push(errorMessage(error, 'Failed to save quick prompts'), 'destructive');
       } finally {
         setSaving(false);
       }
@@ -131,7 +132,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
       await resetStorage();
       toast.push('Restored default quick prompts.', 'info');
     } catch (error: unknown) {
-      toast.push(error instanceof Error ? error.message : 'Failed to reset quick prompts', 'destructive');
+      toast.push(errorMessage(error, 'Failed to reset quick prompts'), 'destructive');
     } finally {
       setSaving(false);
     }

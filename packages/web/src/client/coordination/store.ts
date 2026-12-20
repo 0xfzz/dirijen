@@ -4,6 +4,7 @@
  * coalesced snapshot refresh for materialized fields.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import { channelAddress, channelSlug, isChannelAddress, type PluginStreamItem } from '@dirijen/web-sdk';
 import type {
   CoordCapsDto,
@@ -333,7 +334,7 @@ export class CoordinationRunStore {
         ...this.#state,
         loading: false,
         refreshing: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
     }
   }
@@ -350,7 +351,7 @@ export class CoordinationRunStore {
       this.#setState({
         ...this.#state,
         refreshing: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
     }
   }

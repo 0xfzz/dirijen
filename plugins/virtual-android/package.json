@@ -1,0 +1,34 @@
+{
+  "name": "@dirijen-plugins/virtual-android",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "scripts": {
+    "build": "bun build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "bun run build && bun test --timeout 60000 test/*.test.ts"
+  },
+  "exports": {
+    ".": "./dist/server.js",
+    "./client": "./dist/client.js",
+    "./styles.css": "./dist/styles.css"
+  },
+  "dependencies": {
+    "@dirijen/platform": "*",
+    "@dirijen/plugin-annotation": "*",
+    "hono": "^4.13.23"
+  },
+  "peerDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "typescript": "^7.1.2"
+  }
+}

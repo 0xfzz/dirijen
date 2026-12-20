@@ -14,6 +14,7 @@
  */
 
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable pre regions are keyboard reachable
+import { isRecord } from '@dirijen/web-sdk';
 import {
   Badge,
   Button,
@@ -74,10 +75,6 @@ interface SchemaField {
 
 interface ParsedForm {
   fields: SchemaField[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function stringList(value: unknown): string[] {

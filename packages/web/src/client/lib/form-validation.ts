@@ -1,3 +1,5 @@
+import { errorMessage } from '@dirijen/protocol';
+
 /**
  * Shared client-side form validation helpers so dialogs, settings panels, and
  * dynamic schema forms apply consistent, specific real-time rules.
@@ -51,7 +53,7 @@ export function validateJsonInput(
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     return `Not valid JSON — ${detail}`;
   }
   if (expected === 'array' && !Array.isArray(parsed)) {

@@ -12,6 +12,7 @@
  * marked `error`, the rest keep booting.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { PluginSnapshot } from '../contracts/plugins.ts';
 import type { PluginServerContext } from '../server/context.ts';
 import { HttpError } from '../shared/http-error.ts';
@@ -140,7 +141,7 @@ export class PluginLifecycleManager {
         .then(() => onSettingsChange(validated.value, context))
         .catch((error) => {
           this.log?.('error', `plugin '${pluginId}' onSettingsChange threw`, {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorMessage(error),
           });
         });
     }
@@ -218,7 +219,7 @@ export class PluginLifecycleManager {
       this.setStatus(entry, 'active');
       this.log?.('info', `plugin '${id}' active`, { loadOrder: entry.loadOrder });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       for (const dispose of entry.disposers.splice(0, entry.disposers.length)) {
         try {
           dispose();
@@ -367,7 +368,7 @@ export class PluginLifecycleManager {
     try {
       await entry.module?.onStop?.(this.contextFor(entry.resolved.id));
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.log?.('warn', `plugin '${entry.resolved.id}' onStop threw`, { error: message });
     }
     for (const dispose of entry.disposers.splice(0, entry.disposers.length)) {

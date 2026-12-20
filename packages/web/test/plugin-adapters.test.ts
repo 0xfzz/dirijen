@@ -8,6 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import {
   createSlashCommandProviderLogic,
   createWorkspaceFileProviderLogic,
@@ -19,7 +20,6 @@ import {
   createFilePreviewRegistry,
   defaultFilePreviewSpecs,
   type FilePreviewAdapterSpec,
-  formatBytes,
   kindLabel,
   unsupportedFilePreviewSpec,
 } from '../src/client/files/previewers/registry-types.ts';
@@ -148,10 +148,10 @@ test('FilePreviewRegistry matches built-in specs, custom overrides, and fallback
   );
   assert.equal(extended.resolve({ path: 'data.tsv', name: 'data.tsv', fileKind: 'csv' }).id, 'tsv-special');
 
-  assert.equal(formatBytes(undefined), '—');
-  assert.equal(formatBytes(512), '512 B');
-  assert.equal(formatBytes(2048), '2.0 KB');
-  assert.equal(formatBytes(3 * 1024 * 1024), '3.0 MB');
+  assert.equal(formatFileSize(undefined, { empty: '—', preciseKb: true }) ?? '—', '—');
+  assert.equal(formatFileSize(512, { empty: '—', preciseKb: true }) ?? '—', '512 B');
+  assert.equal(formatFileSize(2048, { empty: '—', preciseKb: true }) ?? '—', '2.0 KB');
+  assert.equal(formatFileSize(3 * 1024 * 1024, { empty: '—', preciseKb: true }) ?? '—', '3.0 MB');
   assert.equal(kindLabel('csv'), 'CSV');
   assert.equal(kindLabel('binary'), 'Binary');
 });

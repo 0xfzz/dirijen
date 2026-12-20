@@ -8,4 +8,11 @@
   .virtual-browser-viewport img {
     -webkit-user-drag: none;
   }
+
+  .virtual-browser-annotation-canvas {
+    touch-action: none;
+    max-height: min(64vh, 640px);
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }

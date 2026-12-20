@@ -5,6 +5,7 @@
  * stays clean and error matching remains exhaustive at manager/HTTP edges.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import { Data } from 'effect';
 
 export class ManifestReadError extends Data.TaggedError('ManifestReadError')<{
@@ -77,9 +78,9 @@ export function formatHarnessLoadFailure(error: HarnessLoadFailure): string {
     case 'HarnessEntryEscapedError':
       return `'${error.harnessId}' entry is missing or escapes its package root`;
     case 'HarnessModuleImportError':
-      return error.cause instanceof Error ? error.cause.message : String(error.cause);
+      return errorMessage(error.cause);
     case 'HarnessFactoryError':
-      return error.cause instanceof Error ? error.cause.message : String(error.cause);
+      return errorMessage(error.cause);
     case 'HarnessExportMissingError':
       return `'${error.harnessId}' exports no adapter: expected createAdapter(), or a default adapter / exec spec`;
     case 'HarnessAmbiguousExportError':
@@ -91,7 +92,7 @@ export function formatHarnessLoadFailure(error: HarnessLoadFailure): string {
 export function formatHarnessActivationFailure(error: HarnessActivationFailure): string {
   switch (error._tag) {
     case 'HarnessRegisterError':
-      return error.cause instanceof Error ? error.cause.message : String(error.cause);
+      return errorMessage(error.cause);
     default:
       return formatHarnessLoadFailure(error);
   }
@@ -101,9 +102,9 @@ export function formatHarnessActivationFailure(error: HarnessActivationFailure):
 export function formatHarnessDiscoveryFailure(error: HarnessDiscoveryFailure): string {
   switch (error._tag) {
     case 'ManifestReadError':
-      return `failed to read '${error.path}': ${error.cause instanceof Error ? error.cause.message : String(error.cause)}`;
+      return `failed to read '${error.path}': ${errorMessage(error.cause)}`;
     case 'ManifestParseError':
-      return `invalid JSON in '${error.path}': ${error.cause instanceof Error ? error.cause.message : String(error.cause)}`;
+      return `invalid JSON in '${error.path}': ${errorMessage(error.cause)}`;
     case 'ManifestSchemaError':
       return `invalid adapter manifest at '${error.path}': ${error.reason}`;
     case 'EntryMissingError':

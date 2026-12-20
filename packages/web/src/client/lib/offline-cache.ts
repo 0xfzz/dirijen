@@ -322,15 +322,17 @@ export class OfflineCache {
   /** Race a storage operation against the timeout; reject on expiry. */
   async #withTimeout<T>(operation: Promise<T>): Promise<T> {
     if (this.#timeoutMs <= 0) return operation;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = AbortSignal.timeout(this.#timeoutMs);
+    let onAbort: (() => void) | undefined;
     const timedOut = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('offline cache storage timed out')), this.#timeoutMs);
-      if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+      onAbort = () => reject(new Error('offline cache storage timed out'));
+      if (timeout.aborted) onAbort();
+      else timeout.addEventListener('abort', onAbort, { once: true });
     });
     try {
       return await Promise.race([operation, timedOut]);
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      if (onAbort !== undefined) timeout.removeEventListener('abort', onAbort);
     }
   }
 

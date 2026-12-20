@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/web-sdk';
 import { WireError } from '@dirijen/web-sdk/client';
 import { Alert, AlertDescription } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -29,8 +30,7 @@ export function refusalOf(error: unknown): Refusal {
   if (error instanceof WireError) {
     return { code: error.code, message: error.message, hint: error.hint ?? null, status: error.status };
   }
-  if (error instanceof Error) return { code: null, message: error.message, hint: null, status: null };
-  return { code: null, message: String(error), hint: null, status: null };
+  return { code: null, message: errorMessage(error), hint: null, status: null };
 }
 
 /**

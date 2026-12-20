@@ -60,13 +60,6 @@
     "react-resizable-panels": "^4.21.0",
     "valibot": "^1.5.0"
   },
-  "optionalDependencies": {
-    "@dirijen/adapter-agy": "*",
-    "@dirijen/adapter-claude": "*",
-    "@dirijen/adapter-codex": "*",
-    "@dirijen/adapter-opencode": "*",
-    "@dirijen/adapter-pi": "*"
-  },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
     "@types/papaparse": "^5.5.2",

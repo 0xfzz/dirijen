@@ -151,7 +151,7 @@ export function segmentBlocks(blocks: readonly Block[]): Segment[] {
 
 /**
  * Attach sibling `diff` blocks carrying a `toolId` to their owning `tool_call`
- * inside the same message so harnesses like Codex render diffs inside one card
+ * inside the same message so some harnesses render diffs inside one card
  * while orphan/unlinked diffs remain standalone `DiffBlockView` cards.
  */
 export function foldLinkedDiffs(blocks: readonly Block[]): {

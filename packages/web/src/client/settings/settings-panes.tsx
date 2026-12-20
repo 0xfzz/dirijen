@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/web-sdk';
 import {
   type CommandDefinition,
   commandExtensionPoint,
@@ -168,7 +169,7 @@ export function RecallSettingsPane() {
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : 'Could not load recall settings.');
+          setError(errorMessage(caught, 'Could not load recall settings.'));
         }
       })
       .finally(() => {
@@ -191,7 +192,7 @@ export function RecallSettingsPane() {
       .then(() => setSaved('Saved'))
       .catch((caught: unknown) => {
         setMaxTokens(previous);
-        setError(caught instanceof Error ? caught.message : 'Could not save recall settings.');
+        setError(errorMessage(caught, 'Could not save recall settings.'));
       })
       .finally(() => setSaving(false));
   };

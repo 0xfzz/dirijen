@@ -3,6 +3,7 @@
  * pending questions/escalations and resolved message history.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import { channelSlug, isChannelAddress } from '@dirijen/web-sdk';
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
 import { Alert, AlertDescription, Button, CopyButton, Input, Slot, StatusBadge } from '@dirijen/web-sdk/ui';
@@ -79,7 +80,7 @@ export function CoordMessageCard({
       setReplyText('');
       setJustAnswered(true);
     } catch (caught) {
-      const text = caught instanceof Error ? caught.message : String(caught);
+      const text = errorMessage(caught);
       if (/already (answered|resolved)|\bINVALID_STATE\b/i.test(text)) {
         setError('Already answered — refreshed.');
       } else {

@@ -10,14 +10,15 @@
  * tables below. The filename is shared by convention, not a cross-package API.
  */
 
-import { chmod, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   createDefaultSqlDriver,
+  ensureColumn,
   type SqlDatabase,
   type SqlDriver,
   type SqlStatement,
 } from '@dirijen/platform';
+import { chmod, mkdir, stat } from '@dirijen/platform/fs';
 
 export interface WebDatabase {
   readonly db: SqlDatabase;
@@ -227,10 +228,7 @@ export async function openWebDatabase(
     ${WEB_SCHEMA}
     DROP INDEX IF EXISTS idx_plugin_kv_scope;
   `);
-  const wsCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{ name: string }>;
-  if (!wsCols.some((col) => col.name === 'panes_json')) {
-    db.exec('ALTER TABLE workspaces ADD COLUMN panes_json TEXT;');
-  }
+  ensureColumn(db, 'workspaces', 'panes_json', 'TEXT');
   // Refresh planner statistics once at open, after schema/migration above.
   try {
     db.exec('PRAGMA optimize;');

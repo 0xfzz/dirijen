@@ -9,177 +9,38 @@
  * `./installer.ts`, and filesystem persistence uses `HarnessStoragePort`.
  */
 
-import { randomBytes } from 'node:crypto';
-import { rename, rm, stat } from 'node:fs/promises';
-import type { AdapterInfo, AdapterSource, AgentAdapter, Dirijen, ProbeResult } from '@dirijen/protocol';
-import { CONTRACT_VERSION } from '@dirijen/protocol';
-import type {
-  AdapterIconUrls,
-  AdapterInstallPreview,
-  AdapterInstallRequest,
-  AdapterInstallResponse,
-  AdapterToggleResponse,
-  DecoratedAdapterInfo,
-  DirijenAdapterManifest,
-  ManagedAdapterSnapshot,
-  ManagedAdapterStatus,
-  PluginSettingsSchema,
-} from '@dirijen/web-sdk';
-import { ADAPTER_SOURCE_RANK } from '@dirijen/web-sdk/adapters';
-import type { PluginHarnessProvider, ServerHookPipeline, SqlDatabase } from '@dirijen/web-sdk/server';
-import { executeHookedOperation, HttpError, validatePluginSettings } from '@dirijen/web-sdk/server';
-import { Cause, Effect, Exit, FiberSet, type Layer, Option, Scope } from 'effect';
-import { runEffectHttp } from '../effect-bridge.ts';
-import type { LogBuffer } from '../log-buffer.ts';
-import { type ContainedIconAsset, computeIconUrls, readContainedIcon } from './assets.ts';
-import {
-  type DiscoveredHarness,
-  describeHarnessPath,
-  discoverHarnesses,
-  type HarnessSource,
-} from './discovery.ts';
+import { CONTRACT_VERSION, errorMessage } from '@dirijen/protocol';
+import type { AdapterInstallRequest, DecoratedAdapterInfo, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
+import { formatIdentifierLabel } from '@dirijen/web-sdk';
+import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
+import { Cause, Effect, Exit, FiberSet, Option, Scope } from 'effect';
+import { computeIconUrls, readContainedIcon } from './assets.ts';
+import { type DiscoveredHarness, describeHarnessPath, discoverHarnesses } from './discovery.ts';
 import {
   formatHarnessActivationFailure,
   formatHarnessDiscoveryFailure,
-  formatHarnessLoadFailure,
   HarnessExportMissingError,
-  type HarnessLoadFailure,
   HarnessRegisterError,
 } from './errors.ts';
 import { classifyInstallSource, packageRootOf } from './installer.ts';
 import { loadHarness, loadHarnessEffect } from './loader.ts';
+import { createManagerInstall } from './manager/install.ts';
+import { createPluginProviderRegistrar } from './manager/plugin-providers.ts';
+import { defaultRecord, type HarnessEntry, managedStatusOf, resolveLocalHarness } from './manager/shared.ts';
 import {
   AdapterRegistryService,
   createHarnessControlLayer,
-  type HarnessControlServices,
   HarnessStorageService,
   HarnessStoreService,
 } from './services.ts';
-import {
-  createFsHarnessStorage,
-  type HarnessStoragePort,
-  isModuleFile,
-  userAdaptersDirFromSources,
-} from './storage.ts';
-import { createSqliteHarnessStore, type HarnessLifecycleStore, type HarnessStateRecord } from './store.ts';
+import { createFsHarnessStorage, userAdaptersDirFromSources } from './storage.ts';
+import { createSqliteHarnessStore, type HarnessStateRecord } from './store.ts';
 
 export type { HarnessSource } from './discovery.ts';
 
-export interface AdapterHarnessManagerOptions {
-  /** Core adapter registry; optional when a `services` Layer supplies it. */
-  readonly dirijen?: Dirijen;
-  /** SQLite handle; optional when `store` or a `services` Layer is supplied. */
-  readonly db?: SqlDatabase;
-  readonly sources: readonly HarnessSource[];
-  /** Working directory used to resolve relative install paths. */
-  readonly cwd: string;
-  /** `--no-default-adapters`: discovery already skipped builtins; kept for reporting. */
-  readonly noDefaultAdapters?: boolean;
-  readonly hooks?: ServerHookPipeline;
-  readonly logBuffer?: LogBuffer;
-  /** Install/uninstall storage; defaults to the user-tier directory. */
-  readonly storage?: HarnessStoragePort;
-  /** Overridable lifecycle store for tests. */
-  readonly store?: HarnessLifecycleStore;
-  /**
-   * Complete override for the control-plane ports. When omitted, a Layer is
-   * built from `store`/`storage`/`adapters` (or their defaults).
-   */
-  readonly services?: Layer.Layer<HarnessControlServices>;
-}
+import type { AdapterHarnessManager, AdapterHarnessManagerOptions } from './manager/contracts.ts';
 
-/** One harness the manager is tracking, whether or not it loaded. */
-interface HarnessEntry {
-  readonly id: string;
-  source: AdapterSource;
-  sourcePath: string;
-  readonly origin: 'discovered' | 'plugin';
-  readonly pluginId?: string;
-  discovered?: DiscoveredHarness;
-  iconUrls: AdapterIconUrls | null;
-  manifest: DirijenAdapterManifest | null;
-  version: string;
-  record: HarnessStateRecord;
-  /** The live adapter, once it is registered with core. */
-  adapter: AgentAdapter | null;
-  /** A plugin-contributed adapter that needs no module load. */
-  provided?: AgentAdapter;
-  probe: ProbeResult | null;
-  error: string | null;
-}
-
-function defaultRecord(id: string, settings: Record<string, unknown> = {}): HarnessStateRecord {
-  return {
-    id,
-    enabled: true,
-    priority: 0,
-    settings,
-    packageSpec: null,
-    lastError: null,
-    updatedAt: Date.now(),
-  };
-}
-
-function formatLabel(id: string): string {
-  return id
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
-
-/** Compile-time exhaustive mapper from typed load failures to HTTP errors. */
-function harnessLoadFailureToHttp(failure: HarnessLoadFailure): HttpError {
-  switch (failure._tag) {
-    case 'HarnessEntryEscapedError':
-    case 'HarnessModuleImportError':
-    case 'HarnessFactoryError':
-    case 'HarnessExportMissingError':
-      return new HttpError(400, 'INVALID_BODY', formatHarnessLoadFailure(failure));
-    case 'HarnessAmbiguousExportError':
-      return new HttpError(409, 'INVALID_STATE', formatHarnessLoadFailure(failure));
-  }
-}
-
-interface EntrySnapshot {
-  readonly discovered: DiscoveredHarness | undefined;
-  readonly iconUrls: AdapterIconUrls | null;
-  readonly manifest: DirijenAdapterManifest | null;
-  readonly version: string;
-  readonly sourcePath: string;
-  readonly source: AdapterSource;
-  readonly record: HarnessStateRecord;
-  readonly probe: ProbeResult | null;
-  readonly error: string | null;
-  readonly provided: AgentAdapter | undefined;
-}
-
-export interface AdapterHarnessManager {
-  readonly sources: readonly HarnessSource[];
-  readonly noDefaultAdapters: boolean;
-  /** Discover, then load and register every enabled harness. */
-  start(): Promise<void>;
-  list(): Promise<ManagedAdapterSnapshot[]>;
-  get(id: string): Promise<ManagedAdapterSnapshot>;
-  /** Icon URLs for any known harness, for `/api/info` decoration. */
-  iconUrlsFor(id: string): AdapterIconUrls | null;
-  /** `AdapterInfo` plus the host-resolved icon URLs. */
-  decorate(info: AdapterInfo): DecoratedAdapterInfo;
-  /** Serve one icon file from a harness root, contained and size-bounded. */
-  readIcon(id: string, relPath: string): Promise<ContainedIconAsset | null>;
-  /** A `harness:provider` plugin's contribution; returns a disposer. */
-  registerPluginProvider(pluginId: string, provider: PluginHarnessProvider): () => void;
-  preview(request: AdapterInstallRequest): Promise<AdapterInstallPreview>;
-  install(request: AdapterInstallRequest): Promise<AdapterInstallResponse>;
-  enable(id: string): Promise<AdapterToggleResponse>;
-  disable(id: string, opts?: { force?: boolean }): Promise<AdapterToggleResponse>;
-  reload(id: string): Promise<AdapterToggleResponse>;
-  probe(id: string): Promise<AdapterToggleResponse>;
-  updateSettings(id: string, settings: Record<string, unknown>): Promise<AdapterToggleResponse>;
-  uninstall(id: string): Promise<{ removed: boolean }>;
-  /** Stop every plugin contribution (shutdown). */
-  dispose(): Promise<void>;
-}
+export type { AdapterHarnessManager, AdapterHarnessManagerOptions } from './manager/contracts.ts';
 
 export async function createAdapterHarnessManager(
   options: AdapterHarnessManagerOptions,
@@ -231,12 +92,6 @@ export async function createAdapterHarnessManager(
   const cancelHookError = (reason: string): HttpError => new HttpError(400, 'INVALID_BODY', reason);
   const stateCancelError = (reason: string): HttpError => new HttpError(409, 'INVALID_STATE', reason);
 
-  const statusOf = (entry: HarnessEntry): ManagedAdapterStatus => {
-    if (entry.error !== null) return 'error';
-    if (!entry.record.enabled) return 'disabled';
-    return entry.adapter !== null ? 'active' : 'disabled';
-  };
-
   const snapshotOf = async (entry: HarnessEntry): Promise<ManagedAdapterSnapshot> => {
     const adapterInfo: DecoratedAdapterInfo | null =
       entry.adapter === null
@@ -248,14 +103,14 @@ export async function createAdapterHarnessManager(
     const description = entry.manifest?.description ?? entry.adapter?.description;
     return {
       id: entry.id,
-      displayName: entry.manifest?.displayName ?? entry.adapter?.name ?? formatLabel(entry.id),
+      displayName: entry.manifest?.displayName ?? entry.adapter?.name ?? formatIdentifierLabel(entry.id),
       ...(description === undefined ? {} : { description }),
       version: entry.version,
       contractVersion: entry.manifest?.contractVersion ?? CONTRACT_VERSION,
       source: entry.source,
       sourcePath: entry.sourcePath,
       enabled: entry.record.enabled,
-      status: statusOf(entry),
+      status: managedStatusOf(entry),
       error: entry.error,
       iconUrls: entry.iconUrls,
       settings: entry.record.settings,
@@ -331,7 +186,7 @@ export async function createAdapterHarnessManager(
       throw new HttpError(
         409,
         'ADAPTER_ACTIVE',
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
         'Interrupt the running turn, or disable with force.',
       );
     }
@@ -383,282 +238,45 @@ export async function createAdapterHarnessManager(
     return discovered;
   };
 
-  const validateSettings = (
-    manifest: DirijenAdapterManifest | null,
-    raw: Record<string, unknown> | undefined,
-  ): Record<string, unknown> => {
-    const schema: PluginSettingsSchema | null = manifest?.settingsSchema ?? null;
-    const validated = validatePluginSettings(schema ?? undefined, raw ?? {});
-    if (!validated.ok) throw new HttpError(400, 'INVALID_BODY', validated.problems.join('; '));
-    return validated.value;
-  };
-
-  const snapshotEntry = (entry: HarnessEntry): EntrySnapshot => ({
-    discovered: entry.discovered,
-    iconUrls: entry.iconUrls,
-    manifest: entry.manifest,
-    version: entry.version,
-    sourcePath: entry.sourcePath,
-    source: entry.source,
-    record: entry.record,
-    probe: entry.probe,
-    error: entry.error,
-    provided: entry.provided,
+  const { validateSettings, installDiscovered } = createManagerInstall({
+    options,
+    storage,
+    store,
+    entries,
+    adapters,
+    cancelHookError,
+    log,
+    persist,
+    snapshotOf,
+    instantiateAndSwap,
+    unload,
+    upsertDiscovered,
   });
 
-  const restoreEntry = (entry: HarnessEntry, snapshot: EntrySnapshot): void => {
-    if (snapshot.discovered === undefined) delete entry.discovered;
-    else entry.discovered = snapshot.discovered;
-    entry.iconUrls = snapshot.iconUrls;
-    entry.manifest = snapshot.manifest;
-    entry.version = snapshot.version;
-    entry.sourcePath = snapshot.sourcePath;
-    entry.source = snapshot.source;
-    entry.record = snapshot.record;
-    entry.probe = snapshot.probe;
-    entry.error = snapshot.error;
-    if (snapshot.provided === undefined) delete entry.provided;
-    else entry.provided = snapshot.provided;
+  const resolveLocal = (request: AdapterInstallRequest): Promise<DiscoveredHarness> =>
+    resolveLocalHarness(request, cwd);
+
+  const scheduleDisposal = (pluginId: string, task: () => Promise<void>): void => {
+    const fiber = Effect.runFork(
+      Effect.tryPromise(() => task()).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() =>
+            log('warn', `plugin '${pluginId}' harness provider disposal failed`, {
+              cause: Cause.pretty(cause),
+            }),
+          ),
+        ),
+      ),
+    );
+    FiberSet.addUnsafe(disposals, fiber);
   };
-
-  /** Materialise an install transactionally: stage+verify, swap atomically, activate, or roll back. */
-  const installDiscovered = async (
-    discovered: DiscoveredHarness,
-    request: AdapterInstallRequest,
-    placement: { copyFrom?: string; packageSpec?: string },
-  ): Promise<AdapterInstallResponse> => {
-    const after = await executeHookedOperation({
-      hooks: options.hooks,
-      beforeHook: 'adapter.beforeInstall',
-      afterHook: 'adapter.afterInstall',
-      cancelError: cancelHookError,
-      input: {
-        adapterId: discovered.id,
-        source: discovered.root,
-        overwrite: request.overwrite === true,
-        preview: request.preview === true,
-        ...(request.settings !== undefined ? { settings: request.settings } : {}),
-      },
-      async run(resolved) {
-        let sourceDiscovered = discovered;
-        let copyFrom = placement.copyFrom;
-        if (resolved.source !== discovered.root && placement.packageSpec === undefined) {
-          const reResolved = await describeHarnessPath(resolved.source, discovered.source);
-          if (reResolved === null) {
-            throw new HttpError(
-              400,
-              'INVALID_BODY',
-              `'${resolved.source}' is not a harness: no dirijen.adapter.json and no module entry`,
-            );
-          }
-          sourceDiscovered = reResolved;
-          copyFrom = resolved.source;
-        }
-        const effectiveId = resolved.adapterId || sourceDiscovered.id;
-        const effectiveDiscovered =
-          effectiveId === sourceDiscovered.id ? sourceDiscovered : { ...sourceDiscovered, id: effectiveId };
-        const settings = validateSettings(
-          effectiveDiscovered.manifest,
-          resolved.settings ?? request.settings,
-        );
-        const existing = entries.get(effectiveId);
-        if (existing !== undefined && existing.source === 'builtin') {
-          throw new HttpError(
-            400,
-            'INVALID_BODY',
-            `'${effectiveId}' is a builtin harness and cannot be replaced`,
-          );
-        }
-        if (existing !== undefined && existing.adapter !== null && !resolved.overwrite) {
-          throw new HttpError(
-            409,
-            'ADAPTER_EXISTS',
-            `harness '${effectiveId}' is already installed`,
-            'Pass overwrite: true to replace it.',
-          );
-        }
-        if (copyFrom !== undefined && storage.targetFor(effectiveId) === null) {
-          throw new HttpError(400, 'INVALID_BODY', 'no managed adapter directory is configured');
-        }
-
-        let stagedPath: string | null = null;
-        let stagedTarget: DiscoveredHarness | null = null;
-        let managedPath: string | null = null;
-        let backupPath: string | null = null;
-        let swapped = false;
-        let existingUnloaded = false;
-        let entryTouched = false;
-        const previousEntry = existing;
-        const previousSnapshot = existing === undefined ? null : snapshotEntry(existing);
-
-        try {
-          // Validate the incoming module BEFORE touching the working install or
-          // staging temp files; copied modules are verified again from staging.
-          await runEffectHttp(loadHarnessEffect(effectiveDiscovered, settings), {
-            mapError: harnessLoadFailureToHttp,
-            logBuffer: options.logBuffer,
-            label: `install of harness '${effectiveId}'`,
-          });
-          if (copyFrom !== undefined) {
-            const managed = storage.targetFor(effectiveId);
-            if (managed === null) {
-              throw new HttpError(400, 'INVALID_BODY', 'no managed adapter directory is configured');
-            }
-            managedPath = managed;
-            const staging = `${managed}.staging-${Date.now()}-${randomBytes(4).toString('hex')}`;
-            try {
-              const info = await stat(copyFrom);
-              if (info.isDirectory()) await storage.installDirectory(copyFrom, staging);
-              else if (isModuleFile(copyFrom)) await storage.installModule(copyFrom, staging);
-              else throw new HttpError(400, 'INVALID_BODY', 'source must be a directory or a module file');
-              const copied = await describeHarnessPath(staging, 'user');
-              if (copied === null) {
-                throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
-              }
-              const verifiedTarget = effectiveId === copied.id ? copied : { ...copied, id: effectiveId };
-              // Verify the copied module from staging BEFORE moving/removing the
-              // currently working install.
-              await runEffectHttp(loadHarnessEffect(verifiedTarget, settings), {
-                mapError: harnessLoadFailureToHttp,
-                logBuffer: options.logBuffer,
-                label: `install of harness '${effectiveId}'`,
-              });
-              stagedPath = staging;
-              stagedTarget = verifiedTarget;
-            } catch (error) {
-              await storage.uninstall(staging).catch(() => false);
-              throw error;
-            }
-          }
-
-          if (existing !== undefined) {
-            await unload(existing, { force: true });
-            existingUnloaded = true;
-          }
-
-          let target = effectiveDiscovered;
-          if (stagedPath !== null && stagedTarget !== null && managedPath !== null) {
-            const hadManaged = (await stat(managedPath).catch(() => null)) !== null;
-            if (hadManaged) {
-              backupPath = `${managedPath}.rollback-${Date.now()}-${randomBytes(4).toString('hex')}`;
-              await rename(managedPath, backupPath);
-            }
-            try {
-              await rename(stagedPath, managedPath);
-            } catch (error) {
-              if (backupPath !== null) await rename(backupPath, managedPath).catch(() => undefined);
-              backupPath = null;
-              throw error;
-            }
-            swapped = true;
-            stagedPath = null;
-            const copied = await describeHarnessPath(managedPath, 'user');
-            if (copied === null) {
-              throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
-            }
-            target = effectiveId === copied.id ? copied : { ...copied, id: effectiveId };
-          }
-
-          const entry = await upsertDiscovered(target);
-          entryTouched = true;
-          entry.source = placement.packageSpec === undefined ? 'user' : 'npm';
-          entry.record = {
-            ...entry.record,
-            enabled: true,
-            settings,
-            packageSpec: placement.packageSpec ?? null,
-            lastError: null,
-          };
-          const activated = await instantiateAndSwap(entry);
-          if (!activated) {
-            throw new HttpError(
-              400,
-              'INVALID_BODY',
-              entry.error ?? `failed to load harness '${effectiveId}'`,
-            );
-          }
-          persist(entry.record);
-          if (backupPath !== null) {
-            await rm(backupPath, { recursive: true, force: true }).catch(() => undefined);
-            backupPath = null;
-          }
-          entry.probe = await adapters
-            .get(entry.id)
-            .then((info) => info.probe)
-            .catch(() => null);
-
-          const snapshot = await snapshotOf(entry);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
-        } catch (error) {
-          if (stagedPath !== null) {
-            await storage.uninstall(stagedPath).catch(() => false);
-          }
-          if (swapped && managedPath !== null) {
-            await rm(managedPath, { recursive: true, force: true }).catch(() => undefined);
-            if (backupPath !== null) {
-              await rename(backupPath, managedPath).catch(() => undefined);
-            }
-          } else if (backupPath !== null && managedPath !== null) {
-            const hasManaged = (await stat(managedPath).catch(() => null)) !== null;
-            if (!hasManaged) await rename(backupPath, managedPath).catch(() => undefined);
-          }
-          const currentEntry = entries.get(effectiveId);
-          if (existingUnloaded && previousEntry !== undefined && previousSnapshot !== null) {
-            if (currentEntry?.adapter !== null && currentEntry !== undefined) {
-              await adapters.unregister(effectiveId, { force: true }).catch(() => false);
-            }
-            restoreEntry(previousEntry, previousSnapshot);
-            previousEntry.adapter = null;
-            entries.set(effectiveId, previousEntry);
-            persist(previousEntry.record);
-            if (previousEntry.record.enabled) {
-              await instantiateAndSwap(previousEntry).catch((restoreError: unknown) => {
-                log('error', `failed to restore harness '${effectiveId}' after failed install`, {
-                  cause: restoreError instanceof Error ? restoreError.message : String(restoreError),
-                });
-              });
-            }
-          } else if (previousEntry === undefined && entryTouched) {
-            if (currentEntry?.adapter !== null && currentEntry !== undefined) {
-              await adapters.unregister(effectiveId, { force: true }).catch(() => false);
-            }
-            entries.delete(effectiveId);
-            store.remove(effectiveId);
-          }
-          throw error;
-        }
-      },
-    });
-
-    return {
-      adapter: after.adapter as ManagedAdapterSnapshot,
-      preview: null,
-      restartRequired: after.restartRequired,
-    };
-  };
-
-  const resolveLocal = async (request: AdapterInstallRequest): Promise<DiscoveredHarness> => {
-    const target = await classifyInstallSource(request.source, cwd, request.kind);
-    if (target.kind === 'package') {
-      throw new HttpError(
-        400,
-        'INVALID_BODY',
-        'preview needs a local directory or module file; install a package, then probe it',
-      );
-    }
-    const discovered = await describeHarnessPath(target.path, 'user');
-    if (discovered === null) {
-      throw new HttpError(
-        400,
-        'INVALID_BODY',
-        `'${request.source}' is not a harness: no dirijen.adapter.json and no module entry`,
-      );
-    }
-    return discovered;
-  };
+  const registerPluginProvider = createPluginProviderRegistrar({
+    entries,
+    instantiateAndSwap,
+    adapters,
+    log,
+    scheduleDisposal,
+  });
 
   return {
     sources: options.sources,
@@ -711,137 +329,7 @@ export async function createAdapterHarnessManager(
       return readContainedIcon(entry.discovered, relPath);
     },
 
-    registerPluginProvider(pluginId, provider) {
-      const placed = new Map<string, { entry: HarnessEntry; displaced?: HarnessEntry }>();
-      let disposed = false;
-
-      const place = async (adapter: AgentAdapter): Promise<void> => {
-        if (disposed) return;
-        const id = adapter.id;
-        const existing = entries.get(id);
-        if (existing !== undefined && ADAPTER_SOURCE_RANK[existing.source] < ADAPTER_SOURCE_RANK.plugin) {
-          log(
-            'info',
-            `plugin '${pluginId}' adapter '${id}' shadowed by higher-precedence '${existing.source}'`,
-          );
-          return;
-        }
-        const displaced = existing !== undefined && existing.origin !== 'plugin' ? existing : undefined;
-        const entry: HarnessEntry = {
-          id,
-          source: 'plugin',
-          sourcePath: '',
-          origin: 'plugin',
-          pluginId,
-          iconUrls: null,
-          manifest: null,
-          version: `${CONTRACT_VERSION}.0.0`,
-          record: defaultRecord(id),
-          adapter: null,
-          provided: adapter,
-          probe: null,
-          error: null,
-        };
-        entries.set(id, entry);
-        placed.set(id, displaced !== undefined ? { entry, displaced } : { entry });
-        await instantiateAndSwap(entry);
-        if (disposed && entries.get(id) === entry) {
-          if (entry.adapter !== null) {
-            await adapters.unregister(id, { force: true }).catch(() => false);
-          }
-          if (displaced !== undefined) {
-            entries.set(id, displaced);
-            if (displaced.record.enabled) await instantiateAndSwap(displaced);
-          } else {
-            entries.delete(id);
-          }
-        }
-      };
-
-      const initPromise = (async () => {
-        if (provider.createAdapters !== undefined) {
-          const adapters = await provider.createAdapters();
-          for (const adapter of adapters) await place(adapter);
-          return;
-        }
-        if (provider.createAdapterSpecs !== undefined) {
-          const specs = await provider.createAdapterSpecs();
-          if (disposed) return;
-          const { defineExecAdapter } = await import('@dirijen/exec');
-          for (const spec of specs) await place(defineExecAdapter(spec as never));
-          return;
-        }
-        if (disposed) return;
-        const existing = entries.get(provider.id);
-        // Never overwrite a live or discovered entry with an informational-only
-        // provider that carries no adapter implementation (`adapter: null`).
-        if (existing !== undefined) {
-          return;
-        }
-        const displaced: HarnessEntry | undefined = undefined;
-        const entry: HarnessEntry = {
-          id: provider.id,
-          source: 'plugin',
-          sourcePath: '',
-          origin: 'plugin',
-          pluginId,
-          iconUrls: null,
-          manifest:
-            provider.displayName === undefined && provider.description === undefined
-              ? null
-              : {
-                  id: provider.id,
-                  displayName: provider.displayName ?? formatLabel(provider.id),
-                  ...(provider.description === undefined ? {} : { description: provider.description }),
-                  contractVersion: CONTRACT_VERSION,
-                  entry: '',
-                },
-          version: `${CONTRACT_VERSION}.0.0`,
-          record: { ...defaultRecord(provider.id), enabled: true },
-          adapter: null,
-          probe: null,
-          error: null,
-        };
-        entries.set(provider.id, entry);
-        placed.set(provider.id, displaced !== undefined ? { entry, displaced } : { entry });
-      })().catch((error: unknown) => {
-        log('warn', `plugin '${pluginId}' harness provider '${provider.id}' failed`, {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-
-      return () => {
-        disposed = true;
-        const task = (async () => {
-          await initPromise;
-          for (const [id, { entry, displaced }] of placed.entries()) {
-            if (entries.get(id) !== entry) continue;
-            if (entry.adapter !== null) {
-              await adapters.unregister(id, { force: true }).catch(() => false);
-            }
-            if (displaced !== undefined) {
-              entries.set(id, displaced);
-              if (displaced.record.enabled) await instantiateAndSwap(displaced);
-            } else {
-              entries.delete(id);
-            }
-          }
-          placed.clear();
-        })();
-        const fiber = Effect.runFork(
-          Effect.tryPromise(() => task).pipe(
-            Effect.catchCause((cause) =>
-              Effect.sync(() =>
-                log('warn', `plugin '${pluginId}' harness provider disposal failed`, {
-                  cause: Cause.pretty(cause),
-                }),
-              ),
-            ),
-          ),
-        );
-        FiberSet.addUnsafe(disposals, fiber);
-      };
-    },
+    registerPluginProvider,
 
     async preview(request) {
       const discovered = await resolveLocal(request);

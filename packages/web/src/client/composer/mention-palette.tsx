@@ -7,7 +7,10 @@
  * registers a reference — it never spawns or attaches.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { PromptReference, Session } from '@dirijen/web-sdk';
+import { sleep } from '@dirijen/web-sdk';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import { Badge, Button, Kbd, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -87,13 +90,30 @@ export interface MentionPaletteGroup {
   readonly entries: readonly MentionPaletteEntry[];
 }
 
+interface MentionPaletteError {
+  readonly sourceId: string;
+  readonly message: string;
+}
+
+interface MentionPaletteResourceData {
+  readonly groups: readonly MentionPaletteGroup[];
+  readonly errors: readonly MentionPaletteError[];
+}
+
+const EMPTY_MENTION_GROUPS: readonly MentionPaletteGroup[] = [];
+const EMPTY_MENTION_ERRORS: readonly MentionPaletteError[] = [];
+const EMPTY_PALETTE_RESOURCE: MentionPaletteResourceData = {
+  groups: EMPTY_MENTION_GROUPS,
+  errors: EMPTY_MENTION_ERRORS,
+};
+
 export interface MentionPaletteState {
   readonly open: boolean;
   readonly loading: boolean;
   readonly groups: readonly MentionPaletteGroup[];
   readonly entries: readonly MentionPaletteEntry[];
   readonly activeKey: string | null;
-  readonly errors: readonly { readonly sourceId: string; readonly message: string }[];
+  readonly errors: readonly MentionPaletteError[];
   readonly match: MentionMatch | null;
   readonly query: string;
   setActiveKey: (key: string) => void;
@@ -148,12 +168,7 @@ export function useMentionPalette(options: {
     onRegisterReference,
   } = options;
   const [dismissed, setDismissed] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [groups, setGroups] = useState<readonly MentionPaletteGroup[]>([]);
-  const [errors, setErrors] = useState<readonly { sourceId: string; message: string }[]>([]);
   const [activeKey, setActiveKeyState] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
-  const requestSeqRef = useRef(0);
 
   const match = useMemo(() => {
     if (disabled) return null;
@@ -178,42 +193,46 @@ export function useMentionPalette(options: {
     return { sourceContext, specs: [...BUILTIN_MENTION_SOURCES] };
   }, [activeSession, client, search, session]);
 
-  useEffect(() => {
-    void retryNonce;
-    if (match === null || dismissed) {
-      setLoading(false);
-      return;
-    }
-    requestSeqRef.current += 1;
-    const controller = new AbortController();
-    const { sourceContext, specs } = sources;
-    const matchingSpecs = sourceContext === null ? [] : specs.filter((spec) => spec.match(match));
-    const matchingPlugins: Array<{
-      source: MentionPalettePluginSource;
-      match: CompletionMatch;
-    }> = [];
-    for (const source of pluginSources) {
-      const pluginMatch = source.provider.match(text, cursorPos);
-      if (pluginMatch !== null) matchingPlugins.push({ source, match: pluginMatch });
-    }
-    if (matchingSpecs.length === 0 && matchingPlugins.length === 0) {
-      setGroups([]);
-      setErrors([]);
-      setLoading(false);
-      return;
-    }
+  const resource = useAsyncResource<MentionPaletteResourceData>({
+    enabled: match !== null && !dismissed,
+    deps: [match, dismissed, pluginSources, sources, text, cursorPos],
+    initialData: EMPTY_PALETTE_RESOURCE,
+    onSuccess: (result) => {
+      setActiveKeyState((previous) => {
+        const all = result.groups.flatMap((group) => group.entries);
+        if (previous !== null && all.some((entry) => entry.key === previous && !entry.disabled)) {
+          return previous;
+        }
+        return all.find((entry) => !entry.disabled)?.key ?? null;
+      });
+    },
+    formatError: (caught) => errorMessage(caught),
+    load: async ({ signal }) => {
+      if (match === null) return EMPTY_PALETTE_RESOURCE;
+      const { sourceContext, specs } = sources;
+      const matchingSpecs = sourceContext === null ? [] : specs.filter((spec) => spec.match(match));
+      const matchingPlugins: Array<{
+        source: MentionPalettePluginSource;
+        match: CompletionMatch;
+      }> = [];
+      for (const source of pluginSources) {
+        const pluginMatch = source.provider.match(text, cursorPos);
+        if (pluginMatch !== null) matchingPlugins.push({ source, match: pluginMatch });
+      }
+      if (matchingSpecs.length === 0 && matchingPlugins.length === 0) {
+        return EMPTY_PALETTE_RESOURCE;
+      }
 
-    let cancelled = false;
-    const debounceMs = match.prefix === 'plain' && match.term !== '' ? 75 : 0;
-    setLoading(true);
+      const debounceMs = match.prefix === 'plain' && match.term !== '' ? 75 : 0;
+      if (debounceMs > 0) await sleep(debounceMs, signal);
+      if (signal.aborted) return EMPTY_PALETTE_RESOURCE;
 
-    const execute = async (): Promise<void> => {
       const nextGroups: MentionPaletteGroup[] = [];
-      const nextErrors: Array<{ sourceId: string; message: string }> = [];
+      const nextErrors: MentionPaletteError[] = [];
       const results = await Promise.allSettled(
         matchingSpecs.map(async (spec) => {
-          const items = await spec.load(match, sourceContext as MentionSourceContext, controller.signal);
-          if (cancelled || controller.signal.aborted) {
+          const items = await spec.load(match, sourceContext as MentionSourceContext, signal);
+          if (signal.aborted) {
             return { spec, items, entries: [] as PaletteEntryInternal[] } as const;
           }
           const entries: PaletteEntryInternal[] = [];
@@ -238,7 +257,7 @@ export function useMentionPalette(options: {
           return { spec, items, entries } as const;
         }),
       );
-      if (cancelled || controller.signal.aborted) return;
+      if (signal.aborted) return EMPTY_PALETTE_RESOURCE;
 
       // Built-in groups in source order, including empty groups with their
       // group metadata so the palette can show the catalog setup card.
@@ -250,7 +269,7 @@ export function useMentionPalette(options: {
           entriesBySource.set(spec.id, result.value.entries);
         } else {
           entriesBySource.set(spec.id, []);
-          const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+          const message = errorMessage(result.reason);
           nextErrors.push({ sourceId: spec.id, message });
         }
       });
@@ -272,7 +291,7 @@ export function useMentionPalette(options: {
         matchingPlugins.map(async ({ source, match: pluginMatch }) => {
           let items: readonly unknown[];
           try {
-            items = await source.provider.loadItems(pluginMatch, controller.signal);
+            items = await source.provider.loadItems(pluginMatch, signal);
           } catch {
             items = [];
           }
@@ -289,7 +308,7 @@ export function useMentionPalette(options: {
           return { source, entries };
         }),
       );
-      if (cancelled || controller.signal.aborted) return;
+      if (signal.aborted) return EMPTY_PALETTE_RESOURCE;
       for (const result of pluginResults) {
         if (result.status !== 'fulfilled' || result.value.entries.length === 0) continue;
         nextGroups.push({
@@ -300,32 +319,12 @@ export function useMentionPalette(options: {
         });
       }
 
-      setGroups(nextGroups);
-      setErrors(nextErrors);
-      setActiveKeyState((previous) => {
-        const all = nextGroups.flatMap((group) => group.entries);
-        if (previous !== null && all.some((entry) => entry.key === previous && !entry.disabled)) {
-          return previous;
-        }
-        return all.find((entry) => !entry.disabled)?.key ?? null;
-      });
-      setLoading(false);
-    };
-
-    const timer =
-      debounceMs > 0
-        ? setTimeout(() => {
-            void execute();
-          }, debounceMs)
-        : null;
-    if (timer === null) void execute();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [dismissed, match, pluginSources, retryNonce, sources, text, cursorPos]);
+      return { groups: nextGroups, errors: nextErrors };
+    },
+  });
+  const groups = resource.data?.groups ?? EMPTY_MENTION_GROUPS;
+  const errors = resource.data?.errors ?? EMPTY_MENTION_ERRORS;
+  const loading = resource.loading;
 
   const entries = useMemo(() => groups.flatMap((group) => group.entries), [groups]);
 
@@ -443,7 +442,7 @@ export function useMentionPalette(options: {
     setActiveKey,
     accept,
     drillIntoDirectory,
-    retry: () => setRetryNonce((value) => value + 1),
+    retry: resource.retry,
     dismiss: () => setDismissed(true),
     reset: () => {
       setDismissed(false);

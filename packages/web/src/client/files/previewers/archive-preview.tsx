@@ -1,9 +1,10 @@
-import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Alert, AlertDescription, Badge, SearchInput } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
-import { formatBytes } from './registry-types.ts';
+
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
@@ -31,7 +32,9 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
     setError(null);
 
     if (file.size !== undefined && file.size > MAX_ARCHIVE_FETCH_BYTES) {
-      setError(`Archive exceeds ${formatBytes(MAX_ARCHIVE_FETCH_BYTES)} inline inspection limit.`);
+      setError(
+        `Archive exceeds ${formatFileSize(MAX_ARCHIVE_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline inspection limit.`,
+      );
       return () => controller.abort();
     }
 
@@ -46,7 +49,7 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Failed to inspect archive.');
+        setError(errorMessage(err, 'Failed to inspect archive.'));
       });
 
     return () => controller.abort();
@@ -154,11 +157,13 @@ export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: Archive
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground">
-                        {entry.isDirectory ? '—' : formatBytes(entry.size)}
+                        {entry.isDirectory
+                          ? '—'
+                          : (formatFileSize(entry.size, { empty: '—', preciseKb: true }) ?? '—')}
                       </td>
                       <td className="hidden whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground @[28rem]/inspector:table-cell">
                         {entry.compressedSize !== null && !entry.isDirectory
-                          ? formatBytes(entry.compressedSize)
+                          ? (formatFileSize(entry.compressedSize, { empty: '—', preciseKb: true }) ?? '—')
                           : '—'}
                       </td>
                     </tr>

@@ -6,6 +6,7 @@ import type {
   GitPanelScope,
   Session,
 } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGitApi } from '../hooks/app-context.tsx';
 import { gitPanelSummary, groupGitPanelFiles } from './git-panel-view.ts';
@@ -85,7 +86,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
       setHistory({
         commits: [],
         loading: false,
-        message: err instanceof Error ? err.message : 'Unable to load git history',
+        message: errorMessage(err, 'Unable to load git history'),
       });
     }
   }, [client, sessionId]);
@@ -168,7 +169,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         patches: '',
         fragments: [],
         loading: false,
-        message: err instanceof Error ? err.message : 'Unable to load git status',
+        message: errorMessage(err, 'Unable to load git status'),
       });
     }
   }, [client, scope, sessionId]);
@@ -318,7 +319,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
             {
               path: targetPath,
               state: 'error',
-              reason: err instanceof Error ? err.message : 'Unable to load file diff',
+              reason: errorMessage(err, 'Unable to load file diff'),
             },
           ],
         }));

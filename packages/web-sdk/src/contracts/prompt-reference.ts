@@ -1,9 +1,9 @@
 /**
  * Portable prompt-reference model for mentioning files, line ranges, git diff
- * selections, and prior sessions inside the web composer.
+ * selections, prior sessions, and plugin-defined reference kinds inside the web
+ * composer. Kind-specific validation/formatting lives in the pluggable registry
+ * (`prompt-reference-kinds.ts`), never in a hardcoded union here.
  */
-
-import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/protocol';
 
 export interface MentionLineRange {
   readonly start: number;
@@ -27,14 +27,16 @@ export interface MentionTarget {
 
 export type AgentCostTier = 'free' | 'economy' | 'standard' | 'frontier';
 
-export type PromptReferenceKind =
-  | 'file'
-  | 'directory'
-  | 'selection'
-  | 'git-diff'
-  | 'session'
-  | 'agent-session'
-  | 'agent-profile';
+/**
+ * Open prompt-reference kind. Core owns the built-in kinds (`file`,
+ * `directory`, `selection`, `git-diff`, `session`, `agent-session`,
+ * `agent-profile`), while plugins register their own kinds (for example
+ * `annotation`) through `@dirijen/web-sdk/server` without core edits.
+ */
+export type PromptReferenceKind = string;
+
+/** JSON-serializable, kind-specific display/validation payload. */
+export type PromptReferenceData = Readonly<Record<string, unknown>>;
 
 export interface AgentAttachOptions {
   readonly role?: string;
@@ -91,6 +93,8 @@ export interface PromptReference {
   readonly costTier?: AgentCostTier | undefined;
   /** Agent delegation targets only: per-target attach/spawn configuration. */
   readonly agentOptions?: AgentTargetOptions | undefined;
+  /** Kind-specific structured payload validated by the registered kind spec. */
+  readonly data?: PromptReferenceData | undefined;
 }
 
 export interface AgentSessionTargetReference extends PromptReference {
@@ -112,6 +116,8 @@ export interface PromptReferenceInput extends Partial<Omit<MentionTarget, 'label
   readonly kind: PromptReferenceKind;
   readonly name?: string | undefined;
   readonly label: string;
+  /** Optional target path; defaults to `label` for file-like references. */
+  readonly path?: string | undefined;
   readonly token?: string | undefined;
   readonly id?: string | undefined;
   /** Session mentions and agent-session targets: required for those kinds. */
@@ -128,6 +134,12 @@ export interface PromptReferenceInput extends Partial<Omit<MentionTarget, 'label
   readonly costTier?: AgentCostTier | undefined;
   /** Agent targets only: attach/spawn options. */
   readonly agentOptions?: AgentTargetOptions | undefined;
+  /** Optional pre-rendered context block for plugin-defined kinds. */
+  readonly serialized?: string | undefined;
+  /** Optional explicit display detail for plugin-defined kinds. */
+  readonly detail?: string | undefined;
+  /** Kind-specific structured payload validated by the registered kind spec. */
+  readonly data?: PromptReferenceData | undefined;
 }
 
 function fingerprint(value: string): string {
@@ -352,39 +364,64 @@ export function isCoordinationTargetReference(ref: Pick<PromptReference, 'kind'>
   return ref.kind === 'agent-session' || ref.kind === 'agent-profile';
 }
 
+const FILE_LIKE_KINDS: ReadonlySet<string> = new Set(['file', 'directory', 'selection', 'git-diff']);
+
+function sanitizeReferenceData(data: PromptReferenceData | undefined): PromptReferenceData | undefined {
+  if (data === undefined) return undefined;
+  const cleaned: Record<string, unknown> = { ...data };
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+/**
+ * Build a prompt reference for any kind. Built-in session/agent kinds keep
+ * their specialized serializers; file-like built-ins use path tokens; any
+ * plugin-defined kind supplies its own `serialized` block and generic `data`.
+ */
 export function buildPromptReference(input: PromptReferenceInput): PromptReference | null {
+  const kind = input.kind.trim();
+  if (kind === '') return null;
   const label = input.label.trim();
   if (label === '') return null;
-  if (input.kind === 'session') return buildSessionPromptReference(input, label);
-  if (input.kind === 'agent-session') return buildAgentSessionTargetReference(input);
-  if (input.kind === 'agent-profile') return buildAgentProfileTargetReference(input);
+  if (kind === 'session') return buildSessionPromptReference({ ...input, kind }, label);
+  if (kind === 'agent-session') return buildAgentSessionTargetReference({ ...input, kind });
+  if (kind === 'agent-profile') return buildAgentProfileTargetReference({ ...input, kind });
   const context = input.context?.trim();
+  const path = input.path?.trim() || label;
+  if (path === '') return null;
   const header = mentionHeader({
     label,
     ...(input.range !== undefined ? { range: input.range } : {}),
     ...(context !== undefined && context !== '' ? { context } : {}),
   });
   if (header === '') return null;
-  const serialized = mentionReference({
-    label,
-    ...(input.range !== undefined ? { range: input.range } : {}),
-    ...(context !== undefined && context !== '' ? { context } : {}),
-    ...(input.text !== undefined ? { text: input.text } : {}),
-  });
-  const baseName = input.name?.trim() || `${fileNameFromLabel(label)}${rangeSuffix(input.range)}`;
-  const rawToken = input.token?.trim() || `@${fileNameFromLabel(label)}${rangeSuffix(input.range)}`;
+  const serialized =
+    input.serialized?.trim() ||
+    mentionReference({
+      label,
+      ...(input.range !== undefined ? { range: input.range } : {}),
+      ...(context !== undefined && context !== '' ? { context } : {}),
+      ...(input.text !== undefined ? { text: input.text } : {}),
+    });
+  const fileLike = FILE_LIKE_KINDS.has(kind);
+  const baseName =
+    input.name?.trim() || (fileLike ? `${fileNameFromLabel(label)}${rangeSuffix(input.range)}` : label);
+  const rawToken =
+    input.token?.trim() ||
+    (fileLike ? `@${fileNameFromLabel(label)}${rangeSuffix(input.range)}` : `@${kind}:${tokenSlug(label)}`);
   const token = rawToken.startsWith('@') ? rawToken : `@${rawToken}`;
+  const data = sanitizeReferenceData(input.data);
   return {
-    id: input.id?.trim() || fingerprint(`${input.kind}|${serialized}`),
-    kind: input.kind,
+    id: input.id?.trim() || fingerprint(`${kind}|${serialized}`),
+    kind,
     name: baseName,
-    detail: header,
+    detail: input.detail?.trim() || header,
     token,
-    path: label,
+    path,
     ...(input.range !== undefined ? { range: input.range } : {}),
     ...(context !== undefined && context !== '' ? { context } : {}),
     serialized,
     ...(input.text !== undefined && input.text !== '' ? { snippet: input.text } : {}),
+    ...(data !== undefined ? { data } : {}),
   };
 }
 
@@ -439,6 +476,7 @@ export function removeReferenceToken(text: string, reference: PromptReference): 
  * the token is not inline in the prose.
  */
 export function findReferenceTokenIndex(text: string, token: string): number {
+  if (token.trim() === '') return -1;
   const pattern = tokenPattern(token);
   const match = pattern.exec(text);
   return match?.index ?? -1;
@@ -566,104 +604,7 @@ export function orderPromptReferences<T extends Pick<PromptReference, 'token'>>(
 }
 
 /** Normalize a workspace path relative to `cwd` when inside it. */
-export function relativeReferencePath(path: string, cwd?: string | undefined): string {
-  const target = path.trim();
-  if (target === '' || !cwd) return target;
-  const normalizedTarget = target.replace(/\\/g, '/');
-  const trailingSlash = /\/+$/.test(normalizedTarget);
-  const trimmedTarget = normalizedTarget.replace(/\/+$/, '');
-  const normalizedCwd = cwd.trim().replace(/\\/g, '/').replace(/\/+$/, '');
-  if (normalizedCwd === '') return hasTrailingSlash(target) ? `${trimmedTarget}/` : trimmedTarget;
-  if (trimmedTarget === normalizedCwd) {
-    const leaf = fileNameFromLabel(target);
-    return trailingSlash && !leaf.endsWith('/') ? `${leaf}/` : leaf;
-  }
-  if (trimmedTarget.startsWith(`${normalizedCwd}/`)) {
-    const rel = trimmedTarget.slice(normalizedCwd.length + 1);
-    return trailingSlash && !rel.endsWith('/') ? `${rel}/` : rel;
-  }
-  return trailingSlash ? `${trimmedTarget}/` : trimmedTarget;
-}
-
-function hasTrailingSlash(value: string): boolean {
-  return /[\\/]$/.test(value.trim());
-}
-
-const REFERENCE_KIND_LABELS: Record<'file' | 'directory' | 'selection' | 'git-diff', string> = {
-  file: 'File',
-  directory: 'Directory',
-  selection: 'Code selection',
-  'git-diff': 'Git diff',
-};
-
-const REFERENCED_CONTEXT_NOTE =
-  'User-referenced files, folders, code selections, and diffs. Paths are relative to the session workspace unless absolute.';
-
-/** Keep untrusted reference text from closing or spoofing the surrounding prompt block. */
-function neutralizePromptBlockTags(text: string): string {
-  return text.replace(
-    /<(\/?)\s*(dirijen_referenced_context|reference)\b/gi,
-    (_match, slash: string, tag: string) => `‹${slash}${tag}`,
-  );
-}
-
-/**
- * Format non-session prompt references (`file`, `directory`, `selection`, `git-diff`) into a
- * clean, unambiguous `<dirijen_referenced_context>` block for the harness without
- * mutating the user's visible prompt prose. Each item is a custom inner tag.
- */
-export function formatPromptReferencesContext(
-  references: readonly Pick<
-    PromptReference,
-    'kind' | 'name' | 'detail' | 'path' | 'range' | 'context' | 'snippet' | 'excerpt'
-  >[],
-  opts?: { readonly cwd?: string | undefined },
-): string | undefined {
-  const items = references.filter(
-    (
-      ref,
-    ): ref is typeof ref & {
-      kind: 'file' | 'directory' | 'selection' | 'git-diff';
-    } =>
-      ref.kind === 'file' || ref.kind === 'directory' || ref.kind === 'selection' || ref.kind === 'git-diff',
-  );
-  if (items.length === 0) return undefined;
-  const block = createDirijenBlockPrompt('referenced_context', {
-    note: REFERENCED_CONTEXT_NOTE,
-  });
-  for (const [idx, ref] of items.entries()) {
-    const kindLabel = REFERENCE_KIND_LABELS[ref.kind];
-    const rawName = ref.name.trim();
-    const rel = relativeReferencePath(ref.path, opts?.cwd);
-    const suffix = rangeSuffix(ref.range);
-    const displayTarget = neutralizePromptBlockTags(`${rel || rawName}${suffix}`);
-    const metaParts: string[] = [];
-    if (ref.path && rel !== ref.path) metaParts.push(`path: ${neutralizePromptBlockTags(ref.path)}`);
-    if (ref.context) metaParts.push(neutralizePromptBlockTags(ref.context));
-    const meta = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : '';
-    const header = `[${idx + 1}] ${kindLabel}: ${displayTarget}${meta}`;
-    const attrs: Record<string, string | number> = {
-      index: idx + 1,
-      kind: ref.kind,
-    };
-    if (rawName !== '') attrs['name'] = rawName;
-    const targetPath = rel || rawName;
-    if (targetPath !== '') attrs['path'] = targetPath;
-    if (ref.path && rel !== ref.path) attrs['absolute-path'] = ref.path;
-    if (ref.range) {
-      attrs['start'] = ref.range.start;
-      attrs['end'] = ref.range.end;
-    }
-    if (ref.context !== undefined && ref.context.trim() !== '') {
-      attrs['context'] = ref.context.trim();
-    }
-    const body = neutralizePromptBlockTags((ref.snippet ?? ref.excerpt ?? '').trim());
-    const fence = body === '' ? undefined : fenceFor(body);
-    const renderedBody = fence === undefined ? header : `${header}\n${fence}\n${body}\n${fence}`;
-    createDirijenCustomBlock(block, 'reference', { attributes: attrs, body: renderedBody });
-  }
-  return block.render();
-}
+export { relativeReferencePath } from '@dirijen/runtime/prompt-block';
 
 /**
  * Keep only references whose `@token` is still present in `text` (when tokens are

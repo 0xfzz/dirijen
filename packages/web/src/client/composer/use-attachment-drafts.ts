@@ -160,6 +160,40 @@ export function useAttachmentDrafts(
     [],
   );
 
+  /** Insert an already-uploaded attachment (plugin/host injection) without re-uploading. */
+  const addUploadedDraft = useCallback((uploaded: UploadedAttachment): boolean => {
+    if (draftsRef.current.some((item) => item.uploaded?.id === uploaded.id)) return false;
+    nextDraftKeyRef.current += 1;
+    const key = `draft_${nextDraftKeyRef.current}`;
+    activeDraftKeysRef.current.add(key);
+    setDrafts((current) => [
+      ...current,
+      {
+        key,
+        name: uploaded.name,
+        mediaType: uploaded.mediaType,
+        size: uploaded.size,
+        uploaded,
+        uploading: false,
+      },
+    ]);
+    return true;
+  }, []);
+
+  const removeUploadedDraftsByAttachmentId = useCallback((attachmentId: string): boolean => {
+    let removed = false;
+    setDrafts((current) => {
+      const next = current.filter((item) => {
+        if (item.uploaded?.id !== attachmentId) return true;
+        activeDraftKeysRef.current.delete(item.key);
+        removed = true;
+        return false;
+      });
+      return removed ? next : current;
+    });
+    return removed;
+  }, []);
+
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLElement>): void => {
       const items = event.clipboardData?.items;
@@ -229,6 +263,8 @@ export function useAttachmentDrafts(
     hasAttachmentErrors,
     stageFiles,
     removeDraft,
+    addUploadedDraft,
+    removeUploadedDraftsByAttachmentId,
     consumeSubmittedDrafts,
     restoreSubmittedDrafts,
     handlePaste,

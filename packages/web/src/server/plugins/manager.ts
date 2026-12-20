@@ -10,9 +10,11 @@
  * plugin that throws is quarantined (`error`) without aborting the rest.
  */
 
+import { importContainedModule, resolveContainedEntry } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
-import { CONTRACT_VERSION } from '@dirijen/protocol';
+import { CONTRACT_VERSION, errorMessage } from '@dirijen/protocol';
 import type { PluginCapability } from '@dirijen/web-sdk';
+import { registerPromptReferenceKind } from '@dirijen/web-sdk';
 import type {
   PluginFilesService,
   PluginGitService,
@@ -45,7 +47,6 @@ import * as gitService from '../git/git-panel.ts';
 import type { HarnessProvider } from '../harness-registry.ts';
 import type { AdapterHarnessManager } from '../harnesses/manager.ts';
 import type { LogBuffer } from '../log-buffer.ts';
-import { importContainedModule, resolveContainedEntry } from '../shared/module-loader.ts';
 import { registerBlockFormatter, toMarkdown } from '../transcript-markdown.ts';
 import { discoverPlugins, type PluginSource } from './discovery.ts';
 import { type PluginBootHook, PluginBootHookError, PluginBootTimeoutError } from './errors.ts';
@@ -166,7 +167,7 @@ export async function discoverPluginHarnessProviders(options: {
         level: 'warn',
         source: 'web',
         message: `failed to pre-load harness provider plugin '${plugin.id}'`,
-        data: { error: error instanceof Error ? error.message : String(error) },
+        data: { error: errorMessage(error) },
       });
     }
   }
@@ -324,7 +325,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
           pluginId,
           hook,
           cause,
-          message: `plugin '${pluginId}' ${hook} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+          message: `plugin '${pluginId}' ${hook} failed: ${errorMessage(cause)}`,
         }),
     }).pipe(
       Effect.timeoutOrElse({
@@ -548,7 +549,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
                 level: 'error',
                 source: 'web',
                 message: `plugin '${pluginId}' events.onPublish hook threw`,
-                data: { error: error instanceof Error ? error.message : String(error) },
+                data: { error: errorMessage(error) },
               });
             });
         },
@@ -575,6 +576,18 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
             return registerCleanup(dispose);
           },
         }),
+      },
+      promptReferences: {
+        register(spec, registerOpts) {
+          assertActivationOpen(pluginId);
+          assertCap('composer:providers', `register prompt reference kind '${spec.kind}'`);
+          const dispose = registerPromptReferenceKind(spec, {
+            pluginId,
+            layer: manager.get(pluginId).layer as 'user' | 'builtin',
+            ...(registerOpts?.priority !== undefined ? { priority: registerOpts.priority } : {}),
+          });
+          return registerCleanup(dispose);
+        },
       },
       routes: {
         mount(path, subApp) {

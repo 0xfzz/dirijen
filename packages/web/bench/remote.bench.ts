@@ -27,7 +27,6 @@ import {
   WEB_ROOT,
 } from './lib/runner.ts';
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface RawHttpResult {
   readonly status: number;
@@ -309,7 +308,7 @@ async function collectSseFrameSizes(
       } else if (sizes.length > 0 && Date.now() - quietSince >= 300) {
         break;
       }
-      await sleep(10);
+      await Bun.sleep(10);
     }
     return { sizes, frames: sizes.length };
   } finally {

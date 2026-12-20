@@ -1,4 +1,5 @@
 import type { AdapterSummary, Session } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import {
   resolveScopedCapability,
   TextBufferCapabilityToken,
@@ -202,10 +203,7 @@ export function SessionPane({
       try {
         await client.stopTask(session.id, task.taskId);
       } catch (error) {
-        toast.push(
-          error instanceof Error ? error.message : `Could not mark task ${task.taskId} cancelled.`,
-          'destructive',
-        );
+        toast.push(errorMessage(error, `Could not mark task ${task.taskId} cancelled.`), 'destructive');
         return;
       }
     }

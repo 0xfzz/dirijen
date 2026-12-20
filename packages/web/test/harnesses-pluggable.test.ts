@@ -623,7 +623,7 @@ test('discoverHarnesses falls back to host root for builtin adapters when launch
   assert.equal(
     builtins.some((entry) => entry.id === 'utils'),
     false,
-    'shared helper package adapter-utils must not be discovered as a harness',
+    'shared helper package harness-kit must not be discovered as a harness',
   );
 });
 
@@ -637,12 +637,12 @@ test('discoverHarnesses skips builtin adapter-* packages without a manifest', as
   await mkdir(join(validDir, 'src'), { recursive: true });
   await writeFile(
     join(helperDir, 'package.json'),
-    JSON.stringify({ name: '@dirijen/adapter-helpers', main: './src/index.ts' }),
+    JSON.stringify({ name: '@example/harness-helpers', main: './src/index.ts' }),
   );
   await writeFile(join(helperDir, 'src', 'index.ts'), 'export const helper = () => 1;\n');
   await writeFile(
     join(validDir, 'package.json'),
-    JSON.stringify({ name: '@dirijen/adapter-valid', main: './src/index.ts' }),
+    JSON.stringify({ name: '@example/harness-valid', main: './src/index.ts' }),
   );
   await writeFile(
     join(validDir, 'dirijen.adapter.json'),

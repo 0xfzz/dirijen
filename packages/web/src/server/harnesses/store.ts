@@ -8,6 +8,7 @@
  */
 
 import type { SqlDatabase } from '@dirijen/web-sdk/server';
+import * as v from 'valibot';
 
 export interface HarnessStateRecord {
   readonly id: string;
@@ -38,12 +39,12 @@ interface HarnessRow {
   updated_at: number;
 }
 
+const SettingsSchema = v.record(v.string(), v.unknown());
+
 function parseSettings(json: string): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(json) as unknown;
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    const parsed = v.safeParse(SettingsSchema, JSON.parse(json) as unknown);
+    return parsed.success ? parsed.output : {};
   } catch {
     return {};
   }

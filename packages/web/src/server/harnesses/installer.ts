@@ -2,10 +2,10 @@
  * Harness install-source classification and package-root resolution.
  */
 
-import { stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stat } from '@dirijen/platform/fs';
 import { HttpError } from '@dirijen/web-sdk/server';
 
 export type InstallTarget =

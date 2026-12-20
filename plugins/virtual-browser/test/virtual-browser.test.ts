@@ -196,6 +196,29 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
   assert.equal(jpeg[0], 0xff, 'frame is JPEG (SOI)');
   assert.equal(jpeg[1], 0xd8, 'frame is JPEG (SOI)');
 
+  // Lossless PNG screenshot for annotation, with source metadata.
+  const screenshotRes = await fetch(`${server.url}${API}/screenshot`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(screenshotRes.status, 200);
+  const screenshot = (await screenshotRes.json()) as {
+    pngBase64: string;
+    width: number;
+    height: number;
+    url: string;
+    title: string;
+    capturedAt: number;
+  };
+  const png = Buffer.from(screenshot.pngBase64, 'base64');
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(screenshot.width, 1280);
+  assert.equal(screenshot.height, 800);
+  assert.ok(screenshot.url.startsWith(target.url));
+  assert.equal(screenshot.title, 'hello-local');
+  assert.ok(screenshot.capturedAt > 0);
+
   // Mouse: click the button (known geometry in the 1280x800 viewport).
   await post('/input', { type: 'mouse', action: 'down', x: 180, y: 122, button: 'left', clickCount: 1 });
   await post('/input', { type: 'mouse', action: 'up', x: 180, y: 122, button: 'left', clickCount: 1 });
@@ -236,7 +259,7 @@ test('routes return 409 CONFLICT for reload/back/forward when stopped', async ()
     },
   } as never);
   assert.ok(mounted, 'onStart mounts Hono routes');
-  for (const path of ['/reload', '/back', '/forward']) {
+  for (const path of ['/reload', '/back', '/forward', '/screenshot']) {
     const res = await mounted.request(path, { method: 'POST' });
     assert.equal(res.status, 409, `${path} should return 409 when stopped`);
   }

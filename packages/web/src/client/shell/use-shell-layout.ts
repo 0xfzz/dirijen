@@ -1,11 +1,8 @@
+import { clamp } from '@dirijen/web-sdk';
 import type { ShellLayout } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useGroupRef } from 'react-resizable-panels';
 import { DEFAULT_SIZES, PANEL_IDS } from '../templates/workspace-shell-template.tsx';
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 /** Resolve persisted split fractions into a full requested layout for the current visible panels. */
 export function resolveGroupLayout(

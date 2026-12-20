@@ -128,6 +128,10 @@
     animation-timing-function: ease-in-out;
   }
 
+  .crew-dock[data-world="aquarium"] {
+    background: color-mix(in oklab, var(--card) 82%, #38bdf8 8%);
+  }
+
   @keyframes aquarium-crew-rise {
     0% {
       transform: translateY(0) translateX(0) scale(0.8);

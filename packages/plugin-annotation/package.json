@@ -1,0 +1,32 @@
+{
+  "name": "@dirijen/plugin-annotation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional image-annotation toolkit for Dirijen plugins: geometry, history, canvas editor, and prompt serialization. Never imported by the web host or SDK.",
+  "license": "MIT",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "peerDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@dirijen/web-sdk": "^0.1.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@types/react": "^19",
+    "typescript": "^7.1.2"
+  }
+}

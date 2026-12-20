@@ -5,9 +5,9 @@
  * PLAN §9 asks for "one headless-browser pass over the real server — session flow,
  * held turn with Queue, and a fixture harness declaring every capability", and §7
  * makes that the v1 definition of done (FR-11). The production entrypoint
- * (`server.ts`) installs the four real wrappers, which need Claude Code / Codex /
- * OpenCode / Antigravity to actually be installed and authenticated — fine for a
- * user, useless for a repeatable check.
+ * (`server.ts`) discovers whichever wrappers are installed, which need their host
+ * CLIs to actually be installed and authenticated — fine for a user, useless for
+ * a repeatable check.
  *
  * So this boots the *same* server, with the *same* wire, and swaps only the
  * harness. Core is real, persistence is real, SSE is real; the thing on the other
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
     port,
     stateDir,
     ...(password ? { password } : { noAuth: true }),
-    // Replace the real wrappers entirely: this server offers exactly one harness,
+    // Replace discovered wrappers entirely: this server offers exactly one harness,
     // and it is the fixture. Nothing here is special-cased in the wire or core.
     wrappers: { adapters: [], adapterSpecs: [] },
     adapterSpecs: [spec],

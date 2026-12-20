@@ -7,8 +7,9 @@
  * parent workspace.
  */
 
-import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync } from '@dirijen/platform/fs';
+import { errorMessage } from '@dirijen/protocol';
 import type { Subworkspace } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { defaultGitRunner, type GitRunner } from './git-runner.ts';
@@ -257,7 +258,7 @@ export async function createGitWorktree(
   try {
     await execGitStdout(mainEntry.repoRoot, args, { timeoutMs: 10_000 });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     throw new HttpError(409, 'INVALID_STATE', `could not create git worktree '${branch}': ${detail}`);
   }
 
@@ -296,7 +297,7 @@ export async function removeGitWorktree(worktreeDir: string, force = false): Pro
   try {
     await execGitStdout(entry.repoRoot, args, { timeoutMs: 10_000 });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     throw new HttpError(
       409,
       'INVALID_STATE',

@@ -3,7 +3,7 @@ import type { Model } from '@dirijen/web-sdk';
 /**
  * Model search is token based, not a single substring probe: model ids carry
  * provider, family, version, and variant in separate segments, so "deep open"
- * must find `opencode-go/deepseek-v4.1-flash`.
+ * must find `vendor/model-x`.
  */
 
 interface SearchField {

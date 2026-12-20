@@ -4,7 +4,8 @@
  * process), starts on first open, and auto-stops after an idle window, so
  * "lightweight" is the steady state rather than a mode.
  */
-import { rm } from 'node:fs/promises';
+import { rm } from '@dirijen/platform/fs';
+import { errorMessage } from '@dirijen/web-sdk';
 import {
   browserMissingMessage,
   CdpClient,
@@ -15,6 +16,7 @@ import {
 import {
   type BrowserFrameResponse,
   type BrowserInputEvent,
+  type BrowserScreenshotResponse,
   type BrowserState,
   type BrowserStatus,
   clampViewport,
@@ -209,6 +211,28 @@ export class VirtualBrowserSession {
     if (this.#state === 'running') await this.#applyViewport();
     this.#touch();
     return this.getStatus();
+  }
+
+  /** Capture the currently rendered page as a lossless PNG for annotation. */
+  async captureScreenshot(): Promise<BrowserScreenshotResponse> {
+    this.#requirePage();
+    await this.#refreshTitle();
+    const result = await this.#page('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    const pngBase64 = typeof result['data'] === 'string' ? result['data'] : '';
+    if (pngBase64 === '') throw new Error('Chromium returned an empty screenshot.');
+    this.#touch();
+    return {
+      pngBase64,
+      width: this.#viewport.width,
+      height: this.#viewport.height,
+      url: this.#url,
+      title: this.#title,
+      capturedAt: Date.now(),
+    };
   }
 
   async applyInput(event: BrowserInputEvent): Promise<void> {
@@ -429,7 +453,7 @@ export class VirtualBrowserSession {
       }
       this.log?.(`virtual browser started (${executablePath}) at ${this.#url}`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.#state = 'error';
       this.#lastError = message;
       this.#screencastActive = false;
@@ -637,7 +661,7 @@ export class VirtualBrowserSession {
       // Keep #screencastActive as-is: a failed (re)start during a viewport
       // change leaves the previous screencast running, and a failed first
       // start is retried on the next Page.loadEventFired.
-      this.log?.(`screencast start deferred: ${error instanceof Error ? error.message : String(error)}`);
+      this.log?.(`screencast start deferred: ${errorMessage(error)}`);
     }
   }
 

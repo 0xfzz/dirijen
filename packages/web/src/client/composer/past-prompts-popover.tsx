@@ -1,5 +1,7 @@
 import type { PromptHistoryEntry, Session } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
   AlertDescription,
@@ -25,6 +27,8 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 
 type HistoryScope = 'session' | 'workspace' | 'all';
 
+const EMPTY_PROMPTS: PromptHistoryEntry[] = [];
+
 interface PastPromptsProps {
   client: Pick<SessionApi, 'promptHistory'>;
   session: Session | undefined;
@@ -44,46 +48,29 @@ function PastPromptsPanel({
 }) {
   const [scope, setScope] = useState<HistoryScope>(() => (session ? 'session' : 'all'));
   const [query, setQuery] = useState('');
-  const [items, setItems] = useState<PromptHistoryEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce forces a re-fetch
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    setLoading(true);
-    setError(null);
-    const trimmed = query.trim();
-    void client
-      .promptHistory({
+  const resource = useAsyncResource<PromptHistoryEntry[]>({
+    enabled: open,
+    deps: [client, query, scope, session],
+    initialData: EMPTY_PROMPTS,
+    resetOnError: true,
+    onSuccess: () => setActiveIndex(0),
+    formatError: (err) => errorMessage(err, 'Could not load past prompts.'),
+    load: () => {
+      const trimmed = query.trim();
+      return client.promptHistory({
         ...(scope === 'session' && session ? { sessionId: session.id } : {}),
         ...(scope === 'workspace' && session ? { workspaceId: session.workspaceId } : {}),
         ...(trimmed !== '' ? { q: trimmed } : {}),
         limit: 50,
-      })
-      .then((list) => {
-        if (live) {
-          setItems(list);
-          setActiveIndex(0);
-        }
-      })
-      .catch((err: unknown) => {
-        if (live) {
-          setItems([]);
-          setError(err instanceof Error ? err.message : 'Could not load past prompts.');
-        }
-      })
-      .finally(() => {
-        if (live) setLoading(false);
       });
-    return () => {
-      live = false;
-    };
-  }, [client, open, query, retryNonce, scope, session]);
+    },
+  });
+  const items = resource.data ?? EMPTY_PROMPTS;
+  const loading = resource.loading;
+  const error = resource.error;
 
   useEffect(() => {
     if (activeIndex >= items.length) setActiveIndex(Math.max(0, items.length - 1));
@@ -165,12 +152,7 @@ function PastPromptsPanel({
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
               <span className="min-w-0 flex-1 break-words">{error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setRetryNonce((value) => value + 1)}
-              >
+              <Button type="button" variant="outline" size="xs" onClick={resource.retry}>
                 Retry
               </Button>
             </AlertDescription>

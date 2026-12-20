@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/web-sdk';
 import type { AuthApi } from '@dirijen/web-sdk/client';
 import { WireError } from '@dirijen/web-sdk/client';
 import {
@@ -135,7 +136,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
       if (err instanceof WireError) {
         setAuthError(err.hint ? `${err.message} (${err.hint})` : err.message);
       } else {
-        setAuthError(err instanceof Error ? err.message : 'Unable to sign in');
+        setAuthError(errorMessage(err, 'Unable to sign in'));
       }
     } finally {
       setSubmitting(false);

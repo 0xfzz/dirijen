@@ -5,11 +5,11 @@
  * root. The containment check is a guard, not a convention: the browser chooses
  * the URL, so a `..` segment must be impossible to smuggle through decoding.
  */
-import type { Stats } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+
 import { relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import { readFile, type Stats, stat } from '@dirijen/platform/fs';
 import { assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside } from './files/fs-safety.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';

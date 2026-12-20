@@ -1,3 +1,4 @@
+import { clamp } from '@dirijen/web-sdk';
 import type { AquariumSettings } from './shared.ts';
 import {
   type AquariumWorld,
@@ -68,14 +69,6 @@ export function resolveAquariumPalette(element: HTMLElement): AquariumPalette {
     plantColors: [success, strColor, typeColor],
     coralColors: [tag, attr, keyword],
   };
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, valueOrZero(v)));
-}
-
-function valueOrZero(v: number): number {
-  return Number.isFinite(v) ? v : 0;
 }
 
 function pickColor(colors: readonly string[], index: number, fallback: string): string {

@@ -6,10 +6,9 @@
  * requirement, and it is found on PATH or in the usual local caches.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
-import { accessSync, constants as fsConstants, readdirSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { accessSync, constants as fsConstants, mkdtemp, readdirSync } from '@dirijen/platform/fs';
 import type { BrowserViewport } from './shared.ts';
 
 export type CdpEventListener = (method: string, params: Record<string, unknown>, sessionId?: string) => void;

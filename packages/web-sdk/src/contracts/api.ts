@@ -231,6 +231,8 @@ export interface UploadedAttachment {
   size: number;
   uri: string;
   previewUrl: string;
+  /** Workspace-relative path under `.ansambel/attachments/` when uploaded for a session. */
+  workspacePath?: string;
 }
 
 export interface MessageSessionMention {
@@ -241,7 +243,8 @@ export interface MessageSessionMention {
 
 export interface MessagePromptReference {
   id: string;
-  kind: 'file' | 'directory' | 'selection' | 'git-diff';
+  /** Registered prompt-reference kind; plugin-defined kinds stay open. */
+  kind: string;
   name: string;
   detail: string;
   path: string;
@@ -250,6 +253,8 @@ export interface MessagePromptReference {
   range?: { start: number; end: number };
   context?: string;
   snippet?: string;
+  /** Kind-specific structured payload sanitized by the registered kind spec. */
+  data?: import('./prompt-reference.ts').PromptReferenceData;
 }
 
 export interface MessageCoordinationTarget {
@@ -277,7 +282,7 @@ export interface Message extends CoreMessage {
   attachments?: MessageAttachment[];
   /** Client-owned explicitly mentioned sessions attached to a user prompt. */
   sessionMentions?: MessageSessionMention[];
-  /** Client-owned explicitly mentioned files, selections, or git diffs attached to a user prompt. */
+  /** Client-owned explicitly mentioned files, selections, git diffs, or annotated images attached to a user prompt. */
   promptReferences?: MessagePromptReference[];
   /** Mention-intent metadata for composer delegation references; the coordinator prepares targets via CLI. */
   coordinationTargets?: MessageCoordinationTarget[];

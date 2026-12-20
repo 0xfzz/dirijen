@@ -11,8 +11,8 @@
  * bytes, and symlinked leaves (`openSafeRegularFile` uses `O_NOFOLLOW`).
  */
 
-import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { stat } from '@dirijen/platform/fs';
 import { assetMimeTypeFor, type DirijenPluginManifest, hasGrantedCapability } from '@dirijen/web-sdk';
 import { type PluginKvScope, resolvePluginOrder } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';

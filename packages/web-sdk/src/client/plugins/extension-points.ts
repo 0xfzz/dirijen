@@ -12,6 +12,7 @@ import type {
   SessionFilesTextData,
   Workspace,
 } from '../../contracts/index.ts';
+import type { PromptReference } from '../../contracts/prompt-reference.ts';
 import {
   createExtensionPoint,
   type ExtensionCapabilityRequirement,
@@ -124,6 +125,56 @@ export const filePreviewerExtensionPoint = createExtensionPoint<FilePreviewContr
   capability: ['ui:slots', 'ui:contribute'],
   dedupeById: true,
   sort: (a, b) => b.priority - a.priority || a.order - b.order || a.seq - b.seq,
+});
+
+export interface PromptReferenceRenderContext {
+  readonly reference: PromptReference;
+  readonly layout: 'inline' | 'bar';
+  readonly resolveUrl?: ((url: string) => string) | undefined;
+}
+
+export interface PromptReferencePreviewContext {
+  readonly reference: PromptReference;
+  readonly resolveUrl?: ((url: string) => string) | undefined;
+  readonly onRemove?: (() => void) | undefined;
+  readonly onUpdate?: ((next: PromptReference) => void) | undefined;
+}
+
+/**
+ * Declarative presentation contract for a prompt-reference kind. Built-ins
+ * register file/selection/diff/session/agent renderers at `layer: 'builtin'`;
+ * plugins contribute their own kinds (e.g. annotation) through
+ * `sdk.extensions.contribute('composer.promptReference', ...)`.
+ */
+export interface PromptReferencePresentationSpec {
+  readonly kind: string;
+  readonly label: string;
+  readonly order?: number | undefined;
+  readonly tone?: 'neutral' | 'agent' | 'warning' | 'info' | undefined;
+  /** Whether tray chips can be dragged/reordered into the prompt. */
+  readonly draggable?: boolean | undefined;
+  /** Whether "Place in prompt" is offered for tray-only chips. */
+  readonly placeable?: boolean | undefined;
+  /** Whether the chip uses sans typography instead of monospace. */
+  readonly sans?: boolean | undefined;
+  /** Optional display path resolver; defaults to workspace-relative path + range. */
+  readonly displayText?: ((reference: PromptReference, cwd?: string) => string) | undefined;
+  /** Optional chip-label resolver; defaults to `reference.name`. */
+  readonly chipLabel?: ((reference: PromptReference) => string) | undefined;
+  /** Optional inline-only badge (for example `Attach` / `Spawn`). */
+  readonly inlineBadge?: string | undefined;
+  /** Fallback explanatory copy used by the built-in preview body. */
+  readonly previewHint?: string | undefined;
+  readonly renderIcon?: ((ctx: PromptReferenceRenderContext) => ReactNode) | undefined;
+  readonly renderChipContent?: ((ctx: PromptReferenceRenderContext) => ReactNode) | undefined;
+  readonly renderPreview?: ((ctx: PromptReferencePreviewContext) => ReactNode) | undefined;
+}
+
+export const promptReferenceExtensionPoint = createExtensionPoint<PromptReferencePresentationSpec>({
+  id: 'composer.promptReference',
+  capability: ['ui:contribute', 'ui:slots'],
+  dedupeById: true,
+  sort: (a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || a.id.localeCompare(b.id),
 });
 
 export interface InputCompletionMatch {

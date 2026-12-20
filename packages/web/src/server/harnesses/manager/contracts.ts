@@ -1,0 +1,68 @@
+import type { AdapterInfo, Dirijen } from '@dirijen/protocol';
+import type {
+  AdapterIconUrls,
+  AdapterInstallPreview,
+  AdapterInstallRequest,
+  AdapterInstallResponse,
+  AdapterToggleResponse,
+  DecoratedAdapterInfo,
+  ManagedAdapterSnapshot,
+} from '@dirijen/web-sdk';
+import type { PluginHarnessProvider, ServerHookPipeline, SqlDatabase } from '@dirijen/web-sdk/server';
+import type { Layer } from 'effect';
+import type { LogBuffer } from '../../log-buffer.ts';
+import type { ContainedIconAsset } from '../assets.ts';
+import type { HarnessSource } from '../discovery.ts';
+import type { HarnessControlServices } from '../services.ts';
+import type { HarnessStoragePort } from '../storage.ts';
+import type { HarnessLifecycleStore } from '../store.ts';
+
+export interface AdapterHarnessManagerOptions {
+  /** Core adapter registry; optional when a `services` Layer supplies it. */
+  readonly dirijen?: Dirijen;
+  /** SQLite handle; optional when `store` or a `services` Layer is supplied. */
+  readonly db?: SqlDatabase;
+  readonly sources: readonly HarnessSource[];
+  /** Working directory used to resolve relative install paths. */
+  readonly cwd: string;
+  /** `--no-default-adapters`: discovery already skipped builtins; kept for reporting. */
+  readonly noDefaultAdapters?: boolean;
+  readonly hooks?: ServerHookPipeline;
+  readonly logBuffer?: LogBuffer;
+  /** Install/uninstall storage; defaults to the user-tier directory. */
+  readonly storage?: HarnessStoragePort;
+  /** Overridable lifecycle store for tests. */
+  readonly store?: HarnessLifecycleStore;
+  /**
+   * Complete override for the control-plane ports. When omitted, a Layer is
+   * built from `store`/`storage`/`adapters` (or their defaults).
+   */
+  readonly services?: Layer.Layer<HarnessControlServices>;
+}
+
+export interface AdapterHarnessManager {
+  readonly sources: readonly HarnessSource[];
+  readonly noDefaultAdapters: boolean;
+  /** Discover, then load and register every enabled harness. */
+  start(): Promise<void>;
+  list(): Promise<ManagedAdapterSnapshot[]>;
+  get(id: string): Promise<ManagedAdapterSnapshot>;
+  /** Icon URLs for any known harness, for `/api/info` decoration. */
+  iconUrlsFor(id: string): AdapterIconUrls | null;
+  /** `AdapterInfo` plus the host-resolved icon URLs. */
+  decorate(info: AdapterInfo): DecoratedAdapterInfo;
+  /** Serve one icon file from a harness root, contained and size-bounded. */
+  readIcon(id: string, relPath: string): Promise<ContainedIconAsset | null>;
+  /** A `harness:provider` plugin's contribution; returns a disposer. */
+  registerPluginProvider(pluginId: string, provider: PluginHarnessProvider): () => void;
+  preview(request: AdapterInstallRequest): Promise<AdapterInstallPreview>;
+  install(request: AdapterInstallRequest): Promise<AdapterInstallResponse>;
+  enable(id: string): Promise<AdapterToggleResponse>;
+  disable(id: string, opts?: { force?: boolean }): Promise<AdapterToggleResponse>;
+  reload(id: string): Promise<AdapterToggleResponse>;
+  probe(id: string): Promise<AdapterToggleResponse>;
+  updateSettings(id: string, settings: Record<string, unknown>): Promise<AdapterToggleResponse>;
+  uninstall(id: string): Promise<{ removed: boolean }>;
+  /** Stop every plugin contribution (shutdown). */
+  dispose(): Promise<void>;
+}

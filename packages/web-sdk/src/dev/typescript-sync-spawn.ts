@@ -5,9 +5,9 @@
  * with FIFOs opened as raw descriptors for the duration of the spawn call.
  */
 import * as nodeChildProcess from 'node:child_process';
-import { closeSync, constants, mkdtempSync, openSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { closeSync, constants, mkdtempSync, openSync, rmSync } from '@dirijen/platform/fs';
 
 interface RawPipePair {
   readonly toChildFd: number;

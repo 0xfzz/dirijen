@@ -57,7 +57,7 @@ export function fileChangesFromDiffBlocks(diffs: readonly DiffBlock[] | undefine
         continue;
       }
 
-      // Codex and some harnesses emit `+line` / `-line` diff snippets without `@@` headers.
+      // Some diff producers emit `+line` / `-line` diff snippets without `@@` headers.
       const rawLines = splitLines(unified);
       if (rawLines.length > 0) {
         if (diff.change === 'create') {
@@ -88,8 +88,7 @@ export function fileChangesFromDiffBlocks(diffs: readonly DiffBlock[] | undefine
 }
 
 /**
- * Normalize a `tool_call` block emitted by any coding harness (Claude, Codex,
- * OpenCode, Pi, Agy, ACP) through an extensible pipeline of `ChangeExtractor` plugins.
+ * Normalize a `tool_call` block through an extensible pipeline of `ChangeExtractor` plugins.
  */
 export function extractFileChangesFromToolCall(
   block: ToolCallBlock,

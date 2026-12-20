@@ -15,8 +15,8 @@
  *   bun server.ts --host 0.0.0.0 --port 9000 --password-file ./secret --trust-proxy
  *   bun server.ts --no-auth                 # explicit opt-out for local loopback dev only
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { errorMessage } from '@dirijen/protocol';
+import { existsSync, readFileSync, readFile } from '@dirijen/platform/fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +74,7 @@ export interface StartOptions {
   turnTimeoutMs?: number;
   /** Silence the boot banner (the test wants clean output). */
   quiet?: boolean;
-  /** Replace the default wrappers (an empty list runs with only `adapterSpecs`). */
+  /** Replace the discovered wrappers (an empty list runs with only `adapterSpecs`). */
   wrappers?: { adapters: AgentAdapter[]; adapterSpecs: AdapterSpec[] };
   /** Pluggable harness provider registry (used when `wrappers` is not supplied). */
   providers?: readonly HarnessProvider[];
@@ -86,7 +86,7 @@ export interface StartOptions {
   adapters?: string[];
   /** `--adapter-dir` directories to scan for harness packages. */
   adapterDirs?: string[];
-  /** `--no-default-adapters`: boot without the wrapper packages that ship with the host. */
+  /** `--no-default-adapters`: skip the builtin discovery scope for workspace/installed wrappers. */
   noDefaultAdapters?: boolean;
   /** Override harness discovery roots entirely (embedding / tests). */
   harnessSources?: readonly HarnessSource[];
@@ -197,8 +197,8 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       opts.pluginSources ?? defaultPluginSources(cwd, homedir(), opts.pluginDirs ?? [], hostPluginsDir);
 
     // Explicitly supplied wrappers/providers still win: an embedding host passes
-    // CONSTRUCTED adapters, not a discovery root. Everything else — including the
-    // wrapper packages that ship with the host — arrives through discovery, which
+    // CONSTRUCTED adapters, not a discovery root. Everything else — including
+    // workspace and installed wrapper packages — arrives through discovery, which
     // is why no `@dirijen/adapter-*` is imported statically here.
     const configuredProviders = opts.providers;
     const wrappers = opts.wrappers
@@ -732,7 +732,7 @@ async function main(argv: string[]): Promise<void> {
 // Run only when executed directly (`bun server.ts`), not when imported by a test.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((error: unknown) => {
-    process.stderr.write(`\n  ${error instanceof Error ? error.message : String(error)}\n\n`);
+    process.stderr.write(`\n  ${errorMessage(error)}\n\n`);
     process.exit(1);
   });
 }

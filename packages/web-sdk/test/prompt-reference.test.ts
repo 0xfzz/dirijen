@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import {
   buildPromptReference,
   composePromptWithReferences,
-  formatPromptReferencesContext,
   insertReferenceToken,
   moveReferenceToken,
   orderPromptReferences,
@@ -12,6 +11,35 @@ import {
   segmentPromptText,
   uniqueReference,
 } from '../src/contracts/prompt-reference.ts';
+import { formatPromptReferencesContext } from '../src/contracts/prompt-reference-kinds.ts';
+
+test('plugin-defined references retain serialized context and generic data', () => {
+  const serialized =
+    '<dirijen_widget title="Checkout" count="2">\n  <widget-image path=".ansambel/attachments/att_1-shot.png" />\n</dirijen_widget>';
+  const ref = buildPromptReference({
+    kind: 'widget',
+    label: 'Checkout',
+    detail: 'Checkout · https://example.com/checkout',
+    path: '.ansambel/attachments/att_1-shot.png',
+    serialized,
+    data: { title: 'Checkout', count: 2, previewUrl: '/api/attachments/att_1' },
+  });
+  assert.ok(ref);
+  assert.equal(ref.kind, 'widget');
+  assert.equal(ref.name, 'Checkout');
+  assert.equal(ref.token, '@widget:Checkout');
+  assert.equal(ref.serialized, serialized);
+  assert.deepEqual(ref.data, {
+    title: 'Checkout',
+    count: 2,
+    previewUrl: '/api/attachments/att_1',
+  });
+  assert.match(composePromptWithReferences('check it', [ref]), /<dirijen_widget/);
+  assert.equal(
+    buildPromptReference({ kind: 'widget', label: ' ', path: '', serialized, data: { a: 1 } }),
+    null,
+  );
+});
 
 test('session references build an @session: token with excerpt and round-trip through compose', () => {
   const ref = buildPromptReference({

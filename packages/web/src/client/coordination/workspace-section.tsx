@@ -3,6 +3,7 @@
  * integrate/discard confirmation with conflict preservation.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { CoordParticipantDto, CoordWorkspaceDiffDto, CoordWorkspaceDto } from '@dirijen/web-sdk/client';
 import {
   Alert,
@@ -172,7 +173,7 @@ export function WorkspaceSection({
       setLastResult(result.status === 'discarded' ? 'Worktree discarded.' : 'Worktree integrated.');
       setDialogStrategy(null);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : String(caught);
+      const message = errorMessage(caught);
       const code =
         typeof caught === 'object' &&
         caught !== null &&

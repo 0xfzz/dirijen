@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
 import type { CoordService } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
+import { errorMessage } from '@dirijen/protocol';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -164,7 +165,7 @@ interface ErrorShape {
 }
 
 function rawErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return errorMessage(err);
 }
 
 /**

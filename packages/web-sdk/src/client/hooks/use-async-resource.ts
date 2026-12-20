@@ -1,0 +1,91 @@
+import { errorMessage } from '@dirijen/protocol';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export interface AsyncResourceLoadContext {
+  readonly signal: AbortSignal;
+}
+
+export interface UseAsyncResourceOptions<T> {
+  /** Fetch one resource snapshot; `signal` aborts when dependencies change or the component unmounts. */
+  readonly load: (context: AsyncResourceLoadContext) => Promise<T>;
+  /** Disable loading entirely while preserving the current data/error snapshot. */
+  readonly enabled?: boolean | undefined;
+  /** Inputs besides `enabled` and retry that invalidate the resource. */
+  readonly deps?: readonly unknown[] | undefined;
+  /** Seed and reset target (used by `resetOnLoad` and `resetOnError`). */
+  readonly initialData?: T | undefined;
+  /** Clear data back to `initialData` when a new load starts. */
+  readonly resetOnLoad?: boolean | undefined;
+  /** Clear data back to `initialData` when a load fails. */
+  readonly resetOnError?: boolean | undefined;
+  readonly formatError?: ((caught: unknown) => string) | undefined;
+  readonly onStart?: (() => void) | undefined;
+  readonly onSuccess?: ((data: T) => void) | undefined;
+  readonly onError?: ((message: string) => void) | undefined;
+}
+
+export interface AsyncResourceState<T> {
+  readonly data: T | undefined;
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly retry: () => void;
+}
+
+/**
+ * One owner for the request lifecycle repeated by popovers and dialogs:
+ * stale-response cancellation, loading/error state, cleanup, and retry.
+ * Callers keep query construction and derived UI state outside.
+ */
+export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncResourceState<T> {
+  const { enabled = true, deps = [], initialData, resetOnLoad = false, resetOnError = false } = options;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const [data, setData] = useState<T | undefined>(initialData);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  useEffect(() => {
+    void retryNonce;
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const current = optionsRef.current;
+    let live = true;
+
+    current.onStart?.();
+    if (resetOnLoad) setData(initialData);
+    setError(null);
+    setLoading(true);
+
+    void Promise.resolve()
+      .then(() => current.load({ signal: controller.signal }))
+      .then((value) => {
+        if (!live || controller.signal.aborted) return;
+        setData(value);
+        setError(null);
+        setLoading(false);
+        current.onSuccess?.(value);
+      })
+      .catch((caught: unknown) => {
+        if (!live || controller.signal.aborted) return;
+        const message = current.formatError?.(caught) ?? errorMessage(caught, 'Unable to load data.');
+        if (resetOnError) setData(initialData);
+        setError(message);
+        setLoading(false);
+        current.onError?.(message);
+      });
+
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [enabled, retryNonce, resetOnLoad, resetOnError, initialData, ...deps]);
+
+  const retry = useCallback(() => setRetryNonce((value) => value + 1), []);
+  return { data, loading, error, retry };
+}

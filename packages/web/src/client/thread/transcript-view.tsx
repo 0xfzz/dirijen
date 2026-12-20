@@ -1,25 +1,11 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: transcript scroller is keyboard focusable
 // biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
-import type { Message, Session } from '@dirijen/web-sdk';
 import { Button, Overridable, Skeleton } from '@dirijen/web-sdk/ui';
 import { ArrowDown, CircleNotch } from '@phosphor-icons/react';
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type RunningBackgroundTask, runningBackgroundTasks } from './running-tasks.ts';
 import { ThreadEmptyCanvas } from './thread-empty-canvas.tsx';
 import { MessageRow } from './transcript-message-row.tsx';
-import {
-  createVirtualTranscriptAdapter,
-  createWindowComputer,
-  estimateMessageHeight,
-  offsetForIndex,
-  ROW_GAP_PX,
-  VIRTUAL_TRANSCRIPT_OVERSCAN,
-  VIRTUAL_TRANSCRIPT_THRESHOLD,
-  type VirtualTranscriptAdapter,
-  type VirtualWindow,
-  type WindowComputer,
-} from './virtual-transcript.ts';
-
 /**
  * What a caller outside the transcript may ask of it.
  *
@@ -27,64 +13,32 @@ import {
  * selectors the transcript never rendered, so both methods were silent no-ops.
  * A ref to this handle is the contract instead.
  */
-export interface TranscriptViewportHandle {
-  scrollToBottom(): void;
-  scrollToMessage(messageId: string): void;
-  /** Scroll a background task block into view, opening its folded activity group first. */
-  scrollToBackgroundTask(taskId: string): void;
-}
+import {
+  AUTO_FOLLOW_THRESHOLD,
+  distanceFromBottom,
+  FALLBACK_VIEWPORT_HEIGHT_PX,
+  INITIAL_VISIBLE_MESSAGES,
+  PIN_THRESHOLD,
+  type TranscriptViewProps,
+  VIRTUALIZE_MESSAGE_THRESHOLD,
+  VISIBLE_WINDOW_STEP,
+} from './transcript-view-types.ts';
+import {
+  createVirtualTranscriptAdapter,
+  createWindowComputer,
+  estimateMessageHeight,
+  offsetForIndex,
+  ROW_GAP_PX,
+  VIRTUAL_TRANSCRIPT_OVERSCAN,
+  type VirtualTranscriptAdapter,
+  type VirtualWindow,
+  type WindowComputer,
+} from './virtual-transcript.ts';
 
-interface TranscriptViewProps {
-  messages: readonly Message[];
-  /** Receives the imperative viewport handle, so nothing has to guess a selector. */
-  viewportRef?: RefObject<TranscriptViewportHandle | null> | undefined;
-  loading: boolean;
-  busy?: boolean;
-  hasOlder?: boolean | undefined;
-  loadingOlder?: boolean | undefined;
-  initialVisibleCount?: number | undefined;
-  onLoadOlder?: (() => void) | undefined;
-  resolveAttachmentUrl?: ((url: string) => string) | undefined;
-  /** Session context for the blank-thread canvas; omitted in standalone renders. */
-  session?: Session | undefined;
-  /** Live git branch for the blank-thread canvas context row. */
-  emptyBranchLabel?: string | null | undefined;
-  /** Uncommitted change count; ranks the diff starter first when dirty. */
-  emptyDirtyCount?: number | undefined;
-  /** Dispatches a starter prompt into the session composer. */
-  onSelectStarter?: ((prompt: string) => void) | undefined;
-}
+export type { TranscriptViewportHandle } from './transcript-view-types.ts';
 
-/** Distance from the bottom, in px, within which auto-follow stays locked to the bottom edge. */
-const AUTO_FOLLOW_THRESHOLD = 8;
-/** Distance from the bottom, in px, before showing the Jump to latest pill (exceeds pb-16 = 64px). */
-const PIN_THRESHOLD = 72;
-const INITIAL_VISIBLE_MESSAGES = 60;
-const VISIBLE_WINDOW_STEP = 60;
-/**
- * Safety valve (roadmap 1.4.1): true bidirectional windowing only engages
- * beyond this many messages (50, so both the 100-message remote session-open
- * scenario and the 250-message benchmark are windowed — rendering 100 rich
- * rows unvirtualized costs ~500 ms under 4× CPU slowdown). Lists at/below it
- * keep the `visibleLimit` behaviour above
- * verbatim; above it the virtual branches below (bottom-pinning,
- * scroll-to-message, show-earlier, older-page prepend compensation) are
- * size-independent and already battle-tested on longer lists.
- */
-const VIRTUALIZE_MESSAGE_THRESHOLD = VIRTUAL_TRANSCRIPT_THRESHOLD;
-const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
+import { useVirtualTranscriptSync } from './use-transcript-virtual-sync.ts';
 
-function distanceFromBottom(node: HTMLElement): number {
-  return node.scrollHeight - node.scrollTop - node.clientHeight;
-}
-
-/**
- * The scrolling thread.
- *
- * Stays pinned to the bottom while the user is there, and offers a jump-to-latest
- * button the moment they scroll up — so streaming text never yanks the view away
- * from something they are reading.
- */
 export function TranscriptView({
   messages,
   loading,
@@ -156,89 +110,20 @@ export function TranscriptView({
     wasVirtual: false,
   });
 
-  const updateVirtualScroll = useCallback((next: { scrollTop: number; viewportHeight: number }): void => {
-    virtualScrollRef.current = next;
-    setVirtualScroll(next);
-  }, []);
-  const updateVirtualStartFloor = useCallback((next: number | null): void => {
-    virtualStartFloorRef.current = next;
-    setVirtualStartFloor(next);
-  }, []);
-  const updateVirtualFocus = useCallback((next: { index: number; nonce: number } | null): void => {
-    virtualFocusRef.current = next;
-    setVirtualFocus(next);
-  }, []);
-
-  /**
-   * Recompute the mounted slice from the live scroll position (relative to
-   * the virtual body, whose rect accounts for the buttons/slots above it).
-   * The ref mirror updates on every scroll event; state only changes when
-   * the window itself changes, so steady scrolling does not re-render.
-   * Approaching the mounted window's top expands the start floor upward
-   * ("show earlier" while scrolling), bounded by clearing the floor once
-   * the scroll window has moved well past it.
-   */
-  const syncVirtualWindowFromScroll = useCallback((node: HTMLElement): void => {
-    const body = virtualBodyRef.current;
-    let relativeTop = node.scrollTop;
-    if (body !== null) {
-      relativeTop = node.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    }
-    const viewportHeight =
-      node.clientHeight > 0 ? node.clientHeight : virtualScrollRef.current.viewportHeight;
-    const scrollTop = Math.max(0, relativeTop);
-    virtualScrollRef.current = { scrollTop, viewportHeight };
-    const heights = effectiveHeightsRef.current;
-    if (heights.length === 0) return;
-    const computer = windowComputerRef.current;
-    if (computer === null) return;
-
-    const rendered = virtualWindowRef.current;
-    let probe: VirtualWindow | undefined;
-    if (
-      rendered !== null &&
-      rendered.startIndex > 0 &&
-      scrollTop - rendered.topSpacerPx < 240 &&
-      !autoFollowRef.current
-    ) {
-      virtualStartFloorRef.current = Math.max(0, rendered.startIndex - VISIBLE_WINDOW_STEP);
-    } else if (virtualStartFloorRef.current !== null) {
-      // Probe without the floor (cached offsets: a binary search, no O(n)
-      // rebuild). If the floor clears, this probe *is* the desired window.
-      probe = computer.compute({
-        count: heights.length,
-        heights,
-        scrollTop,
-        viewportHeight,
-        overscan: VIRTUAL_TRANSCRIPT_OVERSCAN,
-      });
-      if (probe.startIndex > virtualStartFloorRef.current + VISIBLE_WINDOW_STEP * 2) {
-        virtualStartFloorRef.current = null;
-      }
-    }
-
-    const desired =
-      probe !== undefined && virtualStartFloorRef.current === null
-        ? probe
-        : computer.compute({
-            count: heights.length,
-            heights,
-            scrollTop,
-            viewportHeight,
-            overscan: VIRTUAL_TRANSCRIPT_OVERSCAN,
-            ...(virtualStartFloorRef.current !== null ? { startFloor: virtualStartFloorRef.current } : {}),
-          });
-    if (
-      rendered === null ||
-      desired.startIndex !== rendered.startIndex ||
-      desired.endIndex !== rendered.endIndex ||
-      desired.topSpacerPx !== rendered.topSpacerPx ||
-      desired.bottomSpacerPx !== rendered.bottomSpacerPx
-    ) {
-      setVirtualStartFloor(virtualStartFloorRef.current);
-      setVirtualScroll({ scrollTop, viewportHeight });
-    }
-  }, []);
+  const { updateVirtualScroll, updateVirtualStartFloor, updateVirtualFocus, syncVirtualWindowFromScroll } =
+    useVirtualTranscriptSync({
+      virtualScrollRef,
+      virtualStartFloorRef,
+      virtualFocusRef,
+      virtualBodyRef,
+      windowComputerRef,
+      autoFollowRef,
+      effectiveHeightsRef,
+      virtualWindowRef,
+      setVirtualScroll,
+      setVirtualStartFloor,
+      setVirtualFocus,
+    });
 
   const currentSessionId = session?.id ?? null;
   const firstMsgId = messages[0]?.id ?? null;
@@ -871,7 +756,6 @@ export function TranscriptView({
         onScroll={onScroll}
         data-slot="transcript"
         role="region"
-        tabIndex={0}
         aria-label="Conversation transcript"
         className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
       >

@@ -18,25 +18,23 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  renderFileGlyph,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  ArrowBendUpLeft,
-  CaretRight,
-  ChatCircle,
-  CircleNotch,
-  Code,
-  FolderSimple,
-  GitDiff,
-  Info,
-} from '@phosphor-icons/react';
+import { ArrowBendUpLeft, CaretRight, ChatCircle, CircleNotch, Info } from '@phosphor-icons/react';
 import { memo, useEffect, useState } from 'react';
 import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
+import {
+  GenericPromptReferencePreview,
+  promptReferenceFromMessageReference,
+  referenceChipLabel,
+  renderPromptReferenceNode,
+  renderReferenceIcon,
+  usePromptReferencePresentations,
+} from '../composer/reference-presentations.tsx';
 import { CoordinationStoryStripConnected } from '../coordination/lifecycle/crew-story-strip.tsx';
 import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
@@ -216,110 +214,82 @@ function formatUsageSummary(block: Extract<Block, { type: 'usage' }>): string | 
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-function promptReferenceRangeSuffix(range: MessagePromptReference['range']): string {
-  if (range === undefined) return '';
-  return range.start === range.end ? `:${range.start}` : `:${range.start}-${range.end}`;
+function TranscriptPromptReferenceChip({
+  reference: rawReference,
+  resolveUrl,
+}: {
+  readonly reference: MessagePromptReference;
+  readonly resolveUrl?: ((url: string) => string) | undefined;
+}) {
+  const presentations = usePromptReferencePresentations();
+  const reference = promptReferenceFromMessageReference(rawReference);
+  const presentation = presentations.get(reference.kind);
+  const spec = presentation?.spec;
+  const snippetLines =
+    reference.snippet !== undefined && reference.snippet !== '' ? reference.snippet.split('\n').length : 0;
+  const renderContext = { reference, layout: 'bar' as const, resolveUrl };
+  const preview =
+    spec?.renderPreview !== undefined
+      ? renderPromptReferenceNode(presentation, spec.renderPreview({ reference, resolveUrl }))
+      : null;
+  return (
+    <Popover>
+      <PopoverTrigger
+        type="button"
+        variant="outline"
+        size="xs"
+        data-ui="message-prompt-reference"
+        data-reference-kind={reference.kind}
+        title={reference.detail}
+        className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
+      >
+        {spec?.renderChipContent !== undefined ? (
+          renderPromptReferenceNode(presentation, spec.renderChipContent(renderContext))
+        ) : (
+          <>
+            {renderReferenceIcon(presentation, renderContext)}
+            <span
+              className={cn(
+                'min-w-0 max-w-full truncate font-medium text-foreground',
+                spec?.sans === true ? 'font-sans' : 'font-mono',
+              )}
+            >
+              {referenceChipLabel(spec, reference)}
+            </span>
+            {reference.context !== undefined && reference.context !== '' ? (
+              <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                {reference.context}
+              </Badge>
+            ) : snippetLines > 1 ? (
+              <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
+                {snippetLines}L
+              </Badge>
+            ) : null}
+          </>
+        )}
+      </PopoverTrigger>
+      <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
+        {preview ?? <GenericPromptReferencePreview reference={reference} presentation={presentation} />}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
-function promptReferenceLeaf(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part !== '');
-  return parts[parts.length - 1] ?? path;
-}
-
-function PromptReferencesStrip({ references }: { references: readonly MessagePromptReference[] }) {
+function PromptReferencesStrip({
+  references,
+  resolveUrl,
+}: {
+  references: readonly MessagePromptReference[];
+  resolveUrl?: ((url: string) => string) | undefined;
+}) {
   return (
     <div
       data-ui="message-prompt-references"
       className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
     >
-      {references.map((ref) => {
-        const suffix = promptReferenceRangeSuffix(ref.range);
-        const rawDisplayLabel = ref.relPath ? `${ref.relPath}${suffix}` : ref.name;
-        const displayLabel =
-          ref.kind === 'directory' && !rawDisplayLabel.endsWith('/')
-            ? `${rawDisplayLabel}/`
-            : rawDisplayLabel;
-        const snippetLines = ref.snippet ? ref.snippet.split('\n').length : 0;
-        const icon =
-          ref.kind === 'git-diff' ? (
-            <GitDiff size={13} className="shrink-0 text-warning" aria-hidden="true" />
-          ) : ref.kind === 'selection' ? (
-            <Code size={13} className="shrink-0 text-primary" aria-hidden="true" />
-          ) : ref.kind === 'directory' ? (
-            <FolderSimple size={13} className="shrink-0 text-primary/80" aria-hidden="true" />
-          ) : (
-            renderFileGlyph(
-              { name: promptReferenceLeaf(ref.path || ref.name) },
-              13,
-              'shrink-0 text-muted-foreground',
-            )
-          );
-
-        return (
-          <Popover key={ref.id}>
-            <PopoverTrigger
-              type="button"
-              variant="outline"
-              size="xs"
-              data-ui="message-prompt-reference"
-              title={ref.detail}
-              className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
-            >
-              {icon}
-              <span className="min-w-0 max-w-full truncate font-mono font-medium text-foreground">
-                {displayLabel}
-              </span>
-              {ref.context ? (
-                <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                  {ref.context}
-                </Badge>
-              ) : snippetLines > 1 ? (
-                <Badge variant="secondary" size="sm" className="shrink-0 font-mono text-ui-2xs">
-                  {snippetLines}L
-                </Badge>
-              ) : null}
-            </PopoverTrigger>
-            <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="secondary" size="sm" className="text-ui-2xs">
-                    {ref.kind === 'selection'
-                      ? 'Code selection'
-                      : ref.kind === 'git-diff'
-                        ? 'Git diff'
-                        : ref.kind === 'directory'
-                          ? 'Folder'
-                          : 'File'}
-                  </Badge>
-                  {ref.context ? (
-                    <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
-                      {ref.context}
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="truncate font-mono text-ui-xs font-medium text-foreground" title={ref.detail}>
-                  {displayLabel}
-                </div>
-                {ref.snippet ? (
-                  <pre
-                    data-no-swipe="true"
-                    tabIndex={0}
-                    className="max-h-60 overflow-auto overscroll-contain rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground wrap-anywhere"
-                  >
-                    {ref.snippet}
-                  </pre>
-                ) : (
-                  <div className="text-ui-xs text-muted-foreground">
-                    {ref.kind === 'directory'
-                      ? 'Referenced folder path attached to prompt.'
-                      : 'Referenced file path attached to prompt.'}
-                  </div>
-                )}
-              </div>
-            </PopoverContent>
-          </Popover>
-        );
-      })}
+      {references.map((ref) => (
+        <TranscriptPromptReferenceChip key={ref.id} reference={ref} resolveUrl={resolveUrl} />
+      ))}
     </div>
   );
 }
@@ -499,7 +469,10 @@ export const MessageRow = memo(function MessageRow({
                         <SessionMentionsStrip mentions={nonInlineSessionMentions} />
                       ) : null}
                       {nonInlinePromptReferences.length > 0 ? (
-                        <PromptReferencesStrip references={nonInlinePromptReferences} />
+                        <PromptReferencesStrip
+                          references={nonInlinePromptReferences}
+                          resolveUrl={resolveAttachmentUrl}
+                        />
                       ) : null}
                       {hasCoordinationTargets ? (
                         <CoordinationTargetChips

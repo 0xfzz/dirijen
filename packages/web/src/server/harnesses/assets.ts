@@ -7,8 +7,8 @@
  * and `readBoundedFile(..., { probeOverflow: true })` (O_NOFOLLOW).
  */
 
-import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { realpath, stat } from '@dirijen/platform/fs';
 import { type AdapterIconUrls, assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { type DiscoveredHarness, resolveHarnessIcon } from './discovery.ts';

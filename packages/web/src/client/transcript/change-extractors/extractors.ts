@@ -1,5 +1,11 @@
 import { type PluginChangeExtractor, registerChangeExtractor } from '@dirijen/web-sdk/client';
 import {
+  EDIT_TOOL_NAMES,
+  NON_FILE_CHANGE_KINDS,
+  NON_FILE_CHANGE_TOOL_NAMES,
+  normalizeToolName,
+} from '../tool-catalog.ts';
+import {
   computeLineDiff,
   findDiffStringInPayload,
   looksLikeApplyPatch,
@@ -22,68 +28,7 @@ import {
 } from './partial-json.ts';
 import type { ChangeExtractor, DiffLine, FileChangeEntry, ToolCallBlock } from './types.ts';
 
-const NON_FILE_CHANGE_KINDS = new Set(['read', 'search', 'execute', 'fetch', 'think']);
-
-const NON_FILE_CHANGE_TOOL_NAMES = new Set([
-  'read',
-  'read_file',
-  'view_file',
-  'view_file_outline',
-  'view_code_item',
-  'list',
-  'list_dir',
-  'list_files',
-  'find_by_name',
-  'grep_search',
-  'grep',
-  'glob',
-  'find',
-  'ls',
-  'bash',
-  'bash_execution',
-  'shell',
-  'powershell',
-  'run_command',
-  'command_status',
-  'send_command_input',
-  'read_terminal',
-  'search_web',
-  'web_search',
-  'websearch',
-  'fetch',
-  'webfetch',
-  'read_url_content',
-  'ask_question',
-  'todowrite',
-  'todo_write',
-  'task',
-  'agent',
-]);
-
-export const EDIT_TOOL_NAMES = new Set([
-  'edit',
-  'edit_file',
-  'multiedit',
-  'multi_edit',
-  'write',
-  'write_file',
-  'write_to_file',
-  'create_file',
-  'apply_patch',
-  'patch',
-  'replace_file_content',
-  'multi_replace_file_content',
-  'str_replace',
-  'str_replace_editor',
-  'notebookedit',
-  'notebook_edit',
-  'update_file',
-]);
-
-export function normalizeToolName(block: ToolCallBlock): string {
-  const raw = block.name.toLowerCase();
-  return raw.split(/[./:]/).pop() ?? raw;
-}
+export { EDIT_TOOL_NAMES, normalizeToolName };
 
 export function cleanPathFromTitle(title: string | undefined): string | undefined {
   if (!title) return undefined;
@@ -112,7 +57,7 @@ export function isEditOrWriteTool(block: ToolCallBlock): boolean {
   );
 }
 
-/** Built-in ordered extractor plugins for Claude, Codex, OpenCode, Pi, Agy, and ACP tool calls. */
+/** Built-in ordered extractor plugins for structured diff payload shapes. */
 export const defaultChangeExtractors: readonly ChangeExtractor[] = [
   {
     id: 'acp-structured-diff',

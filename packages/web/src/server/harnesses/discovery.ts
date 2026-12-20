@@ -10,17 +10,17 @@
  *   workspace — `<cwd>/adapters`, `<cwd>/.dirijen/adapters`
  *   user      — `~/.dirijen/adapters` (also where UI installs land)
  *   npm       — `node_modules/@dirijen/adapter-*` (treated as a user install)
- *   builtin   — wrapper packages shipped with the host (unless disabled)
+ *   builtin   — installed/workspace wrapper packages discovered by convention (unless disabled)
  *
  * A package declares itself with `dirijen.adapter.json` or
  * `package.json#dirijenAdapter`; a bare `.ts`/`.mjs` file is a legal
  * zero-manifest harness too, and gets an id from its filename.
  */
 
-import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AdapterSource } from '@dirijen/protocol';
+import { readdir, readFile, stat } from '@dirijen/platform/fs';
+import { type AdapterSource, isRecord } from '@dirijen/protocol';
 import {
   ADAPTER_SOURCE_RANK,
   type DirijenAdapterManifest,
@@ -68,10 +68,6 @@ const DEFAULT_ENTRIES = [
   'index.mjs',
   'index.js',
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 type DiscoveryDiagnosticSink = (error: HarnessDiscoveryFailure) => void;
 
@@ -295,7 +291,7 @@ function isWrapperPackageName(name: string): boolean {
 }
 
 /**
- * A shipped `adapter-*` package is a registerable wrapper only when it declares
+ * A discovered `adapter-*` package is a registerable wrapper only when it declares
  * a valid adapter manifest (`dirijen.adapter.json` or `package.json#dirijenAdapter`)
  * and does not opt out via `"dirijenExample": true`.
  *
@@ -312,7 +308,7 @@ async function isBuiltinAdapterPackage(
 }
 
 /**
- * Wrapper packages shipped alongside the host.
+ * Wrapper packages discovered alongside the host.
  *
  * In a monorepo checkout they are sibling workspaces (`packages/adapter-*`); in
  * an installed app they are `node_modules/@dirijen/adapter-*`. Both are scanned
@@ -338,7 +334,7 @@ async function builtinCandidates(root: string, onDiagnostic?: DiscoveryDiagnosti
 }
 
 /**
- * The directory the shipped wrappers are scanned from.
+ * The directory installed/workspace wrappers are scanned from.
  *
  * `cwd` is the user's project, which is frequently BELOW the host root (a
  * monorepo package, an app subdirectory). Walking up finds the layout the host
@@ -375,7 +371,7 @@ export interface HarnessDiscoveryOptions {
   readonly cliSpecs?: readonly string[];
   /** Explicit `--adapter-dir` directories. */
   readonly cliDirs?: readonly string[];
-  /** `--no-default-adapters`: skip the shipped wrapper packages. */
+  /** `--no-default-adapters`: skip the builtin discovery scope. */
   readonly noDefaultAdapters?: boolean;
 }
 
@@ -403,7 +399,7 @@ export function defaultHarnessSources(options: HarnessDiscoveryOptions): Harness
 
 /**
  * Discover every harness, deduped by id with `ADAPTER_SOURCE_RANK` deciding who
- * wins. A local BYO harness therefore beats a shipped wrapper of the same id,
+ * wins. A local BYO harness therefore beats an installed wrapper of the same id,
  * which is the whole point of the precedence table.
  */
 export async function discoverHarnesses(

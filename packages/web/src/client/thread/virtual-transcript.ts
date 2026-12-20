@@ -1,4 +1,4 @@
-import type { Message } from '@dirijen/web-sdk';
+import { clamp, type Message } from '@dirijen/web-sdk';
 
 /**
  * Measured bidirectional windowing for long transcripts (roadmap 1.4.1),
@@ -72,10 +72,6 @@ export interface VirtualTranscriptAdapter {
   /** Record a measured content height (gap excluded; the adapter adds it). */
   recordMeasured(messageId: string, contentHeightPx: number): boolean;
   measuredHeight(messageId: string): number | undefined;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function saneHeight(value: number | undefined): number {

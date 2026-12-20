@@ -5,9 +5,8 @@
  * `git-panel.ts` (git blob / diff target validation).
  */
 
-import { constants } from 'node:fs';
-import { type FileHandle, open } from 'node:fs/promises';
 import { sep } from 'node:path';
+import { constants, type FileHandle, open } from '@dirijen/platform/fs';
 
 export type SafeOpenErrorCode = 'symlink' | 'permission' | 'not_found' | 'not_file';
 

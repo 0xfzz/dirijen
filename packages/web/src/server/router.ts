@@ -10,8 +10,8 @@
  * throws the same `HttpError` class the wire already serializes.
  */
 
-import { stat } from 'node:fs/promises';
 import type { CoordService } from '@dirijen/coordination';
+import { stat } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import type { GitPanelScope } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';

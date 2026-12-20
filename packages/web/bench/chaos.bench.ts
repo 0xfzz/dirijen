@@ -22,7 +22,6 @@ import {
   saveBenchReport,
 } from './lib/runner.ts';
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function errorKind(err: unknown): string {
   return err instanceof Error ? err.name : 'UnknownError';
@@ -209,7 +208,7 @@ class SseCollector {
       const found = this.frames.find(predicate);
       if (found) return found;
       if (performance.now() >= deadline) return null;
-      await sleep(10);
+      await Bun.sleep(10);
     }
   }
 
@@ -340,7 +339,7 @@ export async function runChaosBench(): Promise<BenchMetric[]> {
       let connB: SseCollector | undefined;
       try {
         connA = await SseCollector.connect(`${server.url}/api/events?since=0`);
-        await sleep(50);
+        await Bun.sleep(50);
         const pushed = [1, 2, 3].map((i) =>
           server.controller.pushAgentDelta(sessionId, 'turn_chaos', `chaos-${i} `),
         );
@@ -353,7 +352,7 @@ export async function runChaosBench(): Promise<BenchMetric[]> {
         }
         connA.close();
         connA = undefined;
-        await sleep(50);
+        await Bun.sleep(50);
         server.controller.pushAgentDelta(sessionId, 'turn_chaos', 'chaos-after-1 ');
         server.controller.pushAgentDelta(sessionId, 'turn_chaos', 'chaos-after-2 ');
         connB = await SseCollector.connect(`${server.url}/api/events?since=${lastSeq}`);
@@ -393,7 +392,7 @@ export async function runChaosBench(): Promise<BenchMetric[]> {
           ok = true;
           break;
         }
-        await sleep(25);
+        await Bun.sleep(25);
       }
       finalCount = server.controller.activeSubscriberCount();
       cleanupMetric = yesMetric({
@@ -433,7 +432,7 @@ export async function runChaosBench(): Promise<BenchMetric[]> {
           server.controller.pushAgentDelta(sessionId, 'turn_chaos_slow', `slow-${i} `);
         }
         pushElapsedMs = round2(performance.now() - started);
-        await sleep(100);
+        await Bun.sleep(100);
         ok = connected && pushElapsedMs < 2_000;
       } catch (err) {
         errorKindSeen = errorKind(err);

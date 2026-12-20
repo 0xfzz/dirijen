@@ -1,5 +1,7 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
+
 import type { Block } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import { Button, Separator } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { useState } from 'react';
@@ -36,7 +38,7 @@ export function CompactionBlockView({
       const view = await app.client.view(sessionId, { view: 'brief', maxTokens: 700 });
       setRecovered(view.markdown);
     } catch (error) {
-      setRecovered(error instanceof Error ? error.message : 'Could not recover details');
+      setRecovered(errorMessage(error, 'Could not recover details'));
     } finally {
       setBusy(false);
     }

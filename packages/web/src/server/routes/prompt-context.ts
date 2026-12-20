@@ -3,19 +3,12 @@
  * become explicit runtime context refs, and per-request recall overrides are
  * validated into the protocol's `PromptRecallOption` shape.
  */
-import { stat } from 'node:fs/promises';
+
 import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CoordError, type CoordService } from '@dirijen/coordination';
-import {
-  createDirijenBlockPrompt,
-  createDirijenCustomBlock,
-  type Dirijen,
-  type PromptContextReference,
-  type PromptOpts,
-  type RecallConfig,
-  type Session,
-} from '@dirijen/protocol';
+import { stat } from '@dirijen/platform/fs';
+import type { Dirijen, PromptContextReference, PromptOpts, RecallConfig, Session } from '@dirijen/protocol';
+import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/runtime';
 import {
   formatPromptReferencesContext,
   type MessageCoordinationTarget,
@@ -23,10 +16,12 @@ import {
   type MessageSessionMention,
   orderPromptReferences,
   type PromptReference,
+  parsePromptReferenceWire,
   relativeReferencePath,
 } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
 import type { ClientState } from '../client-state.ts';
+import { attachmentDiskPath } from '../files/attachments.ts';
 import { HttpError } from '../http.ts';
 import { toHttpError } from './coordination.ts';
 import { compileCoordinationMentions, splitPromptReferences } from './coordination-mentions.ts';
@@ -159,54 +154,13 @@ function toSessionMentions(
   });
 }
 
-const NON_SESSION_KINDS: ReadonlySet<string> = new Set(['file', 'directory', 'selection', 'git-diff']);
-
 function parseNonSessionReferences(
   references: readonly Record<string, unknown>[] | undefined,
 ): PromptReference[] {
   const parsed: PromptReference[] = [];
   for (const raw of references ?? []) {
-    const kind = raw['kind'];
-    if (typeof kind !== 'string' || !NON_SESSION_KINDS.has(kind)) continue;
-    const id = typeof raw['id'] === 'string' && raw['id'].trim() !== '' ? raw['id'].trim() : '';
-    const name = typeof raw['name'] === 'string' && raw['name'].trim() !== '' ? raw['name'].trim() : '';
-    const path = typeof raw['path'] === 'string' && raw['path'].trim() !== '' ? raw['path'].trim() : '';
-    const detail =
-      typeof raw['detail'] === 'string' && raw['detail'].trim() !== '' ? raw['detail'].trim() : path || name;
-    const token = typeof raw['token'] === 'string' ? raw['token'] : '';
-    const serialized = typeof raw['serialized'] === 'string' ? raw['serialized'] : detail;
-    if (id === '' || name === '' || path === '') continue;
-    const rawRange = raw['range'];
-    const range =
-      typeof rawRange === 'object' &&
-      rawRange !== null &&
-      typeof Reflect.get(rawRange, 'start') === 'number' &&
-      typeof Reflect.get(rawRange, 'end') === 'number'
-        ? {
-            start: Reflect.get(rawRange, 'start') as number,
-            end: Reflect.get(rawRange, 'end') as number,
-          }
-        : undefined;
-    const context =
-      typeof raw['context'] === 'string' && raw['context'].trim() !== '' ? raw['context'].trim() : undefined;
-    const snippet =
-      typeof raw['snippet'] === 'string' && raw['snippet'] !== ''
-        ? raw['snippet']
-        : typeof raw['excerpt'] === 'string' && raw['excerpt'] !== ''
-          ? raw['excerpt']
-          : undefined;
-    parsed.push({
-      id,
-      kind: kind as 'file' | 'directory' | 'selection' | 'git-diff',
-      name,
-      detail,
-      token,
-      path,
-      serialized,
-      ...(range !== undefined ? { range } : {}),
-      ...(context !== undefined ? { context } : {}),
-      ...(snippet !== undefined ? { snippet } : {}),
-    });
+    const reference = parsePromptReferenceWire(raw);
+    if (reference !== null) parsed.push(reference);
   }
   return parsed;
 }
@@ -217,14 +171,6 @@ function toMessagePromptReferences(
 ): MessagePromptReference[] {
   const out: MessagePromptReference[] = [];
   for (const ref of refs) {
-    if (
-      ref.kind !== 'file' &&
-      ref.kind !== 'directory' &&
-      ref.kind !== 'selection' &&
-      ref.kind !== 'git-diff'
-    ) {
-      continue;
-    }
     const rel = relativeReferencePath(ref.path, cwd);
     out.push({
       id: ref.id,
@@ -237,6 +183,7 @@ function toMessagePromptReferences(
       ...(ref.range !== undefined ? { range: ref.range } : {}),
       ...(ref.context !== undefined ? { context: ref.context } : {}),
       ...(ref.snippet !== undefined ? { snippet: ref.snippet } : {}),
+      ...(ref.data !== undefined ? { data: ref.data } : {}),
     });
   }
   return out;
@@ -273,7 +220,9 @@ export async function materializeSessionContextReferences(
     parseNonSessionReferences(references).slice(0, 10),
   );
   const promptReferences = toMessagePromptReferences(nonSessionOrdered, currentSession.cwd);
-  const referencedContext = formatPromptReferencesContext(nonSessionOrdered, { cwd: currentSession.cwd });
+  const referencedContext = formatPromptReferencesContext(nonSessionOrdered, {
+    cwd: currentSession.cwd,
+  });
   const onlyNonSessionSynthetic =
     !syntheticSessionText && contextRefs.length === 0 && promptReferences.length > 0 && rawText.trim() === '';
   const text = onlyNonSessionSynthetic ? 'See referenced context.' : sessionResolvedText;
@@ -406,20 +355,6 @@ export async function bindSubmittedPromptSeq(
   } catch {
     // Non-fatal: the prompt already started, and pendingTurns still binds on SSE replay.
   }
-}
-
-function attachmentDiskPath(uri: string): string | undefined {
-  const trimmed = uri.trim();
-  if (trimmed === '' || trimmed.startsWith('data:')) return undefined;
-  if (trimmed.startsWith('file://')) {
-    try {
-      return fileURLToPath(trimmed);
-    } catch {
-      return undefined;
-    }
-  }
-  if (trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
-  return undefined;
 }
 
 /**

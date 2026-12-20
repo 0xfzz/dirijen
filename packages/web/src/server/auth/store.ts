@@ -3,8 +3,8 @@
  * including one-time migration from legacy `auth-state.json`.
  */
 
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readFile } from '@dirijen/platform/fs';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 import { randomBase64Url } from './crypto.ts';
 

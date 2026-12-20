@@ -4,7 +4,6 @@ import {
   findReferenceTokenIndex,
   type Message,
   type PromptReference,
-  relativeReferencePath,
   type Session,
 } from '@dirijen/web-sdk';
 import type { AdapterApi, CoordinationApi, SessionApi } from '@dirijen/web-sdk/client';
@@ -52,11 +51,12 @@ import { ModelChip } from '../thread/controls/model-control.tsx';
 import { SessionDetailsPopover } from '../thread/controls/session-details-popover.tsx';
 import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
 import { useThreadCompact } from '../thread/use-thread-compact.ts';
-import { isSessionPromptReference, type SessionPromptReference } from './completion-logic.ts';
+import type { SessionPromptReference } from './completion-logic.ts';
 import { DelegateSessionDialog } from './delegate-session-dialog.tsx';
 import { PastPromptsDialog } from './past-prompts-popover.tsx';
 import { referenceChipVariants } from './reference-chip.ts';
 import { ReferenceChipView } from './reference-chip-view.tsx';
+import { referenceDisplayText, usePromptReferencePresentations } from './reference-presentations.tsx';
 import { SessionMentionDialog, type SessionMentionDialogClient } from './session-mention-dialog.tsx';
 import { SpawnAgentDialog } from './spawn-agent-dialog.tsx';
 import type { DraftSurfaceTarget } from './use-prompt-draft-sync.ts';
@@ -101,10 +101,11 @@ export function ComposerReferencesBar({
 }) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; placement: 'before' | 'after' } | null>(null);
+  const presentations = usePromptReferencePresentations();
 
   if (references.length === 0) return null;
 
-  const canDrag = onReorder !== undefined || onPlaceInText !== undefined;
+  const allowDrag = onReorder !== undefined || onPlaceInText !== undefined;
 
   return (
     <ul
@@ -113,12 +114,9 @@ export function ComposerReferencesBar({
       data-ui="composer-references"
     >
       {references.map((ref, index) => {
-        const isTarget = ref.kind === 'agent-session' || ref.kind === 'agent-profile';
-        const isSession = isSessionPromptReference(ref);
-        const relPath = isTarget ? ref.detail : isSession ? ref.detail : relativeReferencePath(ref.path, cwd);
-        const displayPath = ref.range
-          ? `${relPath}${ref.range.start === ref.range.end ? `:${ref.range.start}` : `:${ref.range.start}-${ref.range.end}`}`
-          : relPath;
+        const spec = presentations.get(ref.kind)?.spec;
+        const displayPath = referenceDisplayText(spec, ref, cwd);
+        const canDrag = allowDrag && spec?.draggable !== false;
         const inlineInText = findReferenceTokenIndex(promptText, ref.token) >= 0;
         const isDropBefore = dropTarget?.id === ref.id && dropTarget.placement === 'before';
         const isDropAfter = dropTarget?.id === ref.id && dropTarget.placement === 'after';
@@ -173,7 +171,7 @@ export function ComposerReferencesBar({
             }}
             className={cn(
               referenceChipVariants({
-                tone: isTarget ? 'agent' : ref.kind === 'git-diff' ? 'warning' : 'neutral',
+                tone: spec?.tone ?? 'neutral',
                 layout: 'bar',
               }),
               'group/chip relative rounded-lg py-0.5 pr-1 pl-1.5',

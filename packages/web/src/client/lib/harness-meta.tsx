@@ -10,6 +10,7 @@
  * A real brand SVG is rendered at one explicit pixel size; light/dark variants
  * keep marks legible on both surface ladders.
  */
+import { formatIdentifierLabel } from '@dirijen/web-sdk';
 import { Badge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
@@ -45,20 +46,10 @@ function normalizeAdapterId(adapterId: string): string {
   return adapterId.trim().toLowerCase();
 }
 
-function formatFallbackHarnessLabel(adapterId: string): string {
-  const trimmed = adapterId.trim();
-  if (trimmed === '') return 'Agent';
-  return trimmed
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
-
 function metaOf(input: HarnessMetaInput): HarnessMeta {
   const label = typeof input.label === 'string' && input.label.trim() !== '' ? input.label : null;
   return {
-    label: label ?? formatFallbackHarnessLabel(input.id),
+    label: label ?? (formatIdentifierLabel(input.id) || 'Agent'),
     lightIcon: input.iconUrls?.light ?? FALLBACK_HARNESS_ICON.light,
     darkIcon: input.iconUrls?.dark ?? FALLBACK_HARNESS_ICON.dark,
   };
@@ -96,7 +87,7 @@ export class AdapterMetaRegistry {
     const known = this.#entries.get(normalizeAdapterId(adapterId));
     if (known !== undefined) return known;
     return {
-      label: formatFallbackHarnessLabel(adapterId),
+      label: formatIdentifierLabel(adapterId) || 'Agent',
       lightIcon: FALLBACK_HARNESS_ICON.light,
       darkIcon: FALLBACK_HARNESS_ICON.dark,
     };

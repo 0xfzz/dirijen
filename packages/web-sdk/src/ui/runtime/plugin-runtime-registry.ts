@@ -1,3 +1,4 @@
+import { toError } from '@dirijen/protocol';
 import type { ReactNode } from 'react';
 
 export type ComponentOverrideMode = 'wrap' | 'replace' | 'disable';
@@ -108,7 +109,7 @@ function evaluateWhen(item: SlotItem, context: unknown, onError?: SlotItemErrorR
   try {
     return item.when(context);
   } catch (error) {
-    onError?.({ pluginId: item.pluginId, error: error instanceof Error ? error : new Error(String(error)) });
+    onError?.({ pluginId: item.pluginId, error: toError(error) });
     return false;
   }
 }

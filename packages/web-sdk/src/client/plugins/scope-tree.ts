@@ -6,6 +6,9 @@
  * currently focused pane/session/surface.
  */
 
+import type { UploadedAttachment } from '../../contracts/api.ts';
+import type { PromptReference } from '../../contracts/prompt-reference.ts';
+
 export interface ScopeSnapshot {
   readonly scopeId?: string | undefined;
   readonly workspaceId?: string | undefined;
@@ -77,9 +80,27 @@ export interface ShellActionCapability {
   ): void;
 }
 
+export interface ComposerAttachmentCapability {
+  readonly sessionId: string;
+  uploadAttachment(input: {
+    readonly blob: Blob;
+    readonly name: string;
+    readonly mediaType?: string | undefined;
+  }): Promise<UploadedAttachment>;
+  addUploadedAttachment(uploaded: UploadedAttachment): boolean;
+  /** Attach a structured mention (annotation, etc.) to the composer tray. */
+  addPromptReference?(reference: PromptReference): boolean;
+  appendContext(text: string): boolean;
+  removeUploadedAttachment(id: string): Promise<void>;
+}
+
 export const TextBufferCapabilityToken = defineCapability<TextBufferCapability>(
   'dirijen.textBuffer',
   'Focused text input / composer draft buffer',
+);
+export const ComposerAttachmentCapabilityToken = defineCapability<ComposerAttachmentCapability>(
+  'dirijen.composerAttachments',
+  'Active composer attachment and context injection port',
 );
 export const TranscriptViewportCapabilityToken = defineCapability<TranscriptViewportCapability>(
   'dirijen.transcriptViewport',
@@ -100,6 +121,7 @@ export const ShellActionCapabilityToken = defineCapability<ShellActionCapability
 
 export const StandardCapabilities = {
   TextBuffer: TextBufferCapabilityToken,
+  ComposerAttachments: ComposerAttachmentCapabilityToken,
   TranscriptViewport: TranscriptViewportCapabilityToken,
   PaneGrid: PaneGridCapabilityToken,
   Inspector: InspectorCapabilityToken,

@@ -1,5 +1,7 @@
 import type { AdapterInfo, AdapterNativeResponse, Session } from '@dirijen/web-sdk';
+import { errorMessage } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi, WireClient } from '@dirijen/web-sdk/client';
+import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
   AlertDescription,
@@ -26,6 +28,8 @@ import {
   sessionToSessionSearchHit,
 } from './completion-logic.ts';
 import { createCallSessionSearch } from './session-mention-provider.tsx';
+
+const EMPTY_SESSION_HITS: SessionSearchHit[] = [];
 
 export type SessionMentionDialogClient = {
   readonly call?: WireClient['call'] | undefined;
@@ -87,31 +91,24 @@ function SessionMentionPanel({
   readonly onSelect: (reference: SessionPromptReference) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [baseHits, setBaseHits] = useState<SessionSearchHit[]>([]);
   const [searchHits, setSearchHits] = useState<SessionSearchHit[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce forces a re-fetch
-  useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setSearchHits(null);
-    setError(null);
-    let live = true;
-    setLoading(true);
-
-    const loadAll = async (): Promise<void> => {
+  const resource = useAsyncResource<SessionSearchHit[]>({
+    enabled: open,
+    deps: [client],
+    initialData: EMPTY_SESSION_HITS,
+    onStart: () => {
+      setQuery('');
+      setSearchHits(null);
+    },
+    formatError: (err) => errorMessage(err, 'Could not load sessions.'),
+    load: async ({ signal }) => {
       const dirijenSessions = (await client.sessions?.().catch(() => [] as Session[])) ?? [];
+      if (signal.aborted) return EMPTY_SESSION_HITS;
       const sorted = [...dirijenSessions].sort((a, b) => b.updatedAt - a.updatedAt);
       const dirijenHits = sorted.map((s) => sessionToSessionSearchHit(s, sessionKnownTitle(s)));
-      if (live) {
-        setBaseHits(dirijenHits);
-        setLoading(false);
-      }
 
       const importedKeys = new Set<string>();
       for (const s of sorted) {
@@ -119,10 +116,11 @@ function SessionMentionPanel({
       }
 
       const adapters = (await client.adapters?.().catch(() => [] as AdapterInfo[])) ?? [];
+      if (signal.aborted) return EMPTY_SESSION_HITS;
       const importable = adapters.filter(
         (info) => info.session?.importable === true && info.capabilities?.resume === true,
       );
-      if (importable.length === 0 || typeof client.adapterNative !== 'function') return;
+      if (importable.length === 0 || typeof client.adapterNative !== 'function') return dirijenHits;
 
       const nativeResults = await Promise.all(
         importable.map(async (info) => {
@@ -133,23 +131,15 @@ function SessionMentionPanel({
             .map((item) => nativeToHit(info.id, item));
         }),
       );
-      if (!live) return;
-      const merged = [...dirijenHits, ...nativeResults.flat()].sort(
+      if (signal.aborted) return EMPTY_SESSION_HITS;
+      return [...dirijenHits, ...nativeResults.flat()].sort(
         (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
       );
-      setBaseHits(merged);
-    };
-
-    void loadAll().catch((err: unknown) => {
-      if (live) {
-        setLoading(false);
-        setError(err instanceof Error ? err.message : 'Could not load sessions.');
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [client, open, retryNonce]);
+    },
+  });
+  const baseHits = resource.data ?? EMPTY_SESSION_HITS;
+  const loading = resource.loading;
+  const error = resource.error;
 
   useEffect(() => {
     if (!open) return;
@@ -253,12 +243,7 @@ function SessionMentionPanel({
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
               <span className="min-w-0 flex-1 break-words">{error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setRetryNonce((value) => value + 1)}
-              >
+              <Button type="button" variant="outline" size="xs" onClick={resource.retry}>
                 Retry
               </Button>
             </AlertDescription>

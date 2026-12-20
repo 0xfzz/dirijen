@@ -6,8 +6,8 @@
  * while forcing attachment for HTML/SVG or unknown types.
  */
 
-import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { lstat, readdir, realpath } from '@dirijen/platform/fs';
 import type {
   SessionDirEntry,
   SessionFilesListData,

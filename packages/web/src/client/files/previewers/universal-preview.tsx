@@ -5,6 +5,7 @@ import {
 } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { Button } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { ArrowSquareOut, SpinnerGap, Warning } from '@phosphor-icons/react';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
 import { DisplayTarget } from '@/display/target.tsx';
@@ -12,7 +13,7 @@ import { useFilesApi } from '@/hooks/app-context.tsx';
 import { activeTheme, subscribeTheme } from '@/theme/index.ts';
 import { CodePreview } from '../code-preview.tsx';
 import { builtinUniversalViewerEngine } from './builtin-viewer.tsx';
-import { type FileRef, formatBytes } from './types.tsx';
+import type { FileRef } from './types.tsx';
 import type { UniversalViewerEngine, UniversalViewerState } from './universal-viewer-port.ts';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
@@ -160,11 +161,16 @@ export function UniversalPreview({
           </div>
           <div className="space-y-1">
             <div className="text-ui-sm font-semibold text-foreground">
-              Large file ({file.size !== undefined ? formatBytes(file.size) : 'unknown size'})
+              Large file (
+              {file.size !== undefined
+                ? (formatFileSize(file.size, { empty: '—', preciseKb: true }) ?? '—')
+                : 'unknown size'}
+              )
             </div>
             <p className="text-ui-xs text-muted-foreground">
-              Previewing files larger than {formatBytes(DOCUMENT_PREVIEW_MAX_BYTES)} inline may slow down this
-              tab.
+              Previewing files larger than{' '}
+              {formatFileSize(DOCUMENT_PREVIEW_MAX_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline may
+              slow down this tab.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">

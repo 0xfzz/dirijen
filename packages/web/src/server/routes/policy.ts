@@ -3,6 +3,7 @@
  */
 
 import type { AttentionKind, PolicyIntent } from '@dirijen/protocol';
+import { errorMessage } from '@dirijen/protocol';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { readPolicyRulesFile } from '../policy-file.ts';
@@ -63,11 +64,7 @@ export const policyRoutes: WireModule = {
         dirijen.policy.add(rules);
       } catch (error) {
         if (error instanceof HttpError) throw error;
-        throw new HttpError(
-          400,
-          'INVALID_BODY',
-          error instanceof Error ? error.message : 'invalid policy rule',
-        );
+        throw new HttpError(400, 'INVALID_BODY', errorMessage(error, 'invalid policy rule'));
       }
       await runAfterHook(hooks, 'policy.afterUpdate', { source: 'inline' as const, rules });
       return c.body(null, 204);

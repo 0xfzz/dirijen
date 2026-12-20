@@ -8,11 +8,15 @@ import {
 import {
   type AdapterApi,
   type AttachmentsApi,
+  type ComposerAttachmentCapability,
+  ComposerAttachmentCapabilityToken,
   type CoordinationApi,
   completionProviderExtensionPoint,
+  drainPendingComposerArtifacts,
   type SessionApi,
   type SystemApi,
   shouldSubmitPromptOnEnter,
+  subscribeComposerArtifacts,
   subscribeComposerPromptDispatch,
   TextBufferCapabilityToken,
   type WireClient,
@@ -158,6 +162,8 @@ export function useComposerController({
     hasAttachmentErrors,
     stageFiles,
     removeDraft,
+    addUploadedDraft,
+    removeUploadedDraftsByAttachmentId,
     consumeSubmittedDrafts,
     restoreSubmittedDrafts,
     handlePaste,
@@ -497,6 +503,78 @@ export function useComposerController({
     surface: 'composer',
     targetId: `composer:${sessionId}`,
   });
+
+  const uploadComposerAttachment = useCallback(
+    (input: { blob: Blob; name: string; mediaType?: string | undefined }) =>
+      client.uploadAttachment(input.blob, {
+        name: input.name,
+        sessionId,
+        ...(input.mediaType !== undefined ? { mediaType: input.mediaType } : {}),
+      }),
+    [client, sessionId],
+  );
+  const addComposerAttachment = useCallback(
+    (uploaded: Parameters<typeof addUploadedDraft>[0]) => addUploadedDraft(uploaded),
+    [addUploadedDraft],
+  );
+  const addComposerReference = useCallback(
+    (reference: PromptReference): boolean => {
+      // Artifact/plugin mentions are authored to live inline in the prompt so
+      // users can type around them and reorder context by moving the chip.
+      addPromptReference(reference);
+      return true;
+    },
+    [addPromptReference],
+  );
+  const appendComposerContext = useCallback(
+    (text: string) => {
+      if (text.trim() === '') return false;
+      composerCapability.append(text);
+      composerCapability.focus();
+      return true;
+    },
+    [composerCapability],
+  );
+  const removeComposerAttachment = useCallback(
+    async (id: string): Promise<void> => {
+      removeUploadedDraftsByAttachmentId(id);
+      await client.deleteAttachment(id).catch(() => undefined);
+    },
+    [client, removeUploadedDraftsByAttachmentId],
+  );
+  const attachmentCapability = useMemo<ComposerAttachmentCapability>(
+    () => ({
+      sessionId,
+      uploadAttachment: uploadComposerAttachment,
+      addUploadedAttachment: addComposerAttachment,
+      addPromptReference: addComposerReference,
+      appendContext: appendComposerContext,
+      removeUploadedAttachment: removeComposerAttachment,
+    }),
+    [
+      addComposerAttachment,
+      addComposerReference,
+      appendComposerContext,
+      removeComposerAttachment,
+      sessionId,
+      uploadComposerAttachment,
+    ],
+  );
+  useProvideScopedCapability(ComposerAttachmentCapabilityToken, attachmentCapability, {
+    workspaceId: session?.workspaceId,
+    sessionId,
+    surface: 'composer',
+    targetId: `composer:${sessionId}`,
+  });
+
+  // Consume artifacts queued by full-page plugins while no composer was mounted.
+  useEffect(() => {
+    const consume = (): void => {
+      void drainPendingComposerArtifacts(attachmentCapability);
+    };
+    consume();
+    return subscribeComposerArtifacts(consume);
+  }, [attachmentCapability]);
 
   // Legacy fallback for headless tests that call `dispatchComposerPrompt` directly.
   useEffect(() => {

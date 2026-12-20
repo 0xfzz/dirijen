@@ -11,12 +11,10 @@
  * sample depends on nothing private.
  */
 import type { ExecAdapterSpec } from '@dirijen/exec';
+import { isRecord } from '@dirijen/protocol';
 
 /** The agent script, resolved next to this file. */
 export const DEMO_AGENT = new URL('./agent.mjs', import.meta.url).pathname;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;

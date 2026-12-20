@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { type Dirent, existsSync, readdirSync, readFileSync } from '@dirijen/platform/fs';
 import { withTypeScriptSpawnShim } from './typescript-sync-spawn.ts';
 
 export interface LintPluginUiOptions {
@@ -80,7 +80,7 @@ function hasAttrNamed(
 }
 
 function walkPluginTsFiles(dir: string, root: string, out: string[]): void {
-  let entries: import('node:fs').Dirent[];
+  let entries: Dirent[];
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {

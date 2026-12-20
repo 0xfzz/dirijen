@@ -1,9 +1,10 @@
-import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Badge, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { EnvelopeSimple, Paperclip, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_EMAIL_FETCH_BYTES, type ParsedEmail, parseEml } from './eml-parser.ts';
-import { formatBytes } from './registry-types.ts';
+
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
@@ -32,7 +33,9 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
     setError(null);
 
     if (file.size !== undefined && file.size > MAX_EMAIL_FETCH_BYTES) {
-      setError(`Email exceeds ${formatBytes(MAX_EMAIL_FETCH_BYTES)} inline preview limit.`);
+      setError(
+        `Email exceeds ${formatFileSize(MAX_EMAIL_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline preview limit.`,
+      );
       return () => controller.abort();
     }
 
@@ -48,7 +51,7 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Failed to parse email.');
+        setError(errorMessage(err, 'Failed to parse email.'));
       });
 
     return () => controller.abort();
@@ -139,7 +142,7 @@ export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPrev
                     variant="outline"
                     className="max-w-full truncate"
                   >
-                    {att.filename} ({formatBytes(att.size)})
+                    {att.filename} ({formatFileSize(att.size, { empty: '—', preciseKb: true }) ?? '—'})
                   </Badge>
                 ))}
               </div>

@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/protocol';
 /**
  * Error copy/fix mapping shared by composer preflight and coordination surfaces.
  */
@@ -90,6 +91,6 @@ export function coordinationErrorCopy(error: unknown): CoordinationErrorCopy {
   if (code !== undefined && ERROR_COPY[code] !== undefined) {
     return ERROR_COPY[code] as CoordinationErrorCopy;
   }
-  const message = error instanceof Error ? error.message : String(error ?? 'Unknown error');
+  const message = errorMessage(error ?? 'Unknown error');
   return { title: 'Coordination error', message };
 }

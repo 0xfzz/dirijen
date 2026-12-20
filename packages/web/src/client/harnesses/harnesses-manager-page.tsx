@@ -21,7 +21,7 @@ import { useHarnessesManager } from './use-harnesses-manager.ts';
  *
  * The screen is data-driven end to end. It reads `/api/adapters/catalog`, renders
  * whatever icons and settings schemas each manifest declares, and calls the same
- * control-plane routes the CLI does — so a BYO harness and a shipped wrapper are
+ * control-plane routes the CLI does — so a BYO harness and an installed wrapper are
  * indistinguishable here, and a plugin can wrap or replace the whole page.
  */
 export function HarnessesManagerContent({ embedded = false }: { embedded?: boolean }) {

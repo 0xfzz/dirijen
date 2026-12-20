@@ -4,6 +4,7 @@
 
 import { MAX_ATTACHMENT_BYTES } from '../files/attachments.ts';
 import { contentDispositionFilename, isInlineSafeMediaType } from '../files/content-disposition.ts';
+import { HttpError } from '../http.ts';
 import { readBoundedRequestBytes, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
@@ -15,6 +16,9 @@ export const attachmentRoutes: WireModule = {
       const name = c.req.query('name');
       const sessionId = c.req.query('sessionId');
       const session = sessionId ? await dirijen.sessions.get(sessionId).catch(() => null) : null;
+      if (sessionId !== undefined && sessionId.trim() !== '' && session === null) {
+        throw new HttpError(404, 'NOT_FOUND', `unknown session '${sessionId}'`);
+      }
       const mediaType = c.req.header('content-type') ?? undefined;
       const before = await runBeforeHook(
         hooks,

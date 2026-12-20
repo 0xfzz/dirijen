@@ -19,7 +19,7 @@ type EffortSource = Pick<Session, 'effort' | 'activeEffort' | 'availableEfforts'
 /** Prefer bypass permissions by default when advertised, then ask, then first declared mode. */
 const DEFAULT_MODE_IDS = ['bypass', 'ask'] as const;
 
-/** Strip redundant provider namespace prefixes (`opencode-go/hy4-flash` -> `hy4-flash`). */
+/** Strip redundant provider namespace prefixes (`vendor/model-x` -> `model-x`). */
 export function displayModelName(raw: string): string {
   const slash = raw.lastIndexOf('/');
   return slash >= 0 && slash < raw.length - 1 ? raw.slice(slash + 1) : raw;

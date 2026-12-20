@@ -97,15 +97,25 @@ export function onStart(_ctx: PluginServerContext) {}
   assert.match(css, /^@layer dirijen-plugins \{/);
 });
 
-test('lintPluginUi passes on template & example-stats, and rejects raw elements and colors', async (t) => {
+test('lintPluginUi passes on template & synthetic plugins, and rejects raw elements and colors', async (t) => {
   const templateLint = lintPluginUi({ root: join(REPO_ROOT, 'packages/web-sdk/template') });
   assert.equal(templateLint.ok, true, JSON.stringify(templateLint.violations));
 
-  const exampleLint = lintPluginUi({ root: join(REPO_ROOT, 'plugins/example-stats') });
-  assert.equal(exampleLint.ok, true, JSON.stringify(exampleLint.violations));
+  const goodDir = await mkdtemp(join(tmpdir(), 'dirijen-good-plugin-'));
+  t.after(() => rm(goodDir, { recursive: true, force: true }));
+  await mkdir(join(goodDir, 'src'), { recursive: true });
+  await writeFile(
+    join(goodDir, 'src/client.tsx'),
+    `
+import { Badge } from '@dirijen/web-sdk/ui';
 
-  const quickPromptLint = lintPluginUi({ root: join(REPO_ROOT, 'plugins/quick-prompt') });
-  assert.equal(quickPromptLint.ok, true, JSON.stringify(quickPromptLint.violations));
+export function GoodView() {
+  return <Badge>ok</Badge>;
+}
+`,
+  );
+  const goodLint = lintPluginUi({ root: goodDir });
+  assert.equal(goodLint.ok, true, JSON.stringify(goodLint.violations));
 
   const badDir = await mkdtemp(join(tmpdir(), 'dirijen-bad-plugin-'));
   t.after(() => rm(badDir, { recursive: true, force: true }));

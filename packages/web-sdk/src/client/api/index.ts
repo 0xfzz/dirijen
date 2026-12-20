@@ -127,6 +127,7 @@ export interface WireClient
   readonly baseUrl: string;
   readonly call?: HttpTransport['call'];
   readonly openSseStream?: HttpTransport['openSseStream'];
+  readonly openBinaryStream?: HttpTransport['openBinaryStream'];
 }
 
 /** Construct a full interface C browser client by composing domain API adapters. */
@@ -145,6 +146,7 @@ export function createClient(options: ClientOptions = {}): WireClient {
     baseUrl: transport.baseUrl,
     call: transport.call,
     openSseStream: transport.openSseStream,
+    openBinaryStream: transport.openBinaryStream,
     ...createAuthApi(transport),
     ...system,
     ...createAdapterApi(transport),

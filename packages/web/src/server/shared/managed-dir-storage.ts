@@ -4,8 +4,8 @@
  * every install and uninstall operation.
  */
 
-import { cp, mkdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { cp, mkdir, rm, stat } from '@dirijen/platform/fs';
 import { isPathInside } from '../files/fs-safety.ts';
 
 export interface ManagedDirStorage {

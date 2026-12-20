@@ -9,9 +9,10 @@
  * Payloads stay server-side; the client receives only metadata and
  * inspection/install statuses.
  */
-import { readFile } from 'node:fs/promises';
+
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFile } from '@dirijen/platform/fs';
 import type { IntegrationKind, IntegrationTarget } from '@dirijen/protocol';
 
 const HERE = dirname(fileURLToPath(import.meta.url));

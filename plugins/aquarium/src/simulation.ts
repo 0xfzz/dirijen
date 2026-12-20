@@ -1,3 +1,4 @@
+import { clamp } from '@dirijen/web-sdk';
 import type { AquariumSettings } from './shared.ts';
 
 export type CreatureSpecies = 'fish' | 'crab' | 'jellyfish' | 'seahorse';
@@ -138,10 +139,6 @@ export function waterSurfaceY(height: number): number {
 export function seabedY(height: number): number {
   const top = waterSurfaceY(height);
   return Math.max(top + 24, height - 6);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function randRange(rng: () => number, min: number, max: number): number {

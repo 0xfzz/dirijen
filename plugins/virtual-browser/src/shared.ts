@@ -1,3 +1,5 @@
+import { clamp } from '@dirijen/web-sdk';
+
 export const PLUGIN_ID = 'virtual-browser';
 export const PAGE_PATH = '/browser';
 export const COMMAND_OPEN_ID = 'virtual-browser.open';
@@ -34,6 +36,15 @@ export interface BrowserFrameResponse extends BrowserStatus {
   readonly dataBase64: string | null;
   readonly frameWidth: number;
   readonly frameHeight: number;
+  readonly capturedAt: number;
+}
+
+export interface BrowserScreenshotResponse {
+  readonly pngBase64: string;
+  readonly width: number;
+  readonly height: number;
+  readonly url: string;
+  readonly title: string;
   readonly capturedAt: number;
 }
 
@@ -85,13 +96,11 @@ export interface VirtualBrowserSettings {
 }
 
 export function clampViewport(width: number, height: number): BrowserViewport {
-  const clamp = (value: number, min: number, max: number, fallback: number): number => {
-    if (!Number.isFinite(value)) return fallback;
-    return Math.min(max, Math.max(min, Math.round(value)));
-  };
+  const rounded = (value: number, fallback: number, min: number, max: number): number =>
+    Math.round(clamp(Number.isFinite(value) ? value : fallback, min, max));
   return {
-    width: clamp(width, MIN_VIEWPORT_WIDTH, MAX_VIEWPORT_WIDTH, DEFAULT_VIEWPORT.width),
-    height: clamp(height, MIN_VIEWPORT_HEIGHT, MAX_VIEWPORT_HEIGHT, DEFAULT_VIEWPORT.height),
+    width: rounded(width, DEFAULT_VIEWPORT.width, MIN_VIEWPORT_WIDTH, MAX_VIEWPORT_WIDTH),
+    height: rounded(height, DEFAULT_VIEWPORT.height, MIN_VIEWPORT_HEIGHT, MAX_VIEWPORT_HEIGHT),
   };
 }
 
@@ -207,10 +216,9 @@ export function mapClientPoint(input: {
 }): { x: number; y: number } {
   const scaleX = input.rectWidth > 0 ? input.viewportWidth / input.rectWidth : 1;
   const scaleY = input.rectHeight > 0 ? input.viewportHeight / input.rectHeight : 1;
-  const clamp = (value: number, max: number): number => Math.min(max - 1, Math.max(0, Math.round(value)));
   return {
-    x: clamp(input.offsetX * scaleX, input.viewportWidth),
-    y: clamp(input.offsetY * scaleY, input.viewportHeight),
+    x: clamp(Math.round(input.offsetX * scaleX), 0, input.viewportWidth - 1),
+    y: clamp(Math.round(input.offsetY * scaleY), 0, input.viewportHeight - 1),
   };
 }
 

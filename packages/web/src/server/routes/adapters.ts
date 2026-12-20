@@ -12,6 +12,7 @@
  * package root after a containment check, and only image types.
  */
 
+import { errorMessage } from '@dirijen/protocol';
 import type { AdapterInstallRequest } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { builtinIntegrationTargets } from '../builtin-tools.ts';
@@ -189,7 +190,7 @@ export const adapterRoutes: WireModule = {
               adapterId: adapter.id,
               integrationId: target.id,
               ok: false,
-              error: error instanceof Error ? error.message : 'Install failed',
+              error: errorMessage(error, 'Install failed'),
             });
           }
         }

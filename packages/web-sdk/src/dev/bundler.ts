@@ -1,10 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, watch } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  existsSync,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readFileSync,
+  rm,
+  watch,
+  writeFile,
+} from '@dirijen/platform/fs';
+import { errorMessage } from '@dirijen/protocol';
 import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
 
 export interface BundlerResolveArgs {
@@ -480,7 +489,7 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
       ok: false,
       outDir,
       files,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     };
   }
 
@@ -526,7 +535,7 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
     }
     return { ok: true, outDir, files };
   } catch (error) {
-    return { ok: false, outDir, files, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, outDir, files, error: errorMessage(error) };
   }
 }
 

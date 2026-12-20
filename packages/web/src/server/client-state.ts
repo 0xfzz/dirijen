@@ -9,9 +9,9 @@
  * bindings live here backed by SQLite.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Address, CoordService, ParticipantId, ParticipantState } from '@dirijen/coordination';
+import { readJsonFile, writeJsonAtomic } from '@dirijen/platform';
 import type {
   AdapterInfo,
   Message as CoreMessage,
@@ -20,6 +20,7 @@ import type {
   RecallConfig,
   StreamItem,
 } from '@dirijen/protocol';
+import { errorMessage } from '@dirijen/protocol';
 import type {
   CreatePaneBody,
   MessageAttachment,
@@ -191,7 +192,7 @@ export async function createClientState(
   let recallConfig: RecallConfig = {};
   if (recallConfigFile !== undefined) {
     try {
-      const raw: unknown = JSON.parse(await readFile(recallConfigFile, 'utf8'));
+      const raw: unknown = await readJsonFile<unknown>(recallConfigFile);
       if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
         const record = raw as Record<string, unknown>;
         const scope = record['scope'];
@@ -227,7 +228,7 @@ export async function createClientState(
     process.stderr.write(
       `[dirijen:error] ${JSON.stringify({
         msg: 'client state save failed',
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       })}\n`,
     );
   };
@@ -397,8 +398,7 @@ export async function createClientState(
       };
       recallConfig = next;
       if (recallConfigFile !== undefined) {
-        await mkdir(dirname(recallConfigFile), { recursive: true });
-        await writeFile(recallConfigFile, JSON.stringify(next), 'utf8');
+        await writeJsonAtomic(recallConfigFile, next, { indent: 0, newline: false });
       }
       return { ...next };
     },

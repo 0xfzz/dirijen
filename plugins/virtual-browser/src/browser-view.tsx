@@ -1,3 +1,5 @@
+import { errorMessage, normalizeWorkspaceAttachmentPath, sleep } from '@dirijen/web-sdk';
+import { openOverlayPage } from '@dirijen/web-sdk/client';
 import { usePluginSdk, usePluginSettings, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import {
   Alert,
@@ -19,6 +21,7 @@ import {
   ArrowSquareOut,
   ArrowsClockwise,
   Browser,
+  Camera,
   Power,
   SpinnerGap,
   WarningCircle,
@@ -33,13 +36,22 @@ import {
   useRef,
   useState,
 } from 'react';
+import { BrowserAnnotationEditor } from './annotation/editor.tsx';
+import {
+  type BrowserAnnotationSnapshot,
+  type BrowserAnnotationTarget,
+  browserAnnotationFileName,
+  buildBrowserAnnotationReference,
+} from './annotation/types.ts';
 import {
   type BrowserFrameResponse,
   type BrowserInputEvent,
+  type BrowserScreenshotResponse,
   type BrowserStatus,
   mapClientPoint,
   normalizeSettings,
   normalizeTargetUrl,
+  PAGE_PATH,
   PLUGIN_ID,
   pushHistory,
   VIEWPORT_PRESETS,
@@ -56,20 +68,9 @@ const QUICK_PICKS = [
 const FRAME_POLL_TIMEOUT_MS = 12_000;
 const MOVE_THROTTLE_MS = 40;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** SPA navigation to the plugin's overlay page through the host router. */
 export function openVirtualBrowserPage(): void {
-  if (window.location.pathname !== '/browser') {
-    window.history.pushState(null, '', '/browser');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }
+  openOverlayPage(PAGE_PATH);
 }
 
 export interface BrowserViewProps {
@@ -110,6 +111,13 @@ export function BrowserView({
   const [address, setAddress] = useState(settings.defaultUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [annotation, setAnnotation] = useState<{
+    readonly imageSrc: string;
+    readonly imageSize: { readonly width: number; readonly height: number };
+    readonly target: BrowserAnnotationTarget;
+  } | null>(null);
+  const [annotationBusy, setAnnotationBusy] = useState(false);
+  const [annotationError, setAnnotationError] = useState<string | null>(null);
 
   const seqRef = useRef(0);
   const addressFocusedRef = useRef(false);
@@ -133,6 +141,7 @@ export function BrowserView({
   );
 
   const running = status?.state === 'running';
+  const annotationOpen = annotation !== null;
   const currentViewport = status?.viewport ?? {
     width: settings.viewportWidth,
     height: settings.viewportHeight,
@@ -167,7 +176,7 @@ export function BrowserView({
       })
       .catch((fetchError: unknown) => {
         if (!cancelled)
-          setError(`Could not reach the virtual-browser plugin on the server: ${errorText(fetchError)}`);
+          setError(`Could not reach the virtual-browser plugin on the server: ${errorMessage(fetchError)}`);
       });
     return () => {
       cancelled = true;
@@ -177,7 +186,7 @@ export function BrowserView({
   // Long-poll screencast frames. When nothing is running the server answers
   // immediately, so the loop backs off instead of spinning.
   useEffect(() => {
-    if (!active) return;
+    if (!active || annotationOpen) return;
     let cancelled = false;
     void (async () => {
       while (!cancelled) {
@@ -202,7 +211,7 @@ export function BrowserView({
     return () => {
       cancelled = true;
     };
-  }, [active, apiCall]);
+  }, [active, annotationOpen, apiCall]);
 
   const rememberUrl = useCallback(
     (url: string): void => {
@@ -221,7 +230,7 @@ export function BrowserView({
         setStatus(next);
         if (next.url !== 'about:blank') rememberUrl(next.url);
       } catch (actionError) {
-        const message = errorText(actionError);
+        const message = errorMessage(actionError);
         setError(message);
         toast.push(`${failureMessage}: ${message}`, 'destructive');
       } finally {
@@ -292,10 +301,84 @@ export function BrowserView({
 
   const stopBrowser = (): void => {
     setFrameSrc(null);
+    setAnnotation(null);
+    setAnnotationError(null);
     void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/stop`, {}), 'Could not stop the browser')
       .then(() => setFrameSrc(null))
       .catch(() => undefined);
   };
+
+  const openAnnotationEditor = useCallback(async (): Promise<void> => {
+    if (!running || busy || annotationBusy) return;
+    setAnnotationError(null);
+    try {
+      const shot = await apiCall<BrowserScreenshotResponse>('POST', `${API_BASE}/screenshot`, {});
+      const target: BrowserAnnotationTarget = {
+        surface: 'virtual-browser',
+        url: shot.url,
+        title: shot.title,
+        viewport: { width: shot.width, height: shot.height },
+        capturedAt: shot.capturedAt,
+      };
+      setAnnotation({
+        imageSrc: `data:image/png;base64,${shot.pngBase64}`,
+        imageSize: { width: shot.width, height: shot.height },
+        target,
+      });
+    } catch (captureError) {
+      const message = errorMessage(captureError);
+      setError(message);
+      toast.push(`Could not capture screenshot: ${message}`, 'destructive');
+    }
+  }, [annotationBusy, apiCall, busy, running, toast]);
+
+  const attachAnnotation = useCallback(
+    async ({ blob, snapshot }: { blob: Blob; snapshot: BrowserAnnotationSnapshot }): Promise<void> => {
+      setAnnotationBusy(true);
+      setAnnotationError(null);
+      try {
+        const result = await sdk.composer.attachArtifact({
+          blob,
+          fileName: browserAnnotationFileName(snapshot.target),
+          mediaType: 'image/png',
+          buildReference: (uploaded) => {
+            const path =
+              uploaded.workspacePath === undefined
+                ? null
+                : normalizeWorkspaceAttachmentPath(uploaded.workspacePath);
+            if (path === null) {
+              throw new Error('Server did not return a workspace path for the annotated screenshot.');
+            }
+            const reference = buildBrowserAnnotationReference(snapshot, {
+              id: uploaded.id,
+              name: uploaded.name,
+              mediaType: uploaded.mediaType,
+              size: uploaded.size,
+              path,
+              uri: uploaded.uri,
+              previewUrl: uploaded.previewUrl,
+            });
+            if (reference === null) {
+              throw new Error('Could not build annotation mention context.');
+            }
+            return reference;
+          },
+        });
+        if (result.status === 'attached') {
+          toast.push('Annotated screenshot attached to the composer.', 'success');
+        } else {
+          toast.push('Annotation queued — open Back to attach it in a conversation.', 'info');
+        }
+        setAnnotation(null);
+      } catch (attachError) {
+        const message = errorMessage(attachError);
+        setAnnotationError(message);
+      } finally {
+        setAnnotationBusy(false);
+      }
+    },
+    [sdk, toast],
+  );
 
   const applyPreset = (presetId: string): void => {
     const preset = VIEWPORT_PRESETS.find((entry) => entry.id === presetId);
@@ -346,7 +429,7 @@ export function BrowserView({
   // Wheel needs a non-passive listener so page scroll does not chain to the host.
   useEffect(() => {
     const element = viewportRef.current;
-    if (element === null || !running) return;
+    if (element === null || !running || annotationOpen) return;
     const onWheel = (event: WheelEvent): void => {
       event.preventDefault();
       const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
@@ -355,10 +438,10 @@ export function BrowserView({
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
-  }, [pointFor, running, sendInput]);
+  }, [annotationOpen, pointFor, running, sendInput]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!running) return;
+    if (!running || annotationOpen) return;
     event.currentTarget.focus({ preventScroll: true });
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -376,7 +459,7 @@ export function BrowserView({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!running) return;
+    if (!running || annotationOpen) return;
     const now = Date.now();
     if (now - lastMoveSentRef.current < MOVE_THROTTLE_MS) return;
     lastMoveSentRef.current = now;
@@ -392,7 +475,7 @@ export function BrowserView({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!running) return;
+    if (!running || annotationOpen) return;
     const point = pointFor(event.clientX, event.clientY);
     sendInput({
       type: 'mouse',
@@ -406,7 +489,7 @@ export function BrowserView({
   const lastEscapeAtRef = useRef<number>(0);
 
   const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (!running) return;
+    if (!running || annotationOpen) return;
     const key = event.key === 'Spacebar' ? ' ' : event.key;
     if (key === 'Tab') {
       return;
@@ -571,6 +654,22 @@ export function BrowserView({
           </div>
         ) : null}
 
+        {running ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={busy || annotationBusy || frameSrc === null}
+            onClick={() => void openAnnotationEditor()}
+          >
+            {annotationBusy ? (
+              <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Camera size={13} aria-hidden="true" />
+            )}
+            <span>Annotate</span>
+          </Button>
+        ) : null}
         {onOpenFullPage !== undefined ? (
           <IconButton label="Open full page" variant="ghost" size="icon-sm" onClick={onOpenFullPage}>
             <ArrowSquareOut size={15} aria-hidden="true" />
@@ -706,6 +805,23 @@ export function BrowserView({
           </Badge>
         ) : null}
       </div>
+
+      {annotation !== null ? (
+        <BrowserAnnotationEditor
+          open
+          imageSrc={annotation.imageSrc}
+          imageSize={annotation.imageSize}
+          target={annotation.target}
+          busy={annotationBusy}
+          error={annotationError}
+          onCancel={() => {
+            if (annotationBusy) return;
+            setAnnotation(null);
+            setAnnotationError(null);
+          }}
+          onApply={(input) => attachAnnotation(input)}
+        />
+      ) : null}
     </div>
   );
 }

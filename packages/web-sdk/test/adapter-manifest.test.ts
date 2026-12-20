@@ -70,7 +70,7 @@ test('validateAdapterManifest rejects a non-object and an array-shaped schema', 
   assert.ok(problems.some((problem) => problem.includes("settingsSchema.type must be 'object'")));
 });
 
-test('ADAPTER_SOURCE_RANK lets a local BYO harness outrank a shipped wrapper', () => {
+test('ADAPTER_SOURCE_RANK lets a local BYO harness outrank an installed wrapper', () => {
   assert.ok(ADAPTER_SOURCE_RANK.cli < ADAPTER_SOURCE_RANK.workspace);
   assert.ok(ADAPTER_SOURCE_RANK.workspace < ADAPTER_SOURCE_RANK.user);
   assert.ok(ADAPTER_SOURCE_RANK.user < ADAPTER_SOURCE_RANK.plugin);

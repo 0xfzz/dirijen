@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/protocol';
 import { WireError } from './http-transport.ts';
 
 /**
@@ -10,6 +11,5 @@ export function describeError(error: unknown): string {
   if (error instanceof WireError) {
     return error.hint === undefined || error.hint === '' ? error.message : `${error.message} — ${error.hint}`;
   }
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return errorMessage(error);
 }

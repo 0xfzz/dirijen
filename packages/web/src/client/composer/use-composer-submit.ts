@@ -1,5 +1,6 @@
 import {
   composePromptTitle,
+  isCoordinationTargetReference,
   type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
@@ -36,14 +37,10 @@ function extractPromptReferences(
 ): MessagePromptReference[] {
   const out: MessagePromptReference[] = [];
   for (const ref of references) {
-    if (
-      ref.kind !== 'file' &&
-      ref.kind !== 'directory' &&
-      ref.kind !== 'selection' &&
-      ref.kind !== 'git-diff'
-    ) {
-      continue;
-    }
+    // Sessions and delegation targets travel through their dedicated wire
+    // fields; every other registered/plugin reference rides the open message
+    // reference envelope with its generic `data` payload.
+    if (sessionReferenceOf(ref) !== null || isCoordinationTargetReference(ref)) continue;
     const rel = relativeReferencePath(ref.path, cwd);
     out.push({
       id: ref.id,
@@ -56,6 +53,7 @@ function extractPromptReferences(
       ...(ref.range !== undefined ? { range: ref.range } : {}),
       ...(ref.context !== undefined ? { context: ref.context } : {}),
       ...(ref.snippet !== undefined ? { snippet: ref.snippet } : {}),
+      ...(ref.data !== undefined ? { data: ref.data } : {}),
     });
   }
   return out;

@@ -7,7 +7,7 @@ import {
 } from '@dirijen/web-sdk';
 import { withDeadline } from '@dirijen/web-sdk/client';
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
-import { ChatCircle, Code, FolderSimple, GitDiff, UserSwitch } from '@phosphor-icons/react';
+import { ChatCircle, UserSwitch } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   findSessionMentionTokens,
@@ -16,7 +16,16 @@ import {
   sessionMentionToken,
 } from '../composer/completion-logic.ts';
 import { referenceChipVariants } from '../composer/reference-chip.ts';
+import {
+  GenericPromptReferencePreview,
+  promptReferenceFromMessageReference,
+  referenceDisplayText,
+  renderPromptReferenceNode,
+  renderReferenceIcon,
+  usePromptReferencePresentations,
+} from '../composer/reference-presentations.tsx';
 import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
+import { useOptionalApp } from '../hooks/app-context.tsx';
 import { navigate } from '../router/use-route.ts';
 import { Markdown } from './markdown.tsx';
 
@@ -138,6 +147,9 @@ function InlineTranscriptReferencePill({
   readonly path: string;
   readonly matchedRef: MessagePromptReference | undefined;
 }) {
+  const app = useOptionalApp();
+  const presentations = usePromptReferencePresentations();
+  const resolveUrl = app?.client.attachmentUrl;
   if (matchedRef === undefined) {
     return (
       <span
@@ -151,30 +163,17 @@ function InlineTranscriptReferencePill({
     );
   }
 
-  const suffix =
-    matchedRef.range === undefined
-      ? ''
-      : matchedRef.range.start === matchedRef.range.end
-        ? `:${matchedRef.range.start}`
-        : `:${matchedRef.range.start}-${matchedRef.range.end}`;
-  const rawDisplayPath = matchedRef.relPath ? `${matchedRef.relPath}${suffix}` : matchedRef.name;
-  const displayPath =
-    matchedRef.kind === 'directory' && !rawDisplayPath.endsWith('/') ? `${rawDisplayPath}/` : rawDisplayPath;
-  const snippetLines = matchedRef.snippet ? matchedRef.snippet.split('\n').length : 0;
-  const icon =
-    matchedRef.kind === 'git-diff' ? (
-      <GitDiff size={12} className="shrink-0 text-warning" aria-hidden="true" />
-    ) : matchedRef.kind === 'selection' ? (
-      <Code size={12} className="shrink-0 text-primary" aria-hidden="true" />
-    ) : matchedRef.kind === 'directory' ? (
-      <FolderSimple size={12} className="shrink-0 text-primary/80" aria-hidden="true" />
-    ) : (
-      renderFileGlyph(
-        { name: fileLeaf(matchedRef.path || matchedRef.name) },
-        12,
-        'shrink-0 text-muted-foreground',
-      )
-    );
+  const reference = promptReferenceFromMessageReference(matchedRef);
+  const presentation = presentations.get(reference.kind);
+  const spec = presentation?.spec;
+  const displayPath = referenceDisplayText(spec, reference);
+  const snippetLines =
+    reference.snippet !== undefined && reference.snippet !== '' ? reference.snippet.split('\n').length : 0;
+  const renderContext = { reference, layout: 'inline' as const, resolveUrl };
+  const preview =
+    spec?.renderPreview !== undefined
+      ? renderPromptReferenceNode(presentation, spec.renderPreview({ reference, resolveUrl }))
+      : null;
 
   return (
     <Popover>
@@ -183,55 +182,21 @@ function InlineTranscriptReferencePill({
         variant="ghost"
         size="xs"
         data-file-mention={path}
-        title={matchedRef.detail}
-        className="inline-flex items-center rounded-md border border-border bg-secondary/75 text-foreground hover:bg-secondary transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight mx-0.5 h-auto min-h-0 max-w-full min-w-0 font-mono font-medium"
+        title={reference.detail}
+        className="mx-0.5 inline-flex h-auto min-h-0 max-w-64 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary/75 px-1.5 py-0.5 align-baseline text-ui-xs leading-tight font-mono font-medium text-foreground transition-colors hover:bg-secondary"
       >
-        {icon}
+        {renderReferenceIcon(presentation, renderContext)}
         <span className="truncate">{displayPath}</span>
-        {matchedRef.context ? (
+        {reference.context !== undefined && reference.context !== '' ? (
           <Badge variant="outline" size="sm" className="shrink-0 font-mono text-ui-2xs">
-            {matchedRef.context}
+            {reference.context}
           </Badge>
         ) : snippetLines > 1 ? (
           <span className="shrink-0 font-mono text-ui-2xs text-muted-foreground">{snippetLines}L</span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="secondary" size="sm" className="text-ui-2xs">
-              {matchedRef.kind === 'selection'
-                ? 'Code selection'
-                : matchedRef.kind === 'git-diff'
-                  ? 'Git diff'
-                  : matchedRef.kind === 'directory'
-                    ? 'Folder'
-                    : 'File'}
-            </Badge>
-            {matchedRef.context ? (
-              <Badge variant="outline" size="sm" className="font-mono text-ui-2xs">
-                {matchedRef.context}
-              </Badge>
-            ) : null}
-          </div>
-          <div
-            className="truncate font-mono text-ui-xs font-medium text-foreground"
-            title={matchedRef.detail}
-          >
-            {displayPath}
-          </div>
-          {matchedRef.snippet ? (
-            <pre className="max-h-60 overflow-auto rounded-md border border-border bg-code p-2.5 font-mono text-ui-2xs leading-relaxed text-foreground">
-              {matchedRef.snippet}
-            </pre>
-          ) : (
-            <div className="text-ui-xs text-muted-foreground">
-              {matchedRef.kind === 'directory'
-                ? 'Referenced folder path attached to prompt.'
-                : 'Referenced file path attached to prompt.'}
-            </div>
-          )}
-        </div>
+        {preview ?? <GenericPromptReferencePreview reference={reference} presentation={presentation} />}
       </PopoverContent>
     </Popover>
   );
@@ -251,6 +216,7 @@ function toPromptReferenceAdapter(ref: MessagePromptReference): PromptReference 
     ...(ref.range !== undefined ? { range: ref.range } : {}),
     ...(ref.context !== undefined ? { context: ref.context } : {}),
     ...(ref.snippet !== undefined ? { snippet: ref.snippet } : {}),
+    ...(ref.data !== undefined ? { data: ref.data } : {}),
   };
 }
 

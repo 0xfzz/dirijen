@@ -6,6 +6,7 @@
  */
 
 import type { CoordJournalEventDto, CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
+import { capitalize } from '@dirijen/web-sdk/ui/format';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
 import {
   type CoordinationEventFormatter,
@@ -151,10 +152,6 @@ interface ActivityBucket {
   readonly kind: 'escalation' | 'question';
   readonly messageId: string | undefined;
   readonly events: CoordJournalEventDto[];
-}
-
-function capitalize(value: string): string {
-  return value === '' ? value : `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }
 
 function sortEvents(events: readonly CoordJournalEventDto[]): CoordJournalEventDto[] {

@@ -4,9 +4,9 @@
  * stays about git and FS code stays about the filesystem.
  */
 
-import { mkdir, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { mkdir, readdir, stat } from '@dirijen/platform/fs';
 import type { FsDirEntry, FsDirsResponse, FsFileEntry, FsFilesResponse } from '@dirijen/web-sdk';
 import { execGitStdout, folderLabel } from '../git/git-worktree.ts';
 import { HttpError } from '../http.ts';

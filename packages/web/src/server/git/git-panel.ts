@@ -5,8 +5,8 @@
  * repo-root containment via realpath, and caps output sizes.
  */
 
-import { realpath } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
+import { realpath } from '@dirijen/platform/fs';
 import {
   type GitPanelBlobOutcome,
   type GitPanelCommit,

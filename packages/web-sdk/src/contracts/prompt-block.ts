@@ -1,6 +1,6 @@
 /**
- * Browser-safe re-export of the shared Dirijen prompt-block builder so UI
- * previews can render the same structured block model the server injects.
+ * Browser-safe re-export of the Dirijen prompt-block runtime module so UI
+ * previews and plugin reference code share the runtime's block model.
  */
 export {
   createDirijenBlockPrompt,
@@ -13,4 +13,6 @@ export {
   type DirijenCustomBlockData,
   type DirijenCustomBlockOptions,
   type DirijenPromptBlockData,
-} from '@dirijen/protocol';
+  parseDirijenPromptBlock,
+  parseDirijenPromptBlocks,
+} from '@dirijen/runtime/prompt-block';

@@ -148,7 +148,7 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
 /**
  * The effort pill in the composer toolbar, next to the model pill: how hard
  * the next message thinks, always visible WHEN the current model offers
- * adjustable levels. A model without a thinking level (Pi reports only
+ * adjustable levels. A model without a thinking level (some harnesses report only
  * `off` for a non-reasoning model) renders nothing — no disabled control
  * for a knob that does not exist.
  */

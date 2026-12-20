@@ -7,8 +7,9 @@
  * files when first opened on an existing state directory.
  */
 
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readJsonFile } from '@dirijen/platform';
+import { errorMessage } from '@dirijen/protocol';
 import type { Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
 import { openWebDatabase, type WebDatabase } from './sqlite-db.ts';
 
@@ -54,7 +55,7 @@ interface SqliteWorkspaceLike {
 
 async function readLegacyJson<T>(filePath: string, fallback: T): Promise<T> {
   try {
-    return JSON.parse(await readFile(filePath, 'utf8')) as T;
+    return await readJsonFile<T>(filePath);
   } catch {
     return fallback;
   }
@@ -167,7 +168,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           } catch (error) {
             console.warn(
               `[state-store] malformed workspaces.panes_json for '${row.id}':`,
-              error instanceof Error ? error.message : String(error),
+              errorMessage(error),
             );
             parsedPanes = undefined;
           }
@@ -200,7 +201,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           } catch (error) {
             console.warn(
               `[state-store] malformed session_meta.prompt_attachments_json for '${row.session_id}':`,
-              error instanceof Error ? error.message : String(error),
+              errorMessage(error),
             );
             extraAttachments = {};
           }
@@ -240,7 +241,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
         } catch (error) {
           console.warn(
             `[state-store] malformed panes.session_ids_json for '${row.id}':`,
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error),
           );
           sessionIds = [];
         }
@@ -249,10 +250,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
           try {
             settings = JSON.parse(row.settings_json) as Pane['settings'];
           } catch (error) {
-            console.warn(
-              `[state-store] malformed panes.settings_json for '${row.id}':`,
-              error instanceof Error ? error.message : String(error),
-            );
+            console.warn(`[state-store] malformed panes.settings_json for '${row.id}':`, errorMessage(error));
             settings = undefined;
           }
         }
@@ -389,7 +387,7 @@ export function createSqliteStateStore<W extends SqliteWorkspaceLike, M extends 
       } catch (error) {
         console.warn(
           `[state-store] malformed prompt_drafts.references_json for '${row.session_id}':`,
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
         references = [];
       }

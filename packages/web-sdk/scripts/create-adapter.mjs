@@ -80,7 +80,7 @@ const packageJson = {
 };
 
 // Mirrors the host's own compiler settings, so a scaffolded harness typechecks
-// against `@dirijen/protocol`'s source the same way the shipped wrappers do.
+// against the adapter port the same way workspace adapters do.
 const tsconfig = {
   compilerOptions: {
     target: 'ES2026',

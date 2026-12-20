@@ -1,7 +1,7 @@
 # `@dirijen/web`
 
-The Dirijen **web chat UI**: a browser app for driving coding-agent harnesses (Claude
-Code, Codex, OpenCode, Antigravity, and Pi), plus the `Bun.serve` + `Hono` server that feeds it.
+The Dirijen **web chat UI**: a browser app for driving installed coding-agent harnesses (for
+example Claude Code, Codex, OpenCode, Antigravity, or Pi), plus the `Bun.serve` + `Hono` server that feeds it.
 
 It is a *consumer* of [`@dirijen/protocol`](../protocol), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.
@@ -22,8 +22,9 @@ A harness is **discovered, not imported**: `src/server/harnesses/discovery.ts` s
 tier roots (`cli` → `workspace` → `npm` → `user` → `builtin`), `storage.ts` owns the
 managed install directory, and `manager.ts` loads a manifest, imports its entry, calls
 `createAdapter(settings)`, and registers the result with core — hot, and undoable.
-`--no-default-adapters` boots with zero built-ins; `--adapter` / `--adapter-dir` add
-roots, exactly as the CLI does. That is rule **R2**, and it is what makes this package evidence that
+No adapter package is a dependency of this package. `--no-default-adapters` skips the
+builtin discovery scope (workspace/installed `@dirijen/adapter-*` packages); `--adapter` /
+`--adapter-dir` add roots, exactly as the CLI does. That is rule **R2**, and it is what makes this package evidence that
 core's API is complete rather than merely plausible.
 
 ```
@@ -89,7 +90,7 @@ packages/web/
 
 | Rule | Meaning |
 |---|---|
-| **R1** | Core domain code uses `@dirijen/protocol` (interface B). At the composition root (`server.ts`), wrapper installation imports `type { AgentAdapter } from '@dirijen/protocol/adapter'`, `defineExecAdapter` / `AdapterSpec` from `@dirijen/exec`, and the wrapper packages. |
+| **R1** | Core domain code uses `@dirijen/protocol` (interface B). At the composition root (`server.ts`), the host imports only adapter *types* (`AgentAdapter` from `@dirijen/protocol/adapter`, `AdapterSpec` from `@dirijen/exec`), and concrete wrappers arrive through manifest/directory discovery — never as package dependencies. |
 | **R2** | Harness-agnostic protocol capabilities belong in core (B); UI-only ergonomics (`workspaces`, `panes`, `rename`, `archive`, `seen` / `'done'`, markdown export, policy-file loading, and stderr log streaming) live in `src/server/` (`client-state.ts`, `state/pane-service.ts`, `log-buffer.ts`, `transcript-markdown.ts`). |
 | **R3** | Core never imports `web`. Dependency direction is one-way: `web → core`. |
 | **R4** | Conversation logs and core snapshots survive server restarts in `<stateDir>/dirijen.db` (core's `core_*` tables); web keeps workspaces, saved panes, session ownership, drafts, prompt history, attachments, auth and plugin state in additional tables in that same SQLite file. Browser-derived session titles also cache in `localStorage`, and `LogBuffer` holds an in-memory 1,000-entry stderr ring buffer. |

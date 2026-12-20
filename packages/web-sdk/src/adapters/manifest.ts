@@ -51,7 +51,7 @@ export interface DirijenAdapterManifest {
 /**
  * Discovery precedence — LOWER wins.
  *
- * A local BYO harness deliberately outranks a shipped wrapper of the same id, so
+ * A local BYO harness deliberately outranks an installed wrapper of the same id, so
  * "point my checkout at a fork without waiting for a release" is configuration
  * rather than a patch. A `builtin` wrapper is the last resort.
  */

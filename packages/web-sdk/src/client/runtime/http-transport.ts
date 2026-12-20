@@ -1,3 +1,4 @@
+import { sleep } from '@dirijen/platform/sleep';
 import type { AuthTokenResponse, WireErrorBody } from '../../contracts/index.ts';
 
 /** A wire failure, carrying the status and core's own code so the UI can branch. */
@@ -52,31 +53,20 @@ export interface DeadlineHandle {
  * surface a timeout error instead of a generic abort.
  */
 export function withDeadline(timeoutMs: number, parent?: AbortSignal): DeadlineHandle {
-  const controller = new AbortController();
-  let fired = false;
-  const timer =
-    timeoutMs > 0
-      ? setTimeout(() => {
-          fired = true;
-          controller.abort();
-        }, timeoutMs)
-      : undefined;
-  // Propagate the parent's abort *reason* (not a generic AbortError) so
-  // callers can distinguish e.g. "session switched" from a real failure.
-  const onParentAbort = (): void => controller.abort(parent?.reason);
-  if (parent !== undefined) {
-    if (parent.aborted) controller.abort(parent.reason);
-    else parent.addEventListener('abort', onParentAbort, { once: true });
-  }
-  let cleaned = false;
+  const timeout = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+  const signals = [parent, timeout].filter((signal): signal is AbortSignal => signal !== undefined);
+  const signal =
+    signals.length === 0
+      ? new AbortController().signal
+      : signals.length === 1
+        ? (signals[0] as AbortSignal)
+        : AbortSignal.any(signals);
   return {
-    signal: controller.signal,
-    timedOut: () => fired,
+    signal,
+    timedOut: () => timeout?.aborted === true,
     cleanup: () => {
-      if (cleaned) return;
-      cleaned = true;
-      if (timer !== undefined) clearTimeout(timer);
-      if (parent !== undefined) parent.removeEventListener('abort', onParentAbort);
+      // `AbortSignal.timeout` timers are unref'd and `AbortSignal.any` has no
+      // listeners to release; kept for the DeadLineHandle API.
     },
   };
 }
@@ -127,6 +117,8 @@ export interface HttpTransport {
   upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T>;
   tokenizedUrl(pathOrUrl: string): string;
   openSseStream<T>(opts: OpenSseStreamOptions<T>): EventStream;
+  /** Open an authenticated response stream (for binary plugin transports). */
+  openBinaryStream(path: string, opts?: { readonly signal?: AbortSignal | undefined }): Promise<Response>;
   setAccessToken(token: string | null, expiresAt?: number | null): void;
   /**
    * Server-issued session id (`sid` claim, the refresh-token family) of the
@@ -434,6 +426,40 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     }
   };
 
+  const resolveUrl = (pathOrUrl: string): string => {
+    if (!pathOrUrl) return pathOrUrl;
+    if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) return pathOrUrl;
+    return `${baseUrl}${pathOrUrl}`;
+  };
+
+  const withAuthorizedRetry = async <T>(args: {
+    readonly path: string;
+    readonly attempt: () => Promise<T>;
+    readonly statusOf: (value: T) => number;
+    readonly onRefreshFailed?: () => void;
+  }): Promise<T> => {
+    if (!isAuthPath(args.path)) await ensureFreshBeforeRequest(args.path);
+    let value = await args.attempt();
+    if (args.statusOf(value) === 401 && !isAuthPath(args.path)) {
+      const refreshed = await refreshSession({ silent: false });
+      if (refreshed) value = await args.attempt();
+      else args.onRefreshFailed?.();
+    }
+    return value;
+  };
+
+  const fetchAuthorizedResponse = async (
+    path: string,
+    init: () => RequestInit,
+    onRefreshFailed?: () => void,
+  ): Promise<Response> =>
+    withAuthorizedRetry({
+      path,
+      attempt: () => doFetch(resolveUrl(path), init()),
+      statusOf: (response) => response.status,
+      ...(onRefreshFailed !== undefined ? { onRefreshFailed } : {}),
+    });
+
   async function callWithHeaders<T>(
     method: string,
     path: string,
@@ -441,27 +467,20 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     asText = false,
     opts?: CallOptions,
   ): Promise<{ data: T; headers: Headers }> {
-    await ensureFreshBeforeRequest(path);
-
-    const runOnce = async (): Promise<{ response: Response; text: string }> => {
-      const headers = authHeaders();
-      const init: RequestInit = { method, headers, credentials: 'same-origin' };
-      if (opts?.signal !== undefined) init.signal = opts.signal;
-      if (body !== undefined) {
-        init.body = JSON.stringify(body);
-        headers['content-type'] = 'application/json';
-      }
-      return fetchBoundedText(`${baseUrl}${path}`, init, requestTimeoutMs);
-    };
-
-    let attempt = await runOnce();
-    if (attempt.response.status === 401 && !isAuthPath(path)) {
-      const refreshed = await refreshSession({ silent: false });
-      if (refreshed) {
-        attempt = await runOnce();
-      }
-    }
-
+    const attempt = await withAuthorizedRetry({
+      path,
+      attempt: () => {
+        const headers = authHeaders();
+        const init: RequestInit = { method, headers, credentials: 'same-origin' };
+        if (opts?.signal !== undefined) init.signal = opts.signal;
+        if (body !== undefined) {
+          init.body = JSON.stringify(body);
+          headers['content-type'] = 'application/json';
+        }
+        return fetchBoundedText(resolveUrl(path), init, requestTimeoutMs);
+      },
+      statusOf: (result) => result.response.status,
+    });
     return decodeResponse<T>(attempt.response, attempt.text, asText);
   }
 
@@ -476,41 +495,49 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
   }
 
   async function upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T> {
-    await ensureFreshBeforeRequest(path);
-
-    const runOnce = async (): Promise<{ response: Response; text: string }> => {
-      const init: RequestInit = {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...authHeaders(),
-          'content-type': mediaType,
-        },
-        body: file,
-      };
-      if (opts?.signal !== undefined) init.signal = opts.signal;
-      return fetchBoundedText(`${baseUrl}${path}`, init, uploadTimeoutMs);
-    };
-
-    let attempt = await runOnce();
-    if (attempt.response.status === 401 && !isAuthPath(path)) {
-      const refreshed = await refreshSession({ silent: false });
-      if (refreshed) {
-        attempt = await runOnce();
-      }
-    }
-
+    const attempt = await withAuthorizedRetry({
+      path,
+      attempt: () => {
+        const init: RequestInit = {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            ...authHeaders(),
+            'content-type': mediaType,
+          },
+          body: file,
+        };
+        if (opts?.signal !== undefined) init.signal = opts.signal;
+        return fetchBoundedText(resolveUrl(path), init, uploadTimeoutMs);
+      },
+      statusOf: (result) => result.response.status,
+    });
     return decodeResponse<T>(attempt.response, attempt.text).data;
   }
 
   // Tokens are never placed in query parameters: browser <img>/download elements
   // authenticate via the short-lived HttpOnly `dirijen_at` cookie on `/api`.
   function tokenizedUrl(pathOrUrl: string): string {
-    if (!pathOrUrl) return pathOrUrl;
-    if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
-      return pathOrUrl;
+    return resolveUrl(pathOrUrl);
+  }
+
+  async function openBinaryStream(
+    path: string,
+    opts: { readonly signal?: AbortSignal | undefined } = {},
+  ): Promise<Response> {
+    // Streaming responses keep the caller-owned abort signal for their whole
+    // lifetime; only auth retry, URL resolution, and error decoding are shared.
+    const response = await fetchAuthorizedResponse(path, () => ({
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { accept: 'application/octet-stream', ...authHeaders() },
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    }));
+    if (!response.ok) {
+      const text = await response.text();
+      decodeResponse<never>(response, text);
     }
-    return `${baseUrl}${pathOrUrl}`;
+    return response;
   }
 
   function openSseStream<T>(opts: OpenSseStreamOptions<T>): EventStream {
@@ -520,31 +547,23 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     const run = async (): Promise<void> => {
       while (!state.closed) {
         const path = opts.buildUrl(state.lastSeq);
-        const url = path.startsWith('http://') || path.startsWith('https://') ? path : `${baseUrl}${path}`;
         try {
-          await ensureFreshBeforeRequest(path);
-
-          const openOnce = (): Promise<Response> =>
-            doFetch(url, {
+          const res = await fetchAuthorizedResponse(
+            path,
+            () => ({
               credentials: 'same-origin',
               headers: {
                 accept: 'text/event-stream',
                 ...authHeaders(),
               },
               signal: controller.signal,
-            });
-
-          let res = await openOnce();
-          if (res.status === 401) {
-            const refreshed = await refreshSession({ silent: false });
-            if (refreshed) {
-              res = await openOnce();
-            } else {
+            }),
+            () => {
               state.closed = true;
               opts.onError?.(new WireError(401, 'UNAUTHORIZED', 'session expired'), state.attempt + 1);
-              return;
-            }
-          }
+            },
+          );
+          if (state.closed) return;
 
           if (!res.ok || res.body === null) {
             throw new WireError(res.status, 'STREAM', `event stream refused: ${res.status}`);
@@ -595,12 +614,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
         if (state.closed) return;
 
         const wait = Math.min(MAX_BACKOFF_MS, 250 * 2 ** Math.min(state.attempt, 6));
-        await new Promise<void>((resolve) => {
-          const timer: unknown = setTimeout(resolve, wait);
-          if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
-            (timer as { unref?: () => void }).unref?.();
-          }
-        });
+        await sleep(wait, controller.signal).catch(() => undefined);
       }
     };
 
@@ -627,6 +641,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     upload,
     tokenizedUrl,
     openSseStream,
+    openBinaryStream,
     setAccessToken,
     sessionId: () => sessionIdFromAccessToken(accessToken),
     refreshSession,

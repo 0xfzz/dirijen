@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/protocol';
 import type { PluginCapability, StreamItem } from '@dirijen/web-sdk';
 import {
   type ClientPluginSdk,
@@ -116,7 +117,7 @@ async function activatePluginEntry(
     return {
       id: plugin.id,
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     };
   }
 }
@@ -143,7 +144,7 @@ export async function bootstrapPlugins(options: {
       fetchGrantedCapabilities(options.client),
     ]);
   } catch (error) {
-    return [{ id: '<bootstrap>', ok: false, error: error instanceof Error ? error.message : String(error) }];
+    return [{ id: '<bootstrap>', ok: false, error: errorMessage(error) }];
   }
 
   const results: BootstrapPluginResult[] = [];

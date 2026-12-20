@@ -5,8 +5,8 @@
  * decides the user directory.
  */
 
-import { cp, mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { cp, mkdir, readdir, rm } from '@dirijen/platform/fs';
 import { createManagedDirStorage } from '../shared/managed-dir-storage.ts';
 
 export interface HarnessStoragePort {

@@ -9,6 +9,7 @@
 
 import type { PluginCapability } from '@dirijen/web-sdk';
 import type { PluginLifecycleStore, PluginStateRecord, SqlDatabase } from '@dirijen/web-sdk/server';
+import * as v from 'valibot';
 
 interface PluginRow {
   id: string;
@@ -24,10 +25,14 @@ interface PluginRow {
   updated_at: number;
 }
 
+const CapsSchema = v.array(v.unknown());
+
 function parseCaps(json: string): PluginCapability[] {
   try {
-    const parsed = JSON.parse(json) as unknown;
-    return Array.isArray(parsed) ? (parsed.filter((x) => typeof x === 'string') as PluginCapability[]) : [];
+    const parsed = v.safeParse(CapsSchema, JSON.parse(json) as unknown);
+    return parsed.success
+      ? (parsed.output.filter((item): item is string => typeof item === 'string') as PluginCapability[])
+      : [];
   } catch {
     return [];
   }

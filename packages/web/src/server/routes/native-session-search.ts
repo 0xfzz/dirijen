@@ -55,24 +55,27 @@ async function listNativeCached(
   if (existing !== undefined) return existing;
 
   const promise = (async (): Promise<readonly NativeSessionInfo[]> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const timeout = new Promise<readonly NativeSessionInfo[]>((resolve) => {
-        timer = setTimeout(() => resolve([]), NATIVE_LIST_TIMEOUT_MS);
-        if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
-          (timer as { unref?: () => void }).unref?.();
-        }
+      const timeout = AbortSignal.timeout(NATIVE_LIST_TIMEOUT_MS);
+      let onAbort: (() => void) | undefined;
+      const timedOut = new Promise<readonly NativeSessionInfo[]>((resolve) => {
+        onAbort = () => resolve([]);
+        if (timeout.aborted) resolve([]);
+        else timeout.addEventListener('abort', onAbort, { once: true });
       });
-      const listed = await Promise.race([
-        dirijen.adapters
-          .listNative(adapterId, cwd !== undefined ? { cwd } : undefined)
-          .catch(() => [] as NativeSessionInfo[]),
-        timeout,
-      ]);
-      cache.entries.set(key, { expiresAt: Date.now() + NATIVE_LIST_CACHE_TTL_MS, items: listed });
-      return listed;
+      try {
+        const listed = await Promise.race([
+          dirijen.adapters
+            .listNative(adapterId, cwd !== undefined ? { cwd } : undefined)
+            .catch(() => [] as NativeSessionInfo[]),
+          timedOut,
+        ]);
+        cache.entries.set(key, { expiresAt: Date.now() + NATIVE_LIST_CACHE_TTL_MS, items: listed });
+        return listed;
+      } finally {
+        if (onAbort !== undefined) timeout.removeEventListener('abort', onAbort);
+      }
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
       cache.inflight.delete(key);
     }
   })();

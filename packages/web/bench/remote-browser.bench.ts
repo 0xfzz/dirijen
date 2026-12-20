@@ -14,6 +14,7 @@
  * offline indicator + reconnect resume without reload, and protocol headers.
  */
 
+import { isRecord } from '@dirijen/protocol';
 import { connect as tcpConnect, createServer as createTcpServer, type Socket } from 'node:net';
 import { BrowserPage, findChromiumBinary } from '../test/e2e-browser.ts';
 import { ROOT_MOUNT_PROBE_SOURCE } from './lib/cdp-metrics.ts';
@@ -26,7 +27,6 @@ import {
   round2,
 } from './lib/runner.ts';
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface RemoteBrowserProfile {
   readonly id: string;
@@ -116,10 +116,6 @@ interface PerfSnapshot {
     readonly responseEnd: number;
   } | null;
   readonly resources: readonly PerfResource[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function resourcePath(name: string): string {
@@ -231,7 +227,7 @@ async function waitForCondition(
     } catch {
       // Navigation context can be transiently unavailable.
     }
-    await sleep(25);
+    await Bun.sleep(25);
   }
   throw new Error(`Timed out waiting for ${label}`);
 }
@@ -248,7 +244,7 @@ async function waitForMount(page: BrowserPage, timeoutMs = 25_000): Promise<numb
     } catch {
       // Context swap during navigation.
     }
-    await sleep(25);
+    await Bun.sleep(25);
   }
   throw new Error('Timed out waiting for #root mount');
 }
@@ -323,7 +319,7 @@ async function measureClickToCondition(
     if (state.clickAt > 0 && state.shownAt > 0) {
       return { clickAt: state.clickAt, shownAt: state.shownAt, ms: state.shownAt - state.clickAt };
     }
-    await sleep(20);
+    await Bun.sleep(20);
   }
   throw new Error(`Timed out measuring ${label}`);
 }
@@ -356,7 +352,7 @@ async function ensurePromptTurnId(
         return item.event.turnId;
       }
     }
-    await sleep(20);
+    await Bun.sleep(20);
   }
   return undefined;
 }
@@ -703,9 +699,9 @@ export async function runRemoteBrowserMetrics(
           return active;
         })()`);
         if (apiEntries === 0) break;
-        await sleep(50);
+        await Bun.sleep(50);
       }
-      await sleep(150);
+      await Bun.sleep(150);
       const typeStartedAt = await page.evaluate<number>('performance.now()');
       await page.clickSelector('[aria-label="Prompt"]');
       const typeChars = 'typing-check';
@@ -785,7 +781,7 @@ export async function runRemoteBrowserMetrics(
           if (state.sendAt > 0 && state.optimisticAt > 0) {
             return { sendAt: state.sendAt, optimisticAt: state.optimisticAt, ms: state.optimisticAt - state.sendAt };
           }
-          await sleep(10);
+          await Bun.sleep(10);
         }
         throw new Error(`[${profile.id}] optimistic prompt never became visible`);
       })();
@@ -818,7 +814,7 @@ export async function runRemoteBrowserMetrics(
             return null;
           })()`);
           if (found !== null) return found;
-          await sleep(20);
+          await Bun.sleep(20);
         }
         throw new Error(`[${profile.id}] prompt ack resource entry never appeared`);
       })();
@@ -874,7 +870,7 @@ export async function runRemoteBrowserMetrics(
           }
           const at = await page.evaluate<number>('window.__firstTokenAt || 0');
           if (at > 0) return at;
-          await sleep(15);
+          await Bun.sleep(15);
         }
         const tail = await page.evaluate<string>(
           `JSON.stringify({ turnId: ${JSON.stringify(turnId ?? null)}, tail: (document.body.innerText || '').slice(-400), marker: ${JSON.stringify(firstMarker)} })`,
@@ -931,7 +927,7 @@ export async function runRemoteBrowserMetrics(
             // A timed-out ping is itself hung-UI evidence; elapsed is recorded.
           }
           pings.push(performance.now() - started);
-          await sleep(2);
+          await Bun.sleep(2);
         }
       }
       server.controller.pushAgentDelta(primaryId, streamTurn, streamMarker);
@@ -1032,7 +1028,7 @@ export async function runRemoteBrowserMetrics(
         primaryCond,
         'reconnect back primary',
       );
-      await sleep(400);
+      await Bun.sleep(400);
       const bootIdBefore = await page.evaluate<string>('window.__benchBootId || ""');
       const marker = 'reconnected-remote150';
       await page.evaluate(`(() => {
@@ -1062,7 +1058,7 @@ export async function runRemoteBrowserMetrics(
           offlineIndicator = true;
           break;
         }
-        await sleep(50);
+        await Bun.sleep(50);
       }
       let offlineUsable = false;
       try {
@@ -1100,7 +1096,7 @@ export async function runRemoteBrowserMetrics(
           });
         }
         if (state.shownAt > 0) break;
-        await sleep(30);
+        await Bun.sleep(30);
       }
       const reconnectTimes = await page.evaluate<{ shownAt: number; onlineAt: number }>(`({
         shownAt: window.__reconnectShownAt || 0,

@@ -2,6 +2,7 @@
  * Live SSE event stream and server/core diagnostic log routes.
  */
 
+import { errorMessage, toError } from '@dirijen/protocol';
 import type { LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
 import { Cause, Duration, Effect, Exit, Scope } from 'effect';
 import { HttpError } from '../http.ts';
@@ -116,7 +117,7 @@ export function attachEventLogBridge(
           await hooks.run('attention.onRequest', { sessionId, request });
         }
       },
-      catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+      catch: (cause) => toError(cause),
     }).pipe(
       Effect.timeoutOrElse({
         duration: Duration.millis(hookTimeoutMs),
@@ -146,7 +147,7 @@ export function attachEventLogBridge(
     for (;;) {
       const next = yield* Effect.tryPromise({
         try: () => iterator.next(),
-        catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+        catch: (cause) => toError(cause),
       });
       if (next.done) break;
       const item = next.value;
@@ -568,7 +569,7 @@ export const eventRoutes: WireModule = {
                 level: 'warn',
                 source: 'web',
                 message: 'events.onPublish hook failed; forwarding raw stream item',
-                data: { error: error instanceof Error ? error.message : String(error) },
+                data: { error: errorMessage(error) },
               });
               if (!aborted) sendFrame(frame, eventId);
             });

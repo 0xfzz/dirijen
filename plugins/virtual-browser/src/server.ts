@@ -1,15 +1,19 @@
+import { annotationPromptReferenceKind } from '@dirijen/plugin-annotation';
 import {
+  createPluginApp,
+  guardPluginRoute,
   HttpError,
+  mountPluginRoutes,
   type PluginServerContext,
   parseJsonBody,
   parseOptionalIntQuery,
   v,
 } from '@dirijen/web-sdk/server';
-import { Hono } from 'hono';
 import { VirtualBrowserSession } from './browser-session.ts';
 import {
   type BrowserInputEvent,
   normalizeSettings,
+  PLUGIN_ID,
   type VirtualBrowserSettings,
   validateNavigationUrl,
 } from './shared.ts';
@@ -79,28 +83,13 @@ function toInputEvent(body: v.InferOutput<typeof inputBody>): BrowserInputEvent 
   }
 }
 
-async function guard<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(502, 'ADAPTER_FAILED', error instanceof Error ? error.message : String(error));
-  }
+export function onLoad(ctx: PluginServerContext) {
+  ctx.promptReferences.register(annotationPromptReferenceKind);
 }
 
 export function onStart(ctx: PluginServerContext) {
-  const app = new Hono();
-  // Plugin sub-apps are dispatched through their own fetch(), so thrown
-  // errors never reach the host wire's onError shaping. Shape HttpErrors
-  // (ours and parseJsonBody's) here or Hono's default would flatten to 500.
-  app.onError((err, c) => {
-    if (err instanceof HttpError) {
-      return c.json(
-        { code: err.code, message: err.message, detail: err.message },
-        err.status as 400 | 401 | 403 | 404 | 409 | 500 | 502,
-      );
-    }
-    return c.json({ code: 'INTERNAL', message: 'Internal error', detail: 'Internal error' }, 500);
+  const app = createPluginApp({
+    onError: (error) => ctx.log?.error('virtual browser route failed', { error }),
   });
 
   app.get('/status', (c) => c.json(session.getStatus()));
@@ -112,7 +101,7 @@ export function onStart(ctx: PluginServerContext) {
     const targetInput = requested !== '' ? requested : settings.defaultUrl;
     const validated = validateNavigationUrl(targetInput);
     if (!validated.ok) throw new HttpError(400, 'INVALID_BODY', validated.reason);
-    const status = await guard(() =>
+    const status = await guardPluginRoute(() =>
       session.open({
         executablePath: settings.executablePath,
         url: validated.url,
@@ -131,7 +120,7 @@ export function onStart(ctx: PluginServerContext) {
     if (session.getStatus().state !== 'running') {
       throw new HttpError(409, 'CONFLICT', 'Virtual browser is not running. Open it first.');
     }
-    return c.json(await guard(() => session.navigate(validated.url)));
+    return c.json(await guardPluginRoute(() => session.navigate(validated.url)));
   });
 
   const ensureRunning = (): void => {
@@ -140,19 +129,24 @@ export function onStart(ctx: PluginServerContext) {
     }
   };
 
-  app.post('/reload', (c) => {
+  app.post('/reload', async (c) => {
     ensureRunning();
-    return guard(async () => c.json(await session.reload()));
+    return c.json(await guardPluginRoute(() => session.reload()));
   });
-  app.post('/back', (c) => {
+  app.post('/back', async (c) => {
     ensureRunning();
-    return guard(async () => c.json(await session.back()));
+    return c.json(await guardPluginRoute(() => session.back()));
   });
-  app.post('/forward', (c) => {
+  app.post('/forward', async (c) => {
     ensureRunning();
-    return guard(async () => c.json(await session.forward()));
+    return c.json(await guardPluginRoute(() => session.forward()));
   });
   app.post('/stop', async (c) => c.json(await session.stop()));
+
+  app.post('/screenshot', async (c) => {
+    ensureRunning();
+    return guardPluginRoute(async () => c.json(await session.captureScreenshot()));
+  });
 
   app.post('/viewport', async (c) => {
     const body = await parseJsonBody(c, viewportBody);
@@ -165,7 +159,7 @@ export function onStart(ctx: PluginServerContext) {
     if (session.getStatus().state !== 'running') {
       throw new HttpError(409, 'CONFLICT', 'Virtual browser is not running.');
     }
-    await guard(async () => {
+    await guardPluginRoute(async () => {
       await session.applyInput(event);
     });
     return c.json({ ok: true });
@@ -179,12 +173,11 @@ export function onStart(ctx: PluginServerContext) {
     return c.json(frame);
   });
 
-  ctx.routes?.mount(`/api/plugins/${'virtual-browser'}`, app);
-  ctx.log?.info('virtual browser routes mounted at /api/plugins/virtual-browser');
+  mountPluginRoutes(ctx, PLUGIN_ID, app, { label: 'virtual browser' });
 }
 
 export async function onStop() {
   await session.stop();
 }
 
-export default { onStart, onStop };
+export default { onLoad, onStart, onStop };

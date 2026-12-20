@@ -11,7 +11,7 @@ import {
   createDirijenBlockPrompt,
   createDirijenCustomBlock,
   type DirijenBlockPrompt,
-} from '@dirijen/protocol';
+} from '@dirijen/runtime/prompt-block';
 import type { AgentAttachOptions, AgentSpawnOptions, PromptReference } from './prompt-reference.ts';
 
 export const COORDINATION_MENTIONS_TAG = 'dirijen_coordination_mentions';

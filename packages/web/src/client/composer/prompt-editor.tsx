@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom';
 import { hasDraggedReferenceType, REFERENCE_DRAG_MIME, readDraggedReferenceId } from './composer-toolbar.tsx';
 import { referenceChipVariants } from './reference-chip.ts';
 import { ReferenceChipView } from './reference-chip-view.tsx';
+import { usePromptReferencePresentations } from './reference-presentations.tsx';
 
 export interface PromptSurfaceHandle {
   readonly element: HTMLElement | null;
@@ -63,7 +64,8 @@ function InlineMentionChip({
   readonly onDragChipStart: (id: string) => void;
   readonly onDragChipEnd: () => void;
 }) {
-  const isTarget = refItem.kind === 'agent-session' || refItem.kind === 'agent-profile';
+  const presentations = usePromptReferencePresentations();
+  const tone = presentations.get(refItem.kind)?.spec.tone ?? 'neutral';
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: draggable chip wrapper groups preview and remove controls
@@ -79,7 +81,7 @@ function InlineMentionChip({
       onDragEnd={onDragChipEnd}
       className={cn(
         referenceChipVariants({
-          tone: isTarget ? 'agent' : refItem.kind === 'git-diff' ? 'warning' : 'neutral',
+          tone,
           layout: 'inline',
         }),
         'mx-1 cursor-grab leading-snug select-none active:cursor-grabbing',

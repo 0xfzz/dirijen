@@ -85,8 +85,8 @@ export function ModelPickerBody({
   const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [searchQuery, setSearchQuery] = useState('');
-  // A listed catalogue is a convenience, never the whole truth: Claude Code takes
-  // a full model name as well as the aliases it documents, so the typed id stays
+  // A listed catalogue is a convenience, never the whole truth: some harnesses
+  // accept a full model name as well as documented aliases, so the typed id stays
   // reachable even when a list exists.
   const [showFreeText, setShowFreeText] = useState(false);
 
