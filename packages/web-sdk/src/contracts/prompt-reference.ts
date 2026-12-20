@@ -604,7 +604,7 @@ export function orderPromptReferences<T extends Pick<PromptReference, 'token'>>(
 }
 
 /** Normalize a workspace path relative to `cwd` when inside it. */
-export { relativeReferencePath } from '@dirijen/runtime/prompt-block';
+export { relativeReferencePath } from '@dirijen/protocol/prompt-block';
 
 /**
  * Keep only references whose `@token` is still present in `text` (when tokens are

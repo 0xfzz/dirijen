@@ -8,7 +8,7 @@
  */
 
 import type { Dirijen } from '@dirijen/protocol';
-import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/runtime/prompt-block';
+import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/protocol/prompt-block';
 import type { CoordStore } from './store.ts';
 import type { CoordMessage, Participant, ParticipantId } from './types.ts';
 

@@ -8,10 +8,11 @@
  * kind own its payload sanitizer and outbound-context formatter.
  */
 
-import { formatDirijenReferencesBlock, parseDirijenPromptBlock } from '@dirijen/runtime/prompt-block';
+import { formatDirijenReferencesBlock, parseDirijenPromptBlock } from '@dirijen/protocol/prompt-block';
+import * as v from 'valibot';
 import type { PluginLayer } from '../plugins/manifest.ts';
 import { createExtensionPoint } from '../shared/extension-registry.ts';
-import { formatIdentifierLabel, isRecord } from '../shared/primitives.ts';
+import { formatIdentifierLabel } from '../shared/primitives.ts';
 import type { MentionLineRange, PromptReference, PromptReferenceData } from './prompt-reference.ts';
 
 export interface PromptReferenceFormatContext {
@@ -109,14 +110,58 @@ export function promptReferenceKindLabel(kind: string): string {
   return getPromptReferenceKind(kind)?.label ?? formatIdentifierLabel(kind);
 }
 
+const rangeSchema = v.pipe(
+  v.object({
+    start: v.pipe(v.number(), v.finite()),
+    end: v.pipe(v.number(), v.finite()),
+  }),
+  v.transform(({ start, end }) => ({ start: Math.trunc(start), end: Math.trunc(end) })),
+);
+
 function parseWireRange(raw: unknown): MentionLineRange | undefined {
-  if (!isRecord(raw)) return undefined;
-  const start = raw['start'];
-  const end = raw['end'];
-  if (typeof start !== 'number' || !Number.isFinite(start)) return undefined;
-  if (typeof end !== 'number' || !Number.isFinite(end)) return undefined;
-  return { start: Math.trunc(start), end: Math.trunc(end) };
+  const parsed = v.safeParse(rangeSchema, raw);
+  return parsed.success ? parsed.output : undefined;
 }
+
+const requiredTrimmedString = v.pipe(
+  v.string(),
+  v.transform((value) => value.trim()),
+  v.check((value) => value !== ''),
+);
+
+const lenientTrimmedString = v.pipe(
+  v.unknown(),
+  v.transform((value) => {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  }),
+);
+
+const lenientRawString = v.pipe(
+  v.unknown(),
+  v.transform((value) => (typeof value === 'string' ? value : undefined)),
+);
+
+const lenientNonEmptyRawString = v.pipe(
+  v.unknown(),
+  v.transform((value) => (typeof value === 'string' && value !== '' ? value : undefined)),
+);
+
+const promptReferenceWireSchema = v.object({
+  kind: requiredTrimmedString,
+  id: requiredTrimmedString,
+  name: requiredTrimmedString,
+  path: requiredTrimmedString,
+  detail: v.optional(lenientTrimmedString),
+  token: v.optional(lenientRawString),
+  serialized: v.optional(lenientNonEmptyRawString),
+  context: v.optional(lenientTrimmedString),
+  snippet: v.optional(lenientNonEmptyRawString),
+  excerpt: v.optional(lenientNonEmptyRawString),
+  range: v.optional(v.unknown()),
+  data: v.optional(v.unknown()),
+});
 
 /**
  * Validate one untrusted reference record from the wire into a sanitized
@@ -124,28 +169,18 @@ function parseWireRange(raw: unknown): MentionLineRange | undefined {
  * blocks, unsafe paths, and rejected payloads return `null`.
  */
 export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptReference | null {
-  const rawKind = raw['kind'];
-  if (typeof rawKind !== 'string' || rawKind.trim() === '') return null;
-  const kind = rawKind.trim();
-  const spec = getPromptReferenceKind(kind);
+  const parsed = v.safeParse(promptReferenceWireSchema, raw);
+  if (!parsed.success) return null;
+  const wire = parsed.output;
+  const spec = getPromptReferenceKind(wire.kind);
   if (spec === undefined) return null;
 
-  const rawId = raw['id'];
-  const rawName = raw['name'];
-  const rawPathValue = raw['path'];
-  const id = typeof rawId === 'string' ? rawId.trim() : '';
-  const name = typeof rawName === 'string' ? rawName.trim() : '';
-  const rawPath = typeof rawPathValue === 'string' ? rawPathValue.trim() : '';
-  if (id === '' || name === '' || rawPath === '') return null;
-
-  const path = spec.normalizePath ? spec.normalizePath(rawPath) : rawPath;
+  const path = spec.normalizePath ? spec.normalizePath(wire.path) : wire.path;
   if (path === null || path.trim() === '') return null;
 
-  const rawDetail = raw['detail'];
-  const detail = typeof rawDetail === 'string' && rawDetail.trim() !== '' ? rawDetail.trim() : path || name;
-  const token = typeof raw['token'] === 'string' ? raw['token'] : '';
-  const rawSerialized = raw['serialized'];
-  const serialized = typeof rawSerialized === 'string' && rawSerialized !== '' ? rawSerialized : detail;
+  const detail = wire.detail ?? (path || wire.name);
+  const token = wire.token ?? '';
+  const serialized = wire.serialized ?? detail;
   if (spec.blockSlug !== undefined) {
     const parsedBlock = parseDirijenPromptBlock(serialized);
     if (parsedBlock === null || parsedBlock.slug !== spec.blockSlug) return null;
@@ -153,34 +188,24 @@ export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptRe
 
   let data: PromptReferenceData | undefined;
   if (spec.parseData !== undefined) {
-    const rawData = raw['data'];
-    const parsed = spec.parseData(rawData, raw);
-    if (parsed === undefined) return null;
-    data = parsed;
+    const parsedData = spec.parseData(wire.data, raw);
+    if (parsedData === undefined) return null;
+    data = parsedData;
   }
 
-  const rawContext = raw['context'];
-  const context = typeof rawContext === 'string' && rawContext.trim() !== '' ? rawContext.trim() : undefined;
-  const rawSnippet = raw['snippet'];
-  const rawExcerpt = raw['excerpt'];
-  const snippet =
-    typeof rawSnippet === 'string' && rawSnippet !== ''
-      ? rawSnippet
-      : typeof rawExcerpt === 'string' && rawExcerpt !== ''
-        ? rawExcerpt
-        : undefined;
-  const range = parseWireRange(raw['range']);
+  const snippet = wire.snippet ?? wire.excerpt;
+  const range = parseWireRange(wire.range);
 
   return {
-    id,
-    kind,
-    name,
+    id: wire.id,
+    kind: wire.kind,
+    name: wire.name,
     detail,
     token,
     path,
     serialized,
     ...(range !== undefined ? { range } : {}),
-    ...(context !== undefined ? { context } : {}),
+    ...(wire.context !== undefined ? { context: wire.context } : {}),
     ...(snippet !== undefined ? { snippet } : {}),
     ...(data !== undefined ? { data } : {}),
   };

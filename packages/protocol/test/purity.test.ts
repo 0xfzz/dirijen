@@ -109,14 +109,14 @@ test('no EventEmitter, and no any in contract/', async () => {
   assert.deepEqual(offenders, []);
 });
 
-test('src/ stays a contract, not an engine (LOC ceiling 3600)', async () => {
+test('src/ stays a contract, not an engine (LOC ceiling 4200)', async () => {
   let lines = 0;
   for (const file of await filesUnder(SRC)) {
     lines += (await readFile(file, 'utf8')).split('\n').length;
   }
   assert.ok(
-    lines <= 3600,
-    `protocol src is ${lines} lines (ceiling 3600) — runtime logic belongs in @dirijen/runtime`,
+    lines <= 4200,
+    `protocol src is ${lines} lines (ceiling 4200) — runtime logic belongs in @dirijen/runtime`,
   );
 });
 

@@ -65,7 +65,7 @@ const LAYER_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
   acp: ['@dirijen/protocol', '@dirijen/platform', '@dirijen/harness-kit'],
   runtime: ['@dirijen/protocol', '@dirijen/platform'],
   coordination: ['@dirijen/protocol', '@dirijen/platform', '@dirijen/runtime'],
-  'web-sdk': ['@dirijen/protocol', '@dirijen/platform', '@dirijen/runtime'],
+  'web-sdk': ['@dirijen/protocol', '@dirijen/platform'],
   'plugin-annotation': [],
   cli: [
     '@dirijen/protocol',

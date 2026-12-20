@@ -67,7 +67,7 @@ defaulting to `createDefaultSqlDriver`).
 |---|---|---|
 | `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `project`, `redactSecrets`, `REDACTED`, plus convenience re-exports of `@dirijen/platform` |
 | `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` (zero engine imports) |
-| `@dirijen/runtime/prompt-block` | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
+| `@dirijen/protocol/prompt-block` (re-exported by `@dirijen/runtime/prompt-block` for compatibility) | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
 
 Everything else — `Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, the
 `AdapterCtx` types — is imported from `@dirijen/protocol` (and

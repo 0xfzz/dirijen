@@ -15,4 +15,4 @@ export {
   type DirijenPromptBlockData,
   parseDirijenPromptBlock,
   parseDirijenPromptBlocks,
-} from '@dirijen/runtime/prompt-block';
+} from '@dirijen/protocol/prompt-block';

@@ -6,7 +6,7 @@
  *   harness-kit/       ─▶ protocol, platform          (no engine, no exec)
  *   exec/              ─▶ protocol, platform, harness-kit
  *   acp/               ─▶ protocol, platform, harness-kit   (never exec)
- *   runtime/           ─▶ protocol, platform, effect  (only)
+ *   runtime/           ─▶ protocol, platform, effect, valibot  (only)
  *   adapter-* / src    ─✗─ @dirijen/runtime (deps & src)
  *   runtime/src        ─✗─ adapter-* / cli / web
  */
@@ -102,7 +102,7 @@ test('platform/src stays a pure OS/SQLite seam without engine imports', async ()
   assert.deepEqual(offenders, [], 'packages/platform/src must stay isolated from engine and toolkit modules');
 });
 
-test('wrapper/toolkit packages do not import the runtime engine (web-sdk may use the pure prompt-block subpath)', async () => {
+test('wrapper/toolkit packages do not import the runtime engine', async () => {
   const offenders: string[] = [];
   for (const dir of await packageNames()) {
     const pkg = await manifest(dir);
@@ -117,13 +117,12 @@ test('wrapper/toolkit packages do not import the runtime engine (web-sdk may use
         '@dirijen/web-sdk',
       ].includes(pkg.name);
     if (!isWrapperSide) continue;
-    if (pkg.name !== '@dirijen/web-sdk' && pkg.dependencies?.['@dirijen/runtime']) {
+    if (pkg.dependencies?.['@dirijen/runtime']) {
       offenders.push(`${pkg.name} package.json dependencies must not include @dirijen/runtime`);
     }
     for (const file of await filesUnder(join(PKGS, dir, 'src'))) {
       for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
         if (spec === '@dirijen/runtime' || spec.startsWith('@dirijen/runtime/')) {
-          if (pkg.name === '@dirijen/web-sdk' && spec === '@dirijen/runtime/prompt-block') continue;
           offenders.push(`${file} -> ${spec}`);
         }
       }
@@ -132,7 +131,7 @@ test('wrapper/toolkit packages do not import the runtime engine (web-sdk may use
   assert.deepEqual(
     offenders,
     [],
-    'wrappers, toolkits, platform, and web-sdk must not import the runtime engine; web-sdk may import the pure @dirijen/runtime/prompt-block subpath',
+    'wrappers, toolkits, platform, and web-sdk must not import the runtime engine',
   );
 });
 
