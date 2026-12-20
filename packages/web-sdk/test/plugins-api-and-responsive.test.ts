@@ -24,6 +24,7 @@ import {
 import type { PluginSnapshot as ContractsSnapshot, PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
 import type { PluginSnapshot as PluginsSnapshot } from '@dirijen/web-sdk/plugins';
 import type { PluginSnapshot as ServerSnapshot } from '@dirijen/web-sdk/server';
+import { fixtureFor } from './wire-fixtures.ts';
 
 test('PluginSnapshot and plugin DTOs are shared across contracts, root, plugins, and server subpaths', () => {
   const sample: ContractsSnapshot = {
@@ -78,10 +79,8 @@ test('PluginsApi is wired into WireClient and issues expected control-plane requ
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ method, url, body });
-    if (method === 'DELETE') {
-      return new Response(null, { status: 204 });
-    }
-    return new Response(JSON.stringify({ ok: true, plugins: [], safeMode: false }), {
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    return new Response(JSON.stringify(fixtureFor(method, url, init?.body).body), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });

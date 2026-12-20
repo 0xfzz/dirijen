@@ -8,6 +8,8 @@ import type {
   WorkspacesListResponse,
 } from '../../contracts/index.ts';
 import { type HttpTransport, query } from '../runtime/http-transport.ts';
+import { fsDirsDecoder, fsFilesDecoder, healthDecoder } from '../runtime/wire-core-schemas.ts';
+import { bootstrapDecoder, serverInfoDecoder } from '../runtime/wire-feature-schemas.ts';
 
 /** `GET /api/bootstrap` — the boot snapshot, each part exactly as its own endpoint returns it. */
 export interface BootstrapResponse {
@@ -35,11 +37,15 @@ export interface SystemApi {
 
 export function createSystemApi(transport: HttpTransport): SystemApi {
   return {
-    health: () => transport.call('GET', '/api/health'),
-    info: () => transport.call('GET', '/api/info'),
-    bootstrap: () => transport.call('GET', '/api/bootstrap'),
-    fsDirs: (path) => transport.call('GET', `/api/fs/dirs${query({ path })}`),
-    fsMkdir: (opts) => transport.call('POST', '/api/fs/dirs', opts),
+    health: () => transport.call('GET', '/api/health', undefined, undefined, { decode: healthDecoder }),
+    info: () => transport.call('GET', '/api/info', undefined, undefined, { decode: serverInfoDecoder }),
+    bootstrap: () =>
+      transport.call('GET', '/api/bootstrap', undefined, undefined, { decode: bootstrapDecoder }),
+    fsDirs: (path) =>
+      transport.call('GET', `/api/fs/dirs${query({ path })}`, undefined, undefined, {
+        decode: fsDirsDecoder,
+      }),
+    fsMkdir: (opts) => transport.call('POST', '/api/fs/dirs', opts, undefined, { decode: fsDirsDecoder }),
     fsFiles: (opts) =>
       transport.call(
         'GET',
@@ -50,6 +56,9 @@ export function createSystemApi(transport: HttpTransport): SystemApi {
           limit: opts.limit,
           includeDirs: opts.includeDirs,
         })}`,
+        undefined,
+        undefined,
+        { decode: fsFilesDecoder },
       ),
   };
 }

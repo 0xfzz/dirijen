@@ -181,33 +181,47 @@ export const OFFLINE_CACHE_DEFAULT_TIMEOUT_MS = 300;
 /** Legacy unauthenticated scope, kept for backward compatibility. */
 export const OFFLINE_CACHE_DEFAULT_SCOPE = 'shell';
 
-interface StoredEnvelope<T> {
-  readonly v: number;
-  readonly scope: string;
-  readonly savedAt: number;
-  readonly data: T;
+/** Validator for a cached payload; throws when the stored shape is wrong. */
+export type OfflineCacheDecoder<T> = (value: unknown) => T;
+
+interface ParsedEnvelope {
+  readonly v: unknown;
+  readonly scope: unknown;
+  readonly savedAt: unknown;
+  readonly data: unknown;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseEnvelope(raw: string): ParsedEnvelope | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return null;
+    return {
+      v: parsed['v'],
+      scope: parsed['scope'],
+      savedAt: parsed['savedAt'],
+      data: parsed['data'],
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** True when a raw stored value is a well-formed envelope for this version+scope. */
 function isCurrentEnvelope(raw: string, version: number, scope: string): boolean {
-  try {
-    const parsed = JSON.parse(raw) as StoredEnvelope<unknown> | null;
-    return parsed !== null && typeof parsed === 'object' && parsed.v === version && parsed.scope === scope;
-  } catch {
-    return false;
-  }
+  const parsed = parseEnvelope(raw);
+  return parsed !== null && parsed.v === version && parsed.scope === scope;
 }
 
 /** Persisted `savedAt` of a raw envelope, when present and well-formed. */
 function envelopeSavedAt(raw: string): number | undefined {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== 'object') return undefined;
-    const savedAt = (parsed as Record<string, unknown>)['savedAt'];
-    return typeof savedAt === 'number' && Number.isFinite(savedAt) ? savedAt : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = parseEnvelope(raw);
+  return parsed !== null && typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
+    ? parsed.savedAt
+    : undefined;
 }
 
 /**
@@ -479,7 +493,9 @@ export class OfflineCache {
     }
   }
 
-  async get<T>(key: string): Promise<T | undefined> {
+  async get(key: string): Promise<unknown | undefined>;
+  async get<T>(key: string, decode: OfflineCacheDecoder<T>): Promise<T | undefined>;
+  async get<T>(key: string, decode?: OfflineCacheDecoder<T>): Promise<unknown | undefined> {
     await this.#hydrate();
     this.#syncEpochFromRegistry();
     if (this.#hydratedEpoch !== this.#epoch) await this.#hydrate();
@@ -499,22 +515,25 @@ export class OfflineCache {
       this.#forget(storageKey);
       return undefined;
     }
-    let envelope: StoredEnvelope<T>;
-    try {
-      envelope = JSON.parse(raw) as StoredEnvelope<T>;
-    } catch {
-      this.#forget(storageKey);
-      await this.#deleteBestEffort(storageKey);
-      return undefined;
-    }
-    if (envelope.v !== this.#version || envelope.scope !== scope) {
+    const envelope = parseEnvelope(raw);
+    if (envelope === null || envelope.v !== this.#version || envelope.scope !== scope) {
       this.#forget(storageKey);
       await this.#deleteBestEffort(storageKey);
       return undefined;
     }
     if (this.#epoch !== epoch) return undefined;
+    let decoded: unknown = envelope.data;
+    if (decode !== undefined) {
+      try {
+        decoded = decode(envelope.data);
+      } catch {
+        this.#forget(storageKey);
+        await this.#deleteBestEffort(storageKey);
+        return undefined;
+      }
+    }
     this.#touch(storageKey, raw.length);
-    return envelope.data;
+    return decoded;
   }
 
   async set(key: string, value: unknown): Promise<boolean> {
@@ -523,7 +542,7 @@ export class OfflineCache {
     if (this.#hydratedEpoch !== this.#epoch) await this.#hydrate();
     const epoch = this.#epoch;
     const storageKey = this.#storageKey(key, epoch);
-    const envelope: StoredEnvelope<unknown> = {
+    const envelope = {
       v: this.#version,
       scope: this.#effectiveScope(epoch),
       savedAt: Date.now(),

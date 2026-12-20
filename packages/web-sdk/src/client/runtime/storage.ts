@@ -72,11 +72,28 @@ export function removeStorageItem(storage: KeyValueStorage, key: string): void {
   }
 }
 
-export function readJsonStorage<T>(storage: KeyValueStorage, key: string): T | null {
+/**
+ * Validates a parsed storage value into a typed value, or throws when the
+ * shape is wrong. Callers without a decoder receive raw `unknown` JSON.
+ */
+export type JsonStorageDecoder<T> = (value: unknown) => T;
+
+export function readJsonStorage(storage: KeyValueStorage, key: string): unknown | null;
+export function readJsonStorage<T>(
+  storage: KeyValueStorage,
+  key: string,
+  decode: JsonStorageDecoder<T>,
+): T | null;
+export function readJsonStorage<T>(
+  storage: KeyValueStorage,
+  key: string,
+  decode?: JsonStorageDecoder<T>,
+): unknown | null {
   const raw = readStorageItem(storage, key);
   if (raw === null) return null;
   try {
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    return decode === undefined ? parsed : decode(parsed);
   } catch {
     return null;
   }

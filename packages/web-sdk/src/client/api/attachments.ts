@@ -1,5 +1,7 @@
 import { resolveAttachmentMediaType, type UploadedAttachment } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { uploadedAttachmentDecoder } from '../runtime/wire-core-schemas.ts';
+import { decodeVoid } from '../runtime/wire-decode.ts';
 
 export interface AttachmentsApi {
   uploadAttachment(
@@ -24,9 +26,11 @@ export function createAttachmentsApi(transport: HttpTransport): AttachmentsApi {
         `/api/attachments${query({ name, sessionId: opts.sessionId })}`,
         file,
         mediaType,
+        { decode: uploadedAttachmentDecoder },
       );
     },
-    deleteAttachment: (id) => transport.call('DELETE', `/api/attachments/${enc(id)}`),
+    deleteAttachment: (id) =>
+      transport.call('DELETE', `/api/attachments/${enc(id)}`, undefined, undefined, { decode: decodeVoid }),
     attachmentUrl: (path) => transport.tokenizedUrl(path),
   };
 }

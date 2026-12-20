@@ -14,14 +14,45 @@ type AvatarCustomizationMap = Record<string, AgentAvatarCustomization>;
 const listeners = new Set<() => void>();
 let cachedRaw: AvatarCustomizationMap | null = null;
 
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === 'string';
+}
+
+function validateAvatarCustomization(value: unknown): AgentAvatarCustomization | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const body = Reflect.get(value, 'body');
+  const eye = Reflect.get(value, 'eye');
+  const palette = Reflect.get(value, 'palette');
+  const bodyColor = Reflect.get(value, 'bodyColor');
+  const eyeColor = Reflect.get(value, 'eyeColor');
+  if (!isOptionalString(body) || !isOptionalString(eye) || !isOptionalString(palette)) return undefined;
+  if (!isOptionalString(bodyColor) || !isOptionalString(eyeColor)) return undefined;
+  return {
+    ...(typeof body === 'string' ? { body } : {}),
+    ...(typeof eye === 'string' ? { eye } : {}),
+    ...(typeof palette === 'string' ? { palette } : {}),
+    ...(typeof bodyColor === 'string' ? { bodyColor } : {}),
+    ...(typeof eyeColor === 'string' ? { eyeColor } : {}),
+  };
+}
+
+function validateAvatarMap(value: unknown): AvatarCustomizationMap | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const decoded: AvatarCustomizationMap = {};
+  for (const [id, entry] of Object.entries(value)) {
+    const customization = validateAvatarCustomization(entry);
+    if (customization === undefined) return undefined;
+    decoded[id] = customization;
+  }
+  return decoded;
+}
+
 function readMap(storage?: KeyValueStorage): AvatarCustomizationMap {
   if (storage !== undefined) {
-    const parsed = readJsonStorage<AvatarCustomizationMap>(storage, STORAGE_KEY);
-    return parsed !== null && typeof parsed === 'object' ? parsed : {};
+    return readJsonStorage(storage, STORAGE_KEY, validateAvatarMap) ?? {};
   }
   if (cachedRaw !== null) return cachedRaw;
-  const parsed = readJsonStorage<AvatarCustomizationMap>(createBrowserStorage(), STORAGE_KEY);
-  const resolved: AvatarCustomizationMap = parsed !== null && typeof parsed === 'object' ? parsed : {};
+  const resolved = readJsonStorage(createBrowserStorage(), STORAGE_KEY, validateAvatarMap) ?? {};
   cachedRaw = resolved;
   return resolved;
 }

@@ -1,6 +1,6 @@
 import type { Message, StreamItem } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { describeError } from '@dirijen/web-sdk/client';
+import { describeError, messagesDecoder } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shellOfflineCache } from '../lib/offline-cache.ts';
 import { createFolder, type Folder, maxMessageSeq, mergeOlderMessages } from '../thread/fold.ts';
@@ -170,6 +170,18 @@ interface StoredThreadWindow {
 
 function threadSeedKey(sessionId: string): string {
   return `thread:${sessionId}`;
+}
+
+function decodeStoredThreadWindow(value: unknown): StoredThreadWindow {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('expected thread window');
+  }
+  const seq = Reflect.get(value, 'seq');
+  const messages = Reflect.get(value, 'messages');
+  if (typeof seq !== 'number' || !Number.isFinite(seq) || !Array.isArray(messages)) {
+    throw new Error('invalid thread window');
+  }
+  return { messages: messagesDecoder(messages), seq };
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
@@ -379,7 +391,7 @@ export function useThread(
         // the snapshot (still loading-buffered) replaces it on arrival.
         const snapshotPromise = client.messagesSnapshot(id);
         const cachedPromise = withTimeout(
-          shellOfflineCache().get<StoredThreadWindow>(threadSeedKey(id)),
+          shellOfflineCache().get(threadSeedKey(id), decodeStoredThreadWindow),
           THREAD_SEED_TIMEOUT_MS,
         );
         const cached = await cachedPromise;

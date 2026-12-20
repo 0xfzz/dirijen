@@ -7,15 +7,8 @@ import type {
   Usage,
   Workspace,
 } from '@dirijen/web-sdk';
-import type {
-  AdapterApi,
-  BootstrapResponse,
-  PaneApi,
-  SessionApi,
-  SystemApi,
-  WorkspaceApi,
-} from '@dirijen/web-sdk/client';
-import { describeError } from '@dirijen/web-sdk/client';
+import type { AdapterApi, PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
+import { bootstrapDecoder, describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { adapterMetaRegistry } from '../lib/harness-meta.tsx';
 import { shellOfflineCache } from '../lib/offline-cache.ts';
@@ -534,7 +527,7 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
       // Local-first seed: paint the last boot snapshot immediately (zero
       // network on the paint path), then revalidate below. A superseded
       // generation (or a network result that already landed) bails.
-      const cachedBoot = await shellOfflineCache().get<BootstrapResponse>('boot');
+      const cachedBoot = await shellOfflineCache().get('boot', bootstrapDecoder);
       if (!networkSettled && cachedBoot !== undefined && generation === generationRef.current) {
         sessionsStore.setAll(cachedBoot.sessions);
         setAdapters(cachedBoot.info.adapters);

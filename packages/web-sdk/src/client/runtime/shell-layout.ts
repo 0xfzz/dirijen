@@ -28,7 +28,7 @@ function isSize(value: unknown): value is number {
  * record is rejected whole — a half-applied split is worse than the defaults.
  */
 export function loadShellLayout(storage: StorageLike): ShellLayout | null {
-  const parsed = readJsonStorage<unknown>(storage, STORAGE_KEY);
+  const parsed = readJsonStorage(storage, STORAGE_KEY);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (record['version'] !== SCHEMA_VERSION) return null;

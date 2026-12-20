@@ -22,7 +22,7 @@ let storageHydrated = false;
 function hydrateFromStorage(): void {
   if (storageHydrated) return;
   storageHydrated = true;
-  const raw = readJsonStorage<Record<string, unknown>>(createBrowserStorage(), STORAGE_KEY);
+  const raw = readJsonStorage(createBrowserStorage(), STORAGE_KEY);
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return;
   for (const [sessionId, entry] of Object.entries(raw)) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;

@@ -26,6 +26,7 @@ import {
   writeStorageItem,
 } from '../src/client/runtime/storage.ts';
 import { fcParams } from './setup-fc.ts';
+import { fixtureFor } from './wire-fixtures.ts';
 
 test('client/runtime/errors & responsive: describeError, viewport checks, and Enter submit rules', () => {
   assert.equal(describeError(new WireError(400, 'BAD', 'Bad input')), 'Bad input');
@@ -109,9 +110,23 @@ test('client/runtime/storage & shell-layout: memory, browser, error tolerance, a
   assert.equal(readStorageItem(mem, 'k1'), 'v1');
   writeJsonStorage(mem, 'j1', { a: 1 });
   assert.deepEqual(readJsonStorage(mem, 'j1'), { a: 1 });
+  const decodeA = (value: unknown): { a: number } => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
+      throw new Error('expected object');
+    const a = Reflect.get(value, 'a');
+    if (typeof a !== 'number') throw new Error('expected numeric a');
+    return { a };
+  };
+  assert.deepEqual(readJsonStorage(mem, 'j1', decodeA), { a: 1 });
+  writeJsonStorage(mem, 'wrong-shape', { a: 'one' });
+  assert.equal(readJsonStorage(mem, 'wrong-shape', decodeA), null);
+  writeJsonStorage(mem, 'array-shape', [1]);
+  assert.equal(readJsonStorage(mem, 'array-shape', decodeA), null);
   writeStorageItem(mem, 'bad', '{not-json');
   assert.equal(readJsonStorage(mem, 'bad'), null);
+  assert.equal(readJsonStorage(mem, 'bad', decodeA), null);
   assert.equal(readJsonStorage(mem, 'missing'), null);
+  assert.equal(readJsonStorage(mem, 'missing', decodeA), null);
   removeStorageItem(mem, 'k1');
   assert.equal(readStorageItem(mem, 'k1'), null);
 
@@ -318,8 +333,11 @@ test('client/runtime/http-transport: refresh rotation, BroadcastChannel, navigat
 
     await assert.rejects(() => t.call('GET', '/err-json'), /fix|bad/);
     await assert.rejects(() => t.call('GET', '/err-text'), /plain fail/);
-    assert.equal(await t.call('GET', '/empty'), null);
-    assert.equal(await t.call('GET', '/text-nonjson', undefined, false), 'not-json-body');
+    assert.equal(await t.call('GET', '/empty'), undefined);
+    await assert.rejects(
+      () => t.call('GET', '/text-nonjson', undefined, false),
+      (error: unknown) => error instanceof WireError && error.code === 'INVALID_RESPONSE',
+    );
     assert.equal(await t.call('GET', '/text-nonjson', undefined, true), 'not-json-body');
 
     // Network error in refresh
@@ -337,6 +355,10 @@ test('client/runtime/http-transport: refresh rotation, BroadcastChannel, navigat
     let opened = 0;
     const stream = t.openSseStream<{ seq: number }>({
       buildUrl: (c) => `/sse?since=${c}`,
+      decode: (raw) =>
+        typeof raw === 'object' && raw !== null && typeof (raw as { seq?: unknown }).seq === 'number'
+          ? (raw as { seq: number })
+          : { seq: -1 },
       cursorOf: (it) => it.seq,
       onOpen: () => {
         opened += 1;
@@ -357,6 +379,7 @@ test('client/runtime/http-transport: refresh rotation, BroadcastChannel, navigat
     const expiredErrs: number[] = [];
     const expStream = t.openSseStream<{ seq: number }>({
       buildUrl: () => '/sse',
+      decode: (raw) => raw as { seq: number },
       cursorOf: () => 0,
       onError: () => expiredErrs.push(1),
     });
@@ -382,9 +405,21 @@ test('client/api/*: every WireClient resource method hits its expected endpoint 
       const enc = new TextEncoder();
       const body = new ReadableStream({
         start(ctrl) {
-          ctrl.enqueue(enc.encode('data: {"stream":"plugin","seq":99,"event":{}}\n\n'));
-          ctrl.enqueue(enc.encode('data: {"stream":"pane","seq":88,"event":{}}\n\n'));
-          ctrl.enqueue(enc.encode('data: {"stream":"agent","seq":7,"event":{}}\n\n'));
+          ctrl.enqueue(
+            enc.encode(
+              'data: {"stream":"plugin","seq":99,"at":1,"sessionId":null,"pluginId":"p","event":{"type":"x"}}\n\n',
+            ),
+          );
+          ctrl.enqueue(
+            enc.encode(
+              'data: {"stream":"pane","seq":88,"at":1,"sessionId":null,"paneId":"p1","event":{"type":"pane.deleted"}}\n\n',
+            ),
+          );
+          ctrl.enqueue(
+            enc.encode(
+              'data: {"stream":"agent","seq":7,"at":1,"sessionId":"s1","adapterId":"a1","parentSessionId":null,"event":{"type":"state"}}\n\n',
+            ),
+          );
           ctrl.close();
         },
       });
@@ -394,16 +429,25 @@ test('client/api/*: every WireClient resource method hits its expected endpoint 
       const enc = new TextEncoder();
       const body = new ReadableStream({
         start(ctrl) {
-          ctrl.enqueue(enc.encode('data: {"id":12,"level":"info","msg":"hi"}\n\n'));
+          ctrl.enqueue(
+            enc.encode('data: {"id":12,"ts":1,"level":"info","source":"core","message":"hi"}\n\n'),
+          );
           ctrl.close();
         },
       });
       return new Response(body, { status: 200 });
     }
     if (url.includes('/export')) return new Response('# export', { status: 200 });
-    if (method === 'DELETE') return new Response(null, { status: 204 });
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
+    if (
+      method === 'DELETE' &&
+      !url.includes('/api/plugins/') &&
+      !url.includes('/api/adapters/') &&
+      !url.includes('/worktrees')
+    )
+      return new Response(null, { status: 204 });
+    const fixture = fixtureFor(method, url, init?.body);
+    return new Response(JSON.stringify(fixture.body), {
+      status: fixture.status ?? 200,
       headers: { 'x-dirijen-seq': '11' },
     });
   };

@@ -1,5 +1,7 @@
 import type { AuthStatusResponse, AuthTokenResponse } from '../../contracts/index.ts';
 import type { HttpTransport } from '../runtime/http-transport.ts';
+import { authStatusDecoder, authTokenResponseDecoder } from '../runtime/wire-core-schemas.ts';
+import { decodeVoid } from '../runtime/wire-decode.ts';
 
 export interface AuthApi {
   authStatus(): Promise<AuthStatusResponse>;
@@ -17,12 +19,16 @@ export interface AuthApi {
 
 export function createAuthApi(transport: HttpTransport): AuthApi {
   return {
-    authStatus: () => transport.call('GET', '/api/auth/status'),
+    authStatus: () =>
+      transport.call('GET', '/api/auth/status', undefined, undefined, { decode: authStatusDecoder }),
     login: async (password) => {
-      const issued = await transport.call<AuthTokenResponse>('POST', '/api/auth/login', {
-        password,
-        tokenDelivery: 'cookie',
-      });
+      const issued = await transport.call<AuthTokenResponse>(
+        'POST',
+        '/api/auth/login',
+        { password, tokenDelivery: 'cookie' },
+        undefined,
+        { decode: authTokenResponseDecoder },
+      );
       transport.setAccessToken(issued.accessToken, issued.expiresAt);
       return issued;
     },
@@ -30,7 +36,7 @@ export function createAuthApi(transport: HttpTransport): AuthApi {
     sessionId: () => transport.sessionId(),
     logout: async () => {
       try {
-        await transport.call<void>('POST', '/api/auth/logout', {});
+        await transport.call('POST', '/api/auth/logout', {}, undefined, { decode: decodeVoid });
       } finally {
         transport.notifyLoggedOut();
       }

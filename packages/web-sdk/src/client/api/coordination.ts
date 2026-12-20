@@ -16,6 +16,30 @@ import type {
   UpsertCatalogProfileRequest,
 } from '../../contracts/coordination.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import {
+  coordinationCatalogDecoder,
+  coordinationCatalogGetDecoder,
+  coordinationDeletedDecoder,
+  coordinationDiscoverDecoder,
+  coordinationEntryDecoder,
+  coordinationIntegrateDecoder,
+  coordinationJournalDecoder,
+  coordinationJournalEventDecoder,
+  coordinationMessageDecoder,
+  coordinationMessagesDecoder,
+  coordinationParticipantCancelDecoder,
+  coordinationParticipantDetailDecoder,
+  coordinationParticipantsDecoder,
+  coordinationRecommendDecoder,
+  coordinationRemovedDecoder,
+  coordinationRunDecoder,
+  coordinationRunsDecoder,
+  coordinationSnapshotDecoder,
+  coordinationStateGetDecoder,
+  coordinationStateListDecoder,
+  coordinationStatePutDecoder,
+  coordinationWorkspaceDiffDecoder,
+} from '../runtime/wire-feature-schemas.ts';
 
 export type * from '../../contracts/coordination.ts';
 
@@ -154,57 +178,126 @@ export interface CoordinationApi {
 
 export function createCoordinationApi(transport: HttpTransport): CoordinationApi {
   return {
-    coordinationCatalog: (opts = {}) => transport.call('GET', `/api/coordination/catalog${query(opts)}`),
-    coordinationCatalogGet: (id, opts = {}) =>
-      transport.call('GET', `/api/coordination/catalog/${enc(id)}${query(opts)}`),
+    coordinationCatalog: (o = {}) =>
+      transport.call('GET', `/api/coordination/catalog${query(o)}`, undefined, undefined, {
+        decode: coordinationCatalogDecoder,
+      }),
+    coordinationCatalogGet: (id, o = {}) =>
+      transport.call('GET', `/api/coordination/catalog/${enc(id)}${query(o)}`, undefined, undefined, {
+        decode: coordinationCatalogGetDecoder,
+      }),
     coordinationCatalogRecommend: (match) =>
-      transport.call('POST', '/api/coordination/catalog/recommend', match),
-    discoverCoordinationCatalog: () => transport.call('GET', '/api/coordination/catalog?discover=1'),
+      transport.call('POST', '/api/coordination/catalog/recommend', match, undefined, {
+        decode: coordinationRecommendDecoder,
+      }),
+    discoverCoordinationCatalog: () =>
+      transport.call('GET', '/api/coordination/catalog?discover=1', undefined, undefined, {
+        decode: coordinationDiscoverDecoder,
+      }),
     upsertCoordinationCatalog: (id, body) =>
-      transport.call('PUT', `/api/coordination/catalog/${enc(id)}`, body),
-    removeCoordinationCatalog: (id, opts = {}) =>
-      transport.call('DELETE', `/api/coordination/catalog/${enc(id)}${query(opts)}`),
-    coordinationRuns: (opts = {}) => transport.call('GET', `/api/coordination/runs${query(opts)}`),
-    createCoordinationRun: (body) => transport.call('POST', '/api/coordination/runs', body),
-    getCoordinationRun: (rootId) => transport.call('GET', `/api/coordination/runs/${enc(rootId)}`),
+      transport.call('PUT', `/api/coordination/catalog/${enc(id)}`, body, undefined, {
+        decode: coordinationEntryDecoder,
+      }),
+    removeCoordinationCatalog: (id, o = {}) =>
+      transport.call('DELETE', `/api/coordination/catalog/${enc(id)}${query(o)}`, undefined, undefined, {
+        decode: coordinationRemovedDecoder,
+      }),
+    coordinationRuns: (o = {}) =>
+      transport.call('GET', `/api/coordination/runs${query(o)}`, undefined, undefined, {
+        decode: coordinationRunsDecoder,
+      }),
+    createCoordinationRun: (body) =>
+      transport.call('POST', '/api/coordination/runs', body, undefined, {
+        decode: coordinationRunDecoder,
+      }),
+    getCoordinationRun: (rootId) =>
+      transport.call('GET', `/api/coordination/runs/${enc(rootId)}`, undefined, undefined, {
+        decode: coordinationSnapshotDecoder,
+      }),
     updateCoordinationRun: (rootId, patch) =>
-      transport.call('PATCH', `/api/coordination/runs/${enc(rootId)}`, patch),
+      transport.call('PATCH', `/api/coordination/runs/${enc(rootId)}`, patch, undefined, {
+        decode: coordinationRunDecoder,
+      }),
     closeCoordinationRun: (rootId, body) =>
-      transport.call('POST', `/api/coordination/runs/${enc(rootId)}/close`, body),
-    coordinationStateList: (rootId, opts = {}) =>
-      transport.call('GET', `/api/coordination/runs/${enc(rootId)}/state${query(opts)}`),
+      transport.call('POST', `/api/coordination/runs/${enc(rootId)}/close`, body, undefined, {
+        decode: coordinationRunDecoder,
+      }),
+    coordinationStateList: (rootId, o = {}) =>
+      transport.call('GET', `/api/coordination/runs/${enc(rootId)}/state${query(o)}`, undefined, undefined, {
+        decode: coordinationStateListDecoder,
+      }),
     coordinationStateGet: (rootId, key) =>
-      transport.call('GET', `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}`),
+      transport.call('GET', `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}`, undefined, undefined, {
+        decode: coordinationStateGetDecoder,
+      }),
     coordinationStatePut: (rootId, key, body) =>
-      transport.call('PUT', `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}`, body),
-    coordinationStateDelete: (rootId, key, opts = {}) =>
-      transport.call('DELETE', `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}${query(opts)}`),
-    coordinationParticipants: (opts = {}) =>
+      transport.call('PUT', `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}`, body, undefined, {
+        decode: coordinationStatePutDecoder,
+      }),
+    coordinationStateDelete: (rootId, key, o = {}) =>
+      transport.call(
+        'DELETE',
+        `/api/coordination/runs/${enc(rootId)}/state/${enc(key)}${query(o)}`,
+        undefined,
+        undefined,
+        { decode: coordinationDeletedDecoder },
+      ),
+    coordinationParticipants: (o = {}) =>
       transport.call(
         'GET',
         `/api/coordination/participants${query({
-          ...(opts.rootId !== undefined ? { rootId: opts.rootId } : {}),
-          ...(opts.parentId !== undefined
-            ? { parentId: opts.parentId === null ? 'null' : opts.parentId }
-            : {}),
-          ...(opts.role !== undefined ? { role: opts.role } : {}),
-          ...(opts.state !== undefined ? { state: opts.state } : {}),
+          ...(o.rootId !== undefined ? { rootId: o.rootId } : {}),
+          ...(o.parentId !== undefined ? { parentId: o.parentId === null ? 'null' : o.parentId } : {}),
+          ...(o.role !== undefined ? { role: o.role } : {}),
+          ...(o.state !== undefined ? { state: o.state } : {}),
         })}`,
+        undefined,
+        undefined,
+        { decode: coordinationParticipantsDecoder },
       ),
-    coordinationParticipant: (id) => transport.call('GET', `/api/coordination/participants/${enc(id)}`),
-    coordinationParticipantDiff: (id, opts = {}) =>
-      transport.call('GET', `/api/coordination/participants/${enc(id)}/diff${query(opts)}`),
-    coordinationRun: (sessionId) => transport.call('GET', `/api/coordination/sessions/${enc(sessionId)}/run`),
+    coordinationParticipant: (id) =>
+      transport.call('GET', `/api/coordination/participants/${enc(id)}`, undefined, undefined, {
+        decode: coordinationParticipantDetailDecoder,
+      }),
+    coordinationParticipantDiff: (id, o = {}) =>
+      transport.call(
+        'GET',
+        `/api/coordination/participants/${enc(id)}/diff${query(o)}`,
+        undefined,
+        undefined,
+        { decode: coordinationWorkspaceDiffDecoder },
+      ),
+    coordinationRun: (sessionId) =>
+      transport.call('GET', `/api/coordination/sessions/${enc(sessionId)}/run`, undefined, undefined, {
+        decode: coordinationSnapshotDecoder,
+      }),
     cancelCoordinationParticipant: (id, body) =>
-      transport.call('POST', `/api/coordination/participants/${enc(id)}/cancel`, body),
+      transport.call('POST', `/api/coordination/participants/${enc(id)}/cancel`, body, undefined, {
+        decode: coordinationParticipantCancelDecoder,
+      }),
     integrateCoordinationParticipant: (id, body) =>
-      transport.call('POST', `/api/coordination/participants/${enc(id)}/integrate`, body),
-    coordinationMessages: (opts = {}) => transport.call('GET', `/api/coordination/messages${query(opts)}`),
-    coordinationJournal: (opts = {}) => transport.call('GET', `/api/coordination/journal${query(opts)}`),
+      transport.call('POST', `/api/coordination/participants/${enc(id)}/integrate`, body, undefined, {
+        decode: coordinationIntegrateDecoder,
+      }),
+    coordinationMessages: (o = {}) =>
+      transport.call('GET', `/api/coordination/messages${query(o)}`, undefined, undefined, {
+        decode: coordinationMessagesDecoder,
+      }),
+    coordinationJournal: (o = {}) =>
+      transport.call('GET', `/api/coordination/journal${query(o)}`, undefined, undefined, {
+        decode: coordinationJournalDecoder,
+      }),
     appendCoordinationRecipeEvent: (rootId, body) =>
-      transport.call('POST', `/api/coordination/runs/${enc(rootId)}/events`, body),
+      transport.call('POST', `/api/coordination/runs/${enc(rootId)}/events`, body, undefined, {
+        decode: coordinationJournalEventDecoder,
+      }),
     replyCoordinationMessage: (id, body) =>
-      transport.call('POST', `/api/coordination/messages/${enc(id)}/reply`, body),
-    sendCoordinationMessage: (body) => transport.call('POST', '/api/coordination/send', body),
+      transport.call('POST', `/api/coordination/messages/${enc(id)}/reply`, body, undefined, {
+        decode: coordinationMessageDecoder,
+      }),
+    sendCoordinationMessage: (body) =>
+      transport.call('POST', '/api/coordination/send', body, undefined, {
+        decode: coordinationMessageDecoder,
+      }),
   };
 }

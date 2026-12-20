@@ -5,6 +5,7 @@ import type {
   AttentionListResponse,
 } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { attentionAnswerDecoder, attentionListDecoder } from '../runtime/wire-core-schemas.ts';
 
 export interface AttentionApi {
   attention(filter?: AttentionFilter): Promise<AttentionListResponse>;
@@ -21,8 +22,13 @@ export function createAttentionApi(transport: HttpTransport): AttentionApi {
           kind: filter.kind,
           pending: filter.pending,
         })}`,
+        undefined,
+        undefined,
+        { decode: attentionListDecoder },
       ),
     answerAttention: (requestId, body) =>
-      transport.call('POST', `/api/attention/${enc(requestId)}/answer`, body),
+      transport.call('POST', `/api/attention/${enc(requestId)}/answer`, body, undefined, {
+        decode: attentionAnswerDecoder,
+      }),
   };
 }

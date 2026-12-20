@@ -4,30 +4,26 @@
  * unfiltered endpoints return them.
  */
 
-import { CONTRACT_VERSION } from '@dirijen/protocol';
-import { decorateAdapterInfo } from '../client-state.ts';
 import type { WireModule } from '../router.ts';
+import { buildServerInfo } from './server-info.ts';
 
 export const bootstrapRoutes: WireModule = {
   name: 'bootstrap',
-  register(app, { dirijen, clientState, version, cwd, harnesses }) {
+  register(app, { dirijen, clientState, version, startedAt, cwd, defaultTurnTimeoutMs, harnesses }) {
     app.get('/api/bootstrap', async (c) => {
       const [adapterInfos, coreSessions] = await Promise.all([
         dirijen.adapters.list(),
         dirijen.sessions.list({}),
       ]);
-      const adapters = adapterInfos.map((adapterInfo) => {
-        const decorated = decorateAdapterInfo(adapterInfo);
-        return harnesses === undefined ? decorated : harnesses.decorate(decorated);
+      const info = buildServerInfo(adapterInfos, {
+        version,
+        startedAt,
+        cwd,
+        defaultTurnTimeoutMs,
+        harnesses,
       });
       return c.json({
-        info: {
-          name: '@dirijen/web',
-          version,
-          contractVersion: CONTRACT_VERSION,
-          cwd,
-          adapters,
-        },
+        info,
         sessions: clientState.listSessions(coreSessions, {}),
         workspaces: clientState.listWorkspaces(),
         panes: clientState.listPanes(),

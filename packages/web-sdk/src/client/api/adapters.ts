@@ -17,6 +17,23 @@ import type {
   McpStatusResponse,
 } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import {
+  adapterCatalogDecoder,
+  adapterCommandsDecoder,
+  adapterDecoder,
+  adapterInstallPreviewDecoder,
+  adapterInstallResponseDecoder,
+  adapterIntegrationInstallDecoder,
+  adapterIntegrationsDecoder,
+  adapterMcpServersDecoder,
+  adapterModelsDecoder,
+  adapterNativeDecoder,
+  adapterQuotaDecoder,
+  adaptersListDecoder,
+  adapterToggleDecoder,
+  loginResultDecoder,
+  removedDecoder,
+} from '../runtime/wire-domain-schemas.ts';
 
 /**
  * The adapter port (interface C).
@@ -60,33 +77,90 @@ export interface AdapterApi {
 
 export function createAdapterApi(transport: HttpTransport): AdapterApi {
   return {
-    adapters: () => transport.call('GET', '/api/adapters'),
-    adapter: (id) => transport.call('GET', `/api/adapters/${enc(id)}`),
+    adapters: () =>
+      transport.call('GET', '/api/adapters', undefined, undefined, { decode: adaptersListDecoder }),
+    adapter: (id) =>
+      transport.call('GET', `/api/adapters/${enc(id)}`, undefined, undefined, { decode: adapterDecoder }),
     adapterModels: (id, opts = {}) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/models${query({ refresh: opts.refresh })}`),
-    adapterQuota: (id) => transport.call('GET', `/api/adapters/${enc(id)}/quota`),
+      transport.call(
+        'GET',
+        `/api/adapters/${enc(id)}/models${query({ refresh: opts.refresh })}`,
+        undefined,
+        undefined,
+        { decode: adapterModelsDecoder },
+      ),
+    adapterQuota: (id) =>
+      transport.call('GET', `/api/adapters/${enc(id)}/quota`, undefined, undefined, {
+        decode: adapterQuotaDecoder,
+      }),
     adapterNative: (id, opts = {}) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/native${query({ cwd: opts.cwd })}`),
+      transport.call(
+        'GET',
+        `/api/adapters/${enc(id)}/native${query({ cwd: opts.cwd })}`,
+        undefined,
+        undefined,
+        { decode: adapterNativeDecoder },
+      ),
     adapterCommands: (id, opts = {}) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/commands${query({ cwd: opts.cwd })}`),
+      transport.call(
+        'GET',
+        `/api/adapters/${enc(id)}/commands${query({ cwd: opts.cwd })}`,
+        undefined,
+        undefined,
+        { decode: adapterCommandsDecoder },
+      ),
     adapterMcpServers: (id, opts = {}) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/mcp${query({ cwd: opts.cwd })}`),
-    adapterLogin: (id) => transport.call('POST', `/api/adapters/${enc(id)}/login`),
+      transport.call('GET', `/api/adapters/${enc(id)}/mcp${query({ cwd: opts.cwd })}`, undefined, undefined, {
+        decode: adapterMcpServersDecoder,
+      }),
+    adapterLogin: (id) =>
+      transport.call('POST', `/api/adapters/${enc(id)}/login`, undefined, undefined, {
+        decode: loginResultDecoder,
+      }),
 
-    managedAdapters: () => transport.call('GET', '/api/adapters/catalog'),
-    previewAdapter: (body) => transport.call('POST', '/api/adapters/install', { ...body, preview: true }),
-    installAdapter: (body) => transport.call('POST', '/api/adapters/install', body),
-    enableAdapter: (id) => transport.call('POST', `/api/adapters/${enc(id)}/enable`),
+    managedAdapters: () =>
+      transport.call('GET', '/api/adapters/catalog', undefined, undefined, { decode: adapterCatalogDecoder }),
+    previewAdapter: (body) =>
+      transport.call('POST', '/api/adapters/install', { ...body, preview: true }, undefined, {
+        decode: adapterInstallPreviewDecoder,
+      }),
+    installAdapter: (body) =>
+      transport.call('POST', '/api/adapters/install', body, undefined, {
+        decode: adapterInstallResponseDecoder,
+      }),
+    enableAdapter: (id) =>
+      transport.call('POST', `/api/adapters/${enc(id)}/enable`, undefined, undefined, {
+        decode: adapterToggleDecoder,
+      }),
     disableAdapter: (id, opts = {}) =>
-      transport.call('POST', `/api/adapters/${enc(id)}/disable${query({ force: opts.force })}`),
-    reloadAdapter: (id) => transport.call('POST', `/api/adapters/${enc(id)}/reload`),
-    probeAdapter: (id) => transport.call('POST', `/api/adapters/${enc(id)}/probe`),
+      transport.call(
+        'POST',
+        `/api/adapters/${enc(id)}/disable${query({ force: opts.force })}`,
+        undefined,
+        undefined,
+        { decode: adapterToggleDecoder },
+      ),
+    reloadAdapter: (id) =>
+      transport.call('POST', `/api/adapters/${enc(id)}/reload`, undefined, undefined, {
+        decode: adapterToggleDecoder,
+      }),
+    probeAdapter: (id) =>
+      transport.call('POST', `/api/adapters/${enc(id)}/probe`, undefined, undefined, {
+        decode: adapterToggleDecoder,
+      }),
     updateAdapterSettings: (id, settings) =>
-      transport.call('PATCH', `/api/adapters/${enc(id)}/settings`, { settings }),
-    uninstallAdapter: (id) => transport.call('DELETE', `/api/adapters/${enc(id)}`),
+      transport.call('PATCH', `/api/adapters/${enc(id)}/settings`, { settings }, undefined, {
+        decode: adapterToggleDecoder,
+      }),
+    uninstallAdapter: (id) =>
+      transport.call('DELETE', `/api/adapters/${enc(id)}`, undefined, undefined, { decode: removedDecoder }),
     adapterIntegrations: (opts = {}) =>
-      transport.call('GET', `/api/adapters/integrations${query({ cwd: opts.cwd })}`),
+      transport.call('GET', `/api/adapters/integrations${query({ cwd: opts.cwd })}`, undefined, undefined, {
+        decode: adapterIntegrationsDecoder,
+      }),
     installAdapterIntegrations: (body = {}) =>
-      transport.call('POST', '/api/adapters/integrations/install', body),
+      transport.call('POST', '/api/adapters/integrations/install', body, undefined, {
+        decode: adapterIntegrationInstallDecoder,
+      }),
   };
 }

@@ -4,6 +4,7 @@ import type {
   SessionFilesTextData,
 } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { filesListDecoder, filesSearchDecoder, filesTextDecoder } from '../runtime/wire-feature-schemas.ts';
 
 export interface FilesApi {
   sessionFilesList(id: string, opts?: { path?: string; hidden?: boolean }): Promise<SessionFilesListData>;
@@ -21,11 +22,18 @@ export function createFilesApi(transport: HttpTransport): FilesApi {
           path: opts.path ?? '',
           hidden: opts.hidden ? '1' : undefined,
         })}`,
+        undefined,
+        undefined,
+        { decode: filesListDecoder },
       ),
     sessionFileRead: (id, path) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/files/read${query({ path })}`),
+      transport.call('GET', `/api/sessions/${enc(id)}/files/read${query({ path })}`, undefined, undefined, {
+        decode: filesTextDecoder,
+      }),
     sessionFilesSearch: (id, q) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/files/search${query({ q })}`),
+      transport.call('GET', `/api/sessions/${enc(id)}/files/search${query({ q })}`, undefined, undefined, {
+        decode: filesSearchDecoder,
+      }),
     sessionFileDownloadUrl: (id, path, attach = false) =>
       transport.tokenizedUrl(
         `/api/sessions/${enc(id)}/files/download${query({

@@ -2,13 +2,12 @@
  * Health, server info, and workspace filesystem browsing routes.
  */
 
-import { CONTRACT_VERSION } from '@dirijen/protocol';
 import * as v from 'valibot';
-import { decorateAdapterInfo } from '../client-state.ts';
 import { createDirectory, listDirectoryFolders, listWorkspaceFiles } from '../files/workspace-fs.ts';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
+import { buildServerInfo } from './server-info.ts';
 
 const fsDirsQuerySchema = v.object({
   path: v.optional(v.string()),
@@ -33,30 +32,29 @@ const fsFilesQuerySchema = v.object({
 
 export const systemRoutes: WireModule = {
   name: 'system',
-  register(app, { dirijen, logBuffer, version, startedAt, cwd, hooks, harnesses }) {
+  register(app, { dirijen, logBuffer, version, startedAt, cwd, hooks, harnesses, defaultTurnTimeoutMs }) {
     app.get('/api/health', (c) =>
       c.json({
         ok: true,
         version,
+        startedAt,
         uptimeMs: Date.now() - startedAt,
       }),
     );
 
-    app.get('/api/info', async (c) => {
+    app.get('/api/info', async (c) =>
       // One call gives a client everything it needs to render a harness: label,
       // capabilities, and the brand marks the adapter package itself ships.
-      const adapters = (await dirijen.adapters.list()).map((info) => {
-        const decorated = decorateAdapterInfo(info);
-        return harnesses === undefined ? decorated : harnesses.decorate(decorated);
-      });
-      return c.json({
-        name: '@dirijen/web',
-        version,
-        contractVersion: CONTRACT_VERSION,
-        cwd,
-        adapters,
-      });
-    });
+      c.json(
+        buildServerInfo(await dirijen.adapters.list(), {
+          version,
+          startedAt,
+          cwd,
+          defaultTurnTimeoutMs,
+          harnesses,
+        }),
+      ),
+    );
 
     app.get('/api/fs/dirs', async (c) => {
       const q = parseQuery(c, fsDirsQuerySchema);

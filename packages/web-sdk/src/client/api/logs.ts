@@ -1,5 +1,6 @@
 import type { LogEntry, LogLevel, LogSource, LogsResponse } from '../../contracts/index.ts';
 import { type EventStream, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { logEntryDecoder, logsResponseDecoder } from '../runtime/wire-core-schemas.ts';
 
 export interface LogStreamOptions {
   afterId?: number;
@@ -32,10 +33,14 @@ export function createLogsApi(transport: HttpTransport): LogsApi {
           source: opts.source,
           limit: opts.limit,
         })}`,
+        undefined,
+        undefined,
+        { decode: logsResponseDecoder },
       ),
     logStream: (opts = {}) => {
       let firstAttempt = true;
       return transport.openSseStream<LogEntry>({
+        decode: logEntryDecoder,
         buildUrl: (cursor) => {
           const isInitial = firstAttempt;
           firstAttempt = false;

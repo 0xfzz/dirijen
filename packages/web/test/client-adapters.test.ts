@@ -12,6 +12,19 @@ import {
   WireError,
 } from '@dirijen/web-sdk/client';
 
+const decodePing = (value: unknown): { ok: boolean } => {
+  if (typeof value !== 'object' || value === null || !('ok' in value) || typeof value.ok !== 'boolean') {
+    throw new Error('invalid ping');
+  }
+  return { ok: value.ok };
+};
+const decodeOkString = (value: unknown): { ok: string } => {
+  if (typeof value !== 'object' || value === null || !('ok' in value) || typeof value.ok !== 'string') {
+    throw new Error('invalid ok');
+  }
+  return { ok: value.ok };
+};
+
 test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbound, and shapes WireError', async () => {
   const calls: Array<{ url: string; init: RequestInit | undefined; thisVal: unknown }> = [];
 
@@ -58,7 +71,7 @@ test('HttpTransport normalizes baseUrl, injects bearer auth, invokes fetch unbou
 
   assert.equal(transport.baseUrl, 'https://example.test:8443');
 
-  const ok = await transport.call<{ ok: boolean }>('POST', '/api/ping', { hello: 'world' });
+  const ok = await transport.call('POST', '/api/ping', { hello: 'world' }, undefined, { decode: decodePing });
   assert.deepEqual(ok, { ok: true });
   assert.equal(calls[0]?.url, 'https://example.test:8443/api/ping');
   assert.equal(calls[0]?.thisVal, undefined);
@@ -115,14 +128,28 @@ test('Segregated domain API adapters encode routes, query params, and snapshot h
         ...(headers?.['content-type'] !== undefined ? { contentType: headers['content-type'] } : {}),
       });
       if (url.includes('/messages')) {
-        return new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { 'x-dirijen-seq': '99' },
-        });
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'x-dirijen-seq': '99' } });
       }
-      if (url.includes('/export')) {
-        return new Response('{"exported":1}', { status: 200 });
-      }
+      if (url.includes('/export')) return new Response('{"exported":1}', { status: 200 });
+      if (url.includes('/files'))
+        return new Response(
+          JSON.stringify({ kind: 'directory', path: '', entries: [], truncated: false, total: 0 }),
+          { status: 200 },
+        );
+      if (url.includes('/git/patch'))
+        return new Response(JSON.stringify({ state: 'ok', patches: '', fragments: [] }), { status: 200 });
+      if (url.includes('/attachments'))
+        return new Response(
+          JSON.stringify({
+            id: 'a1',
+            name: 'note.txt',
+            mediaType: 'text/plain',
+            size: 5,
+            uri: '/u',
+            previewUrl: '/p',
+          }),
+          { status: 200 },
+        );
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }) as unknown as typeof fetch,
   });
@@ -172,16 +199,18 @@ test('EventsApi keeps its resume cursor in the core sequence space across plugin
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(
-            encoder.encode('data: {"stream":"agent","seq":5,"event":{"type":"turn.started"}}\n\n'),
-          );
-          controller.enqueue(
             encoder.encode(
-              'data: {"stream":"plugin","seq":1796643420147,"sessionId":"s1","pluginId":"pi-workflow","event":{"type":"workflow.todo"}}\n\n',
+              'data: {"stream":"agent","seq":5,"at":1,"sessionId":"s1","adapterId":"a1","parentSessionId":null,"event":{"type":"turn.started"}}\n\n',
             ),
           );
           controller.enqueue(
             encoder.encode(
-              'data: {"stream":"pane","seq":1796643420148,"paneId":"pane_1","event":{"type":"pane.updated","pane":{"id":"pane_1","name":"Live","sessionIds":[],"createdAt":0}}}\n\n',
+              'data: {"stream":"plugin","seq":1796643420147,"at":1,"sessionId":"s1","pluginId":"pi-workflow","event":{"type":"workflow.todo"}}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              'data: {"stream":"pane","seq":1796643420148,"at":1,"sessionId":null,"paneId":"pane_1","event":{"type":"pane.updated","pane":{"id":"pane_1","name":"Live","sessionIds":[],"createdAt":0}}}\n\n',
             ),
           );
         },
@@ -215,10 +244,21 @@ test('EventsApi and LogsApi track cursors across SSE frames without duplication'
   const transport = createHttpTransport({
     baseUrl: 'http://127.0.0.1:4321',
     fetchImpl: (async (input: string | URL | Request) => {
-      urls.push(typeof input === 'string' ? input : String(input));
+      const requestUrl = typeof input === 'string' ? input : String(input);
+      urls.push(requestUrl);
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(encoder.encode('data: {"seq":7,"id":12}\n\n'));
+          if (requestUrl.includes('/api/events')) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"stream":"agent","seq":7,"at":1,"sessionId":"s1","adapterId":"a1","parentSessionId":null,"event":{"type":"state"}}\n\n',
+              ),
+            );
+          } else {
+            controller.enqueue(
+              encoder.encode('data: {"id":12,"ts":1,"level":"info","source":"core","message":"hi"}\n\n'),
+            );
+          }
         },
       });
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -299,8 +339,8 @@ test('HttpTransport performs single-flight token refresh and retries concurrent 
   });
 
   const [a, b] = await Promise.all([
-    transport.call<{ ok: string }>('GET', '/api/one'),
-    transport.call<{ ok: string }>('GET', '/api/two'),
+    transport.call('GET', '/api/one', undefined, undefined, { decode: decodeOkString }),
+    transport.call('GET', '/api/two', undefined, undefined, { decode: decodeOkString }),
   ]);
 
   assert.equal(refreshCount, 1, 'concurrent 401s must deduplicate into one single-flight refresh');

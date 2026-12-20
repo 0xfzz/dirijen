@@ -1,5 +1,6 @@
 import type { StreamItem } from '../../contracts/index.ts';
 import { type EventStream, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { streamItemDecoder } from '../runtime/wire-feature-schemas.ts';
 
 export interface EventStreamOptions {
   /** Only this session's events. Omit for every session. */
@@ -41,6 +42,7 @@ export function createEventsApi(transport: HttpTransport): EventsApi {
     events: (opts = {}) => {
       let firstAttempt = true;
       return transport.openSseStream<StreamItem>({
+        decode: streamItemDecoder,
         buildUrl: (cursor) => {
           const isInitial = firstAttempt;
           firstAttempt = false;

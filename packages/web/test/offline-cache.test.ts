@@ -35,6 +35,33 @@ describe('OfflineCache', () => {
     assert.deepEqual(await b.get('sessions'), [2]);
   });
 
+  test('malformed envelopes and wrong data shapes are rejected and purged', async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = new OfflineCache(storage, { scope: 'user-a' });
+
+    await storage.set('user-a:bad-json', '{not-json');
+    assert.equal(await cache.get('bad-json'), undefined);
+    assert.equal(await storage.get('user-a:bad-json'), undefined);
+
+    await storage.set('user-a:scalar', JSON.stringify({ v: 1, scope: 'user-a', savedAt: 1, data: 42 }));
+    assert.equal(await cache.get('scalar'), 42);
+
+    await cache.set('wrong-shape', { rows: 'not-array' });
+    const decodeRows = (value: unknown): { readonly rows: readonly number[] } => {
+      if (typeof value !== 'object' || value === null || Array.isArray(value))
+        throw new Error('expected object');
+      const rows = Reflect.get(value, 'rows');
+      if (!Array.isArray(rows) || !rows.every((row) => typeof row === 'number')) throw new Error('bad rows');
+      return { rows };
+    };
+    assert.equal(await cache.get('wrong-shape', decodeRows), undefined);
+    assert.equal(await storage.get('user-a:wrong-shape'), undefined);
+
+    await cache.set('valid-shape', { rows: [1, 2] });
+    assert.deepEqual(await cache.get('valid-shape', decodeRows), { rows: [1, 2] });
+    assert.deepEqual(await cache.get('valid-shape'), { rows: [1, 2] });
+  });
+
   test('schema version mismatch is a miss and purges the entry', async () => {
     const storage = new MemoryStorageAdapter();
     const v1 = new OfflineCache(storage, { scope: 'user-a', version: 1 });

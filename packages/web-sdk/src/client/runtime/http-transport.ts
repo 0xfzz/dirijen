@@ -1,25 +1,10 @@
 import { sleep } from '@dirijen/platform/sleep';
-import type { AuthTokenResponse, WireErrorBody } from '../../contracts/index.ts';
+import { authRefreshDecoder } from './wire-core-schemas.ts';
+import { decodeUnknown, WireDecodeError, type WireDecoder } from './wire-decode.ts';
 
-/** A wire failure, carrying the status and core's own code so the UI can branch. */
-export class WireError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly hint: string | undefined;
+import { WireError } from './wire-error.ts';
 
-  constructor(status: number, code: string, message: string, hint?: string) {
-    super(message);
-    this.name = 'WireError';
-    this.status = status;
-    this.code = code;
-    this.hint = hint;
-  }
-
-  /** A 401 means authentication is required or the session expired. */
-  get isUnauthorized(): boolean {
-    return this.status === 401;
-  }
-}
+export { WireError } from './wire-error.ts';
 
 export interface ClientOptions {
   /** Defaults to same-origin, which is the only supported topology (§8). */
@@ -39,37 +24,10 @@ export interface ClientOptions {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 export const DEFAULT_UPLOAD_TIMEOUT_MS = 120_000;
 
-export interface DeadlineHandle {
-  readonly signal: AbortSignal;
-  /** True when the deadline (not a parent abort) fired. */
-  timedOut(): boolean;
-  /** Release the timer + parent listener. Always call exactly once. */
-  cleanup(): void;
-}
+import { type BoundedFetchHandle, readBoundedBody, timeoutError, withDeadline } from './http-deadline.ts';
 
-/**
- * Combine a caller signal with a hard deadline. The returned signal aborts
- * when either fires; `timedOut()` distinguishes the deadline so callers can
- * surface a timeout error instead of a generic abort.
- */
-export function withDeadline(timeoutMs: number, parent?: AbortSignal): DeadlineHandle {
-  const timeout = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
-  const signals = [parent, timeout].filter((signal): signal is AbortSignal => signal !== undefined);
-  const signal =
-    signals.length === 0
-      ? new AbortController().signal
-      : signals.length === 1
-        ? (signals[0] as AbortSignal)
-        : AbortSignal.any(signals);
-  return {
-    signal,
-    timedOut: () => timeout?.aborted === true,
-    cleanup: () => {
-      // `AbortSignal.timeout` timers are unref'd and `AbortSignal.any` has no
-      // listeners to release; kept for the DeadLineHandle API.
-    },
-  };
-}
+export type { BoundedFetchHandle, DeadlineHandle } from './http-deadline.ts';
+export { withDeadline } from './http-deadline.ts';
 
 export interface EventStream {
   /** Stop following. Safe to call more than once. */
@@ -82,6 +40,8 @@ export interface EventStream {
 export interface OpenSseStreamOptions<T> {
   buildUrl: (cursor: number) => string;
   cursorOf: (item: T) => number;
+  /** Validates each parsed SSE data frame before it reaches `cursorOf`/`onItem`. */
+  decode: WireDecoder<T>;
   onItem?: ((item: T) => void) | undefined;
   onError?: ((error: unknown, attempt: number) => void) | undefined;
   onOpen?: (() => void) | undefined;
@@ -95,26 +55,49 @@ export interface OpenSseStreamOptions<T> {
  * individual resource clients stay declarative and testable.
  */
 /** Per-call options for JSON/upload calls. */
-export interface CallOptions {
+export interface CallOptions<T = unknown> {
   /**
    * Caller abort signal. Combines with the per-request deadline for BOTH the
    * headers wait and the body read; a parent abort surfaces as the signal's
    * abort reason (not a `TIMEOUT` WireError).
    */
   readonly signal?: AbortSignal;
+  /** Required on typed calls; validates the decoded wire value before it is returned. */
+  readonly decode?: WireDecoder<T>;
+}
+
+export interface DecodeCallOptions<T> extends CallOptions<T> {
+  readonly decode: WireDecoder<T>;
 }
 
 export interface HttpTransport {
   readonly baseUrl: string;
-  call<T>(method: string, path: string, body?: unknown, asText?: boolean, opts?: CallOptions): Promise<T>;
+  /** Typed call; a decoder is mandatory so the return type is backed at runtime. */
+  call<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    asText: boolean | undefined,
+    opts: DecodeCallOptions<T>,
+  ): Promise<T>;
+  /** Untyped call for deliberately opaque endpoints (returns raw decoded JSON as `unknown`). */
+  call(method: string, path: string, body?: unknown, asText?: boolean, opts?: CallOptions): Promise<unknown>;
   callWithHeaders<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    asText: boolean | undefined,
+    opts: DecodeCallOptions<T>,
+  ): Promise<{ data: T; headers: Headers }>;
+  callWithHeaders(
     method: string,
     path: string,
     body?: unknown,
     asText?: boolean,
     opts?: CallOptions,
-  ): Promise<{ data: T; headers: Headers }>;
-  upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T>;
+  ): Promise<{ data: unknown; headers: Headers }>;
+  upload<T>(path: string, file: Blob, mediaType: string, opts: DecodeCallOptions<T>): Promise<T>;
+  upload(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<unknown>;
   tokenizedUrl(pathOrUrl: string): string;
   openSseStream<T>(opts: OpenSseStreamOptions<T>): EventStream;
   /** Open an authenticated response stream (for binary plugin transports). */
@@ -170,10 +153,40 @@ type AuthBroadcastMessage =
   | { type: 'refreshed'; accessToken: string; expiresAt: number }
   | { type: 'logged-out' };
 
-/** Decode an already-read body: wire error shape on failure, else JSON/text. */
-function decodeResponse<T>(res: Response, text: string, asText = false): { data: T; headers: Headers } {
-  if (res.status === 204) return { data: undefined as T, headers: res.headers };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
+function wireFailure(value: unknown): WireError | undefined {
+  if (!isRecord(value)) return undefined;
+  const error = value['error'];
+  if (!isRecord(error)) return undefined;
+  const code = error['code'];
+  const message = error['message'];
+  const hint = error['hint'];
+  if (typeof code !== 'string' || typeof message !== 'string') return undefined;
+  if (hint !== undefined && typeof hint !== 'string') return undefined;
+  return new WireError(0, code, message, hint);
+}
+
+function validate<T>(decoder: WireDecoder<T>, value: unknown, status: number): T {
+  try {
+    return decoder(value);
+  } catch (error) {
+    if (error instanceof WireDecodeError) {
+      throw new WireError(status, 'INVALID_RESPONSE', error.message);
+    }
+    throw error;
+  }
+}
+
+/** Decode an already-read body with a mandatory runtime decoder. */
+function decodeResponse<T>(
+  res: Response,
+  text: string,
+  asText: boolean,
+  decoder: WireDecoder<T>,
+): { data: T; headers: Headers } {
   // A failure is the wire's error shape in every case, so decode it before
   // deciding how to return a success.
   if (!res.ok) {
@@ -185,70 +198,29 @@ function decodeResponse<T>(res: Response, text: string, asText = false): { data:
         failure = text;
       }
     }
-    const shaped = failure as WireErrorBody | string | null;
-    if (shaped !== null && typeof shaped === 'object' && 'error' in shaped) {
-      const { code, message, hint } = shaped.error;
-      throw new WireError(res.status, code, message, hint);
+    const shaped = wireFailure(failure);
+    if (shaped !== undefined) {
+      throw new WireError(res.status, shaped.code, shaped.message, shaped.hint);
     }
-    throw new WireError(res.status, 'INTERNAL', typeof shaped === 'string' ? shaped : res.statusText);
+    throw new WireError(res.status, 'INTERNAL', typeof failure === 'string' ? failure : res.statusText);
   }
 
-  if (asText) return { data: text as T, headers: res.headers };
-
-  if (text === '') return { data: null as T, headers: res.headers };
+  if (res.status === 204 || res.status === 205) {
+    return { data: validate(decoder, undefined, res.status), headers: res.headers };
+  }
+  if (asText) {
+    return { data: validate(decoder, text, res.status), headers: res.headers };
+  }
+  if (text === '') {
+    return { data: validate(decoder, undefined, res.status), headers: res.headers };
+  }
+  let parsed: unknown;
   try {
-    return { data: JSON.parse(text) as T, headers: res.headers };
+    parsed = JSON.parse(text);
   } catch {
-    return { data: text as T, headers: res.headers };
+    throw new WireError(res.status, 'INVALID_RESPONSE', 'successful response was not valid JSON');
   }
-}
-
-/**
- * A fetched response whose deadline is still live. The caller MUST read the
- * body through {@link readBoundedBody} (or otherwise finish consuming it)
- * and then call {@link BoundedFetchHandle.done} exactly once — the deadline
- * covers headers AND body, so cleaning up at headers would let a stalled
- * body hang forever.
- */
-export interface BoundedFetchHandle {
-  readonly response: Response;
-  readonly deadline: DeadlineHandle;
-  readonly timeoutMs: number;
-  /** Release the deadline timer + parent listener. Idempotent. */
-  done(): void;
-}
-
-function timeoutError(timeoutMs: number): WireError {
-  return new WireError(0, 'TIMEOUT', `request timed out after ${timeoutMs} ms`);
-}
-
-/**
- * Run a body read (`res.text()`, `res.json()`, …) under a live deadline
- * handle. The read races the deadline signal: expiry surfaces as
- * `WireError(0, 'TIMEOUT')` even if the underlying body ignores abort,
- * while a parent abort surfaces as the parent signal's own abort reason.
- */
-async function readBoundedBody<T>(handle: BoundedFetchHandle, read: () => Promise<T>): Promise<T> {
-  const { signal } = handle.deadline;
-  let onAbort: (() => void) | undefined;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = (): void => {
-      if (handle.deadline.timedOut()) reject(timeoutError(handle.timeoutMs));
-      else reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([(async () => read())(), aborted]);
-  } catch (error) {
-    // A real fetch body rejects with AbortError when the deadline aborts its
-    // signal; normalize any deadline expiry (headers or body) to TIMEOUT.
-    if (handle.deadline.timedOut()) throw timeoutError(handle.timeoutMs);
-    throw error;
-  } finally {
-    if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
-  }
+  return { data: validate(decoder, parsed, res.status), headers: res.headers };
 }
 
 export function createHttpTransport(options: ClientOptions = {}): HttpTransport {
@@ -389,9 +361,16 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
             if (!silent) options.onUnauthenticated?.();
             return false;
           }
-          const parsed = (await readBoundedBody(handle, async () =>
-            handle.response.json(),
-          )) as AuthTokenResponse;
+          const raw: unknown = await readBoundedBody(handle, async () => handle.response.json());
+          let parsed: ReturnType<typeof authRefreshDecoder>;
+          try {
+            parsed = authRefreshDecoder(raw);
+          } catch {
+            accessToken = null;
+            accessExpiresAt = null;
+            if (!silent) options.onUnauthenticated?.();
+            return false;
+          }
           setAccessToken(parsed.accessToken, parsed.expiresAt);
           refreshCounter += 1;
           return true;
@@ -463,10 +442,25 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
   async function callWithHeaders<T>(
     method: string,
     path: string,
+    body: unknown,
+    asText: boolean | undefined,
+    opts: DecodeCallOptions<T>,
+  ): Promise<{ data: T; headers: Headers }>;
+  async function callWithHeaders(
+    method: string,
+    path: string,
+    body?: unknown,
+    asText?: boolean,
+    opts?: CallOptions,
+  ): Promise<{ data: unknown; headers: Headers }>;
+  async function callWithHeaders<T>(
+    method: string,
+    path: string,
     body?: unknown,
     asText = false,
-    opts?: CallOptions,
+    opts?: CallOptions<T>,
   ): Promise<{ data: T; headers: Headers }> {
+    const decoder = opts?.decode ?? (decodeUnknown as WireDecoder<T>);
     const attempt = await withAuthorizedRetry({
       path,
       attempt: () => {
@@ -481,20 +475,43 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
       },
       statusOf: (result) => result.response.status,
     });
-    return decodeResponse<T>(attempt.response, attempt.text, asText);
+    return decodeResponse(attempt.response, attempt.text, asText, decoder);
   }
 
   async function call<T>(
     method: string,
     path: string,
+    body: unknown,
+    asText: boolean | undefined,
+    opts: DecodeCallOptions<T>,
+  ): Promise<T>;
+  async function call(
+    method: string,
+    path: string,
+    body?: unknown,
+    asText?: boolean,
+    opts?: CallOptions,
+  ): Promise<unknown>;
+  async function call<T>(
+    method: string,
+    path: string,
     body?: unknown,
     asText = false,
-    opts?: CallOptions,
+    opts?: CallOptions<T>,
   ): Promise<T> {
-    return (await callWithHeaders<T>(method, path, body, asText, opts)).data;
+    const decoder = opts?.decode ?? (decodeUnknown as WireDecoder<T>);
+    return (await callWithHeaders<T>(method, path, body, asText, { ...opts, decode: decoder })).data;
   }
 
-  async function upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<T> {
+  async function upload<T>(
+    path: string,
+    file: Blob,
+    mediaType: string,
+    opts: DecodeCallOptions<T>,
+  ): Promise<T>;
+  async function upload(path: string, file: Blob, mediaType: string, opts?: CallOptions): Promise<unknown>;
+  async function upload<T>(path: string, file: Blob, mediaType: string, opts?: CallOptions<T>): Promise<T> {
+    const decoder = opts?.decode ?? (decodeUnknown as WireDecoder<T>);
     const attempt = await withAuthorizedRetry({
       path,
       attempt: () => {
@@ -512,7 +529,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
       },
       statusOf: (result) => result.response.status,
     });
-    return decodeResponse<T>(attempt.response, attempt.text).data;
+    return decodeResponse(attempt.response, attempt.text, false, decoder).data;
   }
 
   // Tokens are never placed in query parameters: browser <img>/download elements
@@ -535,7 +552,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     }));
     if (!response.ok) {
       const text = await response.text();
-      decodeResponse<never>(response, text);
+      decodeResponse(response, text, false, decodeUnknown);
     }
     return response;
   }
@@ -594,8 +611,12 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
 
               if (data !== '') {
                 try {
-                  const parsed = JSON.parse(data) as T;
+                  const raw: unknown = JSON.parse(data);
+                  const parsed = opts.decode(raw);
                   const cursor = opts.cursorOf(parsed);
+                  if (!Number.isFinite(cursor) || cursor < 0) {
+                    throw new WireDecodeError('SSE cursor was not a non-negative finite number');
+                  }
                   if (cursor > state.lastSeq) state.lastSeq = cursor;
                   opts.onItem?.(parsed);
                 } catch {

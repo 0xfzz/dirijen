@@ -8,6 +8,9 @@ import type {
   WorkspacesListResponse,
 } from '../../contracts/index.ts';
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
+import { workspaceDecoder, workspacesDecoder } from '../runtime/wire-core-schemas.ts';
+import { decodeVoid } from '../runtime/wire-decode.ts';
+import { worktreeCreateDecoder } from '../runtime/wire-feature-schemas.ts';
 
 export interface WorkspaceApi {
   workspaces(): Promise<WorkspacesListResponse>;
@@ -24,14 +27,23 @@ export interface WorkspaceApi {
 
 export function createWorkspaceApi(transport: HttpTransport): WorkspaceApi {
   return {
-    workspaces: () => transport.call('GET', '/api/workspaces'),
-    workspace: (id) => transport.call('GET', `/api/workspaces/${enc(id)}`),
-    createWorkspace: (body) => transport.call('POST', '/api/workspaces', body),
-    updateWorkspace: (id, body) => transport.call('PATCH', `/api/workspaces/${enc(id)}`, body),
-    deleteWorkspace: (id) => transport.call('DELETE', `/api/workspaces/${enc(id)}`),
+    workspaces: () =>
+      transport.call('GET', '/api/workspaces', undefined, undefined, { decode: workspacesDecoder }),
+    workspace: (id) =>
+      transport.call('GET', `/api/workspaces/${enc(id)}`, undefined, undefined, { decode: workspaceDecoder }),
+    createWorkspace: (body) =>
+      transport.call('POST', '/api/workspaces', body, undefined, { decode: workspaceDecoder }),
+    updateWorkspace: (id, body) =>
+      transport.call('PATCH', `/api/workspaces/${enc(id)}`, body, undefined, { decode: workspaceDecoder }),
+    deleteWorkspace: (id) =>
+      transport.call('DELETE', `/api/workspaces/${enc(id)}`, undefined, undefined, { decode: decodeVoid }),
     createWorktree: (workspaceId, body) =>
-      transport.call('POST', `/api/workspaces/${enc(workspaceId)}/worktrees`, body),
+      transport.call('POST', `/api/workspaces/${enc(workspaceId)}/worktrees`, body, undefined, {
+        decode: worktreeCreateDecoder,
+      }),
     deleteWorktree: (workspaceId, body) =>
-      transport.call('DELETE', `/api/workspaces/${enc(workspaceId)}/worktrees`, body),
+      transport.call('DELETE', `/api/workspaces/${enc(workspaceId)}/worktrees`, body, undefined, {
+        decode: workspaceDecoder,
+      }),
   };
 }

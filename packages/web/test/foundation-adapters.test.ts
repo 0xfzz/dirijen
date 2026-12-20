@@ -15,11 +15,23 @@ test('KeyValueStorage helpers round-trip JSON and tolerate failing backends', ()
   const mem = createMemoryStorage();
   writeJsonStorage(mem, 'k1', { count: 2 });
   assert.deepEqual(readJsonStorage(mem, 'k1'), { count: 2 });
+  const decodeCount = (value: unknown): { count: number } => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
+      throw new Error('expected object');
+    const count = Reflect.get(value, 'count');
+    if (typeof count !== 'number') throw new Error('expected numeric count');
+    return { count };
+  };
+  assert.deepEqual(readJsonStorage(mem, 'k1', decodeCount), { count: 2 });
+  writeJsonStorage(mem, 'wrong-shape', { count: 'two' });
+  assert.equal(readJsonStorage(mem, 'wrong-shape', decodeCount), null);
   removeStorageItem(mem, 'k1');
   assert.equal(readJsonStorage(mem, 'k1'), null);
+  assert.equal(readJsonStorage(mem, 'k1', decodeCount), null);
 
   mem.setItem('bad', '{not-json');
   assert.equal(readJsonStorage(mem, 'bad'), null);
+  assert.equal(readJsonStorage(mem, 'bad', decodeCount), null);
 
   const throwing = {
     getItem() {

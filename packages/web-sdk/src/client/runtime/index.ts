@@ -14,3 +14,6 @@ export {
 export * from './responsive.ts';
 export * from './shell-layout.ts';
 export * from './storage.ts';
+export { messagesDecoder } from './wire-core-schemas.ts';
+export { schemaDecoder, type WireDecoder } from './wire-decode.ts';
+export { bootstrapDecoder } from './wire-feature-schemas.ts';
