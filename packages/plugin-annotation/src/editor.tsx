@@ -8,7 +8,6 @@ import { errorMessage } from '@dirijen/web-sdk';
 import {
   Alert,
   AlertDescription,
-  Badge,
   Button,
   Dialog,
   DialogBody,
@@ -17,22 +16,14 @@ import {
   DialogHeader,
   DialogTitle,
   IconButton,
-  Input,
-  ScrollArea,
-  Textarea,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
   Check,
-  Cursor,
   FrameCorners,
-  Note,
-  NotePencil,
   SpinnerGap,
-  Stack,
-  Trash,
   WarningCircle,
 } from '@phosphor-icons/react';
 import {
@@ -48,21 +39,18 @@ import {
 import { AnnotationCanvasOverlay, type AnnotationDisplaySize } from './canvas-overlay.tsx';
 import {
   type AnnotationEditorProps,
-  COLOR_SPECS,
-  colorClass,
   type DragState,
   makeMarkId,
   markIsMeaningful,
-  markTypeLabel,
   type PreviewState,
   renderCanvas,
-  STROKE_WIDTHS,
   sourcePointFromClient,
   sourcePointFromPointer,
   TOOL_BY_SHORTCUT,
   TOOL_SPECS,
   type ToolId,
 } from './editor-helpers.ts';
+import { AnnotationDesignPanel } from './editor-panel.tsx';
 import {
   type AnnotationHistory,
   commitAnnotationHistory,
@@ -74,12 +62,7 @@ import {
   translateAnnotationMark,
   undoAnnotationHistory,
 } from './geometry.ts';
-import {
-  type AnnotationColor,
-  type AnnotationMark,
-  type AnnotationSnapshot,
-  describeAnnotationMark,
-} from './types.ts';
+import type { AnnotationColor, AnnotationMark, AnnotationSnapshot } from './types.ts';
 
 export function AnnotationEditor<TTarget, TSurface extends string = string>({
   open,
@@ -634,237 +617,23 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
             </div>
           </div>
 
-          <aside className="flex max-h-64 shrink-0 flex-col border-t border-border bg-card sm:max-h-none sm:w-72 sm:border-t-0 sm:border-l">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-              <span className="flex items-center gap-1.5 text-ui-xs font-semibold text-foreground">
-                <Stack size={14} aria-hidden="true" />
-                Design
-              </span>
-              <Badge variant="secondary" size="sm">
-                {marks.length} {marks.length === 1 ? 'layer' : 'layers'}
-              </Badge>
-            </div>
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="divide-y divide-border">
-                <section className="space-y-2 p-3" aria-label="Selection">
-                  <div className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Selection
-                  </div>
-                  {selectedMark === null ? (
-                    <p className="m-0 flex items-start gap-2 rounded-lg border border-dashed border-border bg-muted/30 p-2 text-ui-xs text-muted-foreground">
-                      <Cursor size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      Pick a shape on the canvas to edit its note, style, or delete it.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="flex items-start gap-2 rounded-lg border border-border bg-background/60 p-2">
-                        <span
-                          className={cn(
-                            'mt-1 size-2.5 shrink-0 rounded-full border border-border',
-                            colorClass(selectedMark.color),
-                          )}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-ui-xs font-medium text-foreground">
-                            {markTypeLabel(selectedMark.type)}
-                          </div>
-                          <div className="break-words text-ui-2xs text-muted-foreground">
-                            {describeAnnotationMark(selectedMark)}
-                          </div>
-                        </div>
-                      </div>
-                      {selectedMark.type === 'text' ? (
-                        <div className="space-y-1">
-                          <div className="text-ui-2xs font-medium text-muted-foreground">Text</div>
-                          <Input
-                            value={selectedMark.text}
-                            aria-label="Annotation text"
-                            placeholder="Annotation text"
-                            size="xs"
-                            onChange={(event) => updateTextMark(selectedMark.id, event.target.value)}
-                          />
-                        </div>
-                      ) : null}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-ui-2xs font-medium text-muted-foreground">Shape note</span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="2xs"
-                            className="h-5 px-1.5"
-                            onClick={() => openNoteEditor(selectedMark.id)}
-                          >
-                            <NotePencil size={12} aria-hidden="true" />
-                            {selectedMark.note?.trim() ? 'Edit' : 'Add note'}
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={selectedMark.note ?? ''}
-                          aria-label="Selected mark note"
-                          placeholder="Add a note to this shape…"
-                          variant="default"
-                          className="min-h-14 resize-none text-ui-xs"
-                          rows={3}
-                          onChange={(event) => updateMarkNote(selectedMark.id, event.target.value)}
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        className="w-full justify-center text-destructive hover:bg-destructive-soft"
-                        onClick={deleteSelected}
-                      >
-                        <Trash size={13} aria-hidden="true" />
-                        Remove shape
-                      </Button>
-                    </div>
-                  )}
-                </section>
-
-                <section className="space-y-2 p-3" aria-label="Style">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Style
-                    </span>
-                    <span className="text-ui-2xs text-muted-foreground">
-                      {selectedMark === null ? 'New shapes' : 'Selected shape'}
-                    </span>
-                  </div>
-                  <fieldset className="m-0 space-y-1 border-0 p-0">
-                    <legend className="mb-1 p-0 text-ui-2xs text-muted-foreground">Color</legend>
-                    <div className="flex flex-wrap gap-1">
-                      {COLOR_SPECS.map((spec) => (
-                        <Button
-                          key={spec.id}
-                          type="button"
-                          variant={selectedColor === spec.id ? 'outline' : 'ghost'}
-                          size="icon-xs"
-                          shape="pill"
-                          aria-label={`${spec.label} color`}
-                          title={`${spec.label} color`}
-                          aria-pressed={selectedColor === spec.id}
-                          onClick={() => updateSelectedColor(spec.id)}
-                        >
-                          <span
-                            className={cn('size-3 rounded-full border border-border', spec.className)}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <fieldset className="m-0 space-y-1 border-0 p-0">
-                    <legend className="mb-1 p-0 text-ui-2xs text-muted-foreground">Stroke</legend>
-                    <div className="flex flex-wrap gap-1">
-                      {STROKE_WIDTHS.map((width) => (
-                        <Button
-                          key={width}
-                          type="button"
-                          variant={selectedStroke === width ? 'default' : 'outline'}
-                          size="2xs"
-                          aria-label={`Stroke width ${width}`}
-                          aria-pressed={selectedStroke === width}
-                          onClick={() => updateSelectedStroke(width)}
-                        >
-                          {width}px
-                        </Button>
-                      ))}
-                    </div>
-                  </fieldset>
-                </section>
-
-                <section className="space-y-2 p-3" aria-label="Layers">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Layers
-                    </span>
-                    {marks.length > 0 ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="2xs"
-                        className="h-5 px-1.5 text-muted-foreground"
-                        onClick={clearMarks}
-                      >
-                        Clear all
-                      </Button>
-                    ) : null}
-                  </div>
-                  {marks.length === 0 ? (
-                    <p className="m-0 rounded-lg border border-dashed border-border bg-muted/30 p-2 text-ui-xs text-muted-foreground">
-                      No shapes yet. Choose a tool and draw on the screenshot.
-                    </p>
-                  ) : (
-                    <ul className="m-0 flex list-none flex-col gap-0.5">
-                      {[...marks].reverse().map((mark) => {
-                        const active = mark.id === selectedMark?.id;
-                        return (
-                          <li
-                            key={mark.id}
-                            className={cn(
-                              'flex items-center gap-0.5 rounded-md border border-transparent pr-0.5',
-                              active && 'border-border bg-muted/60',
-                            )}
-                          >
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-left"
-                              aria-pressed={active}
-                              onClick={() => selectMark(mark.id)}
-                            >
-                              <span
-                                className={cn(
-                                  'size-2 shrink-0 rounded-full border border-border',
-                                  colorClass(mark.color),
-                                )}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">{describeAnnotationMark(mark)}</span>
-                              {(mark.note?.trim() ?? '') !== '' ? (
-                                <Note
-                                  size={11}
-                                  className="ml-auto shrink-0 text-primary"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                            </Button>
-                            <IconButton
-                              label={`Remove ${markTypeLabel(mark.type)} layer`}
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => deleteMark(mark.id)}
-                            >
-                              <Trash size={12} aria-hidden="true" />
-                            </IconButton>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </section>
-
-                <section className="space-y-1.5 p-3" aria-label="Canvas note">
-                  <div className="text-ui-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Canvas note
-                  </div>
-                  <Textarea
-                    value={generalNote}
-                    aria-label="Overall annotation note"
-                    placeholder="Describe what needs fixing in this screenshot…"
-                    variant="default"
-                    className="min-h-16 resize-none text-ui-xs"
-                    rows={3}
-                    onChange={(event) => setGeneralNote(event.target.value)}
-                  />
-                </section>
-              </div>
-            </ScrollArea>
-          </aside>
+          <AnnotationDesignPanel
+            marks={marks}
+            selectedMark={selectedMark}
+            selectedColor={selectedColor}
+            selectedStroke={selectedStroke}
+            generalNote={generalNote}
+            onGeneralNoteChange={setGeneralNote}
+            onUpdateTextMark={updateTextMark}
+            onUpdateMarkNote={updateMarkNote}
+            onUpdateSelectedColor={updateSelectedColor}
+            onUpdateSelectedStroke={updateSelectedStroke}
+            onDeleteSelected={deleteSelected}
+            onOpenNoteEditor={openNoteEditor}
+            onClearMarks={clearMarks}
+            onSelectMark={selectMark}
+            onDeleteMark={deleteMark}
+          />
         </div>
       </DialogBody>
       <DialogFooter className="justify-between gap-3 px-4 py-2.5">
