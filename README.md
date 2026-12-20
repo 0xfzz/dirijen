@@ -14,6 +14,10 @@ Each harness has its own small adapter package. The rest of Dirijen doesn't need
 |---|---|
 | [`@dirijen/protocol`](packages/protocol) | The shared contract and types every other package depends on. No I/O or runtime logic. |
 | [`@dirijen/platform`](packages/platform) | OS and SQLite bindings for Bun. |
+| [`@dirijen/harness-kit`](packages/harness-kit) | Shared transport-neutral toolkit for harness adapters and toolkits (probe, event queue, JSON-RPC stdio, MCP, integrations, commands). |
+| [`@dirijen/exec`](packages/exec) | The exec (NDJSON/stdio) wrapper builder and adapter helper toolkit. |
+| [`@dirijen/acp`](packages/acp) | The Agent Client Protocol (ACP) toolkit for wrapper authors. |
+| [`@dirijen/plugin-annotation`](packages/plugin-annotation) | Optional image-annotation toolkit for plugins (geometry, history, canvas editor, prompt serialization). |
 | [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcripts, persistence, search, and recall. |
 | [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
 | [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, and Pi. |
