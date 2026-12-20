@@ -9,7 +9,15 @@ import type { WireModule } from '../router.ts';
 
 export const sessionFileRoutes: WireModule = {
   name: 'session-files',
-  register(app, { dirijen }) {
+  register(app, { dirijen, logBuffer }) {
+    const logCleanupError = (message: string, error: unknown): void => {
+      logBuffer.push({
+        level: 'warn',
+        source: 'web',
+        message,
+        data: { error: error instanceof Error ? error.message : String(error) },
+      });
+    };
     app.get('/api/sessions/:id/files', async (c) => {
       const session = await dirijen.sessions.get(c.req.param('id'));
       const path = c.req.query('path') ?? '';
@@ -47,24 +55,52 @@ export const sessionFileRoutes: WireModule = {
         path: c.req.query('path') ?? '',
         attachment: c.req.query('download') === '1',
         ...(rangeHeader !== undefined ? { range: rangeHeader } : {}),
+        onCleanupError: (error) => logCleanupError('file download handle cleanup failed', error),
       });
       if (!result.ok) {
         throw new HttpError(statusForFileCode(result.code), result.code.toUpperCase(), result.message);
       }
       const { download } = result;
       if (c.req.method === 'HEAD') {
-        await download.stream.cancel().catch(() => {});
-        await download.close();
+        try {
+          await download.stream.cancel();
+        } catch (error) {
+          logCleanupError('HEAD download stream cancel failed', error);
+        }
+        await download.close().catch(() => undefined);
         return new Response(null, { status: download.status, headers: download.headers });
       }
-      c.req.raw.signal.addEventListener(
-        'abort',
+      const abortSignal = c.req.raw.signal;
+      let cleaning: Promise<void> | undefined;
+      const onAbort = (): void => {
+        void cleanup('aborted');
+      };
+      const cleanup = (reason: string): Promise<void> => {
+        if (cleaning !== undefined) return cleaning;
+        cleaning = (async () => {
+          abortSignal.removeEventListener('abort', onAbort);
+          try {
+            await download.stream.cancel();
+          } catch (error) {
+            logCleanupError(`download stream cancel failed (${reason})`, error);
+          }
+          await download.close().catch(() => undefined);
+        })();
+        return cleaning;
+      };
+      void download.done.then(
         () => {
-          void download.stream.cancel().catch(() => {});
-          void download.close().catch(() => {});
+          abortSignal.removeEventListener('abort', onAbort);
         },
-        { once: true },
+        () => {
+          abortSignal.removeEventListener('abort', onAbort);
+        },
       );
+      if (abortSignal.aborted) {
+        onAbort();
+      } else {
+        abortSignal.addEventListener('abort', onAbort, { once: true });
+      }
       return new Response(download.stream, {
         status: download.status,
         headers: download.headers,

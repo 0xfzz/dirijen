@@ -4,7 +4,7 @@
 
 import { errorMessage, toError } from '@dirijen/protocol';
 import type { LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
-import { Cause, Duration, Effect, Exit, Scope } from 'effect';
+import { Cause, Duration, Effect, Exit, Fiber, Queue, Scope } from 'effect';
 import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
@@ -414,48 +414,133 @@ export class SseDeltaCoalescer {
   }
 }
 
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) return undefined;
+  const raced = Effect.raceFirst(
+    Effect.tryPromise({
+      try: () => promise,
+      catch: (error) => error,
+    }),
+    Effect.callback<undefined, never>((resume) => {
+      if (signal.aborted) {
+        resume(Effect.succeed(undefined));
+        return Effect.void;
+      }
+      const onAbort = (): void => {
+        resume(Effect.succeed(undefined));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      return Effect.sync(() => signal.removeEventListener('abort', onAbort));
+    }),
+  );
+  try {
+    return await Effect.runPromise(raced);
+  } catch (error) {
+    if (signal.aborted) return undefined;
+    throw error;
+  }
+}
+
 function createSharedEventBroadcaster(
   subscribeEvents: () => ReturnType<WireServices['dirijen']['events']['subscribe']>,
   clientState: WireServices['clientState'],
+  logBuffer: LogBuffer,
 ) {
   const subscribers = new Set<SharedSubscriber>();
-  let iterator: AsyncIterator<ReturnType<WireServices['clientState']['decorateStreamItem']>> | null = null;
-  let running = false;
+  interface PumpState {
+    stopping: boolean;
+    fiber: Fiber.Fiber<void> | null;
+    done: Promise<void>;
+  }
+  let pump: PumpState | null = null;
+
+  const reportPumpError = (message: string, error: unknown): void => {
+    logBuffer.push({
+      level: 'warn',
+      source: 'web',
+      message,
+      data: { error: errorMessage(error) },
+    });
+  };
+
+  const pumpEffect = Effect.gen(function* () {
+    type DecoratedInput = Parameters<WireServices['clientState']['decorateStreamItem']>[0];
+    const iterator = yield* Effect.acquireRelease(
+      Effect.sync(() => subscribeEvents()[Symbol.asyncIterator]()),
+      (it) =>
+        Effect.promise(() =>
+          Promise.resolve(it.return?.()).then(
+            () => undefined,
+            (error: unknown) => {
+              reportPumpError('events broadcaster iterator cleanup failed', error);
+            },
+          ),
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(100),
+            orElse: () =>
+              Effect.sync(() => {
+                reportPumpError('events broadcaster iterator cleanup timed out', new Error('timeout'));
+              }),
+          }),
+          Effect.asVoid,
+        ),
+    );
+    for (;;) {
+      if (subscribers.size === 0) return;
+      const next = yield* Effect.tryPromise({
+        try: () => iterator.next(),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catchCause((cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) {
+            reportPumpError('events broadcaster read failed', Cause.squash(cause));
+          }
+          return Effect.succeed({ done: true, value: undefined } as IteratorResult<DecoratedInput>);
+        }),
+      );
+      if (next.done || subscribers.size === 0) return;
+      const item = clientState.decorateStreamItem(next.value);
+      const bytes = encodeSseFrame(item, String(item.seq));
+      for (const sub of subscribers) sub.onItem(item, bytes);
+    }
+  }).pipe(
+    Effect.catchCause((cause) => {
+      if (!Cause.hasInterruptsOnly(cause)) {
+        reportPumpError('events broadcaster pump failed', Cause.squash(cause));
+      }
+      return Effect.void;
+    }),
+  );
 
   const ensurePump = (): void => {
-    if (running) return;
-    running = true;
-    const it = subscribeEvents()[Symbol.asyncIterator]();
-    iterator = it as AsyncIterator<ReturnType<WireServices['clientState']['decorateStreamItem']>>;
-    void (async () => {
-      try {
-        while (running && subscribers.size > 0) {
-          const next = await it.next();
-          if (next.done || !running || subscribers.size === 0) break;
-          const item = clientState.decorateStreamItem(next.value);
-          const bytes = encodeSseFrame(item, String(item.seq));
-          for (const sub of subscribers) {
-            sub.onItem(item, bytes);
-          }
-        }
-      } catch {
-        // Core closed or stream stopped.
-      } finally {
-        if (iterator === it) {
-          iterator = null;
-          running = false;
-        }
-        void it.return?.();
+    const existing = pump;
+    if (existing !== null) {
+      if (existing.stopping) {
+        void existing.done.then(() => {
+          if (subscribers.size > 0 && pump === null) ensurePump();
+        });
       }
-    })();
+      return;
+    }
+    const state: PumpState = { stopping: false, fiber: null, done: Promise.resolve() };
+    pump = state;
+    const fiber = Effect.runFork(Effect.scoped(pumpEffect));
+    state.fiber = fiber;
+    state.done = Effect.runPromise(Fiber.await(fiber)).then(() => {
+      if (pump === state) pump = null;
+    });
   };
 
   const stopIfEmpty = (): void => {
     if (subscribers.size > 0) return;
-    running = false;
-    const it = iterator;
-    iterator = null;
-    if (it) void it.return?.();
+    const current = pump;
+    if (current === null || current.stopping || current.fiber === null) return;
+    current.stopping = true;
+    const fiber = current.fiber;
+    current.done = Effect.runPromise(Fiber.interrupt(fiber)).then(() => {
+      if (pump === current) pump = null;
+    });
   };
 
   return {
@@ -481,25 +566,55 @@ export const eventRoutes: WireModule = {
 
     app.get('/api/events', (c) => {
       const activeBroadcaster =
-        broadcaster ?? createSharedEventBroadcaster(() => dirijen.events.subscribe({}), clientState);
+        broadcaster ??
+        createSharedEventBroadcaster(() => dirijen.events.subscribe({}), clientState, logBuffer);
       broadcaster = activeBroadcaster;
       const sessionId = c.req.query('sessionId');
       const backfill = c.req.query('backfill') !== '0' && c.req.query('backfill') !== 'false';
       const sinceHeader = c.req.header('last-event-id');
       const since = parseOptionalIntQuery(c.req.query('since') ?? sinceHeader, 'since');
 
-      return createSseResponse(c, async ({ sendFrame, sendRaw }) => {
+      return createSseResponse(c, async ({ sendFrame, sendRaw, signal }) => {
         const filter = { ...(sessionId ? { sessionId } : {}) };
         let lastSeq = since ?? -1;
         let ready = false;
         const buffered: Array<{ readonly item: StreamItem; readonly bytes: Uint8Array }> = [];
         let aborted = false;
+        let cleaned = false;
         let pluginSeq = Date.now();
-        // Delta coalescing state (assigned once `publishFrame` exists below).
-        // Coalescing only engages once live (`ready`) and only under burst
-        // pressure: more than one connected client, or >50 deltas/s here.
         let deltaCoalescer: SseDeltaCoalescer | undefined;
         const deltaArrivalTimes: number[] = [];
+        let unsubscribePlugins: () => void = () => {};
+        let unsubscribePanes: () => void = () => {};
+        let unsubscribeCore: () => void = () => {};
+        let publishQueue: Queue.Queue<{ frame: StreamItem; eventId: string }> | null = null;
+        let publishWorker: Fiber.Fiber<void> | null = null;
+
+        const cleanup = (): void => {
+          if (cleaned) return;
+          cleaned = true;
+          aborted = true;
+          buffered.length = 0;
+          signal.removeEventListener('abort', onSignalAbort);
+          deltaCoalescer?.clear();
+          if (publishWorker !== null) {
+            publishWorker.interruptUnsafe();
+            publishWorker = null;
+          }
+          unsubscribeCore();
+          unsubscribePlugins();
+          unsubscribePanes();
+        };
+        const onSignalAbort = (): void => {
+          aborted = true;
+          cleanup();
+        };
+        signal.addEventListener('abort', onSignalAbort, { once: true });
+        if (signal.aborted) {
+          cleanup();
+          return cleanup;
+        }
+
         const noteDeltaArrival = (item: StreamItem): void => {
           if (!isCoalescableDelta(item)) return;
           const now = Date.now();
@@ -511,8 +626,69 @@ export const eventRoutes: WireModule = {
             deltaArrivalTimes.shift();
           }
         };
+
+        const hasPublishHooks = hooks !== undefined && (hooks.has ? hooks.has('events.onPublish') : true);
+        if (hasPublishHooks && hooks !== undefined) {
+          const queue = Effect.runSync(Queue.unbounded<{ frame: StreamItem; eventId: string }>());
+          publishQueue = queue;
+          const activeHooks = hooks;
+          publishWorker = Effect.runFork(
+            Effect.gen(function* () {
+              for (;;) {
+                const task = yield* Queue.take(queue);
+                if (aborted) continue;
+                const outcome = yield* Effect.promise(async () => {
+                  try {
+                    const hooked = (await activeHooks.run('events.onPublish', {
+                      item: task.frame,
+                    })) as { item?: StreamItem; cancel?: boolean };
+                    return { ok: true as const, hooked };
+                  } catch (error) {
+                    return { ok: false as const, error };
+                  }
+                });
+                if (aborted) continue;
+                if (!outcome.ok) {
+                  logBuffer.push({
+                    level: 'warn',
+                    source: 'web',
+                    message: 'events.onPublish hook failed; forwarding raw stream item',
+                    data: { error: errorMessage(outcome.error) },
+                  });
+                  sendFrame(task.frame, task.eventId);
+                  continue;
+                }
+                if (outcome.hooked?.cancel === true) continue;
+                sendFrame(outcome.hooked?.item ?? task.frame, task.eventId);
+              }
+            }).pipe(
+              Effect.catchCause((cause) => {
+                if (!Cause.hasInterruptsOnly(cause)) {
+                  logBuffer.push({
+                    level: 'warn',
+                    source: 'web',
+                    message: 'events.onPublish worker failed',
+                    data: { error: String(Cause.squash(cause)) },
+                  });
+                }
+                return Effect.void;
+              }),
+            ),
+          );
+        }
+
+        const publishFrame = (frame: StreamItem, eventId: string, preEncoded?: Uint8Array): void => {
+          if (aborted) return;
+          if (!hasPublishHooks || hooks === undefined || publishQueue === null) {
+            if (preEncoded !== undefined) sendRaw(preEncoded);
+            else sendFrame(frame, eventId);
+            return;
+          }
+          Effect.runSync(Queue.offer(publishQueue, { frame, eventId }));
+        };
+
         const activePluginEvents = pluginEvents;
-        const unsubscribePlugins = activePluginEvents
+        unsubscribePlugins = activePluginEvents
           ? activePluginEvents.subscribe((event) => {
               if (aborted) return;
               if (
@@ -523,9 +699,6 @@ export const eventRoutes: WireModule = {
               ) {
                 return;
               }
-              // Plugin frames already passed `events.onPublish` inside the plugin
-              // manager (with the plugin-shaped payload), so they go straight out.
-              // Flush any buffered deltas first to preserve stream order.
               deltaCoalescer?.flushAll();
               pluginSeq += 1;
               const frame = {
@@ -541,58 +714,19 @@ export const eventRoutes: WireModule = {
             })
           : () => {};
 
-        const hasPublishHooks = hooks !== undefined && (hooks.has ? hooks.has('events.onPublish') : true);
-        /** Serializes frames through `events.onPublish` so plugins see one policy point. */
-        let publishChain: Promise<void> = Promise.resolve();
-        const publishFrame = (frame: StreamItem, eventId: string, preEncoded?: Uint8Array): void => {
-          if (aborted) return;
-          if (!hasPublishHooks || hooks === undefined) {
-            if (preEncoded !== undefined) {
-              sendRaw(preEncoded);
-            } else {
-              sendFrame(frame, eventId);
-            }
-            return;
-          }
-          publishChain = publishChain
-            .then(async () => {
-              if (aborted) return;
-              const hooked = (await hooks.run('events.onPublish', { item: frame })) as {
-                item?: StreamItem;
-                cancel?: boolean;
-              };
-              if (aborted || hooked?.cancel === true) return;
-              sendFrame(hooked?.item ?? frame, eventId);
-            })
-            .catch((error: unknown) => {
-              logBuffer.push({
-                level: 'warn',
-                source: 'web',
-                message: 'events.onPublish hook failed; forwarding raw stream item',
-                data: { error: errorMessage(error) },
-              });
-              if (!aborted) sendFrame(frame, eventId);
-            });
-        };
-
         deltaCoalescer = new SseDeltaCoalescer({
           shouldCoalesce: () =>
             ready && (activeBroadcaster.subscriberCount() > 1 || deltaArrivalTimes.length >= 25),
           sink: (frames) => {
             if (aborted) return;
-            // Fast path (no publish hooks): semantic merge of consecutive
-            // same-turn deltas into one frame (fewer bytes + frames), written
-            // as one concatenated write. With hooks, publish per frame so
-            // plugins still see (and may veto/rewrite) every individual item.
             if (!hasPublishHooks && frames.length > 1) {
               const merged = mergeCoalescedDeltaFrames(frames);
               let total = 0;
               for (const frame of merged) {
-                if (frame.bytes !== undefined) {
-                  total += frame.bytes.byteLength;
-                } else {
-                  total += encodeSseFrame(frame.item, frame.eventId).byteLength;
-                }
+                total +=
+                  frame.bytes !== undefined
+                    ? frame.bytes.byteLength
+                    : encodeSseFrame(frame.item, frame.eventId).byteLength;
               }
               const joined = new Uint8Array(total);
               let offset = 0;
@@ -604,17 +738,13 @@ export const eventRoutes: WireModule = {
               sendRaw(joined);
               return;
             }
-            for (const frame of frames) {
-              publishFrame(frame.item, frame.eventId, frame.bytes);
-            }
+            for (const frame of frames) publishFrame(frame.item, frame.eventId, frame.bytes);
           },
         });
 
-        // Pane state is live-only too: same frame rules as plugin frames, so the
-        // client keeps its replayable cursor in the core sequence space.
         let paneSeq = Date.now();
         const activePaneEvents = paneEvents ?? clientState.paneEvents;
-        const unsubscribePanes = activePaneEvents.subscribe((delivered) => {
+        unsubscribePanes = activePaneEvents.subscribe((delivered) => {
           if (aborted) return;
           deltaCoalescer?.flushAll();
           paneSeq += 1;
@@ -653,7 +783,7 @@ export const eventRoutes: WireModule = {
           emitEncoded(cached.item, cached.bytes);
         };
 
-        const unsubscribeCore = activeBroadcaster.subscribe({
+        unsubscribeCore = activeBroadcaster.subscribe({
           onItem(item, bytes) {
             if (aborted) return;
             if (sessionId && item.sessionId !== sessionId) return;
@@ -665,34 +795,46 @@ export const eventRoutes: WireModule = {
           },
         });
 
-        const abortCleanup = (): void => {
-          aborted = true;
-          buffered.length = 0;
-          // Drop (do not flush) buffered deltas: the client is gone and a
-          // reconnect replays from its last received seq.
-          deltaCoalescer?.clear();
-          unsubscribeCore();
-          unsubscribePlugins();
-          unsubscribePanes();
-        };
-
-        if (backfill || since !== undefined) {
-          for (const past of await dirijen.events.history({
-            ...filter,
-            ...(since !== undefined ? { since } : {}),
-          })) {
-            if (aborted) return abortCleanup;
-            emitRawHistory(past);
+        try {
+          if (backfill || since !== undefined) {
+            const pastEvents = await raceWithAbort(
+              Promise.resolve(
+                dirijen.events.history({
+                  ...filter,
+                  ...(since !== undefined ? { since } : {}),
+                }),
+              ),
+              signal,
+            );
+            if (aborted || pastEvents === undefined) {
+              cleanup();
+              return cleanup;
+            }
+            for (const past of pastEvents) {
+              if (aborted) {
+                cleanup();
+                return cleanup;
+              }
+              emitRawHistory(past);
+            }
           }
+          if (aborted) {
+            cleanup();
+            return cleanup;
+          }
+          ready = true;
+          for (const entry of buffered.splice(0, buffered.length)) {
+            if (aborted) {
+              cleanup();
+              return cleanup;
+            }
+            emitEncoded(entry.item, entry.bytes);
+          }
+          return cleanup;
+        } catch (error) {
+          cleanup();
+          throw error;
         }
-
-        ready = true;
-        for (const entry of buffered.splice(0, buffered.length)) {
-          if (aborted) return abortCleanup;
-          emitEncoded(entry.item, entry.bytes);
-        }
-
-        return abortCleanup;
       });
     });
 

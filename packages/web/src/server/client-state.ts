@@ -39,6 +39,7 @@ import type {
   WorkspacePane,
 } from '@dirijen/web-sdk';
 import type { PluginCoordinationView } from '@dirijen/web-sdk/server';
+import { Effect } from 'effect';
 import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
 import { HttpError } from './http.ts';
 import {
@@ -241,9 +242,53 @@ export async function createClientState(
    */
   let persistChain: Promise<void> = Promise.resolve();
   const enqueuePersist = (): Promise<void> => {
-    const attempt = persistChain.then(() => persist());
-    persistChain = attempt.catch(logPersistFailure);
+    const attempt = persistChain.then(async () => {
+      try {
+        await Effect.runPromise(
+          Effect.tryPromise({
+            try: persist,
+            catch: (error) => error,
+          }),
+        );
+      } catch (error) {
+        logPersistFailure(error);
+        throw error;
+      }
+    });
+    // Keep the queue alive after a failed save while returning the failing
+    // attempt to awaited callers. Attach a no-op observer so a background caller
+    // that only logs cannot produce an unhandled-rejection event.
+    persistChain = attempt.catch(() => undefined);
+    void attempt.catch(() => undefined);
     return attempt;
+  };
+
+  /**
+   * Background mutations (e.g. unread markers during stream decoration) cannot
+   * await SQLite. Coalesce those writes into one tracked worker that keeps
+   * draining until no mutation happened during the save; close() awaits it.
+   */
+  let backgroundDirty = false;
+  let backgroundPersist: Promise<void> | null = null;
+  const schedulePersist = (): void => {
+    backgroundDirty = true;
+    if (backgroundPersist !== null) return;
+    const worker = (async (): Promise<void> => {
+      try {
+        while (backgroundDirty) {
+          backgroundDirty = false;
+          await enqueuePersist();
+        }
+      } catch {
+        // enqueuePersist already logged the failure; subsequent mutations retry
+        // the full snapshot.
+      }
+    })();
+    backgroundPersist = worker;
+    void worker.finally(() => {
+      if (backgroundPersist === worker) backgroundPersist = null;
+      if (backgroundDirty) schedulePersist();
+    });
   };
 
   const workspaceRegistry = createWorkspaceRegistry({
@@ -695,7 +740,7 @@ export async function createClientState(
             changed = true;
           }
         }
-        if (changed) void enqueuePersist();
+        if (changed) schedulePersist();
 
         if (
           boundTurn &&
@@ -819,6 +864,12 @@ export async function createClientState(
     },
 
     async close() {
+      for (;;) {
+        await persistChain;
+        const background = backgroundPersist;
+        if (background === null) break;
+        await background;
+      }
       await attachments.dispose();
       await store.close?.();
       if (ownedDb) await ownedDb.close();

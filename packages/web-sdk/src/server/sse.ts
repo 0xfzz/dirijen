@@ -30,25 +30,37 @@ export function createSseResponse(
     sendFrame: (payload: unknown, id?: string) => void;
     sendRaw: (encodedFrame: Uint8Array) => void;
     sendComment: (text: string) => void;
+    signal: AbortSignal;
   }) => Promise<() => void>,
 ): Response {
   const reqSignal = c.req.raw.signal;
+  const connectAbort = new AbortController();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let closed = false;
   let cleanup: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  const runCleanup = (): void => {
+    const fn = cleanup;
+    cleanup = undefined;
+    if (fn === undefined) return;
+    try {
+      fn();
+    } catch (error) {
+      console.debug('[sse] cleanup failed:', errorMessage(error));
+    }
+  };
+
   const finish = (): void => {
     if (closed) return;
     closed = true;
+    if (!connectAbort.signal.aborted) connectAbort.abort();
     if (timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
     }
     reqSignal?.removeEventListener('abort', finish);
-    const fn = cleanup;
-    cleanup = undefined;
-    fn?.();
+    runCleanup();
     try {
       controller?.close();
     } catch {
@@ -90,11 +102,9 @@ export function createSseResponse(
 
       void (async () => {
         try {
-          cleanup = await connect({ sendFrame, sendRaw, sendComment });
+          cleanup = await connect({ sendFrame, sendRaw, sendComment, signal: connectAbort.signal });
           if (closed) {
-            const fn = cleanup;
-            cleanup = undefined;
-            fn?.();
+            runCleanup();
             return;
           }
           sendComment('live');

@@ -4,6 +4,7 @@
 
 import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
 import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
+import { Effect } from 'effect';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
@@ -115,14 +116,27 @@ export const sessionMessageRoutes: WireModule = {
       try {
         if (body.onBusy === 'queue' && before.state === 'working') {
           const call = dirijen.sessions.prompt(id, promptText, options);
-          call.catch(() => pendingPrompt.cancel());
-          const early = await Promise.race([
-            call.then(
-              (turned) => ({ turn: turned }),
-              (error: unknown) => ({ error }),
+          // Observe the detached call through a resolving wrapper so a later
+          // queue rejection is consumed (and cancels the optimistic prompt)
+          // instead of surfacing as an unhandled promise rejection.
+          const observedCall = call.then(
+            (turned) => ({ turn: turned }) as const,
+            (error: unknown) => {
+              pendingPrompt.cancel();
+              return { error } as const;
+            },
+          );
+          const early = await Effect.runPromise(
+            Effect.raceFirst(
+              Effect.promise(() => observedCall),
+              Effect.callback<'queued'>((resume) => {
+                const handle = setImmediate(() => resume(Effect.succeed('queued')));
+                return Effect.sync(() => {
+                  clearImmediate(handle);
+                });
+              }),
             ),
-            new Promise<'queued'>((resolveRace) => setImmediate(() => resolveRace('queued'))),
-          ]);
+          );
           if (early === 'queued') {
             const existingSnap = clientState.decorateSession(before).authSnapshot;
             const authSnapshot = existingSnap

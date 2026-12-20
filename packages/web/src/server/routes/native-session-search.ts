@@ -4,6 +4,7 @@
  * bounded per-adapter timeouts so slow CLIs never stall autocomplete.
  */
 import type { Dirijen, NativeSessionInfo, SessionSearchHit } from '@dirijen/protocol';
+import { Duration, Effect } from 'effect';
 
 const NATIVE_LIST_CACHE_TTL_MS = 30_000;
 const NATIVE_LIST_TIMEOUT_MS = 2_500;
@@ -16,10 +17,16 @@ interface CacheEntry {
 export interface NativeSearchCache {
   readonly entries: Map<string, CacheEntry>;
   readonly inflight: Map<string, Promise<readonly NativeSessionInfo[]>>;
+  /** Test/embedding override for the per-adapter list timeout. */
+  readonly listTimeoutMs?: number;
 }
 
-export function createNativeSearchCache(): NativeSearchCache {
-  return { entries: new Map(), inflight: new Map() };
+export function createNativeSearchCache(listTimeoutMs?: number): NativeSearchCache {
+  return {
+    entries: new Map(),
+    inflight: new Map(),
+    ...(listTimeoutMs !== undefined ? { listTimeoutMs } : {}),
+  };
 }
 
 function queryTerms(raw: string): string[] {
@@ -56,25 +63,23 @@ async function listNativeCached(
 
   const promise = (async (): Promise<readonly NativeSessionInfo[]> => {
     try {
-      const timeout = AbortSignal.timeout(NATIVE_LIST_TIMEOUT_MS);
-      let onAbort: (() => void) | undefined;
-      const timedOut = new Promise<readonly NativeSessionInfo[]>((resolve) => {
-        onAbort = () => resolve([]);
-        if (timeout.aborted) resolve([]);
-        else timeout.addEventListener('abort', onAbort, { once: true });
+      const listed = await Effect.runPromise(
+        Effect.tryPromise({
+          try: () => dirijen.adapters.listNative(adapterId, cwd !== undefined ? { cwd } : undefined),
+          catch: (error) => error,
+        }).pipe(
+          Effect.catchCause(() => Effect.succeed([] as readonly NativeSessionInfo[])),
+          Effect.timeoutOrElse({
+            duration: Duration.millis(cache.listTimeoutMs ?? NATIVE_LIST_TIMEOUT_MS),
+            orElse: () => Effect.succeed([] as readonly NativeSessionInfo[]),
+          }),
+        ),
+      );
+      cache.entries.set(key, {
+        expiresAt: Date.now() + NATIVE_LIST_CACHE_TTL_MS,
+        items: listed,
       });
-      try {
-        const listed = await Promise.race([
-          dirijen.adapters
-            .listNative(adapterId, cwd !== undefined ? { cwd } : undefined)
-            .catch(() => [] as NativeSessionInfo[]),
-          timedOut,
-        ]);
-        cache.entries.set(key, { expiresAt: Date.now() + NATIVE_LIST_CACHE_TTL_MS, items: listed });
-        return listed;
-      } finally {
-        if (onAbort !== undefined) timeout.removeEventListener('abort', onAbort);
-      }
+      return listed;
     } finally {
       cache.inflight.delete(key);
     }

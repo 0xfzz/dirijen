@@ -10,6 +10,7 @@ import type {
   PluginSettingsSchema,
 } from '@dirijen/web-sdk';
 import { executeHookedOperation, HttpError, validatePluginSettings } from '@dirijen/web-sdk/server';
+import { Effect, Exit, Scope } from 'effect';
 import { runEffectHttp } from '../../effect-bridge.ts';
 import { type DiscoveredHarness, describeHarnessPath } from '../discovery.ts';
 import { loadHarnessEffect } from '../loader.ts';
@@ -151,13 +152,36 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
           throw new HttpError(400, 'INVALID_BODY', 'no managed adapter directory is configured');
         }
 
+        const txScope = Scope.makeUnsafe();
+        let scopeClosed = false;
+        const closeScope = async (exit: Exit.Exit<unknown, unknown>): Promise<void> => {
+          if (scopeClosed) return;
+          scopeClosed = true;
+          await Effect.runPromise(Scope.close(txScope, exit)).catch((cleanupError: unknown) => {
+            log('error', `failed to close install transaction for harness '${effectiveId}'`, {
+              cause: errorMessage(cleanupError),
+            });
+          });
+        };
+        const addFinalizer = (finalizer: (exit: Exit.Exit<unknown, unknown>) => Promise<void>): void => {
+          Effect.runSync(
+            Scope.addFinalizerExit(txScope, (exit) =>
+              Effect.promise(async () => {
+                try {
+                  await finalizer(exit);
+                } catch (cleanupError) {
+                  log('error', `install cleanup failed for harness '${effectiveId}'`, {
+                    cause: errorMessage(cleanupError),
+                  });
+                }
+              }),
+            ),
+          );
+        };
+
         let stagedPath: string | null = null;
         let stagedTarget: DiscoveredHarness | null = null;
         let managedPath: string | null = null;
-        let backupPath: string | null = null;
-        let swapped = false;
-        let existingUnloaded = false;
-        let entryTouched = false;
         const previousEntry = existing;
         const previousSnapshot = existing === undefined ? null : snapshotEntry(existing);
 
@@ -181,48 +205,127 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
               if (info.isDirectory()) await storage.installDirectory(copyFrom, staging);
               else if (isModuleFile(copyFrom)) await storage.installModule(copyFrom, staging);
               else throw new HttpError(400, 'INVALID_BODY', 'source must be a directory or a module file');
-              const copied = await describeHarnessPath(staging, 'user', undefined, fs);
-              if (copied === null) {
-                throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
-              }
-              const verifiedTarget = effectiveId === copied.id ? copied : { ...copied, id: effectiveId };
-              // Verify the copied module from staging BEFORE moving/removing the
-              // currently working install.
-              await runEffectHttp(loadHarnessEffect(verifiedTarget, settings), {
-                mapError: harnessLoadFailureToHttp,
-                logBuffer: options.logBuffer,
-                label: `install of harness '${effectiveId}'`,
-              });
-              stagedPath = staging;
-              stagedTarget = verifiedTarget;
             } catch (error) {
-              await storage.uninstall(staging).catch(() => false);
+              await storage.uninstall(staging).catch((cleanupError: unknown) => {
+                log('error', `failed to clean up failed staging directory for harness '${effectiveId}'`, {
+                  path: staging,
+                  cause: errorMessage(cleanupError),
+                });
+                return false;
+              });
               throw error;
             }
+            stagedPath = staging;
+            addFinalizer(async (exit) => {
+              if (stagedPath === null) return;
+              const path = stagedPath;
+              stagedPath = null;
+              if (Exit.isFailure(exit)) {
+                await storage.uninstall(path).catch((cleanupError: unknown) => {
+                  log('error', `failed to remove install staging directory for harness '${effectiveId}'`, {
+                    path,
+                    cause: errorMessage(cleanupError),
+                  });
+                });
+              }
+            });
+            const copied = await describeHarnessPath(staging, 'user', undefined, fs);
+            if (copied === null) {
+              throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
+            }
+            const verifiedTarget = effectiveId === copied.id ? copied : { ...copied, id: effectiveId };
+            // Verify the copied module from staging BEFORE moving/removing the
+            // currently working install.
+            await runEffectHttp(loadHarnessEffect(verifiedTarget, settings), {
+              mapError: harnessLoadFailureToHttp,
+              logBuffer: options.logBuffer,
+              label: `install of harness '${effectiveId}'`,
+            });
+            stagedTarget = verifiedTarget;
           }
 
           if (existing !== undefined) {
+            // Register restoration before the destructive unload: a throw part-way
+            // through unload must still restore the previous entry/activation.
+            addFinalizer(async (exit) => {
+              if (Exit.isSuccess(exit)) return;
+              if (previousSnapshot === null) return;
+              const currentEntry = entries.get(effectiveId);
+              if (currentEntry !== undefined && currentEntry.adapter !== null) {
+                await adapters.unregister(effectiveId, { force: true }).catch((unregisterError: unknown) => {
+                  log('error', `failed to unregister replacement harness '${effectiveId}' during rollback`, {
+                    cause: errorMessage(unregisterError),
+                  });
+                });
+              }
+              restoreEntry(existing, previousSnapshot);
+              existing.adapter = null;
+              entries.set(effectiveId, existing);
+              persist(existing.record);
+              if (existing.record.enabled) {
+                await instantiateAndSwap(existing).catch((restoreError: unknown) => {
+                  log('error', `failed to restore harness '${effectiveId}' after failed install`, {
+                    cause: errorMessage(restoreError),
+                  });
+                });
+              }
+            });
             await unload(existing, { force: true });
-            existingUnloaded = true;
           }
 
           let target = effectiveDiscovered;
           if (stagedPath !== null && stagedTarget !== null && managedPath !== null) {
-            const hadManaged = (await fs.stat(managedPath).catch(() => null)) !== null;
+            const swap = { swapped: false, backupPath: null as string | null };
+            const targetPath = managedPath;
+            addFinalizer(async (exit) => {
+              if (Exit.isSuccess(exit)) {
+                if (swap.backupPath !== null) {
+                  const backup = swap.backupPath;
+                  try {
+                    await fs.rm(backup, { recursive: true, force: true });
+                    swap.backupPath = null;
+                  } catch (cleanupError) {
+                    log('error', `failed to remove rollback backup for harness '${effectiveId}'`, {
+                      path: backup,
+                      cause: errorMessage(cleanupError),
+                    });
+                  }
+                }
+                return;
+              }
+              if (swap.swapped) {
+                try {
+                  await fs.rm(targetPath, { recursive: true, force: true });
+                } catch (cleanupError) {
+                  log('error', `failed to remove failed install target for harness '${effectiveId}'`, {
+                    path: targetPath,
+                    cause: errorMessage(cleanupError),
+                  });
+                }
+              }
+              if (swap.backupPath !== null) {
+                const backup = swap.backupPath;
+                try {
+                  await fs.rename(backup, targetPath);
+                  swap.backupPath = null;
+                } catch (cleanupError) {
+                  log('error', `failed to restore rollback backup for harness '${effectiveId}'`, {
+                    path: backup,
+                    target: targetPath,
+                    cause: errorMessage(cleanupError),
+                  });
+                }
+              }
+            });
+            const hadManaged = (await fs.stat(targetPath).catch(() => null)) !== null;
             if (hadManaged) {
-              backupPath = `${managedPath}.rollback-${Date.now()}-${randomBytes(4).toString('hex')}`;
-              await fs.rename(managedPath, backupPath);
+              swap.backupPath = `${targetPath}.rollback-${Date.now()}-${randomBytes(4).toString('hex')}`;
+              await fs.rename(targetPath, swap.backupPath);
             }
-            try {
-              await fs.rename(stagedPath, managedPath);
-            } catch (error) {
-              if (backupPath !== null) await fs.rename(backupPath, managedPath).catch(() => undefined);
-              backupPath = null;
-              throw error;
-            }
-            swapped = true;
+            await fs.rename(stagedPath, targetPath);
             stagedPath = null;
-            const copied = await describeHarnessPath(managedPath, 'user', undefined, fs);
+            swap.swapped = true;
+            const copied = await describeHarnessPath(targetPath, 'user', undefined, fs);
             if (copied === null) {
               throw new HttpError(400, 'INVALID_BODY', 'the installed copy has no loadable module entry');
             }
@@ -230,7 +333,27 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
           }
 
           const entry = await upsertDiscovered(target);
-          entryTouched = true;
+          if (previousEntry === undefined) {
+            addFinalizer(async (exit) => {
+              if (Exit.isSuccess(exit)) return;
+              const currentEntry = entries.get(effectiveId);
+              if (currentEntry !== undefined && currentEntry.adapter !== null) {
+                await adapters.unregister(effectiveId, { force: true }).catch((unregisterError: unknown) => {
+                  log('error', `failed to unregister new harness '${effectiveId}' during rollback`, {
+                    cause: errorMessage(unregisterError),
+                  });
+                });
+              }
+              entries.delete(effectiveId);
+              try {
+                store.remove(effectiveId);
+              } catch (cleanupError) {
+                log('error', `failed to remove new harness record '${effectiveId}' during rollback`, {
+                  cause: errorMessage(cleanupError),
+                });
+              }
+            });
+          }
           entry.source = placement.packageSpec === undefined ? 'user' : 'npm';
           entry.record = {
             ...entry.record,
@@ -248,56 +371,19 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
             );
           }
           persist(entry.record);
-          if (backupPath !== null) {
-            await fs.rm(backupPath, { recursive: true, force: true }).catch(() => undefined);
-            backupPath = null;
-          }
           entry.probe = await adapters
             .get(entry.id)
             .then((info) => info.probe)
             .catch(() => null);
 
           const snapshot = await snapshotOf(entry);
+          await closeScope(Exit.void);
           return {
             result: snapshot,
             afterPayload: { adapter: snapshot, restartRequired: false as const },
           };
         } catch (error) {
-          if (stagedPath !== null) {
-            await storage.uninstall(stagedPath).catch(() => false);
-          }
-          if (swapped && managedPath !== null) {
-            await fs.rm(managedPath, { recursive: true, force: true }).catch(() => undefined);
-            if (backupPath !== null) {
-              await fs.rename(backupPath, managedPath).catch(() => undefined);
-            }
-          } else if (backupPath !== null && managedPath !== null) {
-            const hasManaged = (await fs.stat(managedPath).catch(() => null)) !== null;
-            if (!hasManaged) await fs.rename(backupPath, managedPath).catch(() => undefined);
-          }
-          const currentEntry = entries.get(effectiveId);
-          if (existingUnloaded && previousEntry !== undefined && previousSnapshot !== null) {
-            if (currentEntry?.adapter !== null && currentEntry !== undefined) {
-              await adapters.unregister(effectiveId, { force: true }).catch(() => false);
-            }
-            restoreEntry(previousEntry, previousSnapshot);
-            previousEntry.adapter = null;
-            entries.set(effectiveId, previousEntry);
-            persist(previousEntry.record);
-            if (previousEntry.record.enabled) {
-              await instantiateAndSwap(previousEntry).catch((restoreError: unknown) => {
-                log('error', `failed to restore harness '${effectiveId}' after failed install`, {
-                  cause: errorMessage(restoreError),
-                });
-              });
-            }
-          } else if (previousEntry === undefined && entryTouched) {
-            if (currentEntry?.adapter !== null && currentEntry !== undefined) {
-              await adapters.unregister(effectiveId, { force: true }).catch(() => false);
-            }
-            entries.delete(effectiveId);
-            store.remove(effectiveId);
-          }
+          await closeScope(Exit.fail(error));
           throw error;
         }
       },

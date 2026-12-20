@@ -49,6 +49,8 @@ export interface FileDownload {
   headers: Record<string, string>;
   stream: ReadableStream<Uint8Array>;
   close(): Promise<void>;
+  /** Resolves once close() has settled (success or logged failure). */
+  done: Promise<void>;
 }
 
 export type FileDownloadResult = { ok: true; download: FileDownload } | FileFailure;
@@ -312,6 +314,7 @@ export async function openFileDownload(
     path: string;
     attachment: boolean;
     range?: string | undefined;
+    onCleanupError?: (error: unknown) => void;
   },
   fs: FileSystem = nodeFileSystem,
 ): Promise<FileDownloadResult> {
@@ -321,9 +324,18 @@ export async function openFileDownload(
   const opened = await openSafeRegularFile(resolved.abs, fs.open);
   if (!opened.ok) return failure(opened.code, opened.message);
   const { handle, size } = opened;
+  const reportCleanupError =
+    options.onCleanupError ??
+    ((error: unknown) => {
+      console.warn('[files] file handle cleanup failed:', error);
+    });
 
   if (size > DOWNLOAD_MAX_BYTES) {
-    await handle.close();
+    try {
+      await handle.close();
+    } catch (cleanupError) {
+      reportCleanupError(cleanupError);
+    }
     return failure('too_large', 'file is too large to preview or download');
   }
 
@@ -345,8 +357,24 @@ export async function openFileDownload(
   }
 
   let closing: Promise<void> | undefined;
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  let reportedCloseError = false;
   const close = (): Promise<void> => {
-    closing ??= handle.close();
+    closing ??= Promise.resolve()
+      .then(() => handle.close())
+      .catch((error: unknown) => {
+        if (!reportedCloseError) {
+          reportedCloseError = true;
+          reportCleanupError(error);
+        }
+        throw error;
+      })
+      .finally(() => {
+        resolveDone();
+      });
     return closing;
   };
 
@@ -359,7 +387,7 @@ export async function openFileDownload(
       ? new ReadableStream<Uint8Array>({
           start(controller) {
             controller.close();
-            void close().catch(() => {});
+            void close().catch(() => undefined);
           },
         })
       : new ReadableStream<Uint8Array>(
@@ -382,12 +410,12 @@ export async function openFileDownload(
                   await close();
                 }
               } catch (error) {
-                await close().catch(() => {});
+                await close().catch(() => undefined);
                 controller.error(error);
               }
             },
             async cancel() {
-              await close().catch(() => {});
+              await close();
             },
           },
           { highWaterMark: 0 },
@@ -400,6 +428,7 @@ export async function openFileDownload(
       headers,
       stream,
       close,
+      done,
     },
   };
 }
