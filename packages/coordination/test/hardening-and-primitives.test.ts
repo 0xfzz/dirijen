@@ -250,8 +250,10 @@ test('hardening: origin coordinator excluded from maxConcurrent=1 & persisted qu
     queuedId = w2.id;
     assert.ok(service1.store.getQueuedBrief(w2.id) !== null);
   } finally {
-    await dirijen1.close();
+    // Stop the watcher before closing the runtime so graceful teardown cannot
+    // race the restart simulation by promoting queued work during shutdown.
     await service1.close();
+    await dirijen1.close();
   }
 
   // Simulate host restart: origin coordinator must become 'waiting' (R2), w1 becomes failed, and w2 promotes with its brief (R1)
