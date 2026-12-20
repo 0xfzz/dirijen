@@ -321,9 +321,24 @@ export function parseDirijenPromptBlock(raw: string): DirijenPromptBlockData | n
  * prompt text. Malformed fragments are skipped so callers can inspect trusted
  * prompt decorations without crashing on partial model output.
  */
-export function parseDirijenPromptBlocks(raw: string): DirijenPromptBlockData[] {
+export interface DirijenPromptBlockMatch {
+  readonly block: DirijenPromptBlockData;
+  /** Start offset of the `<dirijen_...>` root tag in the source text. */
+  readonly start: number;
+  /** End offset immediately after the closing root tag. */
+  readonly end: number;
+  /** Exact source slice for the matched root block. */
+  readonly raw: string;
+}
+
+/**
+ * Locate every well-formed top-level `<dirijen_{slug}>` block in mixed text,
+ * including its exact source range so callers can strip or migrate legacy
+ * inline context blocks without re-rendering them.
+ */
+export function findDirijenPromptBlocks(raw: string): DirijenPromptBlockMatch[] {
   if (typeof raw !== 'string' || raw === '') return [];
-  const blocks: DirijenPromptBlockData[] = [];
+  const blocks: DirijenPromptBlockMatch[] = [];
   let cursor = 0;
   while (cursor < raw.length) {
     const next = raw.indexOf('<dirijen_', cursor);
@@ -333,10 +348,20 @@ export function parseDirijenPromptBlocks(raw: string): DirijenPromptBlockData[] 
       cursor = next + 1;
       continue;
     }
-    blocks.push(parsed.block);
+    blocks.push({
+      block: parsed.block,
+      start: next,
+      end: parsed.end,
+      raw: raw.slice(next, parsed.end),
+    });
     cursor = parsed.end;
   }
   return blocks;
+}
+
+/** Extract every well-formed top-level `<dirijen_{slug}>` block from mixed text. */
+export function parseDirijenPromptBlocks(raw: string): DirijenPromptBlockData[] {
+  return findDirijenPromptBlocks(raw).map((match) => match.block);
 }
 
 function escapeAttribute(value: string): string {

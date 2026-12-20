@@ -6,9 +6,11 @@
  */
 import {
   buildPromptReference,
+  type DirijenPromptBlockData,
   isRecord,
   normalizeWorkspaceAttachmentPath,
   type PromptReference,
+  type PromptReferenceBlockRecovery,
   type PromptReferenceData,
   type PromptReferenceKindSpec,
 } from '@dirijen/web-sdk';
@@ -169,6 +171,92 @@ export function buildAnnotationReference(input: AnnotationReferenceInput): Promp
   });
 }
 
+function parseDimensionPair(value: string | undefined): AnnotationReferenceImage | undefined {
+  if (value === undefined) return undefined;
+  const match = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(value.trim());
+  if (match === null) return undefined;
+  const width = Number.parseInt(match[1] ?? '', 10);
+  const height = Number.parseInt(match[2] ?? '', 10);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return undefined;
+  return { width, height };
+}
+
+function hostnameOf(value: string): string {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Recover a legacy inline `<dirijen_annotation>` block into the same structured
+ * reference payload that current annotation editors attach through the composer.
+ */
+export function recoverAnnotationReferenceFromBlock(
+  block: DirijenPromptBlockData,
+): PromptReferenceBlockRecovery | null {
+  if (block.slug !== 'annotation') return null;
+  const surface = block.attributes['surface']?.trim() ?? '';
+  if (surface === '') return null;
+  const imageChild = block.children.find((child) => child.tag === 'annotated-image');
+  const path = normalizeWorkspaceAttachmentPath(imageChild?.attributes['path'] ?? '');
+  if (path === null) return null;
+  const imageName =
+    imageChild?.attributes['name']?.trim() ||
+    block.attributes['image']?.trim() ||
+    path.slice(path.lastIndexOf('/') + 1);
+  const attachmentId = imageChild?.attributes['attachment-id']?.trim() || undefined;
+  const title = block.attributes['title']?.trim() || block.attributes['target']?.trim() || '';
+  const url = block.attributes['url']?.trim() || '';
+  const model = block.attributes['model']?.trim() || '';
+  const serial = block.attributes['serial']?.trim() || '';
+  const androidVersion =
+    block.attributes['android']?.trim() || block.attributes['android-version']?.trim() || '';
+  const surfaceLabel = surface
+    .trim()
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+  const label = title || model || serial || hostnameOf(url) || imageName || surfaceLabel || 'Annotation';
+  const detail =
+    title !== '' && url !== ''
+      ? `${title} · ${url}`
+      : url !== '' || title !== ''
+        ? url || title
+        : [serial, androidVersion !== '' ? `Android ${androidVersion}` : ''].filter(Boolean).join(' · ') ||
+          label;
+  const image =
+    parseDimensionPair(block.attributes['viewport']) ?? parseDimensionPair(block.attributes['resolution']);
+  const marks = block.children.filter((child) => child.tag === 'mark');
+  const notes: string[] = [];
+  for (const mark of marks) {
+    const note = mark.attributes['note']?.trim();
+    if (note !== undefined && note !== '') notes.push(note);
+  }
+  for (const child of block.children) {
+    if (child.tag !== 'note') continue;
+    const note = child.body?.trim();
+    if (note !== undefined && note !== '') notes.push(note);
+  }
+  const info: AnnotationReferenceInfo = {
+    surface,
+    target: label,
+    ...(url !== '' ? { url } : {}),
+    ...(image !== undefined ? { image } : {}),
+    markCount: marks.length,
+    ...(notes.length > 0 ? { notes } : {}),
+    ...(attachmentId !== undefined && attachmentId !== '' ? { attachmentId } : {}),
+  };
+  return {
+    name: label,
+    path,
+    detail,
+    data: annotationReferenceData(info),
+  };
+}
+
 /**
  * Server-side kind spec registered by annotation-enabled plugins. It validates
  * the `<dirijen_annotation>` block through the shared runtime prompt-block parser, requires
@@ -184,6 +272,7 @@ export const annotationPromptReferenceKind: PromptReferenceKindSpec = {
     const info = parseAnnotationReferenceData(rawData, rawReference);
     return info === undefined ? undefined : annotationReferenceData(info);
   },
+  recoverFromBlock: recoverAnnotationReferenceFromBlock,
   context: {
     group: 'annotation',
     format(references) {

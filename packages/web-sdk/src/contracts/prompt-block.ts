@@ -13,6 +13,8 @@ export {
   type DirijenCustomBlockData,
   type DirijenCustomBlockOptions,
   type DirijenPromptBlockData,
+  type DirijenPromptBlockMatch,
+  findDirijenPromptBlocks,
   parseDirijenPromptBlock,
   parseDirijenPromptBlocks,
 } from '@dirijen/protocol/prompt-block';

@@ -8,7 +8,12 @@
  * kind own its payload sanitizer and outbound-context formatter.
  */
 
-import { formatDirijenReferencesBlock, parseDirijenPromptBlock } from '@dirijen/protocol/prompt-block';
+import {
+  type DirijenPromptBlockData,
+  findDirijenPromptBlocks,
+  formatDirijenReferencesBlock,
+  parseDirijenPromptBlock,
+} from '@dirijen/protocol/prompt-block';
 import * as v from 'valibot';
 import type { PluginLayer } from '../plugins/manifest.ts';
 import { createExtensionPoint } from '../shared/extension-registry.ts';
@@ -29,6 +34,13 @@ export interface PromptReferenceContextGroupSpec {
   ) => string | undefined;
 }
 
+export interface PromptReferenceBlockRecovery {
+  readonly name: string;
+  readonly path: string;
+  readonly detail?: string | undefined;
+  readonly data?: PromptReferenceData | undefined;
+}
+
 export interface PromptReferenceKindSpec<TPayload extends PromptReferenceData = PromptReferenceData> {
   readonly kind: string;
   readonly label: string;
@@ -42,6 +54,13 @@ export interface PromptReferenceKindSpec<TPayload extends PromptReferenceData = 
     rawData: unknown,
     rawReference: Readonly<Record<string, unknown>>,
   ) => TPayload | undefined;
+  /**
+   * Recover a displayable reference from a legacy inline `<dirijen_{blockSlug}>`
+   * block embedded directly in persisted prompt text.
+   */
+  readonly recoverFromBlock?:
+    | ((block: DirijenPromptBlockData) => PromptReferenceBlockRecovery | null)
+    | undefined;
   /** Validate/normalize the reference path; return null to reject the reference. */
   readonly normalizePath?: (path: string) => string | null;
   /** Attach this kind to an outbound context formatter group. */
@@ -209,6 +228,68 @@ export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptRe
     ...(snippet !== undefined ? { snippet } : {}),
     ...(data !== undefined ? { data } : {}),
   };
+}
+
+function stableSerializedId(kind: string, raw: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `serialized-${kind}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export interface RecoveredPromptReferences {
+  /** Prompt text with recovered context blocks removed. */
+  readonly text: string;
+  /** Validated references reconstructed from inline blocks, in source order. */
+  readonly references: PromptReference[];
+}
+
+/**
+ * Recover legacy inline context blocks (for example raw `<dirijen_annotation>`
+ * pasted or persisted by older clients) into structured prompt references and
+ * strip the raw markup from visible prompt text. Unknown or malformed blocks
+ * are left untouched.
+ */
+export function recoverPromptReferencesFromText(raw: string): RecoveredPromptReferences {
+  if (raw === '' || !raw.includes('<dirijen_')) return { text: raw, references: [] };
+  const matches = findDirijenPromptBlocks(raw);
+  if (matches.length === 0) return { text: raw, references: [] };
+  const recoveryKinds = new Map(
+    listPromptReferenceKinds()
+      .filter((spec) => spec.blockSlug !== undefined && spec.recoverFromBlock !== undefined)
+      .map((spec) => [spec.blockSlug ?? '', spec]),
+  );
+  const references: PromptReference[] = [];
+  const removed: typeof matches = [];
+  for (const match of matches) {
+    const spec = recoveryKinds.get(match.block.slug);
+    const recovered = spec?.recoverFromBlock?.(match.block);
+    if (spec === undefined || recovered === null || recovered === undefined) continue;
+    const reference = parsePromptReferenceWire({
+      kind: spec.kind,
+      id: stableSerializedId(spec.kind, match.raw),
+      name: recovered.name,
+      path: recovered.path,
+      ...(recovered.detail !== undefined ? { detail: recovered.detail } : {}),
+      ...(recovered.data !== undefined ? { data: recovered.data } : {}),
+      serialized: match.raw,
+    });
+    if (reference === null) continue;
+    references.push(reference);
+    removed.push(match);
+  }
+  if (removed.length === 0) return { text: raw, references: [] };
+  let text = raw;
+  for (const match of [...removed].reverse()) {
+    text = `${text.slice(0, match.start)}${text.slice(match.end)}`;
+  }
+  text = text
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { text, references };
 }
 
 const REFERENCED_CONTEXT_GROUP: PromptReferenceContextGroupSpec = {

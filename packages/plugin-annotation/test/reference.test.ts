@@ -5,6 +5,7 @@ import {
   getPromptReferenceKind,
   orderPromptReferences,
   parsePromptReferenceWire,
+  recoverPromptReferencesFromText,
   registerPromptReferenceKind,
 } from '@dirijen/web-sdk';
 import {
@@ -112,6 +113,46 @@ test('annotation presentation stays an inline, movable mention like built-in ref
   assert.equal(annotationPromptReferencePresentation.kind, 'annotation');
   assert.equal(annotationPromptReferencePresentation.draggable, true);
   assert.equal(annotationPromptReferencePresentation.placeable, true);
+});
+
+test('legacy inline annotation blocks recover into structured annotation chips', () => {
+  const dispose = registerPromptReferenceKind(annotationPromptReferenceKind, {
+    pluginId: 'test-annotation-recovery',
+  });
+  try {
+    const block = [
+      '<dirijen_annotation surface="virtual-browser" image="browser-annotation-www.google.com-2026-12-19T16-35-32-442Z.png" url="https://www.google.com/" title="Google" viewport="1280x800" captured-at="2026-12-19T16:35:32.442Z">',
+      '  <annotated-image name="browser-annotation-www.google.com-2026-12-19T16-35-32-442Z.png" path=".ansambel/attachments/att_6afa8c2e-4f63-4d22-ab41-ad414ab605da-browser-annotation-www.google.com-2026-12-19T16-35-32-442Z.png" attachment-id="att_6afa8c2e-4f63-4d22-ab41-ad414ab605da" media-type="image/png" />',
+      '  <mark type="rect" color="red" stroke-width="4" note="ANJAY MABAR" x="481.22" y="191.97" width="302.9" height="105.85" />',
+      '  <mark type="arrow" color="red" stroke-width="4" from="1109.82,289.68" to="873.69,341.79" />',
+      '</dirijen_annotation>',
+    ].join('\n');
+    const recovered = recoverPromptReferencesFromText(`WHAT IS THIS\n\n${block}`);
+    assert.equal(recovered.text, 'WHAT IS THIS');
+    assert.equal(recovered.references.length, 1);
+    const reference = recovered.references[0];
+    assert.ok(reference);
+    assert.equal(reference.kind, 'annotation');
+    assert.equal(reference.name, 'Google');
+    assert.equal(reference.detail, 'Google · https://www.google.com/');
+    assert.equal(reference.token, '');
+    const info = annotationReferenceInfoOf(reference);
+    assert.ok(info);
+    assert.equal(info.surface, 'virtual-browser');
+    assert.equal(info.target, 'Google');
+    assert.equal(info.url, 'https://www.google.com/');
+    assert.deepEqual(info.image, { width: 1280, height: 800 });
+    assert.equal(info.markCount, 2);
+    assert.deepEqual(info.notes, ['ANJAY MABAR']);
+    assert.equal(info.attachmentId, 'att_6afa8c2e-4f63-4d22-ab41-ad414ab605da');
+    assert.equal(info.previewUrl, '/api/attachments/att_6afa8c2e-4f63-4d22-ab41-ad414ab605da');
+
+    const untouched = recoverPromptReferencesFromText('keep <dirijen_unknown />');
+    assert.equal(untouched.text, 'keep <dirijen_unknown />');
+    assert.equal(untouched.references.length, 0);
+  } finally {
+    dispose();
+  }
 });
 
 test('annotation context blocks follow inline mention order in the composer prompt', () => {

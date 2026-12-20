@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   createDirijenBlockPrompt,
   createDirijenCustomBlock,
+  findDirijenPromptBlocks,
   formatDirijenReferencesBlock,
   parseDirijenPromptBlock,
   parseDirijenPromptBlocks,
@@ -95,13 +96,20 @@ test('parseDirijenPromptBlocks extracts multiple blocks from mixed prompt text',
   createDirijenCustomBlock(first, 'file', { attributes: { name: 'one.png' } });
   const second = createDirijenBlockPrompt('annotation', { attributes: { surface: 'x' } });
   createDirijenCustomBlock(second, 'note', { body: 'two' });
-  const raw = ['user prose', first.render(), 'middle <dirijen_bad', second.render(), 'end'].join('\n');
+  const firstRaw = first.render();
+  const secondRaw = second.render();
+  const raw = ['user prose', firstRaw, 'middle <dirijen_bad', secondRaw, 'end'].join('\n');
   const parsed = parseDirijenPromptBlocks(raw);
   assert.equal(parsed.length, 2);
   assert.equal(parsed[0]?.slug, 'attachment');
   assert.equal(parsed[0]?.children[0]?.attributes['name'], 'one.png');
   assert.equal(parsed[1]?.slug, 'annotation');
   assert.equal(parsed[1]?.children[0]?.body, 'two');
+  const matches = findDirijenPromptBlocks(raw);
+  assert.equal(matches.length, 2);
+  assert.equal(matches[0]?.raw, firstRaw);
+  assert.equal(matches[1]?.raw, secondRaw);
+  assert.equal(raw.slice(matches[1]?.start, matches[1]?.end), secondRaw);
 });
 
 test('formatDirijenReferencesBlock renders the canonical referenced-context block with labels and paths', () => {

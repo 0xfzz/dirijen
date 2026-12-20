@@ -17,6 +17,7 @@ import {
   orderPromptReferences,
   type PromptReference,
   parsePromptReferenceWire,
+  recoverPromptReferencesFromText,
   relativeReferencePath,
 } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
@@ -235,21 +236,31 @@ export async function materializeSessionContextReferences(
   referencedContext?: string | undefined;
   syntheticSessionText: boolean;
 }> {
+  const recovered = recoverPromptReferencesFromText(rawText);
   const {
     text: sessionResolvedText,
     contextRefs,
     syntheticSessionText,
-  } = resolveSessionContextReferences(rawText, references);
-  const nonSessionOrdered = orderPromptReferences(
-    rawText,
-    parseNonSessionReferences(references).slice(0, 10),
-  );
+  } = resolveSessionContextReferences(recovered.text, references);
+  const explicitReferences = parseNonSessionReferences(references);
+  const seenReferenceKeys = new Set<string>();
+  const mergedReferences: PromptReference[] = [];
+  for (const ref of [...explicitReferences, ...recovered.references]) {
+    const key = `${ref.kind}\0${ref.path}\0${ref.name}`;
+    if (seenReferenceKeys.has(key)) continue;
+    seenReferenceKeys.add(key);
+    mergedReferences.push(ref);
+  }
+  const nonSessionOrdered = orderPromptReferences(recovered.text, mergedReferences.slice(0, 10));
   const promptReferences = toMessagePromptReferences(nonSessionOrdered, currentSession.cwd);
   const referencedContext = formatPromptReferencesContext(nonSessionOrdered, {
     cwd: currentSession.cwd,
   });
   const onlyNonSessionSynthetic =
-    !syntheticSessionText && contextRefs.length === 0 && promptReferences.length > 0 && rawText.trim() === '';
+    !syntheticSessionText &&
+    contextRefs.length === 0 &&
+    promptReferences.length > 0 &&
+    recovered.text.trim() === '';
   const text = onlyNonSessionSynthetic ? 'See referenced context.' : sessionResolvedText;
   const syntheticText = syntheticSessionText || onlyNonSessionSynthetic;
 
