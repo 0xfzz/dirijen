@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import * as v from 'valibot';
 import { startServer } from '../server.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 
@@ -128,16 +129,26 @@ test('throwing and hung plugin hooks are quarantined and roll back registrations
 
   assert.equal(server.plugins.hooks.size(), 0, 'no hooks from failed plugins remain registered');
   assert.equal(
-    server.plugins.scopedDb('z-observer').get<number>('providerCount'),
+    server.plugins.scopedDb('z-observer').get('providerCount', undefined, v.number()),
     0,
     'no harness providers from failed plugins remain registered',
   );
 
-  await waitFor(() => server.plugins.scopedDb('c-late').get<boolean>('lateProviders') !== undefined);
+  await waitFor(
+    () => server.plugins.scopedDb('c-late').get('lateProviders', undefined, v.number()) !== undefined,
+  );
   const lateDb = server.plugins.scopedDb('c-late');
-  assert.equal(lateDb.get<boolean>('hookRejected'), true, 'late hook registration is refused');
-  assert.equal(lateDb.get<boolean>('providerRejected'), true, 'late provider registration is refused');
-  assert.equal(lateDb.get<number>('lateProviders'), 0, 'late registration never reaches providers');
+  assert.equal(lateDb.get('hookRejected', undefined, v.boolean()), true, 'late hook registration is refused');
+  assert.equal(
+    lateDb.get('providerRejected', undefined, v.boolean()),
+    true,
+    'late provider registration is refused',
+  );
+  assert.equal(
+    lateDb.get('lateProviders', undefined, v.number()),
+    0,
+    'late registration never reaches providers',
+  );
   assert.equal(server.plugins.hooks.size(), 0, 'late hook did not leak');
 
   const logs = (await (await fetch(`${server.url}/api/logs?source=web`)).json()) as {

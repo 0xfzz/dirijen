@@ -11,6 +11,7 @@
 import type { SqlDatabase, SqlDriver, SqlOpenOptions, SqlRunResult, SqlStatement } from '@dirijen/platform';
 import type { AgentAdapter, Session as CoreSession, Dirijen, Message } from '@dirijen/protocol';
 import type { Hono, MiddlewareHandler } from 'hono';
+import type * as v from 'valibot';
 import type { ManagedAdapterSnapshot } from '../contracts/adapters.ts';
 import type {
   GitPanelHistoryOutcome,
@@ -208,15 +209,31 @@ export type PluginKvScope = 'global' | `workspace:${string}` | `session:${string
  * of their own: they read/write `plugin_kv`, hydrate `plugin_settings`, and run
  * versioned migrations, all scoped to their id by the kernel.
  */
+export type PluginKvSchema = v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>;
+export type PluginKvDecoder<T> = (value: unknown) => T | undefined;
+
 export interface PluginScopedDb {
   readonly pluginId: string;
-  get<T = unknown>(key: string, scope?: PluginKvScope): T | undefined;
+  get(key: string, scope?: PluginKvScope): unknown;
+  get<TSchema extends PluginKvSchema>(
+    key: string,
+    scope: PluginKvScope | undefined,
+    schema: TSchema,
+  ): v.InferOutput<TSchema> | undefined;
+  get<T>(key: string, scope: PluginKvScope | undefined, decode: PluginKvDecoder<T>): T | undefined;
   set(key: string, value: unknown, scope?: PluginKvScope): void;
   delete(key: string, scope?: PluginKvScope): boolean;
   keys(scope?: PluginKvScope): string[];
-  all<T = unknown>(scope?: PluginKvScope): Record<string, T>;
+  all(scope?: PluginKvScope): Record<string, unknown>;
+  all<TSchema extends PluginKvSchema>(
+    scope: PluginKvScope | undefined,
+    schema: TSchema,
+  ): Record<string, v.InferOutput<TSchema>>;
+  all<T>(scope: PluginKvScope | undefined, decode: PluginKvDecoder<T>): Record<string, T>;
   /** The persisted, schema-validated settings for this plugin. */
-  settings<T = unknown>(): T;
+  settings(): unknown;
+  settings<TSchema extends PluginKvSchema>(schema: TSchema): v.InferOutput<TSchema> | undefined;
+  settings<T>(decode: PluginKvDecoder<T>): T | undefined;
   /** Persist settings (validated against the manifest schema by the caller). */
   saveSettings(settings: unknown): void;
   /** Run `run(version)` once per plugin; returns `true` when it ran now. */

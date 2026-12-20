@@ -164,17 +164,14 @@ export function defineDirijenPlugin(manifest: DirijenPluginManifest): DirijenPlu
 }
 
 import * as v from 'valibot';
-import { SLUG_ID_RE, settingsSchemaProblems } from '../shared/manifest-validation.ts';
+import {
+  nonEmptyStringArraySchema,
+  SLUG_ID_RE,
+  settingsSchemaProblems,
+} from '../shared/manifest-validation.ts';
 
-const PLUGIN_LAYERS: ReadonlySet<string> = new Set<PluginLayer>([
-  'kernel',
-  'builtin',
-  'harness',
-  'user',
-  'override',
-]);
-
-const PLUGIN_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapability>([
+/** Runtime vocabulary for {@link PluginCapability}, shared with persistence decoders. */
+export const PLUGIN_CAPABILITIES = [
   'display:translate',
   'ui:slots',
   'ui:override',
@@ -190,7 +187,32 @@ const PLUGIN_CAPABILITIES: ReadonlySet<string> = new Set<PluginCapability>([
   'harness:provider',
   'db:own-tables',
   'events:publish',
+] as const satisfies readonly PluginCapability[];
+
+/** Runtime vocabulary for {@link PluginLifecycleState}, shared with persistence decoders. */
+export const PLUGIN_LIFECYCLE_STATES = [
+  'discovered',
+  'validated',
+  'resolved',
+  'initialized',
+  'starting',
+  'active',
+  'degraded',
+  'stopping',
+  'disabled',
+  'unloaded',
+  'error',
+] as const satisfies readonly PluginLifecycleState[];
+
+const PLUGIN_LAYERS: ReadonlySet<string> = new Set<PluginLayer>([
+  'kernel',
+  'builtin',
+  'harness',
+  'user',
+  'override',
 ]);
+
+const PLUGIN_CAPABILITY_SET: ReadonlySet<string> = new Set(PLUGIN_CAPABILITIES);
 
 function checked(
   predicate: (value: unknown) => boolean,
@@ -234,19 +256,19 @@ const pluginManifestSchema = v.looseObject({
       v.check(
         (value) =>
           !Array.isArray(value) ||
-          value.every((cap) => typeof cap === 'string' && PLUGIN_CAPABILITIES.has(cap)),
+          value.every((cap) => typeof cap === 'string' && PLUGIN_CAPABILITY_SET.has(cap)),
         (issue) => {
           const unknown = (issue.input as readonly unknown[]).filter(
-            (cap) => !PLUGIN_CAPABILITIES.has(String(cap)),
+            (cap) => !PLUGIN_CAPABILITY_SET.has(String(cap)),
           );
           return `unknown capabilities: ${unknown.join(', ')}`;
         },
       ),
     ),
   ),
-  requires: v.optional(checked((value) => Array.isArray(value), 'requires must be an array')),
-  after: v.optional(checked((value) => Array.isArray(value), 'after must be an array')),
-  before: v.optional(checked((value) => Array.isArray(value), 'before must be an array')),
+  requires: v.optional(nonEmptyStringArraySchema('requires')),
+  after: v.optional(nonEmptyStringArraySchema('after')),
+  before: v.optional(nonEmptyStringArraySchema('before')),
 });
 
 const pluginManifestObjectSchema = checked((value) => isRecord(value), 'manifest is not an object');

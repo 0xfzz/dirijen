@@ -5,7 +5,7 @@ import { FEED_COMMAND_ID, PLUGIN_ID, readComposerBackdropContext, triggerAquariu
 
 export function activate(sdk: ClientPluginSdk): () => void {
   attachAquariumStorage({
-    getSync: <T = unknown>(key: string) => sdk.storage.getSync<T>(key, 'local'),
+    getSync: (key: string) => sdk.storage.getSync(key, 'local'),
     set: (key: string, value: unknown) => sdk.storage.set(key, value, 'local'),
   });
 

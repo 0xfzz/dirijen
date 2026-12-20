@@ -181,8 +181,8 @@ export function useExtensionContributions<TSpec, TContext = unknown>(
 }
 
 /** Reactively read and update the enclosing plugin's validated manifest settings. */
-export function usePluginSettings<T = Record<string, unknown>>(): readonly [
-  T,
+export function usePluginSettings(): readonly [
+  Record<string, unknown>,
   (patch: Record<string, unknown>) => Promise<void>,
 ] {
   const sdk = usePluginContext();
@@ -193,7 +193,7 @@ export function usePluginSettings<T = Record<string, unknown>>(): readonly [
   );
   const current = useMemo(() => {
     void version;
-    return sdk.settings.get<T>();
+    return sdk.settings.get();
   }, [sdk.settings, version]);
   const update = useCallback((patch: Record<string, unknown>) => sdk.settings.update(patch), [sdk.settings]);
   return [current, update] as const;
@@ -209,8 +209,8 @@ export function usePluginStorage<T>(
   options: {
     readonly scope?: ClientPluginStorageScope | undefined;
     readonly defaultValue: T;
-    /** Optional validator/migrator for legacy or untrusted persisted JSON; returning `undefined` falls back to `defaultValue`. */
-    readonly normalize?: ((raw: unknown) => T | undefined) | undefined;
+    /** Validator/migrator for legacy or untrusted persisted JSON; returning `undefined` falls back to `defaultValue`. */
+    readonly normalize: (raw: unknown) => T | undefined;
   },
 ): readonly [
   T,
@@ -236,20 +236,19 @@ export function usePluginStorage<T>(
 
   const decodeValue = useCallback((raw: unknown): T => {
     if (raw === undefined) return defaultRef.current;
-    if (normalizeRef.current === undefined) return raw as T;
     const normalized = normalizeRef.current(raw);
     return normalized !== undefined ? normalized : defaultRef.current;
   }, []);
 
   const loading = sdk !== null && !sdk.storage.isLoaded(key, scopeKey);
-  const stored = sdk?.storage.getSync<unknown>(key, scopeKey);
+  const stored = sdk?.storage.getSync(key, scopeKey);
   const value = decodeValue(stored);
   void rev;
 
   const setValue = useCallback(
     async (next: T | ((prev: T) => T)): Promise<void> => {
       if (sdk === null) return;
-      const currentRaw = sdk.storage.getSync<unknown>(key, scopeKey);
+      const currentRaw = sdk.storage.getSync(key, scopeKey);
       const base = decodeValue(currentRaw);
       const resolved = typeof next === 'function' ? (next as (prev: T) => T)(base) : next;
       await sdk.storage.set(key, resolved, scopeKey);

@@ -58,3 +58,31 @@ test('validatePluginManifest checks version, tier, priority, and capability voca
     ],
   );
 });
+
+test('validatePluginManifest requires requires/after/before arrays of non-empty strings', () => {
+  assert.deepEqual(
+    validatePluginManifest({
+      id: 'ok',
+      displayName: 'Ok',
+      apiVersion: '*',
+      requires: ['dep-a'],
+      after: ['dep-b'],
+      before: ['dep-c'],
+    }),
+    [],
+  );
+
+  for (const field of ['requires', 'after', 'before'] as const) {
+    assert.deepEqual(
+      validatePluginManifest({ id: 'ok', displayName: 'Ok', apiVersion: '*', [field]: 'dep' }),
+      [`${field} must be an array`],
+    );
+    for (const bad of [123, {}, null, '', '   ']) {
+      assert.deepEqual(
+        validatePluginManifest({ id: 'ok', displayName: 'Ok', apiVersion: '*', [field]: [bad] }),
+        [`${field} must contain only non-empty strings`],
+        `${field} should reject ${JSON.stringify(bad)}`,
+      );
+    }
+  }
+});

@@ -357,3 +357,79 @@ test('SQLite persists status, settings, KV, and migrations across a manager rest
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('SQLite plugin store validates persisted status and capabilities without casts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-plugin-store-decode-'));
+  const webDb = await openWebDatabase(dir);
+  try {
+    const store = createSqlitePluginLifecycleStore(webDb.db);
+    const insert = webDb.db.prepare(
+      `INSERT INTO plugins (id, source_type, source_path, version, enabled, load_order,
+        priority_override, granted_caps_json, status, last_error, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insert.run(
+      'valid',
+      'workspace',
+      '/w',
+      '1.0.0',
+      1,
+      0,
+      null,
+      '["ui:slots","display:translate"]',
+      'active',
+      null,
+      1,
+    );
+    insert.run(
+      'unknown-cap',
+      'workspace',
+      '/w',
+      '1.0.0',
+      1,
+      1,
+      null,
+      '["ui:slots","root:everything"]',
+      'active',
+      null,
+      1,
+    );
+    insert.run(
+      'non-string-caps',
+      'workspace',
+      '/w',
+      '1.0.0',
+      1,
+      2,
+      null,
+      '["ui:slots",42,null,{}]',
+      'active',
+      null,
+      1,
+    );
+    insert.run('bad-json', 'workspace', '/w', '1.0.0', 1, 3, null, '{bad', 'active', null, 1);
+    insert.run('bad-status', 'workspace', '/w', '1.0.0', 1, 4, null, '[]', 'exploded', null, 1);
+    insert.run('empty-status', 'workspace', '/w', '1.0.0', 1, 5, null, '[]', '', null, 1);
+    insert.run('bad-enabled', 'workspace', '/w', '1.0.0', 7, 6, null, '[]', 'active', null, 1);
+
+    const valid = store.load('valid');
+    assert.equal(valid?.status, 'active');
+    assert.deepEqual(valid?.grantedCaps, ['ui:slots', 'display:translate']);
+    assert.equal(valid?.enabled, true);
+
+    // A capability list containing an unknown or non-string entry fails closed.
+    assert.deepEqual(store.load('unknown-cap')?.grantedCaps, []);
+    assert.deepEqual(store.load('non-string-caps')?.grantedCaps, []);
+    assert.deepEqual(store.load('bad-json')?.grantedCaps, []);
+
+    // Corrupted status or scalar columns quarantine the whole row instead of
+    // returning a record typed with an impossible lifecycle status.
+    assert.equal(store.load('bad-status'), undefined);
+    assert.equal(store.load('empty-status'), undefined);
+    assert.equal(store.load('bad-enabled'), undefined);
+    assert.equal(store.load('missing'), undefined);
+  } finally {
+    await webDb.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

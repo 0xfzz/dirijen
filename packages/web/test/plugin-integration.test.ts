@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import * as v from 'valibot';
 import { startServer } from '../server.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { demoSpec } from './fixtures/spec.ts';
@@ -95,7 +96,11 @@ export function onStart(ctx) {
   const webDb = await openWebDatabase(stateDir);
   t.after(() => webDb.close());
 
-  const errors = createPluginScopedDb(webDb.db, 'no-override').get<string[]>('capErrors');
+  const errors = createPluginScopedDb(webDb.db, 'no-override').get(
+    'capErrors',
+    undefined,
+    v.array(v.string()),
+  );
   assert.deepEqual(errors, [
     'CAPABILITY_DENIED',
     'CAPABILITY_DENIED',
@@ -103,10 +108,11 @@ export function onStart(ctx) {
     'CAPABILITY_DENIED',
   ]);
 
-  const protectedCheck = createPluginScopedDb(webDb.db, 'override-guard').get<{
-    blockedAuth: boolean;
-    blockedPlugins: boolean;
-  }>('protectedBlocked');
+  const protectedCheck = createPluginScopedDb(webDb.db, 'override-guard').get(
+    'protectedBlocked',
+    undefined,
+    v.object({ blockedAuth: v.boolean(), blockedPlugins: v.boolean() }),
+  );
   assert.deepEqual(protectedCheck, { blockedAuth: true, blockedPlugins: true });
 });
 

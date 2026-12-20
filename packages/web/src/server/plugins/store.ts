@@ -7,42 +7,48 @@
  * `/api/plugins/*` reads through it.
  */
 
-import type { PluginCapability } from '@dirijen/web-sdk';
-import type { PluginLifecycleStore, PluginStateRecord, SqlDatabase } from '@dirijen/web-sdk/server';
+import { PLUGIN_CAPABILITIES, PLUGIN_LIFECYCLE_STATES, type PluginCapability } from '@dirijen/web-sdk';
+import type { PluginLifecycleStore, SqlDatabase } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 
-interface PluginRow {
-  id: string;
-  source_type: string;
-  source_path: string;
-  version: string;
-  enabled: number;
-  load_order: number;
-  priority_override: number | null;
-  granted_caps_json: string;
-  status: string;
-  last_error: string | null;
-  updated_at: number;
-}
+const PluginRowSchema = v.object({
+  id: v.string(),
+  source_type: v.string(),
+  source_path: v.string(),
+  version: v.string(),
+  enabled: v.picklist([0, 1]),
+  load_order: v.number(),
+  priority_override: v.nullable(v.number()),
+  granted_caps_json: v.string(),
+  status: v.picklist(PLUGIN_LIFECYCLE_STATES),
+  last_error: v.nullable(v.string()),
+  updated_at: v.number(),
+});
 
-const CapsSchema = v.array(v.unknown());
+const CapabilitiesSchema = v.array(v.picklist(PLUGIN_CAPABILITIES));
 
-function parseCaps(json: string): PluginCapability[] {
+function parseCaps(pluginId: string, json: string): readonly PluginCapability[] {
   try {
-    const parsed = v.safeParse(CapsSchema, JSON.parse(json) as unknown);
-    return parsed.success
-      ? (parsed.output.filter((item): item is string => typeof item === 'string') as PluginCapability[])
-      : [];
+    const parsed = v.safeParse(CapabilitiesSchema, JSON.parse(json));
+    if (parsed.success) return parsed.output;
+    console.warn(`[plugin-store] ignoring invalid granted capabilities for '${pluginId}'`);
   } catch {
-    return [];
+    console.warn(`[plugin-store] ignoring unparsable granted capabilities for '${pluginId}'`);
   }
+  return [];
 }
 
 export function createSqlitePluginLifecycleStore(db: SqlDatabase): PluginLifecycleStore {
   return {
     load(pluginId) {
-      const row = db.prepare('SELECT * FROM plugins WHERE id = ?').get(pluginId) as PluginRow | undefined;
-      if (!row) return undefined;
+      const raw = db.prepare('SELECT * FROM plugins WHERE id = ?').get(pluginId);
+      if (raw === undefined) return undefined;
+      const parsed = v.safeParse(PluginRowSchema, raw);
+      if (!parsed.success) {
+        console.warn(`[plugin-store] skipping malformed row for '${pluginId}'`);
+        return undefined;
+      }
+      const row = parsed.output;
       return {
         id: row.id,
         sourceType: row.source_type,
@@ -51,8 +57,8 @@ export function createSqlitePluginLifecycleStore(db: SqlDatabase): PluginLifecyc
         enabled: row.enabled === 1,
         loadOrder: row.load_order,
         priorityOverride: row.priority_override,
-        grantedCaps: parseCaps(row.granted_caps_json),
-        status: row.status as PluginStateRecord['status'],
+        grantedCaps: parseCaps(row.id, row.granted_caps_json),
+        status: row.status,
         lastError: row.last_error,
         updatedAt: row.updated_at,
       };

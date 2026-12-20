@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import type { Message } from '@dirijen/protocol';
+import * as v from 'valibot';
 import { readGitBlob } from '../src/server/git/git-panel.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { createPluginEventBus } from '../src/server/plugins/events.ts';
@@ -183,7 +184,12 @@ export function onStart(ctx) {
   const { openWebDatabase } = await import('../src/server/state/sqlite-db.ts');
   const webDb = await openWebDatabase(booted.stateDir);
   t.after(() => webDb.close());
-  const events = createPluginScopedDb(webDb.db, 'audit-hooks').get<Array<{ name: string }>>('events') ?? [];
+  const events =
+    createPluginScopedDb(webDb.db, 'audit-hooks').get(
+      'events',
+      undefined,
+      v.array(v.object({ name: v.string() })),
+    ) ?? [];
   observed.push(...events.map((e) => e.name));
 
   for (const expected of [

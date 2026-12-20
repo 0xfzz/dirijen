@@ -45,7 +45,7 @@ const inputBody = v.object({
 });
 
 function settingsOf(ctx: PluginServerContext): Required<VirtualBrowserSettings> {
-  return normalizeSettings(ctx.scopedDb.settings<VirtualBrowserSettings>());
+  return normalizeSettings(ctx.scopedDb.settings());
 }
 
 function toInputEvent(body: v.InferOutput<typeof inputBody>): BrowserInputEvent {

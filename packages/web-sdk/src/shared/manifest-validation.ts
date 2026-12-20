@@ -21,6 +21,19 @@ function checked(predicate: (value: unknown) => boolean, message: CheckMessage):
   return v.pipe(v.unknown(), v.check(predicate, message));
 }
 
+/** Schema for a list of non-empty plugin id references (`requires`/`after`/`before`). */
+export function nonEmptyStringArraySchema(field: string): v.GenericSchema<unknown> {
+  return v.pipe(
+    v.unknown(),
+    v.check((value) => Array.isArray(value), `${field} must be an array`),
+    v.check(
+      (value) =>
+        !Array.isArray(value) || value.every((item) => typeof item === 'string' && item.trim() !== ''),
+      `${field} must contain only non-empty strings`,
+    ),
+  );
+}
+
 /** Collect problems in a `settingsSchema` object (`[]` when valid). */
 export function settingsSchemaProblems(schema: unknown): string[] {
   const root = v.safeParse(

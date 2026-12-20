@@ -62,6 +62,8 @@ export type {
   PluginHarnessAccess,
   PluginHarnessProvider,
   PluginHostServices,
+  PluginKvDecoder,
+  PluginKvSchema,
   PluginKvScope,
   PluginLogBuffer,
   PluginPromptReferenceRegistry,

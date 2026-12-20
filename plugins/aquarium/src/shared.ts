@@ -3,7 +3,7 @@ export const FEED_COMMAND_ID = `${PLUGIN_ID}.feed`;
 export const AQUARIUM_STORAGE_KEY = 'world-state-v1';
 
 export interface AquariumStoragePort {
-  getSync<T = unknown>(key: string): T | undefined;
+  getSync(key: string): unknown;
   set(key: string, value: unknown): Promise<void> | void;
 }
 

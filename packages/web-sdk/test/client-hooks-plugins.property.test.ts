@@ -122,6 +122,7 @@ import type { StreamItem } from '../src/contracts/api.ts';
 import { createDisplayAdapter } from '../src/display/registry.ts';
 import { createExtensionPoint } from '../src/shared/extension-registry.ts';
 import { fcParams } from './setup-fc.ts';
+import { fixtureFor } from './wire-fixtures.ts';
 
 async function withDom(fn: (win: Window) => Promise<void> | void): Promise<void> {
   const keys = [
@@ -802,7 +803,12 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   assert.equal(await localOnlyStor.load('rem', 'global'), undefined);
   const wireKv = createClient({
     baseUrl: 'http://localhost',
-    fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    fetchImpl: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      return new Response(JSON.stringify(fixtureFor(init?.method ?? 'GET', url, init?.body).body), {
+        status: 200,
+      });
+    },
   });
   const kvStor = createPluginStorageAccess({
     pluginId: 'plug-kv',
@@ -827,7 +833,12 @@ test('client/plugins/context & react-context: SDK layers, capabilities, slots/ov
 
   const wire = createClient({
     baseUrl: 'http://localhost',
-    fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    fetchImpl: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      return new Response(JSON.stringify(fixtureFor(init?.method ?? 'GET', url, init?.body).body), {
+        status: 200,
+      });
+    },
   });
 
   // Unauthorized layer SDK refuses privileged calls cleanly
@@ -1015,7 +1026,7 @@ test('client/plugins/context & react-context: SDK layers, capabilities, slots/ov
       const opt = useOptionalPluginSdk();
       const scope = useScope();
       const storeLoading = useHostStore((st) => st.loading);
-      const [settings, setSettings] = usePluginSettings<{ a?: number }>();
+      const [settings, setSettings] = usePluginSettings();
       hookSettings = settings;
       updateHookSettings = setSettings;
       useProvideScopedCapability(capTok, 77, panelExtra);
@@ -1102,7 +1113,10 @@ test('client/plugins/context & react-context: SDK layers, capabilities, slots/ov
     // Also test global async storage load branch inside usePluginStorage
     // biome-ignore lint/correctness/noComponentHookFactories: single-use test component closing over fixtures
     function GlobalStorageProbe() {
-      const [gv, setGv, gm] = usePluginStorage('g-key', { defaultValue: 0 });
+      const [gv, setGv, gm] = usePluginStorage('g-key', {
+        defaultValue: 0,
+        normalize: (raw) => (typeof raw === 'number' ? raw : undefined),
+      });
       void setGv;
       void gm;
       return createElement('span', null, `${gv}:${gm.loading}`);

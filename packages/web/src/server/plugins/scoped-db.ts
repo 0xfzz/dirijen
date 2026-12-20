@@ -7,6 +7,10 @@
  * KV/settings statements are parameterised and constrained by `plugin_id`, so a
  * plugin cannot read or write another plugin's rows through them.
  *
+ * Persisted JSON is untrusted. Untyped reads return `unknown`; typed reads must
+ * pass a Valibot schema or decoder, and malformed values fall back to
+ * `undefined` (or `{}` for settings) instead of being cast to a caller's type.
+ *
  * `migrate` is the one method that reaches past the namespace: it runs the
  * plugin's DDL against the shared kernel handle so a plugin can create its own
  * `plugin_<id>_*` tables. That is deliberate, and it is capability-gated
@@ -14,29 +18,95 @@
  * capability gates the raw `ctx.db` handle.
  */
 
-import type { PluginKvScope, PluginScopedDb, SqlDatabase } from '@dirijen/web-sdk/server';
+import type {
+  PluginKvDecoder,
+  PluginKvSchema,
+  PluginKvScope,
+  PluginScopedDb,
+  SqlDatabase,
+} from '@dirijen/web-sdk/server';
+import * as v from 'valibot';
 
-function parseJson<T>(raw: string | null | undefined, fallback: T): T {
-  if (raw === null || raw === undefined) return fallback;
+type KvReadSpec = PluginKvSchema | PluginKvDecoder<unknown>;
+
+function parseJsonUnknown(raw: string | null | undefined): unknown {
+  if (raw === null || raw === undefined) return undefined;
   try {
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed;
   } catch {
-    return fallback;
+    return undefined;
   }
+}
+
+function readThroughSpec(value: unknown, spec?: KvReadSpec): unknown {
+  if (spec === undefined || value === undefined) return value;
+  if (typeof spec === 'function') {
+    try {
+      return spec(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const parsed = v.safeParse(spec, value);
+  return parsed.success ? parsed.output : undefined;
 }
 
 export function createPluginScopedDb(db: SqlDatabase, pluginId: string): PluginScopedDb {
   const scope = (value: PluginKvScope | undefined): string => value ?? 'global';
 
+  function get(key: string, scopeKey?: PluginKvScope): unknown;
+  function get<TSchema extends PluginKvSchema>(
+    key: string,
+    scopeKey: PluginKvScope | undefined,
+    schema: TSchema,
+  ): v.InferOutput<TSchema> | undefined;
+  function get<T>(
+    key: string,
+    scopeKey: PluginKvScope | undefined,
+    decode: PluginKvDecoder<T>,
+  ): T | undefined;
+  function get(key: string, scopeKey?: PluginKvScope, spec?: KvReadSpec): unknown {
+    const row = db
+      .prepare('SELECT value_json FROM plugin_kv WHERE plugin_id = ? AND scope_key = ? AND key = ?')
+      .get(pluginId, scope(scopeKey), key) as { value_json: string } | undefined;
+    return row ? readThroughSpec(parseJsonUnknown(row.value_json), spec) : undefined;
+  }
+
+  function all(scopeKey?: PluginKvScope): Record<string, unknown>;
+  function all<TSchema extends PluginKvSchema>(
+    scopeKey: PluginKvScope | undefined,
+    schema: TSchema,
+  ): Record<string, v.InferOutput<TSchema>>;
+  function all<T>(scopeKey: PluginKvScope | undefined, decode: PluginKvDecoder<T>): Record<string, T>;
+  function all(scopeKey?: PluginKvScope, spec?: KvReadSpec): Record<string, unknown> {
+    const rows = db
+      .prepare('SELECT key, value_json FROM plugin_kv WHERE plugin_id = ? AND scope_key = ? ORDER BY key ASC')
+      .all(pluginId, scope(scopeKey)) as Array<{ key: string; value_json: string }>;
+    const out: Record<string, unknown> = {};
+    for (const row of rows) {
+      const decoded = readThroughSpec(parseJsonUnknown(row.value_json), spec);
+      if (decoded !== undefined) out[row.key] = decoded;
+    }
+    return out;
+  }
+
+  function settings(): unknown;
+  function settings<TSchema extends PluginKvSchema>(schema: TSchema): v.InferOutput<TSchema> | undefined;
+  function settings<T>(decode: PluginKvDecoder<T>): T | undefined;
+  function settings(spec?: KvReadSpec): unknown {
+    const row = db.prepare('SELECT settings_json FROM plugin_settings WHERE plugin_id = ?').get(pluginId) as
+      | { settings_json: string }
+      | undefined;
+    const raw = row === undefined ? undefined : parseJsonUnknown(row.settings_json);
+    const value = raw === undefined ? {} : raw;
+    return spec === undefined ? value : readThroughSpec(value, spec);
+  }
+
   return {
     pluginId,
 
-    get<T = unknown>(key: string, scopeKey?: PluginKvScope): T | undefined {
-      const row = db
-        .prepare('SELECT value_json FROM plugin_kv WHERE plugin_id = ? AND scope_key = ? AND key = ?')
-        .get(pluginId, scope(scopeKey), key) as { value_json: string } | undefined;
-      return row ? parseJson<T>(row.value_json, undefined as T) : undefined;
-    },
+    get,
 
     set(key: string, value: unknown, scopeKey?: PluginKvScope): void {
       db.prepare(
@@ -62,23 +132,9 @@ export function createPluginScopedDb(db: SqlDatabase, pluginId: string): PluginS
       return rows.map((row) => row.key);
     },
 
-    all<T = unknown>(scopeKey?: PluginKvScope): Record<string, T> {
-      const rows = db
-        .prepare(
-          'SELECT key, value_json FROM plugin_kv WHERE plugin_id = ? AND scope_key = ? ORDER BY key ASC',
-        )
-        .all(pluginId, scope(scopeKey)) as Array<{ key: string; value_json: string }>;
-      const out: Record<string, T> = {};
-      for (const row of rows) out[row.key] = parseJson<T>(row.value_json, undefined as T);
-      return out;
-    },
+    all,
 
-    settings<T = unknown>(): T {
-      const row = db.prepare('SELECT settings_json FROM plugin_settings WHERE plugin_id = ?').get(pluginId) as
-        | { settings_json: string }
-        | undefined;
-      return parseJson<T>(row?.settings_json, {} as T);
-    },
+    settings,
 
     saveSettings(settings: unknown): void {
       db.prepare(
