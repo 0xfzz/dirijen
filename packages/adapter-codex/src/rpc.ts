@@ -25,7 +25,11 @@ export interface RpcServerRequest {
 }
 
 export interface RpcClient {
-  request<T = unknown>(method: string, params?: unknown): Promise<T>;
+  request<T = unknown>(
+    method: string,
+    params?: unknown,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<T>;
   notify(method: string, params?: unknown): void;
   onNotification(handler: (note: RpcNotification) => void): void;
   onServerRequest(handler: (req: RpcServerRequest) => void): void;
@@ -85,10 +89,14 @@ export function startRpc(
   });
 
   return {
-    request<T>(method: string, params?: unknown): Promise<T> {
+    request<T>(
+      method: string,
+      params?: unknown,
+      options?: { timeoutMs?: number; signal?: AbortSignal },
+    ): Promise<T> {
       seq += 1;
       const id = seq;
-      return transport.request<T>(String(id), method, { id, method, params: params ?? {} });
+      return transport.request<T>(String(id), method, { id, method, params: params ?? {} }, options);
     },
 
     notify(method, params) {

@@ -1081,3 +1081,36 @@ test('eventsFromUpdate — Object.prototype kinds fall back to raw', () => {
     ]);
   }
 });
+
+test('inbound — closing the handler cancels a pending question dispatch', async () => {
+  let called = false;
+  const events: AgentEvent[] = [];
+  const written: Array<Record<string, unknown>> = [];
+  const rpc = createRpcClient((frame) => written.push(JSON.parse(frame)));
+  const handle = createInboundHandler(
+    rpc,
+    {
+      attention: () => ({
+        canAsk: true,
+        interactive: true,
+        onNoAnswer: 'deny',
+        onRequest: async () => {
+          called = true;
+          return new Promise<AttentionOutcome>(() => {});
+        },
+      }),
+      question: { map: () => ({ kind: 'question', title: 'Which?', canDefer: false }) },
+    },
+    (event) => events.push(event),
+  );
+  await handle({
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: { update: { sessionUpdate: 'question' } },
+  });
+  for (let i = 0; i < 20 && !called; i += 1) await Promise.resolve();
+  assert.equal(called, true);
+  await handle.close();
+  assert.deepEqual(events, []);
+  assert.deepEqual(written, []);
+});

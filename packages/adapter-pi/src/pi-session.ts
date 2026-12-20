@@ -451,7 +451,7 @@ export async function openPiSession(
             yield ev;
           }
           if (settled || queue.closed) break;
-          await Promise.race([queue.wait(), done.then(() => undefined)]);
+          await queue.wait();
         }
         for (let ev = queue.shift(); ev !== undefined; ev = queue.shift()) {
           yield ev;

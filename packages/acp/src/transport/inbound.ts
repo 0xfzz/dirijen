@@ -16,6 +16,7 @@ import type {
   ConfigOption,
   RunOptions,
 } from '@dirijen/protocol/adapter';
+import { Cause, Effect, Fiber } from 'effect';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import {
   type AcpPermissionFields,
@@ -110,11 +111,18 @@ const AGENT_ID_EVENT_TYPES = new Set<string>([
 const withAgentId = (event: AgentEvent, agentId: string): AgentEvent =>
   AGENT_ID_EVENT_TYPES.has(event.type) ? ({ ...event, agentId } as AgentEvent) : event;
 
+export type InboundHandler = ((message: RpcMessage) => Promise<void>) & {
+  /** Cancel and await fire-and-forget question dispatches owned by this handler. */
+  close(): Promise<void>;
+};
+
 export function createInboundHandler(
   rpc: RpcClient,
   opts: InboundOptions,
   emit: (event: AgentEvent) => void,
-): (message: RpcMessage) => Promise<void> {
+): InboundHandler {
+  const dispatchFibers = new Set<Fiber.Fiber<void>>();
+  let closed = false;
   const answerPermission = (id: string | number, optionId: string): void =>
     rpc.respond(id, { outcome: { outcome: 'selected', optionId } });
 
@@ -146,12 +154,36 @@ export function createInboundHandler(
     const draft = opts.question?.map(update);
     if (draft) {
       const attention = opts.attention();
-      if (attention?.onRequest) {
-        // Turn-ending question asks resolve asynchronously via the next turn; log
-        // any dispatch error instead of dropping it silently.
-        void attention.onRequest(draft).catch((error: unknown) => {
-          opts.log?.debug({ msg: 'acp question dispatch failed', error: String(error) });
-        });
+      const onRequest = attention?.onRequest;
+      if (onRequest) {
+        if (closed) return;
+        // Turn-ending question asks resolve asynchronously via the next turn; the
+        // dispatch is a supervised, tracked Effect fiber that logs failures and is
+        // cancelled when the session/transport closes.
+        let fiber!: Fiber.Fiber<void>;
+        fiber = Effect.runFork(
+          Effect.tryPromise({
+            try: () => onRequest(draft),
+            catch: (error) => error,
+          }).pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                opts.log?.debug({
+                  msg: 'acp question dispatch failed',
+                  error: String(Cause.squash(cause)),
+                });
+              }
+              return Effect.void;
+            }),
+            Effect.ensuring(
+              Effect.sync(() => {
+                dispatchFibers.delete(fiber);
+              }),
+            ),
+          ),
+        );
+        dispatchFibers.add(fiber);
       } else {
         emit({ type: 'raw', transport: 'acp', payload: update });
       }
@@ -209,7 +241,7 @@ export function createInboundHandler(
     rpc.respond(id, elicitationResult(outcome));
   };
 
-  return async (message) => {
+  const handler = (async (message: RpcMessage) => {
     if (rpc.settle(message)) return;
     if (message.method === 'session/request_permission' && message.id !== undefined) {
       return onPermissionRequest(message.id, message.params);
@@ -227,5 +259,22 @@ export function createInboundHandler(
     }
     // Any other agent→client request: answer empty and keep going.
     if (message.method && message.id !== undefined) rpc.respond(message.id, {});
+  }) as InboundHandler;
+  handler.close = async () => {
+    closed = true;
+    const fibers = [...dispatchFibers];
+    for (const fiber of fibers) fiber.interruptUnsafe();
+    await Promise.all(
+      fibers.map((fiber) =>
+        Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
+          opts.log?.debug({
+            msg: 'acp question dispatch interrupt failed',
+            error: String(error),
+          });
+        }),
+      ),
+    );
+    dispatchFibers.clear();
   };
+  return handler;
 }

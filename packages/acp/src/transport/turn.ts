@@ -177,6 +177,8 @@ export interface AcpProcess {
   deadTasks?(): string[];
   /** Polling interval for `deadTasks()`, or `undefined` when no open task has a tracked PID. */
   taskPollMs?(): number | undefined;
+  /** Cancel and await tracked inbound question dispatches. */
+  closeBackground?(): Promise<void>;
 }
 
 /**
@@ -216,10 +218,12 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
     : undefined;
 
   let exitCode: number | undefined;
+  let closeBackground: () => Promise<void> = async () => {};
   void child.exited.then((code) => {
     exitCode = code;
     rpc.rejectAll('the ACP agent exited');
     queue.wake();
+    void closeBackground();
   });
 
   const handle = createInboundHandler(
@@ -253,11 +257,13 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
     },
   );
 
+  closeBackground = () => handle.close();
   void pump(ctx.lines(child.stdout), handle)
     .catch(() => undefined)
     .finally(() => {
       rpc.rejectAll('the ACP agent stdout closed');
       queue.wake();
+      void closeBackground();
     });
 
   void (async () => {
@@ -306,6 +312,7 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       }
       return undefined;
     },
+    closeBackground: () => closeBackground(),
   };
 }
 

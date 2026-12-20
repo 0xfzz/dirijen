@@ -20,6 +20,7 @@
  */
 
 import type { AdapterCtx, AgentEvent, RunOptions } from '@dirijen/protocol/adapter';
+import { Duration, Effect } from 'effect';
 import type {
   CompactSpec,
   ElicitationSpec,
@@ -127,23 +128,18 @@ export function markersOf(harness: {
  */
 export async function waitForUnwind(promise: Promise<RpcMessage> | undefined, ms: number): Promise<void> {
   if (!promise) return;
-  const timeout = AbortSignal.timeout(ms);
-  let onTimeout: (() => void) | undefined;
-  try {
-    await Promise.race([
+  await Effect.runPromise(
+    Effect.promise(() =>
       promise.then(
         () => undefined,
         () => undefined,
       ),
-      new Promise<void>((resolve) => {
-        onTimeout = () => resolve();
-        if (timeout.aborted) onTimeout();
-        else timeout.addEventListener('abort', onTimeout, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onTimeout !== undefined) timeout.removeEventListener('abort', onTimeout);
-  }
+    ).pipe(
+      Effect.timeoutOption(Duration.millis(Math.max(0, ms))),
+      Effect.asVoid,
+      Effect.catchCause(() => Effect.void),
+    ),
+  );
 }
 
 /**
@@ -227,6 +223,7 @@ export async function* runAcp(
     // whole tree and waits for it; ACP agents are long-lived servers, so without
     // this an aborted turn leaves one running per prompt.
     if (opts.signal?.aborted) await politeCancel();
+    await proc.closeBackground?.();
     await proc.child.stop();
   }
 }

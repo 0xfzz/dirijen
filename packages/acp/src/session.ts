@@ -19,6 +19,7 @@ import type {
   Usage,
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
+import { Duration, Effect } from 'effect';
 import type { CompactSpec } from './spec.ts';
 import {
   adoptedConfigOptions,
@@ -61,37 +62,19 @@ export function answeredWithin<T>(
   exited: Promise<number>,
   work: Promise<T>,
 ): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = AbortSignal.timeout(ms);
-    let settled = false;
-    const onTimeout = (): void => {
-      if (settled) return;
-      settled = true;
-      reject(new DirijenError('INVALID_STATE', `${label} did not answer in time`));
-    };
-    timeout.addEventListener('abort', onTimeout, { once: true });
-    if (timeout.aborted) onTimeout();
-    exited.then(() => {
-      if (settled) return;
-      settled = true;
-      timeout.removeEventListener('abort', onTimeout);
-      reject(new DirijenError('INVALID_STATE', `${label} failed: the harness process exited`));
-    });
-    work.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        timeout.removeEventListener('abort', onTimeout);
-        resolve(value);
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        timeout.removeEventListener('abort', onTimeout);
-        reject(error);
-      },
-    );
+  const workEffect = Effect.tryPromise({
+    try: () => work,
+    catch: (error) => error,
   });
+  const exitEffect = Effect.promise(() => exited).pipe(
+    Effect.andThen(
+      Effect.fail(new DirijenError('INVALID_STATE', `${label} failed: the harness process exited`)),
+    ),
+  );
+  const timeoutEffect = Effect.sleep(Duration.millis(Math.max(0, ms))).pipe(
+    Effect.andThen(Effect.fail(new DirijenError('INVALID_STATE', `${label} did not answer in time`))),
+  );
+  return Effect.runPromise(Effect.raceFirst(Effect.raceFirst(workEffect, exitEffect), timeoutEffect));
 }
 
 function mergePartialUsage(prev: Usage | undefined, next: Usage): Usage {
@@ -432,6 +415,7 @@ export async function openAcpSession(
     ...(compact ? { compact: () => promptCompaction({ proc, sessionId, compact, label }) } : {}),
 
     async close() {
+      await proc.closeBackground?.();
       proc.child.end();
       await proc.child.stop();
     },

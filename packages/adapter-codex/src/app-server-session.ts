@@ -124,20 +124,14 @@ export async function openThread(
 
   const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
     try {
-      const timeout = AbortSignal.timeout(timeoutMs);
-      const timedOut = new Promise<undefined>((resolve) => {
-        if (timeout.aborted) resolve(undefined);
-        else timeout.addEventListener('abort', () => resolve(undefined), { once: true });
-      });
-      const response = await Promise.race([
-        rpc.request('mcpServerStatus/list', { detail: 'toolsAndAuthOnly' }),
-        timedOut,
-      ]);
-      if (response !== undefined) {
-        currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
-      }
+      const response = await rpc.request(
+        'mcpServerStatus/list',
+        { detail: 'toolsAndAuthOnly' },
+        { timeoutMs },
+      );
+      currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
     } catch {
-      /* app-server versions without mcpServerStatus/list degrade gracefully */
+      /* app-server versions without mcpServerStatus/list or slow probes degrade gracefully */
     }
     return currentMcp;
   };
