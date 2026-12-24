@@ -166,6 +166,8 @@ export interface ExecSessionSpec {
   setModelFrame?(requestId: string, model: string): unknown;
   /** The frame that changes the autonomy mode for future turns. Omit: a mode change reopens the session. */
   setModeFrame?(requestId: string, mode: string): unknown;
+  /** The frame that stops one background task by id. Omit: stopTask is unavailable. */
+  stopTaskFrame?(requestId: string, taskId: string): unknown;
   /**
    * Is `line` the harness's answer to request `requestId`?
    *

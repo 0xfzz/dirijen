@@ -17,7 +17,7 @@ export function checkRules(rules: StreamRule[], where: string): void {
     const later = rules.slice(i + 1).filter((r) => r.event !== 'drop');
     if (later.length > 0) {
       throw new AdapterInvalidError(
-        `${where}.rules[${i + 1}]`,
+        `${where}.rules[${i}]`,
         `rule '${later[0]?.event}' is unreachable: rules[${i}] ('${rule.event}') has no \`when\`, ` +
           'so it matches every line. Put the narrower rule first.',
       );

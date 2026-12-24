@@ -233,6 +233,19 @@ export async function openExecSession(
       await control((id) => setModeFrame(id, harnessMode), `the mode '${mode}'`);
     },
 
+    ...(frames.stopTaskFrame === undefined
+      ? {}
+      : {
+          async stopTask(taskId: string) {
+            const stopTaskFrame = frames.stopTaskFrame;
+            if (stopTaskFrame === undefined) return;
+            // A stop is fired mid-turn; the active turn reader owns stdout and
+            // will deliver the task's finish frame. Waiting for the control
+            // response here would race that reader and swallow turn frames.
+            process.write(JSON.stringify(stopTaskFrame(nextRequestId(), taskId)));
+          },
+        }),
+
     async close() {
       await closeScope();
     },

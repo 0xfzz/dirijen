@@ -264,7 +264,9 @@ test('checkRules — an unconditional rule swallows everything after it', () => 
         ],
         'adapters.x',
       ),
-    /unreachable/,
+    (error: unknown) =>
+      error instanceof Error &&
+      /adapters\.x\.rules\[0\]: rule 'turn\.completed' is unreachable/.test(error.message),
   );
 
   // Allowed: an unconditional `drop` (intentional catch-all) and an unconditional

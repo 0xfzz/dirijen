@@ -196,6 +196,8 @@ const HARNESS_NAMES = [
   'openai',
   'deepseek',
   'pi',
+  'commandcode',
+  'command code',
 ];
 
 /**
