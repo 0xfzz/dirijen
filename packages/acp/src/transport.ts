@@ -68,6 +68,8 @@ export interface AcpRunOptions
   compact?: Pick<CompactSpec, 'marker'>;
   /** Vendor `session/update` vocabulary this harness uses beyond ACP's own. */
   markers?: UpdateMarker[];
+  /** Per-process vendor `session/update` markers, built once for each ACP process. */
+  markersFor?: () => UpdateMarker[];
   /** Optional liveness probe for background tasks without structured finish frames. */
   taskLiveness?: TaskLivenessSpec;
   /** How this harness reports child (subagent) sessions, when it runs any. */
@@ -98,6 +100,7 @@ export type AcpHarnessOptions = Pick<
   | 'modeMap'
   | 'clientMeta'
   | 'markers'
+  | 'markersFor'
   | 'taskLiveness'
   | 'subagents'
   | 'elicitations'
@@ -116,8 +119,13 @@ export type AcpHarnessOptions = Pick<
 export function markersOf(harness: {
   compact?: Pick<CompactSpec, 'marker'>;
   markers?: UpdateMarker[];
+  markersFor?: () => UpdateMarker[];
 }): UpdateMarker[] {
-  return [...(harness.compact?.marker ? [harness.compact.marker] : []), ...(harness.markers ?? [])];
+  return [
+    ...(harness.compact?.marker ? [harness.compact.marker] : []),
+    ...(harness.markers ?? []),
+    ...(harness.markersFor?.() ?? []),
+  ];
 }
 
 /**
@@ -221,9 +229,20 @@ export async function* runAcp(
     opts.signal?.removeEventListener('abort', onAbort);
     // Every exit path — completion, abort, a thrown handshake error — stops the
     // whole tree and waits for it; ACP agents are long-lived servers, so without
-    // this an aborted turn leaves one running per prompt.
-    if (opts.signal?.aborted) await politeCancel();
-    await proc.closeBackground?.();
-    await proc.child.stop();
+    // this an aborted turn leaves one running per prompt. Keep cleanup nested so a
+    // failing cancel/background close never skips child.stop().
+    try {
+      if (opts.signal?.aborted) {
+        await politeCancel().catch((error: unknown) => {
+          ctx.log.debug({ msg: 'acp polite cancel failed', error: String(error) });
+        });
+      }
+    } finally {
+      try {
+        await proc.closeBackground?.();
+      } finally {
+        await proc.child.stop();
+      }
+    }
   }
 }

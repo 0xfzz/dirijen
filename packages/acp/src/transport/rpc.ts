@@ -62,7 +62,11 @@ function toDirijenError(method: string, error: AcpRpcError): Error {
 export function createRpcClient(write: (frame: string) => void, options: RpcClientOptions = {}): RpcClient {
   let nextId = 0;
   const pending = new Map<string, PendingRequest>();
-  const send = (message: unknown): void => write(`${JSON.stringify(message)}\n`);
+  let closedReason: string | undefined;
+  const send = (message: unknown): void => {
+    if (closedReason !== undefined) return;
+    write(`${JSON.stringify(message)}\n`);
+  };
 
   const requestWait = (
     id: string,
@@ -114,6 +118,11 @@ export function createRpcClient(write: (frame: string) => void, options: RpcClie
 
   return {
     request(method, params, requestOptions) {
+      if (closedReason !== undefined) {
+        return Promise.reject(
+          toDirijenError(method, new AcpRpcClosedError({ method, reason: closedReason })),
+        );
+      }
       nextId += 1;
       const id = String(nextId);
       const deferred = Deferred.makeUnsafe<RpcMessage, AcpRpcError>();
@@ -150,6 +159,7 @@ export function createRpcClient(write: (frame: string) => void, options: RpcClie
     },
 
     rejectAll(reason) {
+      if (closedReason === undefined) closedReason = reason;
       for (const [key, entry] of pending) {
         pending.delete(key);
         Deferred.doneUnsafe(

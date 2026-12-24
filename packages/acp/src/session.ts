@@ -415,9 +415,14 @@ export async function openAcpSession(
     ...(compact ? { compact: () => promptCompaction({ proc, sessionId, compact, label }) } : {}),
 
     async close() {
-      await proc.closeBackground?.();
-      proc.child.end();
-      await proc.child.stop();
+      // Keep child shutdown unconditional: a failing background-handler close must
+      // not leave the ACP process tree running after the session is closed.
+      try {
+        await proc.closeBackground?.();
+      } finally {
+        proc.child.end();
+        await proc.child.stop();
+      }
     },
   };
   return session;

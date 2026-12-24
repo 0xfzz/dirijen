@@ -26,6 +26,7 @@ import {
   turnEndEvents,
 } from '../src/transport/turn.ts';
 import { eventsFromUpdate } from '../src/transport/updates.ts';
+import { markersOf } from '../src/transport.ts';
 
 type Reply = (params: Record<string, unknown>) => Record<string, unknown> | { error: unknown };
 
@@ -83,6 +84,12 @@ test('rpc — rejectAll rejects all in-flight requests on EOF', async () => {
 
   await assert.rejects(inflightA, { code: 'INVALID_STATE', message: /initialize: stdout closed/ });
   await assert.rejects(inflightB, { code: 'INVALID_STATE', message: /session\/prompt: stdout closed/ });
+  await assert.rejects(
+    rpc.request('after', {}),
+    { code: 'INVALID_STATE', message: /after: stdout closed/ },
+    'a request after close/EOF rejects instead of entering a pending map nobody will drain',
+  );
+  assert.equal(rpc.pendingCount?.(), 0);
 });
 
 test('handshake — a new session sends initialize then session/new', async () => {
@@ -1113,4 +1120,107 @@ test('inbound — closing the handler cancels a pending question dispatch', asyn
   await handle.close();
   assert.deepEqual(events, []);
   assert.deepEqual(written, []);
+});
+
+test('eventsFromUpdate — terminal tool_call frames (history replay) become tool.result', () => {
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc_replay',
+      title: 'Shell: ls',
+      kind: 'execute',
+      status: 'completed',
+      rawInput: { command: 'ls' },
+      content: [{ type: 'content', content: { type: 'text', text: 'ok' } }],
+    }),
+    [
+      {
+        type: 'tool.result',
+        id: 'tc_replay',
+        status: 'ok',
+        name: 'Shell: ls',
+        title: 'Shell: ls',
+        input: { command: 'ls' },
+        kind: 'execute',
+        result: [{ type: 'content', content: { type: 'text', text: 'ok' } }],
+      },
+    ],
+  );
+
+  const failed = eventsFromUpdate({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'tc_replay_fail',
+    title: 'Shell: false',
+    status: 'failed',
+    rawOutput: { output: 'boom' },
+  });
+  assert.equal(failed[0]?.type, 'tool.result');
+  assert.equal((failed[0] as { status: string }).status, 'failed');
+
+  // Non-terminal tool_call frames still open a running block.
+  assert.deepEqual(
+    eventsFromUpdate({ sessionUpdate: 'tool_call', toolCallId: 'tc_live', title: 'read', status: 'pending' }),
+    [{ type: 'tool.call', id: 'tc_live', name: 'read', title: 'read' }],
+  );
+});
+
+test('eventsFromUpdate — non-terminal tool_call_update content becomes tool.progress', () => {
+  // Command Code relays subagent_progress as a status-less tool_call_update
+  // carrying only content; dropping it made child work invisible.
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_progress',
+      content: [{ type: 'content', content: { type: 'text', text: 'grep(pattern)' } }],
+    }),
+    [{ type: 'tool.progress', id: 'tc_progress', output: 'grep(pattern)' }],
+  );
+
+  // Metadata and content together keep both updates, in order.
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_progress',
+      status: 'in_progress',
+      title: 'read',
+      content: [
+        { type: 'content', content: { type: 'text', text: 'one' } },
+        { type: 'text', text: 'two' },
+      ],
+    }),
+    [
+      { type: 'tool.call', id: 'tc_progress', name: 'read', title: 'read' },
+      { type: 'tool.progress', id: 'tc_progress', output: 'one\ntwo' },
+    ],
+  );
+
+  // A diff-only update without metadata stays ignored (no text to stream).
+  assert.deepEqual(
+    eventsFromUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tc_diff',
+      status: 'in_progress',
+      content: [{ type: 'diff', path: '/work/a.ts', newText: 'x' }],
+    }),
+    [],
+  );
+});
+
+test('markersOf — per-process marker factories run alongside static markers', () => {
+  const staticMarker = () => null;
+  const compactMarker = () => null;
+  let created = 0;
+  const markers = markersOf({
+    compact: { marker: compactMarker },
+    markers: [staticMarker],
+    markersFor: () => {
+      created += 1;
+      return [() => [{ type: 'notice', level: 'info', message: `process-${created}` }]];
+    },
+  });
+  assert.equal(created, 1);
+  assert.equal(markers.length, 3);
+  assert.equal(markers[0], compactMarker);
+  assert.equal(markers[1], staticMarker);
+  assert.deepEqual(markers[2]?.({}), [{ type: 'notice', level: 'info', message: 'process-1' }]);
 });

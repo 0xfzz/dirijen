@@ -200,6 +200,14 @@ export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
    */
   markers?: UpdateMarker[];
   /**
+   * Per-process vendor markers, built fresh for each ACP process.
+   *
+   * Static `markers` are shared by every session this adapter opens; a factory
+   * gives a mapper process-local state (for example following a spawned child
+   * from its tool call to its result) without leaking it across sessions.
+   */
+  markersFor?: () => UpdateMarker[];
+  /**
    * Optional liveness probe for background tasks whose harness may resume
    * internally without emitting a structured finish frame over ACP.
    */

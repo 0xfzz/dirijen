@@ -106,6 +106,29 @@ function toolResultFrom(record: Record<string, unknown>): unknown {
   return rawOutput;
 }
 
+/** ACP tool-call content blocks that carry progress text. */
+function toolProgressFrom(record: Record<string, unknown>): string | undefined {
+  const content = record['content'];
+  if (typeof content === 'string') return content === '' ? undefined : content;
+  if (!Array.isArray(content)) return undefined;
+  const parts: string[] = [];
+  for (const item of content) {
+    const block = obj(item);
+    if (!block) continue;
+    if (block['type'] === 'text' && typeof block['text'] === 'string' && block['text'] !== '') {
+      parts.push(block['text']);
+      continue;
+    }
+    if (block['type'] === 'content') {
+      const inner = obj(block['content']);
+      if (inner?.['type'] === 'text' && typeof inner['text'] === 'string' && inner['text'] !== '') {
+        parts.push(inner['text']);
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join('\n') : undefined;
+}
+
 function terminalToolStatus(status: string): ToolStatus | undefined {
   if (status === 'completed') return 'ok';
   if (status === 'failed') return 'failed';
@@ -144,11 +167,31 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
 
   tool_call(record) {
     const { id, title, explicitName, input, kind, locations } = toolMetadata(record);
+    const name = explicitName ?? title ?? 'tool';
+    // A replayed history frame may carry a terminal status (and result) on the
+    // `tool_call` itself instead of a separate `tool_call_update`.
+    const resolvedStatus = terminalToolStatus(String(record['status'] ?? ''));
+    if (resolvedStatus !== undefined) {
+      const result = toolResultFrom(record);
+      return [
+        {
+          type: 'tool.result',
+          id,
+          status: resolvedStatus,
+          name,
+          ...(result !== undefined ? { result } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(input !== undefined ? { input } : {}),
+          ...(kind !== undefined ? { kind } : {}),
+          ...(locations !== undefined ? { locations } : {}),
+        },
+      ];
+    }
     return [
       {
         type: 'tool.call',
         id,
-        name: explicitName ?? title ?? 'tool',
+        name,
         ...(input !== undefined ? { input } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(kind !== undefined ? { kind } : {}),
@@ -162,19 +205,18 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
     const resolvedStatus = terminalToolStatus(String(record['status'] ?? ''));
 
     // Non-terminal updates (`pending`, `in_progress`) often carry the real input,
-    // locations, kind, or title after an empty initial `tool_call` frame.
+    // locations, kind, or title after an empty initial `tool_call` frame — and
+    // streaming output in `content` (partial tool output, subagent progress).
     if (resolvedStatus === undefined) {
+      const events: AgentEvent[] = [];
       if (
-        explicitName === undefined &&
-        title === undefined &&
-        input === undefined &&
-        kind === undefined &&
-        locations === undefined
+        explicitName !== undefined ||
+        title !== undefined ||
+        input !== undefined ||
+        kind !== undefined ||
+        locations !== undefined
       ) {
-        return [];
-      }
-      return [
-        {
+        events.push({
           type: 'tool.call',
           id,
           name: explicitName ?? title ?? 'tool',
@@ -182,8 +224,11 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
           ...(title !== undefined ? { title } : {}),
           ...(kind !== undefined ? { kind } : {}),
           ...(locations !== undefined ? { locations } : {}),
-        },
-      ];
+        });
+      }
+      const output = toolProgressFrom(record);
+      if (output !== undefined) events.push({ type: 'tool.progress', id, output });
+      return events;
     }
 
     const result = toolResultFrom(record);
