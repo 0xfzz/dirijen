@@ -143,9 +143,12 @@ export async function listPiMcpServers(
 }
 
 function piServerEntry(server: McpServerSpec): Record<string, unknown> {
+  if (server.transport === 'sse') {
+    throw new Error(`MCP server '${server.name}' uses unsupported transport 'sse'`);
+  }
   if (server.transport !== 'stdio') {
     if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
-    return { type: server.transport === 'http' ? 'streamable-http' : server.transport, url: server.url };
+    return { type: 'streamable-http', url: server.url };
   }
   if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
   const env = mcpEnvRecord(server);

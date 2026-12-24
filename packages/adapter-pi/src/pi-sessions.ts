@@ -108,13 +108,38 @@ async function describePiSessionFile(path: string): Promise<{
   return scanner.finish();
 }
 
+async function readPiSessionHeaderId(path: string): Promise<string | undefined> {
+  try {
+    for await (const raw of readLfLines(createReadStream(path))) {
+      if (!raw.includes('"type":"session"')) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (!isRecord(entry) || entry['type'] !== 'session') continue;
+      const id = str(entry['id']);
+      if (id) return id;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export async function findPiSessionFile(
   nativeId: string,
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): Promise<string | undefined> {
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
   const root = piSessionsRoot(opts.env);
-  const folders = opts.cwd ? [encodePiSessionDir(opts.cwd)] : await readdir(root).catch(() => [] as string[]);
+  const allFolders = await readdir(root).catch(() => [] as string[]);
+  const cwdFolder = opts.cwd ? encodePiSessionDir(opts.cwd) : undefined;
+  const folders =
+    cwdFolder === undefined
+      ? allFolders
+      : [cwdFolder, ...allFolders.filter((folder) => folder !== cwdFolder)];
 
   for (const folder of folders) {
     const dir = join(root, folder);
@@ -128,10 +153,14 @@ export async function findPiSessionFile(
   }
 
   // Fallback: check header `id` across all folders when `cwd` was omitted or moved.
-  if (opts.cwd) {
-    return findPiSessionFile(nativeId, {
-      ...(opts.env === undefined ? {} : { env: opts.env }),
-    });
+  for (const folder of folders) {
+    const dir = join(root, folder);
+    const files = await readdir(dir).catch(() => [] as string[]);
+    for (const file of files) {
+      if (!file.endsWith('.jsonl')) continue;
+      const path = join(dir, file);
+      if ((await readPiSessionHeaderId(path)) === nativeId) return path;
+    }
   }
   return undefined;
 }

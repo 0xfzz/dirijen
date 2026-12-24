@@ -26,6 +26,10 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
 - **Extension UI attention**: translates `extension_ui_request` dialogs (`confirm`, `select`, `input`, `editor`) into Dirijen `AttentionRequest`s and forwards fire-and-forget `notify` / `setTitle` events.
 - **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first.
 - **MCP discovery**: `listPiMcpServers` (`src/pi-mcp.ts`) reads built-in `mcp.json` and loads project `.pi/mcp.json` overrides only when trusted via `trust.json`, redacting secrets.
+- **Subagents & background tasks**: Pi's core RPC protocol exposes neither child
+  sessions nor background shell tasks (subagents are extension-provided, and the
+  `bash` RPC command runs foreground with `abort_bash`), so this wrapper emits no
+  `subagent.*` / `task.*` events for Pi core.
 
 ## Tests
 

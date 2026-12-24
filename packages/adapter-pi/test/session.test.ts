@@ -70,6 +70,23 @@ test('pi adapter — multi-turn session, models, thinking config, compact, shell
   }
 });
 
+test('pi adapter — a process exit during catalog fetch fails open instead of returning a dead session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-exit-open-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  try {
+    await assert.rejects(
+      adapter.openSession?.({
+        sessionId: 'ses-exit-open',
+        cwd: dir,
+        env: { ...process.env, PI_FAKE_EXIT_AFTER_STATE: '1' } as Record<string, string>,
+      }) as Promise<unknown>,
+      /pi rpc exited/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('pi adapter — effort selection rides turns and disappears for a non-reasoning model', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-effort-'));
   const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
@@ -151,6 +168,65 @@ test('pi adapter — interrupt, steer, and interactive confirm attention round-t
     await d.sessions.interrupt(session.id);
     const cut = await slow;
     assert.equal(cut.stopReason, 'cancelled');
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — a prompt after interrupting a running tool is not swallowed by the abort settlement', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-abort-next-'));
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [adapter],
+    env: { ...process.env, PI_FAKE_ABORT_DELAY_MS: '1000' },
+  });
+
+  try {
+    const session = await d.sessions.create({ adapterId: 'pi', cwd: dir });
+    const running = d.sessions.prompt(session.id, '[sleep]');
+    running.catch(() => undefined);
+    let toolSeen = false;
+    for (let i = 0; i < 200 && !toolSeen; i += 1) {
+      const messages = await d.sessions.messages(session.id);
+      toolSeen = messages.some((message) =>
+        message.blocks.some((block) => block.type === 'tool_call' && block.id === 'tc-sleep'),
+      );
+      if (!toolSeen) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(toolSeen, 'the sleeping tool call should start');
+
+    await d.sessions.interrupt(session.id);
+    const cut = await running;
+    assert.equal(cut.stopReason, 'cancelled');
+
+    // Sent while Pi is still settling the aborted turn: the stale
+    // agent_settled must not complete this prompt with an empty response.
+    const first = await d.sessions.prompt(session.id, 'hello');
+    assert.equal(first.stopReason, 'end_turn');
+    assert.match(first.text, /echo:hello\|/);
+
+    const second = await d.sessions.prompt(session.id, 'hello again');
+    assert.equal(second.stopReason, 'end_turn');
+    assert.match(second.text, /echo:hello again\|/);
+
+    const messages = await d.sessions.messages(session.id);
+    const tool = messages
+      .flatMap((message) => message.blocks)
+      .find((block) => block.type === 'tool_call' && block.id === 'tc-sleep');
+    assert.equal(tool?.type === 'tool_call' ? tool.status : undefined, 'declined');
+    assert.ok(
+      messages.some((message) =>
+        message.blocks.some(
+          (block) =>
+            block.type === 'notice' &&
+            block.message.includes('1 tool call was still running') &&
+            block.message.includes('marked cancelled'),
+        ),
+      ),
+      'the interrupted turn explains the cancelled tool call',
+    );
   } finally {
     await d.close();
     await rm(dir, { recursive: true, force: true });
@@ -251,6 +327,56 @@ test('pi adapter — native session listing and history paging from disk', async
     assert.equal(page?.messages.length, 2);
     assert.equal(page?.messages[0]?.role, 'user');
     assert.equal(page?.messages[1]?.role, 'assistant');
+  } finally {
+    if (prev === undefined) delete process.env['PI_CODING_AGENT_SESSION_DIR'];
+    else process.env['PI_CODING_AGENT_SESSION_DIR'] = prev;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('pi adapter — native history falls back to session header id when filename suffix differs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-pi-native-header-'));
+  const sessionsDir = join(dir, 'pi-sessions');
+  const workspace = join(dir, 'repo');
+  const moved = join(dir, 'moved');
+  const folder = join(sessionsDir, encodePiSessionDir(workspace));
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, '2026-11-01_other.jsonl'),
+    [
+      JSON.stringify({ type: 'session', version: 3, id: 'ses-header', cwd: workspace }),
+      JSON.stringify({
+        type: 'message',
+        id: 'm1',
+        parentId: null,
+        timestamp: '2026-11-01T00:00:01.000Z',
+        message: { role: 'user', content: 'hello from header id', timestamp: 100 },
+      }),
+    ].join('\n'),
+  );
+
+  const adapter = createPiAdapter({ argv: ['node', FAKE_PI] });
+  const prev = process.env['PI_CODING_AGENT_SESSION_DIR'];
+  process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir;
+  try {
+    const listed = await adapter.listNativeSessions?.({ cwd: workspace });
+    assert.equal(listed?.length, 1);
+    assert.equal(listed?.[0]?.nativeId, 'ses-header');
+
+    const fromWorkspace = await adapter.readNativeHistory?.({
+      nativeId: 'ses-header',
+      cwd: workspace,
+      limit: 10,
+    });
+    assert.equal(fromWorkspace?.messages.length, 1);
+    assert.equal(fromWorkspace?.messages[0]?.role, 'user');
+
+    const fromMoved = await adapter.readNativeHistory?.({
+      nativeId: 'ses-header',
+      cwd: moved,
+      limit: 10,
+    });
+    assert.equal(fromMoved?.messages.length, 1);
   } finally {
     if (prev === undefined) delete process.env['PI_CODING_AGENT_SESSION_DIR'];
     else process.env['PI_CODING_AGENT_SESSION_DIR'] = prev;

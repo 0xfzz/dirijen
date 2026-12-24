@@ -27,7 +27,12 @@ let currentModel = {
 let thinkingLevel = 'medium';
 const history = [];
 let activeTimer = null;
+let toolTimer = null;
+let abortTimer = null;
+let abortPending = false;
 let pendingUiResolve = null;
+let queuedPrompts = [];
+let exitingAfterState = false;
 
 const write = (obj) => {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -79,6 +84,125 @@ if (flagValue('--model')) {
 const decoder = new StringDecoder('utf8');
 let buf = '';
 
+function runPrompt(cmd, alreadyResponded) {
+  const { id, type } = cmd;
+  const msg = String(cmd.message ?? '');
+  if (msg.startsWith('/handled')) {
+    if (!alreadyResponded) respond(id, type, true, { disposition: 'handled' });
+    return;
+  }
+  if (!alreadyResponded) respond(id, type, true, { disposition: 'started' });
+  history.push(msg);
+
+  if (msg.includes('[confirm]')) {
+    write({ type: 'agent_start' });
+    write({
+      type: 'extension_ui_request',
+      id: 'confirm-1',
+      method: 'confirm',
+      title: 'Run step?',
+      message: 'Allow simulated step',
+    });
+    pendingUiResolve = (uiResp) => {
+      const text = uiResp.confirmed ? 'confirmed!' : 'denied!';
+      write({
+        type: 'message_update',
+        usage: {},
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text },
+      });
+      write({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          stopReason: 'stop',
+          usage: { input: 5, output: 2, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+        },
+      });
+      write({ type: 'agent_settled', aborted: false });
+    };
+    return;
+  }
+
+  if (msg.includes('[slow]')) {
+    write({ type: 'agent_start' });
+    write({
+      type: 'message_update',
+      usage: {},
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'working...' },
+    });
+    activeTimer = setTimeout(() => {
+      activeTimer = null;
+      write({ type: 'agent_settled', aborted: false });
+    }, 5000);
+    return;
+  }
+
+  if (msg.includes('[sleep]')) {
+    write({ type: 'agent_start' });
+    write({
+      type: 'message_update',
+      usage: {},
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'thinking' },
+    });
+    write({
+      type: 'tool_execution_start',
+      toolCallId: 'tc-sleep',
+      toolName: 'bash',
+      args: { command: 'sleep 240 && echo done' },
+    });
+    toolTimer = setTimeout(() => {
+      toolTimer = null;
+      write({
+        type: 'tool_execution_end',
+        toolCallId: 'tc-sleep',
+        toolName: 'bash',
+        result: { content: [{ type: 'text', text: 'done' }] },
+        isError: false,
+      });
+      write({ type: 'agent_settled', aborted: false });
+    }, 60_000);
+    return;
+  }
+
+  write({ type: 'agent_start' });
+  write({
+    type: 'extension_ui_request',
+    id: 'status-1',
+    method: 'setStatus',
+    statusKey: 'mcp',
+    statusText: 'ok',
+  });
+  write({
+    type: 'tool_execution_start',
+    toolCallId: 'tc-1',
+    toolName: 'read',
+    args: { path: 'README.md' },
+  });
+  write({
+    type: 'tool_execution_end',
+    toolCallId: 'tc-1',
+    toolName: 'read',
+    result: { content: [{ type: 'text', text: 'readme content' }] },
+    isError: false,
+  });
+  const imageCount = Array.isArray(cmd.images) ? cmd.images.length : 0;
+  const reply = `echo:${msg}|model:${currentModel.provider}/${currentModel.id}|think:${thinkingLevel}|imgs:${imageCount}|turns:${history.length}|u2028:\u2028:end`;
+  write({
+    type: 'message_update',
+    usage: {},
+    assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: reply },
+  });
+  write({
+    type: 'message_end',
+    message: {
+      role: 'assistant',
+      stopReason: 'stop',
+      usage: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, cost: { total: 0.001 } },
+    },
+  });
+  write({ type: 'agent_settled', aborted: false });
+}
+
 function handleCommand(cmd) {
   const { id, type } = cmd;
   switch (type) {
@@ -95,6 +219,10 @@ function handleCommand(cmd) {
         messageCount: history.length,
         pendingMessageCount: 0,
       });
+      if (process.env.PI_FAKE_EXIT_AFTER_STATE === '1') {
+        exitingAfterState = true;
+        process.stdout.write('', () => process.exit(7));
+      }
       break;
 
     case 'get_available_models':
@@ -166,26 +294,50 @@ function handleCommand(cmd) {
       respond(id, type, true, { disposition: 'queued' });
       break;
 
-    case 'abort':
+    case 'abort': {
+      const active = activeTimer !== null || toolTimer !== null;
       if (activeTimer) {
         clearTimeout(activeTimer);
         activeTimer = null;
+      }
+      if (toolTimer) {
+        clearTimeout(toolTimer);
+        toolTimer = null;
+      }
+      if (active) {
         respond(id, type, true);
-        if (process.env.PI_FAKE_ZERO_USAGE_ON_ABORT === '1') {
-          write({
-            type: 'message_end',
-            message: {
-              role: 'assistant',
-              stopReason: 'aborted',
-              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
-            },
-          });
+        const finishAbort = () => {
+          abortPending = false;
+          if (process.env.PI_FAKE_ZERO_USAGE_ON_ABORT === '1') {
+            write({
+              type: 'message_end',
+              message: {
+                role: 'assistant',
+                stopReason: 'aborted',
+                usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+              },
+            });
+          }
+          write({ type: 'agent_settled', aborted: true });
+          const queued = queuedPrompts;
+          queuedPrompts = [];
+          for (const queuedCmd of queued) runPrompt(queuedCmd, true);
+        };
+        const delay = Number(process.env.PI_FAKE_ABORT_DELAY_MS ?? '0');
+        if (delay > 0) {
+          abortPending = true;
+          abortTimer = setTimeout(() => {
+            abortTimer = null;
+            finishAbort();
+          }, delay);
+        } else {
+          finishAbort();
         }
-        write({ type: 'agent_settled', aborted: true });
       } else {
         respond(id, type, true);
       }
       break;
+    }
 
     case 'extension_ui_response':
       if (pendingUiResolve) {
@@ -195,97 +347,14 @@ function handleCommand(cmd) {
       }
       break;
 
-    case 'prompt': {
-      const msg = String(cmd.message ?? '');
-      if (msg.startsWith('/handled')) {
-        respond(id, type, true, { disposition: 'handled' });
+    case 'prompt':
+      if (abortPending) {
+        respond(id, type, true, { disposition: 'started' });
+        queuedPrompts.push(cmd);
         break;
       }
-      respond(id, type, true, { disposition: 'started' });
-      history.push(msg);
-
-      if (msg.includes('[confirm]')) {
-        write({ type: 'agent_start' });
-        write({
-          type: 'extension_ui_request',
-          id: 'confirm-1',
-          method: 'confirm',
-          title: 'Run step?',
-          message: 'Allow simulated step',
-        });
-        pendingUiResolve = (uiResp) => {
-          const text = uiResp.confirmed ? 'confirmed!' : 'denied!';
-          write({
-            type: 'message_update',
-            usage: {},
-            assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text },
-          });
-          write({
-            type: 'message_end',
-            message: {
-              role: 'assistant',
-              stopReason: 'stop',
-              usage: { input: 5, output: 2, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
-            },
-          });
-          write({ type: 'agent_settled', aborted: false });
-        };
-        break;
-      }
-
-      if (msg.includes('[slow]')) {
-        write({ type: 'agent_start' });
-        write({
-          type: 'message_update',
-          usage: {},
-          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'working...' },
-        });
-        activeTimer = setTimeout(() => {
-          activeTimer = null;
-          write({ type: 'agent_settled', aborted: false });
-        }, 5000);
-        break;
-      }
-
-      write({ type: 'agent_start' });
-      write({
-        type: 'extension_ui_request',
-        id: 'status-1',
-        method: 'setStatus',
-        statusKey: 'mcp',
-        statusText: 'ok',
-      });
-      write({
-        type: 'tool_execution_start',
-        toolCallId: 'tc-1',
-        toolName: 'read',
-        args: { path: 'README.md' },
-      });
-      write({
-        type: 'tool_execution_end',
-        toolCallId: 'tc-1',
-        toolName: 'read',
-        result: { content: [{ type: 'text', text: 'readme content' }] },
-        isError: false,
-      });
-      const imageCount = Array.isArray(cmd.images) ? cmd.images.length : 0;
-      const reply = `echo:${msg}|model:${currentModel.provider}/${currentModel.id}|think:${thinkingLevel}|imgs:${imageCount}|turns:${history.length}|u2028:\u2028:end`;
-      write({
-        type: 'message_update',
-        usage: {},
-        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: reply },
-      });
-      write({
-        type: 'message_end',
-        message: {
-          role: 'assistant',
-          stopReason: 'stop',
-          usage: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, cost: { total: 0.001 } },
-        },
-      });
-      write({ type: 'agent_settled', aborted: false });
+      runPrompt(cmd, false);
       break;
-    }
 
     default:
       respond(id, type, false, `unknown command: ${type}`);
@@ -293,6 +362,7 @@ function handleCommand(cmd) {
 }
 
 process.stdin.on('data', (chunk) => {
+  if (exitingAfterState) return;
   buf += decoder.write(chunk);
   let nl = buf.indexOf('\n');
   while (nl !== -1) {
@@ -311,5 +381,7 @@ process.stdin.on('data', (chunk) => {
 
 process.stdin.on('end', () => {
   if (activeTimer) clearTimeout(activeTimer);
+  if (toolTimer) clearTimeout(toolTimer);
+  if (abortTimer) clearTimeout(abortTimer);
   process.exit(0);
 });

@@ -16,6 +16,8 @@ export interface PiRpcClient {
   respondUi(response: Record<string, unknown>): void;
   onEvent(handler: (record: Record<string, unknown>) => void): void;
   onUiRequest(handler: (record: Record<string, unknown>) => void): void;
+  /** False once the transport is closed or stdout EOF/child exit latched. */
+  isOpen(): boolean;
   readonly exited: Promise<number>;
   close(): Promise<void>;
 }
@@ -80,6 +82,7 @@ export function startPiRpc(
     },
 
     exited: transport.exited,
+    isOpen: () => transport.isOpen(),
     close: () => transport.close(),
   };
 }
