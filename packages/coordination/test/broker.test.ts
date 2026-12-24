@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -206,5 +206,38 @@ test('broker: participants cannot address another root or inspect another inbox'
     await host.close();
     await service.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('host close unlinks owned descriptor and token, but leaves files owned by another host', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-coord-host-close-'));
+  const stateDir = join(dir, 'state');
+  const service = createCoordService({ path: coordDbPath(stateDir) });
+  const host = await startCoordHost({ service, stateDir, mode: 'daemon', cwd: dir });
+  try {
+    assert.equal(await readFile(host.paths.token, 'utf8').then((value) => value.includes(host.token)), true);
+    await host.close();
+    await assert.rejects(() => stat(host.paths.descriptor), { code: 'ENOENT' });
+    await assert.rejects(() => stat(host.paths.token), { code: 'ENOENT' });
+  } finally {
+    await service.close();
+  }
+
+  const stateDir2 = join(dir, 'state2');
+  const service2 = createCoordService({ path: coordDbPath(stateDir2) });
+  const host2 = await startCoordHost({ service: service2, stateDir: stateDir2, mode: 'daemon', cwd: dir });
+  try {
+    const otherDescriptor = {
+      ...host2.descriptor,
+      pid: process.pid + 1,
+    };
+    await writeFile(host2.paths.descriptor, `${JSON.stringify(otherDescriptor)}\n`, 'utf8');
+    await host2.close();
+    const descriptorAfter = JSON.parse(await readFile(host2.paths.descriptor, 'utf8')) as { pid: number };
+    assert.equal(descriptorAfter.pid, process.pid + 1);
+    assert.equal((await readFile(host2.paths.token, 'utf8')).includes(host2.token), true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await service2.close();
   }
 });

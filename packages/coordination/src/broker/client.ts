@@ -12,7 +12,8 @@ import {
   BrokerTimeoutError,
   brokerFailureToCoordError,
 } from '../errors.ts';
-import { CoordError, type CoordErrorCode, type CoordEvent, type CoordMessage } from '../types.ts';
+import { CoordError } from '../types.ts';
+import { parseResponseLine } from './client-framing.ts';
 import { type CoordRequestFrame, type CoordResponseFrame, parseTcpEndpoint } from './types.ts';
 
 export interface CoordClientOptions {
@@ -27,40 +28,6 @@ export interface CoordClient {
 }
 
 let requestCounter = 0;
-
-type ParsedResponse =
-  | { readonly kind: 'skip' }
-  | { readonly kind: 'done'; readonly frame: CoordResponseFrame }
-  | { readonly kind: 'invalid'; readonly reason: string };
-
-/** Interpret one NDJSON response line for request `id`. */
-function parseResponseLine(line: string, id: string): ParsedResponse {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    return { kind: 'invalid', reason: 'broker returned invalid JSON response' };
-  }
-  const record =
-    typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  const errFrame = (): CoordResponseFrame => ({
-    id,
-    kind: 'err',
-    code: typeof record['code'] === 'string' ? (record['code'] as CoordErrorCode) : 'INVALID_STATE',
-    message: typeof record['message'] === 'string' ? record['message'] : '',
-  });
-  if (record['id'] === '' && record['kind'] === 'err') return { kind: 'done', frame: errFrame() };
-  if (record['id'] !== id) return { kind: 'skip' };
-  const kind = record['kind'];
-  if (kind === 'ok') return { kind: 'done', frame: { id, kind: 'ok', result: record['result'] } };
-  if (kind === 'err') return { kind: 'done', frame: errFrame() };
-  if (kind === 'event') {
-    return { kind: 'done', frame: { id, kind: 'event', data: record['data'] as CoordEvent | CoordMessage } };
-  }
-  return { kind: 'invalid', reason: 'broker returned an unknown response frame' };
-}
 
 /**
  * One broker RPC as a scoped Effect: the socket is an acquired resource whose

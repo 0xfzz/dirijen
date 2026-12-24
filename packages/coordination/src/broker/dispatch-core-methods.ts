@@ -2,7 +2,7 @@
  * Declarative broker method registry and request dispatch.
  */
 import { errorMessage } from '@dirijen/protocol';
-import { isDescendant } from '../authority.ts';
+import { isDescendant } from '../authority-descendant.ts';
 import { COORD_ASK_EVENT_TYPES, isRecipeEventType } from '../events.ts';
 import {
   type CatalogMatchInput,

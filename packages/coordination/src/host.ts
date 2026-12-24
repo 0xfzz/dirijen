@@ -22,18 +22,11 @@ import {
 } from '@dirijen/platform/fs';
 import { Cause, Clock, Context, Effect, Fiber } from 'effect';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
+import { type CoordHostDescriptor, parseCoordHostDescriptor } from './host-descriptor.ts';
 import { type CoordService, ensureCoordinatorParticipant } from './service.ts';
 import { ALL_COORD_SCOPES, CoordError, type Participant } from './types.ts';
 
-export interface CoordHostDescriptor {
-  readonly version: 1;
-  readonly pid: number;
-  readonly mode: 'web' | 'daemon';
-  readonly transport: 'unix' | 'pipe' | 'tcp';
-  readonly endpoint: string;
-  readonly startedAt: number;
-  readonly webUrl?: string;
-}
+export type { CoordHostDescriptor };
 
 export interface CoordHostPaths {
   readonly descriptor: string;
@@ -66,39 +59,11 @@ export function coordHostPaths(stateDir: string): CoordHostPaths {
   };
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 export function readCoordHostDescriptor(stateDir: string): CoordHostDescriptor | null {
   const path = coordHostPath(stateDir);
   if (!existsSync(path)) return null;
   try {
-    const parsed: unknown = readJsonFileSync(path);
-    const record = asRecord(parsed);
-    if (record === null) return null;
-    const version = record['version'];
-    const pid = record['pid'];
-    const mode = record['mode'];
-    const transport = record['transport'];
-    const endpoint = record['endpoint'];
-    const startedAt = record['startedAt'];
-    const webUrl = record['webUrl'];
-    if (version !== 1 || typeof pid !== 'number') return null;
-    if (mode !== 'web' && mode !== 'daemon') return null;
-    if (transport !== 'unix' && transport !== 'pipe' && transport !== 'tcp') return null;
-    if (typeof endpoint !== 'string' || typeof startedAt !== 'number') return null;
-    return {
-      version: 1,
-      pid,
-      mode,
-      transport,
-      endpoint,
-      startedAt,
-      ...(typeof webUrl === 'string' ? { webUrl } : {}),
-    };
+    return parseCoordHostDescriptor(readJsonFileSync(path));
   } catch {
     return null;
   }
@@ -301,10 +266,12 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
       }
       await server.close();
       const ownsFiles = () => readCoordHostDescriptor(stateDir)?.pid === process.pid;
-      unlinkIfOwned(paths.descriptor, ownsFiles);
-      unlinkIfOwned(paths.token, ownsFiles);
+      const owned = ownsFiles();
+      if (!owned) return;
+      unlinkIfOwned(paths.descriptor, () => true);
+      unlinkIfOwned(paths.token, () => true);
       if (transport === 'unix') {
-        unlinkIfOwned(paths.socket, ownsFiles);
+        unlinkIfOwned(paths.socket, () => true);
       }
     },
   };

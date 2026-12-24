@@ -6,7 +6,7 @@ import type { CoordStore } from './store.ts';
 import { CoordError, type Participant, type ParticipantId, type ParticipantState } from './types.ts';
 
 export const PARTICIPANT_TRANSITIONS: Readonly<Record<ParticipantState, readonly ParticipantState[]>> = {
-  queued: ['running', 'cancelled'],
+  queued: ['running', 'failed', 'cancelled'],
   running: ['waiting', 'blocked', 'completed', 'failed', 'cancelled'],
   waiting: ['running', 'blocked', 'completed', 'failed', 'cancelled'],
   blocked: ['running', 'failed', 'cancelled'],

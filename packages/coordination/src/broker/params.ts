@@ -1,7 +1,7 @@
 /**
  * Broker request parameter parsing and address/root checks.
  */
-import { channelAddress, isChannelAddress, participantAddress } from '../ids.ts';
+import { channelAddress, isChannelAddress, participantAddress } from '../address.ts';
 import type { CoordService } from '../service.ts';
 import {
   type Address,

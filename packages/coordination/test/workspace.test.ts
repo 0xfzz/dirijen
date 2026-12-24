@@ -4,7 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CoordError, coordDbPath, createCoordService, type ParticipantId } from '../src/index.ts';
+import {
+  CoordError,
+  coordDbPath,
+  createCoordService,
+  type ParticipantId,
+  participantAddress,
+} from '../src/index.ts';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -116,6 +122,64 @@ test('workspace: parallel isolated edits, base-relative diff, serialized merge, 
     const resC = await service.workspace.integrate(leaseC, { strategy: 'merge' });
     assert.equal(resC.status, 'conflict');
     assert.equal(existsSync(leaseC.worktreePath), true, 'conflict preserves worktree');
+  } finally {
+    await service.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('integrateWorkspace serializes concurrent callers and marks the lease once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-ws-int-lock-'));
+  const stateDir = join(dir, 'state');
+  const repo = initTempRepo(dir);
+  const service = createCoordService({ path: coordDbPath(stateDir), stateDir });
+  try {
+    const participantId = 'p_worker_int' as ParticipantId;
+    const rootId = 'p_root' as ParticipantId;
+    const lease = await service.workspace.create({
+      rootCwd: repo,
+      participantId,
+      rootId,
+      slug: 'worker-int',
+    });
+    const timestamp = Date.now();
+    service.store.putParticipant({
+      id: participantId,
+      address: participantAddress(participantId),
+      rootId,
+      parentId: rootId,
+      depth: 1,
+      role: 'worker',
+      sessionId: null,
+      adapterId: null,
+      model: null,
+      cwd: repo,
+      state: 'completed',
+      turnCount: 0,
+      workspace: lease,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    writeFileSync(join(lease.worktreePath, 'integrated.txt'), 'hello from worker\n', 'utf8');
+
+    const outcomes = await Promise.allSettled([
+      service.integrateWorkspace(participantId, { strategy: 'merge' }),
+      service.integrateWorkspace(participantId, { strategy: 'merge' }),
+    ]);
+    const fulfilled = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+    const rejected = outcomes.filter((outcome) => outcome.status === 'rejected');
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    const reason = rejected[0]?.status === 'rejected' ? rejected[0].reason : undefined;
+    assert.ok(reason instanceof CoordError && reason.code === 'INVALID_STATE');
+    assert.equal(readFileSync(join(repo, 'integrated.txt'), 'utf8'), 'hello from worker\n');
+    const persisted = service.store.getWorkspaceByParticipant(participantId);
+    assert.notEqual(persisted?.integratedAt, null);
+    const integratedEvents = service.store.readEvents({
+      rootId,
+      types: ['workspace.integrated'],
+    }).events;
+    assert.equal(integratedEvents.length, 1);
   } finally {
     await service.close();
     rmSync(dir, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { SqlDatabase, SqlDriver } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
 import type { Clock } from 'effect';
@@ -104,6 +104,20 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   });
   const now = opts.now;
   const stateDir = opts.stateDir ?? (opts.path !== undefined ? dirname(opts.path) : undefined);
+  const integrationLocks = new Map<string, Promise<unknown>>();
+  const withIntegrationLock = async <T>(rootCwd: string, fn: () => Promise<T>): Promise<T> => {
+    const key = resolve(rootCwd);
+    const prev = integrationLocks.get(key) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    integrationLocks.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (integrationLocks.get(key) === next) {
+        integrationLocks.delete(key);
+      }
+    }
+  };
 
   const journal = createJournal({
     store,
@@ -242,64 +256,80 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       await watch.reconcileOnBoot();
     },
     async integrateWorkspace(participantId, integrateOpts) {
-      const target = store.getParticipant(participantId);
-      if (!target) {
-        throw new CoordError('PARTICIPANT_NOT_FOUND', `no participant '${participantId}'`);
-      }
-      const lease = target.workspace ?? store.getWorkspaceByParticipant(target.id);
-      if (!lease) {
-        throw new CoordError('WORKTREE_UNAVAILABLE', `participant '${target.id}' has no isolated workspace`);
-      }
-      if (lease.integratedAt !== null) {
-        throw new CoordError('INVALID_STATE', `workspace '${lease.id}' was already integrated or discarded`);
-      }
-      if (opts.hooks?.beforeIntegrate !== undefined) {
-        const decision = await opts.hooks.beforeIntegrate({
-          participant: target,
-          lease,
-          strategy: integrateOpts.strategy,
-        });
-        if (decision?.cancel === true) {
-          throw new CoordError('UNAUTHORISED', decision.reason ?? 'integration cancelled by hook');
+      const readTargetAndLease = (): {
+        target: Participant;
+        lease: NonNullable<Participant['workspace']>;
+      } => {
+        const target = store.getParticipant(participantId);
+        if (!target) {
+          throw new CoordError('PARTICIPANT_NOT_FOUND', `no participant '${participantId}'`);
         }
-      }
-
-      const result = await workspace.integrate(lease, integrateOpts);
-      const ts = (now ?? (() => Date.now()))();
-
-      if (result.status !== 'conflict' && integrateOpts.dryRun !== true) {
-        store.transaction(() => {
-          store.markWorkspaceIntegrated(lease.id, ts);
-          const freshTarget = store.getParticipant(target.id);
-          if (freshTarget !== null) {
-            store.putParticipant({
-              ...freshTarget,
-              workspace: { ...(freshTarget.workspace ?? lease), integratedAt: ts },
-              updatedAt: ts,
-            });
+        const lease = target.workspace ?? store.getWorkspaceByParticipant(target.id);
+        if (!lease) {
+          throw new CoordError(
+            'WORKTREE_UNAVAILABLE',
+            `participant '${target.id}' has no isolated workspace`,
+          );
+        }
+        return { target, lease };
+      };
+      const initial = readTargetAndLease();
+      return withIntegrationLock(initial.lease.rootCwd, async () => {
+        const { target, lease } = readTargetAndLease();
+        if (lease.integratedAt !== null) {
+          throw new CoordError(
+            'INVALID_STATE',
+            `workspace '${lease.id}' was already integrated or discarded`,
+          );
+        }
+        if (opts.hooks?.beforeIntegrate !== undefined) {
+          const decision = await opts.hooks.beforeIntegrate({
+            participant: target,
+            lease,
+            strategy: integrateOpts.strategy,
+          });
+          if (decision?.cancel === true) {
+            throw new CoordError('UNAUTHORISED', decision.reason ?? 'integration cancelled by hook');
           }
-        });
-        await journal.append({
-          type: integrateOpts.strategy === 'discard' ? 'workspace.discarded' : 'workspace.integrated',
-          rootId: target.rootId,
-          subjectId: target.id,
-          data: { workspaceId: lease.id, strategy: integrateOpts.strategy, status: result.status },
-        });
-      }
+        }
 
-      if (integrateOpts.dryRun !== true && opts.hooks?.afterIntegrate !== undefined) {
-        await opts.hooks.afterIntegrate({
-          participant: target,
-          lease,
-          strategy: integrateOpts.strategy,
-          status: result.status,
-        });
-      }
+        const result = await workspace.integrate(lease, integrateOpts);
+        const ts = (now ?? (() => Date.now()))();
 
-      if (result.status === 'conflict' && integrateOpts.dryRun !== true) {
-        throw new CoordError('WORKTREE_CONFLICT', result.message ?? 'worktree integration conflict');
-      }
-      return result;
+        if (result.status !== 'conflict' && integrateOpts.dryRun !== true) {
+          store.transaction(() => {
+            store.markWorkspaceIntegrated(lease.id, ts);
+            const freshTarget = store.getParticipant(target.id);
+            if (freshTarget !== null) {
+              store.putParticipant({
+                ...freshTarget,
+                workspace: { ...(freshTarget.workspace ?? lease), integratedAt: ts },
+                updatedAt: ts,
+              });
+            }
+          });
+          await journal.append({
+            type: integrateOpts.strategy === 'discard' ? 'workspace.discarded' : 'workspace.integrated',
+            rootId: target.rootId,
+            subjectId: target.id,
+            data: { workspaceId: lease.id, strategy: integrateOpts.strategy, status: result.status },
+          });
+        }
+
+        if (integrateOpts.dryRun !== true && opts.hooks?.afterIntegrate !== undefined) {
+          await opts.hooks.afterIntegrate({
+            participant: target,
+            lease,
+            strategy: integrateOpts.strategy,
+            status: result.status,
+          });
+        }
+
+        if (result.status === 'conflict' && integrateOpts.dryRun !== true) {
+          throw new CoordError('WORKTREE_CONFLICT', result.message ?? 'worktree integration conflict');
+        }
+        return result;
+      });
     },
     launchOverrideForSession: (sessionId) => participants.launchOverrideForSession(sessionId),
     setEndpointResolver: (fn) => participants.setEndpointResolver(fn),

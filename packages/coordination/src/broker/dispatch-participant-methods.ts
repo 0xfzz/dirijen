@@ -1,5 +1,5 @@
-import { isDescendant } from '../authority.ts';
-import { isChannelAddress, participantAddress } from '../ids.ts';
+import { isChannelAddress, participantAddress } from '../address.ts';
+import { isDescendant } from '../authority-descendant.ts';
 import {
   CoordError,
   type CoordMessage,

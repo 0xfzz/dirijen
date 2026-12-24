@@ -116,6 +116,7 @@ test('hardening: FSM rejects terminal self-transitions; re-prompt clears reportS
   assert.equal(canTransitionParticipant('failed', 'failed'), false);
   assert.equal(canTransitionParticipant('cancelled', 'cancelled'), false);
   assert.equal(canTransitionParticipant('running', 'running'), true);
+  assert.equal(canTransitionParticipant('queued', 'failed'), true);
 
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-fsm-'));
   const stateDir = join(dir, 'state');
@@ -717,11 +718,23 @@ test('primitives: Run isolation, idempotency, P10 Run Store CAS, shared channels
       dependsOn: [c1.id],
       onDepFailure: 'cancel',
     });
+    const cFailed = await service.participants.spawn({
+      profileId: 'worker',
+      cwd: repo,
+      rootId: run.id,
+      role: 'child-failed',
+      brief: 'Child failed on dependency',
+      dependsOn: [c1.id],
+    });
     assert.equal(c2.state, 'queued');
+    assert.equal(cFailed.state, 'queued');
     await service.participants.cancel(c1.id, 'abort_parent');
     // Dependent c2 must auto-cancel when c1 fails/cancels!
     const settledC2 = await service.participants.get(c2.id);
     assert.equal(settledC2?.state, 'cancelled');
+    // Default/fail dependency policy promotes the queued participant to failed.
+    const settledCFailed = await service.participants.get(cFailed.id);
+    assert.equal(settledCFailed?.state, 'failed');
 
     const barrierCursor = await service.journal.head();
     const b1 = await service.participants.spawn({

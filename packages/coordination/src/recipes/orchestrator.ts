@@ -9,6 +9,7 @@ import type {
   Participant,
   ParticipantId,
 } from '../types.ts';
+import { cleanupRecipeFailure } from './cleanup.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface OrchestratorTask {
@@ -188,15 +189,7 @@ export async function runOrchestrator(
       }
     }
   } catch (error) {
-    for (const p of spawned) {
-      const latest = await ports.participants.get(p.id);
-      if (latest && !isTerminalParticipantState(latest.state)) {
-        await ports.participants.cancel(latest.id, 'orchestrator_aborted', { cascade: true }).catch(() => {});
-      }
-    }
-    if (ports.runs !== undefined) {
-      await ports.runs.close(rootId, 'failed').catch(() => {});
-    }
+    await cleanupRecipeFailure(ports, rootId, spawned, 'orchestrator_aborted');
     throw error;
   }
 }

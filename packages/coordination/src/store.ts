@@ -20,6 +20,7 @@ import { createParticipantsStore } from './store/participants.ts';
 import { createRunsStore } from './store/runs.ts';
 import { chmodDbBestEffort, runMigrations } from './store/schema.ts';
 import { createStateStore } from './store/state.ts';
+import { createStoreTxRunner } from './store/tx-runner.ts';
 import { createWorkspacesStore } from './store/workspaces.ts';
 
 export type { LeaseRecord, QueuedBriefPayload } from './store/rows.ts';
@@ -42,7 +43,6 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
     );
   const retainEvents = Math.max(1, Math.floor(opts.retainEvents ?? MAX_COORD_EVENTS));
   let walChmodDone = false;
-  let txDepth = 0;
   let closed = false;
 
   if (!opts.readonly) {
@@ -70,77 +70,11 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
     }
   };
 
-  const transaction = <T>(fn: () => T): T => {
-    if (opts.readonly) return fn();
-    if (txDepth > 0) {
-      const sp = `coord_sp_${txDepth}`;
-      txDepth += 1;
-      db.exec(`SAVEPOINT ${sp};`);
-      try {
-        const result = fn();
-        db.exec(`RELEASE SAVEPOINT ${sp};`);
-        return result;
-      } catch (error) {
-        try {
-          db.exec(`ROLLBACK TO SAVEPOINT ${sp};`);
-          db.exec(`RELEASE SAVEPOINT ${sp};`);
-        } catch {
-          // Best effort savepoint rollback.
-        }
-        throw error;
-      } finally {
-        txDepth -= 1;
-      }
-    }
-    txDepth += 1;
-    db.exec('BEGIN IMMEDIATE;');
-    try {
-      const result = fn();
-      db.exec('COMMIT;');
-      ensureSidecarPerms();
-      return result;
-    } catch (error) {
-      try {
-        db.exec('ROLLBACK;');
-      } catch {
-        // Best effort rollback; the original error is more useful.
-      }
-      throw error;
-    } finally {
-      txDepth -= 1;
-    }
-  };
-
-  const readSnapshot = <T>(fn: () => T): T => {
-    if (txDepth > 0) return fn();
-    txDepth += 1;
-    let began = false;
-    try {
-      try {
-        db.exec('BEGIN;');
-        began = true;
-      } catch {
-        // Readonly or nested connections that refuse BEGIN run unwrapped once.
-        return fn();
-      }
-      try {
-        const result = fn();
-        db.exec('COMMIT;');
-        return result;
-      } catch (error) {
-        if (began) {
-          try {
-            db.exec('ROLLBACK;');
-          } catch {
-            // Ignore rollback failure on read snapshot.
-          }
-        }
-        throw error;
-      }
-    } finally {
-      txDepth -= 1;
-    }
-  };
+  const { transaction, readSnapshot } = createStoreTxRunner({
+    db,
+    readonly: opts.readonly === true,
+    ensureSidecarPerms,
+  });
 
   const ctx: CoordStoreContext = {
     db,

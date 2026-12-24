@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Address, LeaseId, MessageId, ParticipantId, WorkspaceId } from './types.ts';
+import type { LeaseId, MessageId, ParticipantId, WorkspaceId } from './types.ts';
 
 function token(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`;
@@ -21,20 +21,4 @@ export function newWorkspaceId(): WorkspaceId {
   return token('ws') as WorkspaceId;
 }
 
-export function participantAddress(id: ParticipantId): Address {
-  return `agent:${id}` as Address;
-}
-
-const CHANNEL_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
-
-export function channelAddress(slug: string): Address {
-  const cleaned = slug.startsWith('channel:') ? slug.slice('channel:'.length).trim() : slug.trim();
-  if (!CHANNEL_SLUG_RE.test(cleaned)) {
-    throw new Error(`invalid channel slug '${slug}'`);
-  }
-  return `channel:${cleaned}` as Address;
-}
-
-export function isChannelAddress(address: string): boolean {
-  return address.startsWith('channel:');
-}
+export { channelAddress, isChannelAddress, participantAddress } from './address.ts';

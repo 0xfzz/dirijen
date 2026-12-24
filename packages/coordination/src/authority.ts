@@ -8,6 +8,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
+import { isDescendant } from './authority-descendant.ts';
 import { newLeaseId } from './ids.ts';
 import { type CoordStore, type LeaseRecord, leaseClaimsFromRecord } from './store.ts';
 import {
@@ -179,22 +180,7 @@ function minOptionalPositiveCap(
   return parentVal ?? checkedReq;
 }
 
-/** Walk `parentId` links (bounded by `maxHops`) to verify multi-hop ownership. */
-export function isDescendant(
-  store: Pick<CoordStore, 'getParticipant'>,
-  ancestorId: ParticipantId,
-  targetId: ParticipantId,
-  maxHops = CAP_CEILINGS.maxDepth + 2,
-): boolean {
-  let currentId: ParticipantId | null = targetId;
-  for (let hop = 0; hop <= maxHops && currentId !== null; hop += 1) {
-    if (currentId === ancestorId) return true;
-    const participant = store.getParticipant(currentId);
-    if (participant === null) return false;
-    currentId = participant.parentId;
-  }
-  return false;
-}
+export { isDescendant };
 
 const DANGEROUS_EXTRA_ENV_KEYS = new Set([
   'PATH',
