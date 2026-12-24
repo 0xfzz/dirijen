@@ -38,6 +38,12 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
   `~/.gemini/<app>/conversations/<id>.db`).
 - MCP discovery (`src/agy-mcp.ts`, reading `~/.gemini/antigravity/mcp_config.json` with
   `agy mcp list` fallback and secret redaction).
+- Background `run_command` tasks: the still-running result opens `task.started`
+  (with the reported task id/description), the injected finished/cancelled system
+  message closes `task.finished` (a "stabilized" wake stays open).
+- Subagent tools: agy exposes `invoke_subagent` / `manage_subagents` as ordinary
+  ACP tool calls (it has no child-session frame channel over ACP), so those render
+  as tool cards rather than separate `subagent` blocks.
 
 ## Tests
 
