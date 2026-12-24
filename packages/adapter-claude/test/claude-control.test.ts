@@ -139,6 +139,26 @@ test('a refusal is a deny, not an empty answer set the model would read as a rep
   }
 });
 
+test('a prototype-named question never resolves an inherited answer value', () => {
+  const draft = claudeControl.ask(
+    askFrame('AskUserQuestion', { questions: [{ question: 'constructor', header: 'Mine' }] }),
+  );
+  assert.ok(draft);
+  const noOwnValue = asControlReply(claudeReply(draft, { type: 'answers', values: {} }));
+  assert.equal(
+    noOwnValue.response.response.behavior,
+    'deny',
+    'Object.prototype.constructor is not a valid answer',
+  );
+  const ownValue = asControlReply(
+    claudeReply(draft, { type: 'answers', values: { constructor: 'own answer' } }),
+  );
+  assert.equal(ownValue.response.response.behavior, 'allow');
+  const answers = updatedInput(ownValue)?.answers;
+  assert.ok(answers && Object.hasOwn(answers, 'constructor'));
+  assert.equal(answers['constructor'], 'own answer');
+});
+
 // --- permissions and plans ---------------------------------------------------
 
 test('a tool approval becomes a permission draft that allow/deny answers', () => {

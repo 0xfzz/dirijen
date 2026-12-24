@@ -108,6 +108,13 @@ test('a listing reports each session its OWN directory', async () => {
         'utf8',
       );
     }
+    // A transcript file named only ".jsonl" has no native id and must not be
+    // surfaced as an empty-id, unimportable session.
+    await writeFile(
+      join(home, '.claude', 'projects', encodeProjectDir('/home/me/alpha'), '.jsonl'),
+      `${line({ type: 'last-prompt', lastPrompt: 'nameless' })}\n`,
+      'utf8',
+    );
 
     const all = await listClaudeSessions({ env: { HOME: home } });
     assert.equal(all.length, 2);

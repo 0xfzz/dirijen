@@ -50,6 +50,13 @@ Also implemented in this wrapper:
 - **Model catalogue & context accounting:** `models.known` lists concrete Claude IDs plus
   `opus`, `sonnet`, `haiku`, and `fable` aliases; per-turn `usage.contextTokens` sums turn
   input + cache tokens while `usage.contextWindow` comes from `modelUsage`.
+- **Subagents & background tasks:** `--forward-subagent-text` forwards subagent
+  text/thinking/tool frames with `parent_tool_use_id`; those frames are tagged with
+  that `agentId` so child work stays out of the main thread, and `system/task_*`
+  frames map subagent lifetimes (`subagent.started`/`finished`, progress as
+  `tool.progress`) plus background shell/monitor/workflow tasks
+  (`task.started`/`updated`/`finished`). `stopTask` uses the CLI's `stop_task`
+  control request (`capabilities.tasks`).
 - **Fork, MCP & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`,
   plus MCP discovery/redaction in `src/claude-mcp.ts` (`extractClaudeMcpServers`,
   `listClaudeMcpServers` from `~/.claude.json` and `<cwd>/.mcp.json`).

@@ -43,6 +43,7 @@ import {
   listClaudeMcpServers,
 } from './claude-mcp.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
+import { claudeTaskRules } from './claude-tasks.ts';
 
 /** `message.content[0]` — every capture shows exactly one block per message. */
 const block = (line: Line): unknown => get(line, 'message', 'content', 0);
@@ -244,7 +245,7 @@ export const claudeSpec: ExecAdapterSpec = {
 
   // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
   // from the spec fields below, so they cannot claim more than the CLI accepts.
-  capabilities: { streaming: true, resume: true },
+  capabilities: { streaming: true, resume: true, tasks: true },
 
   // `--effort` takes a fixed documented set (`claude --help`): low, medium,
   // high, xhigh, max. Stated here so a client can offer the levels before a
@@ -252,7 +253,7 @@ export const claudeSpec: ExecAdapterSpec = {
   effortLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }, { id: 'xhigh' }, { id: 'max' }],
 
   launch: {
-    argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose'],
+    argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose', '--forward-subagent-text'],
     prompt: { via: 'stdin' },
     resume: { flag: '--resume' },
     model: { flag: '--model' },
@@ -349,7 +350,7 @@ export const claudeSpec: ExecAdapterSpec = {
     {
       event: 'text.delta',
       when: (l) => l['type'] === 'assistant' && blockType(l) === 'text',
-      set: { text: (l) => str(get(block(l), 'text')) },
+      set: { text: (l) => str(get(block(l), 'text')), agentId: (l) => str(l['parent_tool_use_id']) },
     },
     // An EMPTY thinking block is emitted when thinking is on but produced
     // nothing; dropping it keeps the transcript clean instead of showing a blank card.
@@ -364,7 +365,10 @@ export const claudeSpec: ExecAdapterSpec = {
     {
       event: 'thinking.delta',
       when: (l) => l['type'] === 'assistant' && blockType(l) === 'thinking',
-      set: { text: (l) => str(get(block(l), 'thinking')) },
+      set: {
+        text: (l) => str(get(block(l), 'thinking')),
+        agentId: (l) => str(l['parent_tool_use_id']),
+      },
     },
     {
       event: 'tool.call',
@@ -373,8 +377,11 @@ export const claudeSpec: ExecAdapterSpec = {
         id: (l) => str(get(block(l), 'id')),
         name: (l) => str(get(block(l), 'name')),
         input: (l) => get(block(l), 'input'),
+        agentId: (l) => str(l['parent_tool_use_id']),
       },
     },
+
+    ...claudeTaskRules,
 
     // --- known noise -------------------------------------------------------
     // Hooks, thinking-token estimates and rate-limit notices are bookkeeping, not
@@ -398,6 +405,7 @@ export const claudeSpec: ExecAdapterSpec = {
         id: (l) => str(get(block(l), 'tool_use_id')),
         status: () => 'failed',
         result: (l) => get(block(l), 'content'),
+        agentId: (l) => str(l['parent_tool_use_id']),
       },
     },
     {
@@ -407,6 +415,7 @@ export const claudeSpec: ExecAdapterSpec = {
         id: (l) => str(get(block(l), 'tool_use_id')),
         status: () => 'ok',
         result: (l) => get(block(l), 'content'),
+        agentId: (l) => str(l['parent_tool_use_id']),
       },
     },
 
@@ -495,6 +504,9 @@ export const claudeSpec: ExecAdapterSpec = {
    */
   usage: (line) => {
     if (line['type'] === 'assistant') {
+      // Forwarded subagent messages carry their own usage; counting it as the
+      // main conversation would make the context meter jump on child activity.
+      if (str(line['parent_tool_use_id']) !== undefined) return undefined;
       const messageUsage = obj(get(line, 'message', 'usage'));
       const tokens = promptTokensFrom(messageUsage);
       if (tokens === undefined) return undefined;
@@ -567,6 +579,11 @@ export const claudeSpec: ExecAdapterSpec = {
       type: 'control_request',
       request_id: requestId,
       request: { subtype: 'set_permission_mode', mode },
+    }),
+    stopTaskFrame: (requestId, taskId) => ({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'stop_task', task_id: taskId },
     }),
     response: claudeResponse,
   },

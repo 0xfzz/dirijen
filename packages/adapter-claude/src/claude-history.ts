@@ -20,12 +20,15 @@
 import { join } from 'node:path';
 import { pageNewestFirst, resolveConfigDir } from '@dirijen/exec';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from '@dirijen/platform/fs';
-import type { Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
-import { parseClaudeTranscript } from './claude-transcript.ts';
+import type { NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
+import { isSafeClaudeArtifactId, isSafeClaudeNativeId } from './claude-history-pure.ts';
+import { parseClaudeTranscript } from './claude-transcript-pure.ts';
+
+export { foldTranscript } from './claude-history-pure.ts';
 
 async function findTranscript(nativeId: string, env?: Record<string, string>): Promise<string | undefined> {
   // The id becomes a file name, so anything that could escape the folder is refused.
-  if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
+  if (!isSafeClaudeNativeId(nativeId)) return undefined;
   const configDir = resolveConfigDir({
     ...(env === undefined ? {} : { env }),
     envVar: 'CLAUDE_CONFIG_DIR',
@@ -49,14 +52,6 @@ async function findTranscript(nativeId: string, env?: Record<string, string>): P
   return undefined;
 }
 
-/**
- * The transcript text -> the thread a reader sees. Pure, so it is tested
- * without a disk; uses the normalized native parser.
- */
-export function foldTranscript(text: string, sessionId: string): Message[] {
-  return parseClaudeTranscript(text, sessionId).messages;
-}
-
 export const pageOf = pageNewestFirst;
 
 async function writeArtifacts(
@@ -67,7 +62,7 @@ async function writeArtifacts(
   await mkdir(artifactDir, { recursive: true, mode: 0o700 });
   await chmod(artifactDir, 0o700).catch(() => {});
   for (const artifact of parsed.artifacts) {
-    if (!/^artifact_[0-9a-f]+\.[A-Za-z0-9]+$/.test(artifact.id)) continue;
+    if (!isSafeClaudeArtifactId(artifact.id)) continue;
     const target = join(artifactDir, artifact.id);
     const bytes = Buffer.from(artifact.data, 'base64');
     await writeFile(target, bytes, { mode: 0o600 });
