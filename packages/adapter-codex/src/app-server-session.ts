@@ -14,8 +14,11 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
+import { childThreadEventFor, childThreadIdsFromItem } from './app-server-collab.ts';
 import {
   approvalDraft,
+  backgroundTerminalEvents,
+  backgroundTerminalsFromList,
   decisionFor,
   eventsFromNotification,
   SILENT_NOTIFICATIONS,
@@ -121,6 +124,21 @@ export async function openThread(
   let turnErrorSeen = false;
   let announced = false;
   let currentMcp: McpServerStatus[] = [];
+  let knownTerminals = new Set<string>();
+  const childThreads = new Set<string>();
+
+  const reconcileBackgroundTerminals = async (): Promise<AgentEvent[]> => {
+    let response: unknown;
+    try {
+      response = await rpc.request('thread/backgroundTerminals/list', { threadId }, { timeoutMs: 2_000 });
+    } catch {
+      // Older app servers may not expose background terminals; nothing to reconcile.
+      return [];
+    }
+    const diff = backgroundTerminalEvents(knownTerminals, backgroundTerminalsFromList(response));
+    knownTerminals = diff.next;
+    return diff.events;
+  };
 
   const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
     try {
@@ -136,7 +154,14 @@ export async function openThread(
     return currentMcp;
   };
 
+  const noteChildThreads = (params: unknown): void => {
+    const item = obj(obj(params)?.['item']);
+    if (!item) return;
+    for (const childThread of childThreadIdsFromItem(item)) childThreads.add(childThread);
+  };
+
   rpc.onNotification(({ method, params }) => {
+    noteChildThreads(params);
     if (method === 'mcpServer/startupStatus/updated') {
       const noteThread = threadOf(params);
       if (noteThread && noteThread !== threadId) return;
@@ -147,8 +172,20 @@ export async function openThread(
       }
       return;
     }
-    if (threadOf(params) !== threadId) return;
+    const noteThread = threadOf(params);
+    const childThread = noteThread !== undefined && noteThread !== threadId && childThreads.has(noteThread);
+    if (noteThread !== threadId && !childThread) return;
     const events = eventsFromNotification(method, params);
+    if (childThread && noteThread !== undefined) {
+      // Child agent threads stream their own items on the same connection; know
+      // which is which so child text/tools land in the subagent's messages and a
+      // child turn end never closes the parent turn.
+      for (const event of events) {
+        const childEvent = childThreadEventFor(event, noteThread);
+        if (childEvent !== null) queue.push(childEvent);
+      }
+      return;
+    }
     // A failed turn is reported once: if an error notification already said why, the
     // turn's own end adds nothing; if none did, its error is the reason.
     const turn = obj(obj(params)?.['turn']);
@@ -218,6 +255,7 @@ export async function openThread(
       if (liveMcp.length > 0) {
         events.push({ type: 'mcp.servers', servers: liveMcp });
       }
+      events.push(...(await reconcileBackgroundTerminals()));
       return events;
     },
 
@@ -245,6 +283,9 @@ export async function openThread(
         }
         for (;;) {
           const event = await next();
+          if (event.type === 'turn.completed') {
+            for (const extra of await reconcileBackgroundTerminals()) yield extra;
+          }
           yield event;
           if (event.type === 'turn.completed') return;
         }
@@ -286,6 +327,19 @@ export async function openThread(
 
     async rollback(target) {
       await rpc.request('thread/revert', { threadId, beforeTurnId: target.nativeTurnId ?? target.turnId });
+    },
+
+    async stopTask(taskId: string) {
+      const response = await rpc.request(
+        'thread/backgroundTerminals/terminate',
+        { threadId, processId: taskId },
+        { timeoutMs: 5_000 },
+      );
+      if (obj(response)?.['terminated'] !== true) {
+        throw new DirijenError('INVALID_STATE', `codex could not stop background terminal '${taskId}'`);
+      }
+      knownTerminals.delete(taskId);
+      queue.push({ type: 'task.finished', taskId, status: 'cancelled' });
     },
 
     async mcpServers() {

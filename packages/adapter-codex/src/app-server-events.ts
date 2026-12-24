@@ -18,7 +18,16 @@ import type {
   QuotaWindow,
   ToolKind,
 } from '@dirijen/protocol/adapter';
+import { collabAgentEvents, subAgentActivityEvents } from './app-server-collab.ts';
 import type { RpcServerRequest } from './rpc.ts';
+
+export {
+  type BackgroundTerminalInfo,
+  backgroundTerminalEvents,
+  backgroundTerminalsFromList,
+  childThreadEventFor,
+  childThreadIdsFromItem,
+} from './app-server-collab.ts';
 
 /** The four answers a command or file approval accepts, in the server's own words. */
 type Decision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
@@ -135,10 +144,8 @@ const ITEM_START_HANDLERS: Readonly<Record<string, ItemHandler>> = {
   webSearch: (item, id) => [
     { type: 'tool.call', id, name: 'web_search', input: { query: str(item['query']) }, kind: 'search' },
   ],
-  collabAgentToolCall: (item, id) => {
-    const title = str(item['tool']);
-    return [{ type: 'subagent.started', agentId: id, ...(title === undefined ? {} : { title }) }];
-  },
+  collabAgentToolCall: (item, id) => collabAgentEvents(item, id, 'started'),
+  subAgentActivity: (item) => subAgentActivityEvents(item),
 };
 
 /** A thread item that just STARTED -> the tool call it opens, if it is one. */
@@ -209,9 +216,8 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
   mcpToolCall: closeExternalToolCall,
   dynamicToolCall: closeExternalToolCall,
   webSearch: (_item, id) => [{ type: 'tool.result', id, status: 'ok' }],
-  collabAgentToolCall: (item, id) => [
-    { type: 'subagent.finished', agentId: id, status: item['status'] === 'failed' ? 'failed' : 'ok' },
-  ],
+  collabAgentToolCall: (item, id) => collabAgentEvents(item, id, 'completed'),
+  subAgentActivity: (item) => subAgentActivityEvents(item),
 };
 
 /** A thread item that just COMPLETED -> its results, diffs and closing events. */

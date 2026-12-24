@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { replayMapLine } from '@dirijen/exec';
 import { approvalDraft, decisionFor, eventsFromNotification } from '../src/app-server.ts';
+import { backgroundTerminalEvents, backgroundTerminalsFromList } from '../src/app-server-events.ts';
 import { codexSpec } from '../src/codex.ts';
 import { messagesFromCodexThread } from '../src/codex-history.ts';
 
@@ -368,4 +369,139 @@ test('codex app-server declares bypass, accept-edits, and ask permission modes',
     adapter.permissionModes?.().map((mode) => mode.id),
     ['ask', 'accept-edits', 'bypass'],
   );
+});
+
+test('subagents — collab spawn opens receiver threads, other collab calls stay tools, activity closes them', () => {
+  const started = eventsFromNotification('item/started', {
+    item: {
+      type: 'collabAgentToolCall',
+      id: 'col1',
+      tool: 'spawnAgent',
+      status: 'inProgress',
+      receiverThreadIds: ['th1', 'th2'],
+      prompt: 'Explore the repository\nMore detail',
+      agentsStates: { th1: { status: 'running' }, th2: { status: 'pendingInit' } },
+    },
+  });
+  assert.deepEqual(started, [
+    { type: 'subagent.started', agentId: 'th1', parentToolId: 'col1', title: 'Explore the repository' },
+    { type: 'subagent.started', agentId: 'th2', parentToolId: 'col1', title: 'Explore the repository' },
+  ]);
+
+  // wait/send/interrupt are not spawns: they are ordinary tool calls, never phantom subagents.
+  const waitStart = eventsFromNotification('item/started', {
+    item: {
+      type: 'collabAgentToolCall',
+      id: 'wait1',
+      tool: 'wait',
+      status: 'inProgress',
+      receiverThreadIds: ['th1'],
+      prompt: null,
+      agentsStates: { th1: { status: 'running' } },
+    },
+  });
+  assert.deepEqual(waitStart, [
+    {
+      type: 'tool.call',
+      id: 'wait1',
+      name: 'collabAgentToolCall',
+      title: 'Agent wait',
+      input: { tool: 'wait', receiverThreadIds: ['th1'] },
+      kind: 'other',
+    },
+  ]);
+
+  const waitDone = eventsFromNotification('item/completed', {
+    item: {
+      type: 'collabAgentToolCall',
+      id: 'wait1',
+      tool: 'wait',
+      status: 'completed',
+      receiverThreadIds: ['th1'],
+      agentsStates: { th1: { status: 'completed' } },
+    },
+  });
+  assert.deepEqual(waitDone, [
+    { type: 'subagent.finished', agentId: 'th1', status: 'ok' },
+    {
+      type: 'tool.result',
+      id: 'wait1',
+      status: 'ok',
+      result: { agentsStates: { th1: { status: 'completed' } } },
+    },
+  ]);
+
+  const interrupted = eventsFromNotification('item/completed', {
+    item: {
+      type: 'collabAgentToolCall',
+      id: 'stop1',
+      tool: 'interruptAgent',
+      status: 'completed',
+      agentsStates: { th2: { status: 'interrupted' } },
+    },
+  });
+  assert.deepEqual(interrupted[0], {
+    type: 'subagent.finished',
+    agentId: 'th2',
+    status: 'cancelled',
+  });
+
+  assert.deepEqual(
+    eventsFromNotification('item/started', {
+      item: {
+        type: 'subAgentActivity',
+        id: 'sa1',
+        kind: 'started',
+        agentThreadId: 'th9',
+        agentPath: 'root/general',
+      },
+    }),
+    [{ type: 'subagent.started', agentId: 'th9', title: 'general' }],
+  );
+  assert.deepEqual(
+    eventsFromNotification('item/completed', {
+      item: {
+        type: 'subAgentActivity',
+        id: 'sa2',
+        kind: 'completed',
+        agentThreadId: 'th9',
+        agentPath: 'root/general',
+      },
+    }),
+    [{ type: 'subagent.finished', agentId: 'th9', status: 'ok' }],
+  );
+  assert.deepEqual(
+    eventsFromNotification('item/started', {
+      item: {
+        type: 'subAgentActivity',
+        id: 'sa3',
+        kind: 'interacted',
+        agentThreadId: 'th9',
+        agentPath: 'root/general',
+      },
+    }),
+    [],
+  );
+});
+
+test('background terminals — parse the list and diff live tasks', () => {
+  const parsed = backgroundTerminalsFromList({
+    data: [
+      { processId: 'proc-1', itemId: 'it-1', command: 'npm run dev', cwd: '/workspace' },
+      { processId: null, command: 'bad' },
+    ],
+    nextCursor: null,
+  });
+  assert.deepEqual(parsed, [{ processId: 'proc-1', command: 'npm run dev' }]);
+
+  const first = backgroundTerminalEvents(new Set(), parsed);
+  assert.deepEqual(first.events, [
+    { type: 'task.started', taskId: 'proc-1', kind: 'shell', title: 'npm run dev' },
+  ]);
+  assert.deepEqual([...first.next], ['proc-1']);
+
+  assert.deepEqual(backgroundTerminalEvents(first.next, parsed).events, []);
+  assert.deepEqual(backgroundTerminalEvents(first.next, []).events, [
+    { type: 'task.finished', taskId: 'proc-1', status: 'ok' },
+  ]);
 });

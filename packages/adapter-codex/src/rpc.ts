@@ -10,8 +10,9 @@
  * Nothing here knows what the methods mean. That is the adapter's job.
  */
 
-import { isRecord, startJsonRpcStdioTransport } from '@dirijen/exec';
+import { startJsonRpcStdioTransport } from '@dirijen/exec';
 import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
+import { classifyRpcMessage } from './rpc-frames-pure.ts';
 
 export interface RpcNotification {
   method: string;
@@ -51,32 +52,24 @@ export function startRpc(
   let seq = 0;
 
   const dispatch = (message: Record<string, unknown>): void => {
-    const hasId = message['id'] !== undefined && message['id'] !== null;
-    if (hasId && typeof message['method'] !== 'string') {
-      const key = String(message['id']);
-      if (isRecord(message['error'])) {
-        transport.rejectPending(
-          key,
-          new DirijenError('INVALID_STATE', `${String(message['error']['message'] ?? 'error')}`),
-        );
-      } else {
-        transport.resolvePending(key, message['result']);
-      }
+    const action = classifyRpcMessage(message);
+    if (action.kind === 'resolve') {
+      transport.resolvePending(action.key, action.result);
       return;
     }
-    if (typeof message['method'] !== 'string') return;
-    if (hasId) {
+    if (action.kind === 'reject') {
+      transport.rejectPending(action.key, new DirijenError('INVALID_STATE', action.message));
+      return;
+    }
+    if (action.kind === 'server_request') {
       for (const handler of serverRequestHandlers) {
-        handler({
-          id: message['id'] as string | number,
-          method: message['method'],
-          params: message['params'],
-        });
+        handler({ id: action.id, method: action.method, params: action.params });
       }
       return;
     }
-    for (const handler of notificationHandlers)
-      handler({ method: message['method'], params: message['params'] });
+    if (action.kind === 'notification') {
+      for (const handler of notificationHandlers) handler({ method: action.method, params: action.params });
+    }
   };
 
   const transport = startJsonRpcStdioTransport({

@@ -37,10 +37,19 @@ fixture-verified.
 | import | `thread/list` |
 | models | `model/list` |
 | approvals | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` |
+| subagents | `collabAgentToolCall` (`spawnAgent`/`resumeAgent`/`followupTask` receiver threads, terminal `agentsStates`) and `subAgentActivity` items |
+| background terminals | `thread/backgroundTerminals/list` reconciled at bootstrap/turn end; `stopTask` calls `thread/backgroundTerminals/terminate` (`capabilities.tasks`) |
 
-Approvals offer *allow once*, *allow for this session* (`acceptForSession`), *decline*
+Approvals offer *allow once*, *allow for session* (`acceptForSession`), *decline*
 and *cancel*. Core enforces the session scope, so it holds even across a restart of
 the harness, and a cancelled turn is a cancel, not a refusal.
+
+Non-spawn collab calls (`wait`, `sendInput`, `sendMessage`, `interruptAgent`,
+`closeAgent`, `listAgents`, `spawnAgent` aside) stay ordinary tool calls, so they
+never open phantom subagent blocks; their `agentsStates` still closes children when
+reported terminal. Background-terminal discovery uses Codex's experimental
+`thread/backgroundTerminals/*` methods; an app-server without them degrades to no
+background task blocks instead of failing the turn.
 
 ## Verified
 

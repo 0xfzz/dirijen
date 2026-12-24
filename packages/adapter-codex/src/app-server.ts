@@ -12,7 +12,7 @@
  * this package.
  */
 
-import { loginWith, num, obj, permissionModesFrom, probeWith, str } from '@dirijen/exec';
+import { loginWith, permissionModesFrom, probeWith } from '@dirijen/exec';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -29,6 +29,7 @@ import {
 import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
+import { modelsFromModelList, threadsFromThreadList } from './codex-app-server-pure.ts';
 import { readCodexHistory } from './codex-history.ts';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
 
@@ -59,21 +60,7 @@ async function listThreads(
   const rpc = await connect(ctx, argv, cwd, env);
   try {
     const page = await rpc.request<{ data?: unknown[] }>('thread/list', { limit: 100 });
-    const rows = Array.isArray(page.data) ? page.data : [];
-    return rows
-      .map((raw) => obj(raw) ?? {})
-      .filter((row) => (cwd === undefined ? true : str(row['cwd']) === cwd))
-      .map((row) => {
-        const updated = num(row['updatedAt']);
-        const title = str(row['name']) ?? str(row['preview']);
-        return {
-          nativeId: str(row['id']) ?? '',
-          ...(title === undefined ? {} : { title }),
-          ...(str(row['cwd']) === undefined ? {} : { cwd: str(row['cwd']) as string }),
-          ...(updated === undefined ? {} : { updatedAt: updated * 1000 }),
-        };
-      })
-      .filter((info) => info.nativeId !== '');
+    return threadsFromThreadList(page, cwd);
   } finally {
     await rpc.close();
   }
@@ -102,12 +89,7 @@ async function listModels(ctx: AdapterCtx, argv: string[], env?: Record<string, 
   const rpc = await connect(ctx, argv, undefined, env);
   try {
     const page = await rpc.request<{ data?: unknown[] }>('model/list', {});
-    return (Array.isArray(page.data) ? page.data : [])
-      .map((raw) => obj(raw) ?? {})
-      .filter((row) => row['hidden'] !== true)
-      .map((row) => ({ id: str(row['model']) ?? str(row['id']) ?? '', name: str(row['displayName']) }))
-      .filter((model) => model.id !== '')
-      .map((model) => (model.name === undefined ? { id: model.id } : { id: model.id, name: model.name }));
+    return modelsFromModelList(page);
   } finally {
     await rpc.close();
   }
@@ -142,6 +124,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       compact: true,
       rollback: true,
       login: true,
+      tasks: true,
     },
     permissionModes: () =>
       permissionModesFrom({
