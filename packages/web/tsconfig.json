@@ -13,6 +13,7 @@
     "src/**/*.tsx",
     "test/**/*.ts",
     "test/**/*.tsx",
+    "formal/**/*.ts",
     "scripts/**/*.ts",
     "bench/**/*.ts"
   ]

@@ -8,6 +8,7 @@
  */
 import type { DisplayTranslator } from '@dirijen/web-sdk/display';
 import { type AttentionCardProps, BuiltInAttentionView } from '../../attention/dispatcher.tsx';
+import { attentionPayloadClaimed } from './logic.ts';
 
 export const attentionTranslator: DisplayTranslator = {
   id: 'builtin:attention',
@@ -15,14 +16,13 @@ export const attentionTranslator: DisplayTranslator = {
   priority: 0,
   domains: ['attention.request'],
   translate(input) {
-    const payload = input.payload as Partial<AttentionCardProps> | null | undefined;
-    if (payload === null || payload === undefined || typeof payload !== 'object') return null;
-    if (payload.request === undefined || payload.answer === undefined) return null;
+    if (!attentionPayloadClaimed(input.payload)) return null;
+    const payload = input.payload as Partial<AttentionCardProps>;
 
     const props: AttentionCardProps = {
-      request: payload.request,
+      request: payload.request as NonNullable<AttentionCardProps['request']>,
       capabilities: payload.capabilities,
-      answer: payload.answer,
+      answer: payload.answer as NonNullable<AttentionCardProps['answer']>,
       busy: payload.busy ?? false,
     };
     return {

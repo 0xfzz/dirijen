@@ -339,6 +339,45 @@ test('mergeOlderMessages drops the native copy of the boundary prompt', () => {
   );
 });
 
+test('mergeOlderMessages drops a newer native suffix already covered by core', () => {
+  const user = (id: string, seq: number, text: string): Message => ({
+    id,
+    sessionId: 'ses_1',
+    seq,
+    at: seq,
+    role: 'user',
+    blocks: [{ type: 'text', text }],
+  });
+  const assistant = (id: string, seq: number, text: string): Message => ({
+    id,
+    sessionId: 'ses_1',
+    seq,
+    at: seq,
+    role: 'assistant',
+    blocks: [{ type: 'text', text }],
+  });
+  const older = [
+    user('n1', 1, 'can you inspect the authentication middleware'),
+    assistant('n2', 2, 'auth middleware answer'),
+    user('n3', 3, 'now summarize all failing integration tests'),
+    assistant('n4', 4, 'integration summary answer'),
+  ];
+  const core = [
+    user('c1', 5, 'earlier conversation prompt before the retained window'),
+    assistant('c2', 6, 'earlier answer'),
+    user('c3', 7, 'can you inspect the authentication middleware'),
+    assistant('c4', 8, 'auth middleware answer'),
+    user('c5', 9, 'now summarize all failing integration tests'),
+    assistant('c6', 10, 'integration summary answer'),
+  ];
+  const merged = mergeOlderMessages(older, core);
+  assert.deepEqual(
+    merged.map((m) => m.id),
+    core.map((m) => m.id),
+    'a native page that is a suffix of core adds no duplicate turns',
+  );
+});
+
 test('mergeOlderMessages anchors on the LAST copy of a repeated prompt, and tolerates whitespace/suffix drift', () => {
   const user = (id: string, seq: number, text: string): Message => ({
     id,
@@ -985,6 +1024,50 @@ test('an echoed clientRequestId never reconciles a different local bubble by tex
   assert.equal(messages[0]?.id, kept);
   assert.equal(messages[0]?.clientRequestId, 'req_mine');
   assert.equal(messages[1]?.id, 'msg_14');
+});
+
+test('a foreign clientRequestId colliding with the synthetic local seq still appends the server message', () => {
+  const promptFolder = createFolder([]);
+  const keptPrompt = promptFolder.appendLocalUserMessage('ses_1', 'continue', undefined, 'req_mine');
+  promptFolder.apply({
+    stream: 'runtime',
+    seq: 1,
+    at: 2000,
+    sessionId: 'ses_1',
+    event: {
+      type: 'prompt.submitted',
+      sessionId: 'ses_1',
+      turnId: 'turn_1',
+      text: 'continue',
+      clientRequestId: 'req_other_tab',
+    },
+  });
+  assert.deepEqual(
+    promptFolder.messages().map((message) => message.id),
+    [keptPrompt, 'msg_1'],
+    'a local synthetic seq must not suppress the authoritative prompt',
+  );
+
+  const steerFolder = createFolder([]);
+  const keptSteer = steerFolder.appendLocalUserMessage('ses_1', 'continue', undefined, 'req_mine');
+  steerFolder.apply({
+    stream: 'runtime',
+    seq: 1,
+    at: 2000,
+    sessionId: 'ses_1',
+    event: {
+      type: 'steer.sent',
+      sessionId: 'ses_1',
+      turnId: 'turn_1',
+      text: 'continue',
+      clientRequestId: 'req_other_tab',
+    },
+  });
+  assert.deepEqual(
+    steerFolder.messages().map((message) => message.id),
+    [keptSteer, 'msg_1'],
+    'a local synthetic seq must not suppress the authoritative steer',
+  );
 });
 
 test('steer.sent reconciles the optimistic echo by clientRequestId', () => {

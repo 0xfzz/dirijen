@@ -53,6 +53,7 @@ import { type PluginBootHook, PluginBootHookError, PluginBootTimeoutError } from
 import { createPluginEventBus, type PluginEventBus } from './events.ts';
 import { createPluginAuthService, createPluginClientState } from './readonly-ports.ts';
 import { createPluginScopedDb } from './scoped-db.ts';
+import { registerHostSdkModuleResolver } from './sdk-resolver.ts';
 import { createSqlitePluginLifecycleStore } from './store.ts';
 
 export interface PluginManagerOptions {
@@ -116,8 +117,11 @@ export interface PluginManager {
   mountMiddleware(app: Hono): void;
 }
 
+registerHostSdkModuleResolver();
+
 /** Dynamically import a plugin's built server entry, if present. */
 async function loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerModule | null> {
+  registerHostSdkModuleResolver();
   const entry = plugin.manifest.server;
   if (!entry) return null;
   const entryPath = resolveContainedEntry(plugin.root, entry);
@@ -135,6 +139,7 @@ export async function discoverPluginHarnessProviders(options: {
   readonly safeMode?: boolean;
   readonly logBuffer?: LogBuffer;
 }): Promise<HarnessProvider[]> {
+  registerHostSdkModuleResolver();
   const discovered = await discoverPlugins(options.sources);
   const store = createSqlitePluginLifecycleStore(options.db);
   const resolved = resolvePluginOrder(discovered);

@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import type { Dirijen } from '@dirijen/protocol';
 import { createClientState } from '../src/server/client-state.ts';
+import { contentDispositionFilename } from '../src/server/files/content-disposition.ts';
 import { isPathInside, readBoundedFile, splitSafeSubpath } from '../src/server/files/fs-safety.ts';
 import { createCliGitRunner } from '../src/server/git/git-runner.ts';
 import { resolveHarnessProviders } from '../src/server/harness-registry.ts';
@@ -35,6 +36,12 @@ test('fs-safety validates containment, subpaths, symlinks, and bounded reads', a
   assert.equal(isPathInside('/tmp/root', '/tmp/root'), true);
   assert.equal(isPathInside('/tmp/root', '/tmp/root/a/b'), true);
   assert.equal(isPathInside('/tmp/root', '/tmp/root-other'), false);
+  assert.equal(isPathInside('/', '/etc/passwd'), true);
+  assert.equal(isPathInside('/workspace', '/'), false);
+
+  const unicodeName = contentDispositionFilename('文档.txt', 'download');
+  assert.equal(unicodeName, '_.txt');
+  assert.doesNotThrow(() => new Headers({ 'content-disposition': `attachment; filename="${unicodeName}"` }));
 
   assert.deepEqual(splitSafeSubpath('src/app.ts'), ['src', 'app.ts']);
   assert.equal(splitSafeSubpath('../etc/passwd'), null);
@@ -56,6 +63,14 @@ test('fs-safety validates containment, subpaths, symlinks, and bounded reads', a
   const sym = await readBoundedFile(join(dir, 'link.txt'), 100);
   assert.equal(sym.ok, false);
   if (!sym.ok) assert.equal(sym.code, 'symlink');
+
+  if (process.platform !== 'win32') {
+    const fifo = join(dir, 'pipe.fifo');
+    await execFileAsync('mkfifo', [fifo]);
+    const fifoResult = await readBoundedFile(fifo, 16);
+    assert.equal(fifoResult.ok, false);
+    if (!fifoResult.ok) assert.equal(fifoResult.code, 'not_file');
+  }
 });
 
 test('git-runner supports bounded output erroring and truncation modes', async (t) => {

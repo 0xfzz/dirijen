@@ -2,16 +2,9 @@
 // biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
 import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowDown } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RunningBackgroundTask } from './running-tasks.ts';
 import { MessageRow } from './transcript-message-row.tsx';
-import {
-  TranscriptBusyIndicator,
-  TranscriptEarlierControls,
-  TranscriptEmptyPlaceholder,
-  TranscriptLoadingPlaceholder,
-  TranscriptVirtualBody,
-} from './transcript-view-parts.tsx';
 /**
  * What a caller outside the transcript may ask of it.
  *
@@ -20,17 +13,34 @@ import {
  * A ref to this handle is the contract instead.
  */
 import {
-  AUTO_FOLLOW_THRESHOLD,
+  autoFollowOnScroll,
+  clearsRevealOlderAtTop,
+  jumpSettleStep,
+  layoutGrowthSnapDecision,
+  layoutSettlingScrollDecision,
+  marksRevealOlderAtTop,
+  pinnedForDistance,
+  shouldLoadOlderAtScroll,
+  shouldShowEarlierAtScroll,
+} from './transcript-scroll-policy.ts';
+import {
+  TranscriptBusyIndicator,
+  TranscriptEarlierControls,
+  TranscriptEmptyPlaceholder,
+  TranscriptLoadingPlaceholder,
+  TranscriptVirtualBody,
+} from './transcript-view-parts.tsx';
+import {
   distanceFromBottom,
   FALLBACK_VIEWPORT_HEIGHT_PX,
   INITIAL_VISIBLE_MESSAGES,
-  PIN_THRESHOLD,
   type TranscriptViewProps,
   VIRTUALIZE_MESSAGE_THRESHOLD,
   VISIBLE_WINDOW_STEP,
 } from './transcript-view-types.ts';
 import {
   usePendingVirtualFocus,
+  useTranscriptScrollAnchor,
   useVirtualRowMeasurement,
   useVirtualTrackAnchor,
 } from './use-transcript-virtual-effects.ts';
@@ -48,6 +58,8 @@ import {
 
 export type { TranscriptViewportHandle } from './transcript-view-types.ts';
 
+import { useTranscriptLayoutFollow } from './use-transcript-layout-follow.ts';
+import { useDetectUserScrollUp, useTranscriptScrollInput } from './use-transcript-scroll-input.ts';
 import { scrollTranscriptToTask, useTranscriptViewport } from './use-transcript-viewport.ts';
 import { useVirtualTranscriptSync } from './use-transcript-virtual-sync.ts';
 
@@ -69,13 +81,15 @@ export function TranscriptView({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
-  const touchStartYRef = useRef<number | null>(null);
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
   const metricsRef = useRef({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
   const scrollBoxRef = useRef({ clientHeight: 0, scrollHeight: 0 });
   const jumpingRef = useRef(false);
   const jumpRafRef = useRef<number | null>(null);
+  const suppressAnchorRef = useRef(false);
+  const revealOlderAtTopRef = useRef(false);
+  const captureAnchorRef = useRef<() => void>(() => {});
   const layoutSettlingRef = useRef(false);
   const layoutRafRef = useRef<number | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
@@ -286,36 +300,20 @@ export function TranscriptView({
     cancelLayoutSettle();
   }, [cancelJump, cancelLayoutSettle]);
 
-  const handleWheel = useCallback(
-    (event: WheelEvent): void => {
-      cancelUserScroll();
-      if (event.deltaY < -1) {
-        autoFollowRef.current = false;
-      }
-    },
-    [cancelUserScroll],
-  );
+  const detectUserScrollUp = useDetectUserScrollUp({
+    scrollerRef,
+    autoFollowRef,
+    pinnedRef,
+    setPinned,
+    metricsRef,
+    cancelUserScroll,
+  });
 
-  const handleTouchStart = useCallback(
-    (event: TouchEvent): void => {
-      const touch = event.touches[0];
-      touchStartYRef.current = touch === undefined ? null : touch.clientY;
-      cancelUserScroll();
-    },
-    [cancelUserScroll],
-  );
-
-  const handleTouchMove = useCallback(
-    (event: TouchEvent): void => {
-      cancelUserScroll();
-      const touch = event.touches[0];
-      const startY = touchStartYRef.current;
-      if (touch !== undefined && startY !== null && touch.clientY - startY > 4) {
-        autoFollowRef.current = false;
-      }
-    },
-    [cancelUserScroll],
-  );
+  const handleLoadOlder = useCallback((): void => {
+    const node = scrollerRef.current;
+    if (node !== null && marksRevealOlderAtTop(node.scrollTop)) revealOlderAtTopRef.current = true;
+    onLoadOlder?.();
+  }, [onLoadOlder]);
 
   const scheduleLayoutSnap = useCallback((): void => {
     layoutSettlingRef.current = true;
@@ -323,14 +321,19 @@ export function TranscriptView({
     if (typeof requestAnimationFrame === 'function') {
       layoutRafRef.current = requestAnimationFrame(() => {
         layoutRafRef.current = null;
+        if (detectUserScrollUp()) return;
         if (autoFollowRef.current) snapToBottom();
         layoutSettlingRef.current = false;
       });
     } else {
+      if (detectUserScrollUp()) {
+        layoutSettlingRef.current = false;
+        return;
+      }
       snapToBottom();
       layoutSettlingRef.current = false;
     }
-  }, [snapToBottom]);
+  }, [detectUserScrollUp, snapToBottom]);
 
   const jumpToLatest = useCallback((): void => {
     cancelJump();
@@ -362,14 +365,16 @@ export function TranscriptView({
         jumpingRef.current = false;
         return;
       }
-      attempts += 1;
-      if (distanceFromBottom(current) > 2) {
-        settledFrames = 0;
-        snapToBottom(true);
-      } else {
-        settledFrames += 1;
-      }
-      if (settledFrames >= 2 || attempts >= 12) {
+      if (detectUserScrollUp()) return;
+      const step = jumpSettleStep({
+        distance: distanceFromBottom(current),
+        settledFrames,
+        attempts,
+      });
+      attempts = step.attempts;
+      settledFrames = step.settledFrames;
+      if (step.snap) snapToBottom(true);
+      if (step.done) {
         jumpingRef.current = false;
         return;
       }
@@ -381,7 +386,25 @@ export function TranscriptView({
     } else {
       jumpingRef.current = false;
     }
-  }, [cancelJump, snapToBottom, updateVirtualFocus, updateVirtualScroll, updateVirtualStartFloor]);
+  }, [
+    cancelJump,
+    detectUserScrollUp,
+    snapToBottom,
+    updateVirtualFocus,
+    updateVirtualScroll,
+    updateVirtualStartFloor,
+  ]);
+
+  useTranscriptScrollInput({
+    scrollerRef,
+    autoFollowRef,
+    revealOlderAtTopRef,
+    cancelJump,
+    cancelUserScroll,
+    hasOlder,
+    loadingOlder,
+    onLoadOlderAtTop: handleLoadOlder,
+  });
 
   const onScroll = useCallback((): void => {
     const node = scrollerRef.current;
@@ -403,44 +426,96 @@ export function TranscriptView({
       return;
     }
 
-    if (layoutSettlingRef.current && autoFollowRef.current && scrollTop >= prev.scrollTop - 0.5) {
-      if (distance > 2) snapToBottom();
+    const settling = layoutSettlingScrollDecision({
+      layoutSettling: layoutSettlingRef.current,
+      autoFollow: autoFollowRef.current,
+      scrollTop,
+      prevScrollTop: prev.scrollTop,
+      distance,
+    });
+    if (settling.handled) {
+      if (settling.snap) snapToBottom();
       return;
     }
 
     // Only keep auto-follow locked across layout/viewport resizes when already following the bottom edge.
     // Never snap back down if the user scrolled slightly up or stopped in the bottom padding below Copy.
-    const boxShrankOrGrew = clientHeight < prevBox.clientHeight || scrollHeight > prevBox.scrollHeight;
     if (
-      autoFollowRef.current &&
-      distance > AUTO_FOLLOW_THRESHOLD &&
-      scrollTop >= prev.scrollTop - 0.5 &&
-      (clientHeight < prev.clientHeight || scrollHeight > prev.scrollHeight || boxShrankOrGrew)
+      layoutGrowthSnapDecision({
+        autoFollow: autoFollowRef.current,
+        scrollTop,
+        prevScrollTop: prev.scrollTop,
+        distance,
+        clientHeight,
+        prevClientHeight: prev.clientHeight,
+        scrollHeight,
+        prevScrollHeight: prev.scrollHeight,
+        prevBoxClientHeight: prevBox.clientHeight,
+        prevBoxScrollHeight: prevBox.scrollHeight,
+      })
     ) {
       snapToBottom();
       return;
     }
 
-    if (scrollTop < prev.scrollTop - 0.5 && distance > AUTO_FOLLOW_THRESHOLD) {
-      autoFollowRef.current = false;
-    } else if (distance <= AUTO_FOLLOW_THRESHOLD) {
-      autoFollowRef.current = true;
-    } else if (!autoFollowRef.current && distance > AUTO_FOLLOW_THRESHOLD) {
-      autoFollowRef.current = false;
-    }
+    // Any real upward movement unpins, even the first few pixels inside the
+    // auto-follow threshold band. Re-enabling auto-follow there made slow
+    // trackpad/scrollbar upward motion get yanked back by the next stream chunk.
+    const follow = autoFollowOnScroll({
+      autoFollow: autoFollowRef.current,
+      scrollTop,
+      prevScrollTop: prev.scrollTop,
+      distance,
+    });
+    autoFollowRef.current = follow.autoFollow;
+    if (follow.cancelLayoutSettle) cancelLayoutSettle();
 
-    const next = distance <= PIN_THRESHOLD;
+    const next = pinnedForDistance(distance);
     if (pinnedRef.current !== next) {
       pinnedRef.current = next;
       setPinned(next);
     }
 
+    if (clearsRevealOlderAtTop(scrollTop)) revealOlderAtTopRef.current = false;
+    captureAnchorRef.current();
+
+    // Near the top, page in the next older harness-history page automatically
+    // (the same way local hidden messages expand below). Do it after local
+    // window expansion has fully revealed its rows so the two prepends never
+    // race each other in one scroll event.
+    if (
+      shouldLoadOlderAtScroll({
+        hasOlder,
+        loadingOlder,
+        scrollTop: node.scrollTop,
+        isVirtual: isVirtualRef.current,
+        hiddenCount,
+      })
+    ) {
+      handleLoadOlder();
+    }
+
     // Virtual lists keep real scrollTop (spacers preserve geometry), so the
     // near-top expansion lives in the virtual sync above, not here.
-    if (!isVirtualRef.current && scrollTop < 140 && hiddenCount > 0) {
+    if (
+      shouldShowEarlierAtScroll({
+        isVirtual: isVirtualRef.current,
+        scrollTop,
+        hiddenCount,
+      })
+    ) {
       showEarlier();
     }
-  }, [hiddenCount, showEarlier, snapToBottom, syncVirtualWindowFromScroll]);
+  }, [
+    cancelLayoutSettle,
+    handleLoadOlder,
+    hasOlder,
+    hiddenCount,
+    loadingOlder,
+    showEarlier,
+    snapToBottom,
+    syncVirtualWindowFromScroll,
+  ]);
 
   // Preserve viewport position when prepending earlier windowed messages; otherwise stay pinned.
   useLayoutEffect(() => {
@@ -461,65 +536,44 @@ export function TranscriptView({
     }
     void visibleMessages;
     void virtualWindow;
+    if (detectUserScrollUp()) return;
     if (autoFollowRef.current) snapToBottom();
-  }, [snapToBottom, visibleMessages, virtualWindow]);
+  }, [detectUserScrollUp, snapToBottom, visibleMessages, virtualWindow]);
 
-  // Keep pinned when async blocks, pane switches, or viewport/keyboard resizes change transcript height.
-  useEffect(() => {
-    const inner = innerRef.current;
-    const scroller = scrollerRef.current;
-    if ((inner === null && scroller === null) || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      const node = scrollerRef.current;
-      if (node === null) return;
-      if (isVirtualRef.current) syncVirtualWindowFromScroll(node);
-      if (autoFollowRef.current) {
-        scheduleLayoutSnap();
-        return;
-      }
-      const dist = distanceFromBottom(node);
-      const nextPinned = dist <= PIN_THRESHOLD;
-      if (pinnedRef.current !== nextPinned) {
-        pinnedRef.current = nextPinned;
-        setPinned(nextPinned);
-      }
-      metricsRef.current = {
-        scrollTop: node.scrollTop,
-        clientHeight: node.clientHeight,
-        scrollHeight: node.scrollHeight,
-      };
-    });
-    if (inner !== null) observer.observe(inner);
-    if (scroller !== null) observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [scheduleLayoutSnap, syncVirtualWindowFromScroll]);
+  const captureAnchor = useTranscriptScrollAnchor({
+    isVirtual,
+    messages,
+    effectiveHeights,
+    scrollerRef,
+    virtualBodyRef,
+    autoFollowRef,
+    jumpingRef,
+    pendingExpandHeightRef,
+    pendingFocusMessageIdRef,
+    pendingTaskJumpRef,
+    virtualFocusRef,
+    suppressAnchorRef,
+    revealOlderAtTopRef,
+    syncVirtualWindowFromScroll,
+    updateVirtualStartFloor,
+  });
+  captureAnchorRef.current = captureAnchor;
 
-  // The first paint of a loaded thread should start at the bottom.
-  useEffect(() => {
-    if (!loading && autoFollowRef.current) {
-      snapToBottom();
-      const node = scrollerRef.current;
-      if (node !== null) {
-        scrollBoxRef.current = { clientHeight: node.clientHeight, scrollHeight: node.scrollHeight };
-      }
-    }
-  }, [loading, snapToBottom]);
-
-  useEffect(() => {
-    const node = scrollerRef.current;
-    if (node === null) return cancelUserScroll;
-    node.addEventListener('touchstart', handleTouchStart, { passive: true });
-    node.addEventListener('touchmove', handleTouchMove, { passive: true });
-    node.addEventListener('wheel', handleWheel, { passive: true });
-    node.addEventListener('mousedown', cancelJump);
-    return () => {
-      cancelUserScroll();
-      node.removeEventListener('touchstart', handleTouchStart);
-      node.removeEventListener('touchmove', handleTouchMove);
-      node.removeEventListener('wheel', handleWheel);
-      node.removeEventListener('mousedown', cancelJump);
-    };
-  }, [cancelJump, cancelUserScroll, handleTouchMove, handleTouchStart, handleWheel]);
+  useTranscriptLayoutFollow({
+    loading,
+    innerRef,
+    scrollerRef,
+    autoFollowRef,
+    pinnedRef,
+    isVirtualRef,
+    metricsRef,
+    scrollBoxRef,
+    setPinned,
+    detectUserScrollUp,
+    scheduleLayoutSnap,
+    syncVirtualWindowFromScroll,
+    snapToBottom,
+  });
 
   // Measure mounted virtual rows into the height cache (ResizeObserver), so
   // spacer geometry uses real heights once a row has been seen — including
@@ -556,7 +610,6 @@ export function TranscriptView({
     virtualScrollRef,
     virtualStartFloorRef,
     virtualFocusRef,
-    effectiveHeightsRef,
     pendingFocusMessageIdRef,
     pendingTaskJumpRef,
     autoFollowRef,
@@ -573,6 +626,7 @@ export function TranscriptView({
         role="region"
         aria-label="Conversation transcript"
         className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+        style={{ overflowAnchor: 'none' }}
       >
         <div
           ref={innerRef}
@@ -586,7 +640,7 @@ export function TranscriptView({
             hiddenCount={hiddenCount}
             showEarlier={showEarlier}
             hasOlder={hasOlder}
-            onLoadOlder={onLoadOlder}
+            onLoadOlder={onLoadOlder === undefined ? undefined : handleLoadOlder}
             loadingOlder={loadingOlder}
           />
           {loading && messages.length === 0 ? (

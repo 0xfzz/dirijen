@@ -48,6 +48,23 @@ test('LogBuffer bounds size, filters by query, and notifies live subscribers', (
   );
 });
 
+test('LogBuffer normalizes limit and fails closed for negative, NaN, and zero limits', () => {
+  const buf = new LogBuffer(5);
+  for (let i = 1; i <= 4; i += 1) {
+    buf.push({ source: 'web', level: 'info', message: `m${i}` });
+  }
+  const messages = (query: Parameters<LogBuffer['list']>[0]): string[] =>
+    buf.list(query).map((entry) => entry.message);
+
+  assert.deepEqual(messages({ limit: 2 }), ['m3', 'm4']);
+  assert.deepEqual(messages({ limit: 2.9 }), ['m3', 'm4']);
+  assert.deepEqual(messages({ limit: 0 }), []);
+  assert.deepEqual(messages({ limit: -1 }), []);
+  assert.deepEqual(messages({ limit: Number.NaN }), []);
+  assert.deepEqual(messages({ limit: Number.NEGATIVE_INFINITY }), []);
+  assert.deepEqual(messages({ limit: Number.POSITIVE_INFINITY }), ['m1', 'm2', 'm3', 'm4']);
+});
+
 test('tapStderrLogs captures split stderr writes without blocking stderr and detaches cleanly', () => {
   const buf = new LogBuffer();
   const detach = tapStderrLogs(buf);

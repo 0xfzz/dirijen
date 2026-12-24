@@ -2,7 +2,7 @@
  * Path and request policy for the session-scoped Files server.
  */
 
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, resolve, sep } from 'node:path';
 
 export type RelPathResult = { ok: true; rel: string } | { ok: false; error: string };
 
@@ -34,6 +34,34 @@ export function resolveWithinRoot(root: string, rel: string): string | null {
     return null;
   }
   return joined;
+}
+
+/** Check whether `candidateReal` is equal to or strictly inside `rootReal`. */
+export function isPathInside(rootReal: string, candidateReal: string): boolean {
+  if (candidateReal === rootReal) return true;
+  const prefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
+  return candidateReal.startsWith(prefix);
+}
+
+/**
+ * Validate a relative `/` subpath against traversal, backslashes, NUL bytes,
+ * and optional forbidden segments (e.g. `.git`). Returns normalized segments, or
+ * `null` when malformed.
+ */
+export function splitSafeSubpath(
+  rel: string,
+  options?: { readonly allowEmpty?: boolean; readonly forbidSegments?: ReadonlySet<string> },
+): string[] | null {
+  if (rel.includes('\0') || rel.includes('\\')) return null;
+  if (rel === '') return (options?.allowEmpty ?? true) ? [] : null;
+  if (rel.startsWith('/') || rel.endsWith('/')) return null;
+
+  const segments = rel.split('/');
+  for (const seg of segments) {
+    if (seg === '' || seg === '.' || seg === '..') return null;
+    if (options?.forbidSegments?.has(seg)) return null;
+  }
+  return segments;
 }
 
 /** Conservative cap on streamed downloads (200 MiB). */

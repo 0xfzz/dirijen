@@ -5,13 +5,15 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import {
+  hoverAfterClear,
+  hoverAfterSet,
+  type ParticipantHoverSource,
+  type ParticipantHoverState,
+  selectionAfterSet,
+} from './participant-hover-state.ts';
 
-export type ParticipantHoverSource = 'sidebar' | 'stage' | 'story';
-
-export interface ParticipantHoverState {
-  readonly id: string;
-  readonly source: ParticipantHoverSource;
-}
+export type { ParticipantHoverSource, ParticipantHoverState } from './participant-hover-state.ts';
 
 let current: ParticipantHoverState | null = null;
 let selectedParticipantId: string | null = null;
@@ -27,15 +29,16 @@ export function getParticipantHover(): ParticipantHoverState | null {
 }
 
 export function setParticipantHover(id: string, source: ParticipantHoverSource): void {
-  if (current?.id === id && current.source === source) return;
-  current = { id, source };
+  const next = hoverAfterSet(current, id, source);
+  if (!next.changed) return;
+  current = next.next;
   notify();
 }
 
 export function clearParticipantHover(id?: string): void {
-  if (current === null) return;
-  if (id !== undefined && current.id !== id) return;
-  current = null;
+  const next = hoverAfterClear(current, id);
+  if (!next.changed) return;
+  current = next.next;
   notify();
 }
 
@@ -60,9 +63,9 @@ export function getParticipantSelection(): string | null {
 
 /** Persistent sidebar selection bridge so stage/dock creatures stay highlighted. */
 export function setParticipantSelection(id: string | null): void {
-  const next = id === null || id === '' ? null : id;
-  if (selectedParticipantId === next) return;
-  selectedParticipantId = next;
+  const next = selectionAfterSet(selectedParticipantId, id);
+  if (!next.changed) return;
+  selectedParticipantId = next.next;
   notifySelection();
 }
 

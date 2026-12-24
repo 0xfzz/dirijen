@@ -163,30 +163,59 @@ const olderMsg = (id: string): Message => ({
   blocks: [{ type: 'text', text: id }],
 });
 
-test('mergeOlderPage bounds the retained window by pages and by messages', () => {
-  // Page cap: five 10-message pages in, only the newest four pages survive.
+test('mergeOlderPage keeps a long history reachable back to its initial prompt', () => {
+  // Six Pi-sized pages (40 messages each) must all survive so the oldest
+  // page (which carries the initial prompt) stays mounted and reachable.
   let messages: Message[] = [];
   let pageSizes: number[] = [];
-  for (let page = 1; page <= 5; page += 1) {
+  for (let page = 1; page <= 6; page += 1) {
+    const pageMessages = Array.from({ length: 40 }, (_, i) => olderMsg(`p${page}-${i}`));
+    const merged = mergeOlderPage(messages, pageMessages, page === 1, pageSizes);
+    messages = merged.messages;
+    pageSizes = merged.pageSizes;
+  }
+  assert.equal(pageSizes.length, 6);
+  assert.equal(messages.length, 240);
+  assert.equal(messages[0]?.id, 'p6-0', 'the oldest fetched page survives');
+  assert.equal(messages.at(-1)?.id, 'p1-39', 'the newest fetched page stays at the tail');
+});
+
+test('mergeOlderPage bounds the retained window by pages and by messages', () => {
+  // Page cap: one page past the bound drops only the oldest fetched page.
+  let messages: Message[] = [];
+  let pageSizes: number[] = [];
+  for (let page = 1; page <= MAX_OLDER_PAGES + 1; page += 1) {
     const pageMessages = Array.from({ length: 10 }, (_, i) => olderMsg(`p${page}-${i}`));
     const merged = mergeOlderPage(messages, pageMessages, page === 1, pageSizes);
     messages = merged.messages;
     pageSizes = merged.pageSizes;
   }
   assert.equal(pageSizes.length, MAX_OLDER_PAGES);
-  assert.equal(messages.length, 40, 'oldest page truncated');
-  assert.equal(messages[0]?.id, 'p4-0', 'window starts at the oldest retained page');
+  assert.equal(messages.length, MAX_OLDER_PAGES * 10, 'oldest page truncated at the page cap');
+  assert.equal(messages[0]?.id, `p${MAX_OLDER_PAGES}-0`, 'window starts at the oldest retained page');
   assert.equal(messages.at(-1)?.id, 'p1-9', 'newest page is retained at the tail');
 
-  // Message cap: a 600-message page on top of 600 retained drops the oldest 200.
+  // Message cap: a 1000-message older page on top of 1500 newer messages
+  // drops the oldest 500 messages from the top of the fetched older page.
+  const newerCount = 1_500;
+  const olderCount = 1_000;
   const big = mergeOlderPage(
-    Array.from({ length: 600 }, (_, i) => olderMsg(`newer-${i}`)),
-    Array.from({ length: 600 }, (_, i) => olderMsg(`older-${i}`)),
+    Array.from({ length: newerCount }, (_, i) => olderMsg(`newer-${i}`)),
+    Array.from({ length: olderCount }, (_, i) => olderMsg(`older-${i}`)),
     false,
-    [600],
+    [newerCount],
   );
   assert.equal(big.messages.length, MAX_OLDER_MESSAGES);
-  assert.equal(big.messages[0]?.id, 'older-200', 'oldest messages truncated first');
+  assert.equal(
+    big.messages[0]?.id,
+    `older-${olderCount - (newerCount + olderCount - MAX_OLDER_MESSAGES)}`,
+    'oldest messages truncated first',
+  );
+  assert.equal(
+    big.messages.at(-1)?.id,
+    `newer-${newerCount - 1}`,
+    'newest retained messages stay at the tail',
+  );
 
   // Reset discards the previous session's window entirely.
   const reset = mergeOlderPage(messages, [olderMsg('fresh-0')], true, pageSizes);

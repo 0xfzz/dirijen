@@ -8,6 +8,15 @@ import {
 } from '@dirijen/web-sdk/client';
 import type { PluginBootstrapEntry, PluginBootstrapResponse } from '@dirijen/web-sdk/contracts';
 import { setPluginUiHandlers } from '@dirijen/web-sdk/ui';
+import {
+  activeBootstrapEntries,
+  effectivePluginCapabilities,
+  fallbackBumpForEpoch,
+  lifecycleActionDecision,
+  lifecycleTargetId,
+  pluginsToDispose,
+  withRevision,
+} from './plugin-bootstrap-policy.ts';
 
 export interface BootstrapPluginResult {
   readonly id: string;
@@ -19,12 +28,6 @@ type PluginDispose = () => void;
 const activePluginDisposers = new Map<string, PluginDispose[]>();
 const activePluginRevs = new Map<string, string>();
 let activationEpoch = 0;
-
-function withRevision(url: string, rev: string | undefined): string {
-  if (rev === undefined || rev === '' || url.startsWith('data:') || url.startsWith('blob:')) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}rev=${encodeURIComponent(rev)}`;
-}
 
 export function isBrowserSafeMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -68,7 +71,7 @@ async function fetchGrantedCapabilities(
   const body = await client.list();
   const grants = new Map<string, readonly PluginCapability[]>();
   for (const plugin of body.plugins) {
-    grants.set(plugin.id, plugin.grantedCaps ?? plugin.capabilities ?? []);
+    grants.set(plugin.id, effectivePluginCapabilities(plugin, undefined, plugin.id));
   }
   return grants;
 }
@@ -83,7 +86,7 @@ async function activatePluginEntry(
   const effectiveRev = plugin.rev ?? fallbackBump;
   try {
     const disposers: PluginDispose[] = [];
-    const capabilities = plugin.grantedCaps ?? grants.get(plugin.id) ?? plugin.capabilities ?? [];
+    const capabilities = effectivePluginCapabilities(plugin, grants, plugin.id);
     disposers.push(setClientPluginCapabilities(plugin.id, capabilities));
     hydratePluginSettings(plugin.id, plugin.settings);
     if (plugin.stylesUrl !== undefined && typeof document !== 'undefined') {
@@ -148,20 +151,15 @@ export async function bootstrapPlugins(options: {
   }
 
   const results: BootstrapPluginResult[] = [];
-  const effectiveSafeMode = safeMode || bootstrap.safeMode === true;
-  const activeEntries = (bootstrap.plugins ?? []).filter(
-    (plugin) => !(effectiveSafeMode && plugin.layer !== 'builtin'),
-  );
-  const activeIds = new Set(activeEntries.map((plugin) => plugin.id));
+  const activeEntries = activeBootstrapEntries(bootstrap, safeMode);
+  const activeIds = activeEntries.map((plugin) => plugin.id);
 
-  for (const id of [...activePluginDisposers.keys()]) {
-    if (!activeIds.has(id)) {
-      disposePluginClient(id);
-    }
+  for (const id of pluginsToDispose([...activePluginDisposers.keys()], activeIds)) {
+    disposePluginClient(id);
   }
 
   activationEpoch += 1;
-  const fallbackBump = activationEpoch > 1 ? String(activationEpoch) : '';
+  const fallbackBump = fallbackBumpForEpoch(activationEpoch);
 
   for (const plugin of activeEntries) {
     results.push(await activatePluginEntry(plugin, grants, options.sdkFactory, fallbackBump));
@@ -190,21 +188,17 @@ export function startPluginLifecycleSync(options: {
       readonly pluginId?: string;
     };
     const action = data.action;
-    const targetId = data.pluginId ?? item.pluginId;
+    const targetId = lifecycleTargetId(data, item.pluginId);
+    const decision = lifecycleActionDecision(action);
 
     queue = queue
       .then(async () => {
         if (stopped) return;
-        if (action === 'disabled' || action === 'uninstalled') {
+        if (decision === 'dispose') {
           if (targetId) disposePluginClient(targetId);
           return;
         }
-        if (
-          action === 'enabled' ||
-          action === 'installed' ||
-          action === 'reloaded' ||
-          action === 'reordered'
-        ) {
+        if (decision === 'bootstrap') {
           await bootstrapPlugins({
             client: options.client,
             sdkFactory: options.sdkFactory,

@@ -12,6 +12,7 @@ import {
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { HarnessesManagerContent } from '../harnesses/harnesses-manager-page.tsx';
+import { BUILTIN_SETTINGS_SECTIONS, type BuiltinSettingsSectionId } from '../lib/settings-sections.ts';
 import { PluginsManagerContent } from '../plugins/manager-page.tsx';
 import { CoordinationCatalogPane } from './coordination-catalog-pane.tsx';
 import {
@@ -24,127 +25,79 @@ import {
   ToolsSettingsPane,
 } from './settings-panes.tsx';
 
-/**
- * Built-in settings categories, self-hosted on the very same extension point plugins
- * contribute to. Registering them here — instead of a private array plus a ternary
- * chain in the dialog — means a plugin can reorder, wrap, replace, or add tabs
- * without touching the dialog.
- */
-export const BUILTIN_SETTINGS_SECTION_IDS = [
-  'general',
-  'appearance',
-  'harnesses',
-  'tools',
-  'coordination-catalog',
-  'policy',
-  'recall',
-  'plugins',
-  'shortcuts',
-] as const;
+export type { BuiltinSettingsSectionId } from '../lib/settings-sections.ts';
+export { BUILTIN_SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
 
-export type BuiltinSettingsSectionId = (typeof BUILTIN_SETTINGS_SECTION_IDS)[number];
+const SECTION_CONTENT: Readonly<
+  Record<BuiltinSettingsSectionId, { readonly icon: ReactNode; readonly render: () => ReactNode }>
+> = {
+  general: {
+    icon: <SlidersHorizontal size={15} aria-hidden="true" />,
+    render: () => <GeneralSettingsPane />,
+  },
+  appearance: {
+    icon: <Palette size={15} aria-hidden="true" />,
+    render: () => <AppearanceSettingsPane />,
+  },
+  harnesses: {
+    icon: <SquaresFour size={15} aria-hidden="true" />,
+    render: () => <HarnessesManagerContent embedded />,
+  },
+  tools: {
+    icon: <Wrench size={15} aria-hidden="true" />,
+    render: () => <ToolsSettingsPane />,
+  },
+  'coordination-catalog': {
+    icon: <UsersThree size={15} aria-hidden="true" />,
+    render: () => <CoordinationCatalogPane />,
+  },
+  policy: {
+    icon: <ShieldCheck size={15} aria-hidden="true" />,
+    render: () => <PolicySettingsPane />,
+  },
+  recall: {
+    icon: <ChatCircle size={15} aria-hidden="true" />,
+    render: () => <RecallSettingsPane />,
+  },
+  plugins: {
+    icon: <PuzzlePiece size={15} aria-hidden="true" />,
+    render: () => <PluginsManagerContent embedded />,
+  },
+  shortcuts: {
+    icon: <Keyboard size={15} aria-hidden="true" />,
+    render: () => <ShortcutsSettingsPane />,
+  },
+};
 
 let builtinsRegistered = false;
 
-/** Idempotent: the dialog may mount many times, the registrations are process-wide. */
+/**
+ * Built-in settings categories, self-hosted on the very same extension point
+ * plugins contribute to. Registering them here — instead of a private array plus
+ * a ternary chain in the dialog — means a plugin can reorder, wrap, replace, or
+ * add tabs without touching the dialog.
+ *
+ * Idempotent: the dialog may mount many times, the registrations are process-wide.
+ */
 export function ensureBuiltinSettingsSections(): void {
   if (builtinsRegistered) return;
   builtinsRegistered = true;
 
-  const contribute = (
-    id: BuiltinSettingsSectionId,
-    order: number,
-    title: string,
-    description: string,
-    icon: ReactNode,
-    render: () => ReactNode,
-  ): void => {
+  for (const section of BUILTIN_SETTINGS_SECTIONS) {
+    const content = SECTION_CONTENT[section.id];
     settingsSectionExtensionPoint.contribute({
-      id,
+      id: section.id,
       pluginId: 'host',
       layer: 'builtin',
       priority: 0,
-      order,
+      order: section.order,
       spec: {
-        id,
-        title,
-        description,
-        icon,
-        render: () => <SettingsSectionFrame id={id}>{render()}</SettingsSectionFrame>,
+        id: section.id,
+        title: section.title,
+        description: section.description,
+        icon: content.icon,
+        render: () => <SettingsSectionFrame id={section.id}>{content.render()}</SettingsSectionFrame>,
       },
     });
-  };
-
-  contribute(
-    'general',
-    10,
-    'General',
-    'Workspace, gestures, and account.',
-    <SlidersHorizontal size={15} aria-hidden="true" />,
-    () => <GeneralSettingsPane />,
-  );
-  contribute(
-    'appearance',
-    20,
-    'Appearance',
-    'Light/dark surfaces and themes.',
-    <Palette size={15} aria-hidden="true" />,
-    () => <AppearanceSettingsPane />,
-  );
-  contribute(
-    'harnesses',
-    30,
-    'Harnesses',
-    'Installed and bring-your-own harnesses.',
-    <SquaresFour size={15} aria-hidden="true" />,
-    () => <HarnessesManagerContent embedded />,
-  );
-  contribute(
-    'tools',
-    35,
-    'Tools',
-    'Install skills and MCP servers across harnesses.',
-    <Wrench size={15} aria-hidden="true" />,
-    () => <ToolsSettingsPane />,
-  );
-  contribute(
-    'coordination-catalog',
-    38,
-    'Agent Catalog',
-    'Model-bound agent profiles and cost tiers.',
-    <UsersThree size={15} aria-hidden="true" />,
-    () => <CoordinationCatalogPane />,
-  );
-  contribute(
-    'policy',
-    40,
-    'Policy & Rules',
-    'Approvals and automated rules.',
-    <ShieldCheck size={15} aria-hidden="true" />,
-    () => <PolicySettingsPane />,
-  );
-  contribute(
-    'recall',
-    45,
-    'Recall',
-    'Context budget for explicitly mentioned sessions.',
-    <ChatCircle size={15} aria-hidden="true" />,
-    () => <RecallSettingsPane />,
-  );
-  contribute(
-    'plugins',
-    50,
-    'Plugins',
-    'Installed workspace extensions.',
-    <PuzzlePiece size={15} aria-hidden="true" />,
-    () => <PluginsManagerContent embedded />,
-  );
-  contribute(
-    'shortcuts',
-    60,
-    'Shortcuts',
-    'Every registered keybinding.',
-    <Keyboard size={15} aria-hidden="true" />,
-    () => <ShortcutsSettingsPane />,
-  );
+  }
 }

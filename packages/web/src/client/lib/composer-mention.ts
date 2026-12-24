@@ -4,24 +4,29 @@
  * so rapid multi-clicks never drop a mention.
  */
 
-import { buildPromptReference, type PromptReference } from '@dirijen/web-sdk';
+import type { PromptReference } from '@dirijen/web-sdk';
 import {
   buildSessionPromptReferenceFromSession,
   type SessionMentionSource,
 } from '../composer/completion-logic.ts';
+import {
+  allocateMentionRequestId,
+  appendMentionItem,
+  drainMentionQueue,
+  emptyMentionQueue,
+  type MentionQueue,
+  normalizeMentionReference,
+} from './mention-queue.ts';
 
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
-const queue: PromptReference[] = [];
+let queue: MentionQueue<PromptReference> = emptyMentionQueue();
 
 export function mentionInComposer(reference: PromptReference | string): void {
-  const value =
-    typeof reference === 'string'
-      ? buildPromptReference({ kind: 'selection', name: 'Mention', label: reference })
-      : reference;
-  if (value === null || value.name.trim() === '') return;
-  queue.push(value);
+  const value = normalizeMentionReference(reference);
+  if (value === null) return;
+  queue = appendMentionItem(queue, value);
   for (const listener of listeners) listener();
 }
 
@@ -48,8 +53,9 @@ export function subscribeMentions(listener: Listener): () => void {
 }
 
 export function takePendingMentions(): PromptReference[] {
-  if (queue.length === 0) return [];
-  return queue.splice(0, queue.length);
+  const drained = drainMentionQueue(queue);
+  queue = drained.queue;
+  return drained.items;
 }
 
 export interface PendingMentionRequest {
@@ -63,12 +69,14 @@ export interface PendingMentionRequest {
 }
 
 const requestListeners = new Set<Listener>();
-const requestQueue: PendingMentionRequest[] = [];
+let requestQueue: MentionQueue<PendingMentionRequest> = emptyMentionQueue();
 let nextRequestId = 1;
 
 /** Ask the mounted composer to open the files/folders `@` palette. */
 export function requestComposerMentionTrigger(trigger: '@'): void {
-  requestQueue.push({ id: nextRequestId++, kind: 'trigger', trigger });
+  const allocated = allocateMentionRequestId(nextRequestId);
+  nextRequestId = allocated.nextId;
+  requestQueue = appendMentionItem(requestQueue, { id: allocated.id, kind: 'trigger', trigger });
   for (const listener of requestListeners) listener();
 }
 
@@ -77,7 +85,14 @@ export function requestComposerMention(
   kind: 'agent-profile' | 'agent-session',
   payload: { readonly profileId?: string; readonly sessionId?: string; readonly label?: string } = {},
 ): void {
-  requestQueue.push({ id: nextRequestId++, kind: 'insert', mentionKind: kind, ...payload });
+  const allocated = allocateMentionRequestId(nextRequestId);
+  nextRequestId = allocated.nextId;
+  requestQueue = appendMentionItem(requestQueue, {
+    id: allocated.id,
+    kind: 'insert',
+    mentionKind: kind,
+    ...payload,
+  });
   for (const listener of requestListeners) listener();
 }
 
@@ -89,6 +104,7 @@ export function subscribeMentionRequests(listener: Listener): () => void {
 }
 
 export function takePendingMentionRequests(): PendingMentionRequest[] {
-  if (requestQueue.length === 0) return [];
-  return requestQueue.splice(0, requestQueue.length);
+  const drained = drainMentionQueue(requestQueue);
+  requestQueue = drained.queue;
+  return drained.items;
 }

@@ -9,10 +9,10 @@ import type { CoordJournalEventDto, CoordMessageDto, CoordParticipantDto } from 
 import { capitalize } from '@dirijen/web-sdk/ui/format';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
 import {
-  type CoordinationEventFormatter,
+  type CoordinationEventFormatterCore as CoordinationEventFormatter,
   type CoordinationTone,
-  coordinationEventFormatterFor,
-} from './registry.ts';
+  coordinationEventFormatterForCore as coordinationEventFormatterFor,
+} from './registry-core.ts';
 
 export interface ParticipantIndex {
   readonly byId: ReadonlyMap<string, CoordParticipantDto>;

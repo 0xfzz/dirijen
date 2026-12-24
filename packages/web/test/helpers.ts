@@ -47,6 +47,7 @@ export interface BootOptions {
   /** Reuse a state directory (a restart). The caller then owns its cleanup. */
   stateDir?: string;
   turnTimeoutMs?: number;
+  historyLimit?: number;
   pluginSources?: StartOptions['pluginSources'];
   safeMode?: boolean;
 }
@@ -63,6 +64,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     stateDir,
     quiet: true,
     turnTimeoutMs: options.turnTimeoutMs ?? 10_000,
+    ...(options.historyLimit !== undefined ? { historyLimit: options.historyLimit } : {}),
     ...(options.wrappers === undefined ? {} : { wrappers: options.wrappers }),
     adapterSpecs: options.specs ?? [spec],
     ...(passphrase !== undefined ? { password: passphrase } : {}),

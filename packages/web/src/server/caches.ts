@@ -73,15 +73,19 @@ export class TtlCoalescingCache<V> {
     const pending = this.#inflight.get(key);
     if (pending !== undefined) return pending;
 
+    const entry: { promise: Promise<V> | undefined } = { promise: undefined };
     const load = (async (): Promise<V> => {
       const value = await loader();
-      if (options?.cacheResult?.(value) ?? true) {
+      // Do not repopulate the cache with a load whose entry was invalidated
+      // (or replaced) while it was in flight.
+      if (this.#inflight.get(key) === entry.promise && (options?.cacheResult?.(value) ?? true)) {
         this.#settled.delete(key);
         this.#settled.set(key, { value, at: this.#now() });
         this.#evictOverflow();
       }
       return value;
     })();
+    entry.promise = load;
     this.#inflight.set(key, load);
     const forget = (): void => {
       if (this.#inflight.get(key) === load) this.#inflight.delete(key);

@@ -14,6 +14,7 @@ import {
 import type { useToast } from '@dirijen/web-sdk/ui';
 import { useEffect } from 'react';
 import { requestComposerMention } from '../lib/composer-mention.ts';
+import { planOpenSessionsInSplit } from '../lib/shell-capabilities-logic.ts';
 import type { InspectorTab } from '../panels/detail-panel.tsx';
 import type { SettingsSectionId } from '../settings/settings-dialog.tsx';
 import { refusalOf } from '../thread/controls/refusal.tsx';
@@ -52,16 +53,16 @@ export function useShellCapabilities({
 }: ShellCapabilityDeps): void {
   useEffect(() => {
     const openSessionsInSplit = (sessionIds: readonly string[]): void => {
-      const valid = sessionIds.filter((id) => sessionById.has(id));
-      if (valid.length === 0) return;
-      if (valid.length === 1) {
-        handleOpenInPane(valid[0] as string);
+      const plan = planOpenSessionsInSplit(sessionIds, new Set(sessionById.keys()));
+      if (plan.kind === 'none') return;
+      if (plan.kind === 'single') {
+        handleOpenInPane(plan.sessionId);
         return;
       }
-      if (valid.length > MAX_WORKSPACE_PANE_SESSIONS) {
+      if (plan.limited) {
         toast.push(`Opening the first ${MAX_WORKSPACE_PANE_SESSIONS} sessions in split panes.`, 'info');
       }
-      const limited = valid.slice(0, MAX_WORKSPACE_PANE_SESSIONS);
+      const limited = plan.sessionIds;
       const members = limited
         .map((id) => sessionById.get(id))
         .filter((entry): entry is Session => entry !== undefined);

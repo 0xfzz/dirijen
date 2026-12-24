@@ -10,25 +10,13 @@
 
 import { overlayPageExtensionPoint } from '@dirijen/web-sdk/client';
 import { useSyncExternalStore } from 'react';
-import { canonicalHref, parseRoute, preservedSearch, type Route, routeHref } from './route.ts';
+import { canonicalHref, preservedSearch, type Route, routeHref } from './route.ts';
+import { type RouteSnapshot, type RouteSnapshotCache, resolveRouteSnapshot } from './route-snapshot.ts';
 
-export interface RouteSnapshot {
-  readonly route: Route;
-  /** `pathname + search` of the location this snapshot was parsed from. */
-  readonly location: string;
-  readonly hash: string;
-}
+export type { RouteSnapshot } from './route-snapshot.ts';
 
 const listeners = new Set<() => void>();
-let snapshot: RouteSnapshot | null = null;
-/**
- * Registry version the cached snapshot was parsed against. Plugin overlay
- * pages register asynchronously after boot, so a deep link like `/browser`
- * first parses as home; without this check the cached snapshot would never
- * reparse and the page would stay unreachable until the next navigation.
- */
-let snapshotRegistryVersion = -1;
-
+let snapshotCache: RouteSnapshotCache | null = null;
 function currentLocation(): { location: string; hash: string } {
   if (typeof window === 'undefined') return { location: '/', hash: '' };
   return { location: `${window.location.pathname}${window.location.search}`, hash: window.location.hash };
@@ -37,24 +25,9 @@ function currentLocation(): { location: string; hash: string } {
 function readSnapshot(): RouteSnapshot {
   const { location, hash } = currentLocation();
   const registryVersion = overlayPageExtensionPoint.getSnapshot();
-  if (
-    snapshot !== null &&
-    snapshot.location === location &&
-    snapshot.hash === hash &&
-    registryVersion === snapshotRegistryVersion
-  ) {
-    return snapshot;
-  }
-  snapshotRegistryVersion = registryVersion;
-  nextSnapshot({ location, hash });
-  return snapshot as RouteSnapshot;
-}
-
-function nextSnapshot({ location, hash }: { location: string; hash: string }): RouteSnapshot {
-  const pathname = location.split('?')[0] ?? '/';
-  const search = location.slice(pathname.length);
-  snapshot = { route: parseRoute(pathname, search), location, hash };
-  return snapshot;
+  const resolved = resolveRouteSnapshot({ location, hash, registryVersion }, snapshotCache);
+  snapshotCache = { snapshot: resolved.snapshot, registryVersion: resolved.registryVersion };
+  return resolved.snapshot;
 }
 
 function notify(): void {
@@ -64,7 +37,7 @@ function notify(): void {
 /** One `popstate` binding for the whole app, attached while someone listens. */
 function onPopState(): void {
   // A new location arrived from history: drop the cached snapshot.
-  snapshot = null;
+  snapshotCache = null;
   notify();
 }
 
@@ -95,7 +68,7 @@ export function navigateHref(href: string, options: NavigateOptions = {}): void 
   if (next === current) return;
   if (options.replace === true) window.history.replaceState(null, '', next);
   else window.history.pushState(null, '', next);
-  snapshot = null;
+  snapshotCache = null;
   // `replaceState` does not emit popstate, so the store notifies explicitly.
   notify();
 }
@@ -115,7 +88,7 @@ export function canonicalizeLocation(): boolean {
   const canonical = canonicalHref(pathname, search, hash);
   if (canonical === null) return false;
   window.history.replaceState(null, '', canonical);
-  snapshot = null;
+  snapshotCache = null;
   notify();
   return true;
 }

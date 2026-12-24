@@ -58,6 +58,11 @@ export function createFoldEvents(deps: FoldEventsDeps) {
     touchMessage,
   } = deps;
 
+  /** True when a server-authored message (not a synthetic local echo) owns this seq. */
+  function hasAuthoritativeMessageAtSeq(seq: number): boolean {
+    return messages.some((candidate) => !candidate.id.startsWith('local_') && candidate.seq === seq);
+  }
+
   function applyRuntime(event: RuntimeEvent, where: Where): void {
     switch (event.type) {
       case 'session.created':
@@ -82,7 +87,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
         // Idempotent by seq: the seed snapshot already carries this user
         // message (seq = the prompt's own), so a replayed or double-applied
         // submission must not stack a second bubble under it.
-        if (messages.some((candidate) => candidate.seq === where.seq)) return;
+        if (hasAuthoritativeMessageAtSeq(where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         if (Array.isArray(enriched.attachments) && enriched.attachments.length > 0) {
@@ -113,7 +118,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           syntheticText?: boolean;
         };
         removeLocalMatching(event.text, event.clientRequestId, enrichedSteer.attachments);
-        if (messages.some((candidate) => candidate.seq === where.seq)) return;
+        if (hasAuthoritativeMessageAtSeq(where.seq)) return;
         const { message } = push({ ...where, turnId: event.turnId, agentId: undefined }, 'user');
         message.blocks.push({ type: 'text', text: event.text });
         if (Array.isArray(enrichedSteer.attachments) && enrichedSteer.attachments.length > 0) {

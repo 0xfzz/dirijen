@@ -13,6 +13,8 @@
  * Everything here is an enhancement; failures must never break the app.
  * `dispose()` removes every listener/timer for hot reload or SPA teardown.
  */
+import { controllerChangeDecision, shouldRegisterServiceWorker } from './service-worker-policy.ts';
+
 const UPDATE_INTERVAL_MS = 60_000;
 
 let teardown: (() => void) | null = null;
@@ -29,12 +31,18 @@ function hasUnsavedInput(): boolean {
 }
 
 export function registerServiceWorker(): void {
-  if (typeof window === 'undefined') return;
-  if (!('serviceWorker' in navigator)) return;
-  // The watch bundle has no stable build version; registering would only cache
-  // a half-built shell. Production builds always opt in.
-  if (process.env['NODE_ENV'] !== 'production') return;
-  if (teardown !== null) return;
+  const browser = typeof window !== 'undefined';
+  const hasServiceWorker = browser && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+  if (
+    !shouldRegisterServiceWorker({
+      browser,
+      hasServiceWorker,
+      nodeEnv: process.env['NODE_ENV'],
+      alreadyRegistered: teardown !== null,
+    })
+  ) {
+    return;
+  }
 
   // A tab that loaded without a controller must adopt the first one silently
   // (initial install). Any controller change after that is a new build, which
@@ -42,11 +50,16 @@ export function registerServiceWorker(): void {
   let controlled = navigator.serviceWorker.controller !== null;
   let reloading = false;
   const onControllerChange = (): void => {
-    if (!controlled) {
+    const decision = controllerChangeDecision({
+      controlled,
+      reloading,
+      hasUnsavedInput: hasUnsavedInput(),
+    });
+    if (decision === 'adopt') {
       controlled = true;
       return;
     }
-    if (reloading || hasUnsavedInput()) return;
+    if (decision === 'skip') return;
     reloading = true;
     window.location.reload();
   };

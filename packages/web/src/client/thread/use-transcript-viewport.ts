@@ -77,14 +77,16 @@ export function useTranscriptViewport({
       scrollToBottom: () => {
         const node = scrollerRef.current;
         if (node === null) return;
+        autoFollowRef.current = true;
+        pinnedRef.current = true;
+        setPinned(true);
+        pendingTaskJumpRef.current = null;
+        pendingFocusMessageIdRef.current = null;
+        updateVirtualFocus(null);
+        updateVirtualStartFloor(null);
         if (isVirtual) {
           // Mount the tail first (bottom anchor), then glide to it; scrolling
           // to the spacer-estimated height alone would land on blank space.
-          autoFollowRef.current = true;
-          pinnedRef.current = true;
-          setPinned(true);
-          updateVirtualFocus(null);
-          updateVirtualStartFloor(null);
           updateVirtualScroll({
             scrollTop: Number.POSITIVE_INFINITY,
             viewportHeight: virtualScrollRef.current.viewportHeight,

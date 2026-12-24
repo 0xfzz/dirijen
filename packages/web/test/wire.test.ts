@@ -28,7 +28,7 @@ test('health, info and adapter listing describe the runtime', async (t) => {
   assert.ok(info.body.contractVersion, 'contractVersion is exposed');
   assert.ok(info.body.cwd, 'cwd is exposed so the form can prefill');
   const ids = info.body.adapters.map((adapter: any) => adapter.id);
-  for (const wrapper of ['agy', 'claude', 'codex', 'opencode', 'pi']) {
+  for (const wrapper of ['agy', 'claude', 'codex', 'commandcode', 'opencode', 'pi']) {
     assert.ok(ids.includes(wrapper), `the ${wrapper} wrapper is installed by this client`);
   }
   assert.ok(ids.includes('demo'), 'the fixture spec is registered as a user adapter');

@@ -22,7 +22,12 @@ export const MAX_ARCHIVE_FETCH_BYTES = 32 * 1024 * 1024;
 export const MAX_GZIP_DECOMPRESSED_BYTES = 16 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 5_000;
 
-const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+let utf8Decoder: TextDecoder | null = null;
+
+function decodeUtf8(bytes: Uint8Array): string {
+  if (utf8Decoder === null) utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+  return utf8Decoder.decode(bytes);
+}
 
 function dosDateTimeToIso(dosTime: number, dosDate: number): string | null {
   if (dosDate === 0 && dosTime === 0) return null;
@@ -74,7 +79,7 @@ export function parseZipEntries(bytes: Uint8Array): ParsedArchive {
     const nameEnd = nameStart + nameLen;
     if (nameEnd > bytes.length) break;
 
-    const name = utf8Decoder.decode(bytes.subarray(nameStart, nameEnd));
+    const name = decodeUtf8(bytes.subarray(nameStart, nameEnd));
     entries.push({
       path: name,
       size: uncompressedSize,
@@ -96,7 +101,7 @@ function readAsciiField(bytes: Uint8Array, start: number, length: number): strin
   let end = start;
   const max = Math.min(bytes.length, start + length);
   while (end < max && bytes[end] !== 0) end += 1;
-  return utf8Decoder.decode(bytes.subarray(start, end)).trim();
+  return decodeUtf8(bytes.subarray(start, end)).trim();
 }
 
 function parseOctal(bytes: Uint8Array, start: number, length: number): number {

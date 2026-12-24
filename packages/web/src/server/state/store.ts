@@ -536,8 +536,12 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
         params.push(opts.workspaceId);
       }
       if (opts.q && opts.q.trim() !== '') {
-        conditions.push('LOWER(text) LIKE ?');
-        params.push(`%${opts.q.trim().toLowerCase()}%`);
+        const escaped = opts.q
+          .trim()
+          .toLowerCase()
+          .replace(/[\\%_]/g, (character) => `\\${character}`);
+        conditions.push("LOWER(text) LIKE ? ESCAPE '\\'");
+        params.push(`%${escaped}%`);
       }
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

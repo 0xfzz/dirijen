@@ -32,9 +32,16 @@ export function TranscriptEarlierControls({
           </Button>
         </div>
       ) : null}
-      {hasOlder ? (
-        <div className="flex justify-center">
-          <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
+      {hasOlder || loadingOlder ? (
+        <div className="pointer-events-none sticky top-2 z-10 flex justify-center py-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onLoadOlder}
+            disabled={loadingOlder || onLoadOlder === undefined}
+            className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs"
+          >
             {loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}
           </Button>
         </div>

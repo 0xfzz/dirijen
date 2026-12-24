@@ -1,7 +1,7 @@
 # `@dirijen/web`
 
 The Dirijen **web chat UI**: a browser app for driving installed coding-agent harnesses (for
-example Claude Code, Codex, OpenCode, Antigravity, or Pi), plus the `Bun.serve` + `Hono` server that feeds it.
+example Claude Code, Codex, OpenCode, Antigravity, Pi, or Command Code), plus the `Bun.serve` + `Hono` server that feeds it.
 
 It is a *consumer* of [`@dirijen/protocol`](../protocol), exactly as an orchestrator would be.
 It adds no harness knowledge of its own.

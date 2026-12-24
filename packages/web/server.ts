@@ -72,6 +72,8 @@ export interface StartOptions {
   auth?: Omit<AuthOptions, 'enabled' | 'password' | 'stateDir' | 'trustProxy'>;
   /** A turn that asks and is never answered must not hang forever. */
   turnTimeoutMs?: number;
+  /** Bound the embedded runtime's retained event window (tests / constrained hosts). */
+  historyLimit?: number;
   /** Silence the boot banner (the test wants clean output). */
   quiet?: boolean;
   /** Replace the discovered wrappers (an empty list runs with only `adapterSpecs`). */
@@ -215,6 +217,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       onNoAnswer: 'deny',
       strict: true,
       adapters: [...wrappers.adapters, ...specs],
+      ...(opts.historyLimit !== undefined
+        ? { historyLimit: opts.historyLimit, retain: opts.historyLimit }
+        : {}),
       launchOverrides: (sessionId) => coordService?.launchOverrideForSession(sessionId),
     });
 

@@ -124,11 +124,11 @@ export const authRoutes: WireModule = {
       const authed = auth.enabled ? await auth.authenticateRequest(c) : null;
       const cookieRt = getCookie(c, REFRESH_COOKIE_NAME);
 
-      const usedCookieOnly =
-        auth.enabled &&
-        !body.refreshToken &&
-        (authed?.via === 'cookie' || (authed === null && Boolean(cookieRt)));
-      if (usedCookieOnly) {
+      // Any cookie credential (access cookie or refresh cookie) must pass
+      // same-origin CSRF enforcement, even when a body refresh token is sent:
+      // otherwise a same-site page could revoke the cookie-authenticated family.
+      const usesCookieAuth = auth.enabled && (authed?.via === 'cookie' || Boolean(cookieRt));
+      if (usesCookieAuth) {
         auth.enforceSameOrigin(c, { requireHeader: true });
       }
 

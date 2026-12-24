@@ -249,7 +249,7 @@ export function contextDisplay(reading: ContextReading | null | undefined): Cont
   const window = reading.contextWindow;
   const hasWindow = window !== undefined && Number.isFinite(window) && window > 0;
   const hasTokens = reading.tokens !== undefined && Number.isFinite(reading.tokens) && reading.tokens >= 0;
-  const percent = hasWindow && hasTokens ? clampPercent((reading.tokens ?? 0) / window) * 100 : null;
+  const percent = hasWindow && hasTokens ? clampPercent(((reading.tokens ?? 0) / window) * 100) : null;
   const percentLabel = percent === null ? '—' : `${Math.round(percent)}%`;
   const tokensLabel = hasTokens ? formatTokens(reading.tokens ?? 0) : '—';
   const maxLabel = hasWindow ? formatTokens(window) : '—';

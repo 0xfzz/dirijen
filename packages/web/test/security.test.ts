@@ -378,6 +378,19 @@ test('cookie mode separates tokens, enforces CSRF origin checks, and sets Secure
   const rt2 = rotatedCookies.get('dirijen_rt')?.value ?? '';
   assert.ok(rt2 !== '' && rt2 !== rtCookie.value);
 
+  // Cross-site logout carrying a body token cannot bypass cookie CSRF.
+  const csrfLogout = await fetch(`${server.url}/api/auth/logout`, {
+    method: 'POST',
+    headers: {
+      cookie: `dirijen_rt=${rt2}`,
+      origin: 'https://evil.example',
+      'sec-fetch-site': 'cross-site',
+      'content-type': 'text/plain',
+    },
+    body: JSON.stringify({ refreshToken: 'dummy-token' }),
+  });
+  assert.equal(csrfLogout.status, 403);
+
   // Logout revokes family and clears cookies immediately.
   const logoutRes = await fetch(`${server.url}/api/auth/logout`, {
     method: 'POST',

@@ -29,13 +29,26 @@ export function isInlineSafeMediaType(mediaType: string | null): boolean {
   return base === 'application/pdf' || base === 'application/json' || base === 'application/xml';
 }
 
-/** Sanitize a filename for a quoted `Content-Disposition` parameter. */
-export function contentDispositionFilename(name: string, fallback: string): string {
+/** Sanitize a filename for a quoted, ByteString-safe `Content-Disposition` parameter. */
+function sanitizeFilename(name: string): string {
   let out = '';
+  let replacedRun = false;
   for (const ch of name) {
-    const code = ch.charCodeAt(0);
+    const code = ch.codePointAt(0) ?? 0;
     if (code < 0x20 || code === 0x7f || ch === '"' || ch === '\\') continue;
+    if (code > 0x7e) {
+      if (!replacedRun) {
+        out += '_';
+        replacedRun = true;
+      }
+      continue;
+    }
     out += ch;
+    replacedRun = false;
   }
-  return out.slice(0, 180) || fallback;
+  return out.slice(0, 180);
+}
+
+export function contentDispositionFilename(name: string, fallback: string): string {
+  return sanitizeFilename(name) || sanitizeFilename(fallback) || 'download';
 }

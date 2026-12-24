@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocalInstallController } from '../lib/use-local-install-controller.ts';
 import { useSchemaSettingsDrafts } from '../lib/use-schema-settings-drafts.ts';
 import { disposePluginClient, isBrowserSafeMode } from './bootstrap.ts';
+import { movePluginOrder, safeModeToggleHref } from './plugin-order.ts';
 
 /**
  * Coordinates plugin list loading, enable/disable, priority reordering,
@@ -96,12 +97,10 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
 
   const movePlugin = useCallback(
     async (index: number, delta: -1 | 1): Promise<void> => {
-      const nextIndex = index + delta;
-      if (nextIndex < 0 || nextIndex >= plugins.length) return;
-      const ordered = [...plugins];
-      const [moved] = ordered.splice(index, 1);
+      const ordered = movePluginOrder(plugins, index, delta);
+      if (ordered === null) return;
+      const moved = ordered[index + delta];
       if (moved === undefined) return;
-      ordered.splice(nextIndex, 0, moved);
       setError(null);
       setBusyId(moved.id);
       try {
@@ -172,10 +171,7 @@ export function usePluginsManager(pluginsApi: PluginsApi) {
   const markSettingTouched = settings.touch;
 
   const toggleBrowserSafeMode = useCallback((): void => {
-    const url = new URL(window.location.href);
-    if (browserSafeMode) url.searchParams.delete('safeMode');
-    else url.searchParams.set('safeMode', '1');
-    window.location.assign(url.toString());
+    window.location.assign(safeModeToggleHref(window.location.href, browserSafeMode));
   }, [browserSafeMode]);
 
   return {

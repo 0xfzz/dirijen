@@ -229,3 +229,28 @@ test('clear drops pending deltas and cancels the window timer', () => {
   coalescer.push(frame(2, 'ses_a', { type: 'turn.completed' }));
   assert.deepEqual(batches, [[2]], 'cleared deltas are never published');
 });
+
+test('coalescing flip flushes the pending session batch before an immediate delta', () => {
+  let coalesce = true;
+  const scheduler = manualScheduler();
+  const { batches, sink } = collectBatches();
+  const coalescer = new SseDeltaCoalescer({
+    shouldCoalesce: () => coalesce,
+    sink,
+    schedule: scheduler.schedule,
+    unschedule: scheduler.unschedule,
+  });
+  coalescer.push(frame(1, 'ses_a', { type: 'text.delta', text: 'a' }));
+  coalescer.push(frame(2, 'ses_b', { type: 'text.delta', text: 'b' }));
+  assert.equal(coalescer.pendingCount, 2);
+
+  coalesce = false;
+  coalescer.push(frame(3, 'ses_a', { type: 'text.delta', text: 'c' }));
+  assert.deepEqual(batches, [[1], [3]], 'ses_a order is preserved and ses_b stays buffered');
+  assert.equal(coalescer.pendingCount, 1);
+
+  coalescer.flushAll();
+  assert.deepEqual(batches, [[1], [3], [2]]);
+  assert.equal(coalescer.pendingCount, 0);
+  assert.equal(scheduler.timers[0]?.cancelled, true);
+});

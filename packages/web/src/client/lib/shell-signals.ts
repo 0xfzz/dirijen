@@ -6,22 +6,19 @@
  * was `unknown` at every hop. One module owns the vocabulary instead.
  */
 
+import {
+  type CrossPanelFileTarget,
+  consumePendingParticipant,
+  consumePendingTarget,
+  crewGlanceAccepted,
+  pendingTargetAfterRequest,
+  unregisterCrewGlanceHandler,
+} from './shell-signal-state.ts';
+import { createTypedSignal } from './typed-signal.ts';
+
 type Listener<T> = (value: T) => void;
 
-function createSignal<T>() {
-  const listeners = new Set<Listener<T>>();
-  return {
-    emit(value: T): void {
-      for (const listener of [...listeners]) listener(value);
-    },
-    subscribe(listener: Listener<T>): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
+const createSignal = createTypedSignal;
 
 /** "Focus the sidebar conversation filter" (⌘K). */
 export const focusSearchSignal = createSignal<void>();
@@ -29,10 +26,7 @@ export const focusSearchSignal = createSignal<void>();
 /** "The touch pane-swipe mode changed elsewhere; re-read it." */
 export const paneSwipeModeSignal = createSignal<void>();
 
-export interface CrossPanelFileTarget {
-  readonly sessionId: string;
-  readonly path: string;
-}
+export type { CrossPanelFileTarget } from './shell-signal-state.ts';
 
 let pendingOpenFile: CrossPanelFileTarget | null = null;
 let pendingOpenGitDiff: CrossPanelFileTarget | null = null;
@@ -41,14 +35,13 @@ let pendingOpenGitDiff: CrossPanelFileTarget | null = null;
 export const openFileSignal = {
   ...createSignal<CrossPanelFileTarget>(),
   request(target: CrossPanelFileTarget): void {
-    pendingOpenFile = target;
+    pendingOpenFile = pendingTargetAfterRequest(pendingOpenFile, target);
     this.emit(target);
   },
   consumePending(sessionId: string): CrossPanelFileTarget | null {
-    if (pendingOpenFile?.sessionId !== sessionId) return null;
-    const match = pendingOpenFile;
-    pendingOpenFile = null;
-    return match;
+    const consumed = consumePendingTarget(pendingOpenFile, sessionId);
+    pendingOpenFile = consumed.next;
+    return consumed.matched;
   },
 };
 
@@ -56,14 +49,13 @@ export const openFileSignal = {
 export const openGitDiffSignal = {
   ...createSignal<CrossPanelFileTarget>(),
   request(target: CrossPanelFileTarget): void {
-    pendingOpenGitDiff = target;
+    pendingOpenGitDiff = pendingTargetAfterRequest(pendingOpenGitDiff, target);
     this.emit(target);
   },
   consumePending(sessionId: string): CrossPanelFileTarget | null {
-    if (pendingOpenGitDiff?.sessionId !== sessionId) return null;
-    const match = pendingOpenGitDiff;
-    pendingOpenGitDiff = null;
-    return match;
+    const consumed = consumePendingTarget(pendingOpenGitDiff, sessionId);
+    pendingOpenGitDiff = consumed.next;
+    return consumed.matched;
   },
 };
 
@@ -83,13 +75,13 @@ export const agentsFocusParticipantSignal = {
   },
   /** Emit now and remember the target until the Agents panel mounts. */
   request(participantId: string): void {
-    pendingAgentsFocusParticipant = participantId;
+    pendingAgentsFocusParticipant = pendingTargetAfterRequest(pendingAgentsFocusParticipant, participantId);
     focusParticipantListeners.emit(participantId);
   },
   consumePending(): string | null {
-    const pending = pendingAgentsFocusParticipant;
-    pendingAgentsFocusParticipant = null;
-    return pending;
+    const consumed = consumePendingParticipant(pendingAgentsFocusParticipant);
+    pendingAgentsFocusParticipant = consumed.next;
+    return consumed.matched;
   },
 };
 
@@ -102,11 +94,11 @@ let crewGlanceHandler: ((participantId: string) => boolean) | null = null;
 export function registerCrewGlanceHandler(handler: (participantId: string) => boolean): () => void {
   crewGlanceHandler = handler;
   return () => {
-    if (crewGlanceHandler === handler) crewGlanceHandler = null;
+    crewGlanceHandler = unregisterCrewGlanceHandler(crewGlanceHandler, handler);
   };
 }
 
 /** Returns true when a mounted live surface accepted the Glance Card request. */
 export function requestCrewGlance(participantId: string): boolean {
-  return crewGlanceHandler?.(participantId) ?? false;
+  return crewGlanceAccepted(crewGlanceHandler?.(participantId));
 }

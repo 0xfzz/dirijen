@@ -1,24 +1,14 @@
-import { clamp } from '@dirijen/web-sdk';
 import type { ShellLayout } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useGroupRef } from 'react-resizable-panels';
-import { DEFAULT_SIZES, PANEL_IDS } from '../templates/workspace-shell-template.tsx';
+import {
+  layoutWithReset,
+  resolveGroupLayout,
+  stepDetailLayout,
+  stepSessionsLayout,
+} from './shell-layout-math.ts';
 
-/** Resolve persisted split fractions into a full requested layout for the current visible panels. */
-export function resolveGroupLayout(
-  saved: ShellLayout | null,
-  showSessions: boolean,
-  showDetail: boolean,
-): ShellLayout {
-  const s = showSessions ? clamp(saved?.[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions, 14, 34) : 0;
-  const d = showDetail ? clamp(saved?.[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail, 20, 72) : 0;
-  const m = Math.max(20, 100 - s - d);
-  const out: Record<string, number> = { [PANEL_IDS.main]: m };
-  if (showSessions) out[PANEL_IDS.sessions] = s;
-  if (showDetail) out[PANEL_IDS.detail] = d;
-  return out;
-}
-
+export { resolveGroupLayout } from './shell-layout-math.ts';
 export interface ShellLayoutControllerOptions {
   readonly compact: boolean;
   readonly layout: ShellLayout | null;
@@ -100,11 +90,7 @@ export function useShellLayout({
   );
 
   const onResetSessions = useCallback(() => {
-    const next = resolveGroupLayout(
-      { ...(layout ?? {}), [PANEL_IDS.sessions]: DEFAULT_SIZES.sessions },
-      sessionsOpen,
-      detailOpen,
-    );
+    const next = resolveGroupLayout(layoutWithReset(layout, 'sessions'), sessionsOpen, detailOpen);
     groupRef.current?.setLayout(next);
     rememberLayout(next);
   }, [detailOpen, groupRef, layout, rememberLayout, sessionsOpen]);
@@ -113,13 +99,7 @@ export function useShellLayout({
     (deltaPct: number) => {
       const api = groupRef.current;
       if (!api) return false;
-      const cur = api.getLayout();
-      const s = cur[PANEL_IDS.sessions] ?? DEFAULT_SIZES.sessions;
-      const m = cur[PANEL_IDS.main] ?? 50;
-      const maxS = Math.min(34, s + m - 20);
-      const nextS = clamp(s + deltaPct, 14, Math.max(14, maxS));
-      const nextM = m - (nextS - s);
-      const updated = { ...cur, [PANEL_IDS.sessions]: nextS, [PANEL_IDS.main]: nextM };
+      const updated = stepSessionsLayout(api.getLayout(), deltaPct);
       api.setLayout(updated);
       rememberLayout(updated);
       return true;
@@ -128,11 +108,7 @@ export function useShellLayout({
   );
 
   const onResetDetail = useCallback(() => {
-    const next = resolveGroupLayout(
-      { ...(layout ?? {}), [PANEL_IDS.detail]: DEFAULT_SIZES.detail },
-      sessionsOpen,
-      detailOpen,
-    );
+    const next = resolveGroupLayout(layoutWithReset(layout, 'detail'), sessionsOpen, detailOpen);
     groupRef.current?.setLayout(next);
     rememberLayout(next);
   }, [detailOpen, groupRef, layout, rememberLayout, sessionsOpen]);
@@ -141,13 +117,7 @@ export function useShellLayout({
     (deltaPct: number) => {
       const api = groupRef.current;
       if (!api) return false;
-      const cur = api.getLayout();
-      const d = cur[PANEL_IDS.detail] ?? DEFAULT_SIZES.detail;
-      const m = cur[PANEL_IDS.main] ?? 50;
-      const maxD = Math.min(72, d + m - 20);
-      const nextD = clamp(d - deltaPct, 20, Math.max(20, maxD));
-      const nextM = m - (nextD - d);
-      const updated = { ...cur, [PANEL_IDS.detail]: nextD, [PANEL_IDS.main]: nextM };
+      const updated = stepDetailLayout(api.getLayout(), deltaPct);
       api.setLayout(updated);
       rememberLayout(updated);
       return true;

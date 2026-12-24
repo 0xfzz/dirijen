@@ -11,9 +11,17 @@ import {
   removeStorageItem,
   writeStorageItem,
 } from '@dirijen/web-sdk/client';
+import {
+  parseStoredThemePreference,
+  registeredThemeClassPlan,
+  resolveTheme,
+  type Theme,
+  type ThemePreference,
+  themeStorageAction,
+} from '../lib/theme-preference.ts';
 
-export type Theme = 'light' | 'dark';
-export type ThemePreference = Theme | 'system';
+export type { Theme, ThemePreference } from '../lib/theme-preference.ts';
+export { resolveTheme } from '../lib/theme-preference.ts';
 
 export const THEME_STORAGE_KEY = 'dirijen-web:theme';
 export const REGISTERED_THEME_STORAGE_KEY = 'dirijen-web:registered-theme';
@@ -22,8 +30,7 @@ const LIGHT_QUERY = '(prefers-color-scheme: light)';
 const DARK_CLASS = 'dark';
 
 export function storedThemePreference(): ThemePreference | null {
-  const value = readStorageItem(createBrowserStorage(), THEME_STORAGE_KEY);
-  return value === 'light' || value === 'dark' ? value : null;
+  return parseStoredThemePreference(readStorageItem(createBrowserStorage(), THEME_STORAGE_KEY));
 }
 
 export function storedRegisteredThemeId(): string | null {
@@ -32,10 +39,6 @@ export function storedRegisteredThemeId(): string | null {
 
 export function systemTheme(): Theme {
   return window.matchMedia(LIGHT_QUERY).matches ? 'light' : 'dark';
-}
-
-export function resolveTheme(preference: ThemePreference | null, system: Theme): Theme {
-  return preference === 'light' || preference === 'dark' ? preference : system;
 }
 
 export function activeTheme(): Theme {
@@ -51,12 +54,11 @@ export function subscribeTheme(listener: () => void): () => void {
 
 export function applyRegisteredThemeClasses(selectedId: string | null): void {
   const root = document.documentElement;
-  for (const theme of getRegisteredThemes()) {
-    if (theme.className) root.classList.remove(theme.className);
+  const plan = registeredThemeClassPlan(getRegisteredThemes(), selectedId);
+  for (const className of plan.remove) {
+    root.classList.remove(className);
   }
-  if (selectedId === null) return;
-  const active = getRegisteredThemes().find((t) => t.id === selectedId);
-  if (active?.className) root.classList.add(active.className);
+  if (plan.add !== null) root.classList.add(plan.add);
 }
 
 export function setRegisteredTheme(themeId: string | null): void {
@@ -72,8 +74,9 @@ export function applyTheme(theme: Theme): void {
 
 export function setThemePreference(preference: ThemePreference): void {
   const storage = createBrowserStorage();
-  if (preference === 'system') removeStorageItem(storage, THEME_STORAGE_KEY);
-  else writeStorageItem(storage, THEME_STORAGE_KEY, preference);
+  const action = themeStorageAction(preference);
+  if (action.op === 'remove') removeStorageItem(storage, THEME_STORAGE_KEY);
+  else writeStorageItem(storage, THEME_STORAGE_KEY, action.value);
   applyTheme(resolveTheme(preference, systemTheme()));
 }
 

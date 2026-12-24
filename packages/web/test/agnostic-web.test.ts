@@ -34,6 +34,7 @@ const HARNESS_IDS = [
   'copilot',
   'cursor',
   'pi',
+  'commandcode',
 ] as const;
 
 const HARNESS_LABELS = [
@@ -49,6 +50,7 @@ const HARNESS_LABELS = [
   'Opus',
   'Haiku',
   'GPT',
+  'Command Code',
 ] as const;
 
 /**
@@ -134,14 +136,19 @@ test('the build pipeline imports no concrete wrapper either', async () => {
 });
 
 test('harness identity is a registry, not a closed table', async () => {
-  const source = await readFile(join(SRC_ROOT, 'client', 'lib', 'harness-meta.tsx'), 'utf8');
+  // The registry class was extracted into its own module; harness-meta.tsx
+  // re-exports it and owns the shared instance. Check each rule where it lives.
+  const meta = await readFile(join(SRC_ROOT, 'client', 'lib', 'harness-meta.tsx'), 'utf8');
+  const registry = await readFile(join(SRC_ROOT, 'client', 'lib', 'adapter-meta-registry.ts'), 'utf8');
 
-  assert.match(source, /export class AdapterMetaRegistry/, 'the client renders from a registry');
-  assert.match(source, /export const adapterMetaRegistry/, 'one shared registry instance');
-  assert.match(source, /hydrate\(/, 'the registry is hydrated from the host, not hardcoded');
-  assert.match(source, /agent-light\.svg/, 'an unknown harness falls back to the neutral mark');
-  assert.match(source, /agent-dark\.svg/, 'the neutral mark has a dark variant');
+  assert.match(registry, /export class AdapterMetaRegistry/, 'the client renders from a registry');
+  assert.match(meta, /export const adapterMetaRegistry/, 'one shared registry instance');
+  assert.match(registry, /hydrate\(/, 'the registry is hydrated from the host, not hardcoded');
+  assert.match(registry, /agent-light\.svg/, 'an unknown harness falls back to the neutral mark');
+  assert.match(registry, /agent-dark\.svg/, 'the neutral mark has a dark variant');
 
   // A closed lookup table is the exact shape this class replaced.
-  assert.doesNotMatch(source, /Record<string,\s*HarnessMeta>\s*=\s*\{/, 'no hand-written id → icon table');
+  for (const source of [meta, registry]) {
+    assert.doesNotMatch(source, /Record<string,\s*HarnessMeta>\s*=\s*\{/, 'no hand-written id → icon table');
+  }
 });

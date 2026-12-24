@@ -160,6 +160,119 @@ test('event reducer appends only matching root, dedupes seq, and bounds the wind
   assert.equal(state.truncated, true);
 });
 
+test('event reducer applies rootless events to the active root and ignores mismatched roots', () => {
+  const loaded = applyCoordinationRunSnapshot(
+    createInitialCoordinationRunState('ses_origin'),
+    snapshot({ events: [event(1)], headSeq: 1 }),
+  );
+  const rootless = event(2);
+  delete (rootless as { rootId?: string }).rootId;
+  const applied = applyCoordinationEvent(loaded, rootless);
+  assert.deepEqual(
+    applied.events.map((entry) => entry.seq),
+    [1, 2],
+  );
+  assert.equal(applied.headSeq, 2);
+  const mismatched = applyCoordinationEvent(applied, event(3, { rootId: 'p_other' }));
+  assert.equal(mismatched, applied, 'mismatched root leaves the active run unchanged');
+});
+
+test('snapshot reducer resets headSeq when switching roots and keeps the same-root maximum', () => {
+  const loaded = applyCoordinationRunSnapshot(
+    createInitialCoordinationRunState('ses_origin'),
+    snapshot({ events: [event(1), event(2), event(3)], headSeq: 3 }),
+  );
+  assert.equal(loaded.headSeq, 3);
+
+  const switched = applyCoordinationRunSnapshot(
+    loaded,
+    snapshot({
+      rootId: 'p_other',
+      events: [event(2, { rootId: 'p_other' }), event(1, { rootId: 'p_other' })],
+      headSeq: 2,
+    }),
+  );
+  assert.equal(switched.rootId, 'p_other');
+  assert.equal(switched.headSeq, 2, 'switching roots must not retain the prior root headSeq');
+  assert.deepEqual(
+    switched.events.map((entry) => entry.seq),
+    [1, 2],
+  );
+  assert.ok(switched.events.every((entry) => entry.rootId === 'p_other'));
+
+  const merged = applyCoordinationRunSnapshot(
+    switched,
+    snapshot({
+      rootId: 'p_other',
+      events: [event(3, { rootId: 'p_other' })],
+      headSeq: 3,
+    }),
+  );
+  assert.equal(merged.headSeq, 3);
+  assert.deepEqual(
+    merged.events.map((entry) => entry.seq),
+    [1, 2, 3],
+  );
+
+  const stale = applyCoordinationRunSnapshot(
+    merged,
+    snapshot({
+      rootId: 'p_other',
+      events: [event(1, { rootId: 'p_other' })],
+      headSeq: 1,
+    }),
+  );
+  assert.equal(stale.headSeq, 3, 'same-root snapshots keep the higher headSeq');
+});
+
+test('store applies rootless plugin events and ignores mismatched-root frames', async () => {
+  const client: CoordinationRunClient = {
+    coordinationRun: async () => snapshot({ events: [event(1)], headSeq: 1 }),
+    replyCoordinationMessage: async () => ({ message: message() }),
+    sendCoordinationMessage: async () => ({ message: message() }),
+    cancelCoordinationParticipant: async () => ({ participant: participant() }),
+    integrateCoordinationParticipant: async () => ({ status: 'integrated' }),
+    coordinationJournal: async () => ({ headSeq: 1, events: [], truncated: false }),
+  };
+  const store = new CoordinationRunStore({
+    sessionId: 'ses_origin',
+    client,
+    refreshDebounceMs: 60_000,
+  });
+  await store.load();
+  assert.equal(store.getState().rootId, 'p_root');
+
+  store.handlePluginEvent(
+    pluginItem({
+      seq: 2,
+      type: 'participant.prompted',
+      subjectId: 'p_1',
+      data: { turnCount: 2 },
+      ts: 102,
+    }),
+  );
+  const afterRootless = store.getState();
+  assert.deepEqual(
+    afterRootless.events.map((entry) => entry.seq),
+    [1, 2],
+    'rootless events apply to the active run',
+  );
+  assert.equal(afterRootless.headSeq, 2);
+
+  store.handlePluginEvent(
+    pluginItem({
+      seq: 3,
+      type: 'participant.prompted',
+      rootId: 'p_other',
+      subjectId: 'p_1',
+      data: {},
+      ts: 103,
+    }),
+  );
+  assert.equal(store.getState(), afterRootless, 'mismatched-root events stay ignored');
+  store.dispose();
+});
+
 test('plugin frame parsing validates coordination event envelopes', () => {
   assert.equal(parseCoordinationPluginEvent(pluginItem({ sessionId: 'ses_1' })), null);
   const parsed = parseCoordinationPluginEvent(

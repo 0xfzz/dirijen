@@ -4,9 +4,9 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { ReactNode, RefObject } from 'react';
 import { Group, type GroupImperativeHandle, Panel } from 'react-resizable-panels';
 import { ResizeHandle } from '../components/resize-handle.tsx';
+import { DEFAULT_SIZES, PANEL_IDS } from '../shell/shell-layout-math.ts';
 
-export const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
-export const DEFAULT_SIZES = { sessions: 20, detail: 38 } as const;
+export { DEFAULT_SIZES, PANEL_IDS };
 
 export interface WorkspaceShellTemplateProps {
   readonly compact: boolean;

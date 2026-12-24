@@ -1,9 +1,14 @@
-import { buildPromptReference, type MentionLineRange, mentionRange } from '@dirijen/web-sdk';
+import { type MentionLineRange, mentionRange } from '@dirijen/web-sdk';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { useFloatingSelectionAnchor, usePointerDragEnd } from '@/lib/use-floating-selection.ts';
 import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
-import { clampMentionSnippet } from './code-preview-perf.ts';
+import {
+  gutterClickSelection,
+  gutterDragSelection,
+  lineSelectionReference,
+  selectedLinesText,
+} from './code-line-selection.ts';
 
 function lineNumberFromNode(node: Node | null): number | null {
   let el: Element | null = node instanceof Element ? node : (node?.parentElement ?? null);
@@ -238,22 +243,15 @@ export function useCodeLineSelection({
 
   useFloatingSelectionAnchor(containerRef, remeasureAnchor, selectedRange !== null);
 
-  const selectedText = useMemo(() => {
-    if (selectedRange === null) return '';
-    return selectedTextOverride !== null
-      ? selectedTextOverride
-      : lines.slice(selectedRange.start - 1, selectedRange.end).join('\n');
-  }, [lines, selectedRange, selectedTextOverride]);
+  const selectedText = useMemo(
+    () => selectedLinesText(lines, selectedRange, selectedTextOverride),
+    [lines, selectedRange, selectedTextOverride],
+  );
 
-  const mentionReference = useMemo(() => {
-    if (selectedRange === null) return null;
-    return buildPromptReference({
-      kind: 'selection',
-      label: mentionLabel,
-      range: selectedRange,
-      text: clampMentionSnippet(selectedText),
-    });
-  }, [mentionLabel, selectedRange, selectedText]);
+  const mentionReference = useMemo(
+    () => lineSelectionReference(mentionLabel, selectedRange, selectedText),
+    [mentionLabel, selectedRange, selectedText],
+  );
 
   const selectGutterLine = useCallback(
     (lineNum: number, shiftKey: boolean, target: HTMLElement): void => {
@@ -261,27 +259,21 @@ export function useCodeLineSelection({
       nativeSelectionActiveRef.current = false;
       document.getSelection()?.removeAllRanges();
       setSelectedTextOverride(null);
-      if ((shiftKey || rangeExtending) && selectedRange !== null) {
-        const next = mentionRange(selectedRange.start, lineNum);
-        if (next) {
-          setSelectedRange(next);
-          setRangeExtending(false);
-          setAnchor(anchorFromRect(target.getBoundingClientRect(), containerRef.current));
-        }
-        return;
+      const outcome = gutterClickSelection(selectedRange, lineNum, shiftKey, rangeExtending);
+      if (outcome.range !== null) {
+        setSelectedRange(outcome.range);
+        setRangeExtending(outcome.rangeExtending);
+        setAnchor(anchorFromRect(target.getBoundingClientRect(), containerRef.current));
       }
-      gutterDragAnchor.current = lineNum;
-      setSelectedRange({ start: lineNum, end: lineNum });
-      setAnchor(anchorFromRect(target.getBoundingClientRect(), containerRef.current));
+      if (outcome.dragAnchor !== null) gutterDragAnchor.current = outcome.dragAnchor;
     },
     [containerRef, rangeExtending, selectedRange],
   );
 
   const extendGutterDrag = useCallback(
     (lineNum: number, buttons: number, target: HTMLElement): void => {
-      if (gutterDragAnchor.current === null || buttons !== 1) return;
-      const next = mentionRange(gutterDragAnchor.current, lineNum);
-      if (next) {
+      const next = gutterDragSelection(gutterDragAnchor.current, lineNum, buttons);
+      if (next !== null) {
         setSelectedRange(next);
         setAnchor(anchorFromRect(target.getBoundingClientRect(), containerRef.current));
       }

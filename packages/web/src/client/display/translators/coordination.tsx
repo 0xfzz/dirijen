@@ -6,7 +6,6 @@
  * replace any card via `sdk.display.registerTranslator(...)`.
  */
 
-import { channelSlug } from '@dirijen/web-sdk';
 import type {
   CoordChannelSummaryDto,
   CoordRunDto,
@@ -14,25 +13,17 @@ import type {
   CoordWorkspaceDto,
 } from '@dirijen/web-sdk/client';
 import type { DisplayTranslator } from '@dirijen/web-sdk/display';
-
-function summarizeStateValue(value: unknown): string {
-  if (value === null || value === undefined) return 'null';
-  if (typeof value === 'string') return value.length > 80 ? `${value.slice(0, 79)}…` : value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    const encoded = JSON.stringify(value);
-    return encoded.length > 80 ? `${encoded.slice(0, 79)}…` : encoded;
-  } catch {
-    return '[value]';
-  }
-}
-
-const RUN_STATE_TONE: Readonly<Record<string, 'info' | 'success' | 'danger'>> = {
-  active: 'info',
-  completed: 'success',
-  failed: 'danger',
-  cancelled: 'danger',
-};
+import {
+  coordinationChannelBadgeLabel,
+  coordinationChannelClaimed,
+  coordinationChannelTitle,
+  coordinationRunClaimed,
+  coordinationRunView,
+  coordinationStateClaimed,
+  coordinationWorkspaceBase,
+  coordinationWorkspaceClaimed,
+  summarizeCoordinationState,
+} from './logic.ts';
 
 export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
   {
@@ -41,18 +32,15 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
     priority: 0,
     domains: ['coordination.run'],
     translate(input) {
-      if (input.surface === 'inspector') return null;
-      const run = input.payload as Partial<CoordRunDto> | null | undefined;
-      if (!run || typeof run.id !== 'string') return null;
+      if (!coordinationRunClaimed(input.payload, input.surface)) return null;
+      const run = input.payload as Partial<CoordRunDto> & { readonly id: string };
+      const view = coordinationRunView(run);
       return {
         id: input.id,
         sourcePluginId: 'builtin',
-        title: run.title?.trim() || (run.kind ? `${run.kind} run` : 'Coordination run'),
-        ...(run.kind !== undefined ? { subtitle: `${run.kind} run` } : {}),
-        badge: {
-          label: run.state ?? 'active',
-          tone: RUN_STATE_TONE[run.state ?? 'active'] ?? 'danger',
-        },
+        title: view.title,
+        ...(view.subtitle !== undefined ? { subtitle: view.subtitle } : {}),
+        badge: view.badge,
         body: {
           type: 'facts',
           items: [
@@ -69,9 +57,8 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
     priority: 0,
     domains: ['coordination.state'],
     translate(input) {
-      if (input.surface === 'inspector') return null;
-      const entry = input.payload as Partial<CoordStateEntryDto> | null | undefined;
-      if (!entry || typeof entry.key !== 'string') return null;
+      if (!coordinationStateClaimed(input.payload, input.surface)) return null;
+      const entry = input.payload as Partial<CoordStateEntryDto> & { readonly key: string };
       return {
         id: input.id,
         sourcePluginId: 'builtin',
@@ -79,7 +66,7 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
         badge: { label: `v${entry.version ?? 1}`, tone: 'neutral' },
         body: {
           type: 'text',
-          text: summarizeStateValue(entry.value),
+          text: summarizeCoordinationState(entry.value),
           mono: true,
         },
       };
@@ -91,14 +78,13 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
     priority: 0,
     domains: ['coordination.channel'],
     translate(input) {
-      if (input.surface === 'inspector') return null;
-      const channel = input.payload as Partial<CoordChannelSummaryDto> | null | undefined;
-      if (!channel || typeof channel.address !== 'string') return null;
+      if (!coordinationChannelClaimed(input.payload, input.surface)) return null;
+      const channel = input.payload as Partial<CoordChannelSummaryDto> & { readonly address: string };
       return {
         id: input.id,
         sourcePluginId: 'builtin',
-        title: `#${channel.slug ?? channelSlug(channel.address)}`,
-        badge: { label: `${channel.messageCount ?? 0} msgs`, tone: 'info' },
+        title: coordinationChannelTitle(channel),
+        badge: { label: coordinationChannelBadgeLabel(channel), tone: 'info' },
         body: {
           type: 'text',
           text: `${channel.participants?.length ?? 0} participants`,
@@ -112,9 +98,8 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
     priority: 0,
     domains: ['coordination.workspace'],
     translate(input) {
-      if (input.surface === 'inspector') return null;
-      const ws = input.payload as Partial<CoordWorkspaceDto> | null | undefined;
-      if (!ws || typeof ws.branch !== 'string') return null;
+      if (!coordinationWorkspaceClaimed(input.payload, input.surface)) return null;
+      const ws = input.payload as Partial<CoordWorkspaceDto> & { readonly branch: string };
       return {
         id: input.id,
         sourcePluginId: 'builtin',
@@ -123,7 +108,7 @@ export const coordinationDisplayTranslators: readonly DisplayTranslator[] = [
           items: [
             { label: 'Branch', value: ws.branch },
             { label: 'Path', value: ws.worktreePath ?? '—' },
-            { label: 'Base', value: ws.baseRef ?? ws.baseCommit?.slice(0, 8) ?? '—' },
+            { label: 'Base', value: coordinationWorkspaceBase(ws) },
           ],
         },
       };

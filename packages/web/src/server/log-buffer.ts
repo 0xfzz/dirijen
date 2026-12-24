@@ -98,8 +98,20 @@ export class LogBuffer {
     const afterId = query.afterId ?? 0;
     const level = query.level;
     const source = query.source;
-    const limit = query.limit;
-    if (limit !== undefined && limit >= 0) {
+    // Route validation admits non-negative integers; direct callers may pass
+    // invalid/non-integer values. Finite limits normalize to non-negative
+    // integers, negative/NaN/non-finite limits fail closed (no entries), and
+    // +Infinity keeps its "no cap" meaning.
+    const rawLimit = query.limit;
+    const limit =
+      rawLimit === undefined
+        ? undefined
+        : rawLimit === Number.POSITIVE_INFINITY
+          ? rawLimit
+          : Number.isFinite(rawLimit)
+            ? Math.max(0, Math.trunc(rawLimit))
+            : 0;
+    if (limit !== undefined) {
       if (limit === 0 || count === 0) return [];
       const reversed: LogEntry[] = [];
       let idx = this.head + count - 1;

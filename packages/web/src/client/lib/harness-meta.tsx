@@ -10,110 +10,13 @@
  * A real brand SVG is rendered at one explicit pixel size; light/dark variants
  * keep marks legible on both surface ladders.
  */
-import { formatIdentifierLabel } from '@dirijen/web-sdk';
 import { Badge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
+import { AdapterMetaRegistry, type HarnessMeta } from './adapter-meta-registry.ts';
 
-export interface HarnessMeta {
-  readonly label: string;
-  readonly lightIcon: string;
-  readonly darkIcon: string;
-}
-
-/** The neutral mark every unknown harness falls back to. */
-export const FALLBACK_HARNESS_ICON = {
-  light: '/icons/harness/agent-light.svg',
-  dark: '/icons/harness/agent-dark.svg',
-} as const;
-
-/** What the host tells the client about one harness's identity. */
-export interface HarnessMetaInput {
-  readonly id: string;
-  /** Human label; defaults to a title-cased id. */
-  readonly label?: string | null;
-  readonly iconUrls?: { readonly light: string; readonly dark: string } | null;
-}
-
-/**
- * One normalization for every read AND write.
- *
- * `get` looked up `id.trim().toLowerCase()` while `hydrate`/`upsert`/`remove`
- * stored the raw id, so a BYO harness with a mixed-case id rendered as the neutral
- * fallback even after it had been announced.
- */
-function normalizeAdapterId(adapterId: string): string {
-  return adapterId.trim().toLowerCase();
-}
-
-function metaOf(input: HarnessMetaInput): HarnessMeta {
-  const label = typeof input.label === 'string' && input.label.trim() !== '' ? input.label : null;
-  return {
-    label: label ?? (formatIdentifierLabel(input.id) || 'Agent'),
-    lightIcon: input.iconUrls?.light ?? FALLBACK_HARNESS_ICON.light,
-    darkIcon: input.iconUrls?.dark ?? FALLBACK_HARNESS_ICON.dark,
-  };
-}
-
-/**
- * The live, data-driven harness identity registry.
- *
- * Declarative rather than a closed table: `hydrate` replaces the whole view from
- * one server response, and `upsert`/`remove` follow the runtime stream so a
- * harness installed in another tab shows up here without a reload.
- */
-export class AdapterMetaRegistry {
-  readonly #entries = new Map<string, HarnessMeta>();
-  readonly #listeners = new Set<() => void>();
-  #version = 0;
-
-  /** Stable subscription for `useSyncExternalStore`. */
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
-
-  /** Monotonic snapshot: cheap to compare and never allocates. */
-  readonly getVersion = (): number => this.#version;
-
-  /** Ids the registry currently knows, in a stable order. */
-  ids(): string[] {
-    return [...this.#entries.keys()].sort();
-  }
-
-  get(adapterId: string): HarnessMeta {
-    const known = this.#entries.get(normalizeAdapterId(adapterId));
-    if (known !== undefined) return known;
-    return {
-      label: formatIdentifierLabel(adapterId) || 'Agent',
-      lightIcon: FALLBACK_HARNESS_ICON.light,
-      darkIcon: FALLBACK_HARNESS_ICON.dark,
-    };
-  }
-
-  /** Replace the whole view from one authoritative server response. */
-  hydrate(entries: readonly HarnessMetaInput[]): void {
-    this.#entries.clear();
-    for (const entry of entries) this.#entries.set(normalizeAdapterId(entry.id), metaOf(entry));
-    this.#emit();
-  }
-
-  upsert(entry: HarnessMetaInput): void {
-    this.#entries.set(normalizeAdapterId(entry.id), metaOf(entry));
-    this.#emit();
-  }
-
-  remove(adapterId: string): void {
-    if (this.#entries.delete(normalizeAdapterId(adapterId))) this.#emit();
-  }
-
-  #emit(): void {
-    this.#version += 1;
-    for (const listener of this.#listeners) listener();
-  }
-}
+export type { HarnessMeta, HarnessMetaInput } from './adapter-meta-registry.ts';
+export { AdapterMetaRegistry, FALLBACK_HARNESS_ICON } from './adapter-meta-registry.ts';
 
 /** The process-wide fallback registry when no `<AdapterMetaProvider>` overrides it. */
 export const adapterMetaRegistry = new AdapterMetaRegistry();

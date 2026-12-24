@@ -9,8 +9,20 @@ import type {
 import { errorMessage } from '@dirijen/web-sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGitApi } from '../hooks/app-context.tsx';
+import {
+  activeCommitFor,
+  filterGitFiles,
+  gitPanelScope,
+  indexFragments,
+  indexParsedPatches,
+  mergeOnDemandPatch,
+  nextCommitSha,
+  patchMessageFor,
+  prioritizedPatchPaths,
+  shouldAutoSwitchToCommit,
+} from './git-panel-data-logic.ts';
 import { gitPanelSummary, groupGitPanelFiles } from './git-panel-view.ts';
-import { type ParsedPatchFile, parseGitPatches } from './patch-parser.ts';
+import { parseGitPatches } from './patch-parser.ts';
 
 export interface SnapshotState {
   files: readonly GitPanelFileRow[];
@@ -98,18 +110,14 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
 
   useEffect(() => {
     if (mode !== 'commit' || history.loading || history.commits.length === 0) return;
-    if (commitSha === null || !history.commits.some((c) => c.sha === commitSha)) {
-      const first = history.commits[0];
-      if (first !== undefined) setCommitSha(first.sha);
-    }
+    const adopted = nextCommitSha(history.commits, commitSha);
+    if (adopted !== null) setCommitSha(adopted);
   }, [commitSha, history.commits, history.loading, mode]);
 
-  const scope = useMemo<GitPanelScope | null>(() => {
-    if (sessionId === undefined) return null;
-    if (mode === 'uncommitted') return { sessionId, mode: 'uncommitted' };
-    if (commitSha === null) return null;
-    return { sessionId, mode: 'commit', commit: commitSha };
-  }, [commitSha, mode, sessionId]);
+  const scope = useMemo<GitPanelScope | null>(
+    () => gitPanelScope(sessionId, mode, commitSha),
+    [commitSha, mode, sessionId],
+  );
 
   const loadSnapshot = useCallback(async () => {
     if (sessionId === undefined || scope === null) return;
@@ -133,13 +141,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         });
         return;
       }
-      const patchable = status.files.filter((f) => !f.binary && !f.hiddenBy).map((f) => f.path);
-      const currentSelected = selectedPathRef.current;
-      const prioritized =
-        currentSelected !== null && patchable.includes(currentSelected)
-          ? [currentSelected, ...patchable.filter((p) => p !== currentSelected)]
-          : patchable;
-      const patchPaths = prioritized.slice(0, 40);
+      const patchPaths = prioritizedPatchPaths(status.files, selectedPathRef.current);
       const patchRes =
         patchPaths.length === 0
           ? null
@@ -149,12 +151,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
               paths: patchPaths,
             });
       if (snapshotSeqRef.current !== seq) return;
-      const patchMessage =
-        patchRes?.state === 'error'
-          ? patchRes.message
-          : status.omittedFiles > 0
-            ? `${status.omittedFiles} more files omitted`
-            : null;
+      const patchMessage = patchMessageFor(patchRes, status.omittedFiles);
       setSnapshot({
         files: status.files,
         patches: patchRes?.state === 'ok' ? patchRes.patches : '',
@@ -219,10 +216,14 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
     if (autoSwitchedRef.current === session.id) return;
     if (snapshot.loading || history.loading) return;
     if (
-      mode === 'uncommitted' &&
-      snapshot.files.length === 0 &&
-      history.commits.length > 0 &&
-      snapshot.message === null
+      shouldAutoSwitchToCommit({
+        mode,
+        filesCount: snapshot.files.length,
+        commitsCount: history.commits.length,
+        message: snapshot.message,
+        snapshotLoading: snapshot.loading,
+        historyLoading: history.loading,
+      })
     ) {
       autoSwitchedRef.current = session.id;
       setMode('commit');
@@ -243,25 +244,14 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
   ]);
 
   const parsedPatches = useMemo(() => parseGitPatches(snapshot.patches), [snapshot.patches]);
-  const patchByPath = useMemo(() => {
-    const map = new Map<string, ParsedPatchFile>();
-    for (const p of parsedPatches) {
-      map.set(p.name, p);
-      if (p.prevName !== undefined) map.set(p.prevName, p);
-    }
-    return map;
-  }, [parsedPatches]);
+  const patchByPath = useMemo(() => indexParsedPatches(parsedPatches), [parsedPatches]);
 
-  const fragmentByPath = useMemo(
-    () => new Map(snapshot.fragments.map((f) => [f.path, f])),
-    [snapshot.fragments],
+  const fragmentByPath = useMemo(() => indexFragments(snapshot.fragments), [snapshot.fragments]);
+
+  const filteredFiles = useMemo(
+    () => filterGitFiles(snapshot.files, fileFilter),
+    [fileFilter, snapshot.files],
   );
-
-  const filteredFiles = useMemo(() => {
-    const q = fileFilter.trim().toLowerCase();
-    if (q === '') return snapshot.files;
-    return snapshot.files.filter((f) => f.path.toLowerCase().includes(q));
-  }, [fileFilter, snapshot.files]);
 
   const groupedFiles = useMemo(() => groupGitPanelFiles(filteredFiles), [filteredFiles]);
   const summary = useMemo(() => gitPanelSummary(snapshot.files), [snapshot.files]);
@@ -289,39 +279,17 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
       })
       .then((res) => {
         if (snapshotSeqRef.current !== seq) return;
-        if (res.state === 'ok') {
-          setSnapshot((prev) => ({
-            ...prev,
-            patches:
-              res.patches === ''
-                ? prev.patches
-                : prev.patches === ''
-                  ? res.patches
-                  : `${prev.patches}\n${res.patches}`,
-            fragments: [...prev.fragments.filter((f) => f.path !== targetPath), ...res.fragments],
-          }));
-        } else {
-          setSnapshot((prev) => ({
-            ...prev,
-            fragments: [
-              ...prev.fragments.filter((f) => f.path !== targetPath),
-              { path: targetPath, state: 'error', reason: res.message },
-            ],
-          }));
-        }
+        setSnapshot((prev) => ({ ...prev, ...mergeOnDemandPatch(prev, targetPath, res) }));
       })
       .catch((err: unknown) => {
         if (snapshotSeqRef.current !== seq) return;
         setSnapshot((prev) => ({
           ...prev,
-          fragments: [
-            ...prev.fragments.filter((f) => f.path !== targetPath),
-            {
-              path: targetPath,
-              state: 'error',
-              reason: errorMessage(err, 'Unable to load file diff'),
-            },
-          ],
+          ...mergeOnDemandPatch(prev, targetPath, {
+            state: 'error',
+            code: 'transport',
+            message: errorMessage(err, 'Unable to load file diff'),
+          }),
         }));
       })
       .finally(() => {
@@ -333,8 +301,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
   const patchLoading =
     selectedFile !== null && loadingPatchKey === `${snapshotSeqRef.current}:${selectedFile.path}`;
 
-  const activeCommit =
-    mode === 'commit' ? (history.commits.find((c) => c.sha === commitSha) ?? history.commits[0]) : undefined;
+  const activeCommit = activeCommitFor(mode, history.commits, commitSha);
 
   return {
     mode,

@@ -1,11 +1,12 @@
 import type { Session, SessionGitContext } from '@dirijen/web-sdk';
 import type { GitApi } from '@dirijen/web-sdk/client';
 import { useEffect, useRef, useState } from 'react';
+import { canEvictGitContextEntry, gitContextIsFresh, MAX_CWD_CACHE } from '../lib/git-context-format.ts';
+
+export { formatGitBranchLabel, formatGitStatusTokens } from '../lib/git-context-format.ts';
+
 import { sessionIsBusy } from '../sidebar/session-title.ts';
 import { useGitApi } from './app-context.tsx';
-
-const MAX_CWD_CACHE = 32;
-const FRESH_TTL_MS = 10_000;
 
 interface CwdCacheEntry {
   value?: SessionGitContext | undefined;
@@ -38,7 +39,7 @@ function getOrCreateEntry(bucket: Map<string, CwdCacheEntry>, cwd: string): CwdC
     const oldest = bucket.keys().next().value;
     if (oldest === undefined) break;
     const victim = bucket.get(oldest);
-    if (victim && victim.listeners.size > 0) break;
+    if (victim && !canEvictGitContextEntry(victim.listeners.size)) break;
     bucket.delete(oldest);
   }
   return created;
@@ -55,7 +56,7 @@ function fetchCwdContext(
   const entry = getOrCreateEntry(bucket, cwd);
   const now = Date.now();
 
-  if (!force && entry.value !== undefined && now - entry.fetchedAt < FRESH_TTL_MS) {
+  if (gitContextIsFresh(entry.fetchedAt, entry.value !== undefined, now, force)) {
     return Promise.resolve(entry.value);
   }
   if (entry.inFlight !== undefined) return entry.inFlight;
@@ -76,39 +77,6 @@ function fetchCwdContext(
 
   entry.inFlight = pending;
   return pending;
-}
-
-/** Primary branch label (`main`, `HEAD @ 6fa21f8`, `unborn`, or `null` when not a git repo). */
-export function formatGitBranchLabel(ctx: SessionGitContext | undefined): string | null {
-  if (ctx === undefined || !ctx.isGitRepo) return null;
-  if (ctx.branch) return ctx.branch;
-  if (ctx.detached) {
-    return ctx.headShortSha ? `HEAD @ ${ctx.headShortSha}` : 'detached HEAD';
-  }
-  if (ctx.unborn) return 'unborn';
-  return ctx.headShortSha ?? null;
-}
-
-/** Compact secondary git status summary (`@6fa21f8 · ↑2 ↓1 · 3* · worktree`). */
-export function formatGitStatusTokens(ctx: SessionGitContext | undefined): string[] {
-  if (ctx === undefined || !ctx.isGitRepo) return [];
-  const tokens: string[] = [];
-  if (ctx.headShortSha && !ctx.detached) {
-    tokens.push(`@${ctx.headShortSha}`);
-  }
-  if ((ctx.ahead ?? 0) > 0 || (ctx.behind ?? 0) > 0) {
-    const parts: string[] = [];
-    if ((ctx.ahead ?? 0) > 0) parts.push(`↑${ctx.ahead}`);
-    if ((ctx.behind ?? 0) > 0) parts.push(`↓${ctx.behind}`);
-    tokens.push(parts.join(''));
-  }
-  if ((ctx.changedCount ?? 0) > 0) {
-    tokens.push(`${ctx.changedCount}*`);
-  }
-  if (ctx.isLinkedWorktree) {
-    tokens.push('worktree');
-  }
-  return tokens;
 }
 
 /**

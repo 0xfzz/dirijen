@@ -211,43 +211,61 @@ export function createPaneRegistry(hooks: {
     },
 
     async createPane(input, validSessionIds) {
+      const previousCounter = paneCounter;
       const requestedId =
         typeof input.id === 'string' && input.id.trim() !== '' ? input.id.trim() : undefined;
       const id = requestedId ?? nextPaneId();
-      if (panes.has(id)) {
-        throw new HttpError(400, 'INVALID_BODY', `pane '${id}' already exists`);
+      let pane: Pane;
+      try {
+        if (panes.has(id)) {
+          throw new HttpError(400, 'INVALID_BODY', `pane '${id}' already exists`);
+        }
+        pane = normalizePaneRecord(
+          {
+            id,
+            name: input.name,
+            sessionIds: input.sessionIds ?? [],
+            createdAt: Date.now(),
+            ...(input.settings !== undefined ? { settings: input.settings } : {}),
+          },
+          validSessionIds,
+        );
+      } catch (error) {
+        paneCounter = previousCounter;
+        throw error;
       }
-      const pane = normalizePaneRecord(
-        {
-          id,
-          name: input.name,
-          sessionIds: input.sessionIds ?? [],
-          createdAt: Date.now(),
-          ...(input.settings !== undefined ? { settings: input.settings } : {}),
-        },
-        validSessionIds,
-      );
       panes.set(pane.id, pane);
-      await hooks.persist();
+      try {
+        await hooks.persist();
+      } catch (error) {
+        panes.delete(pane.id);
+        paneCounter = previousCounter;
+        throw error;
+      }
       publishPaneEvent({ type: 'pane.created', pane: clonePane(pane) });
       return clonePane(pane);
     },
 
     async updatePane(id, input, validSessionIds) {
-      const current = requirePane(id);
-      const nextSettings = input.settings !== undefined ? input.settings : current.settings;
+      const previous = requirePane(id);
+      const nextSettings = input.settings !== undefined ? input.settings : previous.settings;
       const next = normalizePaneRecord(
         {
-          id: current.id,
-          name: input.name ?? current.name,
-          sessionIds: input.sessionIds ?? current.sessionIds,
-          createdAt: current.createdAt,
+          id: previous.id,
+          name: input.name ?? previous.name,
+          sessionIds: input.sessionIds ?? previous.sessionIds,
+          createdAt: previous.createdAt,
           ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
         },
         validSessionIds,
       );
       panes.set(next.id, next);
-      await hooks.persist();
+      try {
+        await hooks.persist();
+      } catch (error) {
+        panes.set(previous.id, previous);
+        throw error;
+      }
       publishPaneEvent({ type: 'pane.updated', pane: clonePane(next) });
       return clonePane(next);
     },
@@ -285,10 +303,17 @@ export function createPaneRegistry(hooks: {
 
     async deletePane(id) {
       const trimmed = id.trim();
+      const previousEntries = [...panes.entries()];
       if (!panes.delete(trimmed)) {
         throw new HttpError(404, 'PANE_NOT_FOUND', `no pane '${trimmed}'`);
       }
-      await hooks.persist();
+      try {
+        await hooks.persist();
+      } catch (error) {
+        panes.clear();
+        for (const [key, pane] of previousEntries) panes.set(key, pane);
+        throw error;
+      }
       publishPaneEvent({ type: 'pane.deleted', paneId: trimmed });
     },
   };

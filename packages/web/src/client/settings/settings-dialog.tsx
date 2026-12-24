@@ -13,6 +13,7 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { PuzzlePiece } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { settingsSectionSelected } from '../lib/settings-sections.ts';
 import { ensureBuiltinSettingsSections } from './sections.tsx';
 import { SettingsHostProvider } from './settings-host.tsx';
 
@@ -55,9 +56,7 @@ export function SettingsDialog({
   const sections = useExtensionContributions(settingsSectionExtensionPoint);
   const [uncontrolled, setUncontrolled] = useState<SettingsSectionId>('general');
 
-  const selected = sections.find((entry) => entry.id === activeSection);
-  const fallback = sections[0];
-  const resolved = selected ?? fallback;
+  const resolved = settingsSectionSelected(sections, activeSection);
   const resolvedId: SettingsSectionId = resolved?.id ?? uncontrolled;
 
   const choose = (id: string): void => {

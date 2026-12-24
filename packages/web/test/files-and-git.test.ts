@@ -33,6 +33,7 @@ import {
   DEFAULT_PINNED_PANELS,
   MAX_PINNED_PANELS,
   PIN_LIMIT_MESSAGE,
+  PIN_UNKNOWN_MESSAGE,
   pinRightPanel,
   seedPinnedPanels,
   unpinRightPanel,
@@ -185,6 +186,10 @@ test('panel-pins policy seeds defaults, enforces MAX_PINNED_PANELS=3, and filter
   assert.equal(refused.ok, false);
   if (!refused.ok) assert.equal(refused.error, PIN_LIMIT_MESSAGE);
 
+  const unknown = pinRightPanel(['files'], 'bogus');
+  assert.equal(unknown.ok, false);
+  if (!unknown.ok) assert.equal(unknown.error, PIN_UNKNOWN_MESSAGE);
+
   const afterUnpin = unpinRightPanel(['files', 'git', 'overview'], 'git');
   assert.deepEqual(afterUnpin, ['files', 'overview']);
 
@@ -203,6 +208,14 @@ test('panel-pins policy seeds defaults, enforces MAX_PINNED_PANELS=3, and filter
     visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', COMPACT_PIN_LIMIT).map((p) => p.id),
     ['files', 'overview'],
   );
+  assert.deepEqual(
+    visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', 1).map((p) => p.id),
+    ['overview'],
+  );
+  // Non-positive limits hide all pins, including an active pinned overflow panel.
+  assert.deepEqual(visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', 0), []);
+  assert.deepEqual(visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', -1), []);
+  assert.deepEqual(visiblePinnedPanels(['files', 'git', 'overview'], true, 'overview', Number.NaN), []);
 });
 
 test('session files routes list, read, search, stream ranges, and reject traversal/symlinks', async (t) => {

@@ -2,6 +2,11 @@ import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type PaneTemplateId, type Sessi
 import type { PaneApi } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  findMatchingSavedPane,
+  findReusablePaneForOpen,
+  planAssignSessionToPane,
+} from '../lib/pane-manager-logic.ts';
 import { refusalOf } from '../thread/controls/refusal.tsx';
 import {
   assignSessionToGridSlot,
@@ -11,7 +16,6 @@ import {
   defaultTemplateForCount,
   extractWorkspacePaneSettings,
   focusPane,
-  getPaneTemplateSlotCount,
   MAX_OPEN_PANES,
   openWorkspacePaneState,
   type PaneLayoutState,
@@ -211,10 +215,7 @@ export function usePaneManager({
       }
 
       const companionId = currentPaneState.activeId ?? currentPaneState.paneIds[0] ?? null;
-      const reusable = panes.find((candidate) => {
-        if (!candidate.sessionIds.includes(sessionId)) return false;
-        return companionId === null || candidate.sessionIds.includes(companionId);
-      });
+      const reusable = findReusablePaneForOpen(panes, sessionId, companionId);
       if (reusable) {
         handleOpenPane(reusable, sessionId);
         return;
@@ -294,33 +295,16 @@ export function usePaneManager({
     (sessionId: string, paneId: string) => {
       const targetPane = findPaneById(paneId);
       if (!targetPane) return;
-      if (targetPane.sessionIds.includes(sessionId)) return;
-      if (targetPane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS) {
-        toast.push(`“${targetPane.name}” already holds ${MAX_WORKSPACE_PANE_SESSIONS} sessions.`, 'info');
+      const plan = planAssignSessionToPane(targetPane, sessionId);
+      if (!plan.ok) {
+        if (plan.reason === 'full') {
+          toast.push(`“${targetPane.name}” already holds ${MAX_WORKSPACE_PANE_SESSIONS} sessions.`, 'info');
+        }
         return;
       }
-      const nextSessionIds = [...targetPane.sessionIds, sessionId];
-      const baseSlots = [...(targetPane.settings?.slots ?? targetPane.sessionIds)];
-      const emptyIdx = baseSlots.indexOf(null);
-      if (emptyIdx !== -1) baseSlots[emptyIdx] = sessionId;
-      else if (baseSlots.length < MAX_WORKSPACE_PANE_SESSIONS) baseSlots.push(sessionId);
-      const currentTemplate = targetPane.settings?.template;
-      const currentCap =
-        currentTemplate !== undefined && currentTemplate !== 'single'
-          ? getPaneTemplateSlotCount(currentTemplate, baseSlots.length)
-          : 0;
-      const nextTemplate =
-        currentCap < baseSlots.length ? defaultTemplateForCount(baseSlots.length) : currentTemplate;
 
       void client
-        .updatePane(targetPane.id, {
-          sessionIds: nextSessionIds,
-          settings: {
-            ...targetPane.settings,
-            ...(nextTemplate !== undefined ? { template: nextTemplate } : {}),
-            slots: baseSlots,
-          },
-        })
+        .updatePane(targetPane.id, plan.update)
         .then((updated) => {
           upsertPane(updated);
           if (currentPaneState.workspacePaneId === updated.id) {
@@ -379,16 +363,16 @@ export function usePaneManager({
     [client, commitPaneState, currentPaneState, findPaneById, sessionById, toast, upsertPane],
   );
 
-  const matchingSavedPane = useMemo(() => {
-    const explicit = findPaneById(currentPaneState.workspacePaneId);
-    if (explicit) return explicit;
-    if (paneSessions.length <= 1) return undefined;
-    const openSet = new Set(paneSessions.map((s) => s.id));
-    return panes.find((pane) => {
-      const valid = pane.sessionIds.filter((sid) => sessionById.has(sid));
-      return valid.length === openSet.size && valid.every((sid) => openSet.has(sid));
-    });
-  }, [currentPaneState.workspacePaneId, findPaneById, paneSessions, panes, sessionById]);
+  const matchingSavedPane = useMemo(
+    () =>
+      findMatchingSavedPane(
+        panes,
+        currentPaneState.workspacePaneId,
+        paneSessions.map((s) => s.id),
+        new Set(sessionById.keys()),
+      ),
+    [currentPaneState.workspacePaneId, paneSessions, panes, sessionById],
+  );
 
   const openPaneIdsSet = useMemo(() => new Set(paneSessions.map((s) => s.id)), [paneSessions]);
 

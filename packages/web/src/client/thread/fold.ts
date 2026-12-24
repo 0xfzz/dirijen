@@ -484,6 +484,13 @@ export function mergeOlderMessages(older: readonly Message[], core: readonly Mes
     const message = older[index] as Message;
     if (message.role === 'user' && anchorForm(message) !== '') userIndices.push(index);
   }
+  const equivalent = (text: string, target: string): boolean => {
+    if (text === target) return true;
+    if (!text.startsWith(target) && !target.startsWith(text)) return false;
+    const longer = text.length >= target.length ? text : target;
+    const shorterLen = Math.min(text.length, target.length);
+    return longer.slice(shorterLen).startsWith('\n[') || shorterLen >= 24;
+  };
   const exact = userIndices.filter((index) => anchorForm(older[index] as Message) === anchorText);
   const pool =
     exact.length > 0
@@ -495,12 +502,23 @@ export function mergeOlderMessages(older: readonly Message[], core: readonly Mes
           if (corroboratingText !== undefined && next !== undefined) {
             return next.role === 'assistant' && anchorForm(next) === corroboratingText;
           }
-          const longer = text.length >= anchorText.length ? text : anchorText;
-          const shorterLen = Math.min(text.length, anchorText.length);
-          const isAttachmentSuffix = longer.slice(shorterLen).startsWith('\n[');
-          return isAttachmentSuffix || shorterLen >= 24;
+          return equivalent(text, anchorText);
         });
-  if (pool.length === 0) return [...older, ...core];
+  if (pool.length === 0) {
+    // A newer native page can be a suffix of the core transcript (e.g. the
+    // bounded server window dropped only the core head). It adds no older
+    // history — returning older+core would duplicate every turn it overlaps.
+    const coreUserTexts = core
+      .filter((message) => message.role === 'user')
+      .map(anchorForm)
+      .filter((text) => text !== '');
+    const overlapsCore = older.some((message) => {
+      if (message.role !== 'user') return false;
+      const text = anchorForm(message);
+      return text !== '' && coreUserTexts.some((coreText) => equivalent(text, coreText));
+    });
+    return overlapsCore ? core.slice() : [...older, ...core];
+  }
 
   // Latest corroborated candidate (its following assistant reply is the
   // core turn's reply); failing corroboration anywhere, the latest match —

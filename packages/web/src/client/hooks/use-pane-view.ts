@@ -13,11 +13,17 @@
 
 import type { Pane } from '@dirijen/web-sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  EMPTY_LAYOUT,
+  layoutSignature,
+  routeIdentityOf,
+  routeMatchesLayout,
+  sessionRouteAlreadyApplied,
+  targetLayout,
+} from '../lib/pane-view-logic.ts';
 import type { Route } from '../router/route.ts';
 import { navigate } from '../router/use-route.ts';
-import { openWorkspacePaneState, type PaneLayoutState } from '../thread/panes.ts';
-
-const EMPTY_LAYOUT: PaneLayoutState = { paneIds: [], activeId: null };
+import type { PaneLayoutState } from '../thread/panes.ts';
 
 export interface UsePaneViewOptions {
   readonly route: Route;
@@ -33,45 +39,6 @@ export interface PaneView {
   readonly layout: PaneLayoutState;
   /** Applies a layout and keeps the URL in step with what the layout addresses. */
   readonly commit: (next: PaneLayoutState) => void;
-}
-
-/** Persisted layout fields; a change here means the server pane moved under us. */
-function layoutSignature(layout: PaneLayoutState): string {
-  return JSON.stringify([
-    layout.workspacePaneId ?? null,
-    layout.paneIds,
-    layout.template ?? null,
-    layout.slots ?? null,
-    layout.sizes ?? null,
-    layout.maximizedSessionId ?? null,
-  ]);
-}
-
-function sessionLayout(sessionId: string): PaneLayoutState {
-  return { paneIds: [sessionId], activeId: sessionId };
-}
-
-function targetLayout(
-  route: Route,
-  panes: readonly Pane[],
-  sessionIds: ReadonlySet<string>,
-  previous: PaneLayoutState,
-): PaneLayoutState {
-  switch (route.kind) {
-    case 'session':
-      return sessionLayout(route.sessionId);
-    case 'pane': {
-      const pane = panes.find((candidate) => candidate.id === route.paneId);
-      if (!pane) return previous;
-      const focus =
-        previous.activeId !== null && previous.paneIds.includes(previous.activeId)
-          ? previous.activeId
-          : undefined;
-      return openWorkspacePaneState(pane, sessionIds, focus);
-    }
-    default:
-      return EMPTY_LAYOUT;
-  }
 }
 
 export function usePaneView({
@@ -112,35 +79,20 @@ export function usePaneView({
 
     const target = targetLayout(route, panes, sessionIds, current);
     if (route.kind === 'session') {
-      const alreadyThere = current.workspacePaneId === undefined && current.activeId === route.sessionId;
+      const alreadyThere = sessionRouteAlreadyApplied(current, route.sessionId);
       if (!alreadyThere) apply(target);
       return;
     }
     if (layoutSignature(target) !== layoutSignature(current)) apply(target);
   }, [apply, loading, onMissingPane, panes, route, sessionIds]);
 
-  /** Session/pane the URL should address for `next`, or `null` for home. */
-  const identityOf = useCallback((next: PaneLayoutState): Route => {
-    if (next.workspacePaneId) return { kind: 'pane', paneId: next.workspacePaneId };
-    if (next.paneIds.length === 1) {
-      const only = next.paneIds[0];
-      if (only !== undefined) return { kind: 'session', sessionId: only };
-    }
-    return { kind: 'home' };
-  }, []);
-
   const commit = useCallback(
     (next: PaneLayoutState) => {
       apply(next);
-      const target = identityOf(next);
       const current = routeRef.current;
-      const sameIdentity =
-        (target.kind === 'pane' && current.kind === 'pane' && current.paneId === target.paneId) ||
-        (target.kind === 'session' && current.kind === 'session' && current.sessionId === target.sessionId) ||
-        (target.kind === 'home' && current.kind === 'home');
-      if (!sameIdentity) navigate(target);
+      if (!routeMatchesLayout(current, next)) navigate(routeIdentityOf(next));
     },
-    [apply, identityOf],
+    [apply],
   );
 
   return { layout, commit };

@@ -155,10 +155,11 @@ const aliasAt = {
 /**
  * Fail the build rather than ship a bundle nobody noticed was enormous.
  * These are regression guards around the current measured shell (app.js
- * ≈124 KB raw with React 19, which sets a hard floor); the bundle bench
- * enforces the same numbers as hard gates.
+ * ≈168 KB raw with React 19, virtual transcript scroll anchoring, and the
+ * history-window/anchor seams); the
+ * bundle bench enforces separate hard gates on the measured outputs.
  */
-const BUDGET = { warn: 130 * 1024, fail: 160 * 1024 };
+const BUDGET = { warn: 130 * 1024, fail: 170 * 1024 };
 const PUBLIC_TOTAL_MAX_BYTES = 5 * 1024 * 1024;
 
 const PHOSPHOR_WEIGHTS = ['bold', 'duotone', 'fill', 'light', 'regular', 'thin'];

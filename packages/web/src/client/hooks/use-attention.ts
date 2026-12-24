@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import type { AttentionCapabilities } from '../attention/capabilities.ts';
 import type { AttentionRequestView } from '../attention/types.ts';
+import { applyAttentionEvent, replayAttentionEvents } from '../lib/attention-event-fold.ts';
 import type { EventHub } from './event-hub.ts';
 
 export interface AttentionState {
@@ -37,35 +38,6 @@ export interface AttentionState {
   /** Answer and return the acceptance *value* — `already_answered` is not an error. */
   answer: (requestId: string, body: AttentionAnswerBody) => Promise<Acceptance>;
   refresh: () => void;
-}
-
-function applyAttentionEvent(
-  list: AttentionRequest[],
-  item: StreamItem,
-): { next: AttentionRequest[]; changed: boolean } {
-  if (item.stream === 'agent') {
-    if (item.event.type !== 'permission.request') return { next: list, changed: false };
-    const req = item.event.request;
-    const idx = list.findIndex((candidate) => candidate.id === req.id);
-    if (idx >= 0) {
-      const next = list.slice();
-      next[idx] = req;
-      return { next, changed: true };
-    }
-    return { next: [...list, req], changed: true };
-  }
-
-  if (item.stream !== 'runtime') return { next: list, changed: false };
-  const event = item.event;
-  if (event.type === 'attention.answered' || event.type === 'attention.expired') {
-    const next = list.filter((candidate) => candidate.id !== event.requestId);
-    return { next, changed: next.length !== list.length };
-  }
-  if (event.type === 'session.closed' || event.type === 'session.deleted') {
-    const next = list.filter((candidate) => candidate.sessionId !== event.sessionId);
-    return { next, changed: next.length !== list.length };
-  }
-  return { next: list, changed: false };
 }
 
 export function useAttention(
@@ -91,20 +63,16 @@ export function useAttention(
       const base = await client.attention({ pending: true });
       if (generation !== generationRef.current) return;
 
-      let merged = base;
-      for (const item of bufferedRef.current) {
-        if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-          bufferedRef.current = [];
-          void load();
-          return;
-        }
-        const applied = applyAttentionEvent(merged, item);
-        if (applied.changed) merged = applied.next;
+      const replayed = replayAttentionEvents(base, bufferedRef.current);
+      if (replayed.reload) {
+        bufferedRef.current = [];
+        void load();
+        return;
       }
       bufferedRef.current = [];
       loadingRef.current = false;
 
-      setPending(merged);
+      setPending(replayed.next);
       setError(null);
     } catch (caught) {
       if (generation !== generationRef.current) return;

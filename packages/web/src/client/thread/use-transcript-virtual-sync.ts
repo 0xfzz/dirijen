@@ -141,17 +141,15 @@ export function useVirtualTranscriptSync(deps: VirtualTranscriptSyncDeps) {
       }
     },
     [
-      effectiveHeightsRef.current,
-      virtualWindowRef.current,
-      windowComputerRef.current,
-      virtualScrollRef.current.viewportHeight,
-      virtualStartFloorRef.current,
-      virtualScrollRef,
-      setVirtualStartFloor,
+      autoFollowRef,
+      effectiveHeightsRef,
       setVirtualScroll,
-      virtualBodyRef.current,
+      setVirtualStartFloor,
+      virtualBodyRef,
+      virtualScrollRef,
       virtualStartFloorRef,
-      autoFollowRef.current,
+      virtualWindowRef,
+      windowComputerRef,
     ],
   );
 

@@ -1,4 +1,9 @@
-import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
+import {
+  createBrowserStorage,
+  type KeyValueStorage,
+  readJsonStorage,
+  writeJsonStorage,
+} from '@dirijen/web-sdk/client';
 
 const LAST_TARGET_KEY = 'dirijen:last-target';
 
@@ -8,8 +13,8 @@ export interface SavedTarget {
 }
 
 /** Read the most recently selected workspace & working folder from browser storage. */
-export function readLastTarget(): SavedTarget {
-  const parsed = readJsonStorage(createBrowserStorage(), LAST_TARGET_KEY);
+export function readLastTarget(storage: KeyValueStorage = createBrowserStorage()): SavedTarget {
+  const parsed = readJsonStorage(storage, LAST_TARGET_KEY);
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
   const workspaceId = Reflect.get(parsed, 'workspaceId');
   const cwd = Reflect.get(parsed, 'cwd');
@@ -20,6 +25,10 @@ export function readLastTarget(): SavedTarget {
 }
 
 /** Persist the workspace & working folder used to start or resume a conversation. */
-export function saveLastTarget(workspaceId: string, cwd: string): void {
-  writeJsonStorage(createBrowserStorage(), LAST_TARGET_KEY, { workspaceId, cwd });
+export function saveLastTarget(
+  workspaceId: string,
+  cwd: string,
+  storage: KeyValueStorage = createBrowserStorage(),
+): void {
+  writeJsonStorage(storage, LAST_TARGET_KEY, { workspaceId, cwd });
 }

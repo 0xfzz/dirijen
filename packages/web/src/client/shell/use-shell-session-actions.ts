@@ -8,6 +8,7 @@ import type { WireClient } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { type Dispatch, type SetStateAction, useCallback, useMemo } from 'react';
 import type { SessionsState } from '../hooks/use-sessions.ts';
+import { recentSessionFolders } from '../lib/shell-session-helpers.ts';
 import { forgetSessionTitle, sessionListTitle } from '../sidebar/session-title.ts';
 import { toggleSessionArchive } from '../thread/controls/archive.ts';
 import { refusalOf } from '../thread/controls/refusal.tsx';
@@ -48,16 +49,10 @@ export function useShellSessionActions({
 }: ShellSessionActionsOptions): ShellSessionActions {
   const toast = useToast();
 
-  const recentFolders = useMemo(() => {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const candidate of [sessionsState.serverCwd, ...allSessions.map((s) => s.cwd)]) {
-      if (!candidate || candidate.trim() === '' || seen.has(candidate)) continue;
-      seen.add(candidate);
-      out.push(candidate);
-    }
-    return out;
-  }, [allSessions, sessionsState.serverCwd]);
+  const recentFolders = useMemo(
+    () => recentSessionFolders(sessionsState.serverCwd, allSessions),
+    [allSessions, sessionsState.serverCwd],
+  );
 
   const openNewSession = useCallback(
     (tab: 'new' | 'resume' = 'new', cwd?: string, workspaceId?: string) => {

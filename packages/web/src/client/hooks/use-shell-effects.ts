@@ -1,19 +1,20 @@
 import type { Session } from '@dirijen/web-sdk';
 import { dispatchKeybindingEvent, registerCommand, registerKeybinding } from '@dirijen/web-sdk/client';
 import { useEffect, useRef, useState } from 'react';
-import { focusPane, type PaneLayoutState, pruneStalePanes } from '../thread/panes.ts';
+import {
+  nextShellAnnouncement,
+  prunePaneLayout,
+  shellDocumentTitle,
+  shouldSkipPanePrune,
+} from '../lib/shell-effects-policy.ts';
+import { paneSlotAvailable, paneSlotTarget } from '../lib/shell-session-helpers.ts';
+import { focusPane, type PaneLayoutState } from '../thread/panes.ts';
 
 /** Keep the browser tab title informative, including attention counts. */
 export function useShellTitle(session: Session | undefined, title: string, waitingCount: number): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (waitingCount > 0) {
-      document.title = `(${waitingCount}) ${title} · Dirijen`;
-    } else if (session !== undefined) {
-      document.title = `${title} · Dirijen`;
-    } else {
-      document.title = 'Dirijen';
-    }
+    document.title = shellDocumentTitle(session !== undefined, title, waitingCount);
   }, [session, title, waitingCount]);
 }
 
@@ -39,28 +40,14 @@ export function useShellAnnouncements(
 
   useEffect(() => {
     const prev = prevStateRef.current;
-    const sameSession = prev.sessionId === session?.id;
-    let nextMessage = '';
-    if (prev.connected !== connected) {
-      nextMessage = connected ? 'Live connection restored.' : 'Live connection lost, reconnecting.';
-    } else if (sameSession && prev.waitingCount === 0 && waitingCount > 0) {
-      nextMessage =
-        waitingCount === 1
-          ? 'Action needed: 1 request waiting for your answer.'
-          : `Action needed: ${waitingCount} requests waiting for your answer.`;
-    } else if (sameSession && session !== undefined && prev.state !== session.state) {
-      if ((prev.state === 'working' || prev.state === 'starting') && session.state === 'idle') {
-        nextMessage = `Reply finished in ${title}.`;
-      } else if (session.state === 'errored') {
-        nextMessage = `Conversation ${title} ended with an error.`;
-      }
-    }
-    prevStateRef.current = {
+    const next = {
       sessionId: session?.id,
       state: session?.state,
       waitingCount,
       connected,
     };
+    const nextMessage = nextShellAnnouncement(prev, next, title);
+    prevStateRef.current = next;
     if (nextMessage !== '') setLiveAnnouncement(nextMessage);
   }, [connected, session, title, waitingCount]);
 
@@ -127,8 +114,8 @@ export function useShellShortcuts({
             const idx = typeof ctx.args === 'number' ? ctx.args : -1;
             const { currentPaneState: paneState, commitPaneState: commit } = latestRef.current;
             if (idx >= 0) {
-              const targetId = paneState.slots?.[idx] ?? paneState.paneIds[idx];
-              if (targetId !== undefined && targetId !== null) commit(focusPane(paneState, targetId));
+              const targetId = paneSlotTarget(paneState, idx);
+              if (targetId !== null) commit(focusPane(paneState, targetId));
             }
           },
         },
@@ -170,12 +157,7 @@ export function useShellShortcuts({
             key: `alt+${slotIdx + 1}`,
             args: slotIdx,
             allowInInput: true,
-            when: () =>
-              slotIdx <
-              Math.max(
-                latestRef.current.currentPaneState.slots?.length ?? 0,
-                latestRef.current.currentPaneState.paneIds.length,
-              ),
+            when: () => paneSlotAvailable(latestRef.current.currentPaneState, slotIdx),
           },
           { pluginId: 'host', layer: 'builtin' },
         ),
@@ -210,16 +192,9 @@ export function usePruneStalePanes({
   commitPaneState: (next: PaneLayoutState) => void;
 }): void {
   useEffect(() => {
-    if (loading || error !== null) return;
-    if (currentPaneState.paneIds.length === 0 && currentPaneState.activeId === null) return;
+    if (shouldSkipPanePrune(loading, error, currentPaneState)) return;
     const validIds = new Set(allSessions.map((candidate) => candidate.id));
-    const pruned = pruneStalePanes(currentPaneState, validIds);
-    if (
-      pruned.activeId !== currentPaneState.activeId ||
-      pruned.paneIds.length !== currentPaneState.paneIds.length ||
-      pruned.paneIds.some((id, i) => id !== currentPaneState.paneIds[i])
-    ) {
-      commitPaneState(pruned);
-    }
+    const { next, changed } = prunePaneLayout(currentPaneState, validIds);
+    if (changed) commitPaneState(next);
   }, [allSessions, commitPaneState, currentPaneState, error, loading]);
 }

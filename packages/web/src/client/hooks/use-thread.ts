@@ -4,7 +4,10 @@ import { describeError, messagesDecoder } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shellOfflineCache } from '../lib/offline-cache.ts';
 import { createFolder, type Folder, maxMessageSeq, mergeOlderMessages } from '../thread/fold.ts';
+import { assembleSnapshotMessages, mergeOlderPage } from '../thread/history-window.ts';
 import type { EventHub } from './event-hub.ts';
+
+export { MAX_OLDER_MESSAGES, MAX_OLDER_PAGES, mergeOlderPage } from '../thread/history-window.ts';
 
 export type ThreadClient = Pick<SessionApi, 'messagesSnapshot' | 'nativeHistory'>;
 
@@ -24,6 +27,8 @@ export interface ThreadState {
 export interface CachedThreadEntry {
   readonly folder: Folder;
   watermark: number;
+  /** The server's retained event window already dropped the session's start. */
+  truncated?: boolean | undefined;
   /** The stream lagged: the folder may have missed events, reload the snapshot. */
   dirty: boolean;
   /**
@@ -36,47 +41,7 @@ export interface CachedThreadEntry {
   stale: boolean;
 }
 
-/** Newest native-history pages retained in memory; older pages are truncated. */
-export const MAX_OLDER_PAGES = 4;
-/** Hard bound on retained native-history messages across all `older` pages. */
-export const MAX_OLDER_MESSAGES = 1_000;
-
-/**
- * Prepend one fetched native-history page to the retained `older` window,
- * truncating the oldest end so the window never exceeds
- * `MAX_OLDER_PAGES` pages / `MAX_OLDER_MESSAGES` messages. `pageSizes`
- * tracks how many retained messages each already-kept page contributed, so
- * page-granular truncation drops whole pages from the oldest end first.
- * Messages truncated here are genuinely dropped from the client window —
- * they can be re-fetched by paging, at the cost of the oldest turns no
- * longer being resident.
- */
-export function mergeOlderPage(
-  current: readonly Message[],
-  page: readonly Message[],
-  reset: boolean,
-  pageSizes: readonly number[],
-): { messages: Message[]; pageSizes: number[] } {
-  const sizes = reset ? [page.length] : [...pageSizes, page.length];
-  const messages = reset ? page.slice() : [...page, ...current];
-
-  // `sizes` is in fetch order (newest page first); the oldest messages sit
-  // at the FRONT of `messages`, so truncation consumes `sizes` from its end.
-  let drop = 0;
-  while (sizes.length > MAX_OLDER_PAGES) {
-    drop += sizes.pop() ?? 0;
-  }
-  while (messages.length - drop > MAX_OLDER_MESSAGES && sizes.length > 0) {
-    const excess = messages.length - drop - MAX_OLDER_MESSAGES;
-    const oldestSize = sizes[sizes.length - 1] ?? 0;
-    const take = Math.min(excess, oldestSize);
-    drop += take;
-    if (take >= oldestSize) sizes.pop();
-    else sizes[sizes.length - 1] = oldestSize - take;
-  }
-  return { messages: drop > 0 ? messages.slice(drop) : messages, pageSizes: sizes };
-}
-
+/** Newest native-history pages and hard message bound live in history-window.ts. */
 interface HubCacheBucket {
   readonly entries: Map<string, CachedThreadEntry>;
   readonly activeCounts: Map<string, number>;
@@ -279,10 +244,12 @@ export function useThread(
 ): ThreadState {
   const [messages, setMessages] = useState<Message[]>([]);
   const [ownerSessionId, setOwnerSessionId] = useState<string | null>(null);
+  const [coreTruncated, setCoreTruncated] = useState(false);
   const [older, setOlder] = useState<Message[]>([]);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadingOlderRef = useRef(false);
   /** The first native-history page for this session has settled (hit or miss). */
   const [olderReady, setOlderReady] = useState(false);
   const olderGenRef = useRef(0);
@@ -401,11 +368,16 @@ export function useThread(
           setOwnerSessionId(id);
           setMessages(seedFolder.messages());
         }
-        const { messages: base, seq } = await snapshotPromise;
+        const { messages: base, seq, truncated } = await snapshotPromise;
         if (generation !== generationRef.current) return;
 
-        const folder = createFolder(base);
-        let watermark = Math.max(seq, maxMessageSeq(base));
+        // A lagged/reconnected reload can hit a truncated server window. Keep
+        // the readable prefix already folded locally instead of dropping the
+        // conversation to the retained tail.
+        const previous = folderRef.current?.messages() ?? [];
+        const { messages: initial } = assembleSnapshotMessages(previous, base, truncated === true);
+        const folder = createFolder(initial);
+        let watermark = Math.max(seq, maxMessageSeq(initial));
 
         const replay: StreamItem[] = [];
         for (const item of bufferedRef.current) {
@@ -425,7 +397,14 @@ export function useThread(
         folderRef.current = folder;
         watermarkRef.current = watermark;
         loadingRef.current = false;
-        setCachedThread(events, id, { folder, watermark, dirty: false, stale: false });
+        setCachedThread(events, id, {
+          folder,
+          watermark,
+          truncated: truncated === true,
+          dirty: false,
+          stale: false,
+        });
+        setCoreTruncated(truncated === true);
         setOwnerSessionId(id);
         setMessages(folder.messages());
         setError(null);
@@ -464,6 +443,7 @@ export function useThread(
       generationRef.current += 1;
       loadingRef.current = false;
       setOwnerSessionId(null);
+      setCoreTruncated(false);
       setMessages([]);
       setError(null);
       setLoading(false);
@@ -477,12 +457,14 @@ export function useThread(
       loadingRef.current = false;
       folderRef.current = cached.folder;
       watermarkRef.current = cached.watermark;
+      setCoreTruncated(cached.truncated === true);
       setOwnerSessionId(sessionId);
       setMessages(cached.folder.messages());
       setError(null);
       setLoading(false);
     } else {
       setOwnerSessionId(null);
+      setCoreTruncated(false);
       setMessages([]);
       setError(null);
       void load(sessionId);
@@ -552,15 +534,19 @@ export function useThread(
   // Page the newest harness history in when an adopted session opens.
   const fetchOlder = useCallback(
     (id: string, from: string | undefined, reset: boolean): void => {
+      if (!reset && loadingOlderRef.current) return;
       olderGenRef.current += 1;
       const generation = olderGenRef.current;
+      loadingOlderRef.current = true;
       setLoadingOlder(true);
       void client
         .nativeHistory(id, from === undefined ? {} : { cursor: from })
         .then((page) => {
           if (generation !== olderGenRef.current) return;
           // Bounded window: keep only the newest MAX_OLDER_PAGES pages /
-          // MAX_OLDER_MESSAGES messages, truncating the oldest turns.
+          // MAX_OLDER_MESSAGES messages, truncating the oldest turns. The
+          // page bound must be large enough that normal sessions can page all
+          // the way back to their first prompt (e.g. six pages of 40 msgs).
           const capped = mergeOlderPage(olderRef.current, page.messages, reset, olderPageSizesRef.current);
           olderRef.current = capped.messages;
           olderPageSizesRef.current = capped.pageSizes;
@@ -573,6 +559,7 @@ export function useThread(
         })
         .finally(() => {
           if (generation === olderGenRef.current) {
+            loadingOlderRef.current = false;
             setLoadingOlder(false);
             setOlderReady(true);
           }
@@ -589,6 +576,7 @@ export function useThread(
     setOlder([]);
     setCursor(undefined);
     setHasOlder(false);
+    loadingOlderRef.current = false;
     setLoadingOlder(false);
     setOlderReady(false);
     if (sessionId !== null && adopted) fetchOlder(sessionId, undefined, true);
@@ -596,18 +584,31 @@ export function useThread(
 
   // A non-adopted session normally reads from the core log. If that bounded log
   // has already pruned its turns, the harness's own transcript is the only copy
-  // left, so open on it rather than showing an empty thread.
+  // left, so backfill from it — including when the retained tail is non-empty
+  // (a working session still needs its earlier turns).
   useEffect(() => {
     if (sessionId === null || adopted || !nativeHistory) return;
-    if (loading || !isCurrentSession || messages.length > 0) return;
+    if (loading || !isCurrentSession) return;
+    if (messages.length > 0 && !coreTruncated) return;
     if (fallbackTriedRef.current === sessionId) return;
     fallbackTriedRef.current = sessionId;
     fetchOlder(sessionId, undefined, true);
-  }, [adopted, fetchOlder, isCurrentSession, loading, messages.length, nativeHistory, sessionId]);
+  }, [
+    adopted,
+    coreTruncated,
+    fetchOlder,
+    isCurrentSession,
+    loading,
+    messages.length,
+    nativeHistory,
+    sessionId,
+  ]);
 
   const loadOlder = useCallback((): void => {
-    if (sessionId !== null && hasOlder && !loadingOlder) fetchOlder(sessionId, cursor, false);
-  }, [cursor, fetchOlder, hasOlder, loadingOlder, sessionId]);
+    if (sessionId !== null && hasOlder && !loadingOlderRef.current) {
+      fetchOlder(sessionId, cursor, false);
+    }
+  }, [cursor, fetchOlder, hasOlder, sessionId]);
 
   const refresh = useCallback((): void => {
     if (sessionId !== null) void load(sessionId);

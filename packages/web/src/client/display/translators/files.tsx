@@ -8,6 +8,7 @@
 import type { DisplayTranslator } from '@dirijen/web-sdk/display';
 import { defaultFilePreviewRegistry } from '../../files/previewers/registry.tsx';
 import type { FilePreviewAdapterContext, FilePreviewRegistry } from '../../files/previewers/types.tsx';
+import { resolveFilePreviewTranslation } from './logic.ts';
 
 export interface FilePreviewDisplayPayload {
   readonly ctx: FilePreviewAdapterContext;
@@ -20,13 +21,9 @@ export const filePreviewTranslator: DisplayTranslator = {
   priority: 0,
   domains: ['file.preview'],
   translate(input) {
-    const payload = input.payload as Partial<FilePreviewDisplayPayload> | null | undefined;
-    if (payload === null || payload === undefined || typeof payload !== 'object') return null;
-    const ctx = payload.ctx;
-    if (ctx === undefined) return null;
-
-    const registry = payload.registry ?? defaultFilePreviewRegistry;
-    const adapter = registry.resolve(ctx.file);
+    const resolved = resolveFilePreviewTranslation(input.payload, defaultFilePreviewRegistry);
+    if (resolved === null) return null;
+    const { ctx, adapter } = resolved;
     return {
       id: input.id,
       sourcePluginId: 'builtin',

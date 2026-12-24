@@ -8,6 +8,7 @@ import { Cause, Duration, Effect, Exit, Fiber, Queue, Scope } from 'effect';
 import { HttpError } from '../http.ts';
 import type { LogBuffer } from '../log-buffer.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireModule, type WireServices } from '../router.ts';
+import { isCoalescableDelta, mergeDeltaFrames, type PendingSseFrame } from './sse-frames.ts';
 
 const sseEncoder = new TextEncoder();
 
@@ -195,12 +196,7 @@ interface SharedSubscriber {
   onItem(item: StreamItem, encodedBytes: Uint8Array): void;
 }
 
-/** One not-yet-published SSE frame (already seq-deduped by the caller). */
-export interface PendingSseFrame {
-  readonly item: StreamItem;
-  readonly eventId: string;
-  readonly bytes?: Uint8Array | undefined;
-}
+export type { PendingSseFrame } from './sse-frames.ts';
 
 export interface SseDeltaCoalescerOptions {
   /** Micro-window in ms. Default 8. */
@@ -216,101 +212,10 @@ export interface SseDeltaCoalescerOptions {
 
 export const SSE_DELTA_COALESCE_WINDOW_MS = 8;
 
-/** Only streaming text/thinking deltas are ever buffered; everything else is immediate. */
-export function isCoalescableDelta(item: StreamItem): boolean {
-  return (
-    item.stream === 'agent' && (item.event.type === 'text.delta' || item.event.type === 'thinking.delta')
-  );
-}
+export { isCoalescableDelta } from './sse-frames.ts';
 
-type DeltaEvent = {
-  readonly type: 'text.delta' | 'thinking.delta';
-  readonly text: string;
-  readonly agentId?: string;
-};
-
-function deltaEventOf(item: StreamItem): DeltaEvent | null {
-  if (item.stream !== 'agent') return null;
-  const event = item.event;
-  if (event.type === 'text.delta' || event.type === 'thinking.delta') return event;
-  return null;
-}
-
-function deltaTextOf(item: StreamItem): string | null {
-  return deltaEventOf(item)?.text ?? null;
-}
-
-function compatibleDeltas(a: StreamItem, b: StreamItem): boolean {
-  const eventA = deltaEventOf(a);
-  const eventB = deltaEventOf(b);
-  if (eventA === null || eventB === null) return false;
-  if (a.stream !== 'agent' || b.stream !== 'agent') return false;
-  if (eventA.type !== eventB.type) return false;
-  if (a.sessionId !== b.sessionId) return false;
-  if (a.adapterId !== b.adapterId) return false;
-  if (a.parentSessionId !== b.parentSessionId) return false;
-  if (a.turnId !== b.turnId) return false;
-  return eventA.agentId === eventB.agentId;
-}
-
-/**
- * Merge consecutive same-turn text/thinking deltas into a single frame with
- * concatenated text and the LAST delta's `seq`/`at` (so the client's resume
- * cursor stays at the highest sequence number). Wire-level semantic
- * coalescing: a burst of N deltas costs one frame's JSON overhead instead of
- * N (~50-200 bytes per delta → ~1 byte per token). Non-delta items and deltas
- * for different turns/agents are left untouched and order is preserved.
- */
 export function mergeCoalescedDeltaFrames(frames: readonly PendingSseFrame[]): PendingSseFrame[] {
-  if (frames.length <= 1) return [...frames];
-  const out: PendingSseFrame[] = [];
-  let pending: PendingSseFrame | null = null;
-  let lastFrame: PendingSseFrame | null = null;
-  let text = '';
-  const flush = (): void => {
-    if (pending === null || lastFrame === null) return;
-    if (pending === lastFrame) {
-      out.push(pending);
-    } else {
-      const item = lastFrame.item;
-      const event = deltaEventOf(item);
-      if (item.stream === 'agent' && event !== null) {
-        const mergedItem: StreamItem = {
-          ...item,
-          event: { ...event, text },
-        };
-        out.push({
-          item: mergedItem,
-          eventId: lastFrame.eventId,
-          bytes: encodeSseFrame(mergedItem, lastFrame.eventId),
-        });
-      } else {
-        out.push(pending, lastFrame);
-      }
-    }
-    pending = null;
-    lastFrame = null;
-    text = '';
-  };
-  for (const frame of frames) {
-    const textPart = deltaTextOf(frame.item);
-    if (textPart === null) {
-      flush();
-      out.push(frame);
-      continue;
-    }
-    if (pending !== null && lastFrame !== null && compatibleDeltas(pending.item, frame.item)) {
-      lastFrame = frame;
-      text += textPart;
-    } else {
-      flush();
-      pending = frame;
-      lastFrame = frame;
-      text = textPart;
-    }
-  }
-  flush();
-  return out;
+  return mergeDeltaFrames(frames, encodeSseFrame);
 }
 
 /**
@@ -356,18 +261,16 @@ export class SseDeltaCoalescer {
   }
 
   push(frame: PendingSseFrame): void {
-    if (isCoalescableDelta(frame.item)) {
-      if (this.#shouldCoalesce()) {
-        const key = frame.item.sessionId ?? '';
-        const bucket = this.#pending.get(key) ?? [];
-        bucket.push(frame);
-        this.#pending.set(key, bucket);
-        this.#armTimer();
-        return;
-      }
-    } else {
-      this.flushSession(frame.item.sessionId ?? '');
+    const sessionId = frame.item.sessionId ?? '';
+    if (isCoalescableDelta(frame.item) && this.#shouldCoalesce()) {
+      const bucket = this.#pending.get(sessionId) ?? [];
+      bucket.push(frame);
+      this.#pending.set(sessionId, bucket);
+      this.#armTimer();
+      return;
     }
+    // Any immediate frame must not overtake an older pending batch for its session.
+    this.flushSession(sessionId);
     this.#sink([frame]);
   }
 

@@ -203,13 +203,14 @@ export const sessionMessageRoutes: WireModule = {
 
       // One core call: `snapshot` projects the messages and reports the head
       // seq atomically, replacing the former messages+history double scan.
-      const { messages, headSeq } = await dirijen.sessions.snapshot(id, {
+      const { messages, headSeq, truncated } = await dirijen.sessions.snapshot(id, {
         ...(limit !== undefined ? { limit } : {}),
         ...(afterSeq !== undefined ? { afterSeq } : {}),
         ...(beforeSeq !== undefined ? { beforeSeq } : {}),
         ...(roles && roles.length > 0 ? { roles } : {}),
       });
       c.header('x-dirijen-seq', String(headSeq));
+      if (truncated === true) c.header('x-dirijen-truncated', '1');
       let finalMessages = messages;
       if (hooks !== undefined) {
         const hooked = (await hooks.run('messages.beforeRespond', {

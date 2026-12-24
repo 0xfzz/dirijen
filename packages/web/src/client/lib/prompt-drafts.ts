@@ -6,44 +6,35 @@
 
 import type { PromptReference } from '@dirijen/web-sdk';
 import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
+import {
+  applyPromptDraftWrite,
+  type CachedDraft,
+  decodePromptDraftCache,
+  encodePromptDraftCache,
+  MAX_CACHED_DRAFTS,
+  PROMPT_DRAFT_STORAGE_KEY,
+} from './prompt-draft-cache.ts';
 
-export interface CachedDraft {
-  readonly text: string;
-  readonly references: readonly PromptReference[];
-  readonly updatedAt: number;
-}
+export type { CachedDraft } from './prompt-draft-cache.ts';
 
-const STORAGE_KEY = 'dirijen:session-drafts';
-const MAX_CACHED_DRAFTS = 100;
+const STORAGE_KEY = PROMPT_DRAFT_STORAGE_KEY;
 
-const memoryCache = new Map<string, CachedDraft>();
+let memoryCache = new Map<string, CachedDraft>();
 let storageHydrated = false;
 
 function hydrateFromStorage(): void {
   if (storageHydrated) return;
   storageHydrated = true;
   const raw = readJsonStorage(createBrowserStorage(), STORAGE_KEY);
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return;
-  for (const [sessionId, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const obj = entry as { text?: unknown; references?: unknown; updatedAt?: unknown };
-    if (typeof obj.text !== 'string') continue;
-    const references = Array.isArray(obj.references) ? (obj.references as PromptReference[]) : [];
-    const updatedAt = typeof obj.updatedAt === 'number' ? obj.updatedAt : 0;
-    if (obj.text === '' && references.length === 0) continue;
-    memoryCache.set(sessionId, { text: obj.text, references, updatedAt });
-  }
+  memoryCache = decodePromptDraftCache(raw);
 }
 
 function flushToStorage(): void {
-  const entries = [...memoryCache.entries()]
-    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-    .slice(0, MAX_CACHED_DRAFTS);
-  const record: Record<string, CachedDraft> = {};
-  for (const [id, value] of entries) {
-    record[id] = value;
-  }
-  writeJsonStorage(createBrowserStorage(), STORAGE_KEY, record);
+  writeJsonStorage(
+    createBrowserStorage(),
+    STORAGE_KEY,
+    encodePromptDraftCache(memoryCache, MAX_CACHED_DRAFTS),
+  );
 }
 
 export function readCachedDraft(sessionId: string): CachedDraft {
@@ -58,21 +49,15 @@ export function writeCachedDraft(
   updatedAt = Date.now(),
 ): void {
   hydrateFromStorage();
-  if (text === '' && references.length === 0) {
-    memoryCache.delete(sessionId);
-  } else {
-    memoryCache.set(sessionId, {
-      text,
-      references: [...references],
-      updatedAt,
-    });
-  }
+  memoryCache = applyPromptDraftWrite(memoryCache, sessionId, text, references, updatedAt);
   flushToStorage();
 }
 
 export function clearCachedDraft(sessionId: string): void {
   hydrateFromStorage();
-  if (memoryCache.delete(sessionId)) {
+  if (memoryCache.has(sessionId)) {
+    memoryCache = new Map(memoryCache);
+    memoryCache.delete(sessionId);
     flushToStorage();
   }
 }

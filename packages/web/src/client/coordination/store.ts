@@ -133,9 +133,10 @@ export function applyCoordinationRunSnapshot(
       error: null,
     };
   }
+  const sameRoot = state.rootId === snapshot.rootId;
   const events = sortEvents(snapshot.events);
   const merged =
-    state.rootId === snapshot.rootId && state.events.length > 0
+    sameRoot && state.events.length > 0
       ? mergeEvents(state.events, events, MAX_LOADED_EVENTS)
       : { events, dropped: snapshot.truncated };
   return {
@@ -148,7 +149,7 @@ export function applyCoordinationRunSnapshot(
     messages: [...snapshot.messages].sort((a, b) => a.seq - b.seq),
     stateEntries: [...(snapshot.stateEntries ?? [])].sort((a, b) => a.key.localeCompare(b.key)),
     events: merged.events,
-    headSeq: Math.max(state.headSeq, snapshot.headSeq),
+    headSeq: sameRoot ? Math.max(state.headSeq, snapshot.headSeq) : snapshot.headSeq,
     truncated: snapshot.truncated || merged.dropped,
     pendingAnswerCount:
       snapshot.pendingAnswerCount > 0 ? snapshot.pendingAnswerCount : countPendingAnswers(snapshot.messages),
@@ -367,7 +368,9 @@ export class CoordinationRunStore {
     }
     const event = parseCoordinationPluginEvent(item);
     if (event === null) return;
-    if (this.#state.rootId !== null && event.rootId !== this.#state.rootId) return;
+    if (this.#state.rootId !== null && event.rootId !== undefined && event.rootId !== this.#state.rootId) {
+      return;
+    }
     if (this.#state.rootId === null && event.rootId !== undefined) return;
     this.#setState(applyCoordinationEvent(this.#state, event));
     this.scheduleRefresh();

@@ -4,13 +4,20 @@ import {
   FALLBACK_VIEWPORT_HEIGHT_PX,
   LINE_HEIGHT_PX,
   scrollTopForLine,
-  WRAPPED_WINDOW_CHUNK,
 } from './code-preview-perf.ts';
+import {
+  cappedViewportHeight,
+  viewportHeightChanged,
+  virtualWindowChanged,
+  visibleCodeRange,
+  wrappedOffsetForLine,
+} from './virtual-code-window.ts';
 
 function readCappedViewportHeight(scroller: HTMLElement): number {
-  const rawHeight = scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT_PX;
-  const maxWin = (typeof window !== 'undefined' ? window.innerHeight : rawHeight) || rawHeight;
-  return Math.min(rawHeight, maxWin);
+  return cappedViewportHeight(
+    scroller.clientHeight,
+    typeof window !== 'undefined' ? window.innerHeight : undefined,
+  );
 }
 
 /**
@@ -57,7 +64,7 @@ export function useVirtualCodeWindow({
     const updateHeight = (): void => {
       const nextHeight = Math.max(LINE_HEIGHT_PX, readCappedViewportHeight(scroller));
       setScrollMetrics((prev) =>
-        Math.abs(nextHeight - prev.viewportHeight) >= LINE_HEIGHT_PX / 2
+        viewportHeightChanged(prev.viewportHeight, nextHeight)
           ? { scrollTop: scroller.scrollTop, viewportHeight: nextHeight }
           : prev,
       );
@@ -81,14 +88,7 @@ export function useVirtualCodeWindow({
       viewportHeight,
       lineHeight: lineHeightPx,
     });
-    const prev = virtualWindowRef.current;
-    if (
-      prev === null ||
-      nextWindow.startIndex !== prev.startIndex ||
-      nextWindow.endIndex !== prev.endIndex ||
-      nextWindow.topSpacerPx !== prev.topSpacerPx ||
-      nextWindow.bottomSpacerPx !== prev.bottomSpacerPx
-    ) {
+    if (virtualWindowChanged(virtualWindowRef.current, nextWindow)) {
       setScrollMetrics({ scrollTop: scroller.scrollTop, viewportHeight });
     }
   }, [containerRef, lineCount, lineHeightPx, useVirtual]);
@@ -111,8 +111,7 @@ export function useVirtualCodeWindow({
       }
 
       if (useWrappedChunk) {
-        const targetChunk = Math.floor((lineNum - 1) / WRAPPED_WINDOW_CHUNK) * WRAPPED_WINDOW_CHUNK;
-        setWrappedOffset(targetChunk);
+        setWrappedOffset(wrappedOffsetForLine(lineNum));
         requestAnimationFrame(() => {
           const row = containerRef.current?.querySelector<HTMLElement>(`[data-line-number="${lineNum}"]`);
           row?.scrollIntoView({ block: 'center', behavior: 'auto' });
@@ -132,14 +131,9 @@ export function useVirtualCodeWindow({
     if (containerRef.current !== null) containerRef.current.scrollTop = 0;
   }, [containerRef]);
 
-  const visibleStart =
-    virtualWindow !== null ? virtualWindow.startIndex : useWrappedChunk ? wrappedOffset : 0;
-  const visibleEnd =
-    virtualWindow !== null
-      ? virtualWindow.endIndex
-      : useWrappedChunk
-        ? Math.min(lineCount, wrappedOffset + WRAPPED_WINDOW_CHUNK)
-        : lineCount;
+  const visibleRange = visibleCodeRange(virtualWindow, useWrappedChunk, wrappedOffset, lineCount);
+  const visibleStart = visibleRange.start;
+  const visibleEnd = visibleRange.end;
 
   return {
     virtualWindow,

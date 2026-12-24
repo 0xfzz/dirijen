@@ -74,6 +74,7 @@ export const MAX_PINNED_PANELS = 3;
 export const COMPACT_PIN_LIMIT = 2;
 export const DEFAULT_PINNED_PANELS: readonly RightPanelId[] = ['files', 'git', 'overview'];
 export const PIN_LIMIT_MESSAGE = 'You can pin up to 3 panels. Unpin one first.';
+export const PIN_UNKNOWN_MESSAGE = 'Unknown right panel.';
 
 const STORAGE_KEY = 'dirijen.pinnedPanels.v1';
 const VALID_IDS = new Set<string>(RIGHT_PANELS.map((panel) => panel.id));
@@ -130,6 +131,9 @@ export function pinRightPanel<TId extends string = RightPanelId>(
   id: TId,
   panels: readonly RightPanelMeta<TId>[] = RIGHT_PANELS as readonly RightPanelMeta<TId>[],
 ): PinUpdateResult<TId> {
+  if (!panels.some((panel) => panel.id === id)) {
+    return { ok: false, error: PIN_UNKNOWN_MESSAGE };
+  }
   const current = dedupeKnownIds(pinned, panels);
   if (current.includes(id)) return { ok: true, pinned: current };
   if (current.length >= MAX_PINNED_PANELS) {
@@ -149,8 +153,10 @@ export function unpinRightPanel<TId extends string = RightPanelId>(
 /**
  * Select which pinned panels render directly as icon shortcuts on the top bar.
  * Unavailable (session-only) panels are omitted until a conversation is selected.
- * When `limit` is smaller than total pins (e.g., compact phones), an active pinned
- * panel is kept visible so its toggle stays reachable.
+ * When a positive `limit` is smaller than total pins (e.g., compact phones), an
+ * active pinned panel is kept visible so its toggle stays reachable. Limits are
+ * floored; non-positive or NaN limits hide all pins (never an overflow active
+ * panel).
  */
 export function visiblePinnedPanels<TId extends string = RightPanelId>(
   pinned: readonly TId[],
@@ -159,20 +165,22 @@ export function visiblePinnedPanels<TId extends string = RightPanelId>(
   limit: number,
   panels: readonly RightPanelMeta<TId>[] = RIGHT_PANELS as readonly RightPanelMeta<TId>[],
 ): RightPanelMeta<TId>[] {
+  const cap = Number.isFinite(limit) ? Math.trunc(limit) : limit;
+  if (!(cap > 0)) return [];
   const panelMap = new Map(panels.map((panel) => [panel.id, panel]));
   const available = new Set(availableRightPanels(hasSession, panels).map((panel) => panel.id));
   const resolved = dedupeKnownIds(pinned, panels)
     .filter((id) => available.has(id))
     .map((id) => panelMap.get(id))
     .filter((panel): panel is RightPanelMeta<TId> => panel !== undefined);
-  if (resolved.length <= limit) return resolved;
+  if (resolved.length <= cap) return resolved;
 
-  const head = resolved.slice(0, limit);
+  const head = resolved.slice(0, cap);
   const activeIdx = activeId === null ? -1 : resolved.findIndex((panel) => panel.id === activeId);
-  if (activeIdx < 0 || activeIdx < limit) return head;
+  if (activeIdx < 0 || activeIdx < cap) return head;
   const activePanel = resolved[activeIdx];
   if (activePanel === undefined) return head;
-  return [...head.slice(0, Math.max(0, limit - 1)), activePanel];
+  return [...head.slice(0, cap - 1), activePanel];
 }
 
 import {

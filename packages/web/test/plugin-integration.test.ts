@@ -314,3 +314,54 @@ export function onStart(ctx) {
   });
   assert.equal(delRes.status, 204);
 });
+
+test('plugin server entries outside the repo resolve @dirijen/web-sdk/server via the host resolver', async (t) => {
+  const pluginsRoot = await mkdtemp(join(tmpdir(), 'dirijen-sdk-resolve-'));
+  const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-sdk-resolve-state-'));
+  t.after(async () => {
+    await rm(pluginsRoot, { recursive: true, force: true });
+    await rm(stateDir, { recursive: true, force: true });
+  });
+
+  await createTempPlugin(
+    pluginsRoot,
+    {
+      id: 'sdk-resolve-probe',
+      displayName: 'SDK Resolve Probe',
+      apiVersion: '^2.0.0',
+      layer: 'user',
+      server: './dist/server.mjs',
+      capabilities: ['wire:routes'],
+    },
+    `
+import { createPluginApp, mountPluginRoutes } from '@dirijen/web-sdk/server';
+export function onStart(ctx) {
+  const app = createPluginApp();
+  app.get('/ping', (c) => c.json({ ok: true }));
+  mountPluginRoutes(ctx, 'sdk-resolve-probe', app);
+}
+`,
+  );
+
+  const server = await startServer({
+    port: 0,
+    stateDir,
+    quiet: true,
+    noAuth: true,
+    wrappers: { adapters: [], adapterSpecs: [] },
+    pluginSources: [{ type: 'workspace', dir: pluginsRoot } satisfies PluginSource],
+  });
+  t.after(() => server.close());
+
+  const pluginsRes = await fetch(`${server.url}/api/plugins`);
+  const pluginsBody = (await pluginsRes.json()) as {
+    plugins: Array<{ id: string; status: string; lastError: string | null }>;
+  };
+  const probe = pluginsBody.plugins.find((plugin) => plugin.id === 'sdk-resolve-probe');
+  assert.ok(probe, 'temp plugin should be discovered');
+  assert.equal(probe.status, 'active', probe.lastError ?? 'plugin failed to boot');
+
+  const pingRes = await fetch(`${server.url}/api/plugins/sdk-resolve-probe/ping`);
+  assert.equal(pingRes.status, 200);
+  assert.deepEqual(await pingRes.json(), { ok: true });
+});

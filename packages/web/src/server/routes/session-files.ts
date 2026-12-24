@@ -101,10 +101,15 @@ export const sessionFileRoutes: WireModule = {
       } else {
         abortSignal.addEventListener('abort', onAbort, { once: true });
       }
-      return new Response(download.stream, {
-        status: download.status,
-        headers: download.headers,
-      });
+      try {
+        return new Response(download.stream, {
+          status: download.status,
+          headers: download.headers,
+        });
+      } catch (error) {
+        await cleanup('response_error');
+        throw error;
+      }
     });
   },
 };

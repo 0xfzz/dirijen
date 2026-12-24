@@ -33,6 +33,7 @@ import {
 } from '../coordination/lifecycle/crew-customizer.tsx';
 import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
+import { formatChordForPlatform } from '../lib/keyboard-chord.ts';
 import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import { PolicyPanel } from '../panels/policy-panel.tsx';
 import { SettingsPaneTemplate } from '../templates/index.ts';
@@ -402,41 +403,9 @@ export function PolicySettingsPane() {
   );
 }
 
-/** `mod` is ⌘ on Apple platforms and Ctrl everywhere else. */
-const IS_APPLE = IS_APPLE_PLATFORM;
-
-const MODIFIER_LABEL: Readonly<Record<string, string>> = {
-  mod: modKeyLabel(),
-  cmd: modKeyLabel(),
-  meta: IS_APPLE ? '⌘' : 'Meta',
-  ctrl: 'Ctrl',
-  alt: IS_APPLE ? '⌥' : 'Alt',
-  shift: IS_APPLE ? '⇧' : 'Shift',
-};
-
-const KEY_LABEL: Readonly<Record<string, string>> = {
-  ',': ',',
-  enter: IS_APPLE ? '⏎' : 'Enter',
-  escape: 'Esc',
-  tab: 'Tab',
-  space: 'Space',
-};
-
 /** Render a registry chord (`mod+shift+p`) the way this platform prints it. */
 export function formatChord(chord: string): string {
-  const parts = chord
-    .split('+')
-    .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
-  const modifiers: string[] = [];
-  let key = '';
-  for (const part of parts) {
-    const modifier = MODIFIER_LABEL[part];
-    if (modifier !== undefined) modifiers.push(modifier);
-    else key = part;
-  }
-  const printable = KEY_LABEL[key] ?? (key.length === 1 ? key.toUpperCase() : key);
-  return IS_APPLE ? `${modifiers.join('')}${printable}` : [...modifiers, printable].join('+');
+  return formatChordForPlatform(chord, IS_APPLE_PLATFORM, modKeyLabel());
 }
 
 interface ShortcutRow {

@@ -3,9 +3,18 @@
  * pending programmatic focus jumps, and thread-identity anchor compensation.
  */
 import type { Message } from '@dirijen/web-sdk';
-import { useLayoutEffect } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { RunningBackgroundTask } from './running-tasks.ts';
-import { offsetForIndex, type VirtualTranscriptAdapter, type VirtualWindow } from './virtual-transcript.ts';
+import {
+  captureScrollAnchor,
+  focusSettleScrollTop,
+  planAnchorRestore,
+  prependedCount,
+  type ScrollAnchorSnapshot,
+  shouldSuppressAnchor,
+} from './transcript-anchor.ts';
+import { shouldRevealOlderAtTop } from './transcript-scroll-policy.ts';
+import type { VirtualTranscriptAdapter, VirtualWindow } from './virtual-transcript.ts';
 
 interface RefLike<T> {
   current: T;
@@ -55,7 +64,11 @@ export function useVirtualRowMeasurement({
         setMeasuredVersion((value) => value + 1);
       });
     };
-    if (changed) schedule();
+    if (changed) {
+      // Apply measurements in the same commit so the next virtual geometry
+      // calculation cannot disagree with the mounted DOM heights.
+      setMeasuredVersion((value) => value + 1);
+    }
     const cleanupTimers = (): void => {
       if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       rafId = null;
@@ -122,7 +135,7 @@ export function usePendingVirtualFocus({
       if (index >= 0) {
         const viewportHeight = virtualScrollRef.current.viewportHeight;
         updateVirtualScroll({
-          scrollTop: Math.max(0, offsetForIndex(effectiveHeightsRef.current, index) - viewportHeight / 2),
+          scrollTop: focusSettleScrollTop(effectiveHeightsRef.current, index, viewportHeight),
           viewportHeight,
         });
       }
@@ -163,6 +176,174 @@ export function usePendingVirtualFocus({
   ]);
 }
 
+export interface TranscriptScrollAnchorDeps {
+  readonly isVirtual: boolean;
+  readonly messages: readonly Message[];
+  readonly effectiveHeights: readonly number[];
+  readonly scrollerRef: RefLike<HTMLDivElement | null>;
+  readonly virtualBodyRef: RefLike<HTMLDivElement | null>;
+  readonly autoFollowRef: RefLike<boolean>;
+  readonly jumpingRef: RefLike<boolean>;
+  readonly pendingExpandHeightRef: RefLike<number | null>;
+  readonly pendingFocusMessageIdRef: RefLike<string | null>;
+  readonly pendingTaskJumpRef: RefLike<RunningBackgroundTask | null>;
+  readonly virtualFocusRef: RefLike<{ index: number; nonce: number } | null>;
+  readonly suppressAnchorRef: RefLike<boolean>;
+  readonly revealOlderAtTopRef: RefLike<boolean>;
+  readonly syncVirtualWindowFromScroll: (node: HTMLElement) => void;
+  readonly updateVirtualStartFloor: (next: number | null) => void;
+}
+
+interface ScrollAnchorSnapshotInternal extends ScrollAnchorSnapshot {}
+
+/**
+ * Preserve the reading position across virtual-row measurement, older-page
+ * prepends, and earlier-controls height changes. Auto-follow and programmatic
+ * jumps intentionally bypass this and own the scroll position themselves.
+ */
+export function useTranscriptScrollAnchor({
+  isVirtual,
+  messages,
+  effectiveHeights,
+  scrollerRef,
+  virtualBodyRef,
+  autoFollowRef,
+  jumpingRef,
+  pendingExpandHeightRef,
+  pendingFocusMessageIdRef,
+  pendingTaskJumpRef,
+  virtualFocusRef,
+  suppressAnchorRef,
+  revealOlderAtTopRef,
+  syncVirtualWindowFromScroll,
+  updateVirtualStartFloor,
+}: TranscriptScrollAnchorDeps): () => void {
+  const anchorRef = useRef<ScrollAnchorSnapshotInternal | null>(null);
+  const prevVirtualRef = useRef(isVirtual);
+  const prevFirstIdRef = useRef<string | null>(messages[0]?.id ?? null);
+
+  const captureAnchor = useCallback((): void => {
+    const node = scrollerRef.current;
+    if (node === null || autoFollowRef.current || messages.length === 0) {
+      anchorRef.current = null;
+      return;
+    }
+    const scrollerRect = node.getBoundingClientRect();
+    const scrollerTop = scrollerRect.top;
+    const scrollerBottom = scrollerTop + node.clientHeight;
+    const body = isVirtual ? virtualBodyRef.current : null;
+    if (isVirtual && (body === null || effectiveHeights.length === 0)) {
+      anchorRef.current = null;
+      return;
+    }
+    // Keep model coordinates unclamped: the virtual body starts below the
+    // controls/padding, so a viewport at scrollTop 0 has a negative model top.
+    const bodyTop = body === null ? null : scrollerTop - body.getBoundingClientRect().top;
+    const rows = Array.from(node.querySelectorAll<HTMLElement>('[data-message-id]')).map((row) => {
+      const rect = row.getBoundingClientRect();
+      return { id: row.dataset['messageId'], top: rect.top, bottom: rect.bottom };
+    });
+    anchorRef.current = captureScrollAnchor({
+      rows,
+      messages,
+      effectiveHeights,
+      scrollerTop,
+      scrollerBottom,
+      bodyTop,
+    });
+  }, [autoFollowRef, effectiveHeights, isVirtual, messages, scrollerRef, virtualBodyRef]);
+
+  // Runs after the main pending-expand layout effect, before pending
+  // focus/task jumps and before track-anchor index updates.
+  useLayoutEffect(() => {
+    const node = scrollerRef.current;
+    const wasVirtual = prevVirtualRef.current;
+    prevVirtualRef.current = isVirtual;
+    if (node === null) {
+      anchorRef.current = null;
+      return;
+    }
+    const firstId = messages[0]?.id ?? null;
+    const previousFirstId = prevFirstIdRef.current;
+    prevFirstIdRef.current = firstId;
+    const prepended = prependedCount(messages, previousFirstId);
+
+    if (
+      shouldSuppressAnchor({
+        autoFollow: autoFollowRef.current,
+        jumping: jumpingRef.current,
+        pendingExpandHeight: pendingExpandHeightRef.current !== null,
+        pendingFocusMessageId: pendingFocusMessageIdRef.current !== null,
+        pendingTaskJump: pendingTaskJumpRef.current !== null,
+        virtualFocus: virtualFocusRef.current !== null,
+        suppressAnchor: suppressAnchorRef.current,
+        isVirtual,
+        wasVirtual,
+      })
+    ) {
+      suppressAnchorRef.current = false;
+      anchorRef.current = null;
+      if (prepended > 0) updateVirtualStartFloor(null);
+      return;
+    }
+
+    // A prepended page shifts row indices; any existing window floor is in
+    // pre-prepend coordinates. Clearing it lets the restored scroll position
+    // compute a fresh window around the reading row instead of forcing the
+    // old start index (which could mount the whole new page and jump).
+    if (prepended > 0) updateVirtualStartFloor(null);
+
+    const anchor = anchorRef.current;
+    const scrollerTop = node.getBoundingClientRect().top;
+    const body = isVirtual ? virtualBodyRef.current : null;
+    const row =
+      anchor === null
+        ? null
+        : node.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.id)}"]`);
+    const plan = planAnchorRestore({
+      anchor,
+      messages,
+      effectiveHeights,
+      scrollerTop,
+      rowTop: row === null ? null : row.getBoundingClientRect().top,
+      bodyTop: body === null ? null : scrollerTop - body.getBoundingClientRect().top,
+      isVirtual,
+      prepended,
+      revealOlderAtTop: shouldRevealOlderAtTop(revealOlderAtTopRef.current, node.scrollTop),
+    });
+    if (plan.kind === 'reveal_top') {
+      revealOlderAtTopRef.current = false;
+      anchorRef.current = null;
+      updateVirtualStartFloor(null);
+      if (node.scrollTop !== 0) node.scrollTop = 0;
+      if (isVirtual) syncVirtualWindowFromScroll(node);
+      captureAnchor();
+      return;
+    }
+    if (plan.kind === 'row') {
+      node.scrollTop += plan.delta;
+      if (plan.after === 'sync') {
+        if (plan.sync) syncVirtualWindowFromScroll(node);
+        return;
+      }
+      captureAnchor();
+      return;
+    }
+    if (plan.kind === 'model') {
+      node.scrollTop += plan.delta;
+      syncVirtualWindowFromScroll(node);
+      return;
+    }
+    if (plan.kind === 'sync') {
+      syncVirtualWindowFromScroll(node);
+      return;
+    }
+    captureAnchor();
+  });
+
+  return captureAnchor;
+}
+
 export interface VirtualTrackAnchorDeps {
   readonly isVirtual: boolean;
   readonly messages: readonly Message[];
@@ -172,7 +353,6 @@ export interface VirtualTrackAnchorDeps {
   readonly virtualScrollRef: RefLike<{ scrollTop: number; viewportHeight: number }>;
   readonly virtualStartFloorRef: RefLike<number | null>;
   readonly virtualFocusRef: RefLike<{ index: number; nonce: number } | null>;
-  readonly effectiveHeightsRef: RefLike<readonly number[]>;
   readonly pendingFocusMessageIdRef: RefLike<string | null>;
   readonly pendingTaskJumpRef: RefLike<RunningBackgroundTask | null>;
   readonly autoFollowRef: RefLike<boolean>;
@@ -190,7 +370,6 @@ export function useVirtualTrackAnchor({
   virtualScrollRef,
   virtualStartFloorRef,
   virtualFocusRef,
-  effectiveHeightsRef,
   pendingFocusMessageIdRef,
   pendingTaskJumpRef,
   autoFollowRef,
@@ -199,10 +378,10 @@ export function useVirtualTrackAnchor({
   updateVirtualStartFloor,
 }: VirtualTrackAnchorDeps): void {
   // Thread identity changes while virtualized: prepended older pages shift
-  // every index (compensate scrollTop + anchors by the prepended height so
-  // the reading position is stable); a different first message is a thread
-  // switch (restart pinned to the tail). Crossing the threshold upward
-  // adopts the current DOM scroll position as the anchor instead of jumping.
+  // every index (keep the window floor/focus aligned; the scroll anchor hook
+  // preserves the reading position); a different first message is a thread
+  // switch (restart pinned to the tail). Crossing the threshold upward adopts
+  // the current DOM scroll position as the anchor instead of jumping.
   useLayoutEffect(() => {
     const track = prevVirtualTrackRef.current;
     const firstId = messages[0]?.id ?? null;
@@ -232,15 +411,9 @@ export function useVirtualTrackAnchor({
     }
     const prepended = messages.findIndex((message) => message.id === track.firstId);
     if (prepended > 0) {
-      let delta = 0;
-      const heights = effectiveHeightsRef.current;
-      for (let i = 0; i < prepended && i < heights.length; i += 1) delta += heights[i] ?? 0;
-      const node = scrollerRef.current;
-      if (node !== null && delta > 0) node.scrollTop += delta;
-      updateVirtualScroll({
-        scrollTop: virtualScrollRef.current.scrollTop + delta,
-        viewportHeight: virtualScrollRef.current.viewportHeight,
-      });
+      // Viewport preservation lives in useTranscriptScrollAnchor (it also
+      // handles height remeasurement and controls-height changes in the same
+      // commit); here only keep the window floor/focus aligned to shifted rows.
       if (virtualStartFloorRef.current !== null) {
         updateVirtualStartFloor(virtualStartFloorRef.current + prepended);
       }
@@ -261,7 +434,6 @@ export function useVirtualTrackAnchor({
     track.firstId = firstId;
   }, [
     autoFollowRef,
-    effectiveHeightsRef,
     isVirtual,
     messages,
     pendingFocusMessageIdRef,
