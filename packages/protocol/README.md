@@ -57,6 +57,7 @@ await dirijen.close();
 | `@dirijen/adapter-opencode` | wraps OpenCode (`opencode acp` and one-shot `opencode run`) |
 | `@dirijen/adapter-agy` | wraps Antigravity over ACP |
 | `@dirijen/adapter-pi` | wraps Pi (`pi --mode rpc`) over JSONL RPC |
+| `@dirijen/adapter-commandcode` | wraps Command Code (`command-code acp`) over ACP |
 | `@dirijen/adapter-example` | a minimal hand-written wrapper (T2) |
 
 ## The idea
@@ -83,7 +84,7 @@ or a client.
 
 | Tier | Mechanism | Example |
 |---|---|---|
-| **T0** | the harness speaks a standard protocol, so reuse a wrapper-side toolkit | `@dirijen/acp` → `adapter-agy`, `adapter-opencode` |
+| **T0** | the harness speaks a standard protocol, so reuse a wrapper-side toolkit | `@dirijen/acp` → `adapter-agy`, `adapter-opencode`, `adapter-commandcode` |
 | **T1** | an **exec spec**: a plain object with functions, built by `@dirijen/exec` (`defineExecAdapter`) | `adapter-claude`, `adapter-codex` (`codexSpec`), `adapter-opencode` (`opencodeSpec`) |
 | **T2** | a **hand-written adapter** (`defineAdapter`) | `adapter-example` |
 

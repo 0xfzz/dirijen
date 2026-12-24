@@ -123,6 +123,7 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 | `packages/adapter-opencode` | wrapper: OpenCode (`opencode acp` + one-shot `opencode run` exec spec) |
 | `packages/adapter-agy` | wrapper: Antigravity, over `@dirijen/acp` |
 | `packages/adapter-pi` | wrapper: Pi (`pi --mode rpc` JSONL RPC) |
+| `packages/adapter-commandcode` | wrapper: Command Code (`command-code acp`) over `@dirijen/acp` |
 | `packages/adapter-example` | wrapper: the minimal hand-written (T2) reference |
 
 A harness's fixtures, field notes and `--help` checks live in **its wrapper's**

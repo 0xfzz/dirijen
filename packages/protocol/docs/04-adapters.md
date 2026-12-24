@@ -255,6 +255,7 @@ packages/adapter-codex/      Codex       — app-server (`createCodexAppServer`)
 packages/adapter-opencode/   OpenCode    — ACP (`createOpencodeAdapter`) & exec (`opencodeSpec`)
 packages/adapter-agy/        Antigravity — ACP (T0, via @dirijen/acp)
 packages/adapter-pi/         Pi          — JSONL RPC (`pi --mode rpc`)
+packages/adapter-commandcode/ Command Code — ACP (T0, via @dirijen/acp)
 packages/adapter-example/    Example     — minimal hand-written adapter (T2)
 ```
 

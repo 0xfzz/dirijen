@@ -43,6 +43,7 @@ Core ships no harness, so each harness's field notes live with its wrapper:
 | Antigravity (over ACP) | [`@dirijen/adapter-agy`](../../adapter-agy/README.md) |
 | Codex | [`@dirijen/adapter-codex`](../../adapter-codex/README.md) (`app-server` mapped; `exec` not fixture-verified) |
 | Pi | [`@dirijen/adapter-pi`](../../adapter-pi/README.md) |
+| Command Code | [`@dirijen/adapter-commandcode`](../../adapter-commandcode/README.md) |
 
 Every one of those bugs is pinned by tests in its wrapper package or `@dirijen/exec`
 (`checkRules`, nested `set` keys, `PWD`, zero tokens for missing optional flags), while

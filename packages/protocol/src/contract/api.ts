@@ -681,7 +681,10 @@ export interface Dirijen {
     /** Rebuild the derived recall/FTS index from the event log. */
     rebuildRecallIndex(): Promise<RecallStats>;
     /** Projected messages plus the newest retained sequence, in one read. */
-    snapshot(id: string, opts?: MessageOpts): Promise<{ messages: Message[]; headSeq: number }>;
+    snapshot(
+      id: string,
+      opts?: MessageOpts,
+    ): Promise<{ messages: Message[]; headSeq: number; truncated?: true }>;
   };
   attention: {
     list(filter?: AttentionFilter): Promise<AttentionRequest[]>;
