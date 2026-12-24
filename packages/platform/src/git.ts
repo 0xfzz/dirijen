@@ -47,6 +47,59 @@ export interface GitRunner {
   exec(cwd: string | undefined, args: readonly string[], opts?: GitExecOptions): Promise<GitExecResult>;
 }
 
+/** Full `git` argv: prefix flags, optional `-C cwd`, then caller args. */
+export function buildGitArgs(
+  cwd: string | undefined,
+  args: readonly string[],
+  prefixArgs: readonly string[] = [],
+): string[] {
+  return [...prefixArgs, ...(cwd !== undefined && cwd !== '' ? ['-C', cwd] : []), ...args];
+}
+
+/** Non-interactive, locale-stable git environment preserving the host env. */
+export function buildGitEnv(baseEnv: Record<string, string | undefined>): Record<string, string | undefined> {
+  return {
+    ...baseEnv,
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_TERMINAL_PROMPT: '0',
+    LC_ALL: 'C',
+  };
+}
+
+export interface StdoutCapStep {
+  /** Bytes to append from the head of the chunk (never more than chunkBytes). */
+  readonly appendBytes: number;
+  readonly nextBytes: number;
+  /** `continue`, `cap` (error-mode overflow), or `truncate` (reached maxBytes+1). */
+  readonly outcome: 'continue' | 'cap' | 'truncate';
+}
+
+/** Decide what a stdout chunk does under the byte cap, without touching buffers. */
+export function stepStdoutCap(
+  currentBytes: number,
+  chunkBytes: number,
+  maxBytes: number,
+  overflow: 'error' | 'truncate',
+): StdoutCapStep {
+  if (overflow === 'truncate') {
+    const cap = maxBytes + 1;
+    const remaining = cap - currentBytes;
+    const appendBytes = remaining <= 0 ? 0 : Math.min(chunkBytes, remaining);
+    const nextBytes = currentBytes + appendBytes;
+    return { appendBytes, nextBytes, outcome: nextBytes >= cap ? 'truncate' : 'continue' };
+  }
+  const nextBytes = currentBytes + chunkBytes;
+  if (nextBytes > maxBytes) return { appendBytes: 0, nextBytes: currentBytes, outcome: 'cap' };
+  return { appendBytes: chunkBytes, nextBytes, outcome: 'continue' };
+}
+
+/** Stderr keeps at most 64 KiB of diagnostic text; later bytes are drained and dropped. */
+export function stderrAppendBytes(currentBytes: number, chunkBytes: number): number {
+  const remaining = 64 * 1024 - currentBytes;
+  if (remaining <= 0) return 0;
+  return Math.min(chunkBytes, remaining);
+}
+
 /**
  * Create the production CLI `GitRunner` adapter backed by `spawn('git', ...)`.
  */
@@ -64,11 +117,7 @@ export function createCliGitRunner(defaults?: {
       const timeoutMs = opts?.timeoutMs ?? defaultTimeoutMs;
       const maxBytes = opts?.maxBytes ?? defaultMaxBytes;
       const overflow = opts?.overflow ?? 'error';
-      const fullArgs = [
-        ...(opts?.prefixArgs ?? []),
-        ...(cwd !== undefined && cwd !== '' ? ['-C', cwd] : []),
-        ...args,
-      ];
+      const fullArgs = buildGitArgs(cwd, args, opts?.prefixArgs);
 
       return new Promise((resolvePromise) => {
         const abort = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
@@ -76,12 +125,7 @@ export function createCliGitRunner(defaults?: {
         try {
           child = spawnImpl('git', fullArgs, {
             cwd: cwd !== undefined && cwd !== '' ? cwd : undefined,
-            env: {
-              ...process.env,
-              GIT_OPTIONAL_LOCKS: '0',
-              GIT_TERMINAL_PROMPT: '0',
-              LC_ALL: 'C',
-            },
+            env: buildGitEnv(process.env),
             stdio: ['pipe', 'pipe', 'pipe'],
             ...(abort !== undefined ? { signal: abort } : {}),
           });
@@ -121,42 +165,35 @@ export function createCliGitRunner(defaults?: {
 
         child.stdout?.on('data', (chunk: Buffer) => {
           if (settled) return;
-          if (overflow === 'truncate') {
-            const cap = maxBytes + 1;
-            const remaining = cap - stdoutBytes;
-            if (remaining > 0) {
-              const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
-              stdoutChunks.push(slice);
-              stdoutBytes += slice.length;
-            }
-            if (stdoutBytes >= cap && !truncated) {
-              truncated = true;
-              killChild();
-              finish({
-                ok: true,
-                exitCode: 0,
-                stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-                stderr: Buffer.concat(stderrChunks).toString('utf8'),
-                truncated: true,
-              });
-            }
-            return;
+          const step = stepStdoutCap(stdoutBytes, chunk.length, maxBytes, overflow);
+          if (step.appendBytes > 0) {
+            const slice = step.appendBytes === chunk.length ? chunk : chunk.subarray(0, step.appendBytes);
+            stdoutChunks.push(slice);
           }
-
-          stdoutBytes += chunk.length;
-          if (stdoutBytes > maxBytes) {
+          stdoutBytes = step.nextBytes;
+          if (step.outcome === 'cap') {
             killChild();
             finish({ ok: false, code: 'cap', message: 'git output exceeded size limit' });
             return;
           }
-          stdoutChunks.push(chunk);
+          if (step.outcome === 'truncate' && !truncated) {
+            truncated = true;
+            killChild();
+            finish({
+              ok: true,
+              exitCode: 0,
+              stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+              stderr: Buffer.concat(stderrChunks).toString('utf8'),
+              truncated: true,
+            });
+          }
         });
 
         child.stderr?.on('data', (chunk: Buffer) => {
           if (settled) return;
-          const remaining = 64 * 1024 - stderrBytes;
-          if (remaining > 0) {
-            const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+          const appendBytes = stderrAppendBytes(stderrBytes, chunk.length);
+          if (appendBytes > 0) {
+            const slice = appendBytes === chunk.length ? chunk : chunk.subarray(0, appendBytes);
             stderrChunks.push(slice);
             stderrBytes += slice.length;
           }

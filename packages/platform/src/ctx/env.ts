@@ -1,6 +1,7 @@
 /** Small capabilities that need no state: command lookup, cancellable sleep, line streams, logging. */
 import { access } from 'node:fs/promises';
 import type { AdapterCtx, ByteStream, CtxOptions } from '@dirijen/protocol';
+import { LineSplitter } from './line-splitter.ts';
 
 /**
  * Decode a `ByteStream` lazily into lines (`\n`, `\r\n`, or `\r`).
@@ -9,43 +10,15 @@ import type { AdapterCtx, ByteStream, CtxOptions } from '@dirijen/protocol';
  */
 export async function* lines(stream: ByteStream): AsyncIterable<string> {
   const decoder = new TextDecoder('utf-8');
-  let buffer = '';
-  let skipLeadingLf = false;
-
-  const pushText = function* (text: string): Generator<string> {
-    if (!text) return;
-    let start = 0;
-    if (skipLeadingLf) {
-      skipLeadingLf = false;
-      if (text[0] === '\n') start = 1;
-    }
-    for (let i = start; i < text.length; i += 1) {
-      const ch = text[i];
-      if (ch === '\n' || ch === '\r') {
-        yield buffer + text.slice(start, i);
-        buffer = '';
-        if (ch === '\r') {
-          if (i + 1 < text.length) {
-            if (text[i + 1] === '\n') i += 1;
-          } else {
-            skipLeadingLf = true;
-          }
-        }
-        start = i + 1;
-      }
-    }
-    if (start < text.length) {
-      buffer += text.slice(start);
-    }
-  };
+  const splitter = new LineSplitter();
 
   for await (const chunk of stream) {
     const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
-    yield* pushText(text);
+    yield* splitter.push(text);
   }
   const tail = decoder.decode();
-  if (tail) yield* pushText(tail);
-  if (buffer.length > 0) yield buffer;
+  if (tail) yield* splitter.push(tail);
+  yield* splitter.flush();
 }
 
 const isReachable = (path: string): Promise<boolean> =>

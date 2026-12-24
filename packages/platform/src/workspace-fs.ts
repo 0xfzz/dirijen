@@ -102,6 +102,10 @@ const SKIP_WALK_DIRS = new Set([
 const FILE_INDEX_TTL_MS = 5000;
 const FILE_INDEX_MAX_ROOTS = 24;
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function isModuleDir(segment: string): boolean {
   return (
     segment !== '' &&
@@ -125,7 +129,7 @@ function deriveDirectoriesFromFiles(files: readonly string[]): string[] {
       if (isIndexableDirRel(candidate)) dirs.add(candidate);
     }
   }
-  return [...dirs].sort((a, b) => a.localeCompare(b));
+  return [...dirs].sort(compareText);
 }
 
 function isSubsequence(haystack: string, needle: string): boolean {
@@ -304,7 +308,7 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
 
     const dirs = dirents
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareText(a.name, b.name))
       .slice(0, 200);
 
     const entries: WorkspaceFsDirEntry[] = await Promise.all(
@@ -490,7 +494,7 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
         a.depth - b.depth ||
         a.kindRank - b.kindRank ||
         a.entry.relPath.length - b.entry.relPath.length ||
-        a.entry.relPath.localeCompare(b.entry.relPath),
+        compareText(a.entry.relPath, b.entry.relPath),
     );
 
     return {

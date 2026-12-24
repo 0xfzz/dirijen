@@ -7,72 +7,30 @@
  */
 
 import { createRequire } from 'node:module';
-import type { SqlDatabase, SqlDriver, SqlOpenOptions, SqlRunResult, SqlStatement } from './sql.ts';
-
-interface RawStatement {
-  get(...params: unknown[]): unknown;
-  all(...params: unknown[]): unknown[];
-  run(...params: unknown[]): SqlRunResult;
-}
-
-interface RawDatabase {
-  prepare(sql: string): RawStatement;
-  exec(sql: string): void;
-  close(): void;
-}
-
-type BunDatabaseCtor = new (path: string, opts?: { readonly?: boolean }) => RawDatabase;
+import type { SqlDatabase, SqlDriver, SqlOpenOptions } from './sql.ts';
+import {
+  createDefaultSqlDriverFactory,
+  createSqliteDriverWith,
+  openSqlDatabaseWith,
+  type SqliteDatabaseCtor,
+} from './sqlite-driver-core.ts';
 
 const require = createRequire(import.meta.url);
 
-function wrapRawDatabase(raw: RawDatabase): SqlDatabase {
-  return {
-    prepare(sql: string): SqlStatement {
-      const stmt = raw.prepare(sql);
-      return {
-        get(...params: unknown[]): unknown | undefined {
-          const row = stmt.get(...params);
-          return row === null ? undefined : row;
-        },
-        all(...params: unknown[]): unknown[] {
-          return stmt.all(...params);
-        },
-        run(...params: unknown[]): SqlRunResult {
-          return stmt.run(...params);
-        },
-      };
-    },
-    exec(sql: string): void {
-      raw.exec(sql);
-    },
-    close(): void {
-      raw.close();
-    },
-  };
-}
-
-function loadBunSqliteCtor(): BunDatabaseCtor {
-  return (require('bun:sqlite') as { Database: BunDatabaseCtor }).Database;
+function loadBunSqliteCtor(): SqliteDatabaseCtor {
+  return (require('bun:sqlite') as { Database: SqliteDatabaseCtor }).Database;
 }
 
 /** Create a `SqlDriver` backed by Bun's built-in `bun:sqlite`. */
-export function createBunSqliteDriver(loadCtor: () => BunDatabaseCtor = loadBunSqliteCtor): SqlDriver {
-  let cachedCtor: BunDatabaseCtor | null = null;
-  return {
-    open(path: string, opts?: SqlOpenOptions): SqlDatabase {
-      if (!cachedCtor) cachedCtor = loadCtor();
-      const raw = opts?.readonly ? new cachedCtor(path, { readonly: true }) : new cachedCtor(path);
-      return wrapRawDatabase(raw);
-    },
-  };
+export function createBunSqliteDriver(loadCtor: () => SqliteDatabaseCtor = loadBunSqliteCtor): SqlDriver {
+  return createSqliteDriverWith(loadCtor);
 }
 
-let sharedDefaultDriver: SqlDriver | null = null;
+const defaultDriverFactory = createDefaultSqlDriverFactory(loadBunSqliteCtor);
 
 /** Select and cache the default `bun:sqlite` driver. */
 export function createDefaultSqlDriver(): SqlDriver {
-  sharedDefaultDriver ??= createBunSqliteDriver();
-  return sharedDefaultDriver;
+  return defaultDriverFactory();
 }
 
 /** Open a `SqlDatabase` using the default `bun:sqlite` driver (or an injected override). */
@@ -81,5 +39,5 @@ export function openSqlDatabase(
   opts?: SqlOpenOptions,
   driver: SqlDriver = createDefaultSqlDriver(),
 ): SqlDatabase {
-  return driver.open(path, opts);
+  return openSqlDatabaseWith(path, opts, driver);
 }

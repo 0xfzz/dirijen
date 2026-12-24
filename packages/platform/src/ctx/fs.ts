@@ -6,88 +6,42 @@
  */
 import { createReadStream } from 'node:fs';
 import { access, appendFile, chmod, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { AdapterCtx } from '@dirijen/protocol';
 import { writeFileAtomic } from '../atomic-write.ts';
+import { createFsFromOps, type FsOps } from './fs-core.ts';
 
-export function createFs(): AdapterCtx['fs'] {
-  return {
-    read: (path) => readFile(path, 'utf8'),
-    // Atomic: write a sibling temp file, fsync, then rename over the target.
-    // A crash leaves either the old file or the new one, never a torn mix.
-    // Owner-only (0600): state holds prompts, code and possibly secrets.
-    write: async (path, data) => {
-      await writeFileAtomic(path, data);
-    },
-    append: async (path, data) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await appendFile(path, data, { encoding: 'utf8', mode: 0o600 });
-    },
-    mkdir: async (path) => {
-      await mkdir(path, { recursive: true, mode: 0o700 });
-      // `mode` is ignored for a directory that already exists; tighten it.
-      try {
-        await chmod(path, 0o700);
-      } catch {
-        /* ignore on read-only or foreign-owned directories */
-      }
-    },
-    chmodIfExists: async (path, mode) => {
-      try {
-        await stat(path);
-        await chmod(path, mode);
-      } catch {
-        /* absent (e.g. -wal/-shm cleaned after checkpoint) */
-      }
-    },
-    size: async (path) => {
-      try {
-        return (await stat(path)).size;
-      } catch {
-        return 0;
-      }
-    },
-    readLines: async function* (path) {
-      const rl = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
-      try {
-        for await (const line of rl) yield line;
-      } finally {
-        rl.close();
-      }
-    },
-    remove: async (path) => {
-      await rm(path, { force: true });
-    },
-    createExclusive: async (path, content) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      try {
-        const handle = await open(path, 'wx', 0o600);
-        try {
-          await handle.writeFile(content, 'utf8');
-        } finally {
-          await handle.close();
-        }
-        return true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
-        throw error;
-      }
-    },
-    exists: async (path) => {
-      try {
-        await access(path);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    list: async (path) => {
-      try {
-        return await readdir(path);
-      } catch {
-        return [];
-      }
-    },
-  };
+export type { FsOps } from './fs-core.ts';
+
+const nodeOps: FsOps = {
+  readFile: (path, encoding) => readFile(path, encoding),
+  writeFileAtomic: (path, data) => writeFileAtomic(path, data),
+  appendFile: (path, data, opts) => appendFile(path, data, opts),
+  mkdir: async (path, opts) => {
+    await mkdir(path, opts);
+  },
+  chmod: (path, mode) => chmod(path, mode),
+  stat: (path) => stat(path),
+  rm: (path, opts) => rm(path, opts),
+  open: async (path, flags, mode) => {
+    const handle = await open(path, flags, mode);
+    return {
+      writeFile: (data, encoding) => handle.writeFile(data, encoding),
+      close: () => handle.close(),
+    };
+  },
+  access: (path) => access(path),
+  readdir: (path) => readdir(path),
+  readLines: async function* (path) {
+    const rl = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
+    try {
+      for await (const line of rl) yield line;
+    } finally {
+      rl.close();
+    }
+  },
+};
+
+export function createFs(ops: FsOps = nodeOps): AdapterCtx['fs'] {
+  return createFsFromOps(ops);
 }

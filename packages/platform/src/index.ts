@@ -33,6 +33,7 @@ export {
   importContainedModule,
   resolveContainedEntry,
 } from './module-loader.ts';
+export { isProcessAlive } from './process.ts';
 export { sleep } from './sleep.ts';
 export type {
   SqlDatabase,

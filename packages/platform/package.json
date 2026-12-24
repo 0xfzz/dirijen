@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./fs": "./src/fs.ts",
+    "./process": "./src/process.ts",
     "./sleep": "./src/sleep.ts",
     "./workspace-fs": "./src/workspace-fs.ts"
   },
