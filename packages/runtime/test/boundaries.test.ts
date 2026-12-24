@@ -255,7 +255,7 @@ test('no EventEmitter in runtime/src (async generators instead)', async () => {
 test('no adapter-id branching inside runtime/src', async () => {
   // `if (adapter.id === '<some harness>')` in the engine is rejected in review.
   // The list below is the guard's own vocabulary — the one place runtime tests name a harness.
-  const harnessIds = ['claude', 'codex', 'agy', 'opencode', 'pi'];
+  const harnessIds = ['claude', 'codex', 'agy', 'opencode', 'pi', 'commandcode'];
   const offenders: string[] = [];
   for (const file of await filesUnder(join(PKGS, 'runtime', 'src'))) {
     const source = await readFile(file, 'utf8');

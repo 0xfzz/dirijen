@@ -2,8 +2,9 @@
  * Stale background tasks: a task block left at `running` whose finish will
  * never arrive (hard interrupt, harness death, a previous runtime that was
  * killed). Core owns the reconciliation at every layer:
- *   - an ABNORMAL turn end closes the turn's open tasks as cancelled
- *     (a normal end leaves them open — they may finish in a later turn);
+ *   - an ABNORMAL turn end closes the turn's open tasks as cancelled (and
+ *     in-flight tool calls as declined); a normal end leaves them open — they
+ *     may finish in a later turn;
  *   - `stopTask` with no live session to ask marks the stranded task
  *     cancelled instead of refusing forever;
  *   - startup recovery closes whatever a previous process left open.
@@ -37,6 +38,8 @@ function harness(mode: Mode) {
       auth: { state: 'unknown' },
     }),
     async *run(options) {
+      yield { type: 'tool.call', id: 'tc1', name: 'shell', kind: 'execute' };
+      yield { type: 'tool.progress', id: 'tc1', output: 'partial\n' };
       yield { type: 'task.started', taskId: 'bg1', title: 'sleep 30 && echo done', kind: 'shell' };
       yield { type: 'task.updated', taskId: 'bg1', output: 'started\n' };
       if (mode === 'throw') throw new Error('harness exploded');
@@ -69,6 +72,11 @@ async function taskBlock(d: Dirijen, sessionId: string) {
   return blocks.find((b) => b.type === 'task');
 }
 
+async function toolBlock(d: Dirijen, sessionId: string) {
+  const blocks = (await d.sessions.messages(sessionId)).flatMap((m) => m.blocks);
+  return blocks.find((b) => b.type === 'tool_call' && b.id === 'tc1');
+}
+
 async function notices(d: Dirijen, sessionId: string): Promise<string[]> {
   const blocks = (await d.sessions.messages(sessionId)).flatMap((m) => m.blocks);
   return blocks.filter((b) => b.type === 'notice').map((b) => (b.type === 'notice' ? b.message : ''));
@@ -96,6 +104,12 @@ test('a normally finished turn leaves a still-running background task open', asy
       task?.type === 'task' ? task.status : undefined,
       'running',
       'a normal end must not cancel a task that may finish later',
+    );
+    const tool = await toolBlock(d, session.id);
+    assert.equal(
+      tool?.type === 'tool_call' ? tool.status : undefined,
+      'in_progress',
+      'a normal end leaves an in-flight tool call for a later turn',
     );
     assert.deepEqual(await notices(d, session.id), []);
   } finally {
@@ -176,6 +190,12 @@ for (const mode of ['abort-yield', 'abort-throw'] as const) {
         'cancelled',
         'no stranded running block after a hard interrupt',
       );
+      const tool = await toolBlock(d, session.id);
+      assert.equal(
+        tool?.type === 'tool_call' ? tool.status : undefined,
+        'declined',
+        'no stranded in-progress tool call after a hard interrupt',
+      );
       assert.ok(
         (await notices(d, session.id)).some(
           (n) => n.includes('still running') && n.includes('marked cancelled'),
@@ -201,6 +221,8 @@ test('a harness that throws mid-turn closes its still-running tasks as cancelled
     assert.equal(turn.stopReason, 'error');
     const task = await taskBlock(d, session.id);
     assert.equal(task?.type === 'task' ? task.status : undefined, 'cancelled');
+    const tool = await toolBlock(d, session.id);
+    assert.equal(tool?.type === 'tool_call' ? tool.status : undefined, 'declined');
   } finally {
     await d.close();
     await rm(dir, { recursive: true, force: true });
@@ -231,6 +253,12 @@ test('startup recovery marks tasks left running by a previous runtime as cancell
         task?.type === 'task' ? task.status : undefined,
         'cancelled',
         'the previous runtime left it running; startup closed it',
+      );
+      const tool = await toolBlock(reopened, sessionId);
+      assert.equal(
+        tool?.type === 'tool_call' ? tool.status : undefined,
+        'declined',
+        'startup closed the in-progress tool call left by the previous runtime',
       );
       assert.ok(
         (await notices(reopened, sessionId)).some((n) => n.includes('previous runtime stopped')),

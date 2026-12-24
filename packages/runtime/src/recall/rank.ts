@@ -59,13 +59,15 @@ export function createRecallSearch(
       }
       return true;
     });
+    const minScore = query.minScore;
+    const filtered = minScore === undefined ? hits : hits.filter((hit) => hit.score >= minScore);
     const enriched: SessionSearchHit[] = [];
-    for (const hit of hits.slice(0, 20)) {
+    for (const hit of filtered.slice(0, 20)) {
       const item = await enrichKeywordHit(hit);
-      if (query.minScore !== undefined && item.score < query.minScore) continue;
+      if (minScore !== undefined && item.score < minScore) continue;
       enriched.push(item);
     }
-    const tail = hits.slice(20).map((hit) => ({
+    const tail = filtered.slice(20).map((hit) => ({
       ...hit,
       snippets: hit.snippets.map((snippet) => ({
         ...snippet,
@@ -181,6 +183,8 @@ export function createRecallSearch(
           if (matches.length >= 30) break;
         }
         if (matches.length === 0) continue;
+        const score = Math.min(matches.length, 20) / 2;
+        if (query.minScore !== undefined && score < query.minScore) continue;
         const snippets: SessionSnippet[] = [];
         for (const match of matches.slice(0, 3)) {
           const pointer = pointerForNode(compiled, match.node);
@@ -200,7 +204,7 @@ export function createRecallSearch(
           cwd: session.cwd,
           updatedAt: session.updatedAt,
           nativeId: session.nativeId,
-          score: Math.min(matches.length, 20) / 2,
+          score,
           snippets,
         });
       } catch {

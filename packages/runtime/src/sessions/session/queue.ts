@@ -72,7 +72,12 @@ export function createPromptQueue(bus: Bus): PromptQueue {
       }
       if (Effect.runSync(Queue.size(queue)) === 0) queues.delete(sessionId);
       const next = polled.value;
-      dispatch(next.text, { ...next.opts, onBusy: 'reject' }).then(next.resolve, next.reject);
+      dispatch(next.text, { ...next.opts, onBusy: 'reject' }).then(next.resolve, (error: unknown) => {
+        // Fail closed: without a running turn there is no later onSettled to
+        // wake the rest of this session's queue, so reject it with the head.
+        rejectSession(sessionId, 'an earlier queued prompt failed to start');
+        next.reject(error);
+      });
     },
 
     rejectSession,

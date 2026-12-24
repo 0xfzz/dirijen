@@ -22,7 +22,12 @@ export function throwIfAborted(signal?: AbortSignal): void {
 export function awaitWithSignal<T>(promise: Promise<T> | T, signal?: AbortSignal): Promise<T> {
   const awaited = Promise.resolve(promise);
   if (!signal) return awaited;
-  if (signal.aborted) return Promise.reject(recallAbortError(signal));
+  if (signal.aborted) {
+    // The caller is abandoning the input promise; consume any later rejection
+    // so an aborted recall cannot trigger an unhandled rejection.
+    void awaited.catch(() => {});
+    return Promise.reject(recallAbortError(signal));
+  }
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const cleanup = (): void => {

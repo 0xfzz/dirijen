@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import type { Dirijen, DirijenError } from '@dirijen/protocol';
 import { type AgentAdapter, defineAdapter, type Model } from '@dirijen/protocol/adapter';
 import { createDirijen, openSqlDatabase } from '@dirijen/runtime';
+import { until } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -213,6 +214,74 @@ test('M6 — an unknown model is refused before anything runs', async () => {
     assert.equal(after.state, 'idle', 'a refused model never half-starts a turn');
   } finally {
     await done();
+  }
+});
+
+test('M11 — a prompt suspended on model validation cannot start a second overlapping turn', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-models-race-'));
+  let modelsStarted: (() => void) | undefined;
+  let releaseModels: (() => void) | undefined;
+  let releaseTurn: (() => void) | undefined;
+  const modelsStartedPromise = new Promise<void>((resolve) => {
+    modelsStarted = resolve;
+  });
+  const modelsGate = new Promise<void>((resolve) => {
+    releaseModels = resolve;
+  });
+  const turnGate = new Promise<void>((resolve) => {
+    releaseTurn = resolve;
+  });
+  const raceAdapter = defineAdapter({
+    id: 'race',
+    name: 'Race Harness',
+    auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+    capabilities: { streaming: true, selectModel: true },
+    probe: async () => ({
+      installed: true,
+      binary: 'node',
+      version: process.version.slice(1),
+      auth: { state: 'unknown' },
+    }),
+    models: async () => {
+      modelsStarted?.();
+      await modelsGate;
+      return [{ id: 'm1', name: 'Model One' }];
+    },
+    async *run(runOpts) {
+      yield { type: 'session.started', sessionId: 'race-session' };
+      if (runOpts.prompt === 'second') await turnGate;
+      yield { type: 'text.delta', text: `echo:${runOpts.prompt}` };
+      yield { type: 'turn.completed', stopReason: 'end_turn' };
+    },
+  });
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [raceAdapter],
+    interactive: true,
+  });
+  try {
+    const s = await d.sessions.create({ adapterId: 'race', cwd: dir, onNoAnswer: 'deny' });
+    const first = d.sessions.prompt(s.id, 'first', { model: 'm1' });
+    await modelsStartedPromise;
+    const second = await d.sessions.prompt(s.id, 'second', { await: false });
+    assert.equal(second.completedAt, null);
+    releaseModels?.();
+    await assert.rejects(first, code('INVALID_STATE'));
+    const submitted = await d.events.history({
+      sessionId: s.id,
+      types: ['prompt.submitted'],
+    });
+    assert.equal(submitted.length, 1, 'the suspended prompt must not publish a second turn');
+    assert.equal((await d.sessions.get(s.id)).state, 'working');
+    releaseTurn?.();
+    await until(async () => (await d.sessions.get(s.id)).state === 'idle', {
+      label: 'second turn to settle',
+    });
+  } finally {
+    releaseModels?.();
+    releaseTurn?.();
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

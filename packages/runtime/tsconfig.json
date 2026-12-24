@@ -3,6 +3,7 @@
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
+    "formal/**/*.ts",
     "examples/**/*.ts"
   ]
 }

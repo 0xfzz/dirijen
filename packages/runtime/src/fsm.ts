@@ -20,7 +20,7 @@ export const TRANSITIONS: Readonly<Record<HarnessState, readonly HarnessState[]>
   starting: ['idle', 'errored', 'exited', 'cancelled', 'unknown'],
   idle: ['working', 'exited', 'errored', 'cancelled', 'unknown'],
   working: ['blocked', 'idle', 'cancelled', 'errored', 'exited', 'unknown'],
-  blocked: ['working', 'cancelled', 'errored', 'exited', 'unknown'],
+  blocked: ['idle', 'working', 'cancelled', 'errored', 'exited', 'unknown'],
   cancelled: ['idle', 'working', 'exited', 'errored', 'unknown'],
   exited: ['starting', 'idle', 'working', 'unknown'],
   errored: ['starting', 'idle', 'working', 'exited', 'unknown'],

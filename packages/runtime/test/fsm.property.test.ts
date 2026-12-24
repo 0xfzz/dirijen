@@ -135,6 +135,11 @@ test('property: blocked is reachable only from working or unknown', () => {
   );
 });
 
+test('property: blocked can settle to idle when no question survives', () => {
+  assert.equal(canTransition('blocked', 'idle'), true);
+  assert.equal(transition('blocked', 'idle', { strict: true }), 'idle');
+});
+
 test('property: promptable is exactly "not starting and not working"', () => {
   fc.assert(
     fc.property(stateArb, (state: HarnessState) => {

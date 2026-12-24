@@ -86,7 +86,7 @@ export interface Sessions {
   /** Rebuild the derived recall/search index. */
   rebuildRecallIndex(): RecallStats;
   /** Messages and the newest retained sequence for one session, in one read. */
-  snapshot(id: string, opts?: MessageOpts): { messages: Message[]; headSeq: number };
+  snapshot(id: string, opts?: MessageOpts): { messages: Message[]; headSeq: number; truncated?: true };
   /** Summarise the session's context. Gated by `capabilities.compact`. */
   compact(id: string): Promise<CompactionOutcome>;
   setConfig(id: string, optionId: string, value: string | boolean): Promise<Session>;

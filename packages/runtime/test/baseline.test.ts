@@ -1093,3 +1093,52 @@ test('approval input — an approval can carry the input the user edited', async
     await h.dispose();
   }
 });
+
+test('G2 — invalid queued prompts fail before enqueue', async () => {
+  const d = await createDirijen({
+    stateDir: await mkdtemp(join(tmpdir(), 'dirijen-queue-invalid-')),
+    adapters: [
+      defineAdapter({
+        id: 'queue-invalid',
+        name: 'Queue Invalid',
+        tier: 'T1',
+        probe: async () => ({ installed: true, binary: 'x', version: '1.0.0', auth: { state: 'unknown' } }),
+        capabilities: { streaming: true, resume: false, structuredOutput: false },
+        attention: { structured: false },
+        onNoAnswer: 'deny',
+        auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+        async *run() {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          yield { type: 'turn.completed', stopReason: 'end_turn' };
+        },
+        async openSession() {
+          return {
+            nativeId: 'n',
+            async *send() {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              yield { type: 'turn.completed', stopReason: 'end_turn' };
+            },
+            async close() {},
+          };
+        },
+      }),
+    ],
+  });
+  try {
+    const session = await d.sessions.create({ adapterId: 'queue-invalid', cwd: '/tmp', onNoAnswer: 'deny' });
+    const first = d.sessions.prompt(session.id, 'running');
+    await until(async () => (await d.events.history({ types: ['prompt.submitted'] })).length === 1);
+    await assert.rejects(() => d.sessions.prompt(session.id, 'a\0b', { onBusy: 'queue' }));
+    await assert.rejects(() =>
+      d.sessions.prompt(session.id, 'later', {
+        onBusy: 'queue',
+        outputSchema: { type: 'object' } as never,
+      }),
+    );
+    const queued = await d.events.history({ types: ['prompt.queued'] });
+    assert.equal(queued.length, 0);
+    await first;
+  } finally {
+    await d.close();
+  }
+});

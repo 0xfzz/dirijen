@@ -587,7 +587,9 @@ test('facade, runtime, models, reducer, turn, and sessions cover full lifecycle 
     const subIter = rt.events.subscribe({ sessionId: s1.id })[Symbol.asyncIterator]();
     await subIter.return?.();
     assert.ok((await rt.sessions.recall(s1.id)).markdown.length > 0);
-    assert.ok((await rt.sessions.snapshot(s1.id)).headSeq > 0);
+    const truncatedSnapshot = await rt.sessions.snapshot(s1.id);
+    assert.ok(truncatedSnapshot.headSeq > 0);
+    assert.equal(truncatedSnapshot.truncated, true, 'evicted session start is reported as truncated');
     assert.ok((await rt.events.agentHistory({ sessionId: s1.id })).length > 0);
     assert.ok((await rt.events.history({ sessionId: s1.id })).length > 0);
     assert.ok((await rt.events.lastSeq(s1.id)) > 0);

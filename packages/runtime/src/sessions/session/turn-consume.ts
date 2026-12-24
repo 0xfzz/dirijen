@@ -8,6 +8,7 @@ import { errorMessage } from '@dirijen/protocol';
 import { Cause, Duration, Effect } from 'effect';
 import type { Bus } from '../../bus.ts';
 import type { EventReducer } from './reducer.ts';
+import { createTurnConsumeState } from './turn-consume-state.ts';
 
 export interface ConsumeTurnDeps {
   readonly ctx: AdapterCtx;
@@ -29,8 +30,7 @@ export function consumeTurnEffect(
   signal: AbortSignal,
 ): Effect.Effect<string, unknown> {
   let stopReason = 'unknown';
-  const openTasks = new Set<string>();
-  const openSubagents = new Set<string>();
+  const consumeState = createTurnConsumeState();
   const publishEvent = (event: AgentEvent): void => {
     const item = deps.bus.publishAgent({
       sessionId: session.id,
@@ -42,38 +42,10 @@ export function consumeTurnEffect(
     session.lastSeq = item.seq;
     deps.reduce(session, event);
   };
-  const closeOpenLifetimes = (): void => {
-    if (openTasks.size === 0 && openSubagents.size === 0) return;
-    for (const taskId of openTasks) publishEvent({ type: 'task.finished', taskId, status: 'cancelled' });
-    for (const agentId of openSubagents)
-      publishEvent({ type: 'subagent.finished', agentId, status: 'cancelled' });
-    const parts: string[] = [];
-    if (openTasks.size > 0) {
-      parts.push(
-        `${openTasks.size} background task${openTasks.size === 1 ? ' was' : 's were'} still running`,
-      );
-    }
-    if (openSubagents.size > 0) {
-      parts.push(
-        `${openSubagents.size} subagent${openSubagents.size === 1 ? ' was' : 's were'} still running`,
-      );
-    }
-    publishEvent({
-      type: 'notice',
-      level: 'warning',
-      message: `the turn ended while ${parts.join(', ')} — marked cancelled in the transcript`,
-    });
-    openTasks.clear();
-    openSubagents.clear();
-  };
-  let finalReason: string | undefined;
   const finish = (): string => {
-    if (finalReason !== undefined) return finalReason;
-    finalReason = signal.aborted ? 'cancelled' : stopReason;
-    if (finalReason === 'cancelled' || finalReason === 'error' || finalReason === 'unknown') {
-      closeOpenLifetimes();
-    }
-    return finalReason;
+    const outcome = consumeState.finish({ signalAborted: signal.aborted, stopReason });
+    for (const event of outcome.events) publishEvent(event);
+    return outcome.reason;
   };
   const handleError = (error: unknown): void => {
     if (signal.aborted) return;
@@ -139,10 +111,7 @@ export function consumeTurnEffect(
       session.lastSeq = item.seq;
       deps.reduce(session, event);
 
-      if (event.type === 'task.started') openTasks.add(event.taskId);
-      else if (event.type === 'task.finished') openTasks.delete(event.taskId);
-      else if (event.type === 'subagent.started') openSubagents.add(event.agentId);
-      else if (event.type === 'subagent.finished') openSubagents.delete(event.agentId);
+      consumeState.observe(event);
 
       if (event.type === 'session.started' && event.model) turn.model = event.model;
       if (event.type === 'text.delta' && !event.agentId) turn.text += event.text;

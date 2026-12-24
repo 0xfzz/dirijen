@@ -55,6 +55,13 @@ import { createGather } from './recall/gather.ts';
 import { buildExplicitFallbackContext } from './recall/pointers.ts';
 import { createRecallSearch } from './recall/rank.ts';
 import type { GatherResult } from './recall/types.ts';
+import {
+  claimInstructionInjection,
+  hasCompactionMarker,
+  nativeTranscriptStamp,
+  rememberNativeTranscript,
+  wantsNativeTranscript,
+} from './recall-runtime-state.ts';
 
 export { digestFromView };
 
@@ -69,12 +76,9 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     throwIfAborted(opts.signal);
     const headSeq = deps.headSeq(session.id);
     const projected = deps.projectedMessages(session.id);
-    const wantsNative =
-      opts.source !== undefined
-        ? opts.source !== 'dirijen-log'
-        : session.nativeId !== null && (session.adopted === true || projected.length === 0);
+    const wantsNative = wantsNativeTranscript(session, projected.length, opts.source);
     if (wantsNative && session.nativeId !== null) {
-      const stamp = `${session.id}|${session.nativeId}|${headSeq}`;
+      const stamp = nativeTranscriptStamp(session, headSeq);
       const cached = nativeCache.get(session.id);
       let native: Message[] | undefined;
       if (cached !== undefined && cached.stamp === stamp) native = cached.messages;
@@ -83,12 +87,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
         throwIfAborted(opts.signal);
         if (loaded !== undefined && loaded.length > 0) {
           native = loaded;
-          nativeCache.set(session.id, { stamp, messages: loaded });
-          while (nativeCache.size > 16) {
-            const oldest = nativeCache.keys().next().value;
-            if (oldest === undefined) break;
-            nativeCache.delete(oldest);
-          }
+          rememberNativeTranscript(nativeCache, session.id, stamp, loaded);
         }
       }
       if (native !== undefined && (projected.length === 0 || session.adopted === true)) {
@@ -160,15 +159,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       void error;
       messages = deps.projectedMessages(session.id);
     }
-    for (const message of messages) {
-      for (const block of message.blocks) {
-        if (block.type === 'compaction' && (block.status === 'completed' || block.status === 'started')) {
-          return true;
-        }
-        if (block.type === 'text' && /^\[compact summary\b/.test(block.text.trim())) return true;
-      }
-    }
-    return false;
+    return hasCompactionMarker(messages);
   };
 
   const gather = createGather({ deps, viewFor, compileFor, detectCompaction, search });
@@ -272,10 +263,10 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       const fallback = buildExplicitFallbackContext(deps.getSession, explicitRefs, new Set());
       let context: string | undefined;
       if (fallback !== undefined) {
-        const withInstructions = instructionsSent.has(input.session.id)
-          ? fallback
-          : `${capabilityInstructions(config.scope ?? 'cwd')}\n\n${fallback}`;
-        instructionsSent.add(input.session.id);
+        const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
+        const withInstructions = injectInstructions
+          ? `${capabilityInstructions(config.scope ?? 'cwd')}\n\n${fallback}`
+          : fallback;
         context = redactSecrets(withInstructions).text;
       }
       return {
@@ -293,10 +284,10 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     const fallback = buildExplicitFallbackContext(deps.getSession, explicitRefs, includedIds);
     if (references.length === 0) {
       if (fallback === undefined) return {};
-      const withInstructions = instructionsSent.has(input.session.id)
-        ? fallback
-        : `${capabilityInstructions(result.scope)}\n\n${fallback}`;
-      instructionsSent.add(input.session.id);
+      const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
+      const withInstructions = injectInstructions
+        ? `${capabilityInstructions(result.scope)}\n\n${fallback}`
+        : fallback;
       return { context: redactSecrets(withInstructions).text };
     }
     const filtered: GatherResult = {
@@ -306,10 +297,10 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     };
     const baseContext =
       fallback !== undefined ? `${buildContext(filtered)}\n\n${fallback}` : buildContext(filtered);
-    const context = instructionsSent.has(input.session.id)
-      ? baseContext
-      : `${capabilityInstructions(filtered.scope)}\n\n${baseContext}`;
-    instructionsSent.add(input.session.id);
+    const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
+    const context = injectInstructions
+      ? `${capabilityInstructions(filtered.scope)}\n\n${baseContext}`
+      : baseContext;
     const redactedContext = redactSecrets(context);
     return {
       context: redactedContext.text,

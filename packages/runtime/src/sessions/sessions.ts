@@ -279,7 +279,17 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     snapshot(id, messageOpts = {}) {
       lifecycle.require(id);
-      return { messages: projectedMessages(id, messageOpts), headSeq: bus.lastSeqFor(id) };
+      const headSeq = bus.lastSeqFor(id);
+      // `session.created` is the first retained event of a session. If it has
+      // aged out while newer events remain, the bounded ring discarded the
+      // session's beginning and the projection is only a tail.
+      const truncated =
+        headSeq > 0 && bus.history({ sessionId: id, types: ['session.created'] }).length === 0;
+      return {
+        messages: projectedMessages(id, messageOpts),
+        headSeq,
+        ...(truncated ? { truncated: true as const } : {}),
+      };
     },
 
     async compact(id) {

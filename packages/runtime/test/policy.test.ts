@@ -131,6 +131,8 @@ test('P-chain — an allow glob never approves a compound shell command', async 
     'git status > /etc/passwd',
     'git status\nrm -rf ~',
     'git status || reboot',
+    '(rm -rf ~)',
+    '{rm,-rf,~}',
   ]) {
     assert.equal(ask(evil), 'reject_once', `must deny ${JSON.stringify(evil)}`);
   }
@@ -147,6 +149,27 @@ test('P-chain — an exact literal rule may still allow a compound command the u
   );
   assert.equal(
     p.explain({ sessionId: 's', kind: 'permission', command: 'npm ci && npm test; rm -rf ~' }).action,
+    'reject_once',
+  );
+});
+
+test('P-chain — an allow rule that omits command/path cannot approve dangerous intents', () => {
+  const p = createPolicy();
+  p.add([{ match: { sessionId: 's' }, action: 'allow_once' }]);
+  assert.equal(
+    p.explain({ sessionId: 's', kind: 'permission', command: 'ls && rm -rf /' }).action,
+    'reject_once',
+  );
+  assert.equal(
+    p.explain({ sessionId: 's', kind: 'permission', path: '/workspace/../etc/passwd' }).action,
+    'reject_once',
+  );
+  assert.equal(p.explain({ sessionId: 's', kind: 'permission', command: 'ls' }).action, 'allow_once');
+
+  const q = createPolicy();
+  q.add([{ match: { command: '*' }, action: 'allow_once' }]);
+  assert.equal(
+    q.explain({ sessionId: 's', kind: 'permission', path: '/workspace/../etc/passwd' }).action,
     'reject_once',
   );
 });

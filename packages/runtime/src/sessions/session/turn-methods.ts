@@ -63,9 +63,22 @@ export function createSessionTurnMethods(
     async prompt(id, promptInput, promptOpts = {}) {
       const session = lifecycle.require(id);
       const text = typeof promptInput === 'string' ? promptInput : promptInput.text;
+      if (!text.trim()) throw new DirijenError('INVALID_STATE', 'prompt is empty');
+      if (text.includes('\0')) {
+        throw new DirijenError(
+          'INVALID_STATE',
+          'prompt contains a NUL byte',
+          'Remove \\0 from the prompt text.',
+        );
+      }
 
       if (turns.isRunning(id) && promptOpts.onBusy === 'queue') {
-        if (!text.trim()) throw new DirijenError('INVALID_STATE', 'prompt is empty');
+        const adapter = registry.get(session.adapterId);
+        if (promptOpts.model) {
+          assertSelectable(adapter, promptOpts.model);
+          await models.assertKnown(adapter.id, promptOpts.model);
+        }
+        assertTurnOptions(adapter, promptOpts, session);
         return queue.enqueue(id, text, promptOpts);
       }
       if (turns.isRunning(id) && promptOpts.onBusy === 'steer') {
@@ -82,15 +95,6 @@ export function createSessionTurnMethods(
       assertPromptable(session, turns.isRunning(id));
 
       const adapter = registry.get(session.adapterId);
-      if (!text.trim()) throw new DirijenError('INVALID_STATE', 'prompt is empty');
-      if (text.includes('\0')) {
-        throw new DirijenError(
-          'INVALID_STATE',
-          'prompt contains a NUL byte',
-          'Remove \\0 from the prompt text.',
-        );
-      }
-
       if (promptOpts.model) {
         assertSelectable(adapter, promptOpts.model);
         await models.assertKnown(adapter.id, promptOpts.model);
@@ -111,6 +115,9 @@ export function createSessionTurnMethods(
         promptOpts.effort === undefined && effortUsable && sessionEffort !== undefined
           ? { ...promptOpts, effort: sessionEffort }
           : promptOpts;
+      // Model validation can await an adapter lookup. Re-check right before
+      // reserving the single-turn lock so a concurrent prompt cannot overlap.
+      assertPromptable(session, turns.isRunning(id));
       const started = turns.start(session, adapter, text, effectiveOpts, {
         beforeRun: async (signal?: AbortSignal) => {
           const outcome = await recallRuntime.recallForPrompt({

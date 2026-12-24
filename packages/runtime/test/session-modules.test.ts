@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentAdapter, CreateSession, Session } from '@dirijen/protocol';
+import type { AgentAdapter, CreateSession, Session, Turn } from '@dirijen/protocol';
 import { CONTRACT_VERSION, DirijenError, InvalidStateError, ModelError } from '@dirijen/protocol';
 import { createBus } from '../src/bus.ts';
 import type { PolicyEngine } from '../src/policy.ts';
@@ -21,6 +21,8 @@ import {
   knownEfforts,
   requireCapability,
 } from '../src/sessions/session/guards.ts';
+import { createPromptQueue } from '../src/sessions/session/queue.ts';
+import { createRecoveryMethods, type RecoveryMethodDeps } from '../src/sessions/session/recovery.ts';
 import { endedState, mergeSignals } from '../src/sessions/session/turn.ts';
 import type { Store } from '../src/store.ts';
 
@@ -243,4 +245,98 @@ test('factory — a harness that cannot ask needs a policy or an explicit onNoAn
   );
   // A structured harness can ask, so the default applies.
   assert.equal(empty.resolveNoAnswer(adapter(), init), 'deny');
+});
+
+test('promptQueue — a rejected dispatch clears and rejects remaining prompts for that session', async () => {
+  const bus = createBus({ now: () => 0 });
+  const queue = createPromptQueue(bus);
+  const first = queue.enqueue('s1', 'first', {});
+  const second = queue.enqueue('s1', 'second', {});
+  const other = queue.enqueue('s2', 'other', {});
+
+  queue.drain('s1', async () => {
+    throw new ModelError('MODEL_UNKNOWN', 'bad model');
+  });
+  await assert.rejects(
+    first,
+    (error: unknown) => error instanceof ModelError && error.code === 'MODEL_UNKNOWN',
+  );
+  await assert.rejects(
+    second,
+    (error: unknown) => error instanceof DirijenError && error.code === 'INVALID_STATE',
+  );
+
+  let dispatched: string | undefined;
+  queue.drain('s2', async (text) => {
+    dispatched = text;
+    const turn: Turn = {
+      id: 'turn_1',
+      sessionId: 's2',
+      prompt: text,
+      startedAt: 0,
+      completedAt: null,
+      stopReason: null,
+      text: 'ok',
+    };
+    return turn;
+  });
+  assert.equal((await other).text, 'ok');
+  assert.equal(dispatched, 'other');
+});
+
+test('recovery — a running turn is not rewritten or swept; idle mid-turn sessions still become unknown', async () => {
+  const runningSession: Session = {
+    ...baseSession,
+    id: 'ses_running',
+    state: 'working',
+    updatedAt: 10,
+    pendingAttention: ['att_running'],
+  };
+  const idleMidTurn: Session = {
+    ...baseSession,
+    id: 'ses_stale',
+    state: 'blocked',
+    updatedAt: 10,
+    pendingAttention: ['att_stale'],
+  };
+  const persisted: Session[] = [];
+  const projectedIds: string[] = [];
+  const recovery = createRecoveryMethods({
+    store: {
+      allSessions: () => [runningSession, idleMidTurn],
+      putSession: (next: Session) => {
+        persisted.push({ ...next });
+      },
+    } as unknown as RecoveryMethodDeps['store'],
+    now: () => 25,
+    expirePending: (target: Session) => {
+      target.pendingAttention = [];
+    },
+    turns: {
+      isRunning: (id: string) => id === 'ses_running',
+    } as unknown as RecoveryMethodDeps['turns'],
+    projectedMessages: (id: string) => {
+      projectedIds.push(id);
+      return [];
+    },
+    bus: {
+      publishAgent: () => {
+        throw new Error('no transcript sweep expected for these sessions');
+      },
+    } as unknown as RecoveryMethodDeps['bus'],
+  });
+
+  await recovery.recover();
+
+  assert.equal(runningSession.state, 'working');
+  assert.equal(runningSession.updatedAt, 10);
+  assert.deepEqual(runningSession.pendingAttention, ['att_running']);
+  assert.deepEqual(projectedIds, ['ses_stale']);
+  assert.equal(idleMidTurn.state, 'unknown');
+  assert.equal(idleMidTurn.updatedAt, 25);
+  assert.deepEqual(idleMidTurn.pendingAttention, []);
+  assert.deepEqual(
+    persisted.map((session) => [session.id, session.state, session.updatedAt]),
+    [['ses_stale', 'unknown', 25]],
+  );
 });

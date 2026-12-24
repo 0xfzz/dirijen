@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx, openSqlDatabase } from '@dirijen/platform';
 import type { Message, Session, StreamItem } from '@dirijen/protocol';
+import { awaitWithSignal } from '../src/recall/abort.ts';
+import { createRecallSearch } from '../src/recall/rank.ts';
 import { buildDigest } from '../src/recall.ts';
 import { createStore } from '../src/store.ts';
 
@@ -66,6 +68,66 @@ const message = (seq: number, role: Message['role'], text: string, blocks?: Mess
   at: seq,
   role,
   blocks: blocks ?? [{ type: 'text', text }],
+});
+
+test('recall search — minScore filters keyword tail and native-only hits', async () => {
+  const makeHit = (id: string, score: number) => ({
+    sessionId: id,
+    adapterId: 'a1',
+    title: id,
+    cwd: '/work',
+    updatedAt: 0,
+    nativeId: null,
+    score,
+    snippets: [{ seq: 1, role: 'assistant', excerpt: 'needle' }],
+  });
+  const session = makeSession({ id: 'native_1' });
+  let keywordHits = [
+    ...Array.from({ length: 20 }, (_, index) => makeHit(`s${index + 1}`, 5)),
+    makeHit('s21', 0.1),
+  ];
+  const search = createRecallSearch({
+    deps: {
+      listSessions: () => [session],
+      getSession: () => session,
+      searchStore: () => keywordHits,
+      projectedMessages: () => [],
+      headSeq: () => 1,
+      loadNative: async () => undefined,
+      now: () => 0,
+      providers: [],
+      rankers: [],
+    } as never,
+    compileFor: async (target) =>
+      ({
+        sessionId: target.id,
+        projectionHeadSeq: 1,
+        source: 'native:a1',
+        nodes: [
+          {
+            type: 'text',
+            content: ['needle line'],
+            searchable: true,
+            startLine: 0,
+            endLine: 0,
+            seq: 1,
+            role: 'assistant',
+          },
+        ],
+        lines: ['needle line'],
+        irLineCount: 1,
+        compactSummary: false,
+        redactionCount: 0,
+      }) as never,
+  });
+
+  const keyword = await search({ q: 'needle', minScore: 1 });
+  assert.equal(keyword.length, 20);
+  assert.ok(keyword.every((hit) => hit.sessionId !== 's21'));
+
+  keywordHits = [];
+  const nativeOnly = await search({ q: 'needle', minScore: 2 });
+  assert.equal(nativeOnly.length, 0);
 });
 
 test('search — ranked hits, snippets, filters, deletion, reopen with backfill', async () => {
@@ -295,4 +357,22 @@ test('recall digest — tool lines, aroundSeq anchor, and the character budget',
   assert.ok(cramped.markdown.includes('[truncated]'));
   assert.ok(cramped.markdown.length <= 200 + '\n…[truncated]'.length);
   assert.equal(cramped.chars, cramped.markdown.length);
+});
+
+test('recall abort — pre-aborted signal consumes rejected input without unhandled rejection', async () => {
+  let unhandled: unknown;
+  const onUnhandled = (reason: unknown) => {
+    unhandled = reason;
+  };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await assert.rejects(
+      awaitWithSignal(Promise.reject(new Error('late input failure')), AbortSignal.abort()),
+      (error: unknown) => error instanceof Error && error.name === 'AbortError',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(unhandled, undefined);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
