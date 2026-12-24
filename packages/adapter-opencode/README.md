@@ -46,6 +46,11 @@ From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapt
   open until the child reports done — so a turn no longer looks finished mid-run;
 - **provider retries**: `session_info_update._meta['opencode/retry']` becomes a `retry` block instead of
   being dropped, so a stalled provider reads as "retrying" rather than as a dead turn;
+- **background shell tasks**: a completed shell call whose metadata still says
+  `status: 'running'` with a `shellID`/`pid` opens a `task.started` block; the
+  harness's background-result wake text and PID liveness close it (`task.finished`),
+  and the ACP transport holds the turn while it runs (opencode exposes no separate
+  task-stop method over ACP, so `stopTask` stays unavailable);
 - **the `question` tool**: opencode asks the client for a form (`elicitation/create`) and BLOCKS on the
   answer. The wrapper announces `clientCapabilities.elicitation.form`, maps the request's JSON-Schema
   form onto a `form` attention card (its `oneOf: [{ const }]` choice arms read as `enum`, so the options

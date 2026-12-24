@@ -31,7 +31,10 @@ import {
   type SubagentFrame,
 } from '@dirijen/acp';
 import { get, obj, str } from '@dirijen/exec';
-import { readFileSync } from '@dirijen/platform/fs';
+import { isProcessAlive } from '@dirijen/platform';
+
+export { isProcessAlive };
+
 import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
@@ -194,27 +197,6 @@ export function opencodeTaskPid(update: Record<string, unknown>): { taskId: stri
   const pid = meta?.['pid'];
   if (!taskId || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return null;
   return { taskId, pid };
-}
-
-/** Whether a local OS process is still running (treats Linux zombie/dead states as exited). */
-export function isProcessAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException | undefined)?.code === 'EPERM';
-  }
-  if (process.platform === 'linux') {
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      const closeParen = stat.lastIndexOf(')');
-      const state = closeParen >= 0 ? stat[closeParen + 2] : undefined;
-      if (state === 'Z' || state === 'X') return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
 }
 
 export function backgroundFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
