@@ -46,4 +46,6 @@ Run workspace formatting, lint, typecheck, and test checks before finishing chan
 bun run verify
 ```
 
+Formal verification models live under `packages/*/formal/*.tla.ts`; run `bun run formal` (Node 26 required) when touching modeled state machines or protocols. See [`FORMAL.md`](FORMAL.md).
+
 Follow any package-level `AGENTS.md` and `README.md` instructions when working inside a specific workspace package.

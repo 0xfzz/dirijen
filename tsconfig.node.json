@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2026"],
+    "lib": ["ESNext"],
     "module": "nodenext",
     "moduleResolution": "nodenext"
   }

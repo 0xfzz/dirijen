@@ -7,6 +7,9 @@ build/
 coverage/
 *.tsbuildinfo
 
+# TLA-ts trace exploration specs
+Program_TTrace_*
+
 # Runtime state written by the sample server (sessions, events, lock file)
 .state/
 .dirijen/

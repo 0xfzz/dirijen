@@ -9,6 +9,7 @@
     "includes": [
       "packages/*/src/**",
       "packages/*/test/**",
+      "packages/*/formal/**",
       "packages/*/examples/**",
       "packages/web-sdk/scripts/**",
       "packages/web-sdk/template/**",

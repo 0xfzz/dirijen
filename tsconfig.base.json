@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.strictest.json",
   "compilerOptions": {
-    "target": "ES2026",
+    "target": "ESNext",
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
