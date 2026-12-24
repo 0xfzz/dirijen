@@ -20,6 +20,16 @@ import type { ExtensionPoint, RegisteredContribution } from '../../shared/extens
 import type { ClientPluginSdk } from './context.ts';
 import { getHostStore, type HostStoreSnapshot } from './host-store.ts';
 import {
+  decodePluginStorageValue,
+  extensionContributionsUseContext,
+  initialHostStoreSelectionCache,
+  requirePluginContext,
+  resolveCapabilityScope,
+  resolvePluginStorageNextValue,
+  selectHostStoreCached,
+  shouldWrapWithPluginSdk,
+} from './react-bindings-policy.ts';
+import {
   type CapabilityToken,
   getScopeRuntimeSnapshot,
   mergeScopes,
@@ -40,9 +50,7 @@ export function PluginProvider({ sdk, children }: { sdk: ClientPluginSdk; childr
 
 /** Read the enclosing plugin's `ClientPluginSdk`, throwing when outside `<PluginProvider>`. */
 export function usePluginContext(): ClientPluginSdk {
-  const sdk = useContext(PluginContext);
-  if (sdk === null) throw new Error('usePluginContext must be used inside <PluginProvider>');
-  return sdk;
+  return requirePluginContext(useContext(PluginContext));
 }
 
 /** Ergonomic alias for `usePluginContext()`. */
@@ -60,7 +68,7 @@ export function useOptionalPluginSdk(): ClientPluginSdk | null {
  * extension boundaries inject ambient SDK context automatically.
  */
 export function renderWithPluginSdk(sdk: unknown, node: ReactNode): ReactNode {
-  if (sdk === undefined || sdk === null) return node;
+  if (!shouldWrapWithPluginSdk(sdk)) return node;
   return createElement(PluginProvider, { sdk: sdk as ClientPluginSdk }, node);
 }
 
@@ -109,19 +117,12 @@ export function useHostStore<TSelected = HostStoreSnapshot>(
   isEqual: (a: TSelected, b: TSelected) => boolean = Object.is,
 ): TSelected {
   const store = getHostStore();
-  const cachedRef = useRef<{ readonly hasValue: boolean; value: TSelected }>({
-    hasValue: false,
-    value: undefined as TSelected,
-  });
+  const cachedRef = useRef(initialHostStoreSelectionCache<TSelected>());
 
   const getSnapshot = (): TSelected => {
     const raw = store.getState();
-    const next = selector ? selector(raw) : (raw as TSelected);
-    if (cachedRef.current.hasValue && isEqual(cachedRef.current.value, next)) {
-      return cachedRef.current.value;
-    }
-    cachedRef.current = { hasValue: true, value: next };
-    return next;
+    cachedRef.current = selectHostStoreCached(raw, selector, isEqual, cachedRef.current);
+    return cachedRef.current.value;
   };
 
   return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
@@ -134,10 +135,7 @@ export function useProvideScopedCapability<TCapability>(
   extraScope?: ScopeSnapshot,
 ): void {
   const ambientScope = useScope();
-  const scope = useMemo(
-    () => (extraScope ? mergeScopes(ambientScope, extraScope) : ambientScope),
-    [ambientScope, extraScope],
-  );
+  const scope = useMemo(() => resolveCapabilityScope(ambientScope, extraScope), [ambientScope, extraScope]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const scopeKey = JSON.stringify(scope);
@@ -172,7 +170,7 @@ export function useExtensionContributions<TSpec, TContext = unknown>(
   ...contextArg: TContext extends undefined ? [context?: TContext] : [context?: TContext]
 ): readonly RegisteredContribution<TSpec, TContext>[] {
   const version = useSyncExternalStore(point.subscribe, point.getSnapshot, point.getSnapshot);
-  const hasContext = contextArg.length > 0 && contextArg[0] !== undefined;
+  const hasContext = extensionContributionsUseContext(contextArg);
   const ctx = contextArg[0];
   return useMemo(() => {
     void version;
@@ -234,11 +232,10 @@ export function usePluginStorage<T>(
     return unsub;
   }, [key, scopeKey, sdk]);
 
-  const decodeValue = useCallback((raw: unknown): T => {
-    if (raw === undefined) return defaultRef.current;
-    const normalized = normalizeRef.current(raw);
-    return normalized !== undefined ? normalized : defaultRef.current;
-  }, []);
+  const decodeValue = useCallback(
+    (raw: unknown): T => decodePluginStorageValue(raw, defaultRef.current, normalizeRef.current),
+    [],
+  );
 
   const loading = sdk !== null && !sdk.storage.isLoaded(key, scopeKey);
   const stored = sdk?.storage.getSync(key, scopeKey);
@@ -250,7 +247,7 @@ export function usePluginStorage<T>(
       if (sdk === null) return;
       const currentRaw = sdk.storage.getSync(key, scopeKey);
       const base = decodeValue(currentRaw);
-      const resolved = typeof next === 'function' ? (next as (prev: T) => T)(base) : next;
+      const resolved = resolvePluginStorageNextValue(next, base);
       await sdk.storage.set(key, resolved, scopeKey);
     },
     [decodeValue, key, scopeKey, sdk],

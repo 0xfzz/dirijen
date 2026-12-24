@@ -53,7 +53,9 @@ export function timeoutError(timeoutMs: number): WireError {
 export async function readBoundedBody<T>(handle: BoundedFetchHandle, read: () => Promise<T>): Promise<T> {
   const { signal } = handle.deadline;
   let onAbort: (() => void) | undefined;
-  const aborted = new Promise<never>((_resolve, reject) => {
+  let settleAborted: (() => void) | undefined;
+  const aborted = new Promise<never>((resolve, reject) => {
+    settleAborted = (): void => resolve(undefined as never);
     onAbort = (): void => {
       if (handle.deadline.timedOut()) reject(timeoutError(handle.timeoutMs));
       else reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
@@ -70,5 +72,8 @@ export async function readBoundedBody<T>(handle: BoundedFetchHandle, read: () =>
     throw error;
   } finally {
     if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
+    // Settle the losing race arm so no listener/closure stays pending once the
+    // body finished; the settled result is never read after `race` resolves.
+    settleAborted?.();
   }
 }

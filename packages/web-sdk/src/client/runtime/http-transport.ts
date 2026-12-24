@@ -1,8 +1,9 @@
 import { sleep } from '@dirijen/platform/sleep';
+import { nextSseCursor, parseSseFrameData, splitSseFrames } from './sse-parse.ts';
 import { authRefreshDecoder } from './wire-core-schemas.ts';
 import { decodeUnknown, WireDecodeError, type WireDecoder } from './wire-decode.ts';
-
 import { WireError } from './wire-error.ts';
+import { buildQueryString, type QueryParams } from './wire-url.ts';
 
 export { WireError } from './wire-error.ts';
 
@@ -135,13 +136,8 @@ function sessionIdFromAccessToken(token: string | null): string | null {
 
 export const enc = encodeURIComponent;
 
-export function query(params: Record<string, string | number | boolean | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) search.set(key, String(value));
-  }
-  const text = search.toString();
-  return text === '' ? '' : `?${text}`;
+export function query(params: QueryParams): string {
+  return buildQueryString(params);
 }
 
 const MAX_BACKOFF_MS = 10_000;
@@ -382,7 +378,16 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
       }
     };
 
-    const locks = typeof globalThis.navigator !== 'undefined' ? globalThis.navigator.locks : undefined;
+    const locks = ((): Navigator['locks'] | undefined => {
+      // Browser-only Web Locks path (the same `window` gate used by the auth
+      // BroadcastChannel above); embedded/Node realms expose partial navigators.
+      if (typeof window === 'undefined' || typeof globalThis.navigator === 'undefined') return undefined;
+      try {
+        return globalThis.navigator.locks;
+      } catch {
+        return undefined;
+      }
+    })();
     if (locks && typeof locks.request === 'function') {
       return locks.request(AUTH_LOCK_NAME, perform);
     }
@@ -598,32 +603,22 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
 
-            let cut = buffer.indexOf('\n\n');
-            while (cut >= 0) {
-              const frame = buffer.slice(0, cut);
-              buffer = buffer.slice(cut + 2);
-
-              const data = frame
-                .split('\n')
-                .filter((line) => line.startsWith('data: '))
-                .map((line) => line.slice(6))
-                .join('\n');
+            const split = splitSseFrames(buffer);
+            buffer = split.remainder;
+            for (const frame of split.frames) {
+              const data = parseSseFrameData(frame);
 
               if (data !== '') {
                 try {
                   const raw: unknown = JSON.parse(data);
                   const parsed = opts.decode(raw);
-                  const cursor = opts.cursorOf(parsed);
-                  if (!Number.isFinite(cursor) || cursor < 0) {
-                    throw new WireDecodeError('SSE cursor was not a non-negative finite number');
-                  }
-                  if (cursor > state.lastSeq) state.lastSeq = cursor;
+                  const cursor = nextSseCursor(state.lastSeq, opts.cursorOf(parsed));
+                  state.lastSeq = cursor;
                   opts.onItem?.(parsed);
                 } catch {
                   // Ignore malformed frame from server.
                 }
               }
-              cut = buffer.indexOf('\n\n');
             }
           }
         } catch (error) {

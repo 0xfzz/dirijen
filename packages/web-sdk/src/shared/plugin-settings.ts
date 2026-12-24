@@ -54,7 +54,61 @@ function propertyTypeSchema(property: PluginSettingProperty): v.GenericSchema<un
   }
 }
 
-const ROOT_SETTINGS_SCHEMA = v.record(v.string(), v.unknown());
+const SETTINGS_NOT_OBJECT = 'settings must be an object';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Define an own data key so JSON `__proto__` entries cannot mutate the prototype. */
+function setOwnProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    return;
+  }
+  target[key] = value;
+}
+
+function propertyValueProblem(
+  property: PluginSettingProperty,
+  candidate: unknown,
+  required: boolean,
+): string | null {
+  const typed = v.safeParse(propertyTypeSchema(property), candidate);
+  if (!typed.success) return ` ${typed.issues[0].message}`;
+
+  if (property.enum !== undefined) {
+    const allowed = property.enum;
+    const enumSchema = v.pipe(
+      v.unknown(),
+      v.check(
+        (item: unknown) => allowed.includes(item as string | number),
+        `must be one of: ${allowed.join(', ')}`,
+      ),
+    );
+    const enumResult = v.safeParse(enumSchema, candidate);
+    if (!enumResult.success) return ` ${enumResult.issues[0].message}`;
+  }
+
+  const constraints = schemaConstraintsForProperty(property, required);
+  const constraintSchema = v.pipe(
+    v.unknown(),
+    v.check(
+      (item: unknown) => validateSchemaValue(constraints, item) === null,
+      (issue) => validateSchemaValue(constraints, issue.input) ?? 'Invalid value.',
+    ),
+  );
+  const constrained = v.safeParse(constraintSchema, candidate);
+  if (!constrained.success) return `: ${constrained.issues[0].message}`;
+  return null;
+}
 
 /**
  * Validate `raw` against `schema`, filling `default` for absent properties.
@@ -64,70 +118,46 @@ export function validatePluginSettings(
   schema: PluginSettingsSchema | undefined,
   raw: unknown,
 ): SettingsValidation {
-  if (!schema) return { ok: true, value: (raw as Record<string, unknown>) ?? {} };
-  const root = v.safeParse(ROOT_SETTINGS_SCHEMA, raw);
-  if (!root.success || Array.isArray(raw)) {
-    return { ok: false, problems: ['settings must be an object'] };
+  if (!schema) {
+    if (raw === undefined) return { ok: true, value: {} };
+    if (!isPlainRecord(raw)) return { ok: false, problems: [SETTINGS_NOT_OBJECT] };
+    return { ok: true, value: raw };
   }
+  if (!isPlainRecord(raw)) return { ok: false, problems: [SETTINGS_NOT_OBJECT] };
 
-  const input = root.output;
+  const input = raw;
   const properties = schema.properties ?? {};
   const requiredSet = new Set(schema.required ?? []);
   const problems: string[] = [];
   const value: Record<string, unknown> = {};
 
   for (const [key, property] of Object.entries(properties)) {
-    const candidate = input[key];
+    const required = requiredSet.has(key);
+    const candidate = Object.hasOwn(input, key) ? input[key] : undefined;
     if (candidate === undefined) {
       if (property.default !== undefined) {
-        value[key] = property.default;
+        if (propertyValueProblem(property, property.default, required) !== null) {
+          problems.push(`'${key}' has an invalid default`);
+          continue;
+        }
+        setOwnProperty(value, key, property.default);
         continue;
       }
-      if (requiredSet.has(key)) problems.push(`'${key}' is required`);
+      if (required) problems.push(`'${key}' is required`);
       continue;
     }
 
-    const typed = v.safeParse(propertyTypeSchema(property), candidate);
-    if (!typed.success) {
-      problems.push(`'${key}' ${typed.issues[0].message}`);
+    const problem = propertyValueProblem(property, candidate, required);
+    if (problem !== null) {
+      problems.push(`'${key}'${problem}`);
       continue;
     }
-
-    if (property.enum !== undefined) {
-      const allowed = property.enum;
-      const enumSchema = v.pipe(
-        v.unknown(),
-        v.check(
-          (item: unknown) => allowed.includes(item as string | number),
-          `must be one of: ${allowed.join(', ')}`,
-        ),
-      );
-      const enumResult = v.safeParse(enumSchema, candidate);
-      if (!enumResult.success) {
-        problems.push(`'${key}' ${enumResult.issues[0].message}`);
-        continue;
-      }
-    }
-
-    const constraints = schemaConstraintsForProperty(property, requiredSet.has(key));
-    const constraintSchema = v.pipe(
-      v.unknown(),
-      v.check(
-        (item: unknown) => validateSchemaValue(constraints, item) === null,
-        (issue) => validateSchemaValue(constraints, issue.input) ?? 'Invalid value.',
-      ),
-    );
-    const constrained = v.safeParse(constraintSchema, candidate);
-    if (!constrained.success) {
-      problems.push(`'${key}': ${constrained.issues[0].message}`);
-      continue;
-    }
-    value[key] = candidate;
+    setOwnProperty(value, key, candidate);
   }
 
   if (schema.additionalProperties === true) {
     for (const [key, candidate] of Object.entries(input)) {
-      if (!(key in properties)) value[key] = candidate;
+      if (!Object.hasOwn(properties, key)) setOwnProperty(value, key, candidate);
     }
   }
 

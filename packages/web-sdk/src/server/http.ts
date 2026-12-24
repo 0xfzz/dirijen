@@ -14,6 +14,12 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import * as v from 'valibot';
 
 import { HttpError } from '../shared/http-error.ts';
+import {
+  declaredContentLengthExceeds,
+  formatValibotIssues,
+  isValidOptionalIntQuery,
+  parseJsonBodyText,
+} from './http-policy.ts';
 
 export const DEFAULT_MAX_JSON_BYTES = 1024 * 1024;
 
@@ -83,23 +89,14 @@ export function statusForErrorCode(code: string): ContentfulStatusCode {
   return isErrorCode(code) ? STATUS_BY_CODE[code] : 500;
 }
 
-function formatValibotIssues(issues: [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]]): string {
-  const first = issues[0];
-  const path = first.path?.map((part) => String(part.key)).join('.');
-  return path ? `${path}: ${first.message}` : first.message;
-}
-
 /**
  * Read raw request body bytes with an explicit upper bound so hostile payloads
  * trigger `413 BODY_TOO_LARGE` before buffering in full.
  */
 export async function readBoundedRequestBytes(req: Request, maxBytes: number): Promise<Buffer> {
   const contentLengthHeader = req.headers.get('content-length');
-  if (contentLengthHeader !== null) {
-    const declared = Number(contentLengthHeader);
-    if (Number.isFinite(declared) && declared > maxBytes)
-      throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${maxBytes} bytes`);
-  }
+  if (declaredContentLengthExceeds(contentLengthHeader, maxBytes))
+    throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${maxBytes} bytes`);
 
   const stream = req.body;
   if (stream === null) return Buffer.alloc(0);
@@ -137,26 +134,7 @@ export async function parseJsonBody<TSchema extends v.BaseSchema<unknown, unknow
   options?: { readonly optional?: boolean; readonly maxBytes?: number },
 ): Promise<v.InferOutput<TSchema>> {
   const buf = await readBoundedRequestBytes(c.req.raw, options?.maxBytes ?? DEFAULT_MAX_JSON_BYTES);
-  const rawText = buf.toString('utf8').trim();
-  let rawJson: unknown;
-  if (rawText === '') {
-    if (!options?.optional) {
-      throw new HttpError(400, 'INVALID_JSON', 'request body must not be empty');
-    }
-    rawJson = {};
-  } else {
-    try {
-      rawJson = JSON.parse(rawText);
-    } catch {
-      throw new HttpError(400, 'INVALID_JSON', 'malformed JSON body');
-    }
-  }
-
-  const parsed = v.safeParse(schema, rawJson);
-  if (!parsed.success) {
-    throw new HttpError(400, 'INVALID_BODY', formatValibotIssues(parsed.issues));
-  }
-  return parsed.output;
+  return parseJsonBodyText(buf.toString('utf8'), schema, options);
 }
 
 /** Parse and Valibot-validate URL query parameters (`Record<string, string>`). */
@@ -174,9 +152,8 @@ export function parseQuery<TSchema extends v.BaseSchema<unknown, unknown, v.Base
 /** Parse an optional integer query string, returning `undefined` when omitted. */
 export function parseOptionalIntQuery(raw: string | undefined, field: string): number | undefined {
   if (raw === undefined || raw === '') return undefined;
-  const num = Number(raw);
-  if (!Number.isInteger(num) || num < 0) {
+  if (!isValidOptionalIntQuery(raw)) {
     throw new HttpError(400, 'INVALID_QUERY', `'${field}' must be a non-negative integer`);
   }
-  return num;
+  return Number(raw);
 }

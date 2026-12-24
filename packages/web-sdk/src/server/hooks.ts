@@ -528,7 +528,10 @@ export function createServerHookPipeline(): ServerHookPipeline {
         if (entry === undefined) return Promise.resolve(current);
         let forwardedResult: Promise<unknown> | undefined;
         const next = (nextPayload?: unknown): Promise<unknown> => {
-          forwardedResult = dispatch(index + 1, nextPayload === undefined ? current : nextPayload);
+          // Call-once per hook invocation: a second `next()` must not re-enter
+          // lower handlers or repeat their side effects; later calls ignore
+          // their payload and reuse the first forwarded result.
+          forwardedResult ??= dispatch(index + 1, nextPayload === undefined ? current : nextPayload);
           return forwardedResult;
         };
         let result: Promise<unknown>;

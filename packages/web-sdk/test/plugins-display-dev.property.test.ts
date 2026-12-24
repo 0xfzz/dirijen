@@ -104,6 +104,16 @@ test('plugins/lifecycle-types & plugins/resolver: semver ranges, transitions, qu
   assert.equal(satisfiesApiVersion('1.2.3', '1.2.3'), true);
   assert.equal(satisfiesApiVersion('1.2.3', 'not-semver'), true);
   assert.equal(satisfiesApiVersion('unparsed-range', '1.2.3'), true);
+  assert.equal(satisfiesApiVersion('^2', '1.2.3'), false);
+  assert.equal(satisfiesApiVersion('^2.0.0', '2.1.0'), true);
+  assert.equal(satisfiesApiVersion('>=1.0.0 <2.0.0', '1.2.3'), true);
+  assert.equal(satisfiesApiVersion('>=1.0.0 <2.0.0', '2.0.0'), false);
+  assert.equal(satisfiesApiVersion('>=1.2.0 <1.3.0', '1.4.0'), false);
+  assert.equal(satisfiesApiVersion('*', '1.2.3'), true);
+  assert.equal(satisfiesApiVersion('', '1.2.3'), true);
+  assert.equal(satisfiesApiVersion('^1.0.0', undefined), true);
+  assert.equal(satisfiesApiVersion(undefined, '1.2.3'), true);
+  assert.equal(satisfiesApiVersion('^1.2.3', ''), true);
 
   // Ordering with after/before, transitive missing requires, and cycle detection
   const quarantined: string[] = [];

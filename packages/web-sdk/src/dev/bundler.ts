@@ -8,6 +8,15 @@ import { existsSync, mkdir, mkdtemp, readFile, rm, watch, writeFile } from '@dir
 import { errorMessage } from '@dirijen/protocol';
 import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
 import { isRecord } from '../shared/primitives.ts';
+import {
+  DEFAULT_BROWSER_SDK_SPECIFIERS,
+  deriveBrowserSdkSpecifiersFromPackage,
+  hasMaterialTailwindUtilities,
+  isBrowserHostSpecifier,
+  splitTopLevelCssImports,
+  stripTailwindCommentHeader,
+  summarizeMetafile,
+} from './plugin-build-policy.ts';
 
 export interface BundlerResolveArgs {
   readonly path: string;
@@ -81,22 +90,6 @@ interface RawMetafile {
   >;
 }
 
-function summarizeMetafile(metafile: RawMetafile | undefined, stripPrefix: string): BundleMetafileSummary {
-  const outputs = Object.entries(metafile?.outputs ?? {}).map(([path, output]) => ({
-    path: path.startsWith(stripPrefix) ? path.slice(stripPrefix.length) : path,
-    bytes: output.bytes ?? 0,
-    topInputs: Object.entries(output.inputs ?? {})
-      .map(([inputPath, input]) => ({
-        path: inputPath.startsWith(stripPrefix) ? inputPath.slice(stripPrefix.length) : inputPath,
-        bytesInOutput: input.bytesInOutput ?? 0,
-      }))
-      .sort((a, b) => b.bytesInOutput - a.bytesInOutput)
-      .slice(0, 10),
-  }));
-  outputs.sort((a, b) => b.bytes - a.bytes);
-  return { outputs };
-}
-
 /** JS/TSX bundler port backed by `Bun.build`. */
 export interface BundlerPort {
   build(request: BundleRequest): Promise<void>;
@@ -131,36 +124,13 @@ const REACT_HOST_SPECIFIERS = [
   'react/jsx-dev-runtime',
 ] as const;
 
-const SERVER_OR_NON_RUNTIME_SUBPATHS = new Set(['./server', './dev']);
-
 export function deriveBrowserSdkSpecifiers(
   pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
 ): string[] {
   try {
-    const raw = readJsonFileSync(pkgPath);
-    const exportsField = isRecord(raw) ? raw['exports'] : undefined;
-    const exportsMap = isRecord(exportsField) ? exportsField : {};
-    const out: string[] = [];
-    for (const key of Object.keys(exportsMap)) {
-      if (SERVER_OR_NON_RUNTIME_SUBPATHS.has(key)) continue;
-      if (key.includes('*') || key.endsWith('.css')) continue;
-      out.push(key === '.' ? '@dirijen/web-sdk' : `@dirijen/web-sdk/${key.slice(2)}`);
-    }
-    return out;
+    return deriveBrowserSdkSpecifiersFromPackage(readJsonFileSync(pkgPath));
   } catch {
-    return [
-      '@dirijen/web-sdk',
-      '@dirijen/web-sdk/contracts',
-      '@dirijen/web-sdk/display',
-      '@dirijen/web-sdk/ui',
-      '@dirijen/web-sdk/ui/utils',
-      '@dirijen/web-sdk/ui/format',
-      '@dirijen/web-sdk/client',
-      '@dirijen/web-sdk/client/hooks',
-      '@dirijen/web-sdk/client/runtime/responsive',
-      '@dirijen/web-sdk/client/plugins/react',
-      '@dirijen/web-sdk/plugins',
-    ];
+    return [...DEFAULT_BROWSER_SDK_SPECIFIERS];
   }
 }
 
@@ -178,10 +148,6 @@ const BROWSER_HOST_SPECIFIERS = new Set([
   ...DERIVED_BROWSER_SDK_SPECIFIERS,
   '@phosphor-icons/react/lib/context',
 ]);
-
-function isBrowserHostSpecifier(specifier: string, shimmedSpecifiers: ReadonlySet<string>): boolean {
-  return shimmedSpecifiers.has(specifier) || specifier.startsWith('@dirijen/web-sdk/client/hooks/');
-}
 
 interface BunBuildGlobal {
   build(options: Record<string, unknown>): Promise<{
@@ -388,38 +354,6 @@ export function resolveTailwindCompileDeps(
     }
   }
   return null;
-}
-
-function splitTopLevelCssImports(css: string): {
-  readonly imports: readonly string[];
-  readonly body: string;
-} {
-  const imports: string[] = [];
-  const rest: string[] = [];
-  let inLeading = true;
-  for (const line of css.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (inLeading && trimmed === '') continue;
-    if (inLeading && /^@import\b/.test(trimmed)) {
-      imports.push(trimmed);
-      continue;
-    }
-    inLeading = false;
-    rest.push(line);
-  }
-  return { imports, body: rest.join('\n').trim() };
-}
-
-function stripTailwindCommentHeader(css: string): string {
-  return css.replace(/\/\*![\s\S]*?\*\/\s*/g, '').trim();
-}
-
-function hasMaterialTailwindUtilities(css: string): boolean {
-  const stripped = css
-    .replace(/@layer properties\{[\s\S]*?\}\s*/g, '')
-    .replace(/@property\s+--[\w-]+\{[^}]*\}\s*/g, '')
-    .trim();
-  return stripped.length > 0;
 }
 
 async function compilePluginStyles(opts: {

@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_KEYBOARD_MAX_HEIGHT,
+  DEFAULT_KEYBOARD_MIN_COLLAPSE_DELTA,
+  DEFAULT_VISUAL_VIEWPORT_HEIGHT,
+  nextKeyboardBaseline,
+  readVisualViewportHeightFromEnv,
+  shouldCollapseKeyboardViewport,
+} from './hook-policy.ts';
 
 function readVisualViewportHeight(): number {
-  if (typeof window === 'undefined') return 900;
-  return Math.round(window.visualViewport?.height ?? window.innerHeight);
+  if (typeof window === 'undefined') return DEFAULT_VISUAL_VIEWPORT_HEIGHT;
+  return readVisualViewportHeightFromEnv({
+    visualViewportHeight: window.visualViewport?.height,
+    innerHeight: window.innerHeight,
+  });
 }
 
 /**
@@ -16,8 +27,8 @@ export function useKeyboardCollapseViewport(options: {
   readonly maxHeight?: number;
   readonly minCollapseDelta?: number;
 }): boolean {
-  const maxHeight = options.maxHeight ?? 500;
-  const minCollapseDelta = options.minCollapseDelta ?? 160;
+  const maxHeight = options.maxHeight ?? DEFAULT_KEYBOARD_MAX_HEIGHT;
+  const minCollapseDelta = options.minCollapseDelta ?? DEFAULT_KEYBOARD_MIN_COLLAPSE_DELTA;
   const [viewportHeight, setViewportHeight] = useState(readVisualViewportHeight);
   const baselineHeightRef = useRef(readVisualViewportHeight());
 
@@ -26,9 +37,7 @@ export function useKeyboardCollapseViewport(options: {
     const syncViewport = (): void => {
       const next = readVisualViewportHeight();
       setViewportHeight(next);
-      if (!options.focused && next > baselineHeightRef.current - 40) {
-        baselineHeightRef.current = next;
-      }
+      baselineHeightRef.current = nextKeyboardBaseline(baselineHeightRef.current, next, options.focused);
     };
     syncViewport();
     window.addEventListener('resize', syncViewport);
@@ -39,9 +48,12 @@ export function useKeyboardCollapseViewport(options: {
     };
   }, [options.enabled, options.focused]);
 
-  return (
-    options.enabled &&
-    viewportHeight < maxHeight &&
-    (options.focused || baselineHeightRef.current - viewportHeight > minCollapseDelta)
-  );
+  return shouldCollapseKeyboardViewport({
+    enabled: options.enabled,
+    focused: options.focused,
+    viewportHeight,
+    baselineHeight: baselineHeightRef.current,
+    maxHeight,
+    minCollapseDelta,
+  });
 }

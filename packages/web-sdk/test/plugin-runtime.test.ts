@@ -394,3 +394,39 @@ test('PluginLifecycleManager enforces enable() requires/safeMode/apiVersion and 
     (err: { status?: number; code?: string }) => err.status === 403 && err.code === 'CAPABILITY_DENIED',
   );
 });
+
+test('PluginLifecycleManager.disable() leaves state untouched when the transition is illegal', async () => {
+  const resolution = resolvePluginOrder([
+    {
+      manifest: { id: 'pending', displayName: 'Pending', apiVersion: '^1.0.0', layer: 'user' },
+      layer: 'user',
+      root: '/tmp/pending',
+      source: 'user',
+    },
+  ]);
+  const saved: unknown[] = [];
+  const manager = new PluginLifecycleManager(resolution.order, {
+    store: {
+      load: () => undefined,
+      save: (record) => {
+        saved.push(record);
+      },
+      remove: () => {},
+    },
+    hostApiVersion: '1.0.0',
+    context: { scopedDb: { settings: () => ({}), saveSettings() {} } } as never,
+  });
+  const before = manager.get('pending');
+  assert.equal(before.status, 'discovered');
+  assert.equal(before.enabled, true);
+
+  await assert.rejects(
+    () => manager.disable('pending'),
+    (err: { code?: string; status?: number }) => err.code === 'INVALID_STATE' && err.status === 409,
+  );
+
+  const after = manager.get('pending');
+  assert.equal(after.status, 'discovered');
+  assert.equal(after.enabled, true);
+  assert.equal(saved.length, 0);
+});

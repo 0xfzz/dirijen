@@ -8,15 +8,15 @@ import * as nodeChildProcess from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeSync, constants, mkdtempSync, openSync, rmSync } from '@dirijen/platform/fs';
+import {
+  createFakePipeStream,
+  shouldInstallTypeScriptSpawnShim,
+  withPatchedBuiltinModule,
+} from './typescript-spawn-policy.ts';
 
 interface RawPipePair {
   readonly toChildFd: number;
   readonly fromChildFd: number;
-}
-
-interface PipeStreamHandle {
-  readonly fd: number;
-  setBlocking?: (blocking: boolean) => void;
 }
 
 function openFifoPair(): RawPipePair {
@@ -43,32 +43,6 @@ function openFifoPair(): RawPipePair {
   }
 }
 
-function createFakePipeStream(
-  fd: number,
-  setClosed: () => void,
-  isClosed: () => boolean,
-): {
-  readonly _handle: PipeStreamHandle;
-  pause(): void;
-  unref(): void;
-  destroy(): void;
-} {
-  return {
-    _handle: { fd, setBlocking: () => {} },
-    pause: () => {},
-    unref: () => {},
-    destroy: () => {
-      if (isClosed()) return;
-      setClosed();
-      try {
-        closeSync(fd);
-      } catch {
-        // The descriptor may already be gone if the process exited abruptly.
-      }
-    },
-  };
-}
-
 function spawnWithRawPipeFds(
   file: string,
   args: readonly string[],
@@ -89,6 +63,7 @@ function spawnWithRawPipeFds(
         stdoutClosed = true;
       },
       () => stdoutClosed,
+      (fd) => closeSync(fd),
     ),
     stdin: createFakePipeStream(
       toChildFd,
@@ -96,6 +71,7 @@ function spawnWithRawPipeFds(
         stdinClosed = true;
       },
       () => stdinClosed,
+      (fd) => closeSync(fd),
     ),
     kill: () => {
       try {
@@ -125,15 +101,6 @@ const shimmedChildProcess = {
  */
 export function withTypeScriptSpawnShim<T>(create: () => T): T {
   const isBun = (globalThis as { Bun?: unknown }).Bun !== undefined;
-  if (!isBun || process.platform === 'win32') return create();
-
-  const runtimeProcess: { getBuiltinModule: (id: string) => object | undefined } = process;
-  const originalGetBuiltinModule = runtimeProcess.getBuiltinModule;
-  runtimeProcess.getBuiltinModule = (id: string): object | undefined =>
-    id === 'node:child_process' ? shimmedChildProcess : originalGetBuiltinModule.call(runtimeProcess, id);
-  try {
-    return create();
-  } finally {
-    runtimeProcess.getBuiltinModule = originalGetBuiltinModule;
-  }
+  if (!shouldInstallTypeScriptSpawnShim(isBun, process.platform)) return create();
+  return withPatchedBuiltinModule(process, shimmedChildProcess, 'node:child_process', create);
 }

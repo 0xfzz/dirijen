@@ -1,6 +1,7 @@
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPlugin } from './bundler.ts';
+import { pluginBuildOutcome } from './plugin-build-policy.ts';
 
 export interface RunPluginBuildOptions {
   readonly root?: string | undefined;
@@ -22,9 +23,10 @@ export async function runPluginBuild(
     root,
     ...(options.outDir !== undefined ? { outDir: options.outDir } : {}),
   });
-  if (!result.ok) {
-    console.error(result.error ?? `Failed to build ${label}`);
+  const outcome = pluginBuildOutcome(result, label);
+  if (!outcome.ok) {
+    console.error(outcome.error);
     process.exit(1);
   }
-  console.log(`built ${label}:`, result.files.join(', '));
+  console.log(outcome.message);
 }

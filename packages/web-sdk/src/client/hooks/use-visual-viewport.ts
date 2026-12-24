@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { visualViewportCssVars } from './hook-policy.ts';
 
 /**
  * Sync CSS `--app-viewport-top` and `--app-viewport-height` from
@@ -11,8 +12,11 @@ export function useVisualViewportSync(): void {
     const root = document.documentElement;
     const sync = (): void => {
       const vv = window.visualViewport;
-      const top = Math.max(0, Math.round(vv?.offsetTop ?? 0));
-      const height = Math.max(240, Math.round(vv?.height ?? window.innerHeight));
+      const { top, height } = visualViewportCssVars({
+        visualViewportOffsetTop: vv?.offsetTop,
+        visualViewportHeight: vv?.height,
+        innerHeight: window.innerHeight,
+      });
       root.style.setProperty('--app-viewport-top', `${top}px`);
       root.style.setProperty('--app-viewport-height', `${height}px`);
     };

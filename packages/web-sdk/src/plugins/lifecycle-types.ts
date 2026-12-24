@@ -104,14 +104,25 @@ export function assertPluginCapability(
   }
 }
 
-/** Evaluate the small semver-range subset manifests actually use (`^`, `~`, `>=`, exact, `*`). */
+/**
+ * Evaluate a manifest's semver range against the host version. Missing/invalid
+ * versions and unparseable ranges stay permissive for manifest compatibility;
+ * valid ranges including partial unions/compound clauses are delegated to
+ * `Bun.semver`.
+ */
 export function satisfiesApiVersion(range: string | undefined, version: string | undefined): boolean {
-  if (!range || range === '*' || !version) return true;
-  const target = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!range || !version) return true;
+  const trimmedRange = range.trim();
+  const trimmedVersion = version.trim();
+  if (!trimmedRange || trimmedRange === '*' || !trimmedVersion) return true;
+  const target = /^(\d+)\.(\d+)\.(\d+)/.exec(trimmedVersion);
   if (!target) return true;
-  const rangeMatch = /^(?:\^|~|>=)?\d+\.\d+\.\d+/.exec(range.trim());
-  if (!rangeMatch) return true;
-  return Bun.semver.satisfies(`${target[1]}.${target[2]}.${target[3]}`, rangeMatch[0]);
+  try {
+    return Bun.semver.satisfies(`${target[1]}.${target[2]}.${target[3]}`, trimmedRange);
+  } catch {
+    // Preserve the permissive behavior for ranges Bun cannot parse.
+    return true;
+  }
 }
 
 /** The manifest version, or `0.0.0` when neither it nor `package.json` declares one. */

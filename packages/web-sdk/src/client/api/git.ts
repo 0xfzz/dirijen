@@ -51,19 +51,18 @@ export function createGitApi(transport: HttpTransport): GitApi {
         undefined,
         { decode: gitStatusDecoder },
       ),
-    gitPatch: (id, opts) => {
-      const search = new URLSearchParams();
-      search.set('mode', opts.mode);
-      if (opts.commit !== undefined) search.set('commit', opts.commit);
-      for (const p of opts.paths) search.append('path', p);
-      return transport.call(
+    gitPatch: (id, opts) =>
+      transport.call(
         'GET',
-        `/api/sessions/${enc(id)}/git/patch?${search.toString()}`,
+        `/api/sessions/${enc(id)}/git/patch${query({
+          mode: opts.mode,
+          commit: opts.commit,
+          path: opts.paths,
+        })}`,
         undefined,
         undefined,
         { decode: gitPatchDecoder },
-      );
-    },
+      ),
     gitBlob: (id, opts) =>
       transport.call(
         'GET',

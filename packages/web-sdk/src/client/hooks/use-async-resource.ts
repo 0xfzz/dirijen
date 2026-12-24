@@ -1,5 +1,12 @@
-import { errorMessage } from '@dirijen/protocol';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import {
+  type AsyncResourceEvent,
+  type AsyncResourceSnapshot,
+  asyncResourceReducer,
+  initialAsyncResourceSnapshot,
+  resolveAsyncResourceError,
+  shouldApplyAsyncResponse,
+} from './hook-policy.ts';
 
 export interface AsyncResourceLoadContext {
   readonly signal: AbortSignal;
@@ -41,15 +48,17 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const [data, setData] = useState<T | undefined>(initialData);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const [snapshot, dispatch] = useReducer(
+    (state: AsyncResourceSnapshot<T>, event: AsyncResourceEvent<T>) => asyncResourceReducer(state, event),
+    initialData,
+    initialAsyncResourceSnapshot,
+  );
+  const { data, loading, error, retryNonce } = snapshot;
 
   useEffect(() => {
     void retryNonce;
     if (!enabled) {
-      setLoading(false);
+      dispatch({ type: 'disabled' });
       return;
     }
 
@@ -58,25 +67,19 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
     let live = true;
 
     current.onStart?.();
-    if (resetOnLoad) setData(initialData);
-    setError(null);
-    setLoading(true);
+    dispatch({ type: 'start', resetOnLoad, initialData });
 
     void Promise.resolve()
       .then(() => current.load({ signal: controller.signal }))
       .then((value) => {
-        if (!live || controller.signal.aborted) return;
-        setData(value);
-        setError(null);
-        setLoading(false);
+        if (!shouldApplyAsyncResponse(live, controller.signal.aborted)) return;
+        dispatch({ type: 'success', value });
         current.onSuccess?.(value);
       })
       .catch((caught: unknown) => {
-        if (!live || controller.signal.aborted) return;
-        const message = current.formatError?.(caught) ?? errorMessage(caught, 'Unable to load data.');
-        if (resetOnError) setData(initialData);
-        setError(message);
-        setLoading(false);
+        if (!shouldApplyAsyncResponse(live, controller.signal.aborted)) return;
+        const message = resolveAsyncResourceError(caught, current.formatError);
+        dispatch({ type: 'error', message, resetOnError, initialData });
         current.onError?.(message);
       });
 
@@ -86,6 +89,6 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
     };
   }, [enabled, retryNonce, resetOnLoad, resetOnError, initialData, ...deps]);
 
-  const retry = useCallback(() => setRetryNonce((value) => value + 1), []);
+  const retry = useCallback(() => dispatch({ type: 'retry' }), []);
   return { data, loading, error, retry };
 }

@@ -11,6 +11,7 @@
 
 import { errorMessage } from '@dirijen/protocol';
 import type { Context } from 'hono';
+import { createSseLifecycle } from './sse-lifecycle.ts';
 
 const DEFAULT_SSE_KEEPALIVE_MS = 15_000;
 const textEncoder = new TextEncoder();
@@ -35,25 +36,20 @@ export function createSseResponse(
 ): Response {
   const reqSignal = c.req.raw.signal;
   const connectAbort = new AbortController();
+  const lifecycle = createSseLifecycle();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  let closed = false;
-  let cleanup: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  const reportCleanupError = (error: unknown): void => {
+    console.debug('[sse] cleanup failed:', errorMessage(error));
+  };
+
   const runCleanup = (): void => {
-    const fn = cleanup;
-    cleanup = undefined;
-    if (fn === undefined) return;
-    try {
-      fn();
-    } catch (error) {
-      console.debug('[sse] cleanup failed:', errorMessage(error));
-    }
+    lifecycle.runCleanup(reportCleanupError);
   };
 
   const finish = (): void => {
-    if (closed) return;
-    closed = true;
+    if (!lifecycle.markClosed()) return;
     if (!connectAbort.signal.aborted) connectAbort.abort();
     if (timer !== undefined) {
       clearInterval(timer);
@@ -69,7 +65,7 @@ export function createSseResponse(
   };
 
   const enqueueBytes = (bytes: Uint8Array): void => {
-    if (closed || controller === undefined) return;
+    if (lifecycle.isClosed() || controller === undefined) return;
     try {
       controller.enqueue(bytes);
     } catch {
@@ -78,7 +74,7 @@ export function createSseResponse(
   };
 
   const sendFrame = (payload: unknown, id?: string): void => {
-    if (closed) return;
+    if (lifecycle.isClosed()) return;
     enqueueBytes(encodeSseFrame(payload, id));
   };
 
@@ -87,7 +83,7 @@ export function createSseResponse(
   };
 
   const sendComment = (text: string): void => {
-    if (closed) return;
+    if (lifecycle.isClosed()) return;
     enqueueBytes(textEncoder.encode(`: ${text}\n\n`));
   };
 
@@ -102,8 +98,10 @@ export function createSseResponse(
 
       void (async () => {
         try {
-          cleanup = await connect({ sendFrame, sendRaw, sendComment, signal: connectAbort.signal });
-          if (closed) {
+          lifecycle.setCleanup(
+            await connect({ sendFrame, sendRaw, sendComment, signal: connectAbort.signal }),
+          );
+          if (lifecycle.isClosed()) {
             runCleanup();
             return;
           }

@@ -1,0 +1,408 @@
+/**
+ * DIRECT — exercises `packages/web-sdk/src/client/plugins/storage.ts`
+ * (`createPluginStorageAccess`: `load`/`get`/`getSync`/`isLoaded`, the
+ * `inflight` dedupe map, the `remoteCache` loaded/hasValue entries, error
+ * non-caching, key subscriptions, `ensureSse`, and the `plugin.kv.updated`
+ * SSE handler including its data validator/filter guards).
+ *
+ * State: guarded scenario result fields (load deltas/result tags, cached-get
+ * delta, failure retry deltas, missing-key loaded flags), key-notification
+ * count, SSE attachment count/listener count, and the linear SSE stage 0..4.
+ * Bounds: one plugin id, two keys (`k`, `fail`, plus `missing`), fixed fake
+ * client/event/local-storage doubles; each scenario and SSE step runs once in
+ * the fixed order wrong-plugin -> set -> delete -> malformed. `Date.now` is
+ * unused.
+ * No constraints or symmetry reductions.
+ * Exclusions: `local` scope writes/reads (in-memory `KeyValueStorage`),
+ * typed Valibot schema/decoder reads, `call` HTTP fallback,
+ * plugin-settings store / `hydratePluginSettings`, localStorage quota errors.
+ * Added scenarios exercise remote `set`/`delete` optimistic cache + kvSet/
+ * kvDelete calls and `allowedRemote() === false` skipping wire calls.
+ */
+
+import { createPluginStorageAccess } from '../src/client/plugins/storage.ts';
+import type { KeyValueStorage } from '../src/client/runtime/storage.ts';
+import type { StreamItem } from '../src/contracts/api.ts';
+import type { PluginKvScopeKey } from '../src/contracts/plugins.ts';
+
+const tagOf = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (value === undefined) return 'undefined';
+  return 'other';
+};
+
+let kvGetCalls = 0;
+let kvSetCalls = 0;
+let kvDeleteCalls = 0;
+let disposerRegistrations = 0;
+let keyNotifications = 0;
+let optimisticNotifications = 0;
+const eventListeners: Array<(item: StreamItem) => void> = [];
+
+const local: KeyValueStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
+
+const client = {
+  async kvGet(
+    _pluginId: string,
+    input?: { readonly scope?: PluginKvScopeKey; readonly key?: string },
+  ): Promise<{ readonly scope: PluginKvScopeKey; readonly key: string; readonly value?: string }> {
+    kvGetCalls += 1;
+    const scope: PluginKvScopeKey = input?.scope ?? 'global';
+    const key = input?.key ?? '';
+    if (key === 'fail') throw new Error('network');
+    if (key === 'k') return { scope, key, value: 'remote-k' };
+    return { scope, key };
+  },
+  async kvSet(
+    _pluginId: string,
+    input: { readonly scope?: PluginKvScopeKey; readonly key: string; readonly value: unknown },
+  ): Promise<{ readonly scope: PluginKvScopeKey; readonly key: string; readonly value: unknown }> {
+    kvSetCalls += 1;
+    return {
+      scope: input.scope ?? 'global',
+      key: input.key,
+      value: input.value,
+    };
+  },
+  async kvDelete(
+    _pluginId: string,
+    _input: { readonly scope?: PluginKvScopeKey; readonly key: string },
+  ): Promise<{ readonly deleted: boolean }> {
+    kvDeleteCalls += 1;
+    return { deleted: true };
+  },
+};
+
+const storage = createPluginStorageAccess({
+  pluginId: 'p1',
+  allowedRemote: () => true,
+  client,
+  localStorage: local,
+  registerDisposer: () => {
+    disposerRegistrations += 1;
+  },
+  events: {
+    subscribe: (listener) => {
+      eventListeners.push(listener);
+      return () => {};
+    },
+  },
+});
+
+storage.subscribe('sse', undefined, () => {
+  keyNotifications += 1;
+});
+storage.subscribe('optimistic', undefined, () => {
+  optimisticNotifications += 1;
+});
+
+const streamItem = (pluginId: string, type: string, data: unknown): StreamItem => ({
+  stream: 'plugin',
+  seq: 1,
+  at: 0,
+  sessionId: null,
+  pluginId,
+  event: { type, data },
+});
+
+let concurrentRan = false;
+let concurrentDelta = 0;
+let concurrentResultTags: string[] = [];
+let concurrentEqual = false;
+let syncAfterConcurrent = 'unset';
+let loadedAfterConcurrent = false;
+
+export const loadConcurrently = async () => {
+  if (concurrentRan) return;
+  concurrentRan = true;
+  const before = kvGetCalls;
+  const results: unknown[] = await Promise.all([storage.load('k'), storage.load('k')]);
+  concurrentDelta = kvGetCalls - before;
+  concurrentResultTags = results.map((value) => tagOf(value));
+  concurrentEqual = results.length === 2 && results[0] === results[1];
+  syncAfterConcurrent = tagOf(storage.getSync('k'));
+  loadedAfterConcurrent = storage.isLoaded('k');
+};
+
+let cachedGetRan = false;
+let cachedGetDelta = 0;
+let cachedGetTag = 'unset';
+
+export const getAfterConcurrentLoad = async () => {
+  if (!concurrentRan || cachedGetRan) return;
+  cachedGetRan = true;
+  const before = kvGetCalls;
+  const value = await storage.get('k');
+  cachedGetDelta = kvGetCalls - before;
+  cachedGetTag = tagOf(value);
+};
+
+let failRan = false;
+let failConcurrentDelta = 0;
+let failConcurrentTags: string[] = [];
+let failRetryDelta = 0;
+let failSecondTag = 'unset';
+let failLoadedMid = false;
+let failLoadedAfter = false;
+
+export const loadFailingConcurrentlyThenRetry = async () => {
+  if (failRan) return;
+  failRan = true;
+  const before = kvGetCalls;
+  const results: unknown[] = await Promise.all([storage.get('fail'), storage.get('fail')]);
+  failConcurrentDelta = kvGetCalls - before;
+  failConcurrentTags = results.map((value) => tagOf(value));
+  failLoadedMid = storage.isLoaded('fail');
+  const beforeRetry = kvGetCalls;
+  const retry = await storage.get('fail');
+  failRetryDelta = kvGetCalls - beforeRetry;
+  failSecondTag = tagOf(retry);
+  failLoadedAfter = storage.isLoaded('fail');
+};
+
+let missingRan = false;
+let missingFirstDelta = 0;
+let missingSecondDelta = 0;
+let missingLoaded = false;
+let missingFirstTag = 'unset';
+let missingSecondTag = 'unset';
+let missingSyncTag = 'unset';
+
+export const loadAbsentRemoteKeyThenGet = async () => {
+  if (missingRan) return;
+  missingRan = true;
+  const before = kvGetCalls;
+  const first = await storage.get('missing');
+  missingFirstDelta = kvGetCalls - before;
+  missingLoaded = storage.isLoaded('missing');
+  missingSyncTag = tagOf(storage.getSync('missing'));
+  missingFirstTag = tagOf(first);
+  const beforeSecond = kvGetCalls;
+  const second = await storage.get('missing');
+  missingSecondDelta = kvGetCalls - beforeSecond;
+  missingSecondTag = tagOf(second);
+};
+
+let setDeleteRan = false;
+let setCallDelta = 0;
+let deleteCallDelta = 0;
+let optimisticSetSync = 'unset';
+let optimisticSetLoaded = false;
+let optimisticDeleteSync = 'unset';
+let optimisticDeleteLoaded = false;
+let optimisticNotifyDelta = 0;
+
+let localOnlyRan = false;
+let localOnlyWireDelta = 0;
+let localOnlySetSync = 'unset';
+let localOnlyDeleteSync = 'unset';
+let localOnlyLoaded = false;
+
+let sseStage: 0 | 1 | 2 | 3 | 4 = 0;
+let wrongPluginSyncTag = 'unset';
+let wrongPluginLoaded = false;
+let wrongPluginNotifyDelta = 0;
+let setSyncTag = 'unset';
+let setLoaded = false;
+let setNotifyDelta = 0;
+let deleteSyncTag = 'unset';
+let deleteLoaded = false;
+let deleteNotifyDelta = 0;
+let malformedSyncTag = 'unset';
+let malformedLoaded = false;
+let malformedNotifyDelta = 0;
+
+const emitToStorage = (item: StreamItem): boolean => {
+  const listener = eventListeners[0];
+  if (listener === undefined) return false;
+  listener(item);
+  return true;
+};
+
+const localOnlyStorage = createPluginStorageAccess({
+  pluginId: 'p_local_only',
+  allowedRemote: () => false,
+  client,
+  localStorage: local,
+  registerDisposer: () => {},
+});
+
+export const remoteSetDeleteOptimistic = async () => {
+  if (setDeleteRan) return;
+  setDeleteRan = true;
+  const beforeNotifies = optimisticNotifications;
+  const beforeSet = kvSetCalls;
+  await storage.set('optimistic', 'optimistic-val', 'global');
+  setCallDelta = kvSetCalls - beforeSet;
+  optimisticSetSync = tagOf(storage.getSync('optimistic', 'global'));
+  optimisticSetLoaded = storage.isLoaded('optimistic', 'global');
+  const beforeDelete = kvDeleteCalls;
+  await storage.delete('optimistic', 'global');
+  deleteCallDelta = kvDeleteCalls - beforeDelete;
+  optimisticDeleteSync = tagOf(storage.getSync('optimistic', 'global'));
+  optimisticDeleteLoaded = storage.isLoaded('optimistic', 'global');
+  optimisticNotifyDelta = optimisticNotifications - beforeNotifies;
+};
+
+export const allowedRemoteFalseSkipsWire = async () => {
+  if (localOnlyRan) return;
+  localOnlyRan = true;
+  const beforeSet = kvSetCalls;
+  const beforeDelete = kvDeleteCalls;
+  await localOnlyStorage.set('blocked', 'blocked-val', 'global');
+  localOnlySetSync = tagOf(localOnlyStorage.getSync('blocked', 'global'));
+  localOnlyLoaded = localOnlyStorage.isLoaded('blocked', 'global');
+  await localOnlyStorage.delete('blocked', 'global');
+  localOnlyDeleteSync = tagOf(localOnlyStorage.getSync('blocked', 'global'));
+  localOnlyWireDelta += kvSetCalls - beforeSet + (kvDeleteCalls - beforeDelete);
+};
+
+export const sseWrongPluginIsIgnored = () => {
+  if (sseStage !== 0) return;
+  const before = keyNotifications;
+  const delivered = emitToStorage(
+    streamItem('other', 'plugin.kv.updated', { scope: 'global', key: 'sse', value: 'bad' }),
+  );
+  if (!delivered) return;
+  sseStage = 1;
+  wrongPluginSyncTag = tagOf(storage.getSync('sse'));
+  wrongPluginLoaded = storage.isLoaded('sse');
+  wrongPluginNotifyDelta = keyNotifications - before;
+};
+
+export const sseSetUpdatesCacheAndNotifies = () => {
+  if (sseStage !== 1) return;
+  const before = keyNotifications;
+  const delivered = emitToStorage(
+    streamItem('p1', 'plugin.kv.updated', {
+      scope: 'global',
+      key: 'sse',
+      value: 'from-sse',
+    }),
+  );
+  if (!delivered) return;
+  sseStage = 2;
+  setSyncTag = tagOf(storage.getSync('sse'));
+  setLoaded = storage.isLoaded('sse');
+  setNotifyDelta = keyNotifications - before;
+};
+
+export const sseDeleteClearsCacheAndNotifies = () => {
+  if (sseStage !== 2) return;
+  const before = keyNotifications;
+  const delivered = emitToStorage(
+    streamItem('p1', 'plugin.kv.updated', { scope: 'global', key: 'sse', deleted: true }),
+  );
+  if (!delivered) return;
+  sseStage = 3;
+  deleteSyncTag = tagOf(storage.getSync('sse'));
+  deleteLoaded = storage.isLoaded('sse');
+  deleteNotifyDelta = keyNotifications - before;
+};
+
+export const sseMalformedPayloadIsIgnored = () => {
+  if (sseStage !== 3) return;
+  const before = keyNotifications;
+  const delivered = emitToStorage(
+    streamItem('p1', 'plugin.kv.updated', { key: 'sse', value: 'missing-scope' }),
+  );
+  if (!delivered) return;
+  sseStage = 4;
+  malformedSyncTag = tagOf(storage.getSync('sse'));
+  malformedLoaded = storage.isLoaded('sse');
+  malformedNotifyDelta = keyNotifications - before;
+};
+
+export const sseAttachedExactlyOnce = () => disposerRegistrations === 1 && eventListeners.length === 1;
+
+export const remoteSetDeleteOptimisticHolds = () => {
+  if (!setDeleteRan) return true;
+  return (
+    setCallDelta === 1 &&
+    deleteCallDelta === 1 &&
+    optimisticSetSync === 'optimistic-val' &&
+    optimisticSetLoaded === true &&
+    optimisticDeleteSync === 'undefined' &&
+    optimisticDeleteLoaded === true &&
+    optimisticNotifyDelta === 2
+  );
+};
+
+export const allowedRemoteFalseSkipsWireHolds = () => {
+  if (!localOnlyRan) return true;
+  return (
+    localOnlyWireDelta === 0 &&
+    localOnlySetSync === 'blocked-val' &&
+    localOnlyLoaded === true &&
+    localOnlyDeleteSync === 'undefined'
+  );
+};
+
+export const concurrentLoadsDedupeInflight = () => {
+  if (!concurrentRan) return true;
+  return (
+    concurrentDelta === 1 &&
+    concurrentEqual &&
+    concurrentResultTags.length === 2 &&
+    concurrentResultTags.includes('remote-k') &&
+    concurrentResultTags[0] === 'remote-k' &&
+    concurrentResultTags[1] === 'remote-k' &&
+    syncAfterConcurrent === 'remote-k' &&
+    loadedAfterConcurrent
+  );
+};
+
+export const cachedGetAvoidsRemoteFetch = () => {
+  if (!cachedGetRan) return true;
+  return cachedGetDelta === 0 && cachedGetTag === 'remote-k';
+};
+
+export const failedLoadsDedupeAndAreNotCached = () => {
+  if (!failRan) return true;
+  return (
+    failConcurrentDelta === 1 &&
+    failRetryDelta === 1 &&
+    failConcurrentTags.length === 2 &&
+    failConcurrentTags[0] === 'undefined' &&
+    failConcurrentTags[1] === 'undefined' &&
+    failSecondTag === 'undefined' &&
+    failLoadedMid === false &&
+    failLoadedAfter === false
+  );
+};
+
+export const absentRemoteKeyCachesLoadedMissingValue = () => {
+  if (!missingRan) return true;
+  return (
+    missingFirstDelta === 1 &&
+    missingSecondDelta === 0 &&
+    missingLoaded &&
+    missingFirstTag === 'undefined' &&
+    missingSecondTag === 'undefined' &&
+    missingSyncTag === 'undefined'
+  );
+};
+
+export const sseWrongPluginIsIgnoredProperty = () => {
+  if (sseStage < 1) return true;
+  return wrongPluginSyncTag === 'undefined' && wrongPluginLoaded === false && wrongPluginNotifyDelta === 0;
+};
+
+export const sseSetUpdatesCacheAndNotifiesProperty = () => {
+  if (sseStage < 2) return true;
+  return setSyncTag === 'from-sse' && setLoaded === true && setNotifyDelta === 1;
+};
+
+export const sseDeleteClearsCacheAndNotifiesProperty = () => {
+  if (sseStage < 3) return true;
+  return deleteSyncTag === 'undefined' && deleteLoaded === true && deleteNotifyDelta === 1;
+};
+
+export const sseMalformedPayloadIsIgnoredProperty = () => {
+  if (sseStage < 4) return true;
+  return malformedSyncTag === 'undefined' && malformedLoaded === true && malformedNotifyDelta === 0;
+};

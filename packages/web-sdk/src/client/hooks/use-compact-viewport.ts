@@ -1,11 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import {
-  getViewportWidth,
-  isCompactViewport,
-  matchesMediaQuery,
-  TOUCH_OR_COMPACT_MEDIA_QUERY,
-  type ViewportOrientation,
-} from '../runtime/responsive.ts';
+import { getViewportWidth, matchesMediaQuery, TOUCH_OR_COMPACT_MEDIA_QUERY } from '../runtime/responsive.ts';
+import { compactViewportFromEnv, minWidthMediaQuery } from './hook-policy.ts';
 
 // Browser edge for the shared compact-viewport decision. The policy itself is
 // pure and lives in `runtime/responsive.ts`; this hook only observes the DOM, so
@@ -35,10 +30,11 @@ function subscribeResize(onChange: () => void): () => void {
 }
 
 function readCompactViewport(): boolean {
-  const orientation: ViewportOrientation = matchesMediaQuery('(orientation: landscape)')
-    ? 'landscape'
-    : 'portrait';
-  return isCompactViewport(window.innerWidth, window.innerHeight, orientation);
+  return compactViewportFromEnv({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    isLandscape: matchesMediaQuery('(orientation: landscape)'),
+  });
 }
 
 function readTouchOrCompact(): boolean {
@@ -86,5 +82,5 @@ export function useViewportWidth(defaultWidth = 0): number {
 
 /** `true` when the viewport width is at least `minWidth` px. */
 export function useMinWidth(minWidth: number, defaultState = false): boolean {
-  return useMediaQuery(`(min-width: ${minWidth}px)`, defaultState);
+  return useMediaQuery(minWidthMediaQuery(minWidth), defaultState);
 }

@@ -353,7 +353,68 @@ test('shared/manifest-validation, schema-validation, plugin-settings, http-error
 
   // plugin-settings
   assert.deepEqual(validatePluginSettings(undefined, undefined), { ok: true, value: {} });
+  for (const invalidRaw of [null, [], 'x', 1, true, new Date()]) {
+    assert.deepEqual(validatePluginSettings(undefined, invalidRaw), {
+      ok: false,
+      problems: ['settings must be an object'],
+    });
+  }
   assert.equal(validatePluginSettings({ type: 'object', properties: {} }, []).ok, false);
+  const invalidDefaults = validatePluginSettings(
+    {
+      type: 'object',
+      properties: {
+        count: { type: 'number', default: 'nope' },
+        mode: { type: 'string', enum: ['a', 'b'], default: 'c' },
+        short: { type: 'string', minLength: 3, default: 'x' },
+      },
+    },
+    {},
+  );
+  assert.deepEqual(invalidDefaults, {
+    ok: false,
+    problems: [
+      "'count' has an invalid default",
+      "'mode' has an invalid default",
+      "'short' has an invalid default",
+    ],
+  });
+  const ownAdditional = validatePluginSettings(
+    { type: 'object', properties: {}, additionalProperties: true },
+    { toString: 'own-tostring', constructor: 'own-constructor', valueOf: 1 },
+  );
+  assert.deepEqual(ownAdditional, {
+    ok: true,
+    value: { toString: 'own-tostring', constructor: 'own-constructor', valueOf: 1 },
+  });
+  const protoRaw = JSON.parse('{"__proto__":{"polluted":true},"safe":"yes"}') as Record<string, unknown>;
+  const protoResult = validatePluginSettings(
+    { type: 'object', properties: {}, additionalProperties: true },
+    protoRaw,
+  );
+  if (!protoResult.ok) assert.fail('expected additionalProperties with __proto__ to validate');
+  assert.equal(Object.getPrototypeOf(protoResult.value), Object.prototype);
+  assert.equal(Object.hasOwn(protoResult.value, '__proto__'), true);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(protoResult.value, '__proto__')?.value, {
+    polluted: true,
+  });
+  assert.deepEqual(Object.keys(protoResult.value).sort(), ['__proto__', 'safe']);
+  assert.equal(({} as { polluted?: unknown }).polluted, undefined);
+  const declaredProto = validatePluginSettings(
+    {
+      type: 'object',
+      properties: { ['__proto__']: { type: 'string' } },
+    },
+    JSON.parse('{"__proto__":"ok"}') as Record<string, unknown>,
+  );
+  if (!declaredProto.ok) assert.fail('expected declared __proto__ property to validate');
+  assert.equal(Object.getPrototypeOf(declaredProto.value), Object.prototype);
+  assert.equal(Object.hasOwn(declaredProto.value, '__proto__'), true);
+  assert.equal(Object.getOwnPropertyDescriptor(declaredProto.value, '__proto__')?.value, 'ok');
+  assert.deepEqual(
+    validatePluginSettings({ type: 'object', properties: { ['__proto__']: { type: 'string' } } }, {}),
+    { ok: true, value: {} },
+  );
   const schema = {
     type: 'object' as const,
     required: ['reqStr'],

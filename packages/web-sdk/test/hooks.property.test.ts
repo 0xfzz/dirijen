@@ -77,3 +77,30 @@ test('property: execution is priority-ordered and a stop short-circuits the chai
     fcParams,
   );
 });
+
+test('a hook calling next() twice runs downstream handlers once and reuses the first result', async () => {
+  const pipeline = createServerHookPipeline();
+  let downstreamCalls = 0;
+  pipeline.use<TrailPayload>(
+    'session.beforeCreate',
+    async (payload, next) => {
+      const first = await next({ ...payload, trail: [...payload.trail, 'outer-first'] });
+      const second = await next({ ...payload, trail: [...payload.trail, 'outer-second'] });
+      assert.equal(second, first, 'later next() calls reuse the first forwarded result');
+      return second;
+    },
+    { id: 'outer', priority: 10 },
+  );
+  pipeline.use<TrailPayload>(
+    'session.beforeCreate',
+    async (payload) => {
+      downstreamCalls += 1;
+      return { ...payload, trail: [...payload.trail, 'inner'] };
+    },
+    { id: 'inner', priority: 0 },
+  );
+
+  const result = await pipeline.run<TrailPayload>('session.beforeCreate', { trail: [] });
+  assert.equal(downstreamCalls, 1, 'downstream handler runs exactly once');
+  assert.deepEqual(result.trail, ['outer-first', 'inner']);
+});

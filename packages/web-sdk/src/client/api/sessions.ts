@@ -110,7 +110,7 @@ export interface SessionApi {
   messagesSnapshot(
     id: string,
     opts?: { limit?: number; afterSeq?: number; beforeSeq?: number; roles?: string[] },
-  ): Promise<{ messages: MessagesResponse; seq: number }>;
+  ): Promise<{ messages: MessagesResponse; seq: number; truncated?: boolean }>;
   nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
   resumeNative(body: {
     adapterId: string;
@@ -317,7 +317,11 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
         { decode: messagesDecoder },
       );
       const rawSeq = Number(headers.get('x-dirijen-seq'));
-      return { messages: data, seq: Number.isFinite(rawSeq) ? rawSeq : 0 };
+      return {
+        messages: data,
+        seq: Number.isFinite(rawSeq) ? rawSeq : 0,
+        ...(headers.get('x-dirijen-truncated') === '1' ? { truncated: true } : {}),
+      };
     },
     nativeHistory: (id, opts = {}) =>
       transport.call(

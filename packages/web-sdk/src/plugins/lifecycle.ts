@@ -236,8 +236,15 @@ export class PluginLifecycleManager {
   /** Stop a plugin: `onStop` for the disposers, then `disabled`. */
   async disable(pluginId: string): Promise<PluginSnapshot> {
     const entry = this.require(pluginId);
+    const stopsModule =
+      entry.status === 'active' || entry.status === 'degraded' || entry.status === 'initialized';
+    // Validate an illegal transition before mutating `enabled`, so a rejected
+    // disable leaves both the in-memory snapshot and persisted row unchanged.
+    if (!stopsModule && entry.status !== 'disabled') {
+      assertTransition(entry.status, 'disabled', entry.resolved.id);
+    }
     entry.enabled = false;
-    if (entry.status === 'active' || entry.status === 'degraded' || entry.status === 'initialized') {
+    if (stopsModule) {
       await this.stop(entry);
     } else if (entry.status !== 'disabled') {
       this.setStatus(entry, 'disabled');
