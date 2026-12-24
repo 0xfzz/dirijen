@@ -1,0 +1,34 @@
+{
+  "name": "@dirijen/adapter-commandcode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Dirijen wrapper for Command Code (`command-code acp`), built on @dirijen/acp.",
+  "license": "MIT",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "assets",
+    "dirijen.adapter.json",
+    "src"
+  ],
+  "scripts": {
+    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@dirijen/acp": "*",
+    "@dirijen/harness-kit": "*",
+    "@dirijen/platform": "*",
+    "@dirijen/protocol": "*"
+  },
+  "devDependencies": {
+    "@dirijen/runtime": "*",
+    "fast-check": "^4.11.0",
+    "typescript": "^7.1.2"
+  }
+}

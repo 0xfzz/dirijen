@@ -4,7 +4,7 @@
 
 > *dirijen* (Indonesian/Malay): **orchestra conductor**.
 
-Dirijen lets one app talk to many coding-agent harnesses through a single, consistent interface. Claude Code, Codex, OpenCode, Antigravity (`agy`), and Pi (`pi`) all work differently under the hood; Dirijen wraps each one so your client can create sessions, send prompts, stream events, and read transcripts the same way.
+Dirijen lets one app talk to many coding-agent harnesses through a single, consistent interface. Claude Code, Codex, OpenCode, Antigravity (`agy`), Pi (`pi`), and Command Code all work differently under the hood; Dirijen wraps each one so your client can create sessions, send prompts, stream events, and read transcripts the same way.
 
 Each harness has its own small adapter package. The rest of Dirijen doesn't need to know which harness is behind a session.
 
@@ -20,7 +20,7 @@ Each harness has its own small adapter package. The rest of Dirijen doesn't need
 | [`@dirijen/plugin-annotation`](packages/plugin-annotation) | Optional image-annotation toolkit for plugins (geometry, history, canvas editor, prompt serialization). |
 | [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcripts, persistence, search, and recall. |
 | [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
-| [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, and Pi. |
+| [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, Pi, and Command Code. |
 | [`@dirijen/cli`](packages/cli) | The `dirijen` terminal client, one-shot runner, and recall tools. |
 | [`@dirijen/web`](packages/web) | A browser chat UI and HTTP/SSE server built on the runtime. |
 | [`@dirijen/web-sdk`](packages/web-sdk) | SDK for building web plugins and UI extensions. |
@@ -41,6 +41,7 @@ Useful commands:
 ```bash
 bun run check   # lint, format, UI rules, and strict TypeScript checks
 bun run verify  # check, all package/plugin typechecks, and all tests
+bun run formal  # bounded TLA-ts model checks (requires Node 26; see FORMAL.md)
 ```
 
 ## Using the runtime
@@ -98,6 +99,7 @@ bun run plugin:dev -- --root plugins/<id> --watch
 - [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md): runtime boundaries and rules
 - [`packages/web/README.md`](packages/web/README.md): web server and UI details
 - [`packages/web-sdk/README.md`](packages/web-sdk/README.md): plugin and UI SDK details
+- [`FORMAL.md`](FORMAL.md): TLA-ts formal verification guide, bounds, model catalog, and violation workflow
 - [`AGENTS.md`](AGENTS.md): repository contribution and hygiene rules
 
 ## Status

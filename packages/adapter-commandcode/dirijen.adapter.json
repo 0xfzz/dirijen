@@ -1,0 +1,39 @@
+{
+  "id": "commandcode",
+  "displayName": "Command Code",
+  "description": "Drives the Command Code agent (command-code) over ACP.",
+  "contractVersion": 2,
+  "entry": "./src/index.ts",
+  "homepage": "https://commandcode.ai",
+  "icons": {
+    "light": "./assets/icon-light.svg",
+    "dark": "./assets/icon-dark.svg"
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "binary": {
+        "type": "string",
+        "title": "Executable path",
+        "description": "Custom binary path (default command-code; use cmd or cmdc on native Windows)."
+      },
+      "extraArgs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "Additional CLI arguments",
+        "description": "Extra argv appended after the wrapper's own launch command."
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "Environment variables",
+        "description": "KEY=VALUE entries added to every harness process this adapter spawns."
+      }
+    },
+    "additionalProperties": false
+  }
+}

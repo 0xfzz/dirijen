@@ -72,6 +72,21 @@
         "typescript": "^7.1.2",
       },
     },
+    "packages/adapter-commandcode": {
+      "name": "@dirijen/adapter-commandcode",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dirijen/acp": "*",
+        "@dirijen/harness-kit": "*",
+        "@dirijen/platform": "*",
+        "@dirijen/protocol": "*",
+      },
+      "devDependencies": {
+        "@dirijen/runtime": "*",
+        "fast-check": "^4.11.0",
+        "typescript": "^7.1.2",
+      },
+    },
     "packages/adapter-example": {
       "name": "@dirijen/adapter-example",
       "version": "0.1.0",
@@ -428,6 +443,8 @@
     "@dirijen/adapter-claude": ["@dirijen/adapter-claude@workspace:packages/adapter-claude"],
 
     "@dirijen/adapter-codex": ["@dirijen/adapter-codex@workspace:packages/adapter-codex"],
+
+    "@dirijen/adapter-commandcode": ["@dirijen/adapter-commandcode@workspace:packages/adapter-commandcode"],
 
     "@dirijen/adapter-example": ["@dirijen/adapter-example@workspace:packages/adapter-example"],
 

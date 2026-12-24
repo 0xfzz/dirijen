@@ -8,7 +8,7 @@ This document explains the system one part at a time.
 
 There are three roles:
 
-- **Harnesses** are external coding-agent CLIs (Claude Code, Codex, OpenCode, Antigravity, Pi, and others).
+- **Harnesses** are external coding-agent CLIs (Claude Code, Codex, OpenCode, Antigravity, Pi, Command Code, and others).
 - **Adapters** know how to talk to one harness.
 - **Dirijen core** exposes one API for sessions, prompts, events, and transcripts.
 - **Clients** are apps or scripts built on that API.
@@ -72,7 +72,7 @@ flowchart BT
   subgraph H["Harness layer"]
     direction LR
     T["Shared toolkits<br/>harness-kit · exec · acp"]
-    A["Harness adapters<br/>adapter-claude · codex · opencode · agy · pi"]
+    A["Harness adapters<br/>adapter-claude · codex · opencode · agy · pi · commandcode"]
   end
 
   subgraph C["Apps and extensions"]
