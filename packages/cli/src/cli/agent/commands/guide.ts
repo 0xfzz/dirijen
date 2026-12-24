@@ -4,11 +4,11 @@
 
 import { AGENT_HELP, COORDINATION_MENTIONS_GUIDE } from '../help.ts';
 import type { AgentCommand } from '../helpers.ts';
-import { isParticipantEnv } from '../helpers.ts';
+import { guideRole } from '../rules.ts';
 
 export const guide: AgentCommand = async (ctx) => {
   const requestedRole = ctx.args.flag('role');
-  const role = requestedRole ?? (isParticipantEnv() ? 'participant' : 'coordinator');
+  const role = guideRole(requestedRole, process.env);
   ctx.out(`role: ${role}`);
   ctx.out(AGENT_HELP);
   if (role === 'coordinator') {

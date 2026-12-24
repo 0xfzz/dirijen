@@ -3,14 +3,7 @@
  */
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
-import type {
-  CoordClient,
-  CoordErrorCode,
-  CoordEvent,
-  CoordMessage,
-  Participant,
-} from '@dirijen/coordination';
+import type { CoordClient, CoordEvent, CoordMessage } from '@dirijen/coordination';
 import {
   CoordError,
   createCoordClient,
@@ -18,58 +11,47 @@ import {
   readCoordHostDescriptor,
   readCoordToken,
 } from '@dirijen/coordination';
-import { errorMessage } from '@dirijen/protocol';
 import type { CliContext } from '../commands.ts';
+import {
+  type CoordErrorCodeLike,
+  exitCodeFor as exitCodeForRule,
+  inferTransport as inferTransportRule,
+  parseJsonObjectFlagValue,
+  parseTimeoutMsRaw,
+  isParticipantEnv as participantEnv,
+  pendingAskSummary,
+  resolveStateDir,
+  splitListValues,
+} from './rules.ts';
+
+export type { PendingAskSummary } from './rules.ts';
+export {
+  COORD_EXIT_CODE,
+  guideRole,
+  messageOptionPairs,
+  parseNonNegativeInt,
+  pendingAskForParticipant,
+  pendingAskSummary,
+  replyCommandFor,
+} from './rules.ts';
 
 export function stateDirFor(ctx: CliContext): string {
-  const flag = ctx.args.flag('state-dir')?.trim();
-  if (flag !== undefined && flag !== '') return resolve(flag);
-  const env = process.env['DIRIJEN_STATE_DIR']?.trim();
-  if (env !== undefined && env !== '') return resolve(env);
-  return resolve(homedir(), '.dirijen');
+  return resolveStateDir(ctx.args.flag('state-dir'), process.env['DIRIJEN_STATE_DIR'], homedir());
 }
 
 export function parseTimeoutMs(ctx: CliContext, fallbackSeconds: number): number {
-  const raw = ctx.args.flag('timeout');
-  if (raw === undefined) return fallbackSeconds * 1000;
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`--timeout must be a non-negative number of seconds (got '${raw}')`);
-  }
-  return Math.floor(seconds * 1000);
-}
-
-export function parseNonNegativeInt(raw: string | undefined, flag: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`--${flag} must be a non-negative integer (got '${raw}')`);
-  }
-  return value;
+  return parseTimeoutMsRaw(ctx.args.flag('timeout'), fallbackSeconds);
 }
 
 export function parseListFlag(ctx: CliContext, flag: string): string[] | undefined {
-  const values = ctx.args
-    .all(flag)
-    .flatMap((item) => item.split(','))
-    .map((item) => item.trim())
-    .filter((item) => item !== '');
-  return values.length > 0 ? values : undefined;
+  return splitListValues(ctx.args.all(flag));
 }
 
 export function parseJsonObjectFlag(ctx: CliContext, flag: string): Record<string, unknown> | undefined {
-  const raw = ctx.args.flag(flag);
-  if (raw === undefined) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new CoordError('INVALID_STATE', `--${flag} must be valid JSON object: ${errorMessage(error)}`);
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new CoordError('INVALID_STATE', `--${flag} must be a JSON object`);
-  }
-  return parsed as Record<string, unknown>;
+  const result = parseJsonObjectFlagValue(ctx.args.flag(flag), flag);
+  if (result === undefined) return undefined;
+  if (!result.ok) throw new CoordError('INVALID_STATE', result.error);
+  return result.value;
 }
 
 export function restPositionals(ctx: CliContext, startIndex: number): string[] {
@@ -86,71 +68,6 @@ export function restPositionals(ctx: CliContext, startIndex: number): string[] {
 
 export function printJson(ctx: CliContext, value: unknown): void {
   ctx.out(JSON.stringify(value, null, 2));
-}
-
-export interface PendingAskSummary {
-  readonly messageId: string;
-  readonly kind: string;
-  readonly body: string;
-  readonly options?: readonly string[];
-  readonly delegatedAllowed?: boolean;
-  readonly replyCommand: string;
-}
-
-export function messageOptionPairs(message: CoordMessage): { readonly id: string; readonly label: string }[] {
-  return (message.options ?? []).map((option) => {
-    const colon = option.indexOf(':');
-    if (colon > 0) {
-      return { id: option.slice(0, colon).trim(), label: option.slice(colon + 1).trim() };
-    }
-    return { id: option.trim(), label: option.trim() };
-  });
-}
-
-export function replyCommandFor(message: CoordMessage): string {
-  const pairs = messageOptionPairs(message);
-  if (message.kind === 'escalation') {
-    const attentionKind = message.meta?.['attentionKind'];
-    if (attentionKind === 'question' && pairs.length === 0) {
-      return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-    }
-    if (pairs.length > 0) {
-      return `dirijen agent reply ${message.id} --option <${pairs.map((pair) => pair.id).join('|')}>`;
-    }
-    return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-  }
-  return `dirijen agent reply ${message.id} --answer "<your answer>"`;
-}
-
-export function pendingAskSummary(message: CoordMessage): PendingAskSummary {
-  const pairs = messageOptionPairs(message);
-  const delegatedAllowed =
-    typeof message.meta?.['delegatedAllowed'] === 'boolean'
-      ? (message.meta['delegatedAllowed'] as boolean)
-      : undefined;
-  return {
-    messageId: message.id,
-    kind: message.kind,
-    body: message.body,
-    ...(pairs.length > 0
-      ? { options: pairs.map((pair) => (pair.id === pair.label ? pair.id : `${pair.id}: ${pair.label}`)) }
-      : {}),
-    ...(delegatedAllowed !== undefined ? { delegatedAllowed } : {}),
-    replyCommand: replyCommandFor(message),
-  };
-}
-
-export function pendingAskForParticipant(
-  participant: Participant,
-  pendingQuestions: readonly CoordMessage[] | undefined,
-): PendingAskSummary | undefined {
-  const match = (pendingQuestions ?? []).find(
-    (message) =>
-      message.from === participant.address &&
-      (message.kind === 'question' || message.kind === 'escalation') &&
-      (message.status === 'pending' || message.status === 'delivered'),
-  );
-  return match !== undefined ? pendingAskSummary(match) : undefined;
 }
 
 export function printPendingAskHint(ctx: CliContext, message: CoordMessage): void {
@@ -177,11 +94,6 @@ export function printMessageLine(ctx: CliContext, message: CoordMessage): void {
   ) {
     printPendingAskHint(ctx, message);
   }
-}
-
-export function inferTransport(endpoint: string): 'unix' | 'pipe' | 'tcp' {
-  if (endpoint.startsWith('tcp://') || /^[^/]+:\d+$/.test(endpoint)) return 'tcp';
-  return endpoint.startsWith('/') ? 'unix' : 'pipe';
 }
 
 export async function ensureCoordinatorHost(ctx: CliContext): Promise<void> {
@@ -219,7 +131,7 @@ export async function clientFor(ctx: CliContext): Promise<CoordClient> {
     }
     return createCoordClient({
       endpoint: envEndpoint,
-      transport: inferTransport(envEndpoint),
+      transport: inferTransportRule(envEndpoint),
       token: envToken,
     });
   }
@@ -241,33 +153,12 @@ export async function clientFor(ctx: CliContext): Promise<CoordClient> {
   });
 }
 
-export const COORD_EXIT_CODE: Readonly<Record<CoordErrorCode, number>> = {
-  UNAUTHORISED: 4,
-  LEASE_REVOKED: 4,
-  MAX_DEPTH_EXCEEDED: 4,
-  CAP_EXCEEDED: 4,
-  COST_TIER_EXCEEDED: 4,
-  MODEL_NOT_CATALOGED: 4,
-  WORKTREE_CONFLICT: 5,
-  TARGET_IN_OTHER_RUN: 5,
-  VERSION_CONFLICT: 5,
-  INVALID_STATE: 2,
-  MODEL_REQUIRED: 2,
-  MODEL_NOT_FOUND: 2,
-  CATALOG_NO_MATCH: 2,
-  PARTICIPANT_NOT_FOUND: 2,
-  MESSAGE_NOT_FOUND: 2,
-  WORKTREE_UNAVAILABLE: 2,
-};
-
 export function exitCodeFor(error: CoordError): number {
-  return COORD_EXIT_CODE[error.code];
+  return exitCodeForRule({ code: error.code as CoordErrorCodeLike });
 }
 
 export type AgentCommand = (ctx: CliContext) => Promise<void>;
 
 export function isParticipantEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env['DIRIJEN_AGENT_PARENT'] !== undefined) return true;
-  const role = env['DIRIJEN_AGENT_ROLE'];
-  return role !== undefined && role !== 'coordinator';
+  return participantEnv(env);
 }

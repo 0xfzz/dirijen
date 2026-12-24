@@ -20,18 +20,12 @@ import {
 import { readJsonFile as readPlatformJsonFile, resolveContainedEntry } from '@dirijen/platform';
 import { readdir, realpath, stat } from '@dirijen/platform/fs';
 import type { AgentAdapter } from '@dirijen/protocol';
+import { isAdapterDirectory, isPathSpecifier, pickPackageEntry } from './wrapper-spec.ts';
+
+export { wrapperSpecifiers } from './wrapper-spec.ts';
 
 export interface Wrappers {
   adapters: AgentAdapter[];
-}
-
-/** `--adapter` values first, then `DIRIJEN_ADAPTERS` (comma-separated). */
-export function wrapperSpecifiers(flags: readonly string[], env: string | undefined): string[] {
-  const fromEnv = (env ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return [...flags, ...fromEnv];
 }
 
 async function readJsonFile(path: string): Promise<Record<string, unknown> | null> {
@@ -45,25 +39,9 @@ async function readJsonFile(path: string): Promise<Record<string, unknown> | nul
   }
 }
 
-function pickPackageEntry(pkg: Record<string, unknown>): string | undefined {
-  const exportsField = pkg['exports'];
-  if (typeof exportsField === 'string') return exportsField;
-  if (typeof exportsField === 'object' && exportsField !== null && !Array.isArray(exportsField)) {
-    const root = (exportsField as Record<string, unknown>)['.'] ?? exportsField;
-    if (typeof root === 'string') return root;
-    if (typeof root === 'object' && root !== null && !Array.isArray(root)) {
-      const record = root as Record<string, unknown>;
-      for (const key of ['bun', 'import', 'default']) {
-        if (typeof record[key] === 'string') return record[key] as string;
-      }
-    }
-  }
-  return typeof pkg['main'] === 'string' ? pkg['main'] : undefined;
-}
-
 /** Resolve a path against `cwd` (expanding directories via manifest/package entry); leave package names to Node. */
 async function toImportable(specifier: string, cwd: string): Promise<string> {
-  if (!specifier.startsWith('.') && !isAbsolute(specifier)) return specifier;
+  if (!isPathSpecifier(specifier)) return specifier;
 
   const target = resolve(cwd, specifier);
   const info = await stat(target).catch(() => null);
@@ -114,18 +92,16 @@ export async function loadWrappers(specifiers: readonly string[], cwd = process.
 
 async function isNonExampleAdapterDir(dir: string): Promise<boolean> {
   const pkg = await readJsonFile(join(dir, 'package.json'));
-  if (pkg?.['dirijenExample'] === true) return false;
   const manifest = await readJsonFile(join(dir, 'dirijen.adapter.json'));
-  if (manifest && typeof manifest['entry'] === 'string') return true;
-  if (pkg && pickPackageEntry(pkg) !== undefined) return true;
+  let hasIndexFile = false;
   for (const fallback of ['index.ts', 'index.mjs', 'index.js']) {
-    const isFile = await stat(join(dir, fallback)).then(
+    hasIndexFile = await stat(join(dir, fallback)).then(
       (s) => s.isFile(),
       () => false,
     );
-    if (isFile) return true;
+    if (hasIndexFile) break;
   }
-  return false;
+  return isAdapterDirectory(pkg, manifest, hasIndexFile);
 }
 
 async function collectAdapterDirs(parentDir: string, prefix: string, out: string[]): Promise<void> {

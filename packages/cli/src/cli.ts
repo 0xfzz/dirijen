@@ -18,6 +18,7 @@ import { errorMessage } from '@dirijen/protocol';
 import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
 import { parseArgs } from './cli/args.ts';
 import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
+import { lookupCommand } from './cli/registry.ts';
 import {
   loadReadOnlyAdapters,
   loadWrappers as loadWrapperModules,
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
       }
     },
   };
-  const command = Object.hasOwn(COMMANDS, args.command) ? COMMANDS[args.command] : undefined;
+  const command = lookupCommand(COMMANDS, args.command);
   if (!command) return ctx.out(HELP);
   await command(ctx);
 }

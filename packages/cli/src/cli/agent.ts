@@ -19,10 +19,16 @@ import { state } from './agent/commands/state.ts';
 import { AGENT_HELP, COORDINATION_MENTIONS_GUIDE } from './agent/help.ts';
 import { type AgentCommand, exitCodeFor } from './agent/helpers.ts';
 import type { CliContext } from './commands.ts';
+import {
+  type AGENT_COMMAND_NAMES,
+  type AgentDispatchDecision,
+  agentDispatchDecision,
+  lookupCommand,
+} from './registry.ts';
 
 export { AGENT_HELP, COORDINATION_MENTIONS_GUIDE };
 
-export const AGENT_COMMANDS: Readonly<Record<string, AgentCommand>> = {
+const AGENT_COMMANDS_TABLE = {
   guide,
   run,
   state,
@@ -44,18 +50,21 @@ export const AGENT_COMMANDS: Readonly<Record<string, AgentCommand>> = {
   diff,
   integrate,
   daemon,
-};
+} satisfies Record<(typeof AGENT_COMMAND_NAMES)[number], AgentCommand>;
+
+export const AGENT_COMMANDS: Readonly<Record<string, AgentCommand>> = AGENT_COMMANDS_TABLE;
 
 export async function dispatchAgentCommand(ctx: CliContext): Promise<void> {
   const name = ctx.args.positional(0);
-  if (name === undefined || name === 'help' || !Object.hasOwn(AGENT_COMMANDS, name)) {
-    if (name !== undefined && name !== 'help') {
+  const decision: AgentDispatchDecision = agentDispatchDecision(name);
+  if (decision !== 'run') {
+    if (decision === 'unknown_help') {
       ctx.out(`unknown agent subcommand '${name}'`);
     }
     ctx.out(AGENT_HELP);
     return;
   }
-  const command = AGENT_COMMANDS[name];
+  const command = lookupCommand(AGENT_COMMANDS, name);
   if (command === undefined) return;
   try {
     await command(ctx);
