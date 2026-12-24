@@ -121,6 +121,7 @@ function makeFakeChild(
     stderrThrow?: Error;
     exitCode?: number;
     deferredExit?: boolean;
+    holdStdout?: boolean;
     onWrite?: (data: string) => void;
     onStop?: () => void;
     onEnd?: () => void;
@@ -133,18 +134,23 @@ function makeFakeChild(
       })
     : Promise.resolve(opts.exitCode ?? 0);
 
-  const makeStream = (chunks: Array<string | Uint8Array> | undefined, err?: Error): ByteStream => ({
+  const makeStream = (
+    chunks: Array<string | Uint8Array> | undefined,
+    err?: Error,
+    hold = false,
+  ): ByteStream => ({
     async *[Symbol.asyncIterator]() {
       if (chunks) {
         for (const chunk of chunks) yield chunk;
       }
       if (err) throw err;
+      if (hold) await new Promise<never>(() => {});
     },
   });
 
   const child: Child = {
     pid: 4242,
-    stdout: makeStream(opts.stdoutChunks, opts.stdoutThrow),
+    stdout: makeStream(opts.stdoutChunks, opts.stdoutThrow, opts.holdStdout),
     stderr: makeStream(opts.stderrChunks, opts.stderrThrow),
     exited,
     write: (data) => {
@@ -709,6 +715,7 @@ test('startJsonRpcStdioTransport and createCoreCliRunner handle requests, errors
     stdoutChunks: ['  \n', 'not-json\n', '[1,2,3]\n', '{"id":"1","result":"ok"}\n'],
     stderrThrow: new Error('stderr closed'),
     deferredExit: true,
+    holdStdout: true,
     onWrite: (d) => sent.push(d),
     onEnd: () => {
       ended = true;

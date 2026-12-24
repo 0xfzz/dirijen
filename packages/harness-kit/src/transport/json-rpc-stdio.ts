@@ -69,6 +69,8 @@ export interface JsonRpcStdioTransport {
   ): Promise<T>;
   resolvePending(key: string, value: unknown): boolean;
   rejectPending(key: string, error: unknown): boolean;
+  /** False after close or once stdout EOF / child exit has latched. */
+  isOpen(): boolean;
   readonly exited: Promise<number>;
   close(): Promise<void>;
 }
@@ -95,6 +97,11 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
   const readerScope = Scope.makeUnsafe();
   const readerFibers: Fiber.Fiber<void>[] = [];
   let closed = false;
+  // EOF/exit is distinct from `close`: the transport can no longer answer a
+  // request, but `close()` must still stop the child/readers instead of
+  // returning early as if cleanup had already happened.
+  let ended = false;
+  let exitCode: number | undefined;
 
   const rejectAll = (reason: string): void => {
     for (const [key, entry] of pending) {
@@ -106,8 +113,14 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
     }
   };
 
+  const markEnded = (reason: string, code?: number): void => {
+    ended = true;
+    if (code !== undefined) exitCode = code;
+    rejectAll(reason);
+  };
+
   const send = (payload: unknown): void => {
-    if (closed) return;
+    if (closed || ended) return;
     child.write(`${JSON.stringify(payload)}\n`);
   };
 
@@ -183,8 +196,20 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
         ctx.log.debug({ msg: `${label} non-json stdout`, line });
         return;
       }
-      if (isRecord(parsed)) opts.onMessage(parsed);
-    }).pipe(Effect.ensuring(Effect.sync(() => rejectAll(`${label} exited`)))),
+      if (!isRecord(parsed)) return;
+      try {
+        opts.onMessage(parsed);
+      } catch (error) {
+        // A message handler is consumer code. Letting it throw out of the reader
+        // fiber would end stdout processing and reject every pending request; one
+        // bad frame must not tear down the session.
+        ctx.log.debug({ msg: `${label} onMessage handler failed`, error: String(error) });
+      }
+    }).pipe(Effect.ensuring(Effect.sync(() => markEnded(`${label} exited`)))),
+  );
+  void child.exited.then(
+    (code) => markEnded(`${label} exited with code ${code}`, code),
+    () => markEnded(`${label} exited`),
   );
   startReader(
     'stderr',
@@ -204,6 +229,10 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
     ): Promise<T> {
       if (closed) {
         return Promise.reject(new DirijenError('INVALID_STATE', `${reqLabel}: ${label} is closed`));
+      }
+      if (ended) {
+        const suffix = exitCode === undefined ? '' : ` with code ${exitCode}`;
+        return Promise.reject(new DirijenError('INVALID_STATE', `${reqLabel}: ${label} exited${suffix}`));
       }
       const signal = requestOpts?.signal;
       if (signal?.aborted) {
@@ -269,6 +298,8 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
       Deferred.doneUnsafe(entry.deferred, Effect.fail(error));
       return true;
     },
+
+    isOpen: () => !closed && !ended,
 
     exited: child.exited,
 

@@ -77,6 +77,50 @@ test('json-rpc request timeout uses TestClock and removes the pending entry', as
   }
 });
 
+test('json-rpc request fails fast after child exit or stdout EOF, and close still stops the child', async () => {
+  let stopCalls = 0;
+  const exitedTransport = startJsonRpcStdioTransport({
+    ctx: ctxWithChild({
+      exited: Promise.resolve(7),
+      stop: async () => {
+        stopCalls += 1;
+        return 7;
+      },
+    }),
+    argv: ['tool'],
+    label: 'rpc',
+    onMessage: () => {},
+  });
+  try {
+    await exitedTransport.exited;
+    await flushMicrotasks();
+    await assert.rejects(
+      exitedTransport.request('late', 'late-call', {}),
+      /late-call: rpc exited with code 7/,
+    );
+    await exitedTransport.close();
+    assert.equal(stopCalls, 1, 'close still cleans up a child that already exited');
+  } finally {
+    await exitedTransport.close();
+  }
+
+  const eofTransport = startJsonRpcStdioTransport({
+    ctx: ctxWithChild(),
+    argv: ['tool'],
+    label: 'eof-rpc',
+    onMessage: () => {},
+    lineReader: async function* () {
+      yield* [];
+    },
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await assert.rejects(eofTransport.request('late', 'after-eof', {}), /after-eof: eof-rpc exited/);
+  } finally {
+    await eofTransport.close();
+  }
+});
+
 test('json-rpc request abort removes the pending entry', async () => {
   const transport = startJsonRpcStdioTransport({
     ctx: ctxWithChild(),
@@ -169,6 +213,36 @@ test('json-rpc close cancels the graceful-exit wait under TestClock and stops th
   } finally {
     await transport.close();
     await closeClock();
+  }
+});
+
+test('a throwing onMessage handler does not tear down the reader or reject later frames', async () => {
+  let delivered = 0;
+  const seen: Array<Record<string, unknown>> = [];
+  let transport: ReturnType<typeof startJsonRpcStdioTransport> | undefined;
+  transport = startJsonRpcStdioTransport({
+    ctx: ctxWithChild(),
+    argv: ['tool'],
+    label: 'handler-rpc',
+    onMessage: (record) => {
+      delivered += 1;
+      seen.push(record);
+      if (record['boom'] === true) throw new Error('handler boom');
+      if (record['reply'] === true) transport?.resolvePending('k', { ok: true });
+    },
+    lineReader: async function* () {
+      yield `${JSON.stringify({ boom: true })}\n`;
+      yield `${JSON.stringify({ boom: true, again: true })}\n`;
+      yield `${JSON.stringify({ reply: true })}\n`;
+    },
+  });
+  try {
+    const result = await transport.request<{ ok: boolean }>('k', 'handler-call', {});
+    assert.deepEqual(result, { ok: true });
+    assert.equal(delivered, 3, 'frames after a throwing handler still dispatch');
+    assert.equal(seen[1]?.['again'], true);
+  } finally {
+    await transport.close();
   }
 });
 
