@@ -57,10 +57,12 @@ test('layer dependency DAG holds across protocol, platform, harness-kit, acp, ex
   assert.deepEqual(Object.keys((await manifest('protocol')).dependencies ?? {}), []);
   assert.deepEqual(Object.keys((await manifest('platform')).dependencies ?? {}).sort(), [
     '@dirijen/protocol',
+    '@napi-rs/canvas',
   ]);
   assert.deepEqual(Object.keys((await manifest('harness-kit')).dependencies ?? {}).sort(), [
     '@dirijen/platform',
     '@dirijen/protocol',
+    'diff',
     'effect',
     'valibot',
   ]);
@@ -96,7 +98,11 @@ test('platform/src stays a pure OS/SQLite seam without engine imports', async ()
     for (const spec of importSpecsOf(await readFile(file, 'utf8'))) {
       const relativeInside =
         spec.startsWith('.') && !relative(platformDir, resolve(dirname(file), spec)).startsWith('..');
-      const ok = spec === '@dirijen/protocol' || spec.startsWith('node:') || relativeInside;
+      // The image codec is an optional platform adapter behind `ImageTranscoderPort`
+      // and is imported lazily from `media.ts` only.
+      const isLazyMediaCodec = spec === '@napi-rs/canvas' && relative(platformDir, file) === 'media.ts';
+      const ok =
+        spec === '@dirijen/protocol' || spec.startsWith('node:') || relativeInside || isLazyMediaCodec;
       if (!ok) offenders.push(`${file} -> ${spec}`);
     }
   }

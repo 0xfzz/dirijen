@@ -5,6 +5,11 @@ import type { PromptContextReference, Session, ViewPointer } from '@dirijen/prot
 import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/protocol/prompt-block';
 import type { CompiledTranscript } from '../views/ir.ts';
 import { pointerForNode } from '../views/pointers.ts';
+import {
+  type RecallInstructions,
+  renderCommandForSession,
+  resolveRecallInstructions,
+} from './instructions.ts';
 import { escapeUntrusted } from './query.ts';
 
 export function pointerForSnippet(
@@ -48,9 +53,11 @@ export function buildExplicitFallbackContext(
   getSession: (id: string) => Session | undefined,
   refs: readonly PromptContextReference[],
   alreadyIncludedIds: ReadonlySet<string>,
+  instructions?: RecallInstructions,
 ): string | undefined {
+  const resolved = resolveRecallInstructions(instructions);
   const block = createDirijenBlockPrompt('recalled_sessions', {
-    note: 'Explicitly referenced session metadata. Follow up with recall_view or dirijen read SESSION_ID --view brief to inspect its transcript.',
+    note: resolved.notes.fallback,
   });
   for (const ref of refs) {
     if (alreadyIncludedIds.has(ref.sessionId)) continue;
@@ -80,7 +87,7 @@ export function buildExplicitFallbackContext(
         `[${meta}]`,
         `  title: ${escapeUntrusted(title)}`,
         '  REFERENCED SESSION: the user explicitly referenced this session in the prompt via @session mention, but no transcript digest was attached automatically.',
-        `  Use recall_view({sessionId: "${escapeUntrusted(ref.sessionId)}", view: "brief"}) or run \`dirijen read ${escapeUntrusted(ref.sessionId)} --view brief\` to inspect it.`,
+        `  Use ${resolved.viewTool}({sessionId: "${escapeUntrusted(ref.sessionId)}", view: "brief"}) or run \`${renderCommandForSession(resolved.briefCommand, escapeUntrusted(ref.sessionId))}\` to inspect it.`,
       ].join('\n'),
     });
   }

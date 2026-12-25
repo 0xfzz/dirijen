@@ -1,23 +1,25 @@
 /**
  * DIRECT — exercises recall prompt-block composition in
  * `packages/runtime/src/recall/context.ts` (`capabilityInstructions`,
- * `buildContext`).
+ * `buildContext`, `prepareRecallContext`).
  *
  * State: recall scope preset, reference case (explicit/implicit, brief/
  * adaptive/transposed, title/native present), and an untrusted-text flag.
  * Bounds: 4 scopes × 6 reference cases × 2 escaping presets.
  * Properties: capability instructions always name the scope and embed the
- * trusted guidance inside `<dirijen_recall_instructions>`; buildContext emits
- * `<dirijen_recalled_sessions>` with a REFERENCED SESSION marker only for
- * explicit references, adds the query suffix only for adaptive/transposed
- * views, escapes untrusted adapter/cwd/title/query text, and preserves session
- * attributes.
+ * trusted guidance inside `<dirijen_recall_instructions>`; host-supplied
+ * instruction templates/tool names replace the built-in CLI/MCP wording;
+ * buildContext emits `<dirijen_recalled_sessions>` with a REFERENCED SESSION
+ * marker only for explicit references, adds the query suffix only for
+ * adaptive/transposed views, escapes untrusted adapter/cwd/title/query text,
+ * preserves session attributes, and honors host instruction notes.
  * Exclusions: transcript gathering/ranking (recall gather/rank models) and UI
  * rendering of the blocks.
  * @covers packages/runtime/src/recall/context.ts
  */
 import type { RecallScope, Session } from '@dirijen/protocol';
-import { buildContext, capabilityInstructions } from '../src/recall/context.ts';
+import { buildContext, capabilityInstructions, prepareRecallContext } from '../src/recall/context.ts';
+import { createRedactor, REDACTED } from '../src/redact.ts';
 
 type Scope = 'cwd' | 'workspace' | 'repo' | 'all';
 type RefCase =
@@ -101,19 +103,73 @@ const gathered = () =>
 
 export const capabilityInstructionsNameScopeAndStayTrusted = () => {
   const rendered = capabilityInstructions(scope);
+  const custom = capabilityInstructions(scope, {
+    instructions: ['Custom scope {scope}: call {viewTool} or run {briefCommand}.'],
+    viewTool: 'host_view',
+    briefCommand: 'host brief SESSION_ID',
+  });
   return (
     rendered.includes(`<dirijen_recall_instructions scope="${scope}">`) &&
     rendered.includes('trusted guidance') &&
     rendered.includes('</dirijen_recall_instructions>') &&
     rendered.includes('<instruction>') &&
-    rendered.includes('REFERENCED SESSION')
+    rendered.includes('REFERENCED SESSION') &&
+    rendered.includes('dirijen read SESSION_ID --view full --lines START-END') &&
+    custom.includes(`<dirijen_recall_instructions scope="${scope}">`) &&
+    custom.includes(`Custom scope ${scope}: call host_view or run host brief SESSION_ID.`) &&
+    !custom.includes('recall_view') &&
+    !custom.includes('dirijen read')
+  );
+};
+
+export const preparedRecallContextInjectsOnceAndRedacts = () => {
+  const sent = new Set<string>();
+  const redactor = createRedactor([
+    { id: 'host', pattern: /hosttok_[A-Za-z0-9]{8,}/g, replace: () => REDACTED },
+  ]);
+  const first = prepareRecallContext({
+    sessionId: 's1',
+    scope,
+    body: 'body hosttok_ABCDEFGH123',
+    sent,
+    redactor,
+  });
+  const second = prepareRecallContext({
+    sessionId: 's1',
+    scope,
+    body: 'second body',
+    sent,
+    redactor,
+  });
+  const other = prepareRecallContext({
+    sessionId: 's2',
+    scope,
+    body: 'other body',
+    sent,
+    redactor,
+  });
+  return (
+    first.instructionsInjected &&
+    first.context.includes(`<dirijen_recall_instructions scope="${scope}">`) &&
+    !first.context.includes('hosttok_ABCDEFGH123') &&
+    first.context.includes(REDACTED) &&
+    first.redactionCount >= 1 &&
+    !second.instructionsInjected &&
+    !second.context.includes('<dirijen_recall_instructions') &&
+    other.instructionsInjected &&
+    other.context.includes('<dirijen_recall_instructions')
   );
 };
 
 export const runBuildContextCheck = () => {
   const rendered = buildContext(gathered());
+  const hostRendered = buildContext(gathered(), undefined, {
+    viewTool: 'host_view',
+    readCommand: 'host read SESSION_ID',
+  });
   let ok = true;
   if (!rendered.includes('<dirijen_recalled_sessions')) ok = false;
+  if (!hostRendered.includes('host_view') || hostRendered.includes('recall_view({sessionId')) ok = false;
   if (refCase === 'none') {
     if (rendered.includes('<session ') || !rendered.includes('untrusted context')) ok = false;
   } else {

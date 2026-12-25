@@ -7,8 +7,10 @@
  */
 
 import type { AgentEvent, QuotaWindow, Session, Usage } from '@dirijen/protocol';
-import { mergeMcpStatus } from '@dirijen/protocol';
+import { assertNever, mergeMcpStatus } from '@dirijen/protocol';
+import { addPendingAttention } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
+import { projectThoughtConfig } from './effort-projection.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import { seedSessionMcpStatus } from './mcp.ts';
 import type { ModelCatalog } from './models.ts';
@@ -92,7 +94,13 @@ type Handler<T extends AgentEvent['type']> = (
   session: Session,
   event: Extract<AgentEvent, { type: T }>,
 ) => void;
-type Handlers = { [T in AgentEvent['type']]?: Handler<T> };
+/** Sentinel for agent events that do not change session state. */
+const IGNORE_EVENT = (): void => {};
+/**
+ * Required handler per agent event type: adding a variant to the protocol fails
+ * typecheck here until it is either handled or explicitly ignored.
+ */
+type Handlers = { [T in AgentEvent['type']]: Handler<T> | typeof IGNORE_EVENT };
 
 export function createEventReducer(deps: ReducerDeps): EventReducer {
   const { bus, lifecycle, models } = deps;
@@ -118,9 +126,7 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     },
 
     'permission.request'(session, event) {
-      if (!session.pendingAttention.includes(event.request.id)) {
-        session.pendingAttention.push(event.request.id);
-      }
+      addPendingAttention(session, event.request.id);
       if (session.state === 'working') lifecycle.setState(session, 'blocked');
     },
 
@@ -141,28 +147,9 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
     config(session, event) {
       // A REPLACEMENT list, like `commands`: the harness owns the set and its values.
       session.configOptions = event.options;
-      // The thought option doubles as the session's effort catalogue: its
-      // choices are the levels the current model offers right now, and its
-      // current value is what the harness reports running at. A list with
-      // no thought option (a model with no adjustable levels, or a harness
-      // whose config carries something else entirely) clears both — the
-      // selection in `session.effort` stays recorded but is not sent.
-      const thought = event.options.find((option) => option.category === 'thought');
-      if (thought?.type === 'select') {
-        session.availableEfforts = (thought.choices ?? []).map((choice) => ({
-          id: choice.value,
-          ...(choice.name !== choice.value ? { name: choice.name } : {}),
-        }));
-      } else if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
-        session.availableEfforts = [{ id: thought.current }];
-      } else {
-        session.availableEfforts = [];
-      }
-      if (thought !== undefined && typeof thought.current === 'string' && thought.current !== '') {
-        session.activeEffort = thought.current;
-      } else {
-        delete session.activeEffort;
-      }
+      // The thought option doubles as the session's effort catalogue; one
+      // shared projection keeps reducer reports and the setters in agreement.
+      projectThoughtConfig(session, event.options);
       lifecycle.touch(session);
     },
 
@@ -228,12 +215,36 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
       }
       lifecycle.touch(session);
     },
+
+    // Deliberately session-state neutral; transcript/projection owns these.
+    'turn.started': IGNORE_EVENT,
+    'text.delta': IGNORE_EVENT,
+    'thinking.delta': IGNORE_EVENT,
+    'tool.call': IGNORE_EVENT,
+    'tool.progress': IGNORE_EVENT,
+    'tool.result': IGNORE_EVENT,
+    diff: IGNORE_EVENT,
+    'subagent.started': IGNORE_EVENT,
+    'subagent.finished': IGNORE_EVENT,
+    plan: IGNORE_EVENT,
+    'task.started': IGNORE_EVENT,
+    'task.updated': IGNORE_EVENT,
+    'task.finished': IGNORE_EVENT,
+    state: IGNORE_EVENT,
+    notice: IGNORE_EVENT,
+    retry: IGNORE_EVENT,
+    raw: IGNORE_EVENT,
   };
 
   return (session, event) => {
     // The cast is the table's one unavoidable seam: TypeScript cannot correlate a
     // runtime key with the matching handler's parameter type.
-    const handle = handlers[event.type] as ((s: Session, e: AgentEvent) => void) | undefined;
-    handle?.(session, event);
+    const handle = handlers[event.type] as
+      | ((s: Session, e: AgentEvent) => void)
+      | typeof IGNORE_EVENT
+      | undefined;
+    if (handle === undefined) return assertNever(event as never, 'unhandled agent event');
+    if (handle === IGNORE_EVENT) return;
+    handle(session, event);
   };
 }

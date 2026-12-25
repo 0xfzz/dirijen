@@ -2,7 +2,7 @@
  * Shared facade helpers for the Sessions implementation.
  */
 import type { AgentAdapter, Message, MessageOpts, Session } from '@dirijen/protocol';
-import type { AttentionRouter } from '../../attention.ts';
+import { type AttentionRouter, expirePendingAttention } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import type { Store } from '../../store.ts';
 import type { CapabilityGate } from './config.ts';
@@ -83,8 +83,7 @@ export function createFacadeHelpers(deps: FacadeHelperDeps) {
 
   /** Clear a session's outstanding questions; the process that raised them is gone. */
   const expirePending = (session: Session, reason: string): void => {
-    router.expireSession(session.id, reason);
-    session.pendingAttention = [];
+    expirePendingAttention(router, session, reason);
   };
 
   /** Seed `session.usage.contextWindow` from the adapter's model catalogue when known. */

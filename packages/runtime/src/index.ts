@@ -21,14 +21,50 @@ export {
   type SqlRunResult,
   type SqlStatement,
 } from '@dirijen/platform';
+export {
+  DEFAULT_MEDIA_LIMITS,
+  DEFAULT_SEARCH_LIMITS,
+  DEFAULT_TRANSCRIPT_LIMITS,
+  DEFAULT_VIEW_LIMITS,
+  type MediaLimits,
+  resolveMediaLimits,
+  resolveSearchLimits,
+  resolveTranscriptLimits,
+  resolveViewLimits,
+  type SearchLimits,
+  type TranscriptLimits,
+  type ViewLimits,
+} from './limits.ts';
+export { ingestToolEvent, mediaIdsFromStreamItem } from './media.ts';
 export * from './prompt-block.ts';
-export { REDACTED, redactSecrets } from './redact.ts';
+export {
+  DEFAULT_RECALL_POLICY,
+  type RecallInstructionNotes,
+  type RecallInstructions,
+  type RecallPolicy,
+  type ResolvedRecallInstructions,
+  resolveRecallInstructions,
+  resolveRecallPolicy,
+} from './recall/config.ts';
+export {
+  createRedactor,
+  DEFAULT_REDACTION_RULES,
+  REDACTED,
+  type RedactionResult,
+  type RedactionRule,
+  type Redactor,
+  redactSecrets,
+} from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';
 export { project } from './transcript.ts';
 export {
   buildSessionView,
+  type CompileTranscriptInput,
   compileTranscript,
+  createTranscriptCompiler,
   invalidateCompiledViews,
   resolveCompiledPointer,
+  type TranscriptCompiler,
+  type TranscriptCompilerOptions,
 } from './views/compiler.ts';

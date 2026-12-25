@@ -26,10 +26,22 @@ import { Clock, Context, Deferred, Duration, Effect } from 'effect';
 import type { Bus } from './bus.ts';
 import type { PolicyEngine } from './policy.ts';
 import { bindOutcome, intentFrom, noAnswerOutcome } from './policy.ts';
+import { createSessionEventJournal } from './sessions/session/event-journal.ts';
 import type { Store } from './store.ts';
 
 /** Where an answer came from. `session:<id>` is a harness answering itself. */
 export type AnswerOrigin = 'consumer' | 'policy' | 'timeout' | `session:${string}`;
+
+/**
+ * Add a request id to `session.pendingAttention` without duplicates.
+ * Single owner helper for mirroring a `phase: 'pending'` record onto its session.
+ */
+export {
+  addPendingAttention,
+  expirePendingAttention,
+  removePendingAttention,
+  syncPendingAttention,
+} from './attention/session-sync.ts';
 
 export interface RaiseInput {
   sessionId: string;
@@ -87,6 +99,7 @@ export interface RouterOptions {
 
 export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
   const { ctx, store, bus, policy } = opts;
+  const journal = createSessionEventJournal({ bus });
   const prefix = opts.idPrefix ?? 'att';
   const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
   const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
@@ -128,7 +141,8 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
       } as AttentionRequest;
 
       store.putRequest({ request, phase: 'pending' });
-      bus.publishAgent({
+      journal.publishAgent({
+        session: store.getSession(input.sessionId),
         sessionId: input.sessionId,
         adapterId: input.adapterId,
         parentSessionId: input.parentSessionId,

@@ -7,28 +7,22 @@
  */
 
 import type { Block, Message, Session, SessionDigest, SessionDigestOpts } from '@dirijen/protocol';
-import { isRecord } from '@dirijen/protocol';
+import { assertNever, isRecord } from '@dirijen/protocol';
+import { RUNTIME_DEFAULTS } from './defaults.ts';
+import { truncateDigestMarkdown } from './recall/digest.ts';
+import { stringifyValue } from './text.ts';
 
-const DEFAULT_MAX_CHARS = 6000;
-const MIN_MAX_CHARS = 200;
-const THINKING_CHARS = 800;
-const TARGET_CHARS = 120;
-
-function stringify(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value === undefined) return '';
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
+const DEFAULT_MAX_CHARS = RUNTIME_DEFAULTS.digest.defaultMaxChars;
+const THINKING_CHARS = RUNTIME_DEFAULTS.digest.thinkingChars;
+const TARGET_CHARS = RUNTIME_DEFAULTS.digest.targetChars;
 
 /** The first present field of a tool input, stringified and clipped. */
 function inputField(input: unknown, ...keys: string[]): string {
   if (!isRecord(input)) return '';
   for (const key of keys) {
-    if (input[key] !== undefined) return stringify(input[key]).slice(0, TARGET_CHARS);
+    if (input[key] !== undefined) {
+      return stringifyValue(input[key], { nullText: 'null' }).slice(0, TARGET_CHARS);
+    }
   }
   return '';
 }
@@ -45,8 +39,9 @@ function searchableText(message: Message): string {
   const parts: string[] = [];
   for (const block of message.blocks) {
     if (block.type === 'text') parts.push(block.text);
-    else if (block.type === 'tool_call') parts.push(block.name, block.title ?? '', stringify(block.input));
-    else if (block.type === 'error') parts.push(block.message);
+    else if (block.type === 'tool_call') {
+      parts.push(block.name, block.title ?? '', stringifyValue(block.input, { nullText: 'null' }));
+    } else if (block.type === 'error') parts.push(block.message);
   }
   return parts.join('\n');
 }
@@ -61,8 +56,20 @@ function renderBlock(block: Block): string {
       return `- tool ${block.name}(${toolTarget(block)}) -> ${block.status}`;
     case 'error':
       return `- error: ${block.message}`;
-    default:
+    // Rendered generically in digests; enumerated explicitly so a new Block
+    // variant fails compile here instead of silently disappearing.
+    case 'diff':
+    case 'subagent':
+    case 'task':
+    case 'compaction':
+    case 'notice':
+    case 'retry':
+    case 'attention':
+    case 'plan':
+    case 'usage':
       return `- [${block.type}]`;
+    default:
+      return assertNever(block, 'unhandled digest block');
   }
 }
 
@@ -124,8 +131,7 @@ export function buildDigest(
   messages: Message[],
   opts: SessionDigestOpts = {},
 ): SessionDigest {
-  const maxChars =
-    opts.maxChars === undefined ? DEFAULT_MAX_CHARS : Math.max(MIN_MAX_CHARS, Math.floor(opts.maxChars));
+  const maxChars = opts.maxChars === undefined ? DEFAULT_MAX_CHARS : opts.maxChars;
   const selected = selectMessages(messages, opts);
   const updatedDate = new Date(session.updatedAt).toISOString().slice(0, 10);
   const header = [
@@ -136,17 +142,14 @@ export function buildDigest(
     `- cwd: ${session.cwd}`,
     `- updated: ${updatedDate}`,
   ].join('\n');
-  let markdown = [header, ...selected.map(renderMessage)].join('\n\n');
-  let truncated = false;
-  if (markdown.length > maxChars) {
-    markdown = `${markdown.slice(0, maxChars)}\n…[truncated]`;
-    truncated = true;
-  }
+  const rendered = [header, ...selected.map(renderMessage)].join('\n\n');
+  const limited = truncateDigestMarkdown(rendered, maxChars);
+  const markdown = limited.markdown;
+  const truncated = limited.truncated;
   return {
     sessionId: session.id,
     ...(session.title !== undefined ? { title: session.title } : {}),
     adapterId: session.adapterId,
-    cwd: session.cwd,
     updatedAt: session.updatedAt,
     markdown,
     chars: markdown.length,

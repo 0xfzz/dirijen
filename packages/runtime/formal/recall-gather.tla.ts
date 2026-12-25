@@ -5,20 +5,29 @@
  *
  * State: scenario preset and pass/fail result. Scenarios cover empty results,
  * explicit references (brief/adaptive-budget/duplicates/max cap), compaction
- * recovery, auto-search filters + dedupe, provider/ranker fail-open, and
- * abort cancellation.
- * Bounds: 9 scenarios.
+ * recovery, auto-search filters + dedupe, provider/ranker fail-open, abort
+ * cancellation, policy clock injection, and custom redactor injection.
+ * Bounds: 12 scenarios.
  * Properties: explicit references are included first and force-included;
  * duplicate ids are ignored; token budgets cap views; compaction recovery adds
  * one reference; auto-search excludes/config/scope filters drop candidates and
  * collapses duplicate cwd+title; provider/ranker failures fail open; aborted
- * signals abort with AbortError; maxSessions suppresses auto-search.
+ * signals abort with AbortError; maxSessions suppresses auto-search; policy
+ * `now` reaches the store search query and drives deterministic recency;
+ * an injected redactor redacts reference markdown.
  * Exclusions: exact scoring heuristics beyond exercised cases, real transcript
  * compilation (injected `compileFor`/provided minimal compiled fixture), UI.
  * @covers packages/runtime/src/recall/gather.ts
  */
-import type { Message, Session, SessionView, SessionViewOptions } from '@dirijen/protocol';
+import type {
+  Message,
+  Session,
+  SessionSearchQuery,
+  SessionView,
+  SessionViewOptions,
+} from '@dirijen/protocol';
 import { createGather } from '../src/recall/gather.ts';
+import { createRedactor, REDACTED } from '../src/redact.ts';
 import { compileTranscript, invalidateCompiledViews } from '../src/views/compiler.ts';
 
 type GatherScenario =
@@ -31,10 +40,13 @@ type GatherScenario =
   | 'auto_dedupe'
   | 'provider_fail'
   | 'abort'
-  | 'max_explicit';
+  | 'max_explicit'
+  | 'policy_now'
+  | 'custom_redactor';
 
 let scenario: GatherScenario = 'empty';
 let outcome: 'idle' | 'ok' | 'fail' = 'idle';
+let lastSearchNow: number | undefined;
 
 export const chooseGatherScenario = (next: GatherScenario) => {
   scenario = next;
@@ -147,6 +159,9 @@ export const runGatherScenario = async () => {
     if (scenario === 'explicit_adaptive_budget') {
       return viewOf(session.id, 'long adaptive body '.repeat(100), 500, kind);
     }
+    if (scenario === 'custom_redactor') {
+      return viewOf(session.id, 'summary hosttok_ABCDEFGH123 line', 5, kind);
+    }
     return viewOf(session.id, 'summary line', 5, kind);
   };
   const compileFor = async (session: Session) => compiledFixture(session.id);
@@ -162,19 +177,21 @@ export const runGatherScenario = async () => {
     score: 1,
     snippets: [{ seq: 1, role: 'assistant', excerpt: 'needle excerpt' }],
   });
-  const search = async () => {
+  const search = async (query: SessionSearchQuery) => {
     searchCalls += 1;
+    lastSearchNow = query.now;
     if (scenario === 'auto_dedupe') return [searchHit('s3', 'Duplicate'), searchHit('s4', 'Duplicate')];
     if (scenario === 'max_explicit') return [];
     return [searchHit('s4')];
   };
-  const makeGather = (depsValue: unknown) =>
+  const makeGather = (depsValue: unknown, policy?: unknown) =>
     createGather({
       deps: depsValue as never,
       viewFor: viewFor as never,
       compileFor: compileFor as never,
       detectCompaction: detectCompaction as never,
       search: search as never,
+      ...(policy !== undefined ? { policy: policy as never } : {}),
     });
 
   const signal =
@@ -291,6 +308,37 @@ export const runGatherScenario = async () => {
       } catch (error) {
         ok = (error as { name?: string }).name === 'AbortError';
       }
+    } else if (scenario === 'policy_now') {
+      lastSearchNow = undefined;
+      const gather = makeGather(deps, { now: () => 1_000_000, defaultMinScore: 0 });
+      const result = await gather({ session: s1, query: 'needle', config: {}, autoSearch: true });
+      const policyNow = lastSearchNow;
+      lastSearchNow = undefined;
+      const gatherOverride = makeGather(deps, { now: () => 1_000_000, defaultMinScore: 0 });
+      await gatherOverride({ session: s1, query: 'needle', config: {}, autoSearch: true, now: 777 });
+      ok = result.references.length === 1 && policyNow === 1_000_000 && lastSearchNow === 777;
+    } else if (scenario === 'custom_redactor') {
+      const redactor = createRedactor([
+        {
+          id: 'synthetic-host-token',
+          pattern: /hosttok_[A-Za-z0-9]{8,}/g,
+          replace: () => REDACTED,
+        },
+      ]);
+      const gather = makeGather({ ...deps, redactor });
+      const result = await gather({
+        session: s1,
+        query: '',
+        config: {},
+        explicit: [{ sessionId: 's1' }],
+        autoSearch: false,
+      });
+      const markdown = result.references[0]?.markdown ?? '';
+      ok =
+        result.references.length === 1 &&
+        !markdown.includes('hosttok_ABCDEFGH123') &&
+        markdown.includes(REDACTED) &&
+        result.redactionCount >= 1;
     } else {
       const gather = makeGather(deps);
       const result = await gather({

@@ -2,7 +2,8 @@
  * MODELED — mirrors the store lifecycle/transaction boundaries in
  * `packages/runtime/src/store.ts` (`createStore`: read-only vs writable open,
  * lock acquisition/release, in-memory session/request/event mutations, tail
- * retention, flush, idempotent close) with the SQL driver abstracted to
+ * retention, flush, idempotent close; bootstrap delegates to platform
+ * `openStateDatabase` with core schema/migrations and async ctx permissions) with the SQL driver abstracted to
  * state flags. In-memory row transformations and record decoding are directly
  * modeled by store-coalesce/store-delta/store-rows/store-validators models.
  * Direct import is blocked: `store.ts` imports `@dirijen/platform`, whose fs
@@ -20,7 +21,7 @@
  * store with a session; persistence only advances while writable and open.
  * Exclusions: actual SQL text/statements, FTS search execution, WAL checkpoint
  * behavior, filesystem modes, legacy migration details (store-migrate model).
- * @covers packages/runtime/src/store.ts
+ * @covers packages/runtime/src/store.ts packages/runtime/src/store/load.ts packages/runtime/src/store/queries.ts packages/runtime/src/store/statements.ts
  */
 type StoreMode = 'readonly' | 'writable';
 type LoadKind = 'missing' | 'empty' | 'rows';

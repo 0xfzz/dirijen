@@ -40,6 +40,12 @@ export interface Lifecycle {
    * throw escaped the `finally`.
    */
   settleState(session: Session, next: Session['state']): void;
+  /**
+   * Mark a session whose previous runtime stopped mid-turn as `unknown`.
+   * Routed through the FSM and bus event stream like every other state write;
+   * never throws because recovery is derived truth, not a caller decision.
+   */
+  recoverState(session: Session): void;
 }
 
 export function createLifecycle(deps: LifecycleDeps): Lifecycle {
@@ -70,5 +76,6 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     },
     setState: (session, next) => move(session, next, deps.strict),
     settleState: (session, next) => move(session, next, false, 'turn ended'),
+    recoverState: (session) => move(session, 'unknown', false, 'runtime restarted'),
   };
 }

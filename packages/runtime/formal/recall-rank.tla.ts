@@ -6,12 +6,13 @@
  * State: scenario preset and pass/fail result. Cases cover keyword pointers,
  * exclusion/scope filters, minScore, regex matching/scoring, native-only
  * search, and compile failure fail-open.
- * Bounds: 6 scenarios.
+ * Bounds: 9 scenarios.
  * Properties: keyword hits keep score/order, filter exclusions/scopes/minScore,
  * enrich snippets with pointers when compilation succeeds, and stay intact
  * when compilation fails; regex search scores by matched lines, respects
  * filters and limits, and redacts/limits snippets; native search only considers
- * unprojected native sessions and returns half-score hits.
+ * unprojected native sessions and returns half-score hits; the policy clock
+ * seeds `query.now` for store search while an explicit query.now wins.
  * Exclusions: store index internals, regex engine edge cases, real transcript
  * compilation.
  * @covers packages/runtime/src/recall/rank.ts
@@ -28,10 +29,12 @@ type RankScenario =
   | 'regex_filter'
   | 'native_search'
   | 'native_minscore'
+  | 'now_policy'
   | 'compile_fail';
 
 let scenario: RankScenario = 'keyword_enrich';
 let outcome: 'idle' | 'ok' | 'fail' = 'idle';
+let lastSearchNow: number | undefined;
 
 export const chooseRankScenario = (next: RankScenario) => {
   scenario = next;
@@ -115,8 +118,9 @@ export const runRankScenario = async () => {
   const deps = {
     listSessions: () => [s1, s2, s3],
     getSession: (id: string) => sessions.get(id),
-    searchStore: () => {
+    searchStore: (query: { now?: number }) => {
       searchCalls += 1;
+      lastSearchNow = query.now;
       return searchHits;
     },
     projectedMessages: () => (scenario === 'native_search' ? [] : [{ id: 'm', seq: 1 }]),
@@ -134,6 +138,7 @@ export const runRankScenario = async () => {
     return compiledOf(session.id, opts?.source ?? 'dirijen-log') as never;
   };
 
+  const policySearch = createRecallSearch({ deps, compileFor, policy: { now: () => 1_000_000 } });
   const search = createRecallSearch({ deps, compileFor });
 
   try {
@@ -206,7 +211,13 @@ export const runRankScenario = async () => {
       searchHits = [];
       const hits = await search({ q: 'needle', limit: 5, minScore: 2 });
       ok = hits.length === 0;
-    } else {
+    } else if (scenario === 'now_policy') {
+      lastSearchNow = undefined;
+      await policySearch({ q: 'needle', limit: 5 });
+      const policyNow = lastSearchNow;
+      await policySearch({ q: 'needle', limit: 5, now: 777 });
+      ok = policyNow === 1_000_000 && lastSearchNow === 777;
+    } else if (scenario === 'compile_fail') {
       const hits = await search({ q: 'needle', limit: 5 });
       ok = hits.length === 1 && hits[0]?.sessionId === 's1' && hits[0]?.snippets[0]?.pointer === undefined;
     }

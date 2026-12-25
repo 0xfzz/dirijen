@@ -50,6 +50,7 @@ const inertDeps = (): ReducerDeps => {
     touch: () => undefined,
     setState: () => undefined,
     settleState: () => undefined,
+    recoverState: () => undefined,
   };
   const models: ModelCatalog = {
     list: async () => [],

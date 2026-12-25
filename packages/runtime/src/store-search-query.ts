@@ -6,7 +6,12 @@ import type {
   SessionSearchQuery,
   SessionSnippet,
 } from '@dirijen/protocol';
-import { excerpt } from './store-search.ts';
+import { resolveSearchLimits, type SearchLimits } from './limits.ts';
+import { type RecallPolicy, resolveRecallPolicy } from './recall/config.ts';
+import { matchesSessionSearchQuery } from './session-filter.ts';
+import { STORE_SQL } from './store/queries.ts';
+import { excerptAround, expandedQueryTerms, queryTerms } from './text.ts';
+import { compileSafePattern } from './views/lower.ts';
 
 export interface SessionSearchDeps {
   readonly sessions: ReadonlyMap<string, Session>;
@@ -16,17 +21,33 @@ export interface SessionSearchDeps {
   readonly logWarning: (message: string, error: unknown) => void;
 }
 
-/** FTS-first session search with a chunk-scan fallback. */
-export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQuery): SessionSearchHit[] {
-  const { sessions, db, searchStmt, chunkListStmt, logWarning } = deps;
+export interface SessionSearchOptions {
+  readonly recallPolicy?: Partial<RecallPolicy>;
+  readonly searchLimits?: Partial<SearchLimits>;
+}
 
-  const rawLimit = query.limit !== undefined && Number.isFinite(query.limit) ? Math.floor(query.limit) : 10;
-  const limit = Math.min(50, Math.max(1, rawLimit));
-  const matchesFilters = (session: Session): boolean =>
-    (query.adapterId === undefined || session.adapterId === query.adapterId) &&
-    (query.cwd === undefined || session.cwd === query.cwd) &&
-    (query.excludeSessionId === undefined || session.id !== query.excludeSessionId);
-  const toHit = (session: Session, score: number, snippets: SessionSnippet[]): SessionSearchHit => ({
+interface SearchRow {
+  session_id: string;
+  seq: number;
+  role: string;
+  body: string;
+  rank: number;
+}
+
+interface ChunkRow {
+  session_id: string;
+  seq: number;
+  role: string;
+  content: string;
+}
+
+function clampLimit(limit: number | undefined, recall: RecallPolicy): number {
+  const raw = limit !== undefined && Number.isFinite(limit) ? Math.floor(limit) : recall.keywordDefaultLimit;
+  return Math.min(recall.keywordMaxLimit, Math.max(1, raw));
+}
+
+function toHit(session: Session, score: number, snippets: SessionSnippet[]): SessionSearchHit {
+  return {
     sessionId: session.id,
     adapterId: session.adapterId,
     title: session.title ?? null,
@@ -35,7 +56,32 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
     nativeId: session.nativeId ?? null,
     score,
     snippets,
-  });
+  };
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  if (needle === '') return 0;
+  let total = 0;
+  let pos = haystack.indexOf(needle);
+  while (pos !== -1) {
+    total += 1;
+    pos = haystack.indexOf(needle, pos + needle.length);
+  }
+  return total;
+}
+
+/** FTS-first session search with regex, chunk-scan, and metadata fallbacks. */
+export function runSessionSearch(
+  deps: SessionSearchDeps,
+  query: SessionSearchQuery,
+  options: SessionSearchOptions = {},
+): SessionSearchHit[] {
+  const { sessions, db, searchStmt, chunkListStmt, logWarning } = deps;
+  const RECALL = resolveRecallPolicy(options.recallPolicy);
+  const SEARCH = resolveSearchLimits(options.searchLimits);
+  const limit = clampLimit(query.limit, RECALL);
+  const matchesFilters = (session: Session): boolean => matchesSessionSearchQuery(session, query);
+
   const recent = (): SessionSearchHit[] =>
     [...sessions.values()]
       .filter(matchesFilters)
@@ -43,22 +89,18 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
       .slice(0, limit)
       .map((session) => toHit(session, 0, []));
 
+  if (query.mode === 'regex' || (query.mode === undefined && query.pattern !== undefined)) {
+    return regexSessionSearch({ sessions, chunkListStmt }, query, limit, RECALL);
+  }
+
   const rawQuery = query.q ?? '';
-  if (query.mode === 'regex') return [];
   if (rawQuery.trim() === '') return recent();
-  const terms = rawQuery.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const terms = queryTerms(rawQuery, {
+    minLength: 1,
+    maxTerms: Number.MAX_SAFE_INTEGER,
+  });
   if (terms.length === 0) return recent();
-  const expanded = [
-    ...new Set(
-      terms.flatMap((term) => {
-        const parts = term
-          .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-          .split(/[_\s]+/)
-          .filter((part) => part !== '');
-        return parts.length > 0 ? [term, ...parts] : [term];
-      }),
-    ),
-  ];
+  const expanded = expandedQueryTerms(rawQuery);
 
   // Primary path: the FTS5 index, when this database has one. A plain
   // quoted-term MATCH (verified against the bundled SQLite builds);
@@ -66,15 +108,8 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
   const stmt = searchStmt;
   if (stmt && db) {
     try {
-      interface SearchRow {
-        session_id: string;
-        seq: number;
-        role: string;
-        body: string;
-        rank: number;
-      }
       const quoted = terms.map((term) => `"${term.replace(/"/g, '""')}"`);
-      const fetchLimit = Math.min(500, limit * 10);
+      const fetchLimit = Math.min(SEARCH.ftsFetchLimitCap, limit * SEARCH.ftsFetchLimitMultiplier);
       const runFts = (match: string): SessionSearchHit[] => {
         const rows = stmt.all(match, fetchLimit) as SearchRow[];
         const grouped = new Map<string, { session: Session; bestRank: number; rows: SearchRow[] }>();
@@ -93,8 +128,8 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
               session,
               Math.round(-bestRank * 10000) / 10000,
               groupedRows
-                .slice(0, 3)
-                .map((row) => ({ seq: row.seq, role: row.role, excerpt: excerpt(row.body, terms) })),
+                .slice(0, RECALL.maxSnippetsPerHit)
+                .map((row) => ({ seq: row.seq, role: row.role, excerpt: excerptAround(row.body, terms) })),
             ),
           );
       };
@@ -115,18 +150,8 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
     }
   }
 
-  const countTerm = (haystack: string, needle: string): number => {
-    if (needle === '') return 0;
-    let total = 0;
-    let pos = haystack.indexOf(needle);
-    while (pos !== -1) {
-      total += 1;
-      pos = haystack.indexOf(needle, pos + needle.length);
-    }
-    return total;
-  };
   const scoreText = (lower: string): number =>
-    terms.reduce((total, term) => total + countTerm(lower, term.toLowerCase()), 0);
+    terms.reduce((total, term) => total + countOccurrences(lower, term.toLowerCase()), 0);
 
   // Fallback: a plain scan over the chunk table (or, with no chunks at
   // all, over session metadata), scored by substring occurrences.
@@ -143,14 +168,8 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
         .sort((a, b) => b.score - a.score || b.session.updatedAt - a.session.updatedAt)
         .slice(0, limit);
       return scored.map(({ session, score, text }) =>
-        toHit(session, score, [{ seq: 0, role: 'session', excerpt: excerpt(text, terms) }]),
+        toHit(session, score, [{ seq: 0, role: 'session', excerpt: excerptAround(text, terms) }]),
       );
-    }
-    interface ChunkRow {
-      session_id: string;
-      seq: number;
-      role: string;
-      content: string;
     }
     const grouped = new Map<string, { session: Session; score: number; snippets: SessionSnippet[] }>();
     for (const row of chunkListStmt.all() as ChunkRow[]) {
@@ -161,18 +180,18 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
       const existing = grouped.get(row.session_id);
       if (existing) {
         existing.score += score;
-        if (existing.snippets.length < 3) {
+        if (existing.snippets.length < RECALL.maxSnippetsPerHit) {
           existing.snippets.push({
             seq: row.seq,
             role: row.role,
-            excerpt: excerpt(row.content, terms),
+            excerpt: excerptAround(row.content, terms),
           });
         }
       } else {
         grouped.set(row.session_id, {
           session,
           score,
-          snippets: [{ seq: row.seq, role: row.role, excerpt: excerpt(row.content, terms) }],
+          snippets: [{ seq: row.seq, role: row.role, excerpt: excerptAround(row.content, terms) }],
         });
       }
     }
@@ -184,6 +203,78 @@ export function runSessionSearch(deps: SessionSearchDeps, query: SessionSearchQu
   return fallbackHits();
 }
 
+/**
+ * Regex search over indexed chunks (or session metadata when no chunk table
+ * exists), using the same safe-pattern compiler and excerpt rules as recall.
+ */
+function regexSessionSearch(
+  deps: Pick<SessionSearchDeps, 'sessions' | 'chunkListStmt'>,
+  query: SessionSearchQuery,
+  limit: number,
+  RECALL: RecallPolicy,
+): SessionSearchHit[] {
+  const { sessions, chunkListStmt } = deps;
+  const patternText = query.pattern ?? query.q ?? '';
+  const regex = compileSafePattern(patternText);
+  const terms = queryTerms(patternText.replace(/[\\^$.*+?()[\]{}|]/g, ' '));
+  const filters = (session: Session): boolean =>
+    matchesSessionSearchQuery(session, query, {
+      useScope: query.scope !== undefined,
+      normalizeCwd: true,
+    });
+  const candidates = [...sessions.values()]
+    .filter(filters)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, RECALL.regexCandidateLimit);
+
+  const chunksBySession = new Map<string, ChunkRow[]>();
+  if (chunkListStmt) {
+    for (const row of chunkListStmt.all() as ChunkRow[]) {
+      const rows = chunksBySession.get(row.session_id);
+      if (rows) rows.push(row);
+      else chunksBySession.set(row.session_id, [row]);
+    }
+  }
+
+  const hits: SessionSearchHit[] = [];
+  for (const session of candidates) {
+    const rows = chunksBySession.get(session.id);
+    const snippets: SessionSnippet[] = [];
+    let score = 0;
+    if (rows !== undefined && rows.length > 0) {
+      for (const row of rows) {
+        for (const line of row.content.split('\n')) {
+          regex.lastIndex = 0;
+          if (!regex.test(line)) continue;
+          score += 1;
+          if (snippets.length < RECALL.maxSnippetsPerHit) {
+            snippets.push({
+              seq: row.seq,
+              role: row.role,
+              excerpt: excerptAround(line, terms),
+            });
+          }
+        }
+      }
+    } else if (chunkListStmt === null) {
+      const line = `${session.title ?? ''} ${session.cwd} ${session.adapterId}`;
+      regex.lastIndex = 0;
+      if (regex.test(line)) {
+        score = 1;
+        snippets.push({
+          seq: 0,
+          role: 'session',
+          excerpt: excerptAround(line, terms),
+        });
+      }
+    }
+    if (score === 0) continue;
+    if (query.minScore !== undefined && score < query.minScore) continue;
+    hits.push(toHit(session, score, snippets));
+  }
+  return hits.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt).slice(0, limit);
+}
+
 /** Read the recall index diagnostics for the SQLite store. */
 export function collectRecallStats(db: SqlDatabase | null, sessionCount: number): RecallStats {
   let chunks = 0;
@@ -191,17 +282,13 @@ export function collectRecallStats(db: SqlDatabase | null, sessionCount: number)
   const sources: Record<string, number> = {};
   if (db) {
     try {
-      const countRow = db.prepare('SELECT COUNT(*) AS n FROM core_search_chunks').get() as
-        | { n?: number }
-        | undefined;
+      const countRow = db.prepare(STORE_SQL.countSearchChunks).get() as { n?: number } | undefined;
       chunks = countRow?.n ?? 0;
     } catch {
       /* table absent on a legacy database */
     }
     try {
-      const versionRow = db.prepare("SELECT value FROM core_meta WHERE key = 'search_index_version'").get() as
-        | { value?: string }
-        | undefined;
+      const versionRow = db.prepare(STORE_SQL.searchIndexVersion).get() as { value?: string } | undefined;
       if (versionRow?.value !== undefined) {
         const parsed = Number(versionRow.value);
         if (Number.isFinite(parsed)) indexVersion = parsed;

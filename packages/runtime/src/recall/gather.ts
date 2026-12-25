@@ -17,12 +17,13 @@ import type {
   SessionViewOptions,
 } from '@dirijen/protocol';
 import type { RecallRuntimeDeps } from '../recall-runtime.ts';
-import { redactSecrets } from '../redact.ts';
+import { DEFAULT_REDACTOR } from '../redact.ts';
+import { matchesRecallConfig } from '../session-filter.ts';
 import { buildSessionView } from '../views/compiler.ts';
 import type { CompiledTranscript } from '../views/ir.ts';
 import { hashText } from '../views/tokenizer.ts';
 import { awaitWithSignal, recallAbortError, throwIfAborted } from './abort.ts';
-import { inScope, normalizeCwd } from './config.ts';
+import { normalizeCwd, type RecallPolicy, resolveRecallPolicy } from './config.ts';
 import { escapeUntrusted, hasSubstantiveExplicitQuery, substantiveQueryTerms } from './query.ts';
 import type { GatheredReference, GatherResult } from './types.ts';
 
@@ -39,10 +40,14 @@ export interface GatherRuntimeDeps {
   ) => Promise<CompiledTranscript>;
   readonly detectCompaction: (session: Session, signal?: AbortSignal) => Promise<boolean>;
   readonly search: (query: SessionSearchQuery) => Promise<SessionSearchHit[]>;
+  /** Resolved policy defaults; direct callers inherit {@link DEFAULT_RECALL_POLICY}. */
+  readonly policy?: Partial<RecallPolicy>;
 }
 
 export function createGather(ctx: GatherRuntimeDeps) {
   const { deps, viewFor, compileFor, detectCompaction, search } = ctx;
+  const policy = resolveRecallPolicy(ctx.policy);
+  const redactor = deps.redactor ?? DEFAULT_REDACTOR;
   const gather = async (input: {
     session: Session;
     query: string;
@@ -53,23 +58,29 @@ export function createGather(ctx: GatherRuntimeDeps) {
     scope?: RecallScope;
     includeRecovery?: boolean;
     autoSearch?: boolean;
+    /** Deterministic clock in epoch ms; defaults to the injected policy/deps clock. */
+    now?: number;
     signal?: AbortSignal;
   }): Promise<GatherResult> => {
     const signal = input.signal;
     throwIfAborted(signal);
-    const scope = input.scope ?? input.config.scope ?? 'cwd';
+    const RECALL = policy;
+    const scope = input.scope ?? input.config.scope ?? RECALL.defaultScope;
     const maxSessions = Math.min(
-      8,
-      Math.max(1, Math.floor(input.maxSessions ?? input.config.maxSessions ?? 2)),
+      RECALL.maxSessionsCap,
+      Math.max(1, Math.floor(input.maxSessions ?? input.config.maxSessions ?? RECALL.defaultMaxSessions)),
     );
-    const maxTokens = Math.max(120, Math.floor(input.maxTokens ?? input.config.maxTokens ?? 1200));
+    const maxTokens = Math.max(
+      RECALL.minMaxTokens,
+      Math.floor(input.maxTokens ?? input.config.maxTokens ?? RECALL.defaultMaxTokens),
+    );
     const query = input.query.trim();
     const autoTerms = substantiveQueryTerms(query);
     const references: GatheredReference[] = [];
     const used = new Set<string>();
     let totalTokens = 0;
     let redactionCount = 0;
-    const remaining = (): number => Math.max(80, maxTokens - totalTokens);
+    const remaining = (): number => Math.max(RECALL.minRemainingTokens, maxTokens - totalTokens);
 
     const addReference = async (
       target: Session,
@@ -113,13 +124,13 @@ export function createGather(ctx: GatherRuntimeDeps) {
         view = capped;
       }
       if (markdown.trim() === '') return false;
-      const viewRedacted = redactSecrets(markdown);
+      const viewRedacted = redactor.redact(markdown);
       redactionCount += (view.redactionCount ?? 0) + viewRedacted.count;
       const safeMarkdown = escapeUntrusted(viewRedacted.text);
-      const pointers = view.pointers.slice(0, 20);
+      const pointers = view.pointers.slice(0, RECALL.maxPointersPerReference);
       const reference: RecallReference = {
         sessionId: target.id,
-        ...(target.title !== undefined ? { title: escapeUntrusted(redactSecrets(target.title).text) } : {}),
+        ...(target.title !== undefined ? { title: escapeUntrusted(redactor.redact(target.title).text) } : {}),
         adapterId: target.adapterId,
         updatedAt: target.updatedAt,
         view: view.view,
@@ -143,7 +154,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
 
     // Explicit server-resolved references are included first and force-included.
     const explicitRefs = input.explicit ?? [];
-    const explicitBudget = Math.max(120, Math.floor((maxTokens * 0.85) / Math.max(1, explicitRefs.length)));
+    const explicitBudget = Math.max(
+      RECALL.minMaxTokens,
+      Math.floor((maxTokens * RECALL.explicitBudgetShare) / Math.max(1, explicitRefs.length)),
+    );
     for (const ref of explicitRefs) {
       throwIfAborted(signal);
       const target = deps.getSession(ref.sessionId);
@@ -160,7 +174,7 @@ export function createGather(ctx: GatherRuntimeDeps) {
         ...((viewKind === 'adaptive' || viewKind === 'transposed') && effectiveQuery !== undefined
           ? { query: effectiveQuery }
           : {}),
-        maxTokens: Math.max(120, Math.floor(ref.maxTokens ?? explicitBudget)),
+        maxTokens: Math.max(RECALL.minMaxTokens, Math.floor(ref.maxTokens ?? explicitBudget)),
       };
       const candidate: RecallPreviewCandidate = {
         sessionId: target.id,
@@ -168,7 +182,7 @@ export function createGather(ctx: GatherRuntimeDeps) {
         adapterId: target.adapterId,
         cwd: target.cwd,
         updatedAt: target.updatedAt,
-        score: 100,
+        score: RECALL.explicitScore,
         reason: 'explicit reference',
         snippets: [],
       };
@@ -190,7 +204,7 @@ export function createGather(ctx: GatherRuntimeDeps) {
           adapterId: target.adapterId,
           cwd: target.cwd,
           updatedAt: target.updatedAt,
-          score: 50,
+          score: RECALL.compactionRecoveryScore,
           reason: 'compaction recovery',
           snippets: [],
         };
@@ -199,7 +213,10 @@ export function createGather(ctx: GatherRuntimeDeps) {
           {
             view: 'adaptive',
             query,
-            maxTokens: Math.max(120, Math.floor(Math.min(remaining(), maxTokens / 2))),
+            maxTokens: Math.max(
+              RECALL.minMaxTokens,
+              Math.floor(Math.min(remaining(), maxTokens * RECALL.compactionRecoveryShare)),
+            ),
           },
           candidate,
         );
@@ -215,32 +232,20 @@ export function createGather(ctx: GatherRuntimeDeps) {
     }
 
     const autoQuery = autoTerms.join(' ');
+    const now = input.now ?? RECALL.now?.() ?? deps.now();
     const storeQuery: SessionSearchQuery = {
       q: autoQuery,
-      limit: 20,
+      limit: RECALL.autoSearchFetchLimit,
       excludeSessionId: input.session.id,
+      now,
       ...(scope === 'cwd' ? { cwd: input.session.cwd } : {}),
     };
     let hits = await awaitWithSignal(search(storeQuery), signal);
     throwIfAborted(signal);
     hits = hits.filter((hit) => {
-      if (input.config.exclude?.sessionIds?.includes(hit.sessionId)) return false;
-      if (
-        input.config.include?.adapterIds !== undefined &&
-        !input.config.include.adapterIds.includes(hit.adapterId)
-      ) {
-        return false;
-      }
-      if (
-        input.config.include?.sessionIds !== undefined &&
-        !input.config.include.sessionIds.includes(hit.sessionId)
-      ) {
-        return false;
-      }
       const session = deps.getSession(hit.sessionId);
       if (session === undefined) return false;
-      if (!inScope(session.cwd, input.session.cwd, scope)) return false;
-      return true;
+      return matchesRecallConfig(session, input.config, { currentCwd: input.session.cwd, scope });
     });
 
     const providerContext: RecallProviderContext = {
@@ -264,21 +269,16 @@ export function createGather(ctx: GatherRuntimeDeps) {
         throwIfAborted(signal);
         for (const candidate of candidates) {
           const target = deps.getSession(candidate.sessionId);
-          if (target === undefined || target.id === input.session.id) continue;
-          if (input.config.exclude?.sessionIds?.includes(target.id)) continue;
+          if (target === undefined) continue;
           if (
-            input.config.include?.adapterIds !== undefined &&
-            !input.config.include.adapterIds.includes(target.adapterId)
+            !matchesRecallConfig(target, input.config, {
+              currentCwd: input.session.cwd,
+              scope,
+              skipSessionId: input.session.id,
+            })
           ) {
             continue;
           }
-          if (
-            input.config.include?.sessionIds !== undefined &&
-            !input.config.include.sessionIds.includes(target.id)
-          ) {
-            continue;
-          }
-          if (!inScope(target.cwd, input.session.cwd, scope)) continue;
           providerRanked.push({
             hit: {
               sessionId: target.id,
@@ -303,7 +303,6 @@ export function createGather(ctx: GatherRuntimeDeps) {
       }
     }
 
-    const now = deps.now();
     const currentCwd = normalizeCwd(input.session.cwd);
     const ranked: Array<{
       hit: SessionSearchHit;
@@ -316,21 +315,25 @@ export function createGather(ctx: GatherRuntimeDeps) {
       const matchedTerms = autoTerms.filter((term) =>
         hit.snippets.some((snippet) => snippet.excerpt.toLowerCase().includes(term)),
       ).length;
-      const ageDays = session !== undefined ? Math.max(0, (now - hit.updatedAt) / 86_400_000) : 30;
-      const recency = 1 / (1 + ageDays * 0.1);
-      const scopeBoost = session !== undefined && normalizeCwd(session.cwd) === currentCwd ? 2 : 0.25;
+      const ageDays =
+        session !== undefined ? Math.max(0, (now - hit.updatedAt) / RECALL.daysMs) : RECALL.defaultAgeDays;
+      const recency = 1 / (1 + ageDays * RECALL.recencyDecayPerDay);
+      const scopeBoost =
+        session !== undefined && normalizeCwd(session.cwd) === currentCwd
+          ? RECALL.scopeBoostSameCwd
+          : RECALL.scopeBoostOther;
       const lineage =
         session !== undefined &&
         (session.parentSessionId === input.session.id ||
           input.session.parentSessionId === session.id ||
           (session.forkFrom !== null && input.session.forkFrom === session.forkFrom))
-          ? 0.5
+          ? RECALL.lineageBoost
           : 0;
-      const base = Math.max(hit.score, matchedTerms * 0.5);
+      const base = Math.max(hit.score, matchedTerms * RECALL.termMatchScore);
       const score = base + recency + scopeBoost + lineage;
       return { hit, session, score, matchedTerms };
     });
-    const minScore = input.config.minScore ?? 0.05;
+    const minScore = input.config.minScore ?? RECALL.defaultMinScore;
     let filtered = ranked
       .filter(
         (item) =>
@@ -392,14 +395,17 @@ export function createGather(ctx: GatherRuntimeDeps) {
       throwIfAborted(signal);
       const target = item.session;
       if (target === undefined) continue;
-      const perSession = Math.max(120, Math.floor(remaining() / Math.max(1, autoSlots - references.length)));
+      const perSession = Math.max(
+        RECALL.minMaxTokens,
+        Math.floor(remaining() / Math.max(1, autoSlots - references.length)),
+      );
       const candidate: RecallPreviewCandidate = {
         sessionId: target.id,
         ...(target.title !== undefined ? { title: target.title } : {}),
         adapterId: target.adapterId,
         cwd: target.cwd,
         updatedAt: target.updatedAt,
-        score: Math.round(item.score * 1000) / 1000,
+        score: Math.round(item.score * RECALL.scoreRoundingFactor) / RECALL.scoreRoundingFactor,
         reason: item.reason ?? `matched ${item.matchedTerms} term${item.matchedTerms === 1 ? '' : 's'}`,
         snippets: item.hit.snippets,
       };

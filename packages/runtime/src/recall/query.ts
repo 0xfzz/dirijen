@@ -1,13 +1,10 @@
 /**
- * Recall query-term extraction, stopwords, and snippet/excerpt helpers.
+ * Recall query stopwords and explicit-query helpers; shared token/excerpt
+ * helpers live in `../text.ts`.
  */
-export function queryTerms(text: string): string[] {
-  const terms = text.match(/[\p{L}\p{N}_]+/gu) ?? [];
-  return [...new Set(terms.filter((term) => term.length >= 2).map((term) => term.toLowerCase()))].slice(
-    0,
-    12,
-  );
-}
+import { queryTerms } from '../text.ts';
+
+export { queryTerms };
 
 export function substantiveQueryTerms(text: string): string[] {
   return queryTerms(text).filter((term) => !QUERY_STOPWORDS.has(term));
@@ -154,22 +151,4 @@ export function escapeUntrusted(text: string): string {
     /<(\/?)\s*(dirijen_recalled_sessions|dirijen_recall_instructions|session|instruction)\b/gi,
     '‹$1$2',
   );
-}
-
-export function snippetExcerpt(text: string, terms: readonly string[]): string {
-  const lower = text.toLowerCase();
-  let at = -1;
-  let length = 0;
-  for (const term of terms) {
-    const found = lower.indexOf(term);
-    if (found >= 0 && (at === -1 || found < at)) {
-      at = found;
-      length = term.length;
-    }
-  }
-  const centre = Math.max(at, 0);
-  const start = Math.max(0, centre - 80);
-  const end = Math.min(text.length, centre + Math.max(length, 80) + 80);
-  const collapsed = text.slice(start, end).replace(/\s+/g, ' ').trim().slice(0, 220);
-  return `${start > 0 ? '…' : ''}${collapsed}${end < text.length ? '…' : ''}`;
 }

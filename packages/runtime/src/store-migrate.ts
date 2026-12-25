@@ -6,6 +6,7 @@
 import { readJsonFrom, type SqlDatabase, type SqlStatement } from '@dirijen/platform';
 import type { AdapterCtx, Session, StreamItem } from '@dirijen/protocol';
 import { RingBuffer } from './ring-buffer.ts';
+import { STORE_SQL } from './store/queries.ts';
 import {
   decodePendingAttentionRecord,
   decodeSessionRecord,
@@ -64,9 +65,10 @@ export interface MigrateLegacyOptions {
 /** Import legacy JSON/NDJSON state files into SQLite when all core tables are empty. */
 export async function migrateLegacyState(opts: MigrateLegacyOptions): Promise<void> {
   const { ctx, db, dir, retain, upsertSessionStmt, upsertAttentionStmt, insertEventStmt } = opts;
-  const sessionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_sessions').get() as { n: number }).n;
-  const attentionCount = (db.prepare('SELECT COUNT(*) AS n FROM core_attention').get() as { n: number }).n;
-  const eventCount = (db.prepare('SELECT COUNT(*) AS n FROM core_events').get() as { n: number }).n;
+  const count = (sql: string): number => (db.prepare(sql).get() as { n?: number } | undefined)?.n ?? 0;
+  const sessionCount = count(STORE_SQL.countSessions);
+  const attentionCount = count(STORE_SQL.countAttention);
+  const eventCount = count(STORE_SQL.countEvents);
 
   if (sessionCount !== 0 || attentionCount !== 0 || eventCount !== 0) return;
 

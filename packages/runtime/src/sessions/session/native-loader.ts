@@ -11,6 +11,8 @@ export interface NativeLoaderOptions {
   readonly registry: Registry;
   readonly stateDir?: string;
   readonly env?: Record<string, string>;
+  readonly nativeHistoryMaxPages?: number;
+  readonly nativeHistoryPageLimit?: number;
 }
 
 export function createNativeLoader(
@@ -23,5 +25,7 @@ export function createNativeLoader(
       getAdapter: (adapterId) => registry.get(adapterId) as AgentAdapter,
       ...(opts.stateDir !== undefined ? { artifactDir: join(opts.stateDir, 'recall-artifacts') } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
+      ...(opts.nativeHistoryMaxPages !== undefined ? { maxPages: opts.nativeHistoryMaxPages } : {}),
+      ...(opts.nativeHistoryPageLimit !== undefined ? { pageLimit: opts.nativeHistoryPageLimit } : {}),
     });
 }

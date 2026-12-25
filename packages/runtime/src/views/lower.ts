@@ -3,12 +3,14 @@
  * truncates or annotates existing nodes; full-view line numbers never change.
  */
 import { DirijenError, errorMessage } from '@dirijen/protocol';
+import { RUNTIME_DEFAULTS } from '../defaults.ts';
+import { patternQueryTerms } from '../text.ts';
 import { type CompiledTranscript, emitNodes, type IrNode, SEP, type SectionRole, walkNodes } from './ir.ts';
 import { countTokens, truncateTokens } from './tokenizer.ts';
 
-export const DEFAULT_TRUNCATE_ASSISTANT = 128;
-export const DEFAULT_TRUNCATE_USER = 256;
-const MAX_PATTERN_LENGTH = 500;
+export const DEFAULT_TRUNCATE_ASSISTANT = RUNTIME_DEFAULTS.views.truncateAssistant;
+export const DEFAULT_TRUNCATE_USER = RUNTIME_DEFAULTS.views.truncateUser;
+const MAX_PATTERN_LENGTH = RUNTIME_DEFAULTS.views.maxPatternLength;
 
 export function pointerRef(sessionId: string, startLine: number, endLine: number): string {
   return endLine <= startLine ? `${sessionId}:L${startLine}` : `${sessionId}:L${startLine}-L${endLine}`;
@@ -57,12 +59,16 @@ function sectionRange(nodes: readonly IrNode[], sec: number): { start: number; e
 }
 
 /** Guard a user-supplied regex before compiling (bounded length, no nested quantifiers). */
-export function compileSafePattern(pattern: string, flags = ''): RegExp {
+export function compileSafePattern(
+  pattern: string,
+  flags = '',
+  maxPatternLength: number = MAX_PATTERN_LENGTH,
+): RegExp {
   if (typeof pattern !== 'string' || pattern.length === 0) {
     throw new DirijenError('INVALID_STATE', 'search pattern is empty');
   }
-  if (pattern.length > MAX_PATTERN_LENGTH) {
-    throw new DirijenError('INVALID_STATE', `search pattern exceeds ${MAX_PATTERN_LENGTH} characters`);
+  if (pattern.length > maxPatternLength) {
+    throw new DirijenError('INVALID_STATE', `search pattern exceeds ${maxPatternLength} characters`);
   }
   if (pattern.includes('\0')) throw new DirijenError('INVALID_STATE', 'search pattern contains a NUL byte');
   // Reject the common nested-quantifier backtracking shapes before execution.
@@ -82,15 +88,16 @@ function escapeRegex(value: string): string {
 }
 
 /** Build the effective matcher from either `grep` (regex) or `query` (keyword terms). */
-export function patternFor(opts: { grep?: string; query?: string }): RegExp | undefined {
-  if (opts.grep !== undefined && opts.grep !== '') return compileSafePattern(opts.grep);
+export function patternFor(
+  opts: { grep?: string; query?: string },
+  maxPatternLength: number = MAX_PATTERN_LENGTH,
+): RegExp | undefined {
+  if (opts.grep !== undefined && opts.grep !== '') return compileSafePattern(opts.grep, '', maxPatternLength);
   const query = opts.query?.trim();
   if (!query) return undefined;
-  const terms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
-  const useful = terms.filter((term) => term.length >= 2);
-  const chosen = useful.length > 0 ? useful : terms;
+  const chosen = patternQueryTerms(query);
   if (chosen.length === 0) return undefined;
-  return compileSafePattern([...new Set(chosen)].map(escapeRegex).join('|'), 'i');
+  return compileSafePattern(chosen.map(escapeRegex).join('|'), 'i', maxPatternLength);
 }
 
 function sectionRoles(nodes: readonly IrNode[]): Map<number, SectionRole> {

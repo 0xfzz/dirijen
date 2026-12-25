@@ -22,8 +22,9 @@
 import type { AgentEvent, DirijenEvent, EventFilter, RuntimeEvent, StreamItem } from '@dirijen/protocol';
 import { toDirijenEvent } from '@dirijen/protocol';
 import { Effect, Exit, Option, Queue } from 'effect';
-import { DEFAULT_HISTORY_LIMIT } from './defaults.ts';
+import { DEFAULT_HISTORY_LIMIT, RUNTIME_DEFAULTS } from './defaults.ts';
 import { RingBuffer } from './ring-buffer.ts';
+import { firstIndexAfterSeq } from './sequence.ts';
 
 export interface PublishAgent {
   sessionId: string;
@@ -93,18 +94,8 @@ const matches = (item: StreamItem, filter: EventFilter | undefined): boolean => 
 const isLagged = (item: StreamItem): boolean =>
   item.stream === 'runtime' && item.event.type === 'stream.lagged';
 
-/** First index in a `seq`-ordered ring whose `seq` is strictly greater than `since`. */
-const firstIndexAfter = (buffer: RingBuffer<StreamItem>, since: number): number => {
-  let lo = 0;
-  let hi = buffer.size;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    const item = buffer.at(mid);
-    if (item !== undefined && item.seq <= since) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-};
+const firstIndexAfter = (buffer: RingBuffer<StreamItem>, since: number): number =>
+  firstIndexAfterSeq({ length: buffer.size, at: (index) => buffer.at(index) }, since);
 
 const collectMatching = (
   buffer: RingBuffer<StreamItem>,
@@ -121,7 +112,10 @@ const collectMatching = (
 
 export function createBus(opts: BusOptions = {}): Bus {
   const historyLimit = Math.max(1, Math.floor(opts.historyLimit ?? DEFAULT_HISTORY_LIMIT));
-  const subscriberLimit = Math.max(1, Math.floor(opts.subscriberLimit ?? 2_000));
+  const subscriberLimit = Math.max(
+    1,
+    Math.floor(opts.subscriberLimit ?? RUNTIME_DEFAULTS.bus.subscriberLimit),
+  );
   const now = opts.now ?? Date.now;
 
   const log = new RingBuffer<StreamItem>(historyLimit);

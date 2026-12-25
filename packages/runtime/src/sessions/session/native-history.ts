@@ -4,12 +4,17 @@
  * owns adapter lookup, pagination, cursor stop, and fail-open error handling.
  */
 import type { AdapterCtx, AgentAdapter, Message, Session } from '@dirijen/protocol';
+import { RUNTIME_DEFAULTS } from '../../defaults.ts';
 
 export interface NativeHistoryCoreDeps {
   readonly log: AdapterCtx['log'];
   readonly getAdapter: (adapterId: string) => AgentAdapter;
   readonly env?: Record<string, string>;
   readonly artifactDir?: string;
+  /** Maximum pages fetched from one native transcript; defaults to RUNTIME_DEFAULTS. */
+  readonly maxPages?: number;
+  /** Requested page size; defaults to RUNTIME_DEFAULTS. */
+  readonly pageLimit?: number;
 }
 
 export async function loadNativeHistory(
@@ -27,13 +32,15 @@ export async function loadNativeHistory(
   try {
     const all: Message[] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 20; page += 1) {
+    const maxPages = deps.maxPages ?? RUNTIME_DEFAULTS.recall.nativeHistoryMaxPages;
+    const pageLimit = deps.pageLimit ?? RUNTIME_DEFAULTS.recall.nativeHistoryPageLimit;
+    for (let page = 0; page < maxPages; page += 1) {
       const result = await adapter.readNativeHistory({
         nativeId: session.nativeId,
         cwd: session.cwd,
         ...(deps.env !== undefined ? { env: deps.env } : {}),
         ...(cursor !== undefined ? { cursor } : {}),
-        limit: 200,
+        limit: pageLimit,
         ...(deps.artifactDir !== undefined ? { artifactDir: deps.artifactDir } : {}),
       });
       all.unshift(...result.messages);

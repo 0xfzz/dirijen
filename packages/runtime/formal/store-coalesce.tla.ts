@@ -5,7 +5,8 @@
  * observer row/request for `s2` proving cross-session isolation. MODELED flush
  * rules mirror `store.ts` `putSession`/`touchSession`/`deleteSession`/
  * `flushDirtySessions` behavior around `readOnly`/`closed`/unloaded modes and
- * the microtask scheduling.
+ * the microtask scheduling; production scheduling/persist batching lives in
+ * `src/store/coalesce.ts`.
  *
  * State: `hasS1`, `verS1` (1|2; 1 sentinel when absent), `dirtyS1`, `reqS1`,
  * observer row `hasS2/verS2/dirtyS2/reqS2` (must stay constant), `storeMode`

@@ -4,6 +4,8 @@
  * but not counted), and a readable nested-input emitter.
  */
 
+import { stringifyValue } from '../text.ts';
+
 const ANSI_RE = new RegExp(`${String.fromCharCode(0x1b)}(?:[@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~])`, 'g');
 const CTRL_RE = new RegExp(
   `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
@@ -50,25 +52,15 @@ export function truncateTokens(text: string, limit: number | undefined, ref = ''
   return `${tokens.slice(0, cut).join('')}${ref ? `...(truncated from ${ref})` : '...(truncated)'}`;
 }
 
-function scalar(value: unknown): string {
-  if (value === null) return 'None';
-  if (value === undefined) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
-
 /**
  * Readable indented representation of a tool input/value. Nested objects indent
  * by two spaces, arrays use `-` entries, and multiline strings use YAML-like
  * `|` blocks so line coordinates stay stable.
  */
 export function emitDict(value: unknown, indent = 0): string {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return scalar(value);
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return stringifyValue(value, { nullText: 'None' });
+  }
   const record = value as Record<string, unknown>;
   const parts: string[] = [];
   const prefix = ' '.repeat(indent);
@@ -83,11 +75,11 @@ export function emitDict(value: unknown, indent = 0): string {
           parts.push(`${prefix}  -`);
           parts.push(emitDict(item, indent + 4));
         } else {
-          parts.push(`${prefix}  - ${scalar(item)}`);
+          parts.push(`${prefix}  - ${stringifyValue(item, { nullText: 'None' })}`);
         }
       }
     } else {
-      const text = scalar(entry);
+      const text = stringifyValue(entry, { nullText: 'None' });
       if (text.includes('\n')) {
         parts.push(`${prefix}${key}: |`);
         const linePrefix = ' '.repeat(indent + 2);

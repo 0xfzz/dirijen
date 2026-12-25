@@ -1,11 +1,14 @@
 import type { CompactionOutcome, CreateSession } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
+import { resolveViewLimits } from '../limits.ts';
 import { buildDigest } from '../recall.ts';
 import { createRecallRuntime, digestFromView } from '../recall-runtime.ts';
-import { redactSecrets } from '../redact.ts';
-import { invalidateCompiledViews } from '../views/compiler.ts';
+import { DEFAULT_REDACTOR } from '../redact.ts';
+import { createTranscriptCompiler } from '../views/compiler.ts';
 import { assertConfigValue, byRecency, matches, type SessionsOptions } from './session/config.ts';
 import type { Sessions } from './session/contracts.ts';
+import { applyThoughtConfigSelection } from './session/effort-projection.ts';
+import { createSessionEventJournal } from './session/event-journal.ts';
 import { createFacadeHelpers } from './session/facade-helpers.ts';
 import { createSessionFactory } from './session/factory.ts';
 import { assertLaunchable, requireDeclared } from './session/guards.ts';
@@ -46,6 +49,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     now,
   });
   const reduce = createEventReducer({ bus, lifecycle, models });
+  const journal = createSessionEventJournal({ bus, reduce });
   const queue = createPromptQueue(bus);
   const turns = createTurnRunner({
     ctx,
@@ -54,6 +58,9 @@ export function createSessions(opts: SessionsOptions): Sessions {
     lifecycle,
     reduce,
     interactive: opts.interactive,
+    ...(opts.mediaStore !== undefined ? { mediaStore: opts.mediaStore } : {}),
+    ...(opts.mediaLimits !== undefined ? { mediaLimits: opts.mediaLimits } : {}),
+    ...(opts.transcriptLimits !== undefined ? { transcriptLimits: opts.transcriptLimits } : {}),
     ...(opts.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: opts.defaultTimeoutMs } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
     launchOverrides: (sessionId) => {
@@ -76,11 +83,16 @@ export function createSessions(opts: SessionsOptions): Sessions {
     ...(opts.interruptGraceMs !== undefined ? { interruptGraceMs: opts.interruptGraceMs } : {}),
     ...(opts.maxOpenHandles !== undefined ? { maxOpenHandles: opts.maxOpenHandles } : {}),
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
+    ...(opts.restoredTurnSequence !== undefined ? { restoredTurnSequence: opts.restoredTurnSequence } : {}),
     onSettled: (sessionId) =>
       queue.drain(sessionId, (text, promptOpts) => sessions.prompt(sessionId, text, promptOpts)),
   });
 
-  const projectionCache = createProjectionCache(bus);
+  const projectionCache = createProjectionCache(bus, {
+    ...(opts.transcriptLimits?.maxCachedProjectors !== undefined
+      ? { maxEntries: opts.transcriptLimits.maxCachedProjectors }
+      : {}),
+  });
   const projectedMessages = projectionCache.projectedMessages;
 
   const loadNativeMessages = createNativeLoader({
@@ -88,8 +100,17 @@ export function createSessions(opts: SessionsOptions): Sessions {
     registry,
     ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.recallPolicy?.nativeHistoryMaxPages !== undefined
+      ? { nativeHistoryMaxPages: opts.recallPolicy.nativeHistoryMaxPages }
+      : {}),
+    ...(opts.recallPolicy?.nativeHistoryPageLimit !== undefined
+      ? { nativeHistoryPageLimit: opts.recallPolicy.nativeHistoryPageLimit }
+      : {}),
   });
 
+  const redactor = opts.redactor ?? DEFAULT_REDACTOR;
+  const viewLimits = resolveViewLimits(opts.viewLimits);
+  const viewCompiler = createTranscriptCompiler({ redactor, maxEntries: viewLimits.compiledCacheEntries });
   const recallRuntime = createRecallRuntime(
     {
       listSessions: () => store.allSessions(),
@@ -99,6 +120,11 @@ export function createSessions(opts: SessionsOptions): Sessions {
       headSeq: (id) => bus.lastSeqFor(id),
       loadNative: loadNativeMessages,
       now,
+      compiler: viewCompiler,
+      redactor,
+      ...(opts.recallPolicy !== undefined ? { recallPolicy: opts.recallPolicy } : {}),
+      ...(opts.viewLimits !== undefined ? { viewLimits: opts.viewLimits } : {}),
+      ...(opts.transcriptLimits !== undefined ? { transcriptLimits: opts.transcriptLimits } : {}),
       ...(opts.recallProviders !== undefined ? { providers: opts.recallProviders } : {}),
       ...(opts.recallRankers !== undefined ? { rankers: opts.recallRankers } : {}),
     },
@@ -123,6 +149,22 @@ export function createSessions(opts: SessionsOptions): Sessions {
     resolve,
     ...(opts.env !== undefined ? { env: opts.env } : {}),
   });
+
+  const resolveSessionMcpFor = (
+    session: Parameters<typeof resolveSessionMcp>[0]['session'],
+    adapter: Parameters<typeof resolveSessionMcp>[0]['adapter'],
+    refresh?: boolean,
+  ): Promise<import('@dirijen/protocol').McpServerStatus[]> =>
+    resolveSessionMcp({
+      session,
+      adapter,
+      handle: turns.handleOf(session.id),
+      ...(opts.env !== undefined ? { env: opts.env } : {}),
+      bus,
+      lifecycle,
+      log: ctx.log,
+      ...(refresh !== undefined ? { refresh } : {}),
+    });
 
   const sessions: Sessions = {
     create(init) {
@@ -192,7 +234,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       bus.publishRuntime({ type: 'session.closed', sessionId: session.id }, session.id);
       projectionCache.delete(session.id);
       recallRuntime.resetSessionInjection(session.id);
-      invalidateCompiledViews(session.id);
+      viewCompiler.invalidate(session.id);
       store.deleteSession(session.id);
     },
 
@@ -249,7 +291,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
         };
       }
       const digest = buildDigest(session, messages, digestOpts);
-      const redacted = redactSecrets(digest.markdown);
+      const redacted = redactor.redact(digest.markdown);
       return {
         ...digest,
         markdown: redacted.text,
@@ -391,11 +433,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
       option.current = value;
       bus.publishRuntime({ type: 'session.config', sessionId: id, key: optionId, value }, id);
       // The thought option IS the effort selection in the harness's
-      // vocabulary: setting it generically must move the first-class field
-      // too, or the next turn would run at the old level.
+      // vocabulary: setting it generically moves the first-class fields via
+      // the one effort mapping, or the next turn would run at the old level.
       if (option.category === 'thought' && typeof value === 'string') {
-        session.effort = value;
-        session.activeEffort = value;
+        applyThoughtConfigSelection(session, value, optionId);
         bus.publishRuntime({ type: 'session.effort', sessionId: id, effort: value }, id);
       }
       lifecycle.touch(session);
@@ -430,23 +471,20 @@ export function createSessions(opts: SessionsOptions): Sessions {
       // Anything else (no such running task, or a turn still running that
       // could deliver the finish) keeps the refusals below.
       if (!turns.isRunning(id) && hasRunningTask(id, taskId)) {
-        const finished = bus.publishAgent({
-          sessionId: session.id,
+        journal.publishAgent({
+          session,
           adapterId: adapter.id,
-          parentSessionId: session.parentSessionId,
           event: { type: 'task.finished', taskId, status: 'cancelled' },
         });
-        const noticed = bus.publishAgent({
-          sessionId: session.id,
+        journal.publishAgent({
+          session,
           adapterId: adapter.id,
-          parentSessionId: session.parentSessionId,
           event: {
             type: 'notice',
             level: 'warning',
             message: `background task '${taskId}' marked cancelled — no live session could stop it`,
           },
         });
-        session.lastSeq = noticed.seq ?? finished.seq;
         store.putSession(session);
         return;
       }
@@ -456,16 +494,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     async mcpServers(id, mcpOpts) {
       const { session, adapter } = resolve(id);
-      return resolveSessionMcp({
-        session,
-        adapter,
-        handle: turns.handleOf(id),
-        ...(opts.env !== undefined ? { env: opts.env } : {}),
-        bus,
-        lifecycle,
-        log: ctx.log,
-        ...(mcpOpts?.refresh !== undefined ? { refresh: mcpOpts.refresh } : {}),
-      });
+      return resolveSessionMcpFor(session, adapter, mcpOpts?.refresh);
     },
 
     async prepare(id, prepareOpts = {}) {
@@ -490,17 +519,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
                 });
               })
           : Promise.resolve(),
-        session.mcpStatus === undefined
-          ? resolveSessionMcp({
-              session,
-              adapter,
-              handle: turns.handleOf(id),
-              ...(opts.env !== undefined ? { env: opts.env } : {}),
-              bus,
-              lifecycle,
-              log: ctx.log,
-            })
-          : Promise.resolve(),
+        session.mcpStatus === undefined ? resolveSessionMcpFor(session, adapter) : Promise.resolve(),
         seedModelContextWindow(session),
       ]);
 
@@ -512,16 +531,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
           }
           await seedModelContextWindow(session);
           if (turns.handleOf(id)?.mcpServers) {
-            await resolveSessionMcp({
-              session,
-              adapter,
-              handle: turns.handleOf(id),
-              ...(opts.env !== undefined ? { env: opts.env } : {}),
-              bus,
-              lifecycle,
-              log: ctx.log,
-              refresh: true,
-            });
+            await resolveSessionMcpFor(session, adapter, true);
           }
         } catch (error) {
           ctx.log.debug({ msg: 'session warmup failed', sessionId: id, error: String(error) });
@@ -532,9 +542,6 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     async delete(id) {
       await sessions.close(id);
-      projectionCache.delete(id);
-      recallRuntime.resetSessionInjection(id);
-      invalidateCompiledViews(id);
       bus.publishRuntime({ type: 'session.deleted', sessionId: id }, id);
     },
 
@@ -550,6 +557,8 @@ export function createSessions(opts: SessionsOptions): Sessions {
       turns,
       projectedMessages,
       bus,
+      lifecycle,
+      reduce,
     }),
     settleTurnEnding(sessionId) {
       const session = store.getSession(sessionId);
@@ -581,7 +590,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     async dispose() {
       projectionCache.clear();
       recallRuntime.clearInjection();
-      invalidateCompiledViews();
+      viewCompiler.invalidate();
       queue.rejectAll('runtime closing');
       await turns.abortAll('runtime closing');
       await turns.closeAll();

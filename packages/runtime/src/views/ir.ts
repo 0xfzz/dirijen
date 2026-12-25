@@ -4,8 +4,10 @@
  * annotate these nodes; they never reorder or renumber.
  */
 import type { Block, Message, RecallSource } from '@dirijen/protocol';
-import { isRecord } from '@dirijen/protocol';
-import { redactSecrets } from '../redact.ts';
+import { assertNever, isRecord } from '@dirijen/protocol';
+import { isCompactSummaryText } from '../compaction.ts';
+import { DEFAULT_REDACTOR, type Redactor } from '../redact.ts';
+import { hasMeaningfulInput, stringifyValue } from '../text.ts';
 import { emitDict, sanitizeText } from './tokenizer.ts';
 
 export const SEP = '══════════════════════════════';
@@ -63,6 +65,7 @@ interface BuildContext {
   projectionHeadSeq: number;
   source: RecallSource;
   redact: boolean;
+  redactor?: Redactor;
   redactionCount: number;
   nodes: IrNode[];
   nextSec: number;
@@ -73,7 +76,7 @@ interface BuildContext {
 function clean(ctx: BuildContext, text: string): string {
   const sanitized = sanitizeText(text);
   if (!ctx.redact) return sanitized;
-  const result = redactSecrets(sanitized);
+  const result = (ctx.redactor ?? DEFAULT_REDACTOR).redact(sanitized);
   ctx.redactionCount += result.count;
   return result.text;
 }
@@ -83,8 +86,6 @@ function shortId(id: string): string {
 }
 
 function scalarText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value === undefined || value === null) return '';
   if (Array.isArray(value)) {
     const parts: string[] = [];
     for (const item of value) {
@@ -105,14 +106,7 @@ function scalarText(value: unknown): string {
     if (typeof value['output'] === 'string') return value['output'];
     return emitDict(value);
   }
-  return String(value);
-}
-
-function hasMeaningfulInput(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  return true;
+  return stringifyValue(value);
 }
 
 const INPUT_FIELDS = [
@@ -206,7 +200,7 @@ function emitBlocks(
     if (block.type === 'text') {
       const text = clean(ctx, block.text);
       if (!text) continue;
-      const compactMarker = /^\[compact summary\b/.test(text.trim());
+      const compactMarker = isCompactSummaryText(text);
       const blk = ctx.nextBlk;
       pushContent(ctx, sec, blk, textType, text, !compactMarker, {
         seq: message.seq,
@@ -372,8 +366,11 @@ function emitBlocks(
       );
       ctx.nextBlk += 1;
       any = true;
+    } else if (block.type === 'usage') {
+      // `usage` blocks feed the stats footer, never inline view lines.
+    } else {
+      assertNever(block, 'unhandled transcript block');
     }
-    // `usage` blocks feed the stats footer, never inline view lines.
   }
   return any;
 }
@@ -484,12 +481,14 @@ export function buildTranscriptIr(input: {
   projectionHeadSeq: number;
   source: RecallSource;
   redact?: boolean;
+  redactor?: Redactor;
 }): CompiledTranscript {
   const ctx: BuildContext = {
     sessionId: input.sessionId,
     projectionHeadSeq: input.projectionHeadSeq,
     source: input.source,
     redact: input.redact ?? true,
+    ...(input.redactor !== undefined ? { redactor: input.redactor } : {}),
     redactionCount: 0,
     nodes: [],
     nextSec: 0,
@@ -498,11 +497,7 @@ export function buildTranscriptIr(input: {
   };
   for (const message of input.messages) {
     if (message.role === 'user') {
-      const hasCompact = message.blocks.some(
-        (block) => block.type === 'text' && /^\[compact summary\b/.test(block.text.trim()),
-      );
-      const header = hasCompact ? '[user]' : '[user]';
-      const sec = openSection(ctx, header, 'user');
+      const sec = openSection(ctx, '[user]', 'user');
       const deferred: Array<{ result: string; failed: boolean; name: string; id: string }> = [];
       const emitted = emitBlocks(ctx, sec, message, message.blocks, 'user', deferred);
       for (const item of deferred) emitToolResult(ctx, item, message.seq);
@@ -521,11 +516,13 @@ export function buildTranscriptIr(input: {
       const deferred: Array<{ result: string; failed: boolean; name: string; id: string }> = [];
       const emitted = emitBlocks(ctx, sec, message, message.blocks, 'system', deferred);
       if (!emitted) trimEmptySection(ctx, sec);
-    } else {
+    } else if (message.role === 'system') {
       const sec = openSection(ctx, '[system]', 'system');
       const deferred: Array<{ result: string; failed: boolean; name: string; id: string }> = [];
       const emitted = emitBlocks(ctx, sec, message, message.blocks, 'system', deferred);
       if (!emitted) trimEmptySection(ctx, sec);
+    } else {
+      assertNever(message.role, 'unhandled message role');
     }
   }
   // Trailing newline sentinel (matches view-oriented transcript layout).

@@ -5,6 +5,7 @@ import type { PromptOpts } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { byRecency, matches, normalise, type SessionsOptions } from './config.ts';
 import type { Sessions } from './contracts.ts';
+import { isEffortUsable, mirrorEffortToThoughtConfig } from './effort-projection.ts';
 import {
   assertKnownEffort,
   assertKnownMode,
@@ -13,6 +14,7 @@ import {
   assertTurnOptions,
   knownEfforts,
 } from './guards.ts';
+import { composeOutboundPrompt, validateOutboundText } from './prompt-utils.ts';
 
 export interface SessionTurnMethodDeps {
   readonly lifecycle: ReturnType<typeof import('./lifecycle.ts').createLifecycle>;
@@ -63,14 +65,7 @@ export function createSessionTurnMethods(
     async prompt(id, promptInput, promptOpts = {}) {
       const session = lifecycle.require(id);
       const text = typeof promptInput === 'string' ? promptInput : promptInput.text;
-      if (!text.trim()) throw new DirijenError('INVALID_STATE', 'prompt is empty');
-      if (text.includes('\0')) {
-        throw new DirijenError(
-          'INVALID_STATE',
-          'prompt contains a NUL byte',
-          'Remove \\0 from the prompt text.',
-        );
-      }
+      validateOutboundText(text, 'prompt');
 
       if (turns.isRunning(id) && promptOpts.onBusy === 'queue') {
         const adapter = registry.get(session.adapterId);
@@ -108,11 +103,8 @@ export function createSessionTurnMethods(
       // The selection stays recorded and resumes if the model changes back.
       const knownLevels = knownEfforts(adapter, session);
       const sessionEffort = session.effort;
-      const effortUsable =
-        sessionEffort !== undefined &&
-        (knownLevels.length === 0 || knownLevels.some((level) => level.id === sessionEffort));
       const effectiveOpts: PromptOpts =
-        promptOpts.effort === undefined && effortUsable && sessionEffort !== undefined
+        promptOpts.effort === undefined && isEffortUsable(sessionEffort, knownLevels)
           ? { ...promptOpts, effort: sessionEffort }
           : promptOpts;
       // Model validation can await an adapter lookup. Re-check right before
@@ -127,12 +119,9 @@ export function createSessionTurnMethods(
             ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
             ...(signal !== undefined ? { signal } : {}),
           });
-          const blocks = [outcome.context, effectiveOpts.referencedContext].filter(
-            (block): block is string => typeof block === 'string' && block.trim() !== '',
-          );
-          const prefix = blocks.join('\n\n');
+          const composed = composeOutboundPrompt(text, [outcome.context, effectiveOpts.referencedContext]);
           return {
-            ...(prefix !== '' ? { outboundText: `${prefix}\n\n${text}` } : {}),
+            ...(composed.prefix !== '' ? { outboundText: composed.text } : {}),
             ...(outcome.event !== undefined ? { event: outcome.event } : {}),
           };
         },
@@ -197,15 +186,8 @@ export function createSessionTurnMethods(
         publish: (sessionId, next) =>
           bus.publishRuntime({ type: 'session.effort', sessionId, effort: next }, sessionId),
       });
-      // Keep the thought config option in step: it is the same fact wearing
-      // the harness's vocabulary, and a client reading either must not see
-      // the two disagree. Clearing (`null`) leaves the option's current
-      // value alone — that is the harness's own report, default included.
-      const next = normalise(effort);
-      if (next !== null) {
-        const thought = (updated.configOptions ?? []).find((option) => option.category === 'thought');
-        if (thought) thought.current = next;
-      }
+      // Keep the thought config option in step via the one effort mapping.
+      mirrorEffortToThoughtConfig(updated, normalise(effort));
       return updated;
     },
 
@@ -274,14 +256,7 @@ export function createSessionTurnMethods(
           'Prompt the session, or use onBusy: "queue" to send it after the running turn.',
         );
       }
-      if (!text.trim()) throw new DirijenError('INVALID_STATE', 'steer text is empty');
-      if (text.includes('\0')) {
-        throw new DirijenError(
-          'INVALID_STATE',
-          'steer text contains a NUL byte',
-          'Remove \\0 from the steer text.',
-        );
-      }
+      validateOutboundText(text, 'steer');
       const handle = turns.handleOf(id);
       let steerWith: ((outbound: string) => Promise<void>) | null = null;
       if (handle?.steer !== undefined) {
@@ -312,12 +287,8 @@ export function createSessionTurnMethods(
       } catch {
         recallOutcome = undefined;
       }
-      const outboundBlocks = [recallOutcome?.context, opts?.referencedContext].filter(
-        (block): block is string => typeof block === 'string' && block.trim() !== '',
-      );
-      const outboundPrefix = outboundBlocks.join('\n\n');
-      const outboundText = outboundPrefix !== '' ? `${outboundPrefix}\n\n${text}` : text;
-      await steerWith(outboundText);
+      const composed = composeOutboundPrompt(text, [recallOutcome?.context, opts?.referencedContext]);
+      await steerWith(composed.text);
       // Publish the clean steer bubble BEFORE recall.applied so transcript
       // projection attaches recall metadata to the steered message (same turn),
       // not to the earlier prompt that started the turn.

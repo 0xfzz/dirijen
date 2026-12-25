@@ -1,9 +1,14 @@
 /**
  * Boot-time session recovery extracted from `sessions.ts`.
  */
-import type { AgentEvent, Session } from '@dirijen/protocol';
+import type { Session } from '@dirijen/protocol';
+import { transition } from '../../fsm.ts';
 import type { SessionsOptions } from './config.ts';
 import type { Sessions } from './contracts.ts';
+import { createSessionEventJournal } from './event-journal.ts';
+import type { Lifecycle } from './lifecycle.ts';
+import { closeOpenLifetimes } from './lifetimes.ts';
+import type { EventReducer } from './reducer.ts';
 
 export interface RecoveryMethodDeps {
   readonly store: SessionsOptions['store'];
@@ -16,10 +21,18 @@ export interface RecoveryMethodDeps {
     typeof import('./projection-cache.ts').createProjectionCache
   >['projectedMessages'];
   readonly bus: SessionsOptions['bus'];
+  /** Lifecycle owner for routing state recovery through the FSM + bus. */
+  readonly lifecycle?: Pick<Lifecycle, 'recoverState'>;
+  /** Optional reducer invoked for recovery-closed events (ignored by those events). */
+  readonly reduce?: EventReducer;
 }
 
 export function createRecoveryMethods(deps: RecoveryMethodDeps): Pick<Sessions, 'recover'> {
-  const { store, now, expirePending, turns, projectedMessages, bus } = deps;
+  const { store, now, expirePending, turns, projectedMessages, bus, lifecycle, reduce } = deps;
+  const journal = createSessionEventJournal({
+    bus,
+    ...(reduce !== undefined ? { reduce } : {}),
+  });
   return {
     async recover() {
       const midTurn: Array<Session['state']> = ['working', 'blocked', 'starting'];
@@ -32,8 +45,16 @@ export function createRecoveryMethods(deps: RecoveryMethodDeps): Pick<Sessions, 
         }
         expirePending(session, 'runtime restarted');
         if (midTurn.includes(session.state)) {
-          session.state = 'unknown';
-          session.updatedAt = now();
+          if (lifecycle !== undefined) {
+            lifecycle.recoverState(session);
+          } else {
+            session.state = transition(session.state, 'unknown', { strict: false });
+            session.updatedAt = now();
+            bus.publishRuntime?.(
+              { type: 'session.state', sessionId: session.id, state: session.state },
+              session.id,
+            );
+          }
         }
         // Lifetimes the previous process left at `running` in the transcript:
         // their finish died with it (hard kill, crash) and no new process will
@@ -57,36 +78,12 @@ export function createRecoveryMethods(deps: RecoveryMethodDeps): Pick<Sessions, 
               openSubagents.add(block.agentId);
           }
         }
-        if (openTools.size > 0 || openTasks.size > 0 || openSubagents.size > 0) {
-          const publish = (event: AgentEvent): void => {
-            const item = bus.publishAgent({
-              sessionId: session.id,
-              adapterId: session.adapterId,
-              parentSessionId: session.parentSessionId,
-              event,
-            });
-            session.lastSeq = item.seq;
-          };
-          for (const toolId of openTools) publish({ type: 'tool.result', id: toolId, status: 'declined' });
-          for (const taskId of openTasks) publish({ type: 'task.finished', taskId, status: 'cancelled' });
-          for (const agentId of openSubagents) {
-            publish({ type: 'subagent.finished', agentId, status: 'cancelled' });
-          }
-          const parts: string[] = [];
-          if (openTools.size > 0) {
-            parts.push(`${openTools.size} tool call${openTools.size === 1 ? '' : 's'} still running`);
-          }
-          if (openTasks.size > 0) {
-            parts.push(`${openTasks.size} background task${openTasks.size === 1 ? '' : 's'} still running`);
-          }
-          if (openSubagents.size > 0) {
-            parts.push(`${openSubagents.size} subagent${openSubagents.size === 1 ? '' : 's'} still running`);
-          }
-          publish({
-            type: 'notice',
-            level: 'warning',
-            message: `marked ${parts.join(', ')} cancelled on startup — still running when the previous runtime stopped`,
-          });
+        const events = closeOpenLifetimes(
+          { tools: openTools, tasks: openTasks, subagents: openSubagents },
+          'startup',
+        );
+        for (const event of events) {
+          journal.publishAgent({ session, adapterId: session.adapterId, event });
         }
         store.putSession(session);
       }

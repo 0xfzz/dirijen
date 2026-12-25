@@ -4,18 +4,21 @@
  * and ordered runtime shutdown with fake parts.
  *
  * State: scenario preset and pass/fail result.
- * Bounds: 13 scenarios covering adapter list/get/refresh/register/unregister,
- * quota cache/error, login, delegations, and close ordering.
+ * Bounds: 14 scenarios covering adapter list/get/refresh/register/unregister,
+ * quota cache/error, login, delegations, close ordering, and the read-only
+ * capability guard (no adapter calls, publications, policy adds, attention
+ * answers, or state writes; reads delegate; close skips expiry/disposal).
  * Properties: active-session guards reject register/unregister unless allowed;
  * adapter refresh/register/unregister detach, invalidate models, publish the
  * matching runtime event, and preserve inferred source; quota caches within the
  * 30s window and drops failed/invalidated entries; missing login flow raises
  * INVALID_STATE while successful login probes and publishes; attention answers
  * are tagged consumer; policy rules are inline; close disposes/expires/closes
- * bus/store in order.
+ * bus/store in order; a read-only facade rejects create-state operations with
+ * INVALID_STATE and no-ops every other mutator without side effects.
  * Exclusions: concrete adapter/process I/O, bus/store/router implementations,
  * registry internals (`registry.tla.ts`), exact error wording.
- * @covers packages/runtime/src/facade.ts
+ * @covers packages/runtime/src/facade.ts packages/runtime/src/facade-readonly.ts
  */
 import type { AgentAdapter, AttentionOutcome, PolicyIntent, Session } from '@dirijen/protocol';
 import { createFacade } from '../src/facade.ts';
@@ -33,7 +36,8 @@ type FacadeScenario =
   | 'quota_error'
   | 'login_missing'
   | 'login_ok'
-  | 'delegations_close';
+  | 'delegations_close'
+  | 'readonly_guard';
 
 let scenario: FacadeScenario = 'adapters_list_get';
 let outcome: 'idle' | 'ok' | 'fail' = 'idle';
@@ -228,6 +232,7 @@ const makeFacade = (log: FakeCallLog) => {
     },
   };
   const store = {
+    readonly: scenario === 'readonly_guard',
     close: async () => {
       log.events.push('store.close');
     },
@@ -256,6 +261,32 @@ const makeFacade = (log: FakeCallLog) => {
       now += 31_000;
     },
   };
+};
+
+const rejectsAsReadOnly = async (action: () => Promise<unknown>): Promise<boolean> => {
+  try {
+    await action();
+    return false;
+  } catch (error) {
+    return (error as { code?: string }).code === 'INVALID_STATE';
+  }
+};
+
+const hasForbiddenMutationLog = (events: readonly string[]): boolean => {
+  const isForbidden = (entry: string): boolean =>
+    entry === 'probe' ||
+    entry === 'quota' ||
+    entry === 'login' ||
+    entry.startsWith('detach:') ||
+    entry.startsWith('invalidateModels:') ||
+    entry.startsWith('register:') ||
+    entry.startsWith('unregister:') ||
+    entry.startsWith('publish:') ||
+    entry.startsWith('answer:') ||
+    entry.startsWith('policy.add:') ||
+    entry === 'dispose' ||
+    entry.startsWith('expireAll');
+  return events.some(isForbidden);
 };
 
 export const runFacadeScenario = async () => {
@@ -336,6 +367,74 @@ export const runFacadeScenario = async () => {
         log.events.includes('invalidateModels:a1') &&
         log.events.includes('probe') &&
         log.events.includes('publish:adapter.probed');
+    } else if (scenario === 'readonly_guard') {
+      const list = await h.facade.adapters.list();
+      const refreshed = await h.facade.adapters.refresh('a1');
+      await h.facade.adapters.register({ id: 'a2' } as AgentAdapter);
+      const unregistered = await h.facade.adapters.unregister('a1', { force: true });
+      const login = await h.facade.adapters.login('a1', {} as never);
+      const installed = await h.facade.adapters.installIntegration('a1', {
+        target: { id: 'i1', kind: 'skill', name: 'n' },
+      } as never);
+      const rejected =
+        (await rejectsAsReadOnly(() => h.facade.sessions.create({ adapterId: 'a1', cwd: '/work' }))) &&
+        (await rejectsAsReadOnly(() => h.facade.sessions.prompt('s1', 'hi'))) &&
+        (await rejectsAsReadOnly(() => h.facade.sessions.fork('s1'))) &&
+        (await rejectsAsReadOnly(() => h.facade.sessions.importNative('a1', 'n1', { cwd: '/work' }))) &&
+        (await rejectsAsReadOnly(() => h.facade.sessions.resumeLatest()));
+      const session = await h.facade.sessions.get('s1');
+      const setModel = await h.facade.sessions.setModel('s1', 'm1');
+      const setMode = await h.facade.sessions.setMode('s1', 'plan');
+      const setEffort = await h.facade.sessions.setEffort('s1', 'high');
+      const setConfig = await h.facade.sessions.setConfig('s1', 'k', 'v');
+      const prepared = await h.facade.sessions.prepare('s1', { warmup: true });
+      const resumed = await h.facade.sessions.resume('s1');
+      const compact = await h.facade.sessions.compact('s1');
+      await h.facade.sessions.interrupt('s1');
+      await h.facade.sessions.steer('s1', 'hi');
+      await h.facade.sessions.rollback('s1', 'turn_1');
+      await h.facade.sessions.shell('s1', 'echo');
+      await h.facade.sessions.stopTask('s1', 't1');
+      await h.facade.sessions.delete('s1');
+      await h.facade.sessions.close('s1');
+      const stats = await h.facade.sessions.rebuildRecallIndex();
+      const answered = await h.facade.attention.answer('s1', 'r1', 1, { type: 'approved' });
+      h.facade.policy.add([{ match: { tool: 'bash' }, action: 'allow_once' }]);
+      const decision = await h.facade.policy.explain({ sessionId: 's1', tool: 'bash' });
+      const attention = await h.facade.attention.list({ sessionId: 's1' });
+      const subscription = h.facade.events.subscribe({ sessionId: 's1' });
+      const history = await h.facade.events.history({ sessionId: 's1' });
+      const agentHistory = await h.facade.events.agentHistory({});
+      const lastSeq = await h.facade.events.lastSeq();
+      await h.facade.close();
+      const noSideEffects = !hasForbiddenMutationLog(log.events);
+      ok =
+        (list as unknown[]).length === 1 &&
+        (refreshed as { id?: string }).id === 'a1' &&
+        unregistered === false &&
+        login.ok === false &&
+        (installed as { installed?: boolean }).installed === false &&
+        (installed as { supported?: boolean }).supported === false &&
+        rejected &&
+        (session as { id?: string }).id === 's1' &&
+        (setModel as { id?: string }).id === 's1' &&
+        (setMode as { id?: string }).id === 's1' &&
+        (setEffort as { id?: string }).id === 's1' &&
+        (setConfig as { id?: string }).id === 's1' &&
+        (prepared as { id?: string }).id === 's1' &&
+        (resumed as { id?: string }).id === 's1' &&
+        (compact as { status?: string }).status === 'unknown' &&
+        stats.sessions === 1 &&
+        answered === 'not_supported' &&
+        (decision as { action?: string }).action === 'deny' &&
+        Array.isArray(attention) &&
+        String(subscription) === 'subscription' &&
+        Array.isArray(history) &&
+        Array.isArray(agentHistory) &&
+        lastSeq === 7 &&
+        noSideEffects &&
+        log.events.indexOf('bus.close') >= 0 &&
+        log.events.indexOf('store.close') > log.events.indexOf('bus.close');
     } else {
       const created = await h.facade.sessions.create({ adapterId: 'a1', cwd: '/work' });
       const prompt = await h.facade.sessions.prompt('s1', 'hi');

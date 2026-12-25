@@ -15,7 +15,7 @@ import { createDirijen } from '../src/runtime.ts';
 import {
   buildSessionView,
   compileTranscript,
-  invalidateCompiledViews,
+  createTranscriptCompiler,
   resolveCompiledPointer,
 } from '../src/views/compiler.ts';
 import { buildTranscriptIr, SEP } from '../src/views/ir.ts';
@@ -371,7 +371,6 @@ async function withRuntime(
     await fn(dirijen, cwd, root);
   } finally {
     await dirijen.close();
-    invalidateCompiledViews();
     await rm(root, { recursive: true, force: true });
     await rm(cwd, { recursive: true, force: true });
   }
@@ -677,27 +676,26 @@ test('search and index diagnostics — assistant deltas, tool metadata, regex gr
     const rebuilt = await dirijen.sessions.rebuildRecallIndex();
     assert.equal(rebuilt.sessions, stats.sessions);
     assert.ok(rebuilt.chunks >= 1);
-    invalidateCompiledViews();
   });
 });
 
 test('view cache — same projection head reuses compiled transcript; head change recompiles', () => {
-  invalidateCompiledViews();
+  const compiler = createTranscriptCompiler();
   const messages = [message(1, 'user', [{ type: 'text', text: 'cache needle' }])];
-  const a = compileTranscript({
+  const a = compiler.compile({
     sessionId: 'ses_cache',
     messages,
     projectionHeadSeq: 1,
     source: 'dirijen-log',
   });
-  const b = compileTranscript({
+  const b = compiler.compile({
     sessionId: 'ses_cache',
     messages: messages.map((item) => ({ ...item })),
     projectionHeadSeq: 1,
     source: 'dirijen-log',
   });
   assert.equal(a, b);
-  const c = compileTranscript({
+  const c = compiler.compile({
     sessionId: 'ses_cache',
     messages,
     projectionHeadSeq: 2,

@@ -25,8 +25,13 @@ import type {
 import { DirijenError } from '@dirijen/protocol';
 import { Cause, Duration, Effect } from 'effect';
 import { awaitWithSignal, recallAbortError, throwIfAborted } from './recall/abort.ts';
-import { redactSecrets } from './redact.ts';
-import { buildSessionView, compileTranscript, resolveCompiledPointer } from './views/compiler.ts';
+import { DEFAULT_REDACTOR, type Redactor } from './redact.ts';
+import {
+  buildSessionView,
+  createTranscriptCompiler,
+  resolveCompiledPointer,
+  type TranscriptCompiler,
+} from './views/compiler.ts';
 import type { CompiledTranscript } from './views/ir.ts';
 
 export interface RecallRuntimeDeps {
@@ -37,8 +42,18 @@ export interface RecallRuntimeDeps {
   headSeq(id: string): number;
   loadNative(session: Session, signal?: AbortSignal): Promise<Message[] | undefined>;
   now(): number;
+  /** Instance-owned compiled-view cache; defaults to a fresh compiler per recall runtime. */
+  compiler?: TranscriptCompiler;
+  /** Injectable secret redactor; defaults to the baseline rules. */
+  redactor?: Redactor;
   providers?: RecallProvider[];
   rankers?: RecallRanker[];
+  /** Host policy overrides (ranking, budgets, deterministic clock, instructions). */
+  recallPolicy?: Partial<RecallPolicy>;
+  /** View truncation/cache defaults forwarded by the runtime options. */
+  viewLimits?: Partial<ViewLimits>;
+  /** Transcript projection limits forwarded by the runtime options. */
+  transcriptLimits?: Partial<TranscriptLimits>;
 }
 
 export interface PromptRecallOutcome {
@@ -48,19 +63,24 @@ export interface PromptRecallOutcome {
   event?: Omit<RecallAppliedEvent, 'sessionId' | 'turnId'> | Omit<RecallSkippedEvent, 'sessionId' | 'turnId'>;
 }
 
-import { DEFAULT_RECALL, resolveRecallConfig } from './recall/config.ts';
-import { buildContext, capabilityInstructions } from './recall/context.ts';
+import type { TranscriptLimits, ViewLimits } from './limits.ts';
+import {
+  DEFAULT_RECALL,
+  type RecallPolicy,
+  resolveRecallConfig,
+  resolveRecallPolicy,
+} from './recall/config.ts';
+import { buildContext, prepareRecallContext } from './recall/context.ts';
 import { digestFromView } from './recall/digest.ts';
 import { createGather } from './recall/gather.ts';
 import { buildExplicitFallbackContext } from './recall/pointers.ts';
 import { createRecallSearch } from './recall/rank.ts';
 import type { GatherResult } from './recall/types.ts';
 import {
-  claimInstructionInjection,
   hasCompactionMarker,
   nativeTranscriptStamp,
   rememberNativeTranscript,
-  wantsNativeTranscript,
+  resolveTranscriptSourceDecision,
 } from './recall-runtime-state.ts';
 
 export { digestFromView };
@@ -68,6 +88,18 @@ export { digestFromView };
 export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: RecallConfig) {
   const nativeCache = new Map<string, { stamp: string; messages: Message[] }>();
   const instructionsSent = new Set<string>();
+  const policy = resolveRecallPolicy(deps.recallPolicy);
+  const now = policy.now ?? deps.now;
+  const viewLimits = deps.viewLimits;
+  const compiler =
+    deps.compiler ??
+    createTranscriptCompiler({
+      ...(deps.redactor !== undefined ? { redactor: deps.redactor } : {}),
+      ...(viewLimits?.compiledCacheEntries !== undefined
+        ? { maxEntries: viewLimits.compiledCacheEntries }
+        : {}),
+    });
+  const redactor = deps.redactor ?? compiler.redactor ?? DEFAULT_REDACTOR;
 
   const loadTranscript = async (
     session: Session,
@@ -76,30 +108,29 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     throwIfAborted(opts.signal);
     const headSeq = deps.headSeq(session.id);
     const projected = deps.projectedMessages(session.id);
-    const wantsNative = wantsNativeTranscript(session, projected.length, opts.source);
-    if (wantsNative && session.nativeId !== null) {
-      const stamp = nativeTranscriptStamp(session, headSeq);
-      const cached = nativeCache.get(session.id);
-      let native: Message[] | undefined;
-      if (cached !== undefined && cached.stamp === stamp) native = cached.messages;
-      else {
-        const loaded = await awaitWithSignal(deps.loadNative(session, opts.signal), opts.signal);
-        throwIfAborted(opts.signal);
-        if (loaded !== undefined && loaded.length > 0) {
-          native = loaded;
-          rememberNativeTranscript(nativeCache, session.id, stamp, loaded);
-        }
-      }
-      if (native !== undefined && (projected.length === 0 || session.adopted === true)) {
-        return { messages: native, source: `native:${session.adapterId}`, headSeq };
+    const decision = resolveTranscriptSourceDecision({
+      session,
+      projectedLength: projected.length,
+      ...(opts.source !== undefined ? { requestedSource: opts.source } : {}),
+    });
+    if (decision !== 'native') return { messages: projected, source: 'dirijen-log', headSeq };
+    const stamp = nativeTranscriptStamp(session, headSeq);
+    const cached = nativeCache.get(session.id);
+    let native: Message[] | undefined;
+    if (cached !== undefined && cached.stamp === stamp) native = cached.messages;
+    else {
+      const loaded = await awaitWithSignal(deps.loadNative(session, opts.signal), opts.signal);
+      throwIfAborted(opts.signal);
+      if (loaded !== undefined && loaded.length > 0) {
+        native = loaded;
+        rememberNativeTranscript(nativeCache, session.id, stamp, loaded);
       }
     }
-    if (projected.length === 0 && session.nativeId !== null) {
-      const native = await awaitWithSignal(deps.loadNative(session, opts.signal), opts.signal);
-      throwIfAborted(opts.signal);
-      if (native !== undefined && native.length > 0) {
-        return { messages: native, source: `native:${session.adapterId}`, headSeq };
-      }
+    if (
+      native !== undefined &&
+      (projected.length === 0 || session.adopted === true || opts.source !== undefined)
+    ) {
+      return { messages: native, source: `native:${session.adapterId}`, headSeq };
     }
     return { messages: projected, source: 'dirijen-log', headSeq };
   };
@@ -110,12 +141,13 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
   ): Promise<CompiledTranscript> => {
     const loaded = await loadTranscript(session, opts);
     throwIfAborted(opts.signal);
-    return compileTranscript({
+    return compiler.compile({
       sessionId: session.id,
       messages: loaded.messages,
       projectionHeadSeq: loaded.headSeq,
       source: loaded.source,
       redact: opts.redact ?? true,
+      ...(deps.redactor !== undefined ? { redactor: deps.redactor } : {}),
     });
   };
 
@@ -129,7 +161,20 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       ...(signal !== undefined ? { signal } : {}),
     });
     throwIfAborted(signal);
-    return buildSessionView(compiled, opts);
+    const mergedOpts: SessionViewOptions = {
+      ...(viewLimits?.truncateAssistant !== undefined && opts.truncateAssistant === undefined
+        ? { truncateAssistant: viewLimits.truncateAssistant }
+        : {}),
+      ...(viewLimits?.truncateUser !== undefined && opts.truncateUser === undefined
+        ? { truncateUser: viewLimits.truncateUser }
+        : {}),
+      ...opts,
+    };
+    return buildSessionView(compiled, mergedOpts, {
+      ...(viewLimits?.maxPatternLength !== undefined
+        ? { maxPatternLength: viewLimits.maxPatternLength }
+        : {}),
+    });
   };
 
   const resolvePointer = async (
@@ -146,7 +191,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     return resolveCompiledPointer(compiled, pointer, opts);
   };
 
-  const search = createRecallSearch({ deps, compileFor });
+  const search = createRecallSearch({ deps, compileFor, policy });
 
   const detectCompaction = async (session: Session, signal?: AbortSignal): Promise<boolean> => {
     throwIfAborted(signal);
@@ -162,7 +207,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     return hasCompactionMarker(messages);
   };
 
-  const gather = createGather({ deps, viewFor, compileFor, detectCompaction, search });
+  const gather = createGather({ deps, viewFor, compileFor, detectCompaction, search, policy });
   const preview = async (
     session: Session,
     opts: SessionViewOptions & { maxSessions?: number; maxTokens?: number; scope?: RecallScope } = {},
@@ -173,6 +218,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       session,
       query,
       config: defaultConfig ?? {},
+      now: now(),
       ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
       ...(opts.maxSessions !== undefined ? { maxSessions: opts.maxSessions } : {}),
       ...(opts.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
@@ -181,7 +227,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       ...item.candidate,
       snippets: item.candidate.snippets.map((snippet) => ({
         ...snippet,
-        excerpt: redactSecrets(snippet.excerpt).text,
+        excerpt: redactor.redact(snippet.excerpt).text,
       })),
     }));
     const fromCandidates = candidates.reduce((sum, candidate) => sum + (candidate.view?.tokens ?? 0), 0);
@@ -203,12 +249,17 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     const explicitRefs = input.explicitContext ?? [];
     // Recall is on demand: only explicit session mentions/drags inject context.
     if (explicitRefs.length === 0) return {};
-    const startedAt = deps.now();
+    const startedAt = now();
     const config = resolveRecallConfig(defaultConfig, input.opts);
     const text = input.text.trim();
     const hasExplicitTimeoutOverride = input.opts?.timeoutMs !== undefined;
-    const baseTimeoutMs = Math.max(10, Math.floor(config.timeoutMs ?? DEFAULT_RECALL.timeoutMs));
-    const timeoutMs = hasExplicitTimeoutOverride ? baseTimeoutMs : Math.max(baseTimeoutMs, 10_000);
+    const baseTimeoutMs = Math.max(
+      policy.minTimeoutMs,
+      Math.floor(config.timeoutMs ?? DEFAULT_RECALL.timeoutMs),
+    );
+    const timeoutMs = hasExplicitTimeoutOverride
+      ? baseTimeoutMs
+      : Math.max(baseTimeoutMs, policy.implicitTimeoutFloorMs);
     const gatherQuery = text === '' ? '' : text;
 
     type RecallAttempt = { kind: 'ok'; result: GatherResult } | { kind: 'timeout' } | { kind: 'error' };
@@ -234,6 +285,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
                     explicit: explicitRefs,
                     includeRecovery: false,
                     autoSearch: false,
+                    now: now(),
                     signal: controller.signal,
                   }),
                 catch: (error) => error,
@@ -260,35 +312,52 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     }
     if (attempt.kind === 'timeout' || attempt.kind === 'error') {
       const reason = attempt.kind;
-      const fallback = buildExplicitFallbackContext(deps.getSession, explicitRefs, new Set());
+      const fallback = buildExplicitFallbackContext(
+        deps.getSession,
+        explicitRefs,
+        new Set(),
+        policy.instructions,
+      );
       let context: string | undefined;
       if (fallback !== undefined) {
-        const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
-        const withInstructions = injectInstructions
-          ? `${capabilityInstructions(config.scope ?? 'cwd')}\n\n${fallback}`
-          : fallback;
-        context = redactSecrets(withInstructions).text;
+        context = prepareRecallContext({
+          sessionId: input.session.id,
+          scope: config.scope ?? policy.defaultScope,
+          body: fallback,
+          sent: instructionsSent,
+          redactor,
+          ...(policy.instructions !== undefined ? { instructions: policy.instructions } : {}),
+        }).context;
       }
       return {
         ...(context !== undefined ? { context } : {}),
         event: {
           type: 'recall.skipped',
           reason,
-          latencyMs: deps.now() - startedAt,
+          latencyMs: now() - startedAt,
         },
       };
     }
     const result = attempt.result;
     const references = result.references;
     const includedIds = new Set(references.map((item) => item.reference.sessionId));
-    const fallback = buildExplicitFallbackContext(deps.getSession, explicitRefs, includedIds);
+    const fallback = buildExplicitFallbackContext(
+      deps.getSession,
+      explicitRefs,
+      includedIds,
+      policy.instructions,
+    );
     if (references.length === 0) {
       if (fallback === undefined) return {};
-      const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
-      const withInstructions = injectInstructions
-        ? `${capabilityInstructions(result.scope)}\n\n${fallback}`
-        : fallback;
-      return { context: redactSecrets(withInstructions).text };
+      const prepared = prepareRecallContext({
+        sessionId: input.session.id,
+        scope: result.scope,
+        body: fallback,
+        sent: instructionsSent,
+        redactor,
+        ...(policy.instructions !== undefined ? { instructions: policy.instructions } : {}),
+      });
+      return { context: prepared.context };
     }
     const filtered: GatherResult = {
       ...result,
@@ -296,21 +365,26 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       totalTokens: references.reduce((sum, item) => sum + item.reference.tokens, 0),
     };
     const baseContext =
-      fallback !== undefined ? `${buildContext(filtered)}\n\n${fallback}` : buildContext(filtered);
-    const injectInstructions = claimInstructionInjection(instructionsSent, input.session.id);
-    const context = injectInstructions
-      ? `${capabilityInstructions(filtered.scope)}\n\n${baseContext}`
-      : baseContext;
-    const redactedContext = redactSecrets(context);
+      fallback !== undefined
+        ? `${buildContext(filtered, redactor, policy.instructions)}\n\n${fallback}`
+        : buildContext(filtered, redactor, policy.instructions);
+    const prepared = prepareRecallContext({
+      sessionId: input.session.id,
+      scope: filtered.scope,
+      body: baseContext,
+      sent: instructionsSent,
+      redactor,
+      ...(policy.instructions !== undefined ? { instructions: policy.instructions } : {}),
+    });
     return {
-      context: redactedContext.text,
+      context: prepared.context,
       event: {
         type: 'recall.applied',
         query: filtered.query,
         scope: filtered.scope,
         references: filtered.references.map((item) => item.reference),
-        latencyMs: deps.now() - startedAt,
-        redactionCount: filtered.redactionCount + redactedContext.count,
+        latencyMs: now() - startedAt,
+        redactionCount: filtered.redactionCount + prepared.redactionCount,
         injected: true,
       },
     };

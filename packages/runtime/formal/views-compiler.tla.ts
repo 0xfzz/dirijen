@@ -1,27 +1,26 @@
 /**
  * DIRECT — exercises `packages/runtime/src/views/compiler.ts`
- * (`compileTranscript`, cache/invalidation, `buildSessionView`,
+ * (`compileTranscript`, per-instance cache/invalidation, `buildSessionView`,
  * `resolveCompiledPointer`, `invalidateCompiledViews`).
  *
  * State: requested view kind, grep/query selection, line-slice preset, and
  * token-budget preset.
- * Bounds: 4 view kinds × 3 query presets × 2 slice presets × 2 budget presets.
+ * Bounds: 4 view kinds × 4 query presets × 2 slice presets × 2 budget presets.
  * Properties: full views preserve every compiled line and pointers; brief/
  * adaptive/transposed views are deterministic and token-bounded; slice and
  * token caps mark `truncated`; adaptive/transposed require a pattern; repeated
- * compilation hits the cache with identical lines and invalidation still yields
- * the same content; pointer resolution clamps to full-view bounds and reports
- * stale heads.
- * Exclusions: UI rendering, cache LRU details beyond MAX_CACHE, store replay.
+ * compilation in one compiler hits its instance cache with identical lines;
+ * full-content keys recompile changed middle messages; invalidation is
+ * per-session and per-instance; LRU caching stays bounded and touches hits;
+ * pointer resolution clamps to full-view bounds and reports stale heads;
+ * injected redactors participate in cache identity and redact their custom
+ * token shapes without polluting default compilations.
+ * Exclusions: UI rendering, store replay.
  * @covers packages/runtime/src/views/compiler.ts
  */
 import type { Message, SessionViewOptions, ViewPointer } from '@dirijen/protocol';
-import {
-  buildSessionView,
-  compileTranscript,
-  invalidateCompiledViews,
-  resolveCompiledPointer,
-} from '../src/views/compiler.ts';
+import { createRedactor, REDACTED } from '../src/redact.ts';
+import { buildSessionView, createTranscriptCompiler, resolveCompiledPointer } from '../src/views/compiler.ts';
 import { countTokens } from '../src/views/tokenizer.ts';
 
 type ViewKind = 'full' | 'brief' | 'adaptive' | 'transposed';
@@ -73,8 +72,8 @@ const optionsOf = (): SessionViewOptions => {
 };
 
 const viewCheckHolds = (): boolean => {
-  invalidateCompiledViews();
-  const compiled = compileTranscript(input(false));
+  const compiler = createTranscriptCompiler();
+  const compiled = compiler.compile(input(false));
   const opts = optionsOf();
   const invalidPattern = queryKind === 'bad' && (viewKind === 'adaptive' || viewKind === 'transposed');
   const invalidViews = (viewKind === 'transposed' && queryKind === 'none') || invalidPattern;
@@ -108,19 +107,84 @@ const viewCheckHolds = (): boolean => {
 };
 
 const cacheCheckHolds = (): boolean => {
-  invalidateCompiledViews();
-  const first = compileTranscript(input(true));
-  const second = compileTranscript(input(true));
-  if (first === second) return true;
+  const cacheSize = (instance: ReturnType<typeof createTranscriptCompiler>): number => instance.size;
+  const compiler = createTranscriptCompiler();
+  const first = compiler.compile(input(true));
+  const second = compiler.compile(input(true));
+  if (first !== second) return false;
   if (first.lines.join('\n') !== second.lines.join('\n')) return false;
-  invalidateCompiledViews('s1');
-  const third = compileTranscript(input(true));
-  return third.lines.join('\n') === first.lines.join('\n');
+
+  // Full-content key: same edges/head/seqs but a changed middle message must recompile.
+  const changedMessages = messages.map((message, index) =>
+    index === 1 ? { ...message, blocks: [{ type: 'text' as const, text: 'hello changed middle' }] } : message,
+  );
+  const changed = compiler.compile({ ...input(true), messages: changedMessages });
+  if (changed === first) return false;
+  if (changed.lines.join('\n') === first.lines.join('\n')) return false;
+  if (!changed.lines.join('\n').includes('hello changed middle')) return false;
+
+  // Per-session invalidation drops only that session; recompilation matches content.
+  const other = compiler.compile({ ...input(true), sessionId: 's2' });
+  if (other === first) return false;
+  compiler.invalidate('s1');
+  if (compiler.size !== 1) return false;
+  const third = compiler.compile(input(true));
+  if (third === first) return false;
+  if (third.lines.join('\n') !== first.lines.join('\n')) return false;
+
+  // Separate compiler instances never share cached objects or invalidation.
+  const isolated = createTranscriptCompiler();
+  const isolatedFirst = isolated.compile(input(true));
+  if (isolatedFirst === third) return false;
+  compiler.invalidate();
+  if (cacheSize(compiler) !== 0) return false;
+  if (cacheSize(isolated) !== 1) return false;
+  if (isolated.compile(input(true)) !== isolatedFirst) return false;
+
+  // Bounded LRU: hits refresh recency, overflow evicts the least recent.
+  const bounded = createTranscriptCompiler({ maxEntries: 2 });
+  const a = bounded.compile({ ...input(false), sessionId: 'a' });
+  const b = bounded.compile({ ...input(false), sessionId: 'b' });
+  if (bounded.compile({ ...input(false), sessionId: 'a' }) !== a) return false;
+  const c = bounded.compile({ ...input(false), sessionId: 'c' });
+  if (cacheSize(bounded) !== 2) return false;
+  if (bounded.compile({ ...input(false), sessionId: 'a' }) !== a) return false;
+  if (bounded.compile({ ...input(false), sessionId: 'b' }) === b) return false;
+  return cacheSize(bounded) === 2 && c !== a;
+};
+
+const redactorCacheCheckHolds = (): boolean => {
+  const compiler = createTranscriptCompiler();
+  const messagesWithToken: Message[] = [
+    {
+      id: 'r1',
+      seq: 1,
+      role: 'user',
+      blocks: [{ type: 'text', text: 'keep hosttok_ABCDEFGH123 private' }],
+    } as Message,
+  ];
+  const baseInput = { ...input(true), messages: messagesWithToken };
+  const defaultCompiled = compiler.compile(baseInput);
+  const redactor = createRedactor([
+    {
+      id: 'synthetic-host-token',
+      pattern: /hosttok_[A-Za-z0-9]{8,}/g,
+      replace: () => REDACTED,
+    },
+  ]);
+  const customCompiled = compiler.compile({ ...baseInput, redactor });
+  if (defaultCompiled === customCompiled) return false;
+  if (!defaultCompiled.lines.join('\n').includes('hosttok_ABCDEFGH123')) return false;
+  if (customCompiled.lines.join('\n').includes('hosttok_ABCDEFGH123')) return false;
+  if (!customCompiled.lines.join('\n').includes(REDACTED)) return false;
+  if (compiler.size !== 2) return false;
+  if (compiler.compile({ ...baseInput, redactor }) !== customCompiled) return false;
+  return true;
 };
 
 const pointerCheckHolds = (): boolean => {
-  invalidateCompiledViews();
-  const compiled = compileTranscript(input(false));
+  const compiler = createTranscriptCompiler();
+  const compiled = compiler.compile(input(false));
   const view = buildSessionView(compiled, { view: 'full' });
   const pointer = view.pointers[0];
   if (pointer === undefined) return true;
@@ -144,8 +208,8 @@ const pointerCheckHolds = (): boolean => {
 };
 
 export const runCompilerChecks = () => {
-  compilerResult = viewCheckHolds() && cacheCheckHolds() && pointerCheckHolds() ? 'ok' : 'fail';
-  invalidateCompiledViews();
+  compilerResult =
+    viewCheckHolds() && cacheCheckHolds() && redactorCacheCheckHolds() && pointerCheckHolds() ? 'ok' : 'fail';
 };
 
 export const compilerCheckHolds = () => compilerResult !== 'fail';

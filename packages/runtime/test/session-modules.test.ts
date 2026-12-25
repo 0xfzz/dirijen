@@ -7,8 +7,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createCtx } from '@dirijen/platform';
 import type { AgentAdapter, CreateSession, Session, Turn } from '@dirijen/protocol';
 import { CONTRACT_VERSION, DirijenError, InvalidStateError, ModelError } from '@dirijen/protocol';
+import { addPendingAttention, removePendingAttention, syncPendingAttention } from '../src/attention.ts';
 import { createBus } from '../src/bus.ts';
 import type { PolicyEngine } from '../src/policy.ts';
 import { createSessionFactory } from '../src/sessions/session/factory.ts';
@@ -21,6 +23,8 @@ import {
   knownEfforts,
   requireCapability,
 } from '../src/sessions/session/guards.ts';
+import { createLifecycle } from '../src/sessions/session/lifecycle.ts';
+import { closeOpenLifetimes } from '../src/sessions/session/lifetimes.ts';
 import { createPromptQueue } from '../src/sessions/session/queue.ts';
 import { createRecoveryMethods, type RecoveryMethodDeps } from '../src/sessions/session/recovery.ts';
 import { endedState, mergeSignals } from '../src/sessions/session/turn.ts';
@@ -339,4 +343,120 @@ test('recovery — a running turn is not rewritten or swept; idle mid-turn sessi
     persisted.map((session) => [session.id, session.state, session.updatedAt]),
     [['ses_stale', 'unknown', 25]],
   );
+});
+
+test('recovery — routes mid-turn state recovery through lifecycle.recoverState and publishes session.state', async () => {
+  const ctx = createCtx();
+  const bus = createBus({ now: () => 42 });
+  const persisted: Session[] = [];
+  const stale: Session = {
+    ...baseSession,
+    id: 'ses_fsm_recover',
+    state: 'working',
+    updatedAt: 5,
+    pendingAttention: [],
+  };
+  const lifecycle = createLifecycle({
+    ctx: { ...ctx, clock: { ...ctx.clock, now: () => 42 } },
+    store: {
+      getSession: (id: string) => (id === stale.id ? stale : undefined),
+      putSession: (next: Session) => {
+        persisted.push({ ...next });
+      },
+    } as unknown as Store,
+    bus,
+    strict: true,
+  });
+
+  const recovery = createRecoveryMethods({
+    store: {
+      allSessions: () => [stale],
+      putSession: (next: Session) => {
+        persisted.push({ ...next });
+      },
+    } as unknown as RecoveryMethodDeps['store'],
+    now: () => 42,
+    expirePending: () => {},
+    turns: {
+      isRunning: () => false,
+    } as unknown as RecoveryMethodDeps['turns'],
+    projectedMessages: () => [],
+    bus,
+    lifecycle,
+  });
+
+  await recovery.recover();
+
+  assert.equal(stale.state, 'unknown');
+  assert.equal(stale.updatedAt, 42);
+  const stateEvents = bus.history({ sessionId: stale.id, types: ['session.state'] });
+  assert.equal(stateEvents.length, 1);
+  assert.equal(stateEvents[0]?.stream, 'runtime');
+  if (stateEvents[0]?.stream === 'runtime' && stateEvents[0].event.type === 'session.state') {
+    assert.equal(stateEvents[0].event.state, 'unknown');
+  }
+  assert.ok(persisted.some((s) => s.id === stale.id && s.state === 'unknown'));
+});
+
+test('closeOpenLifetimes — emits shared cancellation events and clears sets idempotently', () => {
+  const openStartup = {
+    tools: new Set(['tool_1']),
+    tasks: new Set(['task_1', 'task_2']),
+    subagents: new Set(['sub_1']),
+  };
+  const startupEvents = closeOpenLifetimes(openStartup, 'startup');
+  assert.deepEqual(startupEvents, [
+    { type: 'tool.result', id: 'tool_1', status: 'declined' },
+    { type: 'task.finished', taskId: 'task_1', status: 'cancelled' },
+    { type: 'task.finished', taskId: 'task_2', status: 'cancelled' },
+    { type: 'subagent.finished', agentId: 'sub_1', status: 'cancelled' },
+    {
+      type: 'notice',
+      level: 'warning',
+      message:
+        'marked 1 tool call still running, 2 background tasks still running, 1 subagent still running cancelled on startup — still running when the previous runtime stopped',
+    },
+  ]);
+  assert.deepEqual(closeOpenLifetimes(openStartup, 'startup'), []);
+
+  const openTurn = {
+    tools: new Set(['tool_a']),
+    tasks: new Set<string>(),
+    subagents: new Set<string>(),
+  };
+  const turnEvents = closeOpenLifetimes(openTurn, 'turn_ended');
+  assert.deepEqual(turnEvents, [
+    { type: 'tool.result', id: 'tool_a', status: 'declined' },
+    {
+      type: 'notice',
+      level: 'warning',
+      message: 'the turn ended while 1 tool call was still running — marked cancelled in the transcript',
+    },
+  ]);
+  assert.deepEqual(closeOpenLifetimes(openTurn, 'turn_ended'), []);
+});
+
+test('pendingAttention helpers — deduplicate, remove, and sync against record phases', () => {
+  const session: Session = { ...baseSession, pendingAttention: [] };
+  assert.equal(addPendingAttention(session, 'att_1'), true);
+  assert.equal(addPendingAttention(session, 'att_1'), false);
+  assert.equal(addPendingAttention(session, 'att_2'), true);
+  assert.equal(addPendingAttention(session, 'att_3'), true);
+  assert.deepEqual(session.pendingAttention, ['att_1', 'att_2', 'att_3']);
+
+  assert.equal(removePendingAttention(session, 'att_2'), true);
+  assert.equal(removePendingAttention(session, 'att_2'), false);
+  assert.deepEqual(session.pendingAttention, ['att_1', 'att_3']);
+
+  const phases: Record<string, 'pending' | 'answered' | 'expired'> = {
+    att_1: 'pending',
+    att_3: 'expired',
+  };
+  const synced = syncPendingAttention(session, (id) =>
+    phases[id] !== undefined
+      ? ({ phase: phases[id] } as import('@dirijen/protocol').PendingAttention)
+      : undefined,
+  );
+  assert.deepEqual(synced, ['att_1']);
+  assert.deepEqual(session.pendingAttention, ['att_1']);
 });

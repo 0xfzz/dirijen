@@ -9,13 +9,14 @@ import type {
   SessionSnippet,
 } from '@dirijen/protocol';
 import type { RecallRuntimeDeps } from '../recall-runtime.ts';
-import { redactSecrets } from '../redact.ts';
+import { DEFAULT_REDACTOR } from '../redact.ts';
+import { matchesSessionSearchQuery } from '../session-filter.ts';
+import { excerptAround, queryTerms } from '../text.ts';
 import type { CompiledTranscript } from '../views/ir.ts';
 import { compileSafePattern, findMatches } from '../views/lower.ts';
 import { pointerForNode } from '../views/pointers.ts';
-import { inScope, normalizeCwd } from './config.ts';
+import { type RecallPolicy, resolveRecallPolicy } from './config.ts';
 import { pointerForSnippet } from './pointers.ts';
-import { queryTerms, snippetExcerpt } from './query.ts';
 
 export interface RecallSearchDeps {
   readonly deps: RecallRuntimeDeps;
@@ -23,17 +24,24 @@ export interface RecallSearchDeps {
     session: Session,
     opts?: { source?: RecallSource; redact?: boolean },
   ) => Promise<CompiledTranscript>;
+  /** Resolved policy defaults; direct callers inherit {@link DEFAULT_RECALL_POLICY}. */
+  readonly policy?: Partial<RecallPolicy>;
 }
 
 export function createRecallSearch(
   ctx: RecallSearchDeps,
 ): (query: SessionSearchQuery) => Promise<SessionSearchHit[]> {
   const { deps, compileFor } = ctx;
+  const RECALL = resolveRecallPolicy({ ...(ctx.policy ?? {}), now: ctx.policy?.now ?? deps.now });
+  const redactor = deps.redactor ?? DEFAULT_REDACTOR;
+
+  const withNow = (query: SessionSearchQuery): SessionSearchQuery =>
+    query.now !== undefined ? query : { ...query, now: RECALL.now !== undefined ? RECALL.now() : deps.now() };
 
   const enrichKeywordHit = async (hit: SessionSearchHit): Promise<SessionSearchHit> => {
     const redactedSnippets = hit.snippets.map((snippet) => ({
       ...snippet,
-      excerpt: redactSecrets(snippet.excerpt).text,
+      excerpt: redactor.redact(snippet.excerpt).text,
     }));
     const session = deps.getSession(hit.sessionId);
     if (session === undefined) return { ...hit, snippets: redactedSnippets };
@@ -50,28 +58,27 @@ export function createRecallSearch(
   };
 
   const keywordSearch = async (query: SessionSearchQuery): Promise<SessionSearchHit[]> => {
-    const raw = deps.searchStore(query);
+    const raw = deps.searchStore(withNow(query));
     const hits = raw.filter((hit) => {
       if (query.excludeSessionId !== undefined && hit.sessionId === query.excludeSessionId) return false;
-      if (query.scope !== undefined && query.cwd !== undefined) {
-        const session = deps.getSession(hit.sessionId);
-        if (session !== undefined && !inScope(session.cwd, query.cwd, query.scope)) return false;
-      }
-      return true;
+      if (query.scope === undefined || query.cwd === undefined) return true;
+      const session = deps.getSession(hit.sessionId);
+      if (session === undefined) return true;
+      return matchesSessionSearchQuery(session, query, { useScope: true, normalizeCwd: true });
     });
     const minScore = query.minScore;
     const filtered = minScore === undefined ? hits : hits.filter((hit) => hit.score >= minScore);
     const enriched: SessionSearchHit[] = [];
-    for (const hit of filtered.slice(0, 20)) {
+    for (const hit of filtered.slice(0, RECALL.keywordFetchLimit)) {
       const item = await enrichKeywordHit(hit);
       if (minScore !== undefined && item.score < minScore) continue;
       enriched.push(item);
     }
-    const tail = filtered.slice(20).map((hit) => ({
+    const tail = filtered.slice(RECALL.keywordFetchLimit).map((hit) => ({
       ...hit,
       snippets: hit.snippets.map((snippet) => ({
         ...snippet,
-        excerpt: redactSecrets(snippet.excerpt).text,
+        excerpt: redactor.redact(snippet.excerpt).text,
       })),
     }));
     return [...enriched, ...tail];
@@ -80,26 +87,26 @@ export function createRecallSearch(
   const regexSearch = async (query: SessionSearchQuery): Promise<SessionSearchHit[]> => {
     const patternText = query.pattern ?? query.q;
     const regex = compileSafePattern(patternText);
-    const limit = Math.min(50, Math.max(1, Math.floor(query.limit ?? 10)));
+    const limit = Math.min(
+      RECALL.keywordMaxLimit,
+      Math.max(1, Math.floor(query.limit ?? RECALL.keywordDefaultLimit)),
+    );
     const terms = queryTerms(patternText.replace(/[\\^$.*+?()[\]{}|]/g, ' '));
     const candidates = deps
       .listSessions()
-      .filter((session) => {
-        if (query.adapterId !== undefined && session.adapterId !== query.adapterId) return false;
-        if (query.excludeSessionId !== undefined && session.id === query.excludeSessionId) return false;
-        if (query.cwd !== undefined) {
-          if (query.scope !== undefined) return inScope(session.cwd, query.cwd, query.scope);
-          return normalizeCwd(session.cwd) === normalizeCwd(query.cwd);
-        }
-        return true;
-      })
+      .filter((session) =>
+        matchesSessionSearchQuery(session, query, {
+          useScope: query.scope !== undefined,
+          normalizeCwd: true,
+        }),
+      )
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 200);
+      .slice(0, RECALL.regexCandidateLimit);
     const hits: SessionSearchHit[] = [];
     let scanned = 0;
     for (const session of candidates) {
       scanned += 1;
-      if (scanned > 120 && hits.length >= limit) break;
+      if (scanned > RECALL.regexScanStop && hits.length >= limit) break;
       try {
         const compiled = await compileFor(session);
         const matches = findMatches(compiled, regex);
@@ -107,14 +114,14 @@ export function createRecallSearch(
         const score = matches.reduce((total, match) => total + match.lines.length, 0);
         if (query.minScore !== undefined && score < query.minScore) continue;
         const snippets: SessionSnippet[] = [];
-        for (const match of matches.slice(0, 3)) {
+        for (const match of matches.slice(0, RECALL.maxSnippetsPerHit)) {
           const pointer = pointerForNode(compiled, match.node);
           for (const line of match.lines.slice(0, 2)) {
-            if (snippets.length >= 3) break;
+            if (snippets.length >= RECALL.maxSnippetsPerHit) break;
             snippets.push({
               seq: match.node.seq ?? 0,
               role: match.node.role ?? match.node.type,
-              excerpt: redactSecrets(snippetExcerpt(line.text, terms)).text,
+              excerpt: redactor.redact(excerptAround(line.text, terms)).text,
               ...(pointer !== undefined ? { pointer } : {}),
               blockType: match.node.type,
               line: line.line,
@@ -139,12 +146,13 @@ export function createRecallSearch(
   };
 
   const search = async (query: SessionSearchQuery): Promise<SessionSearchHit[]> => {
-    if (query.mode === 'regex' || (query.mode === undefined && query.pattern !== undefined)) {
-      return regexSearch(query);
+    const timed = withNow(query);
+    if (timed.mode === 'regex' || (timed.mode === undefined && timed.pattern !== undefined)) {
+      return regexSearch(timed);
     }
-    const hits = await keywordSearch(query);
-    const wanted = query.q.trim();
-    if (wanted === '' || hits.length >= (query.limit ?? 10)) return hits;
+    const hits = await keywordSearch(timed);
+    const wanted = timed.q.trim();
+    if (wanted === '' || hits.length >= (timed.limit ?? RECALL.keywordDefaultLimit)) return hits;
     // On-demand search over imported/native-only transcripts absent from the log index.
     const existing = new Set(hits.map((hit) => hit.sessionId));
     const terms = queryTerms(wanted);
@@ -155,16 +163,13 @@ export function createRecallSearch(
         if (existing.has(session.id)) return false;
         if (session.nativeId === null) return false;
         if (!session.adopted && deps.projectedMessages(session.id).length > 0) return false;
-        if (query.adapterId !== undefined && session.adapterId !== query.adapterId) return false;
-        if (query.excludeSessionId !== undefined && session.id === query.excludeSessionId) return false;
-        if (query.cwd !== undefined) {
-          if (query.scope !== undefined) return inScope(session.cwd, query.cwd, query.scope);
-          return normalizeCwd(session.cwd) === normalizeCwd(query.cwd);
-        }
-        return true;
+        return matchesSessionSearchQuery(session, timed, {
+          useScope: timed.scope !== undefined,
+          normalizeCwd: true,
+        });
       })
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 25);
+      .slice(0, RECALL.nativeSearchCandidateLimit);
     for (const session of nativeCandidates) {
       try {
         const compiled = await compileFor(session, { source: `native:${session.adapterId}` });
@@ -180,18 +185,18 @@ export function createRecallSearch(
               matches.push({ node, line, lineNumber: startLine + 1 + index });
             }
           });
-          if (matches.length >= 30) break;
+          if (matches.length >= RECALL.regexMaxMatches) break;
         }
         if (matches.length === 0) continue;
-        const score = Math.min(matches.length, 20) / 2;
-        if (query.minScore !== undefined && score < query.minScore) continue;
+        const score = Math.min(matches.length, RECALL.regexMaxNativeMatches) / 2;
+        if (timed.minScore !== undefined && score < timed.minScore) continue;
         const snippets: SessionSnippet[] = [];
-        for (const match of matches.slice(0, 3)) {
+        for (const match of matches.slice(0, RECALL.maxSnippetsPerHit)) {
           const pointer = pointerForNode(compiled, match.node);
           snippets.push({
             seq: match.node.seq ?? 0,
             role: match.node.role ?? match.node.type,
-            excerpt: redactSecrets(snippetExcerpt(match.line, termsLower)).text,
+            excerpt: redactor.redact(excerptAround(match.line, termsLower)).text,
             ...(pointer !== undefined ? { pointer } : {}),
             blockType: match.node.type,
             line: match.lineNumber,

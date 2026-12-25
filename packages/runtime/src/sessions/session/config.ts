@@ -1,12 +1,14 @@
 /**
  * Session manager options and pure config/list helpers.
  */
-import type { AdapterCtx, ConfigOption, RecallConfig, Session, SessionFilter } from '@dirijen/protocol';
+import type { AdapterCtx, ConfigOption, RecallConfig, Session } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import type { AttentionRouter } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import type { PolicyEngine } from '../../policy.ts';
+import type { Redactor } from '../../redact.ts';
 import type { Registry } from '../../registry.ts';
+import { matches } from '../../session-filter.ts';
 import type { Store } from '../../store.ts';
 import type { DeclaredCapability, GatingCapability } from './guards.ts';
 import type { SessionLaunchOverride } from './handles.ts';
@@ -33,11 +35,27 @@ export interface SessionsOptions {
   idleHandleTtlMs?: number;
   /** State root for private recall artifacts / native transcript reads. */
   stateDir?: string;
+  /** Highest turn sequence restored from the persisted log (0/undefined = scan bus). */
+  restoredTurnSequence?: number;
+  /** Runtime media ingest/store port for canonical tool media refs. */
+  mediaStore?: import('@dirijen/platform').MediaStorePort;
   /** Default automatic-recall configuration. */
   recall?: RecallConfig;
+  /** Recall policy overrides (ranking/budgets/clock/instructions). */
+  recallPolicy?: Partial<import('../../recall/config.ts').RecallPolicy>;
   /** Optional plugin recall provider/ranker hooks. */
   recallProviders?: import('@dirijen/protocol').RecallProvider[];
   recallRankers?: import('@dirijen/protocol').RecallRanker[];
+  /** Injectable secret redactor for views, recall, and digests (defaults to baseline rules). */
+  redactor?: Redactor;
+  /** Media ingestion limits (inline binary thresholds / redaction depth). */
+  mediaLimits?: Partial<import('../../limits.ts').MediaLimits>;
+  /** Search index/cap overrides. */
+  searchLimits?: Partial<import('../../limits.ts').SearchLimits>;
+  /** View cache/truncation/pattern limits. */
+  viewLimits?: Partial<import('../../limits.ts').ViewLimits>;
+  /** Transcript projection caps (projector cache size, iterator cleanup timeout). */
+  transcriptLimits?: Partial<import('../../limits.ts').TranscriptLimits>;
   /** Optional dynamic memory-only launch env/addDirs resolver per session. */
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
@@ -49,20 +67,7 @@ export const normalise = (value: string | null): string | null =>
 /** Most recently updated first. */
 export const byRecency = (a: Session, b: Session): number => b.updatedAt - a.updatedAt;
 
-export function matches(session: Session, filter: SessionFilter): boolean {
-  if (filter.adapterId && session.adapterId !== filter.adapterId) return false;
-  if (filter.parentSessionId !== undefined && session.parentSessionId !== filter.parentSessionId) {
-    return false;
-  }
-  if (filter.state) {
-    const states = Array.isArray(filter.state) ? filter.state : [filter.state];
-    if (!states.includes(session.state)) return false;
-  }
-  if (filter.needingAttention && session.state !== 'blocked' && session.pendingAttention.length === 0) {
-    return false;
-  }
-  return true;
-}
+export { matches };
 
 /** A configuration value must match its option: a choice, a flag, or text. */
 export function assertConfigValue(option: ConfigOption, value: string | boolean): void {

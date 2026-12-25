@@ -8,6 +8,29 @@ import type {
   SessionViewKind,
   ViewPointer,
 } from '@dirijen/protocol';
+import { RUNTIME_DEFAULTS } from '../defaults.ts';
+
+export const MIN_DIGEST_MAX_CHARS = RUNTIME_DEFAULTS.digest.minMaxChars;
+/** One truncation marker shared by every digest renderer. */
+export const DIGEST_TRUNCATION_SUFFIX = '\n…[truncated]';
+
+export function clampDigestMaxChars(maxChars: number | undefined): number | undefined {
+  return maxChars === undefined ? undefined : Math.max(MIN_DIGEST_MAX_CHARS, Math.floor(maxChars));
+}
+
+export function truncateDigestMarkdown(
+  markdown: string,
+  maxChars: number | undefined,
+): { readonly markdown: string; readonly truncated: boolean } {
+  const limit = clampDigestMaxChars(maxChars);
+  if (limit === undefined || markdown.length <= limit) {
+    return { markdown, truncated: false };
+  }
+  return {
+    markdown: `${markdown.slice(0, limit)}${DIGEST_TRUNCATION_SUFFIX}`,
+    truncated: true,
+  };
+}
 
 export function digestFromView(
   session: Session,
@@ -24,13 +47,9 @@ export function digestFromView(
   redactionCount: number;
 } {
   void session;
-  const maxChars = opts.maxChars === undefined ? undefined : Math.max(200, Math.floor(opts.maxChars));
-  let markdown = view.markdown;
-  let truncated = view.truncated;
-  if (maxChars !== undefined && markdown.length > maxChars) {
-    markdown = `${markdown.slice(0, maxChars)}\n...(truncated)`;
-    truncated = true;
-  }
+  const limited = truncateDigestMarkdown(view.markdown, opts.maxChars);
+  const markdown = limited.markdown;
+  const truncated = view.truncated || limited.truncated;
   return {
     markdown,
     chars: markdown.length,

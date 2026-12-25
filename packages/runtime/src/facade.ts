@@ -20,6 +20,8 @@ import type {
 import { DirijenError } from '@dirijen/protocol';
 import type { AttentionRouter } from './attention.ts';
 import type { Bus } from './bus.ts';
+import { RUNTIME_DEFAULTS } from './defaults.ts';
+import { createReadOnlyFacade } from './facade-readonly.ts';
 import type { PolicyEngine } from './policy.ts';
 import { type Registry, toAdapterInfo } from './registry.ts';
 import type { Sessions } from './sessions/sessions.ts';
@@ -34,6 +36,8 @@ export interface FacadeParts {
   policy: PolicyEngine;
   sessions: Sessions;
   env: DirijenOptions['env'];
+  /** Guard the returned facade with the read-only capability. */
+  readOnly?: boolean;
 }
 
 /**
@@ -42,10 +46,11 @@ export interface FacadeParts {
  * reopened in quick succession must not pay that cost (or spawn storm) per
  * open. Register/unregister/refresh/login drop the entry.
  */
-const QUOTA_CACHE_MS = 30_000;
+const QUOTA_CACHE_MS = RUNTIME_DEFAULTS.quota.cacheMs;
 
 export function createFacade(parts: FacadeParts): Dirijen {
   const { ctx, store, bus, router, registry, policy, sessions } = parts;
+  const readOnly = parts.readOnly === true || store.readonly === true;
   const opts = { env: parts.env };
   const quotaCache = new Map<string, { at: number; windows: Promise<QuotaWindow[]> }>();
   const quotaGen = new Map<string, number>();
@@ -54,7 +59,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
     quotaGen.set(id, (quotaGen.get(id) ?? 0) + 1);
   };
 
-  return {
+  const facade: Dirijen = {
     adapters: {
       async list() {
         return registry.infos();
@@ -314,10 +319,17 @@ export function createFacade(parts: FacadeParts): Dirijen {
     },
 
     async close() {
-      await sessions.dispose();
-      router.expireAllPending('runtime closing');
+      // A read-only observer must not expire pending requests (that mutates
+      // in-memory records and publishes `attention.expired`) or dispose live
+      // handles; it only releases its bus and database connection.
+      if (!readOnly) {
+        await sessions.dispose();
+        router.expireAllPending('runtime closing');
+      }
       bus.close();
       await store.close();
     },
   };
+
+  return readOnly ? createReadOnlyFacade(facade) : facade;
 }

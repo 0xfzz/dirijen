@@ -24,8 +24,17 @@ import type {
 } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
 import { Cause, Deferred, Effect, Fiber } from 'effect';
-import type { AttentionRouter } from '../../attention.ts';
+import {
+  type AttentionRouter,
+  addPendingAttention,
+  removePendingAttention,
+  syncPendingAttention,
+} from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
+import { RUNTIME_DEFAULTS } from '../../defaults.ts';
+import type { MediaLimits, TranscriptLimits } from '../../limits.ts';
+import { ingestToolEvent, type MediaStoreError } from '../../media.ts';
+import { createSessionEventJournal } from './event-journal.ts';
 import {
   createHandlePool,
   effectiveLaunch,
@@ -37,6 +46,7 @@ import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
 import { consumeTurnEffect } from './turn-consume.ts';
 import { endedState, launchFromOptions, linkSignals, mergeSignals } from './turn-helpers.ts';
+import { createTurnIdAllocator, maxTurnSequence } from './turn-id.ts';
 
 export { endedState, launchFor, mergeSignals };
 
@@ -45,7 +55,7 @@ export { endedState, launchFor, mergeSignals };
  * handle is closed. A harness that honours `interrupt()` finishes in well under
  * this; one that does not is not allowed to keep a turn hanging forever.
  */
-export const INTERRUPT_GRACE_MS = 5000;
+export const INTERRUPT_GRACE_MS = RUNTIME_DEFAULTS.handles.interruptGraceMs;
 
 export interface TurnRunnerDeps {
   ctx: AdapterCtx;
@@ -59,6 +69,12 @@ export interface TurnRunnerDeps {
   env?: Record<string, string>;
   /** Per-session in-memory launch overrides (`env` / `addDirs`). */
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
+  /** Media ingest/store port for tool events emitted by the adapter. */
+  mediaStore?: import('@dirijen/platform').MediaStorePort;
+  /** Media ingestion limits (inline binary thresholds / redaction depth). */
+  mediaLimits?: Partial<MediaLimits>;
+  /** Transcript projection limits (iterator cleanup timeout). */
+  transcriptLimits?: Partial<TranscriptLimits>;
   /** Called after a turn has fully finished, so a queued prompt can start. */
   onSettled?: (sessionId: string) => void;
   /** Overridable for tests; the production value is {@link INTERRUPT_GRACE_MS}. */
@@ -67,6 +83,8 @@ export interface TurnRunnerDeps {
   maxOpenHandles?: number;
   /** Idle lifetime of an open long-lived handle before `open()` sweeps it, in ms. */
   idleHandleTtlMs?: number;
+  /** Highest turn sequence restored from the persisted log (falls back to bus history). */
+  restoredTurnSequence?: number;
 }
 
 /** A turn in flight. */
@@ -165,6 +183,7 @@ const isTurnStartedFor =
 
 export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   const { ctx, bus, router, lifecycle } = deps;
+  const journal = createSessionEventJournal({ bus, reduce: deps.reduce });
   const live = new Map<string, LiveTurn>();
   const background = new Set<Fiber.Fiber<void>>();
   const trackBackground = (fiber: Fiber.Fiber<void>): void => {
@@ -198,12 +217,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     },
   });
   const graceMs = deps.interruptGraceMs ?? INTERRUPT_GRACE_MS;
-  let turnCounter = 0;
+  // Turn ids are persisted, so the sequence must survive restart. Prefer the
+  // log tail captured by the composition root; direct users fall back to the
+  // bus mirror they already seeded for this runner.
+  const restoredSequence = deps.restoredTurnSequence ?? maxTurnSequence(bus.items());
+  const turnIds = createTurnIdAllocator(restoredSequence);
 
-  const nextTurnId = (): string => {
-    turnCounter += 1;
-    return `turn_${turnCounter}`;
-  };
+  const nextTurnId = (): string => turnIds.next();
 
   /** Let attention requests reach a human without blocking the process that raised them. */
   const bindAttention = (
@@ -226,7 +246,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       });
       const bypassPermission = session.permissionMode === 'bypass' && draft.kind === 'permission';
       if (!bypassPermission) {
-        if (!session.pendingAttention.includes(request.id)) session.pendingAttention.push(request.id);
+        addPendingAttention(session, request.id);
         // A turn-ending ask does not block the running turn — the harness is
         // finishing anyway — so that state is settled when the turn ends.
         if (draft.behaviour !== 'turn-ending' && session.state !== 'blocked') {
@@ -253,7 +273,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         session.state === 'blocked' &&
         !signal.aborted
       ) {
-        session.pendingAttention = session.pendingAttention.filter((id) => id !== request.id);
+        removePendingAttention(session, request.id);
         lifecycle.setState(session, 'working');
       }
       return outcome;
@@ -312,19 +332,19 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
    *                   the next turn, and a decision the user still owes.
    * Returns the ids that survive.
    */
-  const releaseDeadRequests = (session: Session): string[] => {
-    const surviving: string[] = [];
+  const releaseDeadRequests = (session: Session): void => {
     for (const requestId of [...session.pendingAttention]) {
       const record = router.get(requestId);
       if (record?.phase !== 'pending') continue;
-      if (record.request.behaviour === 'turn-ending') surviving.push(requestId);
-      else router.release(requestId, { type: 'cancelled' });
+      if (record.request.behaviour !== 'turn-ending') {
+        router.release(requestId, { type: 'cancelled' });
+      }
     }
-    return surviving;
+    syncPendingAttention(session, (id) => router.get(id));
   };
 
   const settle = (session: Session, turn: Turn, stopReason: string): void => {
-    session.pendingAttention = releaseDeadRequests(session);
+    releaseDeadRequests(session);
     turn.completedAt = ctx.clock.now();
     turn.stopReason = stopReason;
     turn.text = turn.text.trim();
@@ -473,18 +493,23 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             );
           }
           if (recallOutcome?.event !== undefined) {
-            const event = recallOutcome.event;
-            if (event.type === 'recall.applied') {
-              bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
-            } else {
-              bus.publishRuntime({ ...event, sessionId: session.id, turnId: turn.id }, session.id);
-            }
+            bus.publishRuntime(
+              { ...recallOutcome.event, sessionId: session.id, turnId: turn.id },
+              session.id,
+            );
           }
           const outboundText = recallOutcome?.outboundText ?? text;
           const attention = bindAttention(session, adapter, signal, opts);
           const options = launchOptions(session, outboundText, model, opts, signal, attention);
           stopReason = yield* consumeTurnEffect(
-            { ctx, bus, reduce: deps.reduce },
+            {
+              ctx,
+              bus,
+              reduce: deps.reduce,
+              ...(deps.mediaStore !== undefined ? { mediaStore: deps.mediaStore } : {}),
+              ...(deps.mediaLimits !== undefined ? { mediaLimits: deps.mediaLimits } : {}),
+              ...(deps.transcriptLimits !== undefined ? { transcriptLimits: deps.transcriptLimits } : {}),
+            },
             session,
             adapter,
             turn,
@@ -537,14 +562,16 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       if (!stream) throw new DirijenError('INVALID_STATE', `adapter '${adapter.id}' cannot ${feature}`);
       lifecycle.setState(session, 'working');
       try {
-        for await (const event of stream) {
-          bus.publishAgent({
-            sessionId: session.id,
-            adapterId: adapter.id,
-            parentSessionId: session.parentSessionId,
-            event,
-          });
-          deps.reduce(session, event);
+        for await (const rawEvent of stream) {
+          const event = await ingestToolEvent(
+            rawEvent,
+            deps.mediaStore,
+            (error: MediaStoreError) => {
+              ctx.log.warn({ msg: 'media ingestion failed', sessionId: session.id, error: error.message });
+            },
+            deps.mediaLimits,
+          );
+          journal.publishAgent({ session, adapterId: adapter.id, event });
           tap?.(event);
         }
       } finally {

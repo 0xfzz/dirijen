@@ -4,7 +4,8 @@
  * warning notice when a turn ends abnormally. The Effect driver in
  * `turn-consume.ts` owns iteration, error capture, and publishing.
  */
-import type { AgentEvent } from '@dirijen/protocol';
+import { type AgentEvent, assertNever } from '@dirijen/protocol';
+import { closeOpenLifetimes } from './lifetimes.ts';
 
 export interface TurnConsumeState {
   observe(event: AgentEvent): void;
@@ -21,58 +22,62 @@ export function createTurnConsumeState(): TurnConsumeState {
   const openSubagents = new Set<string>();
   let finalReason: string | undefined;
 
-  const closeOpenLifetimes = (): AgentEvent[] => {
-    if (openTools.size === 0 && openTasks.size === 0 && openSubagents.size === 0) return [];
-    const events: AgentEvent[] = [];
-    for (const toolId of openTools) {
-      events.push({ type: 'tool.result', id: toolId, status: 'declined' });
-    }
-    for (const taskId of openTasks) {
-      events.push({ type: 'task.finished', taskId, status: 'cancelled' });
-    }
-    for (const agentId of openSubagents) {
-      events.push({ type: 'subagent.finished', agentId, status: 'cancelled' });
-    }
-    const parts: string[] = [];
-    if (openTools.size > 0) {
-      parts.push(`${openTools.size} tool call${openTools.size === 1 ? ' was' : 's were'} still running`);
-    }
-    if (openTasks.size > 0) {
-      parts.push(
-        `${openTasks.size} background task${openTasks.size === 1 ? ' was' : 's were'} still running`,
-      );
-    }
-    if (openSubagents.size > 0) {
-      parts.push(
-        `${openSubagents.size} subagent${openSubagents.size === 1 ? ' was' : 's were'} still running`,
-      );
-    }
-    events.push({
-      type: 'notice',
-      level: 'warning',
-      message: `the turn ended while ${parts.join(', ')} — marked cancelled in the transcript`,
-    });
-    openTools.clear();
-    openTasks.clear();
-    openSubagents.clear();
-    return events;
-  };
-
   return {
     observe(event) {
-      if (event.type === 'tool.call' || event.type === 'tool.progress') openTools.add(event.id);
-      else if (event.type === 'tool.result') openTools.delete(event.id);
-      if (event.type === 'task.started') openTasks.add(event.taskId);
-      else if (event.type === 'task.finished') openTasks.delete(event.taskId);
-      else if (event.type === 'subagent.started') openSubagents.add(event.agentId);
-      else if (event.type === 'subagent.finished') openSubagents.delete(event.agentId);
+      switch (event.type) {
+        case 'tool.call':
+        case 'tool.progress':
+          openTools.add(event.id);
+          break;
+        case 'tool.result':
+          openTools.delete(event.id);
+          break;
+        case 'task.started':
+          openTasks.add(event.taskId);
+          break;
+        case 'task.finished':
+          openTasks.delete(event.taskId);
+          break;
+        case 'subagent.started':
+          openSubagents.add(event.agentId);
+          break;
+        case 'subagent.finished':
+          openSubagents.delete(event.agentId);
+          break;
+        // Other events do not affect open-lifetime accounting.
+        case 'session.started':
+        case 'turn.started':
+        case 'text.delta':
+        case 'thinking.delta':
+        case 'diff':
+        case 'plan':
+        case 'commands':
+        case 'session.info':
+        case 'config':
+        case 'mcp.servers':
+        case 'suggestions':
+        case 'task.updated':
+        case 'compaction':
+        case 'permission.request':
+        case 'usage':
+        case 'state':
+        case 'turn.completed':
+        case 'error':
+        case 'notice':
+        case 'retry':
+        case 'quota':
+        case 'raw':
+          break;
+        default:
+          assertNever(event, 'unhandled lifetime event');
+      }
     },
     finish({ signalAborted, stopReason }) {
       if (finalReason !== undefined) return { reason: finalReason, events: [] };
       finalReason = signalAborted ? 'cancelled' : stopReason;
       const events =
         finalReason === 'cancelled' || finalReason === 'error' || finalReason === 'unknown'
-          ? closeOpenLifetimes()
+          ? closeOpenLifetimes({ tools: openTools, tasks: openTasks, subagents: openSubagents }, 'turn_ended')
           : [];
       return { reason: finalReason, events };
     },

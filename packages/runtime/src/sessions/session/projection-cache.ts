@@ -4,7 +4,13 @@
 import type { Message, MessageOpts, StreamItem } from '@dirijen/protocol';
 import type { Bus } from '../../bus.ts';
 import { MAX_CACHED_PROJECTORS } from '../../defaults.ts';
+import { firstIndexAfterSeq } from '../../sequence.ts';
 import { createProjector, type Projector, project } from '../../transcript.ts';
+
+export interface ProjectionCacheOptions {
+  /** Per-runtime projector cache bound; defaults to MAX_CACHED_PROJECTORS. */
+  readonly maxEntries?: number;
+}
 
 export interface ProjectionCache {
   projectedMessages(id: string, messageOpts: MessageOpts): Message[];
@@ -12,7 +18,9 @@ export interface ProjectionCache {
   clear(): void;
 }
 
-export function createProjectionCache(bus: Bus): ProjectionCache {
+export function createProjectionCache(bus: Bus, opts: ProjectionCacheOptions = {}): ProjectionCache {
+  const requested = opts.maxEntries ?? MAX_CACHED_PROJECTORS;
+  const maxEntries = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : MAX_CACHED_PROJECTORS;
   /**
    * Incremental transcript cache: one projector per session, advanced only by
    * the items newer than what it has already applied. Reads with
@@ -32,7 +40,7 @@ export function createProjectionCache(bus: Bus): ProjectionCache {
     // Re-insert so Map iteration order is least- to most-recently used.
     projectorCache.delete(id);
     projectorCache.set(id, entry);
-    while (projectorCache.size > MAX_CACHED_PROJECTORS) {
+    while (projectorCache.size > maxEntries) {
       const oldest = projectorCache.keys().next().value;
       if (oldest === undefined) break;
       projectorCache.delete(oldest);
@@ -44,18 +52,6 @@ export function createProjectionCache(bus: Bus): ProjectionCache {
     const projector = createProjector();
     for (const item of items) projector.apply(item);
     return rememberProjector(id, { projector, firstSeq: items[0]?.seq ?? 0 });
-  };
-
-  /** First index in a `seq`-ordered list whose `seq` is strictly greater than `seq`. */
-  const firstIndexAfterSeq = (items: readonly StreamItem[], seq: number): number => {
-    let lo = 0;
-    let hi = items.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if ((items[mid]?.seq ?? 0) <= seq) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
   };
 
   const projectedMessages = (id: string, messageOpts: MessageOpts): Message[] => {

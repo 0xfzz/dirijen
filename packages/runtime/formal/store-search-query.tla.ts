@@ -2,14 +2,15 @@
  * DIRECT — exercises `packages/runtime/src/store-search-query.ts`
  * (`runSessionSearch`, `collectRecallStats`) with fake sessions and SQL
  * statements: keyword fallback metadata/chunk scan, FTS-first queries with
- * AND/expanded/OR fallback, regex refusal, filters, limit clamping, warning
- * fail-open, and diagnostics.
+ * AND/expanded/OR fallback, regex search over chunks/metadata, filters, limit
+ * clamping, warning fail-open, and diagnostics.
  *
  * State: search mode, query shape, limit preset, filter preset, FTS/chunk
  * backend shape, and diagnostics fault mode.
  * Bounds: 2 sessions, 4 query presets, 4 limit presets, 4 filters, 4 backends,
  * 3 diagnostics presets.
- * Properties: regex mode returns no hits; empty/no-term queries return
+ * Properties: regex mode searches chunks (or metadata) with the shared safe
+ * matcher and respects filters/limits; empty/no-term keyword queries return
  * recency-ordered sessions respecting filters and the clamped limit; FTS hits
  * respect filters and limit; chunk/metadata fallback scores and sorts as
  * specified; thrown FTS calls warn once and fall back; diagnostics maps count,
@@ -93,6 +94,7 @@ const queryOf = (): SessionSearchQuery => {
   return {
     mode,
     q,
+    ...(mode === 'regex' ? { pattern: '[Ff]oo' } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...filter,
   } as SessionSearchQuery;
@@ -156,7 +158,32 @@ export const searchResultsRespectContract = () => {
   const warnings = { count: 0 };
   const deps = makeDeps(warnings);
   const hits = runSessionSearch(deps as never, queryOf());
-  if (mode === 'regex') return hits.length === 0;
+  if (mode === 'regex') {
+    const ids = hits.map((hit) => hit.sessionId);
+    if (warnings.count !== 0) return false;
+    if (
+      !hits.every((hit) => {
+        const member = sessionsMap().get(hit.sessionId);
+        return member !== undefined && shouldInclude(member);
+      })
+    )
+      return false;
+    if (hits.length > expectedLimit()) return false;
+    if (backendKind === 'metadata') {
+      const expected = ['s1'];
+      return ids.length === expected.length && ids.every((id, index) => id === expected[index]);
+    }
+    const expectedAll =
+      filterKind === 'adapter'
+        ? ['s1']
+        : filterKind === 'exclude'
+          ? ['s1']
+          : filterKind === 'cwd'
+            ? ['s1']
+            : ['s2', 's1'];
+    const expected = expectedAll.slice(0, expectedLimit());
+    return ids.length === expected.length && ids.every((id, index) => id === expected[index]);
+  }
   if (queryKind === 'empty' || queryKind === 'none') {
     const expected = [...sessionsMap().values()]
       .filter(shouldInclude)

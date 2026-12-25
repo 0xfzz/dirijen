@@ -15,15 +15,20 @@
  *     are still there, just not shown.
  */
 
-import type {
-  AttentionOutcome,
-  Block,
-  Message,
-  MessageOpts,
-  MessageRole,
-  StreamItem,
-  Usage,
+import {
+  type AttentionOutcome,
+  assertNever,
+  type Block,
+  type Message,
+  type MessageOpts,
+  type MessageRole,
+  mergeToolActivity,
+  type StreamItem,
+  type ToolActivityInput,
+  type Usage,
 } from '@dirijen/protocol';
+
+import { hasMeaningfulInput } from './text.ts';
 
 type Where = { seq: number; at: number; sessionId: string; turnId?: string; agentId?: string };
 type AgentEvent = Exclude<StreamItem, { stream: 'runtime' }>['event'];
@@ -153,9 +158,22 @@ function openCompaction(b: Builder): { message: Message; block: CompactionBlock 
   return undefined;
 }
 
-/** A handler per event type (Strategy). A type with no entry is not in the thread. */
+type EventHandler<E extends { type: string }, T extends E['type']> = (
+  builder: Builder,
+  event: Extract<E, { type: T }>,
+  where: Where,
+) => void;
+
+/** Sentinel for event types deliberately absent from the thread. */
+const IGNORE_EVENT = (): void => {};
+
+/**
+ * A required handler per event type (Strategy). Every variant must either have
+ * a handler or be listed explicitly with `IGNORE_EVENT`, so a new protocol
+ * event fails typecheck instead of being silently dropped.
+ */
 type Handlers<E extends { type: string }> = {
-  [T in E['type']]?: (builder: Builder, event: Extract<E, { type: T }>, where: Where) => void;
+  [T in E['type']]: EventHandler<E, T> | typeof IGNORE_EVENT;
 };
 
 /** Set the outcome on every attention block raised for `requestId`. */
@@ -183,7 +201,10 @@ function pruneTaskIndexFrom(index: Map<string, OwnedBlock<TaskBlock>[]>, cutSeq:
   }
 }
 
-/** Session bookkeeping does not appear in the thread, so most runtime events have no entry. */
+/**
+ * Session bookkeeping does not appear in the thread, so most runtime events
+ * are explicitly ignored rather than omitted from the exhaustive table.
+ */
 const RUNTIME: Handlers<RuntimeEvent> = {
   // A new lifecycle or deletion clears any prior messages under this sessionId
   // so legacy logs with reused ids can never bleed into a newer session.
@@ -230,19 +251,26 @@ const RUNTIME: Handlers<RuntimeEvent> = {
       return;
     }
   },
+  'session.state': IGNORE_EVENT,
+  'session.closed': IGNORE_EVENT,
+  'prompt.queued': IGNORE_EVENT,
+  'session.model': IGNORE_EVENT,
+  'session.mode': IGNORE_EVENT,
+  'session.effort': IGNORE_EVENT,
+  'session.commands': IGNORE_EVENT,
+  'session.mcpServers': IGNORE_EVENT,
+  'session.config': IGNORE_EVENT,
+  'stream.lagged': IGNORE_EVENT,
+  'adapter.registered': IGNORE_EVENT,
+  'adapter.unregistered': IGNORE_EVENT,
+  'adapter.probed': IGNORE_EVENT,
+  'recall.skipped': IGNORE_EVENT,
 };
 
 /**
  * `raw`, `state`, `commands`, `session.info` and `quota` are deliberately
  * absent: they are not part of the conversation. They stay in the event log.
  */
-function hasMeaningfulInput(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return Object.keys(value).length > 0;
-  }
-  return true;
-}
 
 function mergeToolMeta(
   existing: ToolCallBlock,
@@ -252,15 +280,23 @@ function mergeToolMeta(
     name?: string;
     kind?: ToolCallBlock['kind'];
     locations?: ToolCallBlock['locations'];
+    activity?: ToolActivityInput | undefined;
   },
 ): void {
   if (patch.name !== undefined && patch.name !== '') existing.name = patch.name;
-  if (patch.input !== undefined && (existing.input === undefined || hasMeaningfulInput(patch.input))) {
+  if (
+    patch.input !== undefined &&
+    (existing.input === undefined || hasMeaningfulInput(patch.input, { emptyArrayIsMeaningful: true }))
+  ) {
     existing.input = patch.input;
   }
   if (patch.title !== undefined && patch.title !== '') existing.title = patch.title;
   if (patch.kind !== undefined) existing.kind = patch.kind;
   if (patch.locations !== undefined && patch.locations.length > 0) existing.locations = patch.locations;
+  if (patch.activity !== undefined) {
+    const activity = mergeToolActivity(existing.activity, patch.activity);
+    if (activity !== undefined) existing.activity = activity;
+  }
 }
 
 const AGENT: Handlers<AgentEvent> = {
@@ -279,10 +315,12 @@ const AGENT: Handlers<AgentEvent> = {
         title: event.title,
         kind: event.kind,
         locations: event.locations,
+        activity: event.activity,
       });
       return;
     }
     const owner = assistantFor(builder, where);
+    const activity = mergeToolActivity(undefined, event.activity);
     const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
@@ -291,6 +329,7 @@ const AGENT: Handlers<AgentEvent> = {
       ...(event.title !== undefined ? { title: event.title } : {}),
       ...(event.kind !== undefined ? { kind: event.kind } : {}),
       ...(event.locations !== undefined ? { locations: event.locations } : {}),
+      ...(activity !== undefined ? { activity } : {}),
       status: 'in_progress',
     };
     owner.blocks.push(block);
@@ -327,6 +366,7 @@ const AGENT: Handlers<AgentEvent> = {
     // A result with no call — never drop it. Prefer the name the adapter
     // supplied, then a human title, and only fall back to the raw id.
     const owner = assistantFor(builder, where);
+    const activity = mergeToolActivity(undefined, event.activity);
     const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
@@ -337,6 +377,7 @@ const AGENT: Handlers<AgentEvent> = {
       result: event.result,
       ...(event.kind !== undefined ? { kind: event.kind } : {}),
       ...(event.locations !== undefined ? { locations: event.locations } : {}),
+      ...(activity !== undefined ? { activity } : {}),
     };
     owner.blocks.push(block);
     builder.toolIndex.set(event.id, { owner, block });
@@ -516,6 +557,16 @@ const AGENT: Handlers<AgentEvent> = {
     const main = builder.current.get(undefined);
     if (main) main.model = event.model;
   },
+
+  // Deliberately not part of the conversation; they stay in the event log.
+  commands: IGNORE_EVENT,
+  'session.info': IGNORE_EVENT,
+  config: IGNORE_EVENT,
+  'mcp.servers': IGNORE_EVENT,
+  suggestions: IGNORE_EVENT,
+  state: IGNORE_EVENT,
+  quota: IGNORE_EVENT,
+  raw: IGNORE_EVENT,
 };
 
 export function applyItem(builder: Builder, item: StreamItem): void {
@@ -534,7 +585,12 @@ export function applyItem(builder: Builder, item: StreamItem): void {
     string,
     ((b: Builder, e: unknown, w: Where) => void) | undefined
   >;
-  table[item.event.type]?.(builder, item.event, where);
+  const handler = table[item.event.type];
+  if (handler === undefined) {
+    assertNever(item.event as never, 'unhandled transcript event');
+  } else if (handler !== IGNORE_EVENT) {
+    handler(builder, item.event, where);
+  }
 }
 
 /**

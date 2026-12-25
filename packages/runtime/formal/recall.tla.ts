@@ -138,9 +138,7 @@ export const digestSelectionAndHeaderContract = () => {
     return false;
   }
   if (titleKind === 'absent' && !md.includes('# s1')) return false;
-  return (
-    digest.sessionId === 's1' && digest.adapterId === 'a1' && digest.cwd === '/work' && digest.updatedAt === 0
-  );
+  return digest.sessionId === 's1' && digest.adapterId === 'a1' && digest.updatedAt === 0;
 };
 
 export const digestRenderingAndBudgetContract = () => {

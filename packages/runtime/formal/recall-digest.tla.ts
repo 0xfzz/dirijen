@@ -89,7 +89,7 @@ export const digestTruncationContract = () => {
   const effective = maxChars === undefined ? undefined : Math.max(200, Math.floor(maxChars));
   const shouldTruncate = effective !== undefined && input.markdown.length > effective;
   const expectedMarkdown = shouldTruncate
-    ? `${input.markdown.slice(0, effective as number)}\n...(truncated)`
+    ? `${input.markdown.slice(0, effective as number)}\n…[truncated]`
     : input.markdown;
   return (
     result.markdown === expectedMarkdown &&

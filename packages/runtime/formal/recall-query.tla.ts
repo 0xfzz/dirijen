@@ -1,7 +1,8 @@
 /**
  * DIRECT — exercises `packages/runtime/src/recall/query.ts`
  * (`queryTerms`, `substantiveQueryTerms`, `hasSubstantiveExplicitQuery`,
- * `escapeUntrusted`, `snippetExcerpt`) and `packages/runtime/src/recall/config.ts`
+ * `escapeUntrusted`) plus shared `excerptAround`/`queryTerms` from `src/text.ts`, and
+ * `packages/runtime/src/recall/config.ts`
  * (`normalizeCwd`, `siblingOrChild`, `inScope`).
  *
  * State: `lastCase` selects one of 17 representative inputs; `caseHolds`
@@ -20,13 +21,8 @@
  */
 import type { RecallScope } from '@dirijen/protocol';
 import { inScope, normalizeCwd, siblingOrChild } from '../src/recall/config.ts';
-import {
-  escapeUntrusted,
-  hasSubstantiveExplicitQuery,
-  queryTerms,
-  snippetExcerpt,
-  substantiveQueryTerms,
-} from '../src/recall/query.ts';
+import { escapeUntrusted, hasSubstantiveExplicitQuery, substantiveQueryTerms } from '../src/recall/query.ts';
+import { excerptAround, queryTerms } from '../src/text.ts';
 
 type CaseId =
   | 'terms_basic'
@@ -83,23 +79,23 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'excerpt_middle') {
     const text = `${'a'.repeat(200)} needle ${'b'.repeat(200)}`;
-    const excerpt = snippetExcerpt(text, ['needle']);
+    const excerpt = excerptAround(text, ['needle']);
     return (
       excerpt.startsWith('…') && excerpt.endsWith('…') && excerpt.includes('needle') && excerpt.length <= 222
     );
   }
   if (id === 'excerpt_start') {
-    const excerpt = snippetExcerpt('needle then more words', ['needle']);
+    const excerpt = excerptAround('needle then more words', ['needle']);
     return !excerpt.startsWith('…') && excerpt.includes('needle');
   }
   if (id === 'excerpt_long') {
     const text = `needle ${'word '.repeat(100)}`;
-    const excerpt = snippetExcerpt(text, ['needle']);
+    const excerpt = excerptAround(text, ['needle']);
     return excerpt.length <= 222 && excerpt.includes('needle');
   }
   if (id === 'excerpt_no_terms') {
-    const excerpt = snippetExcerpt('alpha   beta\ngamma', []);
-    return excerpt === 'alpha beta gamma' && snippetExcerpt('', []).length === 0;
+    const excerpt = excerptAround('alpha   beta\ngamma', []);
+    return excerpt === 'alpha beta gamma' && excerptAround('', []).length === 0;
   }
   if (id === 'cwd_normalize') {
     return (

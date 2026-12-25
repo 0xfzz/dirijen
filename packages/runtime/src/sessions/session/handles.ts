@@ -5,7 +5,11 @@
 import type { AdapterCtx, AgentAdapter, AgentSession, Session, SessionLaunch } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Option, Scope } from 'effect';
-import { DEFAULT_IDLE_HANDLE_TTL_MS, DEFAULT_MAX_OPEN_HANDLES } from '../../defaults.ts';
+import {
+  DEFAULT_HANDLE_OPEN_TIMEOUT_MS,
+  DEFAULT_IDLE_HANDLE_TTL_MS,
+  DEFAULT_MAX_OPEN_HANDLES,
+} from '../../defaults.ts';
 
 /** An open long-lived session, with the launch facts it was opened with. */
 export interface HandleEntry {
@@ -35,7 +39,7 @@ export interface HandlePoolOptions {
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
 }
 
-export const DEFAULT_HANDLE_OPEN_TIMEOUT_MS = 60_000;
+export { DEFAULT_HANDLE_OPEN_TIMEOUT_MS };
 
 export type LiveHandleField = 'model' | 'mode' | 'effort';
 

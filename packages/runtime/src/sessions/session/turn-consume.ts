@@ -7,6 +7,14 @@ import type { AdapterCtx, AgentAdapter, AgentEvent, Session, Turn } from '@dirij
 import { errorMessage } from '@dirijen/protocol';
 import { Cause, Duration, Effect } from 'effect';
 import type { Bus } from '../../bus.ts';
+import {
+  DEFAULT_TRANSCRIPT_LIMITS,
+  type MediaLimits,
+  resolveMediaLimits,
+  type TranscriptLimits,
+} from '../../limits.ts';
+import { ingestToolEvent, type MediaStoreError } from '../../media.ts';
+import { createSessionEventJournal } from './event-journal.ts';
 import type { EventReducer } from './reducer.ts';
 import { createTurnConsumeState } from './turn-consume-state.ts';
 
@@ -14,6 +22,9 @@ export interface ConsumeTurnDeps {
   readonly ctx: AdapterCtx;
   readonly bus: Bus;
   readonly reduce: EventReducer;
+  readonly mediaStore?: import('@dirijen/platform').MediaStorePort;
+  readonly mediaLimits?: Partial<MediaLimits>;
+  readonly transcriptLimits?: Partial<TranscriptLimits>;
 }
 
 /**
@@ -31,16 +42,24 @@ export function consumeTurnEffect(
 ): Effect.Effect<string, unknown> {
   let stopReason = 'unknown';
   const consumeState = createTurnConsumeState();
+  const mediaLimits = resolveMediaLimits(deps.mediaLimits);
+  const iteratorCleanupMs =
+    deps.transcriptLimits?.iteratorCleanupMs ?? DEFAULT_TRANSCRIPT_LIMITS.iteratorCleanupMs;
+  const journal = createSessionEventJournal({ bus: deps.bus, reduce: deps.reduce });
   const publishEvent = (event: AgentEvent): void => {
-    const item = deps.bus.publishAgent({
-      sessionId: session.id,
+    journal.publishAgent({
+      session,
       adapterId: adapter.id,
-      parentSessionId: session.parentSessionId,
       turnId: turn.id,
       event,
     });
-    session.lastSeq = item.seq;
-    deps.reduce(session, event);
+  };
+  const logMediaFailure = (error: MediaStoreError): void => {
+    deps.ctx.log.warn({
+      msg: 'media ingestion failed',
+      sessionId: session.id,
+      error: error.message,
+    });
   };
   const finish = (): string => {
     const outcome = consumeState.finish({ signalAborted: signal.aborted, stopReason });
@@ -50,14 +69,7 @@ export function consumeTurnEffect(
   const handleError = (error: unknown): void => {
     if (signal.aborted) return;
     const message = errorMessage(error);
-    session.error = message;
-    deps.bus.publishAgent({
-      sessionId: session.id,
-      adapterId: adapter.id,
-      parentSessionId: session.parentSessionId,
-      turnId: turn.id,
-      event: { type: 'error', message, fatal: true },
-    });
+    publishEvent({ type: 'error', message, fatal: true });
     stopReason = 'error';
   };
   const releaseIterator = (iterator: AsyncIterator<AgentEvent>): Effect.Effect<void> =>
@@ -74,7 +86,7 @@ export function consumeTurnEffect(
       ),
     ).pipe(
       Effect.timeoutOrElse({
-        duration: Duration.millis(250),
+        duration: Duration.millis(iteratorCleanupMs),
         orElse: () =>
           Effect.sync(() => {
             deps.ctx.log.debug({ msg: 'turn iterator cleanup timed out', sessionId: session.id });
@@ -100,16 +112,10 @@ export function consumeTurnEffect(
         catch: (error) => error,
       });
       if (next.done) break;
-      const event = next.value;
-      const item = deps.bus.publishAgent({
-        sessionId: session.id,
-        adapterId: adapter.id,
-        parentSessionId: session.parentSessionId,
-        turnId: turn.id,
-        event,
-      });
-      session.lastSeq = item.seq;
-      deps.reduce(session, event);
+      const event = yield* Effect.promise(() =>
+        ingestToolEvent(next.value, deps.mediaStore, logMediaFailure, mediaLimits),
+      );
+      publishEvent(event);
 
       consumeState.observe(event);
 

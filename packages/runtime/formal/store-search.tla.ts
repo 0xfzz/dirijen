@@ -1,6 +1,7 @@
 /**
  * DIRECT — exercises `packages/runtime/src/store-search.ts`
- * (`extractIndexText`, `excerpt`, `indexEntryText`).
+ * (`extractIndexText`, `isDeltaStreamItem`) and shared `excerptAround`/`stringifyValue`
+ * from `src/text.ts`.
  *
  * State: `lastExtract` selects one of 15 stream-item shapes; `lastExcerpt`
  * selects one of 5 excerpt bodies/terms.
@@ -8,13 +9,14 @@
  * Properties: indexable events map to the expected role/block type/text;
  * non-indexable runtime/empty/absent-session items return null; excerpts
  * collapse whitespace, stay bounded, include the earliest matching term, and
- * respect the generated ellipsis boundaries; indexEntryText preserves strings
- * and stringifies objects/nullish predictably.
+ * respect the generated ellipsis boundaries; stringifyValue preserves strings
+ * and stringifies objects/nullish predictably; delta items expose their delta kind.
  * Exclusions: SQLite FTS queries, chunk scanning, Unicode case folding beyond
  * the covered fixtures.
  */
 import type { StreamItem } from '@dirijen/protocol';
-import { excerpt, extractIndexText, indexEntryText } from '../src/store-search.ts';
+import { extractIndexText, isDeltaStreamItem } from '../src/store-search.ts';
+import { excerptAround, stringifyValue } from '../src/text.ts';
 
 type ExtractCase =
   | 'prompt'
@@ -124,7 +126,7 @@ export const extractionCasesMatch = () => {
 export const excerptInvariantsHold = () => {
   if (lastExcerpt === 'none') return true;
   const { body, terms } = EXCERPT_BODIES[lastExcerpt];
-  const snippet = excerpt(body, terms);
+  const snippet = excerptAround(body, terms);
   if (snippet.length > 222) return false;
   if (snippet.includes('\n') || snippet.includes('\t')) return false;
   if (snippet.trim() !== snippet) return false;
@@ -137,9 +139,11 @@ export const excerptInvariantsHold = () => {
 
 export const indexTextCasesHold = () => {
   if (lastExtract === 'none') return true;
-  if (indexEntryText('plain') !== 'plain') return false;
-  if (indexEntryText(undefined) !== '') return false;
-  if (indexEntryText(null) !== '') return false;
-  if (indexEntryText({ a: 1 }) !== '{"a":1}') return false;
+  if (isDeltaStreamItem(EXTRACT_ITEMS.text_delta) !== true) return false;
+  if (isDeltaStreamItem(EXTRACT_ITEMS.prompt) !== false) return false;
+  if (stringifyValue('plain') !== 'plain') return false;
+  if (stringifyValue(undefined) !== '') return false;
+  if (stringifyValue(null) !== '') return false;
+  if (stringifyValue({ a: 1 }) !== '{"a":1}') return false;
   return true;
 };

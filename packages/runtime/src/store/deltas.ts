@@ -1,6 +1,8 @@
 /**
  * Coalesced stream-delta buffer used by the runtime search index.
  */
+import { RUNTIME_DEFAULTS } from '../defaults.ts';
+
 export interface PendingDelta {
   kind: 'text' | 'thinking';
   seq: number;
@@ -14,7 +16,7 @@ export function appendPendingDelta(
   seq: number,
   text: string,
   flush: (sessionId: string, map: Map<string, PendingDelta>) => void,
-  maxContent = 4000,
+  maxContent: number = RUNTIME_DEFAULTS.store.deltaMaxChars,
 ): void {
   let pending = map.get(sessionId);
   if (pending !== undefined && pending.kind !== kind) {

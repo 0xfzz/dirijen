@@ -25,7 +25,7 @@ No harness names, flags, wire formats, version quirks or vendor workarounds go i
 need to write `claude`, `codex`, `opencode`, `agy` or any other product name to
 make something work, the code belongs in a wrapper package.
 `packages/exec/test/agnostic.test.ts` scans `packages/runtime/src/`, `packages/protocol/src/`,
-`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/harness-kit/src/`, `packages/protocol/test/`,
 and `packages/runtime/test/` — AST identifiers, strings, and comments — and fails if a
 harness is named anywhere there. (The guard test's own word list is excluded.)
 
@@ -44,9 +44,9 @@ harness is a new adapter value passed in `adapters`, never a change here.
 | The ordered event bus (ring-buffered, per-session indexed, lag notices) | Mapping a harness's lines or frames into `AgentEvent`s |
 | The 8-state lifecycle FSM, as data (`fsm.ts`) | The CLI flags that implement resume or fork for one harness |
 | Attention routing (idempotency, generation guard) and the policy engine | How a given harness asks (control frames, `session/request_permission`, …) |
-| Transcript projection (`project`, incremental) of the event log | Harness-specific transcript repair or Markdown export formatting |
-| The SQLite **store** (sessions, event log, FTS5 search/recall, locking, migrations), `recall`/`search`, and secret redaction (`redactSecrets`) | UI, HTTP servers, listeners, CLI/conformance runner (`@dirijen/web`, `@dirijen/cli`, `@dirijen/web-sdk`) |
-| Adapter registry/lookup for values passed in by the host | Concrete OS & SQLite bindings — `@dirijen/platform` (`createCtx`, SQLite drivers) and transport toolkits (`@dirijen/harness-kit`, `@dirijen/exec`, `@dirijen/acp`) |
+| Transcript projection (`project`, incremental) of the event log, compiled recall views, and tool-event media ingestion (`ingestToolEvent`) | Harness-specific transcript repair or Markdown export formatting |
+| The SQLite **store** (sessions, event log, FTS5 search/recall, locking, migrations), `recall`/`search`, and secret/inline-binary redaction (`redactSecrets`/`createRedactor`, `ingestToolEvent`) | UI, HTTP servers, listeners, CLI/conformance runner (`@dirijen/web`, `@dirijen/cli`, `@dirijen/web-sdk`) |
+| Adapter registry/lookup for values passed in by the host | Concrete OS, SQLite, and media-store bindings — `@dirijen/platform` (`createCtx`, SQLite drivers, `MediaStorePort`) and transport toolkits (`@dirijen/harness-kit`, `@dirijen/exec`, `@dirijen/acp`) |
 
 **No HTTP, no UI.** This package opens no listeners and renders nothing. Hosts
 (`@dirijen/web`, `@dirijen/cli`, scripts) call `createDirijen(...)` and serve the
@@ -65,12 +65,12 @@ defaulting to `createDefaultSqlDriver`).
 
 | Import | Who uses it | Contents |
 |---|---|---|
-| `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `project`, `redactSecrets`, `REDACTED`, plus convenience re-exports of `@dirijen/platform` |
-| `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` (zero engine imports) |
-| `@dirijen/protocol/prompt-block` (re-exported by `@dirijen/runtime/prompt-block` for compatibility) | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
+| `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `SessionLaunchOverride`, `project`, `redactSecrets`, `REDACTED`, `createRedactor`, `DEFAULT_REDACTION_RULES`, redaction types, `ingestToolEvent`, `mediaIdsFromStreamItem`, view helpers (`compileTranscript`, `buildSessionView`, `resolveCompiledPointer`, `invalidateCompiledViews`), plus convenience re-exports of `@dirijen/platform` and `@dirijen/protocol/prompt-block` |
+| `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`, `MediaStorePort`/`createStateMediaStore`, JSON/git/workspace-fs helpers (zero engine imports) |
+| `@dirijen/protocol/prompt-block` (canonical) / `@dirijen/runtime/prompt-block` (compatibility re-export) | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
 
 Everything else — `Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, the
-`AdapterCtx` types — is imported from `@dirijen/protocol` (and
+`AdapterCtx` types, `ToolActivity` — is imported from `@dirijen/protocol` (and
 `@dirijen/protocol/adapter` for wrapper authors). Types are a contract, not an
 implementation detail: if a change needs a new type, it lands in the protocol
 first (see `packages/protocol/AGENTS.md`).
@@ -107,13 +107,13 @@ bun run test        # this package: tsc (strict) + bun test test/*.test.ts
 bun run demo        # examples/demo.ts — the whole loop, no CLI installed (--attention for the attention round-trip)
 bun run bench       # bench/bus.bench.ts + transcript.bench.ts + store.bench.ts + recall.bench.ts
 bun run --cwd ../protocol test   # contract/purity tests live in @dirijen/protocol
-bun run test        # from the repo root: biome + every package's tests
+bun run verify      # from the repo root: check + typecheck + every package's tests
 ```
 
 ## When you change behaviour here
 
 Every wrapper and host runs on this engine, so a change here must keep all of
-`packages/*` green: run the root `bun run test`, not just this package's. If the
+`packages/*` green: run the root `bun run verify`, not just this package's. If the
 change needs a new event, field, or state, that is a contract change — define it
 in `@dirijen/protocol` first, bump/consider `CONTRACT_VERSION` there, and only
 then implement it here.

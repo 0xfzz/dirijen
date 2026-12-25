@@ -1,15 +1,56 @@
 /**
- * Recall defaults, cwd normalization, scope matching, and option resolution.
+ * Recall policy defaults, cwd normalization, scope matching, and option
+ * resolution.
  */
 import type { PromptRecallOption, RecallConfig, RecallScope } from '@dirijen/protocol';
+import { RUNTIME_DEFAULTS } from '../defaults.ts';
+import type { RecallInstructions } from './instructions.ts';
+
+export type {
+  RecallInstructionNotes,
+  RecallInstructions,
+  ResolvedRecallInstructions,
+} from './instructions.ts';
+export { resolveRecallInstructions } from './instructions.ts';
+
+type RecallDefaultNumbers = {
+  -readonly [K in Exclude<
+    keyof typeof RUNTIME_DEFAULTS.recall,
+    'defaultScope'
+  >]: (typeof RUNTIME_DEFAULTS.recall)[K] extends number ? number : (typeof RUNTIME_DEFAULTS.recall)[K];
+};
+
+/**
+ * Complete recall policy: ranking weights, budgets, search limits, and
+ * injectable guidance/clock defaults. Hosts may override any field via
+ * `createDirijen({ recallPolicy })`; omitted fields inherit the defaults.
+ */
+export type RecallPolicy = Readonly<
+  RecallDefaultNumbers & {
+    readonly defaultScope: RecallScope;
+    /** Deterministic clock used by gather/rank/search when supplied. */
+    readonly now?: () => number;
+    /** Host-configurable recall prompt wording and tool/skill names. */
+    readonly instructions?: RecallInstructions;
+  }
+>;
+
+/** Named policy defaults (values match {@link RUNTIME_DEFAULTS.recall}). */
+export const DEFAULT_RECALL_POLICY: RecallPolicy = Object.freeze({
+  ...RUNTIME_DEFAULTS.recall,
+});
+
+export function resolveRecallPolicy(overrides: Partial<RecallPolicy> = {}): RecallPolicy {
+  return { ...DEFAULT_RECALL_POLICY, ...overrides };
+}
 
 export const DEFAULT_RECALL: Required<
   Pick<RecallConfig, 'scope' | 'maxSessions' | 'maxTokens' | 'timeoutMs' | 'redact'>
 > = {
-  scope: 'cwd',
-  maxSessions: 2,
-  maxTokens: 1200,
-  timeoutMs: 2000,
+  scope: DEFAULT_RECALL_POLICY.defaultScope,
+  maxSessions: DEFAULT_RECALL_POLICY.defaultMaxSessions,
+  maxTokens: DEFAULT_RECALL_POLICY.defaultMaxTokens,
+  timeoutMs: DEFAULT_RECALL_POLICY.defaultTimeoutMs,
   redact: true,
 };
 

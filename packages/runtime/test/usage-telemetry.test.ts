@@ -52,6 +52,7 @@ function reducer(onTouch?: (s: Session) => void) {
     touch: (s) => onTouch?.(s),
     setState: () => {},
     settleState: () => {},
+    recoverState: () => {},
   };
   const models: ModelCatalog = {
     list: async () => [],

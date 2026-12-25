@@ -3,6 +3,8 @@
  * compaction detection, and once-per-session instruction injection.
  */
 import type { Message, RecallSource, Session } from '@dirijen/protocol';
+import { isCompactSummaryText } from './compaction.ts';
+import { RUNTIME_DEFAULTS } from './defaults.ts';
 
 export interface NativeTranscriptCacheEntry {
   readonly stamp: string;
@@ -28,7 +30,7 @@ export function rememberNativeTranscript(
   sessionId: string,
   stamp: string,
   messages: Message[],
-  maxEntries = 16,
+  maxEntries = RUNTIME_DEFAULTS.recall.nativeCacheEntries,
 ): void {
   cache.set(sessionId, { stamp, messages });
   while (cache.size > maxEntries) {
@@ -44,10 +46,33 @@ export function hasCompactionMarker(messages: readonly Message[]): boolean {
       if (block.type === 'compaction' && (block.status === 'completed' || block.status === 'started')) {
         return true;
       }
-      if (block.type === 'text' && /^\[compact summary\b/.test(block.text.trim())) return true;
+      if (block.type === 'text' && isCompactSummaryText(block.text)) return true;
     }
   }
   return false;
+}
+
+export interface TranscriptSourceInput {
+  readonly session: Session;
+  readonly projectedLength: number;
+  readonly requestedSource?: RecallSource;
+}
+
+export type TranscriptSourceDecision = 'native' | 'log';
+
+/**
+ * Decision table for transcript loading: explicit `dirijen-log` always reads
+ * the projected log; explicit `native:*` reads the native history once when
+ * the session has a native id; an unspecified source uses native only for
+ * adopted sessions or empty projections.
+ */
+export function resolveTranscriptSourceDecision(input: TranscriptSourceInput): TranscriptSourceDecision {
+  if (input.requestedSource === 'dirijen-log') return 'log';
+  if (input.requestedSource !== undefined) {
+    return input.session.nativeId !== null ? 'native' : 'log';
+  }
+  if (input.session.nativeId === null) return 'log';
+  return wantsNativeTranscript(input.session, input.projectedLength) ? 'native' : 'log';
 }
 
 export function claimInstructionInjection(sent: Set<string>, sessionId: string): boolean {
