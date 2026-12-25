@@ -69,7 +69,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const push = useCallback(
-    (message: string, variant: ToastVariant = 'default', action?: ToastAction, options?: ToastPushOptions) => {
+    (
+      message: string,
+      variant: ToastVariant = 'default',
+      action?: ToastAction,
+      options?: ToastPushOptions,
+    ) => {
       const id = nextId.current++;
       const explicitKey = options?.key;
       setItems((current) => {
@@ -126,7 +131,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             onMouseLeave={() => armTimer(item.id, item.variant)}
             onFocus={() => clearTimer(item.id)}
             onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) armTimer(item.id, item.variant);
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                armTimer(item.id, item.variant);
             }}
           >
             {item.message}

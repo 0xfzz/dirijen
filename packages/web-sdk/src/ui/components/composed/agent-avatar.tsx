@@ -600,6 +600,8 @@ export function AgentAvatar({
   const durationMs = AGENT_AVATAR_DURATION_MIN_MS + (instanceHash % AGENT_AVATAR_DURATION_SPREAD_MS);
   const delayMs = -(instanceHash % durationMs);
 
+  const computedLabel = label !== undefined && expression !== 'default' ? `${label} (${expression})` : label;
+
   return (
     <span
       data-slot="agent-avatar"
@@ -609,7 +611,7 @@ export function AgentAvatar({
       data-eye={resolved.eye.id}
       data-expression={expression}
       data-animation={animation}
-      aria-hidden={label === undefined ? true : undefined}
+      aria-hidden={computedLabel === undefined ? true : undefined}
       style={{
         width: size,
         height: size,
@@ -628,12 +630,12 @@ export function AgentAvatar({
         width={size}
         height={size}
         overflow="visible"
-        aria-hidden={label === undefined ? true : undefined}
-        role={label !== undefined ? 'img' : undefined}
-        aria-label={label}
+        aria-hidden={computedLabel === undefined ? true : undefined}
+        role={computedLabel !== undefined ? 'img' : undefined}
+        aria-label={computedLabel}
         className="block size-full overflow-visible"
       >
-        {label !== undefined ? <title>{label}</title> : null}
+        {computedLabel !== undefined ? <title>{computedLabel}</title> : null}
         <g className="dirijen-agent-body-group">
           <path d={resolved.body.path} fill={resolved.bodyColor} />
           <g transform={`translate(0 ${resolved.body.eyeOffsetY})`}>

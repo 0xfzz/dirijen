@@ -5,7 +5,8 @@ import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
 import { Input } from './ui/input.tsx';
 
-export interface SearchInputProps extends Omit<ComponentProps<typeof Input>, 'value' | 'defaultValue' | 'onChange' | 'size'> {
+export interface SearchInputProps
+  extends Omit<ComponentProps<typeof Input>, 'value' | 'defaultValue' | 'onChange' | 'size'> {
   value?: string | undefined;
   defaultValue?: string | undefined;
   onValueChange: (value: string) => void;

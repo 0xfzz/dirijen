@@ -82,8 +82,7 @@ export const MODAL_SHEET_COMPACT = `touch-or-compact:top-auto ${BOTTOM_SHEET_SUR
 /** Literal Tailwind classes for each Sheet side (kept in sync with the geometry constants above). */
 export const SHEET_SIDE_CLASSES = {
   bottom: `top-auto ${BOTTOM_SHEET_SURFACE.bottom} left-0 right-0 m-0 w-full max-w-none rounded-t-xl rounded-b-none border-t border-border`,
-  responsive:
-    `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
+  responsive: `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
   right:
     'top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-elev-panel',
   left: 'top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] shadow-elev-3',

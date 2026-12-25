@@ -52,7 +52,7 @@ const Trigger = React.forwardRef<
     },
     [forwardedRef, setContainer],
   );
-  return <DropdownMenuPrimitive.Trigger ref={handleRef} {...props} />;
+  return <DropdownMenuPrimitive.Trigger {...props} ref={handleRef} />;
 });
 
 const Group = DropdownMenuPrimitive.Group;

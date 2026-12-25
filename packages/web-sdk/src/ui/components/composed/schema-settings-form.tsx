@@ -21,6 +21,7 @@ import {
 import { cn } from '../../lib/utils.ts';
 import { Field } from '../field.tsx';
 import { ListFrame } from '../list-frame.tsx';
+import { Alert, AlertDescription } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/input.tsx';
 import { Label } from '../ui/label.tsx';
@@ -128,6 +129,8 @@ function SchemaFieldRow({
   const fieldErr = shouldShowFieldError(touched, attempted, rawFieldErr);
 
   if (prop.type === 'boolean') {
+    const errorId = fieldErr ? `${fieldId}-error` : undefined;
+    const describedBy = [descriptionId, errorId].filter(Boolean).join(' ') || undefined;
     return (
       <div className="flex items-start justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
         <div className="min-w-0 flex-1 space-y-0.5">
@@ -142,10 +145,16 @@ function SchemaFieldRow({
               {prop.description}
             </p>
           ) : null}
+          {fieldErr ? (
+            <p id={errorId} className="text-destructive type-caption">
+              {fieldErr}
+            </p>
+          ) : null}
         </div>
         <Switch
           id={fieldId}
-          aria-describedby={descriptionId}
+          aria-invalid={fieldErr ? true : undefined}
+          aria-describedby={describedBy}
           checked={Boolean(rawValue)}
           className="mt-0.5 shrink-0"
           onCheckedChange={(checked) => {
@@ -293,6 +302,16 @@ export function SchemaSettingsForm({
 
   if (entries.length === 0) return null;
 
+  const invalidEntries = attempted
+    ? entries
+        .map(([key, prop]) => {
+          const rawValue = Object.hasOwn(currentSettings, key) ? currentSettings[key] : prop.default;
+          const err = validateSchemaValue(schemaConstraintsFor(prop, requiredKeys.includes(key)), rawValue);
+          return err ? { key, label: prop.title ?? key, err } : null;
+        })
+        .filter((item): item is { key: string; label: string; err: string } => item !== null)
+    : [];
+
   return (
     <form
       ref={formRef}
@@ -303,6 +322,28 @@ export function SchemaSettingsForm({
       }}
       className={cn('space-y-3', className)}
     >
+      {invalidEntries.length > 0 ? (
+        <Alert variant="destructive" className="px-3 py-2">
+          <AlertDescription className="space-y-1">
+            <p className="font-medium">Fix {invalidEntries.length} setting(s) before saving:</p>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1">
+              {invalidEntries.map((item) => (
+                <li key={item.key}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    onClick={() => focusField(`${entityId}-setting-${item.key}`)}
+                    className="h-auto p-0 text-inherit underline underline-offset-2"
+                  >
+                    {item.label}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <ListFrame variant="bare">
         {entries.map(([key, prop]) => (
           <SchemaFieldRow
@@ -320,7 +361,7 @@ export function SchemaSettingsForm({
         ))}
       </ListFrame>
       <div className="flex items-center gap-2 border-t border-border pt-2.5">
-        <Button type="submit" size="xs" variant="secondary" disabled={saving}>
+        <Button type="submit" size="xs" variant="secondary" loading={saving} disabled={saving}>
           {saving ? 'Saving…' : 'Save settings'}
         </Button>
         {saved ? (

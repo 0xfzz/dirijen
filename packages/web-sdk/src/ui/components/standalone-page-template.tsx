@@ -134,16 +134,15 @@ export function StandalonePageTemplate({
     </header>
   );
 
-  const resolvedSkipLabel = skipLabel ?? (isWorkbench ? 'Skip to main content' : undefined);
-  const skip =
-    resolvedSkipLabel === undefined ? null : (
-      <a
-        href={`#${mainId}`}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-foreground focus:shadow-elev-2 focus:outline-none type-control"
-      >
-        {resolvedSkipLabel}
-      </a>
-    );
+  const resolvedSkipLabel = skipLabel ?? 'Skip to main content';
+  const skip = (
+    <a
+      href={`#${mainId}`}
+      className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-foreground focus:shadow-elev-2 focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/40 type-control"
+    >
+      {resolvedSkipLabel}
+    </a>
+  );
 
   if (isWorkbench) {
     return (
@@ -183,7 +182,9 @@ export function StandalonePageTemplate({
         <header className="sticky top-0 z-(--z-panel) border-b border-border bg-background">
           {headerRow}
         </header>
-      ) : null}
+      ) : (
+        <div className={cn('mx-auto w-full px-6 pt-6', maxWidthClass)}>{headerRow}</div>
+      )}
       <main
         id={mainId}
         tabIndex={-1}
@@ -197,7 +198,6 @@ export function StandalonePageTemplate({
             : cn('mx-auto w-full flex-1 space-y-4 p-6 outline-none', maxWidthClass, contentClassName)
         }
       >
-        {stickyHeader ? null : headerRow}
         {toolbar}
         {children}
       </main>

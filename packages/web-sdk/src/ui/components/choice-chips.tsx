@@ -78,7 +78,9 @@ export function ChoiceChipGroup({
             {showCheckWhenSelected && active ? (
               <Check size={12} className="shrink-0" aria-hidden="true" />
             ) : item.icon !== undefined ? (
-              <span aria-hidden="true" className="shrink-0 opacity-75">{item.icon}</span>
+              <span aria-hidden="true" className="shrink-0 opacity-75">
+                {item.icon}
+              </span>
             ) : null}
             <span className="min-w-0 truncate">{item.label}</span>
             {item.badge === undefined ? null : (

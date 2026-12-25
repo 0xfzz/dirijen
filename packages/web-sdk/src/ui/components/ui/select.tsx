@@ -120,6 +120,19 @@ export interface SelectProps
   children?: React.ReactNode;
 }
 
+function useCoarsePointer(): boolean {
+  const [coarse, setCoarse] = React.useState(false);
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(pointer: coarse)");
+    const sync = () => setCoarse(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  return coarse;
+}
+
 function Select({
   id,
   value: controlledValue,
@@ -172,6 +185,7 @@ function Select({
     return out;
   }, [children, options]);
 
+  const coarsePointer = useCoarsePointer();
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = React.useCallback(
@@ -526,18 +540,30 @@ function Select({
 
       {open
         ? createPortal(
-            <div
-              ref={menuRef}
-              popover="manual"
-              tabIndex={-1}
-              data-slot="select-content"
-              data-state="open"
-              style={menuStyle}
-              className={cn(
-                "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) flex min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
-                contentClassName,
-              )}
-            >
+            <>
+              {coarsePointer ? (
+                <div
+                  aria-hidden="true"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => closeMenu(true)}
+                  className="fixed inset-0 z-(--z-popover) bg-background/60"
+                />
+              ) : null}
+              <div
+                ref={menuRef}
+                popover="manual"
+                tabIndex={-1}
+                data-slot="select-content"
+                data-state="open"
+                data-presentation={coarsePointer ? "sheet" : "popover"}
+                style={coarsePointer ? undefined : menuStyle}
+                className={cn(
+                  coarsePointer
+                    ? "fixed inset-x-0 bottom-0 top-auto m-0 z-(--z-popover) flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-elev-3 outline-none"
+                    : "fixed inset-auto m-0 top-(--select-top) left-(--select-left) z-(--z-popover) flex min-w-(--select-min-w) max-w-(--select-max-w) max-h-(--select-max-h) flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-elev-2 outline-none",
+                  contentClassName,
+                )}
+              >
               {showSearch ? (
                 <div
                   ref={searchHeaderRef}
@@ -637,7 +663,8 @@ function Select({
                   })
                 )}
               </div>
-            </div>,
+              </div>
+            </>,
             resolvePortalContainer(triggerRef.current),
           )
         : null}

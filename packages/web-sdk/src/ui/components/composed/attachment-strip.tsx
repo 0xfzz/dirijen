@@ -125,12 +125,16 @@ export function AttachmentStrip({
 
   return (
     <>
-      <div
+      <ul
         data-slot="attachment-strip"
         data-variant={variant}
-        className={cn('flex flex-wrap gap-2', align === 'end' ? 'justify-end' : 'justify-start', className)}
+        className={cn(
+          'flex list-none flex-wrap gap-2 p-0 m-0',
+          align === 'end' ? 'justify-end' : 'justify-start',
+          className,
+        )}
       >
-        {items.map((item) => {
+        {items.map((item, index) => {
           const src = resolveSrc(item.previewUrl);
           const isImage = isImageAttachment(item) && src !== undefined;
           const sizeLabel = formatFileSize(item.size);
@@ -141,12 +145,34 @@ export function AttachmentStrip({
               ? 'Uploading…'
               : [extLabel, sizeLabel].filter(Boolean).join(' · ');
 
+          const handleRemoveWithFocus = (element: HTMLElement | null) => {
+            if (onRemove === undefined) return;
+            const list = element?.closest('ul[data-slot="attachment-strip"]');
+            const nextIndex = index < items.length - 1 ? index + 1 : index - 1;
+            const nextItem =
+              nextIndex >= 0
+                ? list?.querySelectorAll<HTMLElement>('[data-attachment-key]')[nextIndex]
+                : undefined;
+            const nextFocus = nextItem?.querySelector<HTMLElement>('button, a');
+            onRemove(item.key);
+            if (nextFocus) {
+              requestAnimationFrame(() => nextFocus.focus());
+            }
+          };
+
           if (isImage) {
             return (
-              <div
+              <li
                 key={item.key}
                 data-attachment-key={item.key}
                 data-attachment-kind="image"
+                onKeyDown={(event) => {
+                  if (onRemove !== undefined && (event.key === 'Delete' || event.key === 'Backspace')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    handleRemoveWithFocus(event.currentTarget);
+                  }
+                }}
                 className={cn(
                   'group/att relative rounded-xl border bg-muted/40 transition-colors duration-(--duration-fast)',
                   item.error ? 'border-destructive/75' : 'border-border hover:border-ring/60',
@@ -214,7 +240,7 @@ export function AttachmentStrip({
                     shape="pill"
                     onClick={(event) => {
                       event.stopPropagation();
-                      onRemove(item.key);
+                      handleRemoveWithFocus(event.currentTarget);
                     }}
                     aria-label={`Remove ${item.name}`}
                     title={`Remove ${item.name}`}
@@ -223,15 +249,22 @@ export function AttachmentStrip({
                     <X size={11} aria-hidden="true" />
                   </Button>
                 ) : null}
-              </div>
+              </li>
             );
           }
 
           return (
-            <div
+            <li
               key={item.key}
               data-attachment-key={item.key}
               data-attachment-kind="file"
+              onKeyDown={(event) => {
+                if (onRemove !== undefined && (event.key === 'Delete' || event.key === 'Backspace')) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  handleRemoveWithFocus(event.currentTarget);
+                }
+              }}
               className={cn(
                 'group/att flex max-w-60 min-w-38 items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 transition-colors duration-(--duration-fast)',
                 item.error ? 'bg-destructive-soft' : 'hover:bg-accent/55',
@@ -277,7 +310,7 @@ export function AttachmentStrip({
                   shape="pill"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onRemove(item.key);
+                    handleRemoveWithFocus(event.currentTarget);
                   }}
                   aria-label={`Remove ${item.name}`}
                   title={`Remove ${item.name}`}
@@ -294,19 +327,15 @@ export function AttachmentStrip({
                   aria-label={`Download ${item.name}`}
                   className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 coarse:before:-inset-2.5 hover:text-foreground"
                 >
-                  <a
-                    href={src}
-                    download={item.name}
-                    title={`Download ${item.name}`}
-                  >
+                  <a href={src} download={item.name} title={`Download ${item.name}`}>
                     <DownloadSimple size={13} aria-hidden="true" />
                   </a>
                 </Button>
               ) : null}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
       <Dialog
         size="wide"

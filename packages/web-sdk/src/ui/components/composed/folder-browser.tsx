@@ -224,11 +224,13 @@ export function FolderBrowser({
             spellCheck={false}
             autoComplete="off"
             disabled={creatingBusy}
-            className="h-8 min-w-0 flex-1 text-ui-xs touch-or-compact:text-ui-xl coarse:h-11"
+            className="h-8 min-w-0 flex-1 text-ui-sm touch-or-compact:text-ui-xl coarse:h-11"
+            aria-invalid={createError !== null ? true : undefined}
           />
           <Button
             type="submit"
             size="sm"
+            loading={creatingBusy}
             disabled={newName.trim() === '' || creatingBusy}
             className="coarse:h-11"
           >
@@ -238,8 +240,19 @@ export function FolderBrowser({
       ) : null}
 
       {error === null ? null : (
-        <Alert variant="destructive" className="px-2.5 py-1.5">
+        <Alert variant="destructive" className="flex items-center justify-between gap-2 px-2.5 py-1.5">
           <AlertDescription>{error}</AlertDescription>
+          {resource.error !== null ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => visit(request.path)}
+              className="shrink-0"
+            >
+              Retry
+            </Button>
+          ) : null}
         </Alert>
       )}
 
@@ -255,7 +268,50 @@ export function FolderBrowser({
         </div>
       ) : (
         <ScrollArea className="max-h-64 rounded-xl bg-card">
-          <ListFrame as="ul" variant="bare">
+          <ListFrame
+            as="ul"
+            variant="bare"
+            onKeyDown={(event) => {
+              if (event.key === 'Backspace' && data?.parent) {
+                event.preventDefault();
+                visit(data.parent);
+                return;
+              }
+              if (
+                event.key !== 'ArrowDown' &&
+                event.key !== 'ArrowUp' &&
+                event.key !== 'Home' &&
+                event.key !== 'End'
+              ) {
+                return;
+              }
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-folder-open="true"]'),
+              );
+              if (items.length === 0) return;
+              const currentIndex =
+                document.activeElement instanceof HTMLButtonElement
+                  ? items.indexOf(document.activeElement)
+                  : -1;
+              event.preventDefault();
+              if (event.key === 'Home') {
+                items[0]?.focus();
+                return;
+              }
+              if (event.key === 'End') {
+                items[items.length - 1]?.focus();
+                return;
+              }
+              const delta = event.key === 'ArrowDown' ? 1 : -1;
+              const nextIndex =
+                currentIndex === -1
+                  ? delta > 0
+                    ? 0
+                    : items.length - 1
+                  : (currentIndex + delta + items.length) % items.length;
+              items[nextIndex]?.focus();
+            }}
+          >
             {visibleEntries.map((entry) => {
               const isPicked = selectedSet.has(entry.path);
               return (
@@ -264,6 +320,7 @@ export function FolderBrowser({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    data-folder-open="true"
                     onClick={() => visit(entry.path)}
                     title={`Open ${entry.path}`}
                     className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
@@ -287,6 +344,7 @@ export function FolderBrowser({
                   <IconButton
                     label={isPicked ? `${entry.name} already added` : `Add ${entry.name}`}
                     size="icon-sm"
+                    aria-pressed={isPicked}
                     onClick={() => onSelect(entry.path)}
                     className={cn(
                       'shrink-0',
