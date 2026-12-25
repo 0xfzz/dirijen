@@ -4,6 +4,7 @@
  * spec consume this table so compliance and mode semantics cannot drift.
  */
 import { type AuthProfile, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import pkg from '../package.json' with { type: 'json' };
 
 export const CODEX_AUTH: AuthProfile = {
   allowed: ['api-key', 'oauth-personal'],
@@ -40,7 +41,7 @@ export const codexDescriptor = {
   homepage: 'https://github.com/openai/codex',
   entry: './src/index.ts',
   contractVersion: CONTRACT_VERSION,
-  version: '0.1.0',
+  version: pkg.version,
   binary: 'codex',
   appServerArgs: ['app-server'],
   execArgs: ['exec', '--json'],

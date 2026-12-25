@@ -57,6 +57,6 @@ All public symbols are re-exported from [`src/index.ts`](../src/index.ts) (packa
 | `effect` | runtime | Structured concurrency, timers, and failure handling |
 | `valibot` | runtime | Boundary validation/decoding |
 | `fast-check` | dev | Executable property-based invariant tests in `test/*.property.test.ts` |
-| `typescript` | dev | Strict typechecking (`tsconfig.strictest.json`) |
+| `typescript` | dev | Strict typechecking (`tsconfig.base.json`, provided at repo root) |
 
 I/O uses Node/Bun built-ins (`node:crypto`, `node:fs`, `node:net`, `node:child_process`, `node:os`, `node:path`, `node:string_decoder`) alongside the generic `effect`/`valibot` libraries.

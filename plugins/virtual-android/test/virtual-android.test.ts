@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPlugin, lintPluginUi } from '@dirijen/web-sdk/dev';
 import {
-  captureAndroidScreenshot,
   listAndroidDevices,
   parseAdbDevices,
   parseForegroundPackage,

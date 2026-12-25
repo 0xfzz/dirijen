@@ -36,13 +36,6 @@
         "packages/adapter-pi/src/integration-methods.ts": 1
       }
     },
-    "block:4995:ed55d9e8:8612f7c": {
-      "label": "duplicated block (115 lines, 1103 tokens)",
-      "files": {
-        "plugins/virtual-android/src/input-registry.ts": 1,
-        "plugins/virtual-browser/src/input-registry.ts": 1
-      }
-    },
     "block:622:55ba0a92:96deb946": {
       "label": "duplicated block (22 lines, 138 tokens)",
       "files": {
@@ -119,13 +112,6 @@
         "scripts/run-formal.ts": 2
       }
     },
-    "helper-body:1362:81534058:915215bc": {
-      "label": "createInputRegistry repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/input-registry.ts": 1,
-        "plugins/virtual-browser/src/input-registry.ts": 1
-      }
-    },
     "helper-body:1369:621a09f7:6759ccf3": {
       "label": "inspectSkillTarget repeated helper body",
       "files": {
@@ -140,13 +126,6 @@
       "label": "succeed/unsubscribe repeated helper body",
       "files": {
         "plugins/virtual-browser/src/cdp.ts": 2
-      }
-    },
-    "helper-body:137:e2aba98a:4bad6b9e": {
-      "label": "requireSpec repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/input-registry.ts": 1,
-        "plugins/virtual-browser/src/input-registry.ts": 1
       }
     },
     "helper-body:140:7c27b71b:87331047": {
@@ -315,13 +294,6 @@
         "plugins/virtual-android/src/scrcpy-launcher.ts": 3
       }
     },
-    "helper-body:255:426ba8e2:ace9b95e": {
-      "label": "eraseSpec repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/input-registry.ts": 1,
-        "plugins/virtual-browser/src/input-registry.ts": 1
-      }
-    },
     "helper-body:257:c84b181e:9fabadc2": {
       "label": "participant/resolve/resolveParticipant repeated helper body",
       "files": {
@@ -359,13 +331,6 @@
       "files": {
         "packages/web/src/client/coordination/activity-view-parts.tsx": 1,
         "packages/web/src/client/coordination/lifecycle-timeline.tsx": 1
-      }
-    },
-    "helper-body:292:731768ff:68d3605b": {
-      "label": "inputParseFailure repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/input-registry.ts": 1,
-        "plugins/virtual-browser/src/input-registry.ts": 1
       }
     },
     "helper-body:297:b6bca536:4f44830a": {

@@ -1,0 +1,3522 @@
+{
+  "version": 1,
+  "note": "Grandfathered Biome complexity/anti-slop counts in production + scripts. New violations or count increases fail; reductions are tolerated. Refresh with: bun scripts/check-complexity.ts --write-baseline",
+  "allowed": [
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/acp/src/define.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/acp/src/session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/acp/src/transport/protocol.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/acp/src/transport/turn.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/acp/src/transport/updates.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-events-pure.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-history.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-markers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-mcp.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-quota.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-claude/src/claude-sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-claude/src/claude-tools.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-claude/src/claude-transcript-pure.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-claude/src/claude.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-codex/src/app-server-collab.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-codex/src/app-server-session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-codex/src/codex-history-pure.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-codex/src/codex-mcp.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-codex/src/codex-tools.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-commandcode/src/commandcode-history.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-commandcode/src/commandcode-subagents.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-commandcode/src/commandcode-tasks.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-commandcode/src/commandcode-transcript.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-opencode/src/opencode-acp.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-opencode/src/opencode-history.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-opencode/src/opencode-sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-opencode/src/opencode.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-pi/src/pi-attachments.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-pi/src/pi-history.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-pi/src/pi-session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-pi/src/pi-sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/catalog.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/daemon.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/messages.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/participants.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/runs.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/spawn.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/agent/commands/state.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/args.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/commands.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/cli/render.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/conformance/tool-hygiene.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/recall-mcp.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/attention.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/authority.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/broker/client.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/broker/dispatch-core-methods.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/broker/dispatch-participant-methods.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/broker/server.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/catalog.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 5
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/journal.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/mailbox.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 5
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/parent-wake.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/participant-fsm.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/participant.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/participant/operations.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/participant/spawn.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/council.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/orchestrator.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/pair-review.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/swarm.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/workflow.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/runs.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/service.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/settlement.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/store/events.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/store/messages.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/store/participants.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/store/rows.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/store/state.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/watch.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/watch/handlers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/workspace.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/exec/src/adapters/common/launch.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/exec/src/adapters/common/rules.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/exec/src/adapters/exec-session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/exec/src/transport/exec.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/common/probe.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/data/commands-pure.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/data/mcp-pure.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/tools/changes-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/tools/changes.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/tools/content.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/tools/formats.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/tools/mappers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/harness-kit/src/transport/stdio-process.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/platform/src/ctx/line-splitter.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/platform/src/git.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/platform/src/media.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/platform/src/state-database-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/platform/src/workspace-fs.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/plugin-annotation/src/editor-state.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/plugin-annotation/src/plugin-runtime.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/plugin-annotation/src/reference.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/protocol/src/contract/tool.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/protocol/src/prompt-block.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/attention.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/recall-runtime.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/recall/gather.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/recall/pointers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/recall/rank.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/runtime.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/session/handles.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/session/recovery.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/session/turn-consume.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/session/turn-methods.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/session/turn.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/sessions/sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/store-search-query.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/store/load.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/store/lock.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/store/search-index.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/views/compiler.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/views/ir.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 5
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/views/lower.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/views/tokenizer.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/client/plugins/scope-tree-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/client/plugins/theme-registry-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/client/runtime/http-transport.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/contracts/prompt-reference-kinds.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/contracts/prompt-reference.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/dev/bundler.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/dev/plugin-build-policy.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/dev/ui-linter.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/display/registry.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/plugins/resolver.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/plugins/semver.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/shared/plugin-css-layer.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/shared/plugin-settings.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/shared/schema-validation.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/choice-chips.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/composed/attachment-strip.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/composed/folder-browser.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/composed/schema-settings-form.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/empty-state.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/field.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/standalone-page-template.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/ui/select.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/ui/components/ui/tabs.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 25
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 7
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/gif.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 26
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/main.mjs",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 5
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/bench/browser.bench.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/bench/chaos.bench.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/bench/remote-browser.bench.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/bench/remote.bench.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/bench/state-sse.bench.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/app.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 14
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/agents-panel-5040h2wt.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 5
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/builtin-view-components-719wpvfn.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/csv-preview-lazy-hn810he3.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 13
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/git-panel-85vmzgys.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/host-globals-hyma4q1t.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/logs-panel-ht2rv5p5.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/main-44tp6nq8.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 6
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/main-97p5h9qw.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/main-f352vdf9.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/main-mnt8a6ba.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 12
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/main-zpay7bdr.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 45
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/shell-dialogs-pjc22a8c.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 8
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/chunks/target-config-popover-dmxd2jvq.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/public/sw.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/scripts/build-helpers/bundler.mjs",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/scripts/shadcn-ast.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/scripts/shadcn-design-contract.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/scripts/shadcn-gallery.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/server.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/attention/card-shell.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/attention/question-card.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/completion-logic.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/delegate-session-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/editor/editor-dom.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/mention/mention-palette-groups.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/mention/mention-row.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/mention/use-mention-palette.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/prompt-editor.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/reference-chip-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/session-mention-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/spawn-agent-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/toolbar/composer-send-controls.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/use-composer-controller.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/use-composer-mention-requests.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/use-composer-submit.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/use-prompt-draft-sync.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/activity-model.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/activity-view-parts.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/activity-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/inbox-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-creature.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/model-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/model-format.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/model.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/message-card.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/participant-detail-model.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/participant-tree.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/registry-core.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/run-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/state-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/target-config-popover.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/wakeup-notice.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/workspace-section.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/display/form-field-descriptors.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/code-preview.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/file-browser.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/file-preview.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/previewers/eml-parser.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/previewers/pdf-preview-lazy.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/previewers/universal-preview.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/files/use-code-line-selection.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/git/diff-expansion.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/git/diff-tables.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/git/git-diff-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/git/git-file-list.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/git/use-git-panel-data.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/hooks/use-sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/hooks/use-thread.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/lib/context-usage.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/lib/engines/diff.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/lib/engines/markdown.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/lib/preflight.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/lib/session-event-fold.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/panels/logs-panel.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/plugins/bootstrap.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/plugins/manager-page.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/pwa/sw.js",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/settings/coordination-catalog-pane.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/settings/harness-tools-panel.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/settings/settings-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/builtin-view-components.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/pane-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/session-row.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/workspace-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/workspace-group.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/sidebar/workspace-grouping.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/context-meter.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/mcp-servers-list.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/mode-control.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/model-control.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/model-picker.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/controls/quota-usage.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/conversation-actions-menu.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/cwd-context-pill.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/fold-events.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/fold.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/new-session/native-resume-tab.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/onboarding-state.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/pane-swipe-intent.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/session-pane.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/thread-header.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/thread-pane-body.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/transcript-message-row.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/transcript-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/transcript-viewport-store.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/use-stream-loader.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/use-thread-pane-state.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/use-transcript-virtual-effects.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/thread/workspace-pane-bar.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/change-extractors/diff-lines.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/change-extractors/extractors.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/change-extractors/partial-json.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/code-highlight.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/file-change-parser.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/markdown.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/task-block.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/text-block.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/tool-call-summary.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/tool-presenter.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/auth/store.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/client-state.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/client-state/messages.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/events/event-log-bridge.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/events/event-stream-route.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/files/attachments.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/files/files.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/git/git-panel-blob.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/git/git-panel-parsers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/git/git-panel-status.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/git/git-panel.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/git/git-worktree.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/harnesses/discovery.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/harnesses/manager/install.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/harnesses/manager/plugin-providers.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/log-buffer.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/plugins/host-resources.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/attention.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/coordination.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 6
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/native-session-search.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/plugins.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/prompt-context.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/session-controls.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/session-messages.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/sessions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/workspaces.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/server-cli.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/server-start-config.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/state/pane-service.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/state/store.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/state/workspace-service.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/static.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/transcript-markdown.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/wire.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/aquarium/src/simulation/creatures.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/aquarium/src/simulation/environment.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/aquarium/src/simulation/snapshot.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/quick-prompt/src/shared.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-android/src/adb.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-android/src/android-stream-mirror.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-android/src/android-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/browser-session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/browser-stage.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/browser-view.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/cdp.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/use-browser-input.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "plugins/virtual-browser/src/use-browser-session.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/check-builtin-isolation.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/check-duplicates.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/check-fs-boundary.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/check-skills-sync.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/check-strict.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/coverage-strict.mjs",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/doc-claims.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/doc-exports.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/docs-scan.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 6
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/domain-purity.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/duplicate-scan.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 7
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/hardcoded-scan.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/import-layering.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/line-count.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/platform-boundary.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/schema-parity.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/source.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/lib/tokenizer.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "scripts/run-formal.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/acp/src/session.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/adapter-claude/src/claude-transcript-pure.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/adapter-codex/src/app-server-session.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/adapter-pi/src/pi-session.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/broker/server.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/catalog.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/journal.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/mailbox.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/participant.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/participant/operations.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/participant/spawn.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/service.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/watch.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/watch/handlers.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/workspace.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/platform/src/workspace-fs.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/plugin-annotation/src/editor.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/attention.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/facade.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/recall-runtime.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/recall/gather.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/sessions/session/handles.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/sessions/session/turn-methods.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/sessions/session/turn.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/runtime/src/sessions/sessions.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/client/api/coordination.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/client/api/sessions.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/client/plugins/storage-core.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/client/runtime/http-transport.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/ui/components/composed/folder-browser.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web-sdk/src/ui/components/ui/select.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/gif.js",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/browser.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/chaos.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/engines.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/lib/fixtures.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/memory.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/remote-browser.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/remote.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/server.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/bench/state-sse.bench.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/scripts/shadcn-design-contract.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/server.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/attention/question-card.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/composer-prompt-surface.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/mention/use-mention-palette.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/prompt-editor.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/session-mention-dialog.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/use-attachment-drafts.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/use-composer-controller.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/use-composer-mentions.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/use-composer-submit.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/use-prompt-draft-sync.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/activity-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/inbox-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/participant-tree.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/run-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/state-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/coordination/workspace-section.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/files/code-preview.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/files/file-browser.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/files/use-code-line-selection.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/gallery/fixtures/mock-client.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/gallery/gallery-coordination-section.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/git/git-diff-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/git/git-file-list.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/git/git-panel.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/git/use-git-panel-data.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/hooks/use-pane-manager.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/hooks/use-sessions.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/hooks/use-thread.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/main.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/panels/agents-panel.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/panels/logs-panel.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/panels/policy-panel.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/settings/coordination-catalog-pane.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/settings/harness-tools-panel.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/shell.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/sidebar/workspace-group.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/conversation-actions-menu.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/fold-events.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/fold.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/new-session/use-onboarding-target.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/onboarding-state.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/session-pane.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/thread-pane-body.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/transcript-message-row.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/transcript-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/use-thread-pane-state.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/use-transcript-virtual-effects.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/thread/workspace-pane-bar.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/auth.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/client-state.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/events/event-stream-route.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/harnesses/manager.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/harnesses/manager/install.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/plugins/manager/plugin-context.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/coordination.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/plugins.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/session-controls.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/session-messages.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/sessions.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/state/store.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "plugins/quick-prompt/src/quick-prompt-dialog.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "plugins/virtual-android/src/android-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "plugins/virtual-android/src/scrcpy-launcher.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "plugins/virtual-browser/src/browser-view.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "plugins/virtual-browser/src/use-browser-session.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "scripts/check-docs.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "scripts/check-line-count.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/adapter-opencode/src/opencode-history.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/cli/src/cli/registry.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/harness-kit/src/common/probe.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 3
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/platform/src/ctx/process.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/plugin-annotation/src/editor-helpers.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/plugin-annotation/src/editor-logic.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/runtime/src/sessions/session/turn-consume.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/runtime/src/sessions/session/turn.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/runtime/src/store/deltas.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/runtime/src/store/search-index.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/runtime/src/views/ir.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 2
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web-sdk/src/dev/ui-linter.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
+      "detail": "complexity/useMaxParams",
+      "count": 3
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/channels.mjs",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
+      "detail": "complexity/useMaxParams",
+      "count": 2
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/public/app.js",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
+      "detail": "complexity/useMaxParams",
+      "count": 54
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/client/composer/use-composer-mentions.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/client/coordination/lifecycle/model-core.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/client/hooks/use-thread.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/client/plugins/bootstrap.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/client-state.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 2
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/git/git-panel-blob.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/git/git-panel-patches.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/git/git-panel.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/routes/prompt-context.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "packages/web/src/server/state/attachment-correlator.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "plugins/aquarium/src/canvas-renderer.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 1
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "plugins/aquarium/src/render/background.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 2
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "plugins/aquarium/src/render/creatures.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 5
+    },
+    {
+      "rule": "complexity/useMaxParams",
+      "file": "plugins/aquarium/src/render/plants.ts",
+      "detail": "complexity/useMaxParams",
+      "count": 8
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/acp/src/transport.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/acp/src/transport/turn.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-claude/src/claude-history.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-claude/src/claude-sessions.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-codex/src/app-server-session.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-codex/src/codex-tools.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-commandcode/src/commandcode-models.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-opencode/src/opencode-history.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/adapter-pi/src/pi-event-channel.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/coordination/src/recipes/cleanup.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/coordination/src/service.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/exec/src/adapters/common/rules.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/harness-kit/src/tools/formats.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/harness-kit/src/transport/stdio-process.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/platform/src/ctx/process.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/platform/src/workspace-fs.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/plugin-annotation/src/dom-ports.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/facade-readonly.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 7
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/recall/abort.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/sessions/session/handles.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/sessions/session/reducer.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/sessions/session/turn-helpers.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/runtime/src/transcript.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/client/hooks/use-compact-viewport.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/client/plugins/sdk-capability-matrix.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/dev/bundler.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/dev/typescript-spawn-policy.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/server/http.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/shared/observable-store.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/ui/components/composed/toast-provider.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web-sdk/src/ui/runtime/display-runtime.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 6
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/main.mjs",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/bench/chaos.bench.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/bench/lib/fixtures.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 8
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/bench/remote-browser.bench.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/bench/remote.bench.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/bench/state-sse.bench.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/app.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 15
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/chunks/gallery-page-wwxaq2jz.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 53
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/chunks/main-b9dx8v09.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 55
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/chunks/selection-mention-action-55d5by7c.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/public/chunks/shell-dialogs-pjc22a8c.js",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/server.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 8
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/composer/use-attachment-drafts.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/composer/use-composer-controller.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/composer/use-composer-mention-requests.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/composer/use-composer-submit.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/composer/use-prompt-draft-sync.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 5
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/coordination/lifecycle/chime.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/coordination/use-coordination-lineage.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/coordination/use-coordination-run.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/display/target.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/files/previewers/visual-source-preview.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/components/composed-showcase.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/fixtures/mock-client.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 16
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/gallery-components.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/gallery-coordination-section.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 11
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/gallery-templates.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 7
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/gallery-workspace-shared.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/primitives/badge-alert-card-section.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/primitives/overlays-section.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/primitives/selection-controls-section.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/gallery/sections/inspector.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 10
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/hooks/app-context.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/hooks/use-sessions.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/lib/sessions-store.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/main.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/router/use-route.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/shell/use-shell-session-actions.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/theme/index.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/cwd-context-pill.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/keyboard-port.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/onboarding-state.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/session-pane.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/thread-header.tsx",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/thread-snapshot-store.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/transcript-viewport-store.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/client/thread/use-thread-pane-state.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/auth.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 5
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/client-state.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/events/event-stream-route.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 4
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/files/attachments.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 3
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/files/fs-safety.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/plugins/host-ports.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/routes/attention.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/routes/sessions.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/server-coordination-bridge.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "packages/web/src/server/state/pane-service.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "plugins/aquarium/src/aquarium-store.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "plugins/example-stats/src/server.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "plugins/quick-prompt/src/quick-prompt-channel.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 1
+    },
+    {
+      "rule": "suspicious/noEmptyBlockStatements",
+      "file": "scripts/run-formal.ts",
+      "detail": "suspicious/noEmptyBlockStatements",
+      "count": 2
+    }
+  ]
+}

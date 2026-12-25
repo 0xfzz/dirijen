@@ -4,6 +4,7 @@
  * literals across spec, factory, probes, sessions, MCP, and quota modules.
  */
 import { CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import pkg from '../package.json' with { type: 'json' };
 
 export const claudeDescriptor = {
   id: 'claude',
@@ -12,7 +13,7 @@ export const claudeDescriptor = {
   homepage: 'https://claude.com/claude-code',
   entry: './src/index.ts',
   contractVersion: CONTRACT_VERSION,
-  version: '0.1.0',
+  version: pkg.version,
   binary: 'claude',
   launchArgs: ['-p', '--output-format', 'stream-json', '--verbose', '--forward-subagent-text'],
   loginArgs: ['auth', 'login'],

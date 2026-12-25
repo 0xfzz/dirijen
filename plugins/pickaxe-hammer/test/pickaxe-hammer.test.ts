@@ -158,6 +158,7 @@ describe('pickaxe-hammer plugin', () => {
     const container = win.document.createElement('div');
     win.document.body.appendChild(container);
     let latest: PickaxeSwing | null = null;
+    const readLatest = (): PickaxeSwing | null => latest;
     function Probe() {
       latest = usePickaxeSwing({ sessionId: 's1', running: true, swingIntervalMs: 1000 });
       return null;
@@ -172,19 +173,19 @@ describe('pickaxe-hammer plugin', () => {
       act(() => {
         root.render(createElement(ClientRuntimeProvider, { runtime }, createElement(Probe)));
       });
-      expect(latest?.phase).toBe('windup');
+      expect(readLatest()?.phase).toBe('windup');
 
       act(() => {
         win.document.documentElement.setAttribute('data-animations', 'off');
       });
       await settle();
-      expect(latest?.phase).toBe('rebound');
+      expect(readLatest()?.phase).toBe('rebound');
 
       act(() => {
         win.document.documentElement.removeAttribute('data-animations');
       });
       await settle();
-      expect(latest?.phase).toBe('windup');
+      expect(readLatest()?.phase).toBe('windup');
     } finally {
       act(() => root.unmount());
       runtime.dispose();

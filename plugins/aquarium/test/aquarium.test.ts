@@ -208,6 +208,9 @@ describe('aquarium plugin', () => {
     const [crab] = world.creatures.filter((c) => c.species === 'crab');
     const [jelly] = world.creatures.filter((c) => c.species === 'jellyfish');
     const [seahorse] = world.creatures.filter((c) => c.species === 'seahorse');
+    if (!fish || !crab || !jelly || !seahorse) {
+      throw new Error('expected one creature of each species');
+    }
 
     fish.hunger = 80;
     fish.x = 70;
@@ -277,19 +280,23 @@ describe('aquarium plugin', () => {
 
     const sessionA = Symbol('session-a');
     const worldA = store.acquireWorld(sessionA, 720, 110, DEFAULT_AQUARIUM_SETTINGS);
-    worldA.creatures[0].hunger = 88;
+    const firstA = worldA.creatures[0];
+    if (!firstA) throw new Error('expected at least one creature');
+    firstA.hunger = 88;
     store.dropPellet(360, 40, 720, 110, 2);
-    const firstFishId = worldA.creatures[0].id;
+    const firstFishId = firstA.id;
     const plantIds = worldA.plants.map((p) => p.id);
 
     // Switching from session A to session B keeps the exact same living world and pellets.
     store.releaseViewport(sessionA);
     const sessionB = symbolSessionB();
     const worldB = store.acquireWorld(sessionB, 720, 110, DEFAULT_AQUARIUM_SETTINGS);
+    const firstB = worldB.creatures[0];
+    if (!firstB) throw new Error('expected at least one creature');
 
     expect(worldB).toBe(worldA);
-    expect(worldB.creatures[0].id).toBe(firstFishId);
-    expect(worldB.creatures[0].hunger).toBeCloseTo(88, 2);
+    expect(firstB.id).toBe(firstFishId);
+    expect(firstB.hunger).toBeCloseTo(88, 2);
     expect(worldB.pellets).toHaveLength(2);
     expect(worldB.plants.map((p) => p.id)).toEqual(plantIds);
 
@@ -310,7 +317,7 @@ describe('aquarium plugin', () => {
       100,
       DEFAULT_AQUARIUM_SETTINGS,
     );
-    expect(reloaded.creatures[0].hunger).toBeCloseTo(88, 1);
+    expect(reloaded.creatures[0]?.hunger).toBeCloseTo(88, 1);
     expect(reloaded.pellets).toHaveLength(2);
     expect(reloaded.plants).toHaveLength(PLANT_COUNT);
 
@@ -323,7 +330,7 @@ describe('aquarium plugin', () => {
     };
     const targetWorld = createAquariumWorld(500, 100, DEFAULT_AQUARIUM_SETTINGS, deterministicRng());
     expect(restoreAquariumSnapshot(targetWorld, legacySnapshot, DEFAULT_AQUARIUM_SETTINGS)).toBe(true);
-    expect(targetWorld.creatures[0].hunger).toBeCloseTo(88, 1);
+    expect(targetWorld.creatures[0]?.hunger).toBeCloseTo(88, 1);
     expect(targetWorld.plants).toHaveLength(PLANT_COUNT);
     expect(targetWorld.motes.length).toBeGreaterThan(0);
     reloadedStore.dispose();
@@ -382,6 +389,7 @@ describe('aquarium plugin', () => {
     };
     const world = createAquariumWorld(500, 110, settings, deterministicRng());
     const fish = world.creatures[0];
+    if (!fish) throw new Error('expected a fish');
     fish.state = 'roaming';
     fish.hunger = 10;
 
@@ -466,10 +474,14 @@ describe('aquarium plugin', () => {
     for (const key of keys) previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     const win = new Window({ url: 'http://example.com/' });
     let rafCalls = 0;
-    win.requestAnimationFrame = () => {
-      rafCalls += 1;
-      return rafCalls;
-    };
+    Object.defineProperty(win, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: () => {
+        rafCalls += 1;
+        return rafCalls;
+      },
+    });
     win.cancelAnimationFrame = () => {};
     const gradient = { addColorStop: () => {} };
     const fakeCtx = new Proxy<Record<PropertyKey, unknown>>(

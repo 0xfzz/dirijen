@@ -3,6 +3,7 @@
  * and manifest metadata shared by the ACP default adapter and exec fallback.
  */
 import { type AuthProfile, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import pkg from '../package.json' with { type: 'json' };
 
 export const OPENCODE_AUTH: AuthProfile = {
   allowed: ['api-key', 'oauth-personal', 'cloud'],
@@ -17,7 +18,7 @@ export const opencodeDescriptor = {
   homepage: 'https://opencode.ai',
   entry: './src/index.ts',
   contractVersion: CONTRACT_VERSION,
-  version: '0.1.0',
+  version: pkg.version,
   binary: 'opencode',
   acpArgs: ['acp'],
   standaloneFlag: '--standalone',

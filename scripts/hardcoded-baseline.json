@@ -58,32 +58,8 @@
     },
     {
       "rule": "semver-literal",
-      "file": "packages/adapter-agy/src/descriptor.ts",
-      "detail": "0.1.0",
-      "count": 1
-    },
-    {
-      "rule": "semver-literal",
-      "file": "packages/adapter-claude/src/descriptor.ts",
-      "detail": "0.1.0",
-      "count": 1
-    },
-    {
-      "rule": "semver-literal",
-      "file": "packages/adapter-codex/src/descriptor.ts",
-      "detail": "0.1.0",
-      "count": 1
-    },
-    {
-      "rule": "semver-literal",
       "file": "packages/adapter-example/src/descriptor.ts",
       "detail": "0.0.1",
-      "count": 1
-    },
-    {
-      "rule": "semver-literal",
-      "file": "packages/adapter-opencode/src/descriptor.ts",
-      "detail": "0.1.0",
       "count": 1
     },
     {

@@ -17,8 +17,8 @@
     "./styles.css": "./dist/styles.css"
   },
   "dependencies": {
-    "@dirijen/platform": "*",
-    "@dirijen/plugin-annotation": "*"
+    "@dirijen/platform": "workspace:^",
+    "@dirijen/plugin-annotation": "workspace:^"
   },
   "peerDependencies": {
     "@dirijen/web-sdk": "^0.1.0",
@@ -27,7 +27,6 @@
   },
   "devDependencies": {
     "@dirijen/web-sdk": "^0.1.0",
-    "@phosphor-icons/react": "^2.1.10",
-    "typescript": "^7.1.2"
+    "@phosphor-icons/react": "^2.1.10"
   }
 }

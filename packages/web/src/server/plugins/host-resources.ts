@@ -10,9 +10,9 @@
  *   2. Environment overrides (`DIRIJEN_HOST_RESOURCES` plus resource-specific
  *      directory variables).
  *   3. A `dirijen.host.json` manifest at the package root or an ancestor.
- *   4. Conventional resource directories (`plugins/`, `skills/` or
- *      `.agents/skills/`, `adapters/`) and workspace package roots discovered
- *      from `package.json#workspaces`.
+ *   4. Conventional resource directories (`plugins/`, `skills/` with
+ *      `.agents/skills/` fallback, `adapters/`) and workspace package roots
+ *      discovered from `package.json#workspaces`.
  *
  * Callers never encode a monorepo-relative `../../` path or assume adapter
  * package names; a packaged/embedded host can inject every root explicitly.

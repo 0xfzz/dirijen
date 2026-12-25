@@ -5,8 +5,8 @@
  * script template documented in `scripts/lib/package-scripts.ts`:
  *   - root declares verify/check/typecheck/test/formal/lint/format with the
  *     expected workflow entrypoints;
- *   - every package/plugin declares `test` (bun test + typecheck/build) and
- *     `typecheck` (`tsc -p .`);
+ *   - every package/plugin declares `test` (bun test) and `typecheck`
+ *     (`tsc -p .`);
  *   - every plugin declares `build` (`bun build.mjs`);
  *   - `packages/web` declares `build` and `start`;
  *   - extra scripts remain allowed.
@@ -55,7 +55,7 @@ function validWorkspaces(): WorkspaceManifest[] {
       kind: 'package',
       name: '@scope/demo',
       scripts: {
-        test: 'bun run typecheck && bun test --timeout 30000 test/*.test.ts',
+        test: 'bun test --timeout 30000 test/*.test.ts',
         typecheck: 'tsc -p .',
         extra: 'echo allowed',
       },
@@ -65,7 +65,7 @@ function validWorkspaces(): WorkspaceManifest[] {
       kind: 'package',
       name: '@scope/web',
       scripts: {
-        test: 'bun run lint:ui && bun run build && bun run typecheck && bun test test/*.test.ts',
+        test: 'bun run build && bun test test/*.test.ts',
         typecheck: 'tsc -p .',
         build: 'bun build.mjs',
         start: 'bun server.ts',
@@ -131,18 +131,6 @@ function runSelfTest(): void {
     'missing plugin build script fails',
   );
 
-  const pluginMissingTestStep = auditPackageScripts(validRoot(), [
-    demo,
-    web,
-    { ...plugin, scripts: { ...plugin.scripts, test: 'bun test test/*.test.ts' } },
-  ]);
-  assertSelfTest(
-    pluginMissingTestStep.some(
-      (finding) => finding.script === 'test' && finding.detail.includes('typecheck or build'),
-    ),
-    'plugin test without typecheck/build fails',
-  );
-
   const packageMissingBunTest = auditPackageScripts(validRoot(), [
     { ...demo, scripts: { ...demo.scripts, test: 'bun run typecheck' } },
     web,
@@ -151,18 +139,6 @@ function runSelfTest(): void {
   assertSelfTest(
     packageMissingBunTest.some((finding) => finding.script === 'test' && finding.detail.includes('bun test')),
     'test script without bun test fails',
-  );
-
-  const packageMissingTypecheckStep = auditPackageScripts(validRoot(), [
-    { ...demo, scripts: { ...demo.scripts, test: 'bun test test/*.test.ts' } },
-    web,
-    plugin,
-  ]);
-  assertSelfTest(
-    packageMissingTypecheckStep.some(
-      (finding) => finding.script === 'test' && finding.detail.includes('bun run typecheck'),
-    ),
-    'package test without typecheck fails',
   );
 
   const wrongTypecheckShape = auditPackageScripts(validRoot(), [

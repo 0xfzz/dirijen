@@ -50,6 +50,22 @@ Formal verification models live under `packages/*/formal/*.tla.ts`; run `bun run
 
 Follow any package-level `AGENTS.md` and `README.md` instructions when working inside a specific workspace package.
 
+### Skills separation
+
+- **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-recall`) synced verbatim into `packages/cli/src/skills/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
+- **Maintainer dev skills (`.agents/skills/`):** Repository workflow skills only — never bundled into `@dirijen/cli`:
+  - `dirijen-plan` — Plan → Human Review → Execute → Sync Document (`.artifact/YYYY-MM-DD-HHMM-name.md`).
+  - `dirijen-execute` — 5-layer quality gate (static/smell, `tsc`, unit, `fast-check`, `tla-ts`) and commit/changeset rules.
+  - `dirijen-frontend` — design system, `@dirijen/web-sdk/ui` primitives, 100% gallery coverage, motion/theme parity, extensibility, and client boundaries.
+
+`scripts/check-skills-sync.ts` enforces this split and byte-identical CLI bundling during `bun run check`.
+
+### Commits & per-package SemVer
+
+- **Conventional Commits:** Every commit must follow `<type>(<scope>): <subject>` (enforced locally by `.githooks/commit-msg` and on pull requests in CI via `scripts/check-commit-msg.ts`). Scopes match `packages/*` / `plugins/*` directory names or curated cross-cutting scopes (`repo`, `ci`, `deps`, `docs`, `formal`, `skills`, `plugins`, `adapters`, `release`).
+- **Independent package versioning (`@changesets/cli`):** Publishable `@dirijen/*` packages version independently; demo/internal packages stay in `.changeset/config.json#ignore`. Add a `.changeset/<slug>.md` file for user-facing changes (or run `bun run changeset`), preview with `bun run version:status`, and apply bumps/changelogs with `bun run version:packages`. Never hand-edit `package.json#version` or use bare `"*"` for internal `@dirijen/*` dependencies (`scripts/check-versions.ts` enforces `"workspace:^"`).
+- **Wire versions stay separate:** `CONTRACT_VERSION` and `HOST_API_VERSION` track wire compatibility independently of package release SemVer.
+
 ## 5. Documentation
 
 Every code directory (package, plugin, app) has a `README.md`; keep documentation scannable for

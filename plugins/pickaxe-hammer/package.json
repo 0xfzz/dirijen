@@ -21,7 +21,6 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@dirijen/web-sdk": "^0.1.0",
-    "typescript": "^7.1.2"
+    "@dirijen/web-sdk": "^0.1.0"
   }
 }

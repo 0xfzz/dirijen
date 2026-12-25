@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.2/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "@dirijen/adapter-example",
+    "@dirijen-plugins/aquarium",
+    "@dirijen-plugins/example-stats",
+    "@dirijen-plugins/pickaxe-hammer",
+    "@dirijen-plugins/quick-prompt",
+    "@dirijen-plugins/virtual-android",
+    "@dirijen-plugins/virtual-browser"
+  ]
+}

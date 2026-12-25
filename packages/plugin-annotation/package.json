@@ -15,7 +15,7 @@
     "src"
   ],
   "scripts": {
-    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "test": "bun test --timeout 30000 test/*.test.ts",
     "typecheck": "tsc -p ."
   },
   "peerDependencies": {
@@ -26,7 +26,6 @@
   "devDependencies": {
     "@dirijen/web-sdk": "^0.1.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@types/react": "^19",
-    "typescript": "^7.1.2"
+    "@types/react": "^19"
   }
 }

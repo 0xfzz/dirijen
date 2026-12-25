@@ -56,14 +56,9 @@ export function ResizeHandle({
     }
     if (onKeyboardStep === undefined) return;
     const step = event.shiftKey ? 10 : 2;
-    let delta = 0;
-    if (!vertical) {
-      if (event.key === 'ArrowLeft') delta = -step;
-      else if (event.key === 'ArrowRight') delta = step;
-    } else {
-      if (event.key === 'ArrowUp') delta = -step;
-      else if (event.key === 'ArrowDown') delta = step;
-    }
+    const decKey = vertical ? 'ArrowUp' : 'ArrowLeft';
+    const incKey = vertical ? 'ArrowDown' : 'ArrowRight';
+    const delta = event.key === decKey ? -step : event.key === incKey ? step : 0;
     if (delta !== 0 && onKeyboardStep(delta)) {
       event.preventDefault();
     }

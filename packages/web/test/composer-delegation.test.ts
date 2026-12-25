@@ -326,10 +326,7 @@ test('coordination error copy maps typed codes and skill docs match the template
   assert.equal(catalog.fix, 'open-catalog');
   assert.equal(relativeReferencePath('/workspace/repo/src/a.ts', '/workspace/repo'), 'src/a.ts');
 
-  const skill = readFileSync(
-    new URL('../../../.agents/skills/dirijen-agent/SKILL.md', import.meta.url),
-    'utf8',
-  );
+  const skill = readFileSync(new URL('../../../skills/dirijen-agent/SKILL.md', import.meta.url), 'utf8');
   const cliSource = readFileSync(new URL('../../cli/src/cli/agent/help.ts', import.meta.url), 'utf8');
   for (const required of [
     '<dirijen_coordination_mentions>',

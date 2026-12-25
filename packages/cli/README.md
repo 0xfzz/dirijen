@@ -55,7 +55,7 @@ bun add -g @dirijen/cli
 
 The `dirijen` executable is also the command used by the built-in recall MCP server (`dirijen recall mcp`). Install or link the CLI before applying built-in harness tools from the web UI (**Settings → Tools**).
 
-Built-in skills are bundled with the package under `src/skills/` and resolved relative to the installed CLI module, so `dirijen skills install` (and `--global`) works from a published install without a repository checkout. Pass `--resource-dir <dir>` to install from an alternate directory containing the skill folders (`dirijen-recall/`, `dirijen-agent/`). Maintainers refresh the bundled copies from `.agents/skills/` with `bun run --cwd packages/cli skills:sync`.
+Built-in skills are bundled with the package under `src/skills/` and resolved relative to the installed CLI module, so `dirijen skills install` (and `--global`) works from a published install without a repository checkout. Pass `--resource-dir <dir>` to install from an alternate directory containing the skill folders (`dirijen-recall/`, `dirijen-agent/`). Maintainers refresh the bundled copies from `skills/` with `bun run --cwd packages/cli skills:sync`.
 
 ```bash
 # List and probe loaded wrappers (run from packages/cli/)

@@ -18,20 +18,19 @@
     "src"
   ],
   "scripts": {
-    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "test": "bun test --timeout 30000 test/*.test.ts",
     "conformance": "bun src/conformance/run.ts",
     "skills:sync": "bun scripts/sync-skills.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/protocol": "*",
-    "@dirijen/coordination": "*",
-    "@dirijen/exec": "*",
-    "@dirijen/platform": "*",
-    "@dirijen/runtime": "*"
+    "@dirijen/protocol": "workspace:^",
+    "@dirijen/coordination": "workspace:^",
+    "@dirijen/exec": "workspace:^",
+    "@dirijen/platform": "workspace:^",
+    "@dirijen/runtime": "workspace:^"
   },
   "devDependencies": {
-    "fast-check": "4.11.0",
-    "typescript": "^7.1.2"
+    "fast-check": "4.11.0"
   }
 }

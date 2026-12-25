@@ -15,19 +15,18 @@
     "src"
   ],
   "scripts": {
-    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "test": "bun test --timeout 30000 test/*.test.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/harness-kit": "*",
-    "@dirijen/platform": "*",
-    "@dirijen/protocol": "*",
+    "@dirijen/harness-kit": "workspace:^",
+    "@dirijen/platform": "workspace:^",
+    "@dirijen/protocol": "workspace:^",
     "effect": "4.2.1",
     "valibot": "1.5.0"
   },
   "devDependencies": {
-    "@dirijen/runtime": "*",
-    "fast-check": "4.11.0",
-    "typescript": "^7.1.2"
+    "@dirijen/runtime": "workspace:^",
+    "fast-check": "4.11.0"
   }
 }

@@ -224,7 +224,7 @@ async function waitForTitle(
   );
 }
 
-test('virtual browser serves frames, forwards input, navigates history, and stops cleanly', async (t) => {
+test('virtual browser serves frames, forwards input, navigates history, and stops cleanly', { timeout: 180_000 }, async (t) => {
   const { createWebHostPorts } = await import(
     resolve(REPO_ROOT, 'packages/web/src/server/plugins/host-ports.ts')
   );
@@ -355,7 +355,7 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
   const frameAfterStop = await (await fetch(`${server.url}${API}/frame?after=0&timeout=100`)).json();
   assert.equal(frameAfterStop.dataBase64, null, 'no frames after stop');
   assert.equal(frameAfterStop.state, 'stopped');
-}, 180_000);
+});
 
 test('routes return 409 CONFLICT for reload/back/forward when stopped', async () => {
   let mounted: { request: (path: string, init?: RequestInit) => Promise<Response> } | undefined;

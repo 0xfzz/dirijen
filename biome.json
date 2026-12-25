@@ -52,7 +52,8 @@
         "noUselessElse": "error",
         "useImportType": "error",
         "useExportType": "error",
-        "useConst": "error"
+        "useConst": "error",
+        "useCollapsedElseIf": "error"
       },
       "suspicious": {
         "noExplicitAny": "error",
@@ -70,7 +71,8 @@
       },
       "complexity": {
         "useLiteralKeys": "off",
-        "noForEach": "error"
+        "noForEach": "error",
+        "noExcessiveNestedCallbacks": "error"
       }
     }
   },

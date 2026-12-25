@@ -3,6 +3,7 @@
  * manifest metadata shared by the ACP adapter, probes, history, MCP, and quota.
  */
 import { type AuthProfile, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import pkg from '../package.json' with { type: 'json' };
 
 export const AGY_AUTH: AuthProfile = {
   allowed: ['oauth-personal', 'api-key'],
@@ -18,7 +19,7 @@ export const agyDescriptor = {
   homepage: 'https://antigravity.google',
   entry: './src/index.ts',
   contractVersion: CONTRACT_VERSION,
-  version: '0.1.0',
+  version: pkg.version,
   binary: 'agy',
   acpArgs: ['acp', '--process-per-session'],
   processPerSessionFlag: '--process-per-session',

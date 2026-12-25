@@ -9,7 +9,7 @@
   "scripts": {
     "build": "bun build.mjs",
     "typecheck": "tsc -p .",
-    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts"
+    "test": "bun test --timeout 30000 test/*.test.ts"
   },
   "exports": {
     ".": "./dist/server.js",
@@ -22,7 +22,6 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@dirijen/web-sdk": "^0.1.0",
-    "typescript": "^7.1.2"
+    "@dirijen/web-sdk": "^0.1.0"
   }
 }

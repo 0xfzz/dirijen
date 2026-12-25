@@ -4,7 +4,8 @@
  * Workspace packages and plugins follow one shared script template:
  *   - every workspace declares `test` and `typecheck`;
  *   - `typecheck` runs `tsc -p .`;
- *   - `test` runs `bun test` plus a typecheck or plugin build step;
+ *   - `test` runs `bun test` (with optional `build` before dist-based tests;
+ *     `typecheck` runs once at the workspace root during `bun run verify`);
  *   - every plugin declares `build` (`bun build.mjs`);
  *   - `packages/web` declares `build` and `start` for the host bundle/server;
  *   - the repo root declares `verify`, `check`, `typecheck`, `test`, `formal`,
@@ -146,19 +147,8 @@ function checkWorkspaceManifest(workspace: WorkspaceManifest): PackageScriptFind
   requireExactCommand(findings, file, 'typecheck', typecheck, TYPECHECK_SCRIPT);
 
   const test = requireScript(findings, file, scripts, 'test');
-  if (test !== undefined) {
-    if (!requiresBunTest(test)) {
-      addInvalidScript(findings, file, 'test', 'must run "bun test"');
-    }
-    const hasTypecheck = /\bbun\s+run\s+typecheck\b/.test(test);
-    const hasBuild = /\bbun\s+run\s+build\b/.test(test);
-    if (workspace.kind === 'plugin') {
-      if (!hasTypecheck && !hasBuild) {
-        addInvalidScript(findings, file, 'test', 'must run typecheck or build before tests');
-      }
-    } else if (!hasTypecheck) {
-      addInvalidScript(findings, file, 'test', 'must run "bun run typecheck" before tests');
-    }
+  if (test !== undefined && !requiresBunTest(test)) {
+    addInvalidScript(findings, file, 'test', 'must run "bun test"');
   }
 
   if (workspace.kind === 'plugin') {

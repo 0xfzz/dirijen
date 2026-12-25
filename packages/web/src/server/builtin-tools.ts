@@ -7,8 +7,8 @@
  * inspection/install contract, and Tools settings pane stay generic.
  *
  * Skill assets live under the resolved host resources directory (`skills/` in a
- * packaged install, `.agents/skills/` in a workspace checkout, or an injected
- * `skillsDir`) — never at a monorepo-relative path.
+ * repository checkout or packaged install, `.agents/skills/` as a fallback, or
+ * an injected `skillsDir`) — never at a monorepo-relative path.
  *
  * A host creates one `IntegrationRegistry` at its composition root. The
  * registry owns its contributions, captured host configuration (env/bin/fs),

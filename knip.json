@@ -1,0 +1,54 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.ts",
+        "scripts/**/*.mjs"
+      ],
+      "project": [
+        "scripts/**/*.{ts,mjs}"
+      ],
+      "ignoreDependencies": [
+        "oxlint-tsgolint",
+        "fast-check",
+        "tla"
+      ]
+    },
+    "packages/*": {
+      "entry": [
+        "src/index.ts",
+        "server.ts",
+        "build.mjs",
+        "formal/*.tla.ts",
+        "test/**/*.test.{ts,tsx}",
+        "scripts/*.{ts,mjs}",
+        "bench/*.ts",
+        "examples/*.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "test/**/*.{ts,tsx}",
+        "formal/**/*.ts",
+        "scripts/**/*.{ts,mjs}",
+        "bench/**/*.ts"
+      ]
+    },
+    "plugins/*": {
+      "entry": [
+        "src/client.{ts,tsx}",
+        "src/server.{ts,tsx}",
+        "build.mjs",
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "test/**/*.{ts,tsx}"
+      ]
+    }
+  },
+  "ignore": [
+    "packages/cli/src/skills/**",
+    "packages/web-sdk/template/**"
+  ]
+}

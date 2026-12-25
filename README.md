@@ -39,9 +39,10 @@ bun run --cwd packages/web start   # open http://127.0.0.1:8788
 Useful commands:
 
 ```bash
-bun run check   # Biome lint/format check, shadcn/UI rules, and static guard scripts
-bun run verify  # check, all package/plugin typechecks, and all tests
-bun run formal  # bounded TLA-ts model checks (requires Node 26; see FORMAL.md)
+bun run check          # Biome lint/format, shadcn/UI, type-aware lint, and static guard scripts
+bun run verify         # check, all package/plugin typechecks, and all tests
+bun run formal         # bounded TLA-ts model checks (requires Node 26; see FORMAL.md)
+bun run version:status # preview pending per-package Changesets SemVer bumps
 ```
 
 ## Using the runtime
@@ -101,6 +102,7 @@ bun run plugin:dev -- --root plugins/<id> --watch
 | Web host & UI | [`packages/web/README.md`](packages/web/README.md), [`packages/web/docs/00-index.md`](packages/web/docs/00-index.md) |
 | Plugins & SDK | [`packages/web-sdk/README.md`](packages/web-sdk/README.md), [`packages/web-sdk/docs/00-index.md`](packages/web-sdk/docs/00-index.md), [`plugins/README.md`](plugins/README.md), [`packages/plugin-annotation/README.md`](packages/plugin-annotation/README.md) |
 | Multi-agent coordination | [`packages/coordination/README.md`](packages/coordination/README.md), [`docs/00-index.md`](packages/coordination/docs/00-index.md) |
+| Built-in app skills | [`skills/README.md`](skills/README.md) — end-user skills bundled into `@dirijen/cli` (maintainer dev skills live in `.agents/skills/`) |
 | Verification & contribution | [`FORMAL.md`](FORMAL.md) (TLA-ts models, bounds, violation workflow), [`AGENTS.md`](AGENTS.md) (engineering & docs rules) |
 
 For prompt-block consumers, `@dirijen/protocol/prompt-block` is the browser-safe builder/parser

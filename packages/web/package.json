@@ -25,7 +25,7 @@
     "lint:ui": "bun scripts/lint-shadcn.ts && bun --cwd ../.. run lint:shadcn",
     "lint": "bun run lint:ui && biome check .",
     "typecheck": "tsc -p .",
-    "test": "bun run lint:ui && bun run build && bun run typecheck && bun test --timeout 60000 --max-concurrency 4 test/*.test.ts",
+    "test": "bun run build && bun test --timeout 60000 --max-concurrency 4 test/*.test.ts",
     "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage --timeout 60000 --max-concurrency 4 test/*.test.ts",
     "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts",
     "bench": "bun bench/run-all.ts",
@@ -40,12 +40,12 @@
     "bench:compare": "bun bench/compare.ts"
   },
   "dependencies": {
-    "@dirijen/coordination": "*",
-    "@dirijen/exec": "*",
-    "@dirijen/platform": "*",
-    "@dirijen/protocol": "*",
-    "@dirijen/runtime": "*",
-    "@dirijen/web-sdk": "*",
+    "@dirijen/coordination": "workspace:^",
+    "@dirijen/exec": "workspace:^",
+    "@dirijen/platform": "workspace:^",
+    "@dirijen/protocol": "workspace:^",
+    "@dirijen/runtime": "workspace:^",
+    "@dirijen/web-sdk": "workspace:^",
     "@phosphor-icons/react": "^2.1.10",
     "@speed-highlight/core": "^2.2.3",
     "class-variance-authority": "^0.7.1",
@@ -68,6 +68,6 @@
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.1.2"
+    "typescript": "7.1.2"
   }
 }

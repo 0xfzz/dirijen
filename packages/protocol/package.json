@@ -17,12 +17,11 @@
     "src"
   ],
   "scripts": {
-    "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
+    "test": "bun test --timeout 30000 test/*.test.ts",
     "test:watch": "bun test --watch test/*.test.ts",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {
-    "fast-check": "4.11.0",
-    "typescript": "^7.1.2"
+    "fast-check": "4.11.0"
   }
 }

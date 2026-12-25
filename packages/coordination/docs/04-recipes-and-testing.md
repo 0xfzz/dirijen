@@ -61,8 +61,8 @@ A `CoordService` returned by `createCoordService()` already satisfies
 Run from `packages/coordination`:
 
 ```bash
-bun run typecheck   # tsc -p . (extends ../../tsconfig.strictest.json)
-bun run test        # typecheck + bun test --timeout 30000 test/*.test.ts
+bun run typecheck   # tsc -p . (extends ../../tsconfig.base.json)
+bun run test        # bun test --timeout 30000 test/*.test.ts
 ```
 
 ### Property-based invariants (`fast-check`)

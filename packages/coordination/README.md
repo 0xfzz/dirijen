@@ -177,8 +177,8 @@ const res = await coord.journal.wait({
 Run from this package directory (`packages/coordination`):
 
 ```bash
-bun run typecheck   # strict TypeScript check (tsconfig.strictest.json)
-bun run test        # typecheck + unit & fast-check property tests
+bun run typecheck   # strict TypeScript check (tsconfig.base.json)
+bun run test        # unit & fast-check property tests
 ```
 
 Or from the workspace root:
@@ -186,7 +186,7 @@ Or from the workspace root:
 ```bash
 bun run check       # repo-wide biome/UI lint and static guards (no typecheck)
 bun run typecheck   # every package's tsc
-bun run test        # each workspace's test script (packages typecheck inside their own test script)
+bun run test        # each workspace's test script
 bun run verify      # check + typecheck + all workspace tests
 ```
 

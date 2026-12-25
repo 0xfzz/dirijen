@@ -18,6 +18,10 @@ Program_TTrace_*
 # Local planning artifacts and PRDs
 .artifact/
 
+# Local dumps and tool state
+*.dump
+.commandcode/
+
 # Local environment and secrets
 .env
 .env.*
