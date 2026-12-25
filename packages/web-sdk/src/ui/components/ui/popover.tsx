@@ -5,6 +5,14 @@ import { createPortal } from "react-dom";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { computeFloatingGeometry, type FloatingGeometryInput } from "../../lib/floating-geometry.ts";
+import { useAnchoredPosition } from "../../lib/use-anchored-position.ts";
+import {
+  FLOATING_MARGIN_PX,
+  FLOATING_MIN_HEIGHT_PX,
+  POPOVER_INITIAL_GEOMETRY,
+  POPOVER_SIDE_OFFSET_PX,
+} from "../../lib/ui-geometry.ts";
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -44,9 +52,7 @@ function Popover({ open: controlledOpen, defaultOpen = false, onOpenChange, chil
   return (
     <PopoverContext.Provider value={ctx}>
       <PopoverSetAnchorContext.Provider value={setAnchorEl}>
-        <PopoverAnchorContext.Provider value={anchorEl}>
-          {children}
-        </PopoverAnchorContext.Provider>
+        <PopoverAnchorContext.Provider value={anchorEl}>{children}</PopoverAnchorContext.Provider>
       </PopoverSetAnchorContext.Provider>
     </PopoverContext.Provider>
   );
@@ -128,56 +134,10 @@ interface PopoverContentProps
   sideOffset?: number | undefined;
 }
 
-type PopoverSide = "auto" | "top" | "bottom";
-
-interface PopoverGeometry {
-  anchor: { top: number; bottom: number; left: number; right: number };
-  content: { width: number; height: number };
-  viewport: { top: number; left: number; width: number; height: number };
-  align: "start" | "end";
-  side: PopoverSide;
-  sideOffset: number;
-}
-
-function computePopoverPosition({
-  anchor,
-  content,
-  viewport,
-  align,
-  side,
-  sideOffset,
-}: PopoverGeometry): { top: number; left: number; maxWidth: number; maxHeight: number } {
-  const margin = 8;
-  const maxWidth = Math.max(128, viewport.width - margin * 2);
-  const viewportMaxHeight = Math.max(96, viewport.height - margin * 2);
-  const effectiveWidth = Math.min(content.width, maxWidth);
-
-  const rawLeft = align === "end" ? anchor.right - effectiveWidth : anchor.left;
-  const maxLeft = Math.max(viewport.left + margin, viewport.left + viewport.width - effectiveWidth - margin);
-  const left = Math.max(viewport.left + margin, Math.min(rawLeft, maxLeft));
-
-  const vpBottom = viewport.top + viewport.height;
-  const roomBelow = vpBottom - anchor.bottom - sideOffset - margin;
-  const roomAbove = anchor.top - viewport.top - sideOffset - margin;
-  const openAbove =
-    side === "top"
-    || (side === "auto" && content.height > roomBelow && roomAbove >= roomBelow);
-  const availableRoom = openAbove ? roomAbove : roomBelow;
-  const maxHeight = Math.max(96, Math.min(viewportMaxHeight, availableRoom));
-  const effectiveHeight = Math.min(content.height, maxHeight);
-
-  const rawTop = openAbove
-    ? anchor.top - sideOffset - effectiveHeight
-    : anchor.bottom + sideOffset;
-  const maxTop = Math.max(viewport.top + margin, vpBottom - effectiveHeight - margin);
-  const top = Math.max(viewport.top + margin, Math.min(rawTop, maxTop));
-  return { top, left, maxWidth, maxHeight };
-}
-
 function PopoverContent({
   align = "start",
   side = "auto",
-  sideOffset = 6,
+  sideOffset = POPOVER_SIDE_OFFSET_PX,
   variant,
   className,
   children,
@@ -187,68 +147,29 @@ function PopoverContent({
   const anchorEl = React.useContext(PopoverAnchorContext);
   if (ctx === null) throw new Error("PopoverContent must be rendered inside Popover");
   const contentRef = React.useRef<HTMLDivElement>(null);
-  const [position, setPosition] = React.useState<{
-    top: number;
-    left: number;
-    maxWidth: number;
-    maxHeight: number;
-  }>({ top: 0, left: 0, maxWidth: 480, maxHeight: 480 });
-
-  React.useLayoutEffect(() => {
-    if (!ctx.open || anchorEl === null) return;
-    const contentEl = contentRef.current;
-    if (contentEl !== null && typeof contentEl.showPopover === "function") {
-      try {
-        if (!contentEl.matches(":popover-open")) contentEl.showPopover();
-      } catch {
-        // Fallback if already open or unsupported.
-      }
-    }
-    const updatePosition = (): void => {
-      const rect = anchorEl.getBoundingClientRect();
-      const vv = window.visualViewport;
-      const width = contentRef.current?.offsetWidth ?? 240;
-      const height = contentRef.current?.offsetHeight ?? 0;
-      setPosition(computePopoverPosition({
-        anchor: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
-        content: { width, height },
-        viewport: {
-          top: vv?.offsetTop ?? 0,
-          left: vv?.offsetLeft ?? 0,
-          width: vv?.width ?? window.innerWidth,
-          height: vv?.height ?? window.innerHeight,
-        },
+  const computeGeometry = React.useCallback(
+    (measurement: {
+      readonly anchor: FloatingGeometryInput["anchor"];
+      readonly content: FloatingGeometryInput["content"];
+      readonly viewport: FloatingGeometryInput["viewport"];
+    }) =>
+      computeFloatingGeometry({
+        ...measurement,
         align,
         side,
         sideOffset,
-      }));
-    };
-    updatePosition();
-    const observer =
-      typeof ResizeObserver === "function" ? new ResizeObserver(() => updatePosition()) : null;
-    if (observer !== null) {
-      observer.observe(anchorEl);
-      if (contentEl !== null) observer.observe(contentEl);
-    }
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    window.visualViewport?.addEventListener("resize", updatePosition);
-    window.visualViewport?.addEventListener("scroll", updatePosition);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      window.visualViewport?.removeEventListener("resize", updatePosition);
-      window.visualViewport?.removeEventListener("scroll", updatePosition);
-      if (contentEl !== null && typeof contentEl.hidePopover === "function") {
-        try {
-          if (contentEl.matches(":popover-open")) contentEl.hidePopover();
-        } catch {
-          // Ignore teardown errors if already detached.
-        }
-      }
-    };
-  }, [align, anchorEl, ctx.open, side, sideOffset]);
+        margin: FLOATING_MARGIN_PX,
+        minHeight: FLOATING_MIN_HEIGHT_PX,
+      }),
+    [align, side, sideOffset],
+  );
+  const position = useAnchoredPosition({
+    open: ctx.open,
+    anchor: anchorEl,
+    contentRef,
+    initialGeometry: POPOVER_INITIAL_GEOMETRY,
+    computeGeometry,
+  });
 
   React.useEffect(() => {
     if (!ctx.open) return;

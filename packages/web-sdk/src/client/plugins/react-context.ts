@@ -18,7 +18,7 @@ import {
 } from 'react';
 import type { ExtensionPoint, RegisteredContribution } from '../../shared/extension-registry.ts';
 import type { ClientPluginSdk } from './context.ts';
-import { getHostStore, type HostStoreSnapshot } from './host-store.ts';
+import type { HostStoreSnapshot } from './host-store.ts';
 import {
   decodePluginStorageValue,
   extensionContributionsUseContext,
@@ -29,20 +29,18 @@ import {
   selectHostStoreCached,
   shouldWrapWithPluginSdk,
 } from './react-bindings-policy.ts';
-import {
-  type CapabilityToken,
-  getScopeRuntimeSnapshot,
-  mergeScopes,
-  provideScopedCapability,
-  resolveScopedCapability,
-  type ScopeSnapshot,
-  setActiveScope,
-  subscribeScopeRuntime,
-} from './scope-tree.ts';
+import { resolveRuntimeExtensionPoint, useClientRuntime } from './runtime-react.ts';
+import { type CapabilityToken, mergeScopes, type ScopeSnapshot } from './scope-tree.ts';
 import { type ClientPluginStorageScope, resolveKvScopeKey } from './storage.ts';
 
 const PluginContext = createContext<ClientPluginSdk | null>(null);
 const ScopeContext = createContext<ScopeSnapshot>({});
+
+export {
+  ClientRuntimeProvider,
+  useClientRuntime,
+  useOptionalClientRuntime,
+} from './runtime-react.ts';
 
 export function PluginProvider({ sdk, children }: { sdk: ClientPluginSdk; children?: ReactNode }) {
   return createElement(PluginContext.Provider, { value: sdk }, children);
@@ -86,6 +84,7 @@ export function ScopeProvider({
   readonly children?: ReactNode;
 }) {
   const parent = useContext(ScopeContext);
+  const runtime = useClientRuntime();
   const merged = useMemo(() => mergeScopes(parent, value), [parent, value]);
   const provided = createElement(ScopeContext.Provider, { value: merged }, children);
   if (!trackFocus) return provided;
@@ -94,8 +93,8 @@ export function ScopeProvider({
     'div',
     {
       className: 'contents',
-      onFocusCapture: () => setActiveScope(merged),
-      onPointerDownCapture: () => setActiveScope(merged),
+      onFocusCapture: () => runtime.scopes.setActive(merged),
+      onPointerDownCapture: () => runtime.scopes.setActive(merged),
     },
     provided,
   );
@@ -116,7 +115,8 @@ export function useHostStore<TSelected = HostStoreSnapshot>(
   selector?: (state: HostStoreSnapshot) => TSelected,
   isEqual: (a: TSelected, b: TSelected) => boolean = Object.is,
 ): TSelected {
-  const store = getHostStore();
+  const runtime = useClientRuntime();
+  const store = runtime.hostStore;
   const cachedRef = useRef(initialHostStoreSelectionCache<TSelected>());
 
   const getSnapshot = (): TSelected => {
@@ -134,6 +134,7 @@ export function useProvideScopedCapability<TCapability>(
   instance: TCapability | null | undefined,
   extraScope?: ScopeSnapshot,
 ): void {
+  const runtime = useClientRuntime();
   const ambientScope = useScope();
   const scope = useMemo(() => resolveCapabilityScope(ambientScope, extraScope), [ambientScope, extraScope]);
   const scopeRef = useRef(scope);
@@ -142,8 +143,8 @@ export function useProvideScopedCapability<TCapability>(
   useEffect(() => {
     void scopeKey;
     if (instance === null || instance === undefined) return;
-    return provideScopedCapability(token, scopeRef.current, instance);
-  }, [instance, scopeKey, token]);
+    return runtime.scopes.provide(token, scopeRef.current, instance);
+  }, [instance, runtime, scopeKey, token]);
 }
 
 /** Reactively resolve a scoped capability handle matching `explicitScope` or ambient focus. */
@@ -151,15 +152,16 @@ export function useScopedCapability<TCapability>(
   token: CapabilityToken<TCapability>,
   explicitScope?: ScopeSnapshot,
 ): TCapability | undefined {
+  const runtime = useClientRuntime();
   const version = useSyncExternalStore(
-    subscribeScopeRuntime,
-    getScopeRuntimeSnapshot,
-    getScopeRuntimeSnapshot,
+    runtime.scopes.subscribe,
+    runtime.scopes.getSnapshot,
+    runtime.scopes.getSnapshot,
   );
   return useMemo(() => {
     void version;
-    return resolveScopedCapability(token, explicitScope);
-  }, [explicitScope, token, version]);
+    return runtime.scopes.resolve(token, explicitScope);
+  }, [explicitScope, runtime, token, version]);
 }
 
 /**
@@ -169,13 +171,19 @@ export function useExtensionContributions<TSpec, TContext = unknown>(
   point: ExtensionPoint<TSpec, TContext>,
   ...contextArg: TContext extends undefined ? [context?: TContext] : [context?: TContext]
 ): readonly RegisteredContribution<TSpec, TContext>[] {
-  const version = useSyncExternalStore(point.subscribe, point.getSnapshot, point.getSnapshot);
+  const runtime = useClientRuntime();
+  const resolvedPoint = resolveRuntimeExtensionPoint(runtime, point);
+  const version = useSyncExternalStore(
+    resolvedPoint.subscribe,
+    resolvedPoint.getSnapshot,
+    resolvedPoint.getSnapshot,
+  );
   const hasContext = extensionContributionsUseContext(contextArg);
   const ctx = contextArg[0];
   return useMemo(() => {
     void version;
-    return hasContext ? point.resolved(ctx) : point.resolved();
-  }, [point, version, hasContext, ctx]);
+    return hasContext ? resolvedPoint.resolved(ctx) : resolvedPoint.resolved();
+  }, [hasContext, ctx, resolvedPoint, version]);
 }
 
 /** Reactively read and update the enclosing plugin's validated manifest settings. */

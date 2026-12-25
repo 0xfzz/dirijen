@@ -1,22 +1,43 @@
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+/**
+ * Plugin bundler/watch orchestration.
+ *
+ * Platform boundary: this module orchestrates dev builds through injected ports
+ * (`BundlerPort`, `StyleCompilerPort`, `FileWatcherPort`, `HostReloadPort`,
+ * timers), so tests and alternate runtimes can replace Bun/Node/Tailwind/HTTP
+ * access. The default adapters under `src/dev/` are the only place dev tooling
+ * touches the host runtime; production HTTP serving remains behind
+ * `HttpServerAdapter` (`Bun.serve`) in `@dirijen/web`.
+ */
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJsonFileSync } from '@dirijen/platform';
-import { existsSync, mkdir, mkdtemp, readFile, rm, watch, writeFile } from '@dirijen/platform/fs';
+import { existsSync, mkdir, readFile, writeFile } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
-import { wrapPluginLayer } from '../client/plugins/theme-registry.ts';
+import { readPluginManifestResult } from '../plugins/manifest-reader.ts';
 import { isRecord } from '../shared/primitives.ts';
+import { createPlatformFileWatcher } from './file-watcher.ts';
+import { createFetchHostReloadPort } from './host-reload.ts';
+import { createNodeModuleLoader } from './node-module-loader.ts';
 import {
-  DEFAULT_BROWSER_SDK_SPECIFIERS,
-  deriveBrowserSdkSpecifiersFromPackage,
-  hasMaterialTailwindUtilities,
+  deriveHostModuleConfigFromPackage,
+  HOST_MODULE_GLOBAL,
+  type HostModuleConfig,
+  hostModuleAliasRules,
+  hostModuleShimFilterSource,
   isBrowserHostSpecifier,
-  splitTopLevelCssImports,
-  stripTailwindCommentHeader,
   summarizeMetafile,
 } from './plugin-build-policy.ts';
+import type {
+  FileWatcherPort,
+  HostReloadPort,
+  ModuleLoaderPort,
+  StyleCompilerPort,
+  TimerPort,
+} from './ports.ts';
+import { createDefaultStyleCompiler } from './style-compiler.ts';
+import { createDefaultTimerPort } from './timers.ts';
+
+export { resolveTailwindCompileDeps } from './style-compiler.ts';
 
 export interface BundlerResolveArgs {
   readonly path: string;
@@ -107,6 +128,10 @@ export interface BuildPluginOptions {
   readonly bundler?: BundlerPort;
   /** Optional lazy bundler factory (primarily for testing fallback error handling). */
   readonly bundlerFactory?: () => Promise<BundlerPort>;
+  /** Override Tailwind/build execution (defaults to `createDefaultStyleCompiler`). */
+  readonly styleCompiler?: StyleCompilerPort;
+  /** Override host-module shim/external selection (defaults to derived package exports). */
+  readonly hostModuleConfig?: HostModuleConfig | undefined;
 }
 
 export interface BuildPluginResult {
@@ -116,38 +141,27 @@ export interface BuildPluginResult {
   readonly error?: string;
 }
 
-const REACT_HOST_SPECIFIERS = [
-  'react',
-  'react-dom',
-  'react-dom/client',
-  'react/jsx-runtime',
-  'react/jsx-dev-runtime',
-] as const;
+const DEFAULT_PACKAGE_JSON_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json');
 
-export function deriveBrowserSdkSpecifiers(
-  pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
-): string[] {
-  try {
-    return deriveBrowserSdkSpecifiersFromPackage(readJsonFileSync(pkgPath));
-  } catch {
-    return [...DEFAULT_BROWSER_SDK_SPECIFIERS];
+/** Minimal declarative fallback if the SDK manifest cannot be read from any candidate path. */
+const FALLBACK_PACKAGE_MANIFEST = { exports: { '.': './src/index.ts' } };
+
+export function resolveHostModuleConfig(pkgPath = DEFAULT_PACKAGE_JSON_PATH): HostModuleConfig {
+  for (const candidate of new Set([pkgPath, DEFAULT_PACKAGE_JSON_PATH])) {
+    try {
+      return deriveHostModuleConfigFromPackage(readJsonFileSync(candidate));
+    } catch {
+      // Try the package manifest next to this module before the minimal fallback.
+    }
   }
+  return deriveHostModuleConfigFromPackage(FALLBACK_PACKAGE_MANIFEST);
 }
 
-const DERIVED_BROWSER_SDK_SPECIFIERS = deriveBrowserSdkSpecifiers();
+export function deriveBrowserSdkSpecifiers(pkgPath = DEFAULT_PACKAGE_JSON_PATH): string[] {
+  return [...resolveHostModuleConfig(pkgPath).sdkBrowserSpecifiers];
+}
 
-const DEFAULT_EXTERNAL = [
-  ...REACT_HOST_SPECIFIERS,
-  ...DERIVED_BROWSER_SDK_SPECIFIERS,
-  '@dirijen/web-sdk/server',
-  '@phosphor-icons/react/lib/context',
-];
-
-const BROWSER_HOST_SPECIFIERS = new Set([
-  ...REACT_HOST_SPECIFIERS,
-  ...DERIVED_BROWSER_SDK_SPECIFIERS,
-  '@phosphor-icons/react/lib/context',
-]);
+const DEFAULT_HOST_MODULE_CONFIG = resolveHostModuleConfig();
 
 interface BunBuildGlobal {
   build(options: Record<string, unknown>): Promise<{
@@ -160,14 +174,14 @@ interface BunBuildGlobal {
 export function resolveSdkPackageJson(
   root: string,
   candidates?: readonly string[],
+  moduleLoader: ModuleLoaderPort = createNodeModuleLoader(),
 ): { pkgDir: string; exportsMap: Record<string, unknown> } {
   const tryPaths: string[] = [];
   if (candidates !== undefined) {
     tryPaths.push(...candidates);
   } else {
     try {
-      const req = createRequire(join(root, 'package.json'));
-      tryPaths.push(req.resolve('@dirijen/web-sdk/package.json'));
+      tryPaths.push(moduleLoader.resolve('@dirijen/web-sdk/package.json', join(root, 'package.json')));
     } catch {
       // Fallback to the workspace/installed location next to this file.
     }
@@ -183,16 +197,20 @@ export function resolveSdkPackageJson(
   throw new Error('Could not locate @dirijen/web-sdk/package.json');
 }
 
-function resolveRuntimeExportsViaRequire(specifier: string, root: string): readonly string[] {
+function resolveRuntimeExportsViaRequire(
+  specifier: string,
+  root: string,
+  moduleLoader: ModuleLoaderPort,
+): readonly string[] {
   if (specifier === '@phosphor-icons/react/lib/context') {
     return ['IconContext'];
   }
   let mod: Record<string, unknown>;
   try {
-    mod = createRequire(join(root, 'package.json'))(specifier) as Record<string, unknown>;
+    mod = moduleLoader.load(specifier, join(root, 'package.json')) as Record<string, unknown>;
   } catch {
     try {
-      mod = createRequire(import.meta.url)(specifier) as Record<string, unknown>;
+      mod = moduleLoader.load(specifier, import.meta.url) as Record<string, unknown>;
     } catch {
       return [];
     }
@@ -213,7 +231,10 @@ function resolveBunBuildGlobal(): BunBuildGlobal | null {
 }
 
 /** Create a `BundlerPort` backed by Bun's built-in `Bun.build`. */
-export function createBunBundler(bun: BunBuildGlobal | null = resolveBunBuildGlobal()): BundlerPort {
+export function createBunBundler(
+  bun: BunBuildGlobal | null = resolveBunBuildGlobal(),
+  moduleLoader: ModuleLoaderPort = createNodeModuleLoader(),
+): BundlerPort {
   if (!bun || typeof bun.build !== 'function') {
     throw new Error('Bun.build is unavailable in the current runtime');
   }
@@ -255,7 +276,7 @@ export function createBunBundler(bun: BunBuildGlobal | null = resolveBunBuildGlo
       }
     },
     async resolveExportNames(specifier: string, root: string): Promise<readonly string[]> {
-      return resolveRuntimeExportsViaRequire(specifier, root);
+      return resolveRuntimeExportsViaRequire(specifier, root, moduleLoader);
     },
   };
 }
@@ -263,31 +284,33 @@ export function createBunBundler(bun: BunBuildGlobal | null = resolveBunBuildGlo
 /** Create the default `BundlerPort` backed by `Bun.build`. */
 export async function createDefaultBundler(
   bun: BunBuildGlobal | null = resolveBunBuildGlobal(),
+  moduleLoader: ModuleLoaderPort = createNodeModuleLoader(),
 ): Promise<BundlerPort> {
-  return createBunBundler(bun);
+  return createBunBundler(bun, moduleLoader);
 }
 
 function createHostShimPlugin(
   bundler: BundlerPort,
-  shimmedSpecifiers: ReadonlySet<string>,
+  hostModules: HostModuleConfig,
   root: string,
 ): BundlerPlugin {
   const exportCache = new Map<string, Promise<readonly string[]>>();
+  const shimFilter = new RegExp(hostModuleShimFilterSource(hostModules));
+  const aliasRules = hostModuleAliasRules(hostModules);
   return {
     name: 'dirijen-host-shim',
     setup(build) {
-      build.onResolve(
-        { filter: /^(react(-dom)?(\/.*)?|@dirijen\/web-sdk(\/.*)?|@phosphor-icons\/react\/lib\/context)$/ },
-        (args) => {
-          if (!isBrowserHostSpecifier(args.path, shimmedSpecifiers)) return undefined;
-          return { path: args.path, namespace: 'dirijen-host-shim' };
-        },
-      );
-      build.onResolve({ filter: /^\.\/context(?:\.es)?\.js$/ }, (args) => {
-        const importer = (args.importer ?? '').replace(/\\/g, '/');
-        if (!importer.includes('@phosphor-icons/react')) return undefined;
-        return { path: '@phosphor-icons/react/lib/context', namespace: 'dirijen-host-shim' };
+      build.onResolve({ filter: shimFilter }, (args) => {
+        if (!isBrowserHostSpecifier(args.path, hostModules)) return undefined;
+        return { path: args.path, namespace: 'dirijen-host-shim' };
       });
+      for (const alias of aliasRules) {
+        build.onResolve({ filter: new RegExp(alias.requestPattern) }, (args) => {
+          const importer = (args.importer ?? '').replace(/\\/g, '/');
+          if (!importer.includes(alias.importerIncludes)) return undefined;
+          return { path: alias.specifier, namespace: 'dirijen-host-shim' };
+        });
+      }
       build.onLoad({ filter: /.*/, namespace: 'dirijen-host-shim' }, async (args) => {
         let namesPromise = exportCache.get(args.path);
         if (namesPromise === undefined) {
@@ -296,10 +319,11 @@ function createHostShimPlugin(
         }
         const names = await namesPromise;
         const specLiteral = JSON.stringify(args.path);
+        const globalLiteral = JSON.stringify(HOST_MODULE_GLOBAL);
         const lines = [
-          'const __host = globalThis.__DIRIJEN_HOST__;',
+          `const __host = globalThis[${globalLiteral}];`,
           `if (!__host || typeof __host.resolve !== 'function') {`,
-          `  throw new Error('[dirijen-plugin] Host module registry (__DIRIJEN_HOST__) is unavailable.');`,
+          `  throw new Error('[dirijen-plugin] Host module registry (${HOST_MODULE_GLOBAL}) is unavailable.');`,
           '}',
           `const __mod = __host.resolve(${specLiteral});`,
           `if (!__mod) {`,
@@ -315,93 +339,6 @@ function createHostShimPlugin(
   };
 }
 
-export function resolveTailwindCompileDeps(
-  root: string,
-  bases: readonly string[] = [
-    join(root, 'package.json'),
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'),
-    import.meta.url,
-  ],
-): {
-  readonly bin: string;
-  readonly themeCss: string;
-  readonly utilitiesCss: string;
-  readonly tokensCss: string;
-} | null {
-  const tokensCss = resolve(dirname(fileURLToPath(import.meta.url)), '../ui/styles/plugin-tokens.css');
-  if (!existsSync(tokensCss)) return null;
-  for (const base of bases) {
-    try {
-      const req = createRequire(base);
-      const cliPkgPath = req.resolve('@tailwindcss/cli/package.json');
-      const cliPkg = readJsonFileSync(cliPkgPath);
-      const binField = isRecord(cliPkg) ? cliPkg['bin'] : undefined;
-      const relBin =
-        typeof binField === 'string'
-          ? binField
-          : isRecord(binField) && typeof binField['tailwindcss'] === 'string'
-            ? binField['tailwindcss']
-            : undefined;
-      if (!relBin) continue;
-      const bin = resolve(dirname(cliPkgPath), relBin);
-      const themeCss = req.resolve('tailwindcss/theme.css');
-      const utilitiesCss = req.resolve('tailwindcss/utilities.css');
-      if (existsSync(bin) && existsSync(themeCss) && existsSync(utilitiesCss)) {
-        return { bin, themeCss, utilitiesCss, tokensCss };
-      }
-    } catch {
-      // Try next resolution base.
-    }
-  }
-  return null;
-}
-
-async function compilePluginStyles(opts: {
-  readonly root: string;
-  readonly clientEntry: string;
-  readonly stylesEntry: string;
-  readonly hasClient: boolean;
-  readonly hasStylesFile: boolean;
-}): Promise<string | null> {
-  const rawStyles = opts.hasStylesFile ? await readFile(opts.stylesEntry, 'utf8') : '';
-  const tailwindDeps = opts.hasClient ? resolveTailwindCompileDeps(opts.root) : null;
-
-  if (tailwindDeps === null) {
-    if (!opts.hasStylesFile) return null;
-    const wrapped = wrapPluginLayer(rawStyles);
-    return wrapped === '' ? rawStyles : `${wrapped}\n`;
-  }
-
-  const scanRoot = dirname(opts.clientEntry).replace(/\\/g, '/');
-  const { imports, body } = splitTopLevelCssImports(rawStyles);
-  const workDir = await mkdtemp(join(tmpdir(), 'dirijen-plugin-css-'));
-  try {
-    const entryCssPath = join(workDir, 'entry.css');
-    const outCssPath = join(workDir, 'out.css');
-    const entryLines = [
-      `@import "${tailwindDeps.themeCss.replace(/\\/g, '/')}" reference;`,
-      `@import "${tailwindDeps.utilitiesCss.replace(/\\/g, '/')}" source(none);`,
-      `@import "${tailwindDeps.tokensCss.replace(/\\/g, '/')}";`,
-      `@source "${scanRoot}/**/*.{ts,tsx}";`,
-      ...(body !== '' ? [body] : []),
-    ];
-    await writeFile(entryCssPath, entryLines.join('\n'), 'utf8');
-    execFileSync(tailwindDeps.bin, ['-i', entryCssPath, '-o', outCssPath, '--minify'], {
-      cwd: opts.root,
-      stdio: 'pipe',
-    });
-    const compiled = stripTailwindCommentHeader(await readFile(outCssPath, 'utf8'));
-    if (!opts.hasStylesFile && imports.length === 0 && !hasMaterialTailwindUtilities(compiled)) {
-      return null;
-    }
-    const combinedRaw = [...imports, compiled].filter(Boolean).join('\n');
-    const wrapped = wrapPluginLayer(combinedRaw);
-    return wrapped === '' ? rawStyles : `${wrapped}\n`;
-  } finally {
-    await rm(workDir, { recursive: true, force: true });
-  }
-}
-
 /** Build a plugin's server, browser client, and `@layer`-wrapped CSS artifacts into `dist/`. */
 export async function buildPlugin(options: BuildPluginOptions | string = {}): Promise<BuildPluginResult> {
   const opts = typeof options === 'string' ? { root: options } : options;
@@ -410,7 +347,9 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
   const serverEntry = resolve(root, opts.serverEntry ?? 'src/server.ts');
   const clientEntry = resolve(root, opts.clientEntry ?? 'src/client.tsx');
   const stylesEntry = resolve(root, opts.stylesEntry ?? 'src/styles.css');
-  const external = [...DEFAULT_EXTERNAL, ...(opts.external ?? [])];
+  const hostModules = opts.hostModuleConfig ?? DEFAULT_HOST_MODULE_CONFIG;
+  const external = [...hostModules.externalSpecifiers, ...(opts.external ?? [])];
+  const styleCompiler = opts.styleCompiler ?? createDefaultStyleCompiler();
 
   await mkdir(outDir, { recursive: true });
   const files: string[] = [];
@@ -442,25 +381,26 @@ export async function buildPlugin(options: BuildPluginOptions | string = {}): Pr
       files.push('server.js');
     }
     if (hasClient) {
-      const shimmedSpecifiers = new Set(external.filter((spec) => BROWSER_HOST_SPECIFIERS.has(spec)));
-      const clientExternal = external.filter((spec) => !isBrowserHostSpecifier(spec, shimmedSpecifiers));
+      const clientExternal = external.filter((spec) => !isBrowserHostSpecifier(spec, hostModules));
       await bundler.build({
         entry: clientEntry,
         outfile: join(outDir, 'client.js'),
         target: 'browser',
         external: clientExternal,
-        plugins: [createHostShimPlugin(bundler, shimmedSpecifiers, root)],
+        plugins: [createHostShimPlugin(bundler, hostModules, root)],
         sourcemap: true,
       });
       files.push('client.js');
     }
     if (hasStylesFile || hasClient) {
-      const compiledCss = await compilePluginStyles({
+      const rawStyles = hasStylesFile ? await readFile(stylesEntry, 'utf8') : '';
+      const compiledCss = await styleCompiler.compile({
         root,
         clientEntry,
         stylesEntry,
         hasClient,
         hasStylesFile,
+        rawStyles,
       });
       if (compiledCss !== null) {
         await writeFile(join(outDir, 'styles.css'), compiledCss);
@@ -477,6 +417,14 @@ export interface WatchPluginOptions extends BuildPluginOptions {
   readonly serverUrl?: string | undefined;
   readonly pluginId?: string | undefined;
   readonly onBuild?: (result: BuildPluginResult) => void;
+  /** Override recursive filesystem watching (defaults to platform `fs.watch`). */
+  readonly fileWatcher?: FileWatcherPort | undefined;
+  /** Override host reload notification (defaults to `fetch` POST). */
+  readonly hostReload?: HostReloadPort | undefined;
+  /** Override debounce timers for deterministic tests. */
+  readonly timers?: TimerPort | undefined;
+  /** Debounce window for filesystem bursts (default 120ms). */
+  readonly debounceMs?: number | undefined;
 }
 
 /**
@@ -486,50 +434,44 @@ export interface WatchPluginOptions extends BuildPluginOptions {
 export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ close: () => void }> {
   const root = resolve(options.root ?? process.cwd());
   const srcDir = resolve(root, 'src');
+  const timers = options.timers ?? createDefaultTimerPort();
+  const fileWatcher = options.fileWatcher ?? createPlatformFileWatcher();
+  const hostReload = options.hostReload ?? createFetchHostReloadPort();
+  const debounceMs = options.debounceMs ?? 120;
 
-  const resolvePluginId = (): string | undefined => {
+  const resolvePluginId = async (): Promise<string | undefined> => {
     if (options.pluginId) return options.pluginId;
-    const manifestPath = join(root, 'dirijen.plugin.json');
-    if (existsSync(manifestPath)) {
-      try {
-        const parsed = readJsonFileSync(manifestPath);
-        if (isRecord(parsed) && typeof parsed['id'] === 'string' && parsed['id'] !== '') return parsed['id'];
-      } catch {
-        // Ignore malformed manifest during edits.
-      }
-    }
-    return undefined;
+    const result = await readPluginManifestResult(root);
+    return result.manifest?.id;
   };
 
   const triggerReload = async (): Promise<void> => {
     const res = await buildPlugin(options);
     options.onBuild?.(res);
     if (res.ok && options.serverUrl) {
-      const id = resolvePluginId();
+      const id = await resolvePluginId();
       if (id) {
-        const base = options.serverUrl.replace(/\/+$/, '');
-        await fetch(`${base}/api/plugins/${encodeURIComponent(id)}/reload`, { method: 'POST' }).catch(
-          () => {},
-        );
+        await hostReload.reload({ serverUrl: options.serverUrl, pluginId: id }).catch(() => {});
       }
     }
   };
 
   await triggerReload();
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = existsSync(srcDir)
-    ? watch(srcDir, { recursive: true }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          void triggerReload();
-        }, 120);
-      })
-    : undefined;
+  let timer: unknown;
+  let timerPending = false;
+  const watcher = fileWatcher.watch(srcDir, () => {
+    if (timerPending) timers.clearTimeout(timer);
+    timerPending = true;
+    timer = timers.setTimeout(() => {
+      timerPending = false;
+      void triggerReload();
+    }, debounceMs);
+  });
 
   return {
     close() {
-      if (timer) clearTimeout(timer);
+      if (timerPending) timers.clearTimeout(timer);
       watcher?.close();
     },
   };

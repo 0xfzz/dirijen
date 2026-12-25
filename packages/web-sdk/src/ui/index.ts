@@ -25,6 +25,7 @@ export * from './components/ui/dropdown-menu.tsx';
 export * from './components/ui/input.tsx';
 export * from './components/ui/kbd.tsx';
 export * from './components/ui/label.tsx';
+export * from './components/ui/motion.tsx';
 export * from './components/ui/popover.tsx';
 export * from './components/ui/radio-group.tsx';
 export * from './components/ui/scroll-area.tsx';

@@ -11,6 +11,7 @@ import { type AdapterApi, createAdapterApi } from './adapters.ts';
 import { type AttachmentsApi, createAttachmentsApi } from './attachments.ts';
 import { type AttentionApi, createAttentionApi } from './attention.ts';
 import { type AuthApi, createAuthApi } from './auth.ts';
+import { type ApiCall, createWireCall, createWireCallWithHeaders } from './call.ts';
 import { type CoordinationApi, createCoordinationApi } from './coordination.ts';
 import {
   createEventsApi,
@@ -28,6 +29,8 @@ import { createSessionApi, type SessionApi } from './sessions.ts';
 import { type BootstrapResponse, createSystemApi, type SystemApi } from './system.ts';
 import { createWorkspaceApi, type WorkspaceApi } from './workspaces.ts';
 
+export type { ApiCall, ApiCallRequest, ApiCallWithHeaders, HttpMethod } from './call.ts';
+export { apiCall, composeCallPath } from './call.ts';
 export type {
   CatalogCostTier,
   CatalogProfileDto,
@@ -48,6 +51,17 @@ export type {
   DiscoveredCatalogAdapterDto,
   UpsertCatalogProfileRequest,
 } from './coordination.ts';
+export type { PluginKvPort, PluginSettingsPort, PluginsApiWithBootstrap } from './plugins.ts';
+export type {
+  CreateSessionBody,
+  MessagesQueryOptions,
+  MessagesSnapshotResponse,
+} from './sessions.ts';
+export {
+  MESSAGES_SEQ_HEADER,
+  MESSAGES_TRUNCATED_HEADER,
+  messagesQuery,
+} from './sessions.ts';
 export type {
   AdapterApi,
   AttachmentsApi,
@@ -89,6 +103,8 @@ export {
   createPolicyApi,
   createSessionApi,
   createSystemApi,
+  createWireCall,
+  createWireCallWithHeaders,
   createWorkspaceApi,
   WireError,
 };
@@ -115,36 +131,37 @@ export interface WireClient
     PolicyApi,
     LogsApi,
     EventsApi,
-    Omit<PluginsApi, 'bootstrap'> {
+    Omit<PluginsApi, 'bootstrap' | 'pluginBootstrap'> {
   /**
-   * `SystemApi.bootstrap` and `PluginsApi.bootstrap` share one name on the
-   * aggregate client, so the full client overloads by argument: no argument
-   * fetches the boot snapshot (`GET /api/bootstrap`), plugin options fetch
-   * the plugin bootstrap (`GET /api/plugins/bootstrap`).
+   * Backward-compatible alias for the system boot snapshot. Prefer
+   * `systemBootstrap()`; plugin bootstrap lives on `pluginBootstrap(opts?)`.
    */
   bootstrap(): Promise<BootstrapResponse>;
-  bootstrap(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
+  /** System boot snapshot (`GET /api/bootstrap`). Optional on hand-written fixtures; always present on `createClient`. */
+  systemBootstrap?(): Promise<BootstrapResponse>;
+  /** Plugin bootstrap endpoint; prefer this over the legacy `bootstrap` alias. */
+  pluginBootstrap?(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
   readonly baseUrl: string;
-  readonly call?: HttpTransport['call'];
+  readonly call?: ApiCall;
   readonly openSseStream?: HttpTransport['openSseStream'];
   readonly openBinaryStream?: HttpTransport['openBinaryStream'];
 }
 
+/** Client returned by `createClient`: every transport port and unambiguous bootstrap alias is present. */
+export interface CreatedWireClient extends WireClient {
+  readonly call: ApiCall;
+  systemBootstrap(): Promise<BootstrapResponse>;
+  pluginBootstrap(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
+}
+
 /** Construct a full interface C browser client by composing domain API adapters. */
-export function createClient(options: ClientOptions = {}): WireClient {
+export function createClient(options: ClientOptions = {}): CreatedWireClient {
   const transport = createHttpTransport(options);
   const system = createSystemApi(transport);
   const plugins = createPluginsApi(transport);
-
-  function bootstrap(): Promise<BootstrapResponse>;
-  function bootstrap(opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse>;
-  function bootstrap(opts?: { safeMode?: boolean }): Promise<BootstrapResponse | PluginBootstrapResponse> {
-    return opts === undefined ? system.bootstrap() : plugins.bootstrap(opts);
-  }
-
   return {
     baseUrl: transport.baseUrl,
-    call: transport.call,
+    call: createWireCall(transport),
     openSseStream: transport.openSseStream,
     openBinaryStream: transport.openBinaryStream,
     ...createAuthApi(transport),
@@ -162,6 +179,8 @@ export function createClient(options: ClientOptions = {}): WireClient {
     ...createLogsApi(transport),
     ...createEventsApi(transport),
     ...plugins,
-    bootstrap,
+    bootstrap: system.bootstrap,
+    systemBootstrap: system.bootstrap,
+    pluginBootstrap: plugins.pluginBootstrap,
   };
 }

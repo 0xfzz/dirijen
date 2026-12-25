@@ -5,7 +5,21 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { CaretDown, Check, MagnifyingGlass, X } from "@phosphor-icons/react";
 
+import {
+  SELECT_SEARCH_AUTO_THRESHOLD,
+  SELECT_TYPEAHEAD_TIMEOUT_MS,
+} from "../../../client/runtime/client-config.ts";
+import { computeFloatingGeometry, type FloatingGeometryInput } from "../../lib/floating-geometry.ts";
+import { useAnchoredPosition } from "../../lib/use-anchored-position.ts";
 import { FIELD_CONTROL_SURFACE } from "../../lib/control-classes.ts";
+import {
+  FLOATING_MIN_WIDTH_PX,
+  SELECT_FALLBACK_HEIGHT_PX,
+  SELECT_INITIAL_GEOMETRY,
+  SELECT_MAX_HEIGHT_PX,
+  SELECT_MAX_WIDTH_PX,
+  SELECT_SIDE_OFFSET_PX,
+} from "../../lib/ui-geometry.ts";
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
 
 export interface SelectOption {
@@ -69,39 +83,6 @@ function collectItems(children: React.ReactNode, out: ParsedOption[]): void {
       });
     }
   });
-}
-
-function computeMenuGeometry(
-  triggerRect: DOMRect,
-  menuSize: { width: number; height: number },
-  viewport: { top: number; left: number; width: number; height: number },
-  align: "start" | "end",
-): { top: number; left: number; minWidth: number; maxWidth: number; maxHeight: number } {
-  const margin = 8;
-  const sideOffset = 4;
-  const maxWidth = Math.min(480, Math.max(128, viewport.width - margin * 2));
-  const minWidth = Math.min(maxWidth, Math.max(triggerRect.width, 128));
-  const effectiveWidth = Math.min(maxWidth, Math.max(minWidth, menuSize.width));
-
-  const rawLeft = align === "end" ? triggerRect.right - effectiveWidth : triggerRect.left;
-  const maxLeft = Math.max(viewport.left + margin, viewport.left + viewport.width - effectiveWidth - margin);
-  const left = Math.max(viewport.left + margin, Math.min(rawLeft, maxLeft));
-
-  const vpBottom = viewport.top + viewport.height;
-  const roomBelow = vpBottom - triggerRect.bottom - sideOffset - margin;
-  const roomAbove = triggerRect.top - viewport.top - sideOffset - margin;
-  const measuredHeight = menuSize.height > 0 ? menuSize.height : 200;
-  const openAbove = measuredHeight > roomBelow && roomAbove > roomBelow;
-
-  const maxHeight = Math.min(264, Math.max(96, openAbove ? roomAbove : roomBelow));
-  const clampedHeight = Math.min(measuredHeight, maxHeight);
-  const rawTop = openAbove
-    ? triggerRect.top - sideOffset - clampedHeight
-    : triggerRect.bottom + sideOffset;
-  const maxTop = Math.max(viewport.top + margin, vpBottom - clampedHeight - margin);
-  const top = Math.max(viewport.top + margin, Math.min(rawTop, maxTop));
-
-  return { top, left, minWidth, maxWidth, maxHeight };
 }
 
 export interface SelectProps {
@@ -182,13 +163,6 @@ function Select({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(-1);
-  const [geometry, setGeometry] = React.useState({
-    top: 0,
-    left: 0,
-    minWidth: 128,
-    maxWidth: 360,
-    maxHeight: 264,
-  });
 
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
@@ -201,7 +175,8 @@ function Select({
   });
   const listboxId = React.useId();
 
-  const showSearch = searchable === true || (searchable === undefined && items.length > 6);
+  const showSearch =
+    searchable === true || (searchable === undefined && items.length > SELECT_SEARCH_AUTO_THRESHOLD);
 
   const filteredItems = React.useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -297,66 +272,45 @@ function Select({
     );
   }, [filteredItems, open, query, showSearch]);
 
-  React.useLayoutEffect(() => {
-    if (!open || triggerRef.current === null) return;
-    const menuEl = menuRef.current;
-    if (menuEl !== null && typeof menuEl.showPopover === "function") {
-      try {
-        if (!menuEl.matches(":popover-open")) menuEl.showPopover();
-      } catch {
-        // Fallback if already open or unsupported.
-      }
-    }
-    const updatePosition = (): void => {
-      const trigger = triggerRef.current;
-      if (trigger === null) return;
-      const rect = trigger.getBoundingClientRect();
-      const vv = window.visualViewport;
-      const currentMenu = menuRef.current;
-      const contentHeight =
-        listRef.current !== null
-          ? listRef.current.scrollHeight + (searchHeaderRef.current?.offsetHeight ?? 0) + 2
-          : (currentMenu?.scrollHeight ?? 200);
-      const nextGeo = computeMenuGeometry(
-        rect,
-        { width: currentMenu?.offsetWidth ?? rect.width, height: contentHeight },
-        {
-          top: vv?.offsetTop ?? 0,
-          left: vv?.offsetLeft ?? 0,
-          width: vv?.width ?? window.innerWidth,
-          height: vv?.height ?? window.innerHeight,
-        },
+  const computeGeometry = React.useCallback(
+    (measurement: {
+      readonly anchor: FloatingGeometryInput["anchor"];
+      readonly content: FloatingGeometryInput["content"];
+      readonly viewport: FloatingGeometryInput["viewport"];
+    }) =>
+      computeFloatingGeometry({
+        ...measurement,
         align,
-      );
-      setGeometry(nextGeo);
+        sideOffset: SELECT_SIDE_OFFSET_PX,
+        minWidth: Math.max(measurement.anchor.right - measurement.anchor.left, FLOATING_MIN_WIDTH_PX),
+        maxWidth: SELECT_MAX_WIDTH_PX,
+        maxHeight: SELECT_MAX_HEIGHT_PX,
+        defaultHeight: SELECT_FALLBACK_HEIGHT_PX,
+        preferAboveOnTie: false,
+        constrainHeightToViewport: false,
+      }),
+    [align],
+  );
+  const measureContent = React.useCallback((menuEl: HTMLElement | null, trigger: HTMLElement) => {
+    const rect = trigger.getBoundingClientRect();
+    const contentHeight =
+      listRef.current !== null
+        ? listRef.current.scrollHeight + (searchHeaderRef.current?.offsetHeight ?? 0) + 2
+        : (menuEl?.scrollHeight ?? SELECT_FALLBACK_HEIGHT_PX);
+    return {
+      width: menuEl?.offsetWidth ?? rect.width,
+      height: contentHeight,
     };
-    updatePosition();
-    const triggerEl = triggerRef.current;
-    const observer =
-      typeof ResizeObserver === "function" ? new ResizeObserver(() => updatePosition()) : null;
-    if (observer !== null) {
-      observer.observe(triggerEl);
-      if (menuEl !== null) observer.observe(menuEl);
-    }
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    window.visualViewport?.addEventListener("resize", updatePosition);
-    window.visualViewport?.addEventListener("scroll", updatePosition);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      window.visualViewport?.removeEventListener("resize", updatePosition);
-      window.visualViewport?.removeEventListener("scroll", updatePosition);
-      if (menuEl !== null && typeof menuEl.hidePopover === "function") {
-        try {
-          if (menuEl.matches(":popover-open")) menuEl.hidePopover();
-        } catch {
-          // Ignore teardown errors if already detached.
-        }
-      }
-    };
-  }, [align, filteredItems.length, open]);
+  }, []);
+  const geometry = useAnchoredPosition({
+    open,
+    anchor: open ? triggerRef.current : null,
+    contentRef: menuRef,
+    initialGeometry: SELECT_INITIAL_GEOMETRY,
+    computeGeometry,
+    measureContent,
+    refreshKey: filteredItems.length,
+  });
 
   React.useEffect(() => {
     if (!open) return;
@@ -411,7 +365,7 @@ function Select({
         ta.timer = setTimeout(() => {
           ta.buffer = "";
           ta.timer = null;
-        }, 500);
+        }, SELECT_TYPEAHEAD_TIMEOUT_MS);
         const startOffset = nextBuffer.length === 1 ? activeIndex + 1 : 0;
         const matchIdx = filteredItems.findIndex(
           (item, idx) =>
@@ -516,10 +470,7 @@ function Select({
         )}
       >
         <span
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-2",
-            isMutedDisplay && "text-muted-foreground",
-          )}
+          className={cn("flex min-w-0 flex-1 items-center gap-2", isMutedDisplay && "text-muted-foreground")}
         >
           {(() => {
             const content = isMutedDisplay ? displayLabel : (selectedItem?.content ?? displayLabel);
@@ -563,11 +514,7 @@ function Select({
                   ref={searchHeaderRef}
                   className="flex shrink-0 items-center gap-1.5 border-b border-border px-2.5 py-1.5"
                 >
-                  <MagnifyingGlass
-                    size={13}
-                    className="shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
+                  <MagnifyingGlass size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   <input
                     ref={searchInputRef}
                     type="search"
@@ -629,7 +576,7 @@ function Select({
                         }}
                         className={cn(
                           "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors duration-(--duration-fast) outline-none select-none disabled:pointer-events-none disabled:opacity-45 coarse:min-h-11 coarse:py-2 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md",
-                          'type-control',
+                          "type-control",
                           isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
                         )}
                       >

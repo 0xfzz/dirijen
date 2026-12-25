@@ -4,8 +4,9 @@ import type {
   AttentionFilter,
   AttentionListResponse,
 } from '../../contracts/index.ts';
-import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import { attentionAnswerDecoder, attentionListDecoder } from '../runtime/wire-core-schemas.ts';
+import { apiCall } from './call.ts';
 
 export interface AttentionApi {
   attention(filter?: AttentionFilter): Promise<AttentionListResponse>;
@@ -15,19 +16,21 @@ export interface AttentionApi {
 export function createAttentionApi(transport: HttpTransport): AttentionApi {
   return {
     attention: (filter = {}) =>
-      transport.call(
-        'GET',
-        `/api/attention${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/attention',
+        query: {
           sessionId: filter.sessionId,
           kind: filter.kind,
           pending: filter.pending,
-        })}`,
-        undefined,
-        undefined,
-        { decode: attentionListDecoder },
-      ),
+        },
+        decode: attentionListDecoder,
+      }),
     answerAttention: (requestId, body) =>
-      transport.call('POST', `/api/attention/${enc(requestId)}/answer`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/attention/${enc(requestId)}/answer`,
+        body,
         decode: attentionAnswerDecoder,
       }),
   };

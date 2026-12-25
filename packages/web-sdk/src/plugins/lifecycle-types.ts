@@ -6,8 +6,15 @@
 import type { PluginSnapshot } from '../contracts/plugins.ts';
 import type { PluginServerContext } from '../server/context.ts';
 import { HttpError } from '../shared/http-error.ts';
-import { hasGrantedCapability, type PluginCapability, type PluginLifecycleState } from './manifest.ts';
+import {
+  type DirijenPluginManifest,
+  hasGrantedCapability,
+  type PluginCapability,
+  type PluginLayer,
+  type PluginLifecycleState,
+} from './manifest.ts';
 import type { ResolvedPlugin } from './resolver.ts';
+import { satisfiesSemverRange } from './semver.ts';
 
 export type { PluginSnapshot };
 
@@ -107,8 +114,8 @@ export function assertPluginCapability(
 /**
  * Evaluate a manifest's semver range against the host version. Missing/invalid
  * versions and unparseable ranges stay permissive for manifest compatibility;
- * valid ranges including partial unions/compound clauses are delegated to
- * `Bun.semver`.
+ * valid ranges including partial unions/compound clauses go through the
+ * platform-neutral range helper.
  */
 export function satisfiesApiVersion(range: string | undefined, version: string | undefined): boolean {
   if (!range || !version) return true;
@@ -117,13 +124,108 @@ export function satisfiesApiVersion(range: string | undefined, version: string |
   if (!trimmedRange || trimmedRange === '*' || !trimmedVersion) return true;
   const target = /^(\d+)\.(\d+)\.(\d+)/.exec(trimmedVersion);
   if (!target) return true;
-  try {
-    return Bun.semver.satisfies(`${target[1]}.${target[2]}.${target[3]}`, trimmedRange);
-  } catch {
-    // Preserve the permissive behavior for ranges Bun cannot parse.
-    return true;
+  const result = satisfiesSemverRange(
+    `${target[1] ?? '0'}.${target[2] ?? '0'}.${target[3] ?? '0'}`,
+    trimmedRange,
+  );
+  // Preserve permissive behavior for ranges the parser cannot understand.
+  return result === null ? true : result;
+}
+
+/** Entry-shaped predicate input accepted by {@link isRunning}. */
+export interface LifecycleStatusEntry {
+  readonly status: PluginLifecycleState;
+}
+
+/** True while a plugin has a live module/hook lifecycle that must be stopped. */
+export function isRunning(entry: LifecycleStatusEntry | PluginLifecycleState): boolean {
+  const status = typeof entry === 'string' ? entry : entry.status;
+  return status === 'active' || status === 'degraded' || status === 'initialized';
+}
+
+/** Backwards-compatible name for {@link isRunning}. */
+export const isPluginRunning = isRunning;
+
+/** Safe mode skips every plugin that is not in the trusted builtin tier. */
+export function safeModeExcludes(
+  plugin: { readonly layer: PluginLayer },
+  safeMode: boolean | undefined,
+): boolean {
+  return safeMode === true && plugin.layer !== 'builtin';
+}
+
+/** Return the apiVersion exclusion message, or null when compatible. */
+export function apiVersionMismatchMessage(
+  plugin: { readonly manifest: Pick<DirijenPluginManifest, 'apiVersion'> },
+  hostApiVersion: string | undefined,
+): string | null {
+  if (satisfiesApiVersion(plugin.manifest.apiVersion, hostApiVersion)) return null;
+  return `apiVersion '${plugin.manifest.apiVersion}' excludes host '${hostApiVersion}'`;
+}
+
+/** Return the first missing/inactive hard requirement message, or null. */
+export function missingRequirementMessage(
+  pluginId: string,
+  requires: readonly string[] | undefined,
+  statusOf: (pluginId: string) => PluginLifecycleState | undefined,
+): string | null {
+  for (const reqId of requires ?? []) {
+    if (statusOf(reqId) !== 'active') {
+      return `plugin '${pluginId}' requires active plugin '${reqId}'`;
+    }
+  }
+  return null;
+}
+
+/** Subject accepted by the shared activation guards. */
+export type ActivationSubject = Pick<ResolvedPlugin, 'id' | 'layer' | 'manifest'>;
+
+export interface ActivationGuardOptions {
+  readonly safeMode?: boolean | undefined;
+  readonly hostApiVersion?: string | undefined;
+  readonly statusOf?: (pluginId: string) => PluginLifecycleState | undefined;
+  /** Defaults to `true` when `statusOf` is supplied. */
+  readonly checkRequires?: boolean | undefined;
+}
+
+export type ActivationExclusionReason = 'safe_mode' | 'api_version' | 'requires';
+
+export interface ActivationExclusion {
+  readonly reason: ActivationExclusionReason;
+  readonly message: string;
+}
+
+/** Evaluate safe-mode, apiVersion, and requires guards without throwing. */
+export function activationExclusion(
+  plugin: ActivationSubject,
+  options: ActivationGuardOptions,
+): ActivationExclusion | null {
+  if (safeModeExcludes(plugin, options.safeMode)) {
+    return {
+      reason: 'safe_mode',
+      message: `plugin '${plugin.id}' cannot be enabled in safe mode`,
+    };
+  }
+  const apiProblem = apiVersionMismatchMessage(plugin, options.hostApiVersion);
+  if (apiProblem !== null) return { reason: 'api_version', message: apiProblem };
+  const checkRequires = options.checkRequires ?? true;
+  if (checkRequires && options.statusOf !== undefined) {
+    const requiresProblem = missingRequirementMessage(plugin.id, plugin.manifest.requires, options.statusOf);
+    if (requiresProblem !== null) return { reason: 'requires', message: requiresProblem };
+  }
+  return null;
+}
+
+/** Shared boot/enable/registration activation guard (safe mode, apiVersion, requires). */
+export function assertActivatable(plugin: ActivationSubject, options: ActivationGuardOptions): void {
+  const exclusion = activationExclusion(plugin, options);
+  if (exclusion !== null) {
+    throw new HttpError(409, 'INVALID_STATE', exclusion.message);
   }
 }
+
+/** Backwards-compatible name for {@link assertActivatable}. */
+export const assertPluginActivatable = assertActivatable;
 
 /** The manifest version, or `0.0.0` when neither it nor `package.json` declares one. */
 export function pluginVersionOf(plugin: ResolvedPlugin): string {

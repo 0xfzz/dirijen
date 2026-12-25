@@ -25,6 +25,9 @@ test('untrusted sources cannot self-grant privilege-bearing capabilities', () =>
     'wire:override',
     'hooks:core',
     'harness:provider',
+    'host:process',
+    'host:fs',
+    'host:net',
   ];
   assert.deepEqual(grantedCapabilities(discovered('p', 'user', 'user', all)), [
     'display:translate',

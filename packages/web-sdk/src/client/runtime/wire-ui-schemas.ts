@@ -1,9 +1,5 @@
 import * as v from 'valibot';
-
-const str = v.string();
-const num = v.number();
-const boolean = v.boolean();
-const strArray = v.array(str);
+import { boolean, num, str, strArray } from './wire-primitives.ts';
 
 export const subworkspaceSchema = v.object({
   cwd: str,

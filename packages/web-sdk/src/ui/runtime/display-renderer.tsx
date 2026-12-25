@@ -1,12 +1,23 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: horizontally scrollable tables and preformatted blocks must be keyboard reachable
+import { toError } from '@dirijen/protocol';
 import { CaretRight } from '@phosphor-icons/react';
-import { Fragment, type ReactNode } from 'react';
+import { Component, Fragment, type ReactNode, useMemo } from 'react';
+import { getDefaultClientRuntime } from '../../client/plugins/legacy-runtime.ts';
+import { useClientRuntime } from '../../client/plugins/runtime-react.ts';
 import { languageFromPath } from '../../contracts/file-kind.ts';
+import { isDisplayNodeRendererRegistry } from '../../display/registry.ts';
 import type {
   DisplayAction,
+  DisplayErrorEvent,
+  DisplayErrorHandler,
   DisplayInput,
   DisplayNode,
+  DisplayNodeRenderer,
+  DisplayNodeRendererEntry,
+  DisplayNodeRendererRegistration,
+  DisplayNodeRenderersSource,
   DisplayRenderContext,
+  DisplayRenderEnhancers,
   DisplayUnit,
 } from '../../display/types.ts';
 import { CopyButton } from '../components/copy-button.tsx';
@@ -18,28 +29,68 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../componen
 import { cn } from '../lib/utils.ts';
 import { PluginErrorBoundary, PluginRecoveryCard, setPluginUiHandlers } from './plugin-error-boundary.tsx';
 
+export type {
+  DisplayErrorEvent,
+  DisplayErrorHandler,
+  DisplayNodeRenderer,
+  DisplayNodeRendererProps,
+  DisplayNodeRendererRegistration,
+  DisplayNodeRendererRegistry,
+  DisplayNodeRenderersSource,
+  DisplayRenderEnhancers,
+} from '../../display/types.ts';
 export { PluginErrorBoundary, PluginRecoveryCard, setPluginUiHandlers };
 
-export interface DisplayRenderEnhancers {
-  readonly renderMarkdown?: (content: string) => ReactNode;
-  readonly renderCodeLine?: (line: string, language: string) => ReactNode;
-  readonly renderDiff?: (props: {
-    readonly patch?: string | undefined;
-    readonly oldText?: string | undefined;
-    readonly newText?: string | undefined;
-    readonly path?: string | undefined;
-    readonly compact: boolean;
-  }) => ReactNode;
-}
-
-let activeEnhancers: DisplayRenderEnhancers = {};
-
 export function setDisplayRenderEnhancers(enhancers: DisplayRenderEnhancers): void {
-  activeEnhancers = { ...activeEnhancers, ...enhancers };
+  getDefaultClientRuntime().display.setEnhancers(enhancers);
 }
 
-function assertNeverNode(value: never): never {
-  throw new Error(`Unhandled DisplayNode: ${JSON.stringify(value)}`);
+function unitPluginId(sourcePluginId: string | undefined): string | undefined {
+  if (typeof sourcePluginId !== 'string' || sourcePluginId.length === 0) return undefined;
+  if (sourcePluginId === 'builtin' || sourcePluginId.startsWith('builtin:')) return undefined;
+  return sourcePluginId;
+}
+
+function reportDisplayError(
+  reportError: DisplayErrorHandler,
+  pluginId: string | undefined,
+  error: unknown,
+): void {
+  const event: DisplayErrorEvent =
+    pluginId === undefined ? { error: toError(error) } : { error: toError(error), pluginId };
+  try {
+    reportError(event);
+  } catch {
+    // Error reporting must never break rendering.
+  }
+}
+
+function normalizeNodeRendererEntry(value: unknown): DisplayNodeRendererRegistration | undefined {
+  if (typeof value === 'function') {
+    return { renderer: value as DisplayNodeRenderer };
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const entry = value as { readonly renderer?: unknown; readonly pluginId?: unknown };
+  if (typeof entry.renderer !== 'function') return undefined;
+  return typeof entry.pluginId === 'string'
+    ? { renderer: entry.renderer as DisplayNodeRenderer, pluginId: entry.pluginId }
+    : { renderer: entry.renderer as DisplayNodeRenderer };
+}
+
+function resolveNodeRendererEntry(
+  source: DisplayNodeRenderersSource | undefined,
+  type: string,
+): DisplayNodeRendererRegistration | undefined {
+  if (source === undefined) return undefined;
+  if (isDisplayNodeRendererRegistry(source)) return source.resolve(type);
+  if (source instanceof Map) {
+    return normalizeNodeRendererEntry((source as ReadonlyMap<string, DisplayNodeRendererEntry>).get(type));
+  }
+  const record = source as Readonly<Record<string, DisplayNodeRendererEntry>>;
+  if (Object.hasOwn(record, type)) {
+    return normalizeNodeRendererEntry(record[type]);
+  }
+  return undefined;
 }
 
 function actionVariant(action: DisplayAction): 'default' | 'secondary' | 'destructive' {
@@ -65,13 +116,15 @@ function TextNode({ node }: { readonly node: Extract<DisplayNode, { type: 'text'
 function CodeNode({
   node,
   compact,
+  enhancers,
 }: {
   readonly node: Extract<DisplayNode, { type: 'code' }>;
   readonly compact: boolean;
+  readonly enhancers: DisplayRenderEnhancers;
 }) {
   const language = node.language ?? '';
   const lines = node.code.replace(/\r\n/g, '\n').split('\n');
-  const lineRenderer = activeEnhancers.renderCodeLine;
+  const lineRenderer = enhancers.renderCodeLine;
   const lineNodes: ReactNode[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? '';
@@ -103,11 +156,13 @@ function CodeNode({
 function DiffNode({
   node,
   compact,
+  enhancers,
 }: {
   readonly node: Extract<DisplayNode, { type: 'diff' }>;
   readonly compact: boolean;
+  readonly enhancers: DisplayRenderEnhancers;
 }) {
-  if (activeEnhancers.renderDiff !== undefined) {
+  if (enhancers.renderDiff !== undefined) {
     return (
       <div data-node="diff" className="space-y-1.5">
         {node.path !== undefined ? (
@@ -115,7 +170,7 @@ function DiffNode({
             {node.path}
           </div>
         ) : null}
-        {activeEnhancers.renderDiff({
+        {enhancers.renderDiff({
           patch: node.patch,
           oldText: node.oldText,
           newText: node.newText,
@@ -311,54 +366,202 @@ function UnitHeader({ unit }: { readonly unit: DisplayUnit }) {
   );
 }
 
+interface DisplayNodeErrorBoundaryProps {
+  readonly reportError: DisplayErrorHandler;
+  readonly pluginId?: string;
+  readonly children?: ReactNode;
+}
+
+interface DisplayNodeErrorBoundaryState {
+  readonly failed: boolean;
+}
+
+class DisplayNodeErrorBoundary extends Component<
+  DisplayNodeErrorBoundaryProps,
+  DisplayNodeErrorBoundaryState
+> {
+  constructor(props: DisplayNodeErrorBoundaryProps) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError(): Partial<DisplayNodeErrorBoundaryState> {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: Error): void {
+    reportDisplayError(this.props.reportError, this.props.pluginId, error);
+  }
+
+  override render() {
+    if (this.state.failed) return null;
+    return this.props.children;
+  }
+}
+
+const renderTextNode: DisplayNodeRenderer = ({ node }) => (
+  <TextNode node={node as Extract<DisplayNode, { type: 'text' }>} />
+);
+
+const renderMarkdownNode: DisplayNodeRenderer = ({ node, enhancers }) => {
+  const markdown = node as Extract<DisplayNode, { type: 'markdown' }>;
+  return enhancers.renderMarkdown !== undefined ? (
+    enhancers.renderMarkdown(markdown.content)
+  ) : (
+    <p data-node="markdown" className="whitespace-pre-wrap text-foreground wrap-anywhere type-body-secondary">
+      {markdown.content}
+    </p>
+  );
+};
+
+const renderCodeNode: DisplayNodeRenderer = ({ node, ctx, enhancers }) => (
+  <CodeNode
+    node={node as Extract<DisplayNode, { type: 'code' }>}
+    compact={ctx.compact}
+    enhancers={enhancers}
+  />
+);
+
+const renderDiffNode: DisplayNodeRenderer = ({ node, ctx, enhancers }) => (
+  <DiffNode
+    node={node as Extract<DisplayNode, { type: 'diff' }>}
+    compact={ctx.compact}
+    enhancers={enhancers}
+  />
+);
+
+const renderFactsNode: DisplayNodeRenderer = ({ node, ctx }) => {
+  const facts = node as Extract<DisplayNode, { type: 'facts' }>;
+  return <FactList items={facts.items} density={ctx.compact ? 'compact' : 'default'} />;
+};
+
+const renderTableNode: DisplayNodeRenderer = ({ node }) => (
+  <TableNode node={node as Extract<DisplayNode, { type: 'table' }>} />
+);
+
+const renderStatusNode: DisplayNodeRenderer = ({ node }) => {
+  const status = node as Extract<DisplayNode, { type: 'status' }>;
+  return (
+    <StatusBadge tone={status.tone} {...(status.pulse !== undefined ? { pulse: status.pulse } : {})}>
+      {status.label}
+    </StatusBadge>
+  );
+};
+
+const renderCardNode: DisplayNodeRenderer = ({ node, renderNodes }) => (
+  <CardNode node={node as Extract<DisplayNode, { type: 'card' }>} renderChildren={renderNodes} />
+);
+
+const renderGroupNode: DisplayNodeRenderer = ({ node, renderNodes }) => (
+  <GroupNode node={node as Extract<DisplayNode, { type: 'group' }>} renderChildren={renderNodes} />
+);
+
+const renderMediaNode: DisplayNodeRenderer = ({ node }) => (
+  <MediaNode node={node as Extract<DisplayNode, { type: 'media' }>} />
+);
+
+const renderCustomNode: DisplayNodeRenderer = ({ node, ctx }) => {
+  const custom = node as Extract<DisplayNode, { type: 'custom' }>;
+  return <>{custom.render(ctx)}</>;
+};
+
+/** Built-in renderers keyed by `DisplayNode.type`; each renderer is stateless. */
+export function createBuiltinDisplayNodeRenderers(): Readonly<Record<string, DisplayNodeRenderer>> {
+  return {
+    text: renderTextNode,
+    markdown: renderMarkdownNode,
+    code: renderCodeNode,
+    diff: renderDiffNode,
+    facts: renderFactsNode,
+    table: renderTableNode,
+    status: renderStatusNode,
+    card: renderCardNode,
+    group: renderGroupNode,
+    media: renderMediaNode,
+    custom: renderCustomNode,
+  };
+}
+
+export interface DisplayNodeViewProps {
+  readonly node: DisplayNode;
+  readonly ctx: DisplayRenderContext;
+  readonly renderNodes: (nodes: readonly DisplayNode[]) => ReactNode;
+  readonly enhancers?: DisplayRenderEnhancers;
+  readonly nodeRenderers?: DisplayNodeRenderersSource;
+  readonly onError?: DisplayErrorHandler;
+  readonly reportError?: DisplayErrorHandler;
+  readonly builtinNodeRenderers?: Readonly<Record<string, DisplayNodeRenderer>>;
+}
+
 export function DisplayNodeView({
   node,
   ctx,
   renderNodes,
-}: {
-  readonly node: DisplayNode;
-  readonly ctx: DisplayRenderContext;
-  readonly renderNodes: (nodes: readonly DisplayNode[]) => ReactNode;
-}) {
-  switch (node.type) {
-    case 'text':
-      return <TextNode node={node} />;
-    case 'markdown':
-      return activeEnhancers.renderMarkdown !== undefined ? (
-        activeEnhancers.renderMarkdown(node.content)
-      ) : (
-        <p
-          data-node="markdown"
-          className="whitespace-pre-wrap text-foreground wrap-anywhere type-body-secondary"
-        >
-          {node.content}
-        </p>
-      );
-    case 'code':
-      return <CodeNode node={node} compact={ctx.compact} />;
-    case 'diff':
-      return <DiffNode node={node} compact={ctx.compact} />;
-    case 'facts':
-      return <FactList items={node.items} density={ctx.compact ? 'compact' : 'default'} />;
-    case 'table':
-      return <TableNode node={node} />;
-    case 'status':
-      return (
-        <StatusBadge tone={node.tone} {...(node.pulse !== undefined ? { pulse: node.pulse } : {})}>
-          {node.label}
-        </StatusBadge>
-      );
-    case 'card':
-      return <CardNode node={node} renderChildren={renderNodes} />;
-    case 'group':
-      return <GroupNode node={node} renderChildren={renderNodes} />;
-    case 'media':
-      return <MediaNode node={node} />;
-    case 'custom':
-      return <>{node.render(ctx)}</>;
-    default:
-      return assertNeverNode(node);
+  enhancers,
+  nodeRenderers,
+  onError,
+  reportError,
+  builtinNodeRenderers,
+}: DisplayNodeViewProps) {
+  const runtime = useClientRuntime();
+  const display = runtime.display;
+  const runtimeEnhancers = display.getEnhancers();
+  const activeEnhancers = enhancers === undefined ? runtimeEnhancers : { ...runtimeEnhancers, ...enhancers };
+  const runtimeNodeRenderers =
+    typeof display.getNodeRenderers === 'function' ? display.getNodeRenderers() : display.nodeRenderers;
+  const report =
+    onError ??
+    reportError ??
+    ((event: DisplayErrorEvent) => {
+      display.reportError(event);
+    });
+  const fallbackBuiltins = useMemo(() => createBuiltinDisplayNodeRenderers(), []);
+  const builtins = builtinNodeRenderers ?? fallbackBuiltins;
+
+  const nodeType = (node as { readonly type?: unknown }).type;
+  const type = typeof nodeType === 'string' ? nodeType : '';
+  const resolved =
+    resolveNodeRendererEntry(nodeRenderers, type) ?? resolveNodeRendererEntry(runtimeNodeRenderers, type);
+  const builtin = type === '' ? undefined : builtins[type];
+  const registration = resolved ?? (builtin === undefined ? undefined : { renderer: builtin });
+
+  if (registration === undefined) {
+    reportDisplayError(
+      report,
+      unitPluginId(ctx.unit.sourcePluginId),
+      new Error(`No display node renderer registered for type "${type}"`),
+    );
+    return null;
   }
+
+  const pluginId = registration.pluginId ?? unitPluginId(ctx.unit.sourcePluginId);
+  try {
+    const rendered = registration.renderer({
+      node,
+      ctx,
+      enhancers: activeEnhancers,
+      renderNodes,
+    });
+    return (
+      <DisplayNodeErrorBoundary reportError={report} {...(pluginId !== undefined ? { pluginId } : {})}>
+        {rendered}
+      </DisplayNodeErrorBoundary>
+    );
+  } catch (error) {
+    reportDisplayError(report, pluginId, error);
+    return null;
+  }
+}
+
+export interface DisplayRendererProps {
+  readonly unit: DisplayUnit;
+  readonly compact?: boolean;
+  readonly input?: DisplayInput;
+  readonly className?: string;
+  readonly enhancers?: DisplayRenderEnhancers;
+  readonly nodeRenderers?: DisplayNodeRenderersSource;
+  readonly onError?: DisplayErrorHandler;
+  readonly reportError?: DisplayErrorHandler;
 }
 
 export function DisplayRenderer({
@@ -366,12 +569,24 @@ export function DisplayRenderer({
   compact = false,
   input,
   className,
-}: {
-  readonly unit: DisplayUnit;
-  readonly compact?: boolean;
-  readonly input?: DisplayInput;
-  readonly className?: string;
-}) {
+  enhancers,
+  nodeRenderers,
+  onError,
+  reportError,
+}: DisplayRendererProps) {
+  const runtime = useClientRuntime();
+  const display = runtime.display;
+  const runtimeEnhancers = display.getEnhancers();
+  const activeEnhancers = enhancers === undefined ? runtimeEnhancers : { ...runtimeEnhancers, ...enhancers };
+  const report =
+    onError ??
+    reportError ??
+    ((event: DisplayErrorEvent) => {
+      display.reportError(event);
+    });
+  const builtinNodeRenderers = useMemo(() => createBuiltinDisplayNodeRenderers(), []);
+  const unitOwner = unitPluginId(unit.sourcePluginId);
+
   const ctx: DisplayRenderContext = {
     input: input ?? {
       id: unit.id,
@@ -392,7 +607,16 @@ export function DisplayRenderer({
       const node = nodes[i];
       if (node !== undefined) {
         rendered.push(
-          <DisplayNodeView key={`${node.type}-${i + 1}`} node={node} ctx={ctx} renderNodes={renderNodes} />,
+          <DisplayNodeView
+            key={`${node.type}-${i + 1}`}
+            node={node}
+            ctx={ctx}
+            renderNodes={renderNodes}
+            enhancers={activeEnhancers}
+            {...(nodeRenderers !== undefined ? { nodeRenderers } : {})}
+            onError={report}
+            builtinNodeRenderers={builtinNodeRenderers}
+          />,
         );
       }
     }
@@ -410,7 +634,17 @@ export function DisplayRenderer({
               type="button"
               size="xs"
               variant={actionVariant(action)}
-              onClick={action.onSelect === undefined ? undefined : () => action.onSelect?.(ctx)}
+              onClick={
+                action.onSelect === undefined
+                  ? undefined
+                  : () => {
+                      try {
+                        action.onSelect?.(ctx);
+                      } catch (error) {
+                        reportDisplayError(report, unitOwner, error);
+                      }
+                    }
+              }
             >
               {action.label}
             </Button>

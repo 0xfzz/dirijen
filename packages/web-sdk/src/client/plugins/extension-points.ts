@@ -1,30 +1,18 @@
-/**
- * Canonical client `ExtensionPoint`s shared between `@dirijen/web` built-ins and
- * external plugins. Built-ins self-host at `layer: 'builtin', priority: 0`.
- */
-
-import type { ReactNode } from 'react';
-import type {
-  CoordParticipantDto,
-  CoordRunDto,
-  FileKind,
-  Session,
-  SessionFilesTextData,
-  Workspace,
-} from '../../contracts/index.ts';
-import type { PromptReference } from '../../contracts/prompt-reference.ts';
 import {
   createExtensionPoint,
+  createExtensionPointRegistry,
   type ExtensionCapabilityRequirement,
   type ExtensionContributionInput,
   type ExtensionPoint,
+  type ExtensionPointCollisionPolicy,
   type ExtensionPointDescriptor,
   type ExtensionPointErrorReporter,
+  type ExtensionPointRegistry,
+  type ExtensionPointRegistryOptions,
   getExtensionPoint,
   listExtensionPoints,
   type RegisteredContribution,
 } from '../../shared/extension-registry.ts';
-import type { CoordMessageDto } from '../api/coordination.ts';
 import { actionContributionExtensionPoint } from './actions.ts';
 import { changeExtractorExtensionPoint } from './change-extractors.ts';
 import {
@@ -34,407 +22,140 @@ import {
 } from './command-bus.ts';
 import { composerInterceptorExtensionPoint } from './composer-intercept.ts';
 import { inspectorPanelExtensionPoint } from './inspector-panels.ts';
+import { createLegacyExtensionPoint } from './legacy-point.ts';
+import { getDefaultClientRuntime } from './legacy-runtime.ts';
 import { paneTemplateExtensionPoint } from './pane-templates.ts';
 import { sessionFilterExtensionPoint, sessionSortExtensionPoint } from './session-ext.ts';
 import { themeExtensionPoint } from './theme-registry.ts';
 import { threadEventFolderExtensionPoint } from './thread-events.ts';
 
+export * from './extension-points-core.ts';
 export {
   createExtensionPoint,
+  createExtensionPointRegistry,
   type ExtensionCapabilityRequirement,
   type ExtensionContributionInput,
   type ExtensionPoint,
+  type ExtensionPointCollisionPolicy,
   type ExtensionPointDescriptor,
   type ExtensionPointErrorReporter,
+  type ExtensionPointRegistry,
+  type ExtensionPointRegistryOptions,
   getExtensionPoint,
   listExtensionPoints,
   type RegisteredContribution,
 };
 
-/** Declarative specification for an overlay page rendered at `/<path>`. */
-export interface OverlayPageSpec {
-  readonly id: string;
-  readonly path: string;
-  readonly aliases?: readonly string[] | undefined;
-  readonly title?: string | undefined;
-  readonly legacyKind?: 'gallery' | 'plugins' | undefined;
-  readonly render: (ctx: { readonly pageId: string; readonly onBack: () => void }) => ReactNode;
-}
+export const overlayPageExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.overlayPage,
+);
 
-export const overlayPageExtensionPoint = createExtensionPoint<OverlayPageSpec>({
-  id: 'ui.page',
-  capability: ['ui:pages', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
-});
+export const sidebarViewExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.sidebarView,
+);
 
-export interface SidebarViewCounts {
-  readonly workspaces: number;
-  readonly panes: number;
-  readonly sessions: number;
-}
+export const filePreviewerExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.filePreviewer,
+);
 
-export interface SidebarViewRenderContext {
-  readonly filter: string;
-  readonly loading: boolean;
-  readonly error: string | null;
-}
+export const promptReferenceExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.promptReference,
+);
 
-/** Declarative specification for a sidebar navigation tab & panel body. */
-export interface SidebarViewSpec {
-  readonly id: string;
-  readonly dataUi?: string | undefined;
-  readonly label: (counts: SidebarViewCounts) => string;
-  readonly render: (ctx: SidebarViewRenderContext) => ReactNode;
-}
+export const completionProviderExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.completionProvider,
+);
 
-export const sidebarViewExtensionPoint = createExtensionPoint<SidebarViewSpec>({
-  id: 'sidebar.view',
-  capability: ['ui:slots', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
-});
+export const settingsSectionExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.settingsSection,
+);
 
-export interface ExtensionFileRef {
-  path: string;
-  name: string;
-  fileKind: FileKind;
-  size?: number | undefined;
-  mtimeMs?: number | undefined;
-}
+export const crewWorldExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.crewWorld,
+);
 
-export interface FilePreviewContributionContext {
-  readonly sessionId?: string | undefined;
-  readonly file: ExtensionFileRef;
-  readonly inlineUrl: string;
-  readonly downloadUrl: string;
-  readonly mentionLabel: string;
-  readonly textData: SessionFilesTextData | null;
-}
+export const crewBadgeExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.crewBadge,
+);
 
-/** Pluggable file preview adapter resolved by priority desc then order asc. */
-export interface FilePreviewContributionSpec {
-  readonly id: string;
-  readonly wantsText: boolean;
-  readonly supports: (file: ExtensionFileRef) => boolean;
-  readonly render: (ctx: FilePreviewContributionContext) => ReactNode;
-}
+export const avatarPackExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.avatarPack,
+);
 
-export const filePreviewerExtensionPoint = createExtensionPoint<FilePreviewContributionSpec>({
-  id: 'file.previewer',
-  capability: ['ui:slots', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => b.priority - a.priority || a.order - b.order || a.seq - b.seq,
-});
-
-export interface PromptReferenceRenderContext {
-  readonly reference: PromptReference;
-  readonly layout: 'inline' | 'bar';
-  readonly resolveUrl?: ((url: string) => string) | undefined;
-}
-
-export interface PromptReferencePreviewContext {
-  readonly reference: PromptReference;
-  readonly resolveUrl?: ((url: string) => string) | undefined;
-  readonly onRemove?: (() => void) | undefined;
-  readonly onUpdate?: ((next: PromptReference) => void) | undefined;
-}
+export const coordinationEventFormatterExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.coordinationEventFormatter,
+);
 
 /**
- * Declarative presentation contract for a prompt-reference kind. Built-ins
- * register file/selection/diff/session/agent renderers at `layer: 'builtin'`;
- * plugins contribute their own kinds (e.g. annotation) through
- * `sdk.extensions.contribute('composer.promptReference', ...)`.
+ * Legacy module-level point map; each entry delegates to the installed default
+ * runtime. Getter-backed so module evaluation order across the runtime cycle
+ * never reads a point binding before its domain module initializes.
  */
-export interface PromptReferencePresentationSpec {
-  readonly kind: string;
-  readonly label: string;
-  readonly order?: number | undefined;
-  readonly tone?: 'neutral' | 'agent' | 'warning' | 'info' | undefined;
-  /** Whether tray chips can be dragged/reordered into the prompt. */
-  readonly draggable?: boolean | undefined;
-  /** Whether "Place in prompt" is offered for tray-only chips. */
-  readonly placeable?: boolean | undefined;
-  /** Whether the chip uses sans typography instead of monospace. */
-  readonly sans?: boolean | undefined;
-  /** Optional display path resolver; defaults to workspace-relative path + range. */
-  readonly displayText?: ((reference: PromptReference, cwd?: string) => string) | undefined;
-  /** Optional chip-label resolver; defaults to `reference.name`. */
-  readonly chipLabel?: ((reference: PromptReference) => string) | undefined;
-  /** Optional inline-only badge (for example `Attach` / `Spawn`). */
-  readonly inlineBadge?: string | undefined;
-  /** Fallback explanatory copy used by the built-in preview body. */
-  readonly previewHint?: string | undefined;
-  readonly renderIcon?: ((ctx: PromptReferenceRenderContext) => ReactNode) | undefined;
-  readonly renderChipContent?: ((ctx: PromptReferenceRenderContext) => ReactNode) | undefined;
-  readonly renderPreview?: ((ctx: PromptReferencePreviewContext) => ReactNode) | undefined;
-}
-
-export const promptReferenceExtensionPoint = createExtensionPoint<PromptReferencePresentationSpec>({
-  id: 'composer.promptReference',
-  capability: ['ui:contribute', 'ui:slots'],
-  dedupeById: true,
-  sort: (a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || a.id.localeCompare(b.id),
-});
-
-export interface InputCompletionMatch {
-  readonly start: number;
-  readonly end: number;
-  readonly query: string;
-}
-
-export interface InputCompletionApplyResult {
-  readonly text: string;
-  readonly caret: number;
-}
-
-export interface InputCompletionProvider<TItem = unknown> {
-  readonly id: string;
-  readonly label: string;
-  readonly ariaLabel: string;
-  readonly shortcutHint: string;
-  readonly maxHeightClass?: string | undefined;
-  readonly debounceMs?: number | undefined;
-  readonly keyOf: (item: TItem) => string;
-  readonly match: (text: string, cursor: number) => InputCompletionMatch | null;
-  readonly loadItems: (
-    match: InputCompletionMatch,
-    signal?: AbortSignal,
-  ) => Promise<readonly TItem[]> | readonly TItem[];
-  readonly emptyMessage: (loading: boolean) => string;
-  readonly shouldAcceptTabOrEnter?: ((item: TItem, text: string) => boolean) | undefined;
-  readonly apply: (item: TItem, match: InputCompletionMatch, text: string) => InputCompletionApplyResult;
-  readonly renderItem: (item: TItem) => ReactNode;
-}
-
-export interface InputCompletionProviderContext {
-  readonly session?: Session | undefined;
-  readonly workspace?: Workspace | undefined;
-}
-
-export interface InputCompletionProviderSpec {
-  readonly id: string;
-  readonly createProvider: (ctx: InputCompletionProviderContext) => InputCompletionProvider<unknown>;
-}
-
-export const completionProviderExtensionPoint = createExtensionPoint<InputCompletionProviderSpec>({
-  id: 'input.completionProvider',
-  capability: ['composer:providers', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => b.priority - a.priority || a.order - b.order || a.id.localeCompare(b.id),
-});
-
-export interface SettingsSectionContext {
-  readonly sessionId?: string | undefined;
-}
-
-/** Declarative specification for a category panel inside the unified `⌘,` Settings modal. */
-export interface SettingsSectionSpec {
-  readonly id: string;
-  readonly title: string;
-  readonly description?: string | undefined;
-  /** Nav glyph. Built-ins supply their own; plugin sections fall back to a puzzle piece. */
-  readonly icon?: ReactNode | undefined;
-  readonly render: (ctx: SettingsSectionContext) => ReactNode;
-}
-
-/**
- * Built-in categories first, then plugin layers, each in declared order.
- * `dedupeById` still lets a higher layer replace a built-in by reusing its id.
- */
-const SETTINGS_LAYER_ORDER: Readonly<Record<string, number>> = {
-  kernel: 0,
-  builtin: 1,
-  harness: 2,
-  user: 3,
-  override: 4,
-};
-
-const layerRank = (layer: string): number =>
-  (Object.hasOwn(SETTINGS_LAYER_ORDER, layer) ? SETTINGS_LAYER_ORDER[layer] : undefined) ?? 3;
-
-export const settingsSectionExtensionPoint = createExtensionPoint<SettingsSectionSpec>({
-  id: 'settings.section',
-  capability: ['ui:pages', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => layerRank(a.layer) - layerRank(b.layer) || a.order - b.order || a.id.localeCompare(b.id),
-});
-
-export type CrewWorldArcStyle = 'beam' | 'dashed' | 'sparkle' | 'paper-plane';
-export type CrewWorldLayoutPreset = 'studio' | 'orbit' | 'campfire';
-
-export interface CrewWorldBackdropContext {
-  readonly worldId: string;
-  readonly motion: 'lively' | 'calm' | 'still';
-  readonly surface: 'dock' | 'world';
-}
-
-export interface CrewStageParticipantSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly role: string;
-  readonly kind: 'coordinator' | 'peer' | 'subagent';
-  readonly state: string;
-  readonly parentId: string | null;
-  readonly depth: number;
-  readonly hasWorkspace: boolean;
-}
-
-export interface CrewStageLayoutContext {
-  readonly worldId: string;
-  readonly participants: readonly CrewStageParticipantSummary[];
-  readonly run?: CoordRunDto | null | undefined;
-}
-
-export interface CrewStageLayerContext {
-  readonly worldId: string;
-  readonly motion: 'lively' | 'calm' | 'still';
-  readonly participants: readonly CrewStageParticipantSummary[];
-  readonly positions: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
-  readonly run?: CoordRunDto | null | undefined;
-  readonly phaseLabel?: string | null | undefined;
-}
-
-/** Declarative stage world / skin for the interactive agent lifecycle surface. */
-export interface CrewWorldSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly shortLabel?: string | undefined;
-  readonly description?: string | undefined;
-  /** Optional class applied to the stage surface for plugin-provided CSS skins. */
-  readonly className?: string | undefined;
-  readonly arcStyle?: CrewWorldArcStyle | undefined;
-  /** Spatial layout preset used by the expanded crew stage. */
-  readonly layoutPreset?: CrewWorldLayoutPreset | undefined;
-  /** Custom node layout resolver returning normalized percentage coordinates keyed by participant id. */
-  readonly layout?:
-    | ((ctx: CrewStageLayoutContext) => Readonly<Record<string, { readonly x: number; readonly y: number }>>)
-    | undefined;
-  /** When true this world is eligible to satisfy the user's "Ambient Scene Match" choice. */
-  readonly ambient?: boolean | undefined;
-  /** Optional rich backdrop rendered behind the stage/dock by plugin worlds. */
-  readonly renderBackdrop?: ((ctx: CrewWorldBackdropContext) => ReactNode) | undefined;
-  /** Optional overlay layer rendered inside the expanded world stage container. */
-  readonly renderStageLayer?: ((ctx: CrewStageLayerContext) => ReactNode) | undefined;
-  readonly order?: number | undefined;
-}
-
-export const crewWorldExtensionPoint = createExtensionPoint<CrewWorldSpec>({
-  id: 'coordination.crewWorld',
-  capability: ['ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-});
-
-export interface CrewBadgeContext {
-  readonly surface: 'dock' | 'world';
-  readonly participant: CoordParticipantDto;
-  readonly run?: CoordRunDto | null | undefined;
-  readonly stateCount?: number | undefined;
-  readonly compact?: boolean | undefined;
-}
-
-export interface CrewBadgeSpec {
-  readonly id: string;
-  readonly when?: ((ctx: CrewBadgeContext) => boolean) | undefined;
-  readonly render: (ctx: CrewBadgeContext) => ReactNode;
-  readonly order?: number | undefined;
-}
-
-export const crewBadgeExtensionPoint = createExtensionPoint<CrewBadgeSpec>({
-  id: 'coordination.crewBadge',
-  capability: ['ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-});
-
-export interface AgentAvatarPackBodySpec {
-  readonly id: string;
-  readonly label: string;
-  readonly path: string;
-  readonly eyeOffsetY: number;
-}
-
-export interface AgentAvatarPackEyeSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly render: (eyeColor: string, bodyColor: string) => ReactNode;
-}
-
-export interface AgentAvatarPackPaletteSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly bodyColor: string;
-  readonly eyeColor: string;
-}
-
-export interface AgentAvatarPackSpec {
-  readonly id: string;
-  readonly bodies?: readonly AgentAvatarPackBodySpec[] | undefined;
-  readonly eyes?: readonly AgentAvatarPackEyeSpec[] | undefined;
-  readonly palettes?: readonly AgentAvatarPackPaletteSpec[] | undefined;
-  readonly order?: number | undefined;
-}
-
-export const avatarPackExtensionPoint = createExtensionPoint<AgentAvatarPackSpec>({
-  id: 'coordination.avatarPack',
-  capability: ['ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-});
-
-export type CoordinationEventCategory =
-  | 'lifecycle'
-  | 'messages'
-  | 'attention'
-  | 'workspace'
-  | 'state'
-  | 'recipes'
-  | (string & {});
-
-export interface CoordinationEventFormatterContext {
-  readonly type: string;
-  readonly data: Readonly<Record<string, unknown>>;
-  /** Optional message lookup so formatters can resolve message-linked context. */
-  readonly messageById?: ReadonlyMap<string, CoordMessageDto> | undefined;
-}
-
-export interface CoordinationEventFormatterSpec {
-  readonly id: string;
-  readonly category: CoordinationEventCategory;
-  readonly match: (type: string) => boolean;
-  readonly title: (ctx: CoordinationEventFormatterContext) => string;
-  readonly summary?: ((ctx: CoordinationEventFormatterContext) => string | undefined) | undefined;
-  readonly order?: number | undefined;
-}
-
-export const coordinationEventFormatterExtensionPoint = createExtensionPoint<CoordinationEventFormatterSpec>({
-  id: 'coordination.journal.formatter',
-  capability: ['ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-});
-
 export const ExtensionPoints = {
-  inspectorPanel: inspectorPanelExtensionPoint,
-  paneTemplate: paneTemplateExtensionPoint,
-  sessionFilter: sessionFilterExtensionPoint,
-  sessionSort: sessionSortExtensionPoint,
-  composerInterceptor: composerInterceptorExtensionPoint,
-  threadEventFolder: threadEventFolderExtensionPoint,
-  theme: themeExtensionPoint,
-  overlayPage: overlayPageExtensionPoint,
-  settingsSection: settingsSectionExtensionPoint,
-  sidebarView: sidebarViewExtensionPoint,
-  filePreviewer: filePreviewerExtensionPoint,
-  completionProvider: completionProviderExtensionPoint,
-  command: commandExtensionPoint,
-  commandInterceptor: commandInterceptorExtensionPoint,
-  keybinding: keybindingExtensionPoint,
-  action: actionContributionExtensionPoint,
-  changeExtractor: changeExtractorExtensionPoint,
-  crewWorld: crewWorldExtensionPoint,
-  crewBadge: crewBadgeExtensionPoint,
-  avatarPack: avatarPackExtensionPoint,
-  coordinationEventFormatter: coordinationEventFormatterExtensionPoint,
+  get inspectorPanel() {
+    return inspectorPanelExtensionPoint;
+  },
+  get paneTemplate() {
+    return paneTemplateExtensionPoint;
+  },
+  get sessionFilter() {
+    return sessionFilterExtensionPoint;
+  },
+  get sessionSort() {
+    return sessionSortExtensionPoint;
+  },
+  get composerInterceptor() {
+    return composerInterceptorExtensionPoint;
+  },
+  get threadEventFolder() {
+    return threadEventFolderExtensionPoint;
+  },
+  get theme() {
+    return themeExtensionPoint;
+  },
+  get overlayPage() {
+    return overlayPageExtensionPoint;
+  },
+  get settingsSection() {
+    return settingsSectionExtensionPoint;
+  },
+  get sidebarView() {
+    return sidebarViewExtensionPoint;
+  },
+  get filePreviewer() {
+    return filePreviewerExtensionPoint;
+  },
+  get completionProvider() {
+    return completionProviderExtensionPoint;
+  },
+  get promptReference() {
+    return promptReferenceExtensionPoint;
+  },
+  get command() {
+    return commandExtensionPoint;
+  },
+  get commandInterceptor() {
+    return commandInterceptorExtensionPoint;
+  },
+  get keybinding() {
+    return keybindingExtensionPoint;
+  },
+  get action() {
+    return actionContributionExtensionPoint;
+  },
+  get changeExtractor() {
+    return changeExtractorExtensionPoint;
+  },
+  get crewWorld() {
+    return crewWorldExtensionPoint;
+  },
+  get crewBadge() {
+    return crewBadgeExtensionPoint;
+  },
+  get avatarPack() {
+    return avatarPackExtensionPoint;
+  },
+  get coordinationEventFormatter() {
+    return coordinationEventFormatterExtensionPoint;
+  },
 } as const;

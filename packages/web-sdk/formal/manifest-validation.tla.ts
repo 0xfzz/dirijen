@@ -1,19 +1,26 @@
 /**
  * DIRECT — exercises `packages/web-sdk/src/shared/manifest-validation.ts`
- * (`settingsSchemaProblems`, `nonEmptyStringArraySchema`) via valibot.
+ * (`settingsSchemaProblems`, `nonEmptyStringArraySchema`, and the canonical
+ * `ALLOWED_SETTING_TYPES`/`PLUGIN_SETTING_TYPES` single source) via valibot.
  *
- * State: `lastCase` selects one of 11 schema/array fixtures; `caseHolds`
+ * State: `lastCase` selects one of 12 schema/array fixtures; `caseHolds`
  * records the evaluated result in the action.
  * Bounds: fixed literal fixtures; no generated combinations.
  * Properties: valid object settings schemas return no problems; non-object
  * roots/properties and unsupported property types report issues; array
- * properties require `items`; enum must be an array; non-empty string array
- * schema accepts arrays of non-empty strings only.
+ * properties require `items`; enum must be an array; every canonical setting
+ * type is accepted; non-empty string array schema accepts arrays of non-empty
+ * strings only.
  * Exclusions: manifest file I/O/cross-field rules beyond settingsSchema,
  * valibot locale/message wording, plugin resolver/trust checks.
  */
 import { safeParse } from 'valibot';
-import { nonEmptyStringArraySchema, settingsSchemaProblems } from '../src/shared/manifest-validation.ts';
+import {
+  ALLOWED_SETTING_TYPES,
+  nonEmptyStringArraySchema,
+  settingsSchemaProblems,
+} from '../src/shared/manifest-validation.ts';
+import { PLUGIN_SETTING_TYPES } from '../src/shared/plugin-vocabularies.ts';
 
 type CaseId =
   | 'valid_empty'
@@ -25,6 +32,7 @@ type CaseId =
   | 'array_missing_items'
   | 'array_with_items'
   | 'enum_not_array'
+  | 'canonical_setting_types'
   | 'array_schema_valid'
   | 'array_schema_invalid';
 
@@ -74,6 +82,17 @@ const evaluate = (id: CaseId): boolean => {
         properties: { x: { type: 'string', enum: 'a' } },
       }).length > 0
     );
+  }
+  if (id === 'canonical_setting_types') {
+    if (ALLOWED_SETTING_TYPES.size !== PLUGIN_SETTING_TYPES.length) return false;
+    for (const type of PLUGIN_SETTING_TYPES) {
+      if (!ALLOWED_SETTING_TYPES.has(type)) return false;
+      const property = type === 'array' ? { type, items: { type: 'string' } } : { type };
+      if (settingsSchemaProblems({ type: 'object', properties: { x: property } }).length > 0) {
+        return false;
+      }
+    }
+    return true;
   }
   const schema = nonEmptyStringArraySchema('requires');
   if (id === 'array_schema_valid') {

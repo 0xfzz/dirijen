@@ -7,11 +7,14 @@ import {
   useSyncExternalStore,
 } from 'react';
 import {
+  ClientRuntimeProvider,
   PluginProvider,
   renderWithPluginSdk,
   ScopeProvider,
+  useClientRuntime,
   useExtensionContributions,
   useHostStore,
+  useOptionalClientRuntime,
   useOptionalPluginSdk,
   usePluginContext,
   usePluginSdk,
@@ -21,23 +24,19 @@ import {
   useScope,
   useScopedCapability,
 } from '../../client/plugins/react-context.ts';
-import { PluginErrorBoundary, reportPluginUiError } from './plugin-error-boundary.tsx';
-import {
-  type ComponentOverrideRegistration,
-  getComponentOverrides,
-  getPluginUiRuntimeSnapshot,
-  getSlotItems,
-  type SlotItem,
-  subscribePluginUiRuntime,
-} from './plugin-runtime-registry.ts';
+import { PluginErrorBoundary } from './plugin-error-boundary.tsx';
+import type { ComponentOverrideRegistration, SlotItem } from './plugin-runtime-registry.ts';
 
 export * from './plugin-runtime-registry.ts';
 export {
+  ClientRuntimeProvider,
   PluginProvider,
   renderWithPluginSdk,
   ScopeProvider,
+  useClientRuntime,
   useExtensionContributions,
   useHostStore,
+  useOptionalClientRuntime,
   useOptionalPluginSdk,
   usePluginContext,
   usePluginSdk,
@@ -161,9 +160,10 @@ export function Overridable({
   readonly props?: Record<string, unknown>;
   readonly children?: ReactNode;
 }) {
-  useSyncExternalStore(subscribePluginUiRuntime, getPluginUiRuntimeSnapshot, getPluginUiRuntimeSnapshot);
+  const runtime = useClientRuntime();
+  useSyncExternalStore(runtime.ui.subscribe, runtime.ui.getSnapshot, runtime.ui.getSnapshot);
 
-  const registrations = getComponentOverrides(id);
+  const registrations = runtime.ui.getComponentOverrides(id);
   const disabled = registrations.some((entry) => entry.mode === 'disable');
   if (disabled) return null;
 
@@ -202,16 +202,26 @@ export function Slot({
   context,
   className,
   alwaysRender = false,
+  fallback,
 }: {
   readonly id: string;
   readonly context?: unknown;
   readonly className?: string;
   readonly alwaysRender?: boolean;
+  readonly fallback?: ReactNode | ((context: unknown) => ReactNode) | undefined;
 }) {
-  useSyncExternalStore(subscribePluginUiRuntime, getPluginUiRuntimeSnapshot, getPluginUiRuntimeSnapshot);
+  const runtime = useClientRuntime();
+  useSyncExternalStore(runtime.ui.subscribe, runtime.ui.getSnapshot, runtime.ui.getSnapshot);
 
-  const items = getSlotItems(id, context, reportPluginUiError);
-  if (items.length === 0 && !alwaysRender) return null;
+  const items = runtime.ui.getSlotItems(id, context, (event) => {
+    runtime.errors.report(event);
+  });
+  if (items.length === 0 && !alwaysRender && fallback === undefined) return null;
+  if (items.length === 0) {
+    const fallbackNode =
+      typeof fallback === 'function' ? (fallback as (context: unknown) => ReactNode)(context) : fallback;
+    return createElement('div', { 'data-slot-target': id, className }, fallbackNode);
+  }
 
   return createElement(
     'div',

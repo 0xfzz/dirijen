@@ -3,7 +3,9 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { COLLAPSIBLE_UNMOUNT_MS } from "../../../client/runtime/client-config.ts";
 import { cn } from "../../lib/utils.ts";
+import { useMotionEnabled } from "./motion.tsx";
 
 interface CollapsibleContextValue {
   open: boolean;
@@ -113,4 +115,61 @@ function CollapsibleContent({ className, children, ...props }: React.ComponentPr
   );
 }
 
-export { Collapsible, CollapsibleContent, CollapsibleTrigger };
+/**
+ * Disclosure body with a token-timed grid-row transition. Initial open state
+ * renders without animation; closing keeps the subtree mounted briefly so the
+ * collapse is visible, then unmounts it (reduced motion or the user's disabled
+ * animations setting unmounts immediately).
+ */
+function AnimatedCollapsibleContent({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div">) {
+  const ctx = React.useContext(CollapsibleContext);
+  if (ctx === null) throw new Error("AnimatedCollapsibleContent must be rendered inside Collapsible");
+  const motion = useMotionEnabled();
+  const [rendered, setRendered] = React.useState(ctx.open);
+  const prevOpenRef = React.useRef(ctx.open);
+  const [entering, setEntering] = React.useState(false);
+
+  React.useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = ctx.open;
+    if (ctx.open) {
+      setRendered(true);
+      if (!wasOpen && motion) setEntering(true);
+      else if (!motion) setEntering(false);
+      return;
+    }
+    setEntering(false);
+    if (!rendered) return;
+    if (!motion) {
+      setRendered(false);
+      return;
+    }
+    if (!wasOpen) return;
+    const timer = window.setTimeout(() => setRendered(false), COLLAPSIBLE_UNMOUNT_MS);
+    return () => window.clearTimeout(timer);
+  }, [ctx.open, motion, rendered]);
+
+  if (!rendered && !ctx.open) return null;
+  const state = ctx.open ? "open" : "closed";
+  return (
+    <div
+      id={ctx.contentId}
+      data-slot="collapsible-content"
+      data-state={state}
+      data-entering={entering ? "true" : undefined}
+      className="ui-collapsible-animated min-w-0"
+      // Collapsed closing content is non-interactive while it animates away.
+      inert={!ctx.open ? true : undefined}
+      aria-hidden={!ctx.open ? true : undefined}
+      {...props}
+    >
+      <div className={cn("min-h-0 overflow-hidden", className)}>{children}</div>
+    </div>
+  );
+}
+
+export { Collapsible, CollapsibleContent, CollapsibleTrigger, AnimatedCollapsibleContent };

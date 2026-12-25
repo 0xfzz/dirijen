@@ -7,9 +7,10 @@ import type {
   SessionsListResponse,
   WorkspacesListResponse,
 } from '../../contracts/index.ts';
-import { type HttpTransport, query } from '../runtime/http-transport.ts';
+import type { HttpTransport } from '../runtime/http-transport.ts';
 import { fsDirsDecoder, fsFilesDecoder, healthDecoder } from '../runtime/wire-core-schemas.ts';
 import { bootstrapDecoder, serverInfoDecoder } from '../runtime/wire-feature-schemas.ts';
+import { apiCall } from './call.ts';
 
 /** `GET /api/bootstrap` — the boot snapshot, each part exactly as its own endpoint returns it. */
 export interface BootstrapResponse {
@@ -37,28 +38,35 @@ export interface SystemApi {
 
 export function createSystemApi(transport: HttpTransport): SystemApi {
   return {
-    health: () => transport.call('GET', '/api/health', undefined, undefined, { decode: healthDecoder }),
-    info: () => transport.call('GET', '/api/info', undefined, undefined, { decode: serverInfoDecoder }),
-    bootstrap: () =>
-      transport.call('GET', '/api/bootstrap', undefined, undefined, { decode: bootstrapDecoder }),
+    health: () => apiCall(transport, { method: 'GET', path: '/api/health', decode: healthDecoder }),
+    info: () => apiCall(transport, { method: 'GET', path: '/api/info', decode: serverInfoDecoder }),
+    bootstrap: () => apiCall(transport, { method: 'GET', path: '/api/bootstrap', decode: bootstrapDecoder }),
     fsDirs: (path) =>
-      transport.call('GET', `/api/fs/dirs${query({ path })}`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/fs/dirs',
+        query: { path },
         decode: fsDirsDecoder,
       }),
-    fsMkdir: (opts) => transport.call('POST', '/api/fs/dirs', opts, undefined, { decode: fsDirsDecoder }),
+    fsMkdir: (opts) =>
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/fs/dirs',
+        body: opts,
+        decode: fsDirsDecoder,
+      }),
     fsFiles: (opts) =>
-      transport.call(
-        'GET',
-        `/api/fs/files${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/fs/files',
+        query: {
           cwd: opts.cwd,
           workspaceId: opts.workspaceId,
           q: opts.q,
           limit: opts.limit,
           includeDirs: opts.includeDirs,
-        })}`,
-        undefined,
-        undefined,
-        { decode: fsFilesDecoder },
-      ),
+        },
+        decode: fsFilesDecoder,
+      }),
   };
 }

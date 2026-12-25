@@ -6,7 +6,7 @@ Plugins running on Bun import only `@dirijen/web-sdk/server` (and `@dirijen/web-
 
 A plugin server entry exports optional lifecycle hooks:
 
-- `onLoad(ctx)` — database migrations (`ctx.scopedDb.migrate(version, fn)`), initial state setup.
+- `onLoad(ctx)` — initial state setup via scoped KV (`ctx.scopedDb.get`/`set`/`delete`), or optionally database migrations (`ctx.scopedDb.migrate(version, fn)`) when granted the privileged `db:own-tables` capability.
 - `onStart(ctx)` — route/middleware registration (`ctx.routes`), `ctx.hooks.use(...)`, `ctx.services.transcriptMarkdown.registerFormatter(...)`, `ctx.harness.registerProvider(...)`, event setup.
 - `onStop(ctx)` — plugin-owned cleanup when disabled or shutting down (registered routes, middlewares, hooks, markdown formatters, and providers are also automatically unmounted by the kernel).
 - `onSettingsChange(settings, ctx)` — invoked when schema-validated settings are updated via `PATCH /api/plugins/:id/settings`.
@@ -22,18 +22,21 @@ A plugin server entry exports optional lifecycle hooks:
 | `routes` (`PluginRouteMount`) | `mount(path, honoApp)` and `use(path, middleware)` (requires `wire:routes` or `wire:override`) |
 | `hooks` (`ServerHookPipeline`) | Chainable async hook pipeline (`ctx.hooks.use(name, handler, { id?, priority? })`, requires `hooks:core`) |
 | `services` | Host services: `files`, `git`, `transcriptMarkdown` (`toMarkdown(messages)` + extensible `registerFormatter(type, fn, { priority? })` gated by `display:translate` / `ui:contribute`) |
-| `harness` | Registered `HarnessProvider`s + `registerProvider(provider)` (requires `harness:provider`) |
+| `harness` | Registered `PluginHarnessProvider`s + `registerProvider(provider)` (requires `harness:provider`); `createAdapterSpecs()` returns the structural `PluginHarnessAdapterSpec` contract |
 | `events` | `publish(type, data, { sessionId? })` forwarding into `/api/events` SSE (requires `events:publish`) |
+| `promptReferences` | `register(spec, options?)` to register a plugin-owned prompt-reference kind validated and formatted by the shared runtime registry (disposed automatically on stop/reload) |
 | `wire` | Structural wire metadata (`version`, `startedAt`, `cwd`, `defaultTurnTimeoutMs`, `dirijen`, `clientState`, `logBuffer`, `auth`) |
+| `host` | Capability-gated host ports (`process`/env `host:process`, `fs` `host:fs`, `net` `host:net`; `clock`/`scheduler`/`ids` ungated). Ungranted ports throw `CAPABILITY_DENIED` instead of exposing host I/O. |
 
-`v` (`valibot`) and Hono HTTP helpers (`HttpError`, `parseJsonBody`, `parseQuery`, `parseOptionalIntQuery`, `readBoundedRequestBytes`, `statusForErrorCode`, `DEFAULT_MAX_JSON_BYTES`) are re-exported directly from `@dirijen/web-sdk/server`.
+`v` (`valibot`) and Hono HTTP helpers (`HttpError`, `parseJsonBody`, `parseQuery`, `parseOptionalIntQuery`, `readBoundedRequestBytes`, `statusForErrorCode`, `toWireErrorResponse`, `wireErrorBody`, `DEFAULT_MAX_JSON_BYTES`) are re-exported directly from `@dirijen/web-sdk/server`. `statusForErrorCode` covers the complete wire table including `PLUGIN_FAILED` → 502 and `INTERNAL` → 500, and `createPluginApp`/`guardPluginRoute` share `toWireErrorResponse` so plugin sub-apps emit the same error envelope as the host wire. Shared path helpers (`pluginApiBase`, `pluginAssetUrl`, `PLUGIN_DIST_DIR`, `pluginDistAssetPathFromUrl`) and the declarative `PROTECTED_API_PREFIXES` / `isProtectedApiPath` registry live in the same barrel, alongside the manifest reader (`readPluginManifestResult`, `readAdapterManifestResult`, `readPackageJsonResult`).
 
 ## Server Hooks & Typed `OperationPipeline` (`src/server/hooks.ts`)
 
 Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(modified?)` continues the chain; returning a modified payload transforms downstream values; returning an object with cancellation semantics short-circuits where supported by the host route (or throws `HttpError`). Higher `priority` executes outermost.
 
-- **`HookPayloadMap` / `HookPayloadFor<K>`:** Provides typed payload contracts for mapped core hooks (`session.beforeCreate`, `session.afterCreate`, `session.beforePrompt`, `session.afterPrompt`, `attention.*`, `plugin.*`, `messages.beforeRespond`, `events.onPublish`, etc.) while keeping `plugin.<id>.<event>` hooks open.
-- **`executeHookedOperation(options)`:** Reusable async wrapper that runs `beforeHook` (applying transforms and `{ cancel, reason }` vetoes), executes the operation, and passes the result through `afterHook`.
+- **`HOOK_SPECS` (`src/server/hook-specs.ts`) / `HookName` / `HookPayloadMap`:** Declarative table of all built-in hooks deriving `HookName` (`BuiltinHookName | \`plugin.${string}\``), `HookPayloadFor<K>`, timing (`before`/`after`/`notify`), mutability, and veto metadata. `recall.beforeInject` shares one optional-field payload contract across prompt-context and recall routes; `messages.beforeRespond` is one transform/veto contract shared by message-list and export routes.
+- **`runBefore` / `runAfter` / `runNotify`:** Typed pipeline helpers that merge mutable payload fields, apply `HookVeto`/`HookVetoError` cancellation, preserve `TResult` separately from after payloads, and treat notify hooks as rewrite-free. Every host route hook site uses these helpers instead of raw `hooks.run(...)` casts.
+- **`executeHookedOperation(options)`:** Reusable async wrapper that runs `beforeHook` (applying transforms and `{ cancel, reason }` vetoes), executes the operation, preserves the operation result, and passes the after payload through `afterHook`.
 
 | Hook Name | Fired Around |
 |---|---|

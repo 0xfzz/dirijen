@@ -6,16 +6,18 @@
  * rules live here so they are testable agents of the framework and modelable
  * without React.
  */
-import { errorMessage } from '@dirijen/protocol';
+import { KEYBOARD_BASELINE_SLOP, VISUAL_VIEWPORT_MIN_HEIGHT } from '../runtime/client-config.ts';
+import { describeError } from '../runtime/errors.ts';
 import { isCompactViewport } from '../runtime/responsive.ts';
 
-export const DEFAULT_CONTAINER_SPLIT_MIN_WIDTH = 560;
-export const DEFAULT_KEYBOARD_MAX_HEIGHT = 500;
-export const DEFAULT_KEYBOARD_MIN_COLLAPSE_DELTA = 160;
-export const KEYBOARD_BASELINE_SLOP = 40;
-export const VISUAL_VIEWPORT_MIN_HEIGHT = 240;
-
-export const DEFAULT_VISUAL_VIEWPORT_HEIGHT = 900;
+export {
+  DEFAULT_CONTAINER_SPLIT_MIN_WIDTH,
+  DEFAULT_KEYBOARD_MAX_HEIGHT,
+  DEFAULT_KEYBOARD_MIN_COLLAPSE_DELTA,
+  DEFAULT_VISUAL_VIEWPORT_HEIGHT,
+  KEYBOARD_BASELINE_SLOP,
+  VISUAL_VIEWPORT_MIN_HEIGHT,
+} from '../runtime/client-config.ts';
 
 export interface CompactViewportEnv {
   readonly width: number;
@@ -99,6 +101,7 @@ export type AsyncResourceEvent<T> =
       readonly resetOnError: boolean;
       readonly initialData: T | undefined;
     }
+  | { readonly type: 'set'; readonly value: T | undefined }
   | { readonly type: 'retry' };
 
 export function initialAsyncResourceSnapshot<T>(initialData: T | undefined): AsyncResourceSnapshot<T> {
@@ -131,6 +134,9 @@ export function asyncResourceReducer<T>(
       error: event.message,
     };
   }
+  if (event.type === 'set') {
+    return { ...state, data: event.value, error: null };
+  }
   return { ...state, retryNonce: state.retryNonce + 1 };
 }
 
@@ -138,7 +144,7 @@ export function resolveAsyncResourceError(
   caught: unknown,
   formatError: ((caught: unknown) => string) | undefined,
 ): string {
-  return formatError?.(caught) ?? errorMessage(caught, 'Unable to load data.');
+  return formatError?.(caught) ?? describeError(caught, 'Unable to load data.');
 }
 
 export function shouldApplyAsyncResponse(live: boolean, aborted: boolean): boolean {

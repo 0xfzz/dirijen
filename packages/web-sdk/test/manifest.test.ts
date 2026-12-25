@@ -59,6 +59,70 @@ test('validatePluginManifest checks version, tier, priority, and capability voca
   );
 });
 
+test('validatePluginManifest requires client/styles assets to resolve inside dist', () => {
+  assert.deepEqual(
+    validatePluginManifest({
+      id: 'assets',
+      displayName: 'Assets',
+      apiVersion: '*',
+      client: './dist/client.js',
+      styles: 'dist/styles.css',
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validatePluginManifest({
+      id: 'assets',
+      displayName: 'Assets',
+      apiVersion: '*',
+      client: './build/client.js',
+      styles: './dist/../outside.css',
+    }),
+    ['client must be a relative path inside dist/', 'styles must be a relative path inside dist/'],
+  );
+});
+
+test('validatePluginManifest validates description, server, assets, and settingsSchema fields', () => {
+  assert.deepEqual(
+    validatePluginManifest({
+      id: 'complete',
+      displayName: 'Complete',
+      description: 'A complete plugin manifest.',
+      apiVersion: '*',
+      server: './dist/server.js',
+      client: './dist/client.js',
+      styles: './dist/styles.css',
+      settingsSchema: {
+        type: 'object',
+        properties: { enabled: { type: 'boolean', default: true } },
+      },
+    }),
+    [],
+  );
+
+  assert.ok(
+    validatePluginManifest({ id: 'ok', displayName: 'Ok', apiVersion: '*', description: 42 }).some(
+      (problem) => problem.includes('description'),
+    ),
+  );
+  for (const server of ['/abs/server.js', '../escape.js', '', 42]) {
+    assert.ok(
+      validatePluginManifest({ id: 'ok', displayName: 'Ok', apiVersion: '*', server }).some((problem) =>
+        problem.includes('server'),
+      ),
+      `server should reject ${JSON.stringify(server)}`,
+    );
+  }
+  assert.ok(
+    validatePluginManifest({
+      id: 'ok',
+      displayName: 'Ok',
+      apiVersion: '*',
+      settingsSchema: { type: 'array' },
+    }).some((problem) => problem.includes('settingsSchema')),
+  );
+});
+
 test('validatePluginManifest requires requires/after/before arrays of non-empty strings', () => {
   assert.deepEqual(
     validatePluginManifest({

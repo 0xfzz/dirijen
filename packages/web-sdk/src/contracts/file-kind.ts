@@ -4,19 +4,22 @@
  * both sides agree on what a path is before the server ever reads it.
  */
 
-export type FileKind =
-  | 'text'
-  | 'markdown'
-  | 'image'
-  | 'pdf'
-  | 'audio'
-  | 'video'
-  | 'document'
-  | 'spreadsheet'
-  | 'presentation'
-  | 'csv'
-  | 'archive'
-  | 'binary';
+export const FILE_KINDS = [
+  'text',
+  'markdown',
+  'image',
+  'pdf',
+  'audio',
+  'video',
+  'document',
+  'spreadsheet',
+  'presentation',
+  'csv',
+  'archive',
+  'binary',
+] as const;
+
+export type FileKind = (typeof FILE_KINDS)[number];
 
 /** Text previews read at most this many bytes (filesystem cost guard). */
 export const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;

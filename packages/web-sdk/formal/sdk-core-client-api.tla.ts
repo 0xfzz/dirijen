@@ -904,8 +904,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const { transport, state } = createFakeTransport();
     const api = createPluginsApi(transport);
     await api.list({ status: 'active' });
-    await api.bootstrap({ safeMode: true });
-    await api.bootstrap();
+    await api.pluginBootstrap({ safeMode: true });
+    await api.pluginBootstrap();
     await api.enable('p/1');
     await api.disable('p/1');
     await api.reorder(['p1', 'p2']);
@@ -997,7 +997,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     await api.sessions({ state: 'idle' });
     await api.session('s/1');
-    await api.createSession({ adapterId: 'a1' });
+    await api.createSession({ adapterId: 'a1', cwd: '/w' });
     await api.deleteSession('s/1');
     await api.resumeLatest();
     await api.closeSession('s/1');
@@ -1030,7 +1030,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       checkCall(state, 3, {
         method: 'POST',
         path: '/api/sessions',
-        body: { adapterId: 'a1' },
+        body: { adapterId: 'a1', cwd: '/w' },
         decode: sessionDecoder,
       }) &&
       checkCall(state, 4, { method: 'DELETE', path: '/api/sessions/s%2F1', decode: decodeVoid }) &&
@@ -1359,8 +1359,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     requestTimeoutMs: 0,
     uploadTimeoutMs: 0,
   });
-  const boot = await client.bootstrap();
-  const pluginBoot = await client.bootstrap({ safeMode: true });
+  const boot = await client.systemBootstrap();
+  const pluginBoot = await client.pluginBootstrap({ safeMode: true });
+  const legacyBoot = await client.bootstrap();
+  const info = await client.call({ method: 'GET', path: '/api/info' });
   const health = await client.health();
   return (
     client.baseUrl === 'http://api.example' &&
@@ -1371,10 +1373,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     typeof client.login === 'function' &&
     typeof client.kvGet === 'function' &&
     boot.sessions.length === 0 &&
+    legacyBoot.sessions.length === 0 &&
     pluginBoot.safeMode === true &&
+    (info as { readonly id?: string }).id === 'x' &&
     health.ok === true &&
     requests.map((request) => `${request.method ?? ''}:${request.url}`).join('|') ===
-      'GET:http://api.example/api/bootstrap|GET:http://api.example/api/plugins/bootstrap?safeMode=1|GET:http://api.example/api/health'
+      'GET:http://api.example/api/bootstrap|GET:http://api.example/api/plugins/bootstrap?safeMode=1|GET:http://api.example/api/bootstrap|GET:http://api.example/api/info|GET:http://api.example/api/health'
   );
 };
 

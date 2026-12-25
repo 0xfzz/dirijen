@@ -17,32 +17,32 @@
  * React render functions, host registration of built-in contributions.
  */
 
-import { actionContributionExtensionPoint } from '../src/client/plugins/actions.ts';
-import { changeExtractorExtensionPoint } from '../src/client/plugins/change-extractors.ts';
-import {
-  commandExtensionPoint,
-  commandInterceptorExtensionPoint,
-  keybindingExtensionPoint,
-} from '../src/client/plugins/command-bus.ts';
-import { composerInterceptorExtensionPoint } from '../src/client/plugins/composer-intercept.ts';
-import {
-  avatarPackExtensionPoint,
-  completionProviderExtensionPoint,
-  coordinationEventFormatterExtensionPoint,
-  crewBadgeExtensionPoint,
-  crewWorldExtensionPoint,
-  ExtensionPoints,
-  filePreviewerExtensionPoint,
-  overlayPageExtensionPoint,
-  promptReferenceExtensionPoint,
-  settingsSectionExtensionPoint,
-  sidebarViewExtensionPoint,
-} from '../src/client/plugins/extension-points.ts';
-import { inspectorPanelExtensionPoint } from '../src/client/plugins/inspector-panels.ts';
-import { paneTemplateExtensionPoint } from '../src/client/plugins/pane-templates.ts';
-import { sessionFilterExtensionPoint, sessionSortExtensionPoint } from '../src/client/plugins/session-ext.ts';
-import { themeExtensionPoint } from '../src/client/plugins/theme-registry.ts';
-import { threadEventFolderExtensionPoint } from '../src/client/plugins/thread-events.ts';
+import { createClientRuntime } from '../src/client/plugins/runtime.ts';
+
+const runtime = createClientRuntime();
+const ExtensionPoints = runtime.extensions.points;
+const actionContributionExtensionPoint = ExtensionPoints.action;
+const changeExtractorExtensionPoint = ExtensionPoints.changeExtractor;
+const commandExtensionPoint = ExtensionPoints.command;
+const commandInterceptorExtensionPoint = ExtensionPoints.commandInterceptor;
+const keybindingExtensionPoint = ExtensionPoints.keybinding;
+const composerInterceptorExtensionPoint = ExtensionPoints.composerInterceptor;
+const avatarPackExtensionPoint = ExtensionPoints.avatarPack;
+const completionProviderExtensionPoint = ExtensionPoints.completionProvider;
+const coordinationEventFormatterExtensionPoint = ExtensionPoints.coordinationEventFormatter;
+const crewBadgeExtensionPoint = ExtensionPoints.crewBadge;
+const crewWorldExtensionPoint = ExtensionPoints.crewWorld;
+const filePreviewerExtensionPoint = ExtensionPoints.filePreviewer;
+const overlayPageExtensionPoint = ExtensionPoints.overlayPage;
+const promptReferenceExtensionPoint = ExtensionPoints.promptReference;
+const settingsSectionExtensionPoint = ExtensionPoints.settingsSection;
+const sidebarViewExtensionPoint = ExtensionPoints.sidebarView;
+const inspectorPanelExtensionPoint = ExtensionPoints.inspectorPanel;
+const paneTemplateExtensionPoint = ExtensionPoints.paneTemplate;
+const sessionFilterExtensionPoint = ExtensionPoints.sessionFilter;
+const sessionSortExtensionPoint = ExtensionPoints.sessionSort;
+const themeExtensionPoint = ExtensionPoints.theme;
+const threadEventFolderExtensionPoint = ExtensionPoints.threadEventFolder;
 
 type CaseId = 'extension_point_map' | 'settings_section_order' | 'other_point_order' | 'dispose_cleanup';
 
@@ -64,6 +64,7 @@ const evaluate = (id: CaseId): boolean => {
       ExtensionPoints.sidebarView === sidebarViewExtensionPoint &&
       ExtensionPoints.filePreviewer === filePreviewerExtensionPoint &&
       ExtensionPoints.completionProvider === completionProviderExtensionPoint &&
+      ExtensionPoints.promptReference === promptReferenceExtensionPoint &&
       ExtensionPoints.command === commandExtensionPoint &&
       ExtensionPoints.commandInterceptor === commandInterceptorExtensionPoint &&
       ExtensionPoints.keybinding === keybindingExtensionPoint &&
@@ -86,6 +87,7 @@ const evaluate = (id: CaseId): boolean => {
       sidebarViewExtensionPoint,
       filePreviewerExtensionPoint,
       completionProviderExtensionPoint,
+      promptReferenceExtensionPoint,
       commandExtensionPoint,
       commandInterceptorExtensionPoint,
       keybindingExtensionPoint,
@@ -275,3 +277,20 @@ export const checkExtensionPointCase = (id: CaseId) => {
 };
 
 export const extensionPointCasesHold = () => lastCase === 'none' || caseHolds;
+
+// Two runtime catalogs own distinct point objects even for identical ids.
+const otherRuntime = createClientRuntime();
+const isolationSnapshot = {
+  distinctOverlay: otherRuntime.extensions.points.overlayPage !== ExtensionPoints.overlayPage,
+  distinctCommand: otherRuntime.extensions.points.command !== ExtensionPoints.command,
+  sameId: otherRuntime.extensions.points.overlayPage.descriptor.id === 'ui.page',
+  pointsMapComplete:
+    Object.keys(ExtensionPoints).length === Object.keys(otherRuntime.extensions.points).length,
+};
+otherRuntime.dispose();
+
+export const extensionPointRuntimeIsolationHolds = () =>
+  isolationSnapshot.distinctOverlay &&
+  isolationSnapshot.distinctCommand &&
+  isolationSnapshot.sameId &&
+  isolationSnapshot.pointsMapComplete;

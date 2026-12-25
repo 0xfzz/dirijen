@@ -16,7 +16,7 @@ import type {
   LoginResponse,
   McpStatusResponse,
 } from '../../contracts/index.ts';
-import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import {
   adapterCatalogDecoder,
   adapterCommandsDecoder,
@@ -34,6 +34,7 @@ import {
   loginResultDecoder,
   removedDecoder,
 } from '../runtime/wire-domain-schemas.ts';
+import { apiCall } from './call.ts';
 
 /**
  * The adapter port (interface C).
@@ -77,89 +78,120 @@ export interface AdapterApi {
 
 export function createAdapterApi(transport: HttpTransport): AdapterApi {
   return {
-    adapters: () =>
-      transport.call('GET', '/api/adapters', undefined, undefined, { decode: adaptersListDecoder }),
+    adapters: () => apiCall(transport, { method: 'GET', path: '/api/adapters', decode: adaptersListDecoder }),
     adapter: (id) =>
-      transport.call('GET', `/api/adapters/${enc(id)}`, undefined, undefined, { decode: adapterDecoder }),
+      apiCall(transport, { method: 'GET', path: `/api/adapters/${enc(id)}`, decode: adapterDecoder }),
     adapterModels: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/adapters/${enc(id)}/models${query({ refresh: opts.refresh })}`,
-        undefined,
-        undefined,
-        { decode: adapterModelsDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/adapters/${enc(id)}/models`,
+        query: { refresh: opts.refresh },
+        decode: adapterModelsDecoder,
+      }),
     adapterQuota: (id) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/quota`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/adapters/${enc(id)}/quota`,
         decode: adapterQuotaDecoder,
       }),
     adapterNative: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/adapters/${enc(id)}/native${query({ cwd: opts.cwd })}`,
-        undefined,
-        undefined,
-        { decode: adapterNativeDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/adapters/${enc(id)}/native`,
+        query: { cwd: opts.cwd },
+        decode: adapterNativeDecoder,
+      }),
     adapterCommands: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/adapters/${enc(id)}/commands${query({ cwd: opts.cwd })}`,
-        undefined,
-        undefined,
-        { decode: adapterCommandsDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/adapters/${enc(id)}/commands`,
+        query: { cwd: opts.cwd },
+        decode: adapterCommandsDecoder,
+      }),
     adapterMcpServers: (id, opts = {}) =>
-      transport.call('GET', `/api/adapters/${enc(id)}/mcp${query({ cwd: opts.cwd })}`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/adapters/${enc(id)}/mcp`,
+        query: { cwd: opts.cwd },
         decode: adapterMcpServersDecoder,
       }),
     adapterLogin: (id) =>
-      transport.call('POST', `/api/adapters/${enc(id)}/login`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/adapters/${enc(id)}/login`,
         decode: loginResultDecoder,
       }),
 
     managedAdapters: () =>
-      transport.call('GET', '/api/adapters/catalog', undefined, undefined, { decode: adapterCatalogDecoder }),
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/adapters/catalog',
+        decode: adapterCatalogDecoder,
+      }),
     previewAdapter: (body) =>
-      transport.call('POST', '/api/adapters/install', { ...body, preview: true }, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/adapters/install',
+        body: { ...body, preview: true },
         decode: adapterInstallPreviewDecoder,
       }),
     installAdapter: (body) =>
-      transport.call('POST', '/api/adapters/install', body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/adapters/install',
+        body,
         decode: adapterInstallResponseDecoder,
       }),
     enableAdapter: (id) =>
-      transport.call('POST', `/api/adapters/${enc(id)}/enable`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/adapters/${enc(id)}/enable`,
         decode: adapterToggleDecoder,
       }),
     disableAdapter: (id, opts = {}) =>
-      transport.call(
-        'POST',
-        `/api/adapters/${enc(id)}/disable${query({ force: opts.force })}`,
-        undefined,
-        undefined,
-        { decode: adapterToggleDecoder },
-      ),
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/adapters/${enc(id)}/disable`,
+        query: { force: opts.force },
+        decode: adapterToggleDecoder,
+      }),
     reloadAdapter: (id) =>
-      transport.call('POST', `/api/adapters/${enc(id)}/reload`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/adapters/${enc(id)}/reload`,
         decode: adapterToggleDecoder,
       }),
     probeAdapter: (id) =>
-      transport.call('POST', `/api/adapters/${enc(id)}/probe`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/adapters/${enc(id)}/probe`,
         decode: adapterToggleDecoder,
       }),
     updateAdapterSettings: (id, settings) =>
-      transport.call('PATCH', `/api/adapters/${enc(id)}/settings`, { settings }, undefined, {
+      apiCall(transport, {
+        method: 'PATCH',
+        path: `/api/adapters/${enc(id)}/settings`,
+        body: { settings },
         decode: adapterToggleDecoder,
       }),
     uninstallAdapter: (id) =>
-      transport.call('DELETE', `/api/adapters/${enc(id)}`, undefined, undefined, { decode: removedDecoder }),
+      apiCall(transport, {
+        method: 'DELETE',
+        path: `/api/adapters/${enc(id)}`,
+        decode: removedDecoder,
+      }),
     adapterIntegrations: (opts = {}) =>
-      transport.call('GET', `/api/adapters/integrations${query({ cwd: opts.cwd })}`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/adapters/integrations',
+        query: { cwd: opts.cwd },
         decode: adapterIntegrationsDecoder,
       }),
     installAdapterIntegrations: (body = {}) =>
-      transport.call('POST', '/api/adapters/integrations/install', body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/adapters/integrations/install',
+        body,
         decode: adapterIntegrationInstallDecoder,
       }),
   };

@@ -1,26 +1,24 @@
 // The compact-viewport rule for the shell, copied from the reference UI's
 // `core/shared/responsive.ts` and kept pure so it is testable without a DOM.
 //
-// CSS cannot import TypeScript, so the matching media-query literals live in
-// `styles/globals.css` (`--breakpoint-compact: 721px`, `--breakpoint-wide: 900px`)
-// and `compact`/`wide` custom variants. This module is the single source the
-// shell asks before it decides panel-vs-drawer; the CSS variants only style what
-// the shell has already decided.
+// CSS cannot import TypeScript, so the matching token/media-query literals live
+// in `ui/styles/plugin-tokens.css` (and host `styles/globals.css`) —
+// `--breakpoint-compact: 721px`, `--breakpoint-wide: 900px`, and the
+// `compact`/`wide`/`touch-or-compact` custom variants. `test/ui-token-parity.test.ts`
+// fails if these TypeScript constants and the CSS literals drift apart.
+// `TABLET_VIEWPORT_WIDTH` and `SPLIT_PANEL_VIEWPORT_WIDTH` are JS-only layout
+// thresholds with no corresponding Tailwind token.
 
-/** Width at or below which docked panels become overlay drawers (matches `--breakpoint-compact`). */
-export const COMPACT_VIEWPORT_WIDTH = 720;
+import { COMPACT_VIEWPORT_WIDTH, SHORT_LANDSCAPE_HEIGHT, WIDE_VIEWPORT_WIDTH } from './client-config.ts';
 
-/** Width at or above which tablet/desktop composer behaviors activate. */
-export const TABLET_VIEWPORT_WIDTH = 768;
-
-/** Width at or above which wide layout refinements activate (matches `--breakpoint-wide`). */
-export const WIDE_VIEWPORT_WIDTH = 900;
-
-/** Minimum width where sidebar and wide inspector panel can coexist without crowding the thread. */
-export const SPLIT_PANEL_VIEWPORT_WIDTH = 1040;
-
-/** A short landscape window (a phone turned sideways) is compact regardless of width. */
-export const SHORT_LANDSCAPE_HEIGHT = 500;
+export {
+  COMPACT_VIEWPORT_WIDTH,
+  INSPECTOR_SPLIT_MIN_WIDTH,
+  SHORT_LANDSCAPE_HEIGHT,
+  SPLIT_PANEL_VIEWPORT_WIDTH,
+  TABLET_VIEWPORT_WIDTH,
+  WIDE_VIEWPORT_WIDTH,
+} from './client-config.ts';
 
 export type ViewportOrientation = 'portrait' | 'landscape';
 

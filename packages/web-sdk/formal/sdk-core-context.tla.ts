@@ -5,7 +5,8 @@
  * display translator wrapping, commands/keybindings/actions/pages/panes/theme/
  * session/thread/transcript extension registration, scoped capability
  * provide/resolve, composer prompt dispatch/attach queue-or-attach, raw wire
- * client/event slices, `disposeAll`).
+ * client/event slices (object-parameterized call plus positional compatibility),
+ * capability denial diagnostics, `disposeAll`).
  *
  * State: `lastCase` selects one of 6 SDK scenarios; `caseHolds` records the
  * asynchronously evaluated result (one-time evaluation from the initial state).
@@ -29,57 +30,17 @@
  * client), browser Selector/DOM.
  */
 
-import { actionContributionExtensionPoint, getActionsForLocation } from '../src/client/plugins/actions.ts';
-import {
-  changeExtractorExtensionPoint,
-  clearRegisteredChangeExtractors,
-} from '../src/client/plugins/change-extractors.ts';
-import { commandExtensionPoint, getRegisteredCommand } from '../src/client/plugins/command-bus.ts';
-import {
-  clearPendingComposerArtifactsForTest,
-  pendingComposerArtifactCount,
-} from '../src/client/plugins/composer-attachments.ts';
-import {
-  composerInterceptorExtensionPoint,
-  subscribeComposerPromptDispatch,
-} from '../src/client/plugins/composer-intercept.ts';
-import {
-  createClientPluginSdk,
-  getClientPluginCapabilities,
-  setClientPluginCapabilities,
-} from '../src/client/plugins/context.ts';
-import { overlayPageExtensionPoint } from '../src/client/plugins/extension-points.ts';
-import { getHostStore } from '../src/client/plugins/host-store.ts';
-import {
-  getRegisteredInspectorPanels,
-  inspectorPanelExtensionPoint,
-} from '../src/client/plugins/inspector-panels.ts';
-import { paneTemplateExtensionPoint } from '../src/client/plugins/pane-templates.ts';
+import { createClientPluginSdk } from '../src/client/plugins/context.ts';
+import { type ClientRuntime, createClientRuntime } from '../src/client/plugins/runtime.ts';
 import {
   ComposerAttachmentCapabilityToken,
   type ScopeSnapshot,
   TextBufferCapabilityToken,
 } from '../src/client/plugins/scope-tree.ts';
-import {
-  getSessionFilters,
-  getSessionSorts,
-  sessionFilterExtensionPoint,
-  sessionSortExtensionPoint,
-} from '../src/client/plugins/session-ext.ts';
-import {
-  getInjectedCssLayers,
-  getRegisteredThemes,
-  themeExtensionPoint,
-} from '../src/client/plugins/theme-registry.ts';
-import {
-  getThreadEventFolders,
-  threadEventFolderExtensionPoint,
-} from '../src/client/plugins/thread-events.ts';
 import type { StreamItem } from '../src/contracts/api.ts';
 import { promptReferenceKindExtensionPoint } from '../src/contracts/prompt-reference-kinds.ts';
 import { createDisplayAdapter } from '../src/display/registry.ts';
 import type { PluginCapability } from '../src/plugins/manifest.ts';
-import { getExtensionPoint } from '../src/shared/extension-registry.ts';
 
 type CaseId =
   | 'capability_gating'
@@ -187,8 +148,13 @@ const makeClient = () => {
     sessions: () => undefined,
     workspaces: () => undefined,
     panes: () => undefined,
-    call: async (method: string, path: string, body?: unknown, asText?: boolean) => {
-      calls.push({ method, path, body, asText });
+    call: async (request: { method: string; path: string; body?: unknown; asText?: boolean }) => {
+      calls.push({
+        method: request.method,
+        path: request.path,
+        body: request.body,
+        asText: request.asText,
+      });
       return { ok: true };
     },
     openSseStream: (opts: unknown) => {
@@ -232,10 +198,14 @@ const makeHub = () => {
   };
 };
 
-const evaluate = async (id: CaseId): Promise<boolean> => {
+const evaluateWithRuntime = async (id: CaseId, runtime: ClientRuntime): Promise<boolean> => {
+  const points = runtime.extensions.points;
+  const inspectorPanels = () => points.inspectorPanel.resolved().map((entry) => entry.spec);
+  const threadFolders = () => points.threadEventFolder.resolved().map((entry) => entry.spec);
   if (id === 'capability_gating') {
     const adapter = createDisplayAdapter();
     const denied = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-denied',
       capabilities: [],
@@ -276,7 +246,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       denied.scopes.provide(TextBufferCapabilityToken, {}, makeTextBuffer().buffer) === withheld &&
       denied.extensions.contribute('ui.page', { id: 't:x', spec: {} } as never) === withheld &&
       denied.display.registerTranslator(fakeDisplayTranslator({})) === withheld &&
-      denied.store === getHostStore();
+      denied.store === runtime.hostStore;
     let attachDenied = false;
     try {
       await denied.composer.attachArtifact({
@@ -289,16 +259,16 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         error instanceof Error && error.message.includes("Plugin lacks the 'composer:providers' capability");
     }
     const noRegistrations =
-      getRegisteredCommand('t:cmd') === undefined &&
+      runtime.commands.get('t:cmd') === undefined &&
       adapter.translators.length === 0 &&
-      getRegisteredThemes().filter((theme) => theme.id === 't:theme').length === 0 &&
-      getInjectedCssLayers().has('t-layer') === false;
+      runtime.theme.getRegisteredThemes().filter((theme) => theme.id === 't:theme').length === 0 &&
+      runtime.theme.getInjectedCssLayers().has('t-layer') === false;
     return deniedChecks && attachDenied && noRegistrations;
   }
   if (id === 'layer_and_grants') {
     const adapter = createDisplayAdapter();
-    const restore1 = setClientPluginCapabilities('p-store', ['commands:register']);
-    const sdk1 = createClientPluginSdk({ displayAdapter: adapter, pluginId: 'p-store' });
+    const restore1 = runtime.capabilities.set('p-store', ['commands:register']);
+    const sdk1 = createClientPluginSdk({ runtime, displayAdapter: adapter, pluginId: 'p-store' });
     const commandsAllowed = sdk1.commands.register({ id: 't:cmd1', title: 'C', handler: () => undefined });
     const actionsDenied1 = sdk1.actions.contribute({
       id: 't:act1',
@@ -306,8 +276,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       commandId: 't:cmd1',
     });
     const themeDenied1 = sdk1.theme.registerTheme({ id: 't:theme-denied', name: 'D' });
-    const restore2 = setClientPluginCapabilities('p-store', ['theme:register']);
-    const sdk2 = createClientPluginSdk({ displayAdapter: adapter, pluginId: 'p-store' });
+    const restore2 = runtime.capabilities.set('p-store', ['theme:register']);
+    const sdk2 = createClientPluginSdk({ runtime, displayAdapter: adapter, pluginId: 'p-store' });
     const commandsDenied2 = sdk2.commands.register({ id: 't:cmd2', title: 'C', handler: () => undefined });
     const keyDenied2 = sdk2.keybindings.register({
       id: 't:key2',
@@ -316,8 +286,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     } as never);
     const themeAllowed2 = sdk2.theme.registerTheme({ id: 't:theme-allowed2', name: 'T' });
     restore2();
-    const grantedBeforeRestore = [...(getClientPluginCapabilities('p-store') ?? [])].join(',');
-    const sdk3 = createClientPluginSdk({ displayAdapter: adapter, pluginId: 'p-store' });
+    const grantedBeforeRestore = [...(runtime.capabilities.get('p-store') ?? [])].join(',');
+    const sdk3 = createClientPluginSdk({ runtime, displayAdapter: adapter, pluginId: 'p-store' });
     const commandsRestored = sdk3.commands.register({ id: 't:cmd3', title: 'C', handler: () => undefined });
     const actionsDenied3 = sdk3.actions.contribute({
       id: 't:act3',
@@ -325,12 +295,13 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       commandId: 't:cmd3',
     });
     restore1();
-    const afterRestore = getClientPluginCapabilities('p-store');
-    const sdk4 = createClientPluginSdk({ displayAdapter: adapter, pluginId: 'p-store' });
+    const afterRestore = runtime.capabilities.get('p-store');
+    const sdk4 = createClientPluginSdk({ runtime, displayAdapter: adapter, pluginId: 'p-store' });
     const unrestricted = sdk4.commands.register({ id: 't:cmd4', title: 'C', handler: () => undefined });
-    const undefinedCaps = getClientPluginCapabilities(undefined);
+    const undefinedCaps = runtime.capabilities.get(undefined);
 
     const builtinSdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-layer',
       layer: 'builtin',
@@ -340,11 +311,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       id: 't:ext-builtin',
       extract: () => [],
     });
-    const layerBuiltin = changeExtractorExtensionPoint
+    const layerBuiltin = points.changeExtractor
       .resolved()
       .find((entry) => entry.id === 't:ext-builtin')?.layer;
     dBuiltin();
     const weirdSdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-weird',
       layer: 'weird-layer',
@@ -354,11 +326,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       id: 't:ext-weird',
       extract: () => [],
     });
-    const layerWeird = changeExtractorExtensionPoint
-      .resolved()
-      .find((entry) => entry.id === 't:ext-weird')?.layer;
+    const layerWeird = points.changeExtractor.resolved().find((entry) => entry.id === 't:ext-weird')?.layer;
     dWeird();
     const overrideSdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-override',
       layer: 'override',
@@ -368,7 +339,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       id: 't:ext-override',
       extract: () => [],
     });
-    const layerOverride = changeExtractorExtensionPoint
+    const layerOverride = points.changeExtractor
       .resolved()
       .find((entry) => entry.id === 't:ext-override')?.layer;
     dOverride();
@@ -379,7 +350,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     builtinSdk.disposeAll();
     weirdSdk.disposeAll();
     overrideSdk.disposeAll();
-    clearRegisteredChangeExtractors();
+    runtime.changeExtractors.clear();
     return (
       actionsDenied1 === themeDenied1 &&
       commandsAllowed !== actionsDenied1 &&
@@ -393,12 +364,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       layerBuiltin === 'builtin' &&
       layerWeird === 'user' &&
       layerOverride === 'override' &&
-      getRegisteredCommand('t:cmd1') === undefined &&
-      getRegisteredCommand('t:cmd4') === undefined &&
-      actionContributionExtensionPoint.resolved().filter((entry) => entry.id.startsWith('t:act')).length ===
-        0 &&
-      themeExtensionPoint.resolved().filter((entry) => entry.id === 't:theme-denied').length === 0 &&
-      themeExtensionPoint.resolved().filter((entry) => entry.id === 't:theme-allowed2').length === 0
+      runtime.commands.get('t:cmd1') === undefined &&
+      runtime.commands.get('t:cmd4') === undefined &&
+      points.action.resolved().filter((entry) => entry.id.startsWith('t:act')).length === 0 &&
+      points.theme.resolved().filter((entry) => entry.id === 't:theme-denied').length === 0 &&
+      points.theme.resolved().filter((entry) => entry.id === 't:theme-allowed2').length === 0
     );
   }
   if (id === 'display_commands_pages') {
@@ -407,6 +377,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const client = makeClient();
     const hub = makeHub();
     const sdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-allowed',
       layer: 'builtin',
@@ -430,7 +401,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       { id: 't:cmd', title: 'C', handler: () => 'handled' },
       { priority: 5, order: 1 },
     );
-    const registered = getRegisteredCommand('t:cmd');
+    const registered = runtime.commands.get('t:cmd');
     const listed = sdk.commands.list().some((definition) => definition.id === 't:cmd');
     const dIntercept = sdk.commands.intercept('t:cmd', async () => 'intercepted', { priority: 10 });
     const executed = await sdk.commands.execute('t:cmd');
@@ -441,11 +412,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       { id: 't:act', location: 'toolbar', commandId: 't:cmd', order: 3 },
       { priority: 1 },
     );
-    const actionsVisible = getActionsForLocation('toolbar', {}, sdk.store.getState()).some(
-      (entry) => entry.id === 't:act',
-    );
+    const actionsVisible = runtime.actions
+      .list('toolbar', {}, sdk.store.getState())
+      .some((entry) => entry.id === 't:act');
     sdk.pages.register({ id: 't:page', path: 'p', render: () => null } as never, { order: 7, priority: 3 });
-    const pageEntry = overlayPageExtensionPoint.resolved().find((entry) => entry.id === 't:page');
+    const pageEntry = points.overlayPage.resolved().find((entry) => entry.id === 't:page');
     const dPanel = sdk.ui.panel({
       id: 't:panel',
       title: 'P',
@@ -453,12 +424,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       renderIcon: () => null,
       renderBody: () => null,
     } as never);
-    const panelEntry = getRegisteredInspectorPanels().find((panel) => panel.id === 't:panel');
+    const panelEntry = inspectorPanels().find((panel) => panel.id === 't:panel');
     const dSlot = sdk.ui.slot('t:slot', { render: () => null } as never);
     const dOverride = sdk.ui.wrap('t:target', (() => null) as never);
     const dTheme = sdk.theme.registerTheme({ id: 't:theme', name: 'T' });
     const dCss = sdk.theme.injectCssLayer('.x{}', 't-layer');
-    const cssPresent = getInjectedCssLayers().get('t-layer');
+    const cssPresent = runtime.theme.getInjectedCssLayers().get('t-layer');
     sdk.disposeAll();
     return (
       unit !== null &&
@@ -476,19 +447,20 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       panelEntry !== undefined &&
       panelEntry.pluginId === 'p-allowed' &&
       cssPresent === '@layer dirijen-plugins {\n.x{}\n}' &&
-      getRegisteredCommand('t:cmd') === undefined &&
-      overlayPageExtensionPoint.resolved().filter((entry) => entry.id === 't:page').length === 0 &&
-      getRegisteredInspectorPanels().filter((panel) => panel.id === 't:panel').length === 0 &&
-      getInjectedCssLayers().has('t-layer') === false &&
-      getRegisteredThemes().filter((theme) => theme.id === 't:theme').length === 0 &&
-      commandExtensionPoint.resolved().filter((entry) => entry.id === 't:cmd').length === 0 &&
-      inspectorPanelExtensionPoint.resolved().filter((entry) => entry.id === 't:panel').length === 0 &&
+      runtime.commands.get('t:cmd') === undefined &&
+      points.overlayPage.resolved().filter((entry) => entry.id === 't:page').length === 0 &&
+      inspectorPanels().filter((panel) => panel.id === 't:panel').length === 0 &&
+      runtime.theme.getInjectedCssLayers().has('t-layer') === false &&
+      runtime.theme.getRegisteredThemes().filter((theme) => theme.id === 't:theme').length === 0 &&
+      points.command.resolved().filter((entry) => entry.id === 't:cmd').length === 0 &&
+      points.inspectorPanel.resolved().filter((entry) => entry.id === 't:panel').length === 0 &&
       selectorUsed(dSlot, dOverride, dKey, dAction, dPanel, dCmd, dTheme, dCss)
     );
   }
   if (id === 'composer_scopes_attach') {
     const adapter = createDisplayAdapter();
     const sdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-composer',
       capabilities: ALL_CAPS,
@@ -504,7 +476,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     dProvide();
     const afterUnprovide = sdk.scopes.resolve(TextBufferCapabilityToken, scope);
     const dispatched: Array<{ text: string; mode: string }> = [];
-    const unsubDispatch = subscribeComposerPromptDispatch((request) => {
+    const unsubDispatch = runtime.composer.subscribePromptDispatch((request) => {
       dispatched.push({ text: request.text, mode: request.mode });
     });
     const fallbackOk = sdk.composer.loadPrompt('fallback', { mode: 'append' });
@@ -531,6 +503,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     dCap();
 
     const noCapSdk = createClientPluginSdk({
+      runtime,
       displayAdapter: createDisplayAdapter(),
       pluginId: 'p-queue',
       capabilities: ALL_CAPS,
@@ -540,12 +513,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       fileName: 'queued.png',
       scope,
     });
-    const queuedCount = pendingComposerArtifactCount(Date.now());
-    clearPendingComposerArtifactsForTest();
+    const queuedCount = runtime.composer.count(Date.now());
+    runtime.composer.clear();
     sdk.composer.interceptSubmit(() => undefined, { priority: 5, id: 't:int' });
-    const interceptPresent = composerInterceptorExtensionPoint
-      .resolved()
-      .some((entry) => entry.id === 't:int');
+    const interceptPresent = points.composerInterceptor.resolved().some((entry) => entry.id === 't:int');
     sdk.disposeAll();
     noCapSdk.disposeAll();
     return (
@@ -570,7 +541,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       queued.queuedId.startsWith('composer-artifact-') &&
       queuedCount === 1 &&
       interceptPresent &&
-      composerInterceptorExtensionPoint.resolved().filter((entry) => entry.id === 't:int').length === 0 &&
+      points.composerInterceptor.resolved().filter((entry) => entry.id === 't:int').length === 0 &&
       text.log.join(',') === 'replace:hello,focus,append:world,focus,replace:send,submit:steer' &&
       afterUnsubDispatchOK(text.log)
     );
@@ -578,40 +549,39 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'thread_sessions_theme_extensions') {
     const adapter = createDisplayAdapter();
     const sdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-ext',
       layer: 'builtin',
       capabilities: ALL_CAPS,
     });
     const dFolderFn = sdk.thread.addEventFolder((state: unknown) => state);
-    const fnEntry = threadEventFolderExtensionPoint
-      .resolved()
-      .find((entry) => entry.id.startsWith('p-ext:folder'));
+    const fnEntry = points.threadEventFolder.resolved().find((entry) => entry.id.startsWith('p-ext:folder'));
     const dFolderObj = sdk.thread.addEventFolder({
       id: 't:folder',
       initial: 3,
       reduce: (state: number) => state + 1,
     });
-    const folderList = getThreadEventFolders()
+    const folderList = threadFolders()
       .filter((folder) => folder.id === 't:folder' || folder.id.startsWith('p-ext:folder'))
       .map((folder) => folder.id);
     const dFilter = sdk.sessions.extendFilter(() => true, { id: 't:filter' });
     const dSort = sdk.sessions.extendSort(() => 0, { id: 't:sort' });
-    const filters = getSessionFilters().filter((entry) => entry.id === 't:filter');
-    const sorts = getSessionSorts().filter((entry) => entry.id === 't:sort');
+    const filters = runtime.sessionExtensions.filters().filter((entry) => entry.id === 't:filter');
+    const sorts = runtime.sessionExtensions.sorts().filter((entry) => entry.id === 't:sort');
     const dExtractor = sdk.transcript.registerChangeExtractor(
       { id: 't:ext', priority: 9, extract: () => [] },
       { priority: 7 },
     );
-    const extractorEntry = changeExtractorExtensionPoint.resolved().find((entry) => entry.id === 't:ext');
+    const extractorEntry = points.changeExtractor.resolved().find((entry) => entry.id === 't:ext');
     const dTemplate = sdk.panes?.registerTemplate(
       { id: 't:pane', label: 'Pane', render: () => null } as never,
       { order: 4 },
     );
-    const templateEntry = paneTemplateExtensionPoint.resolved().find((entry) => entry.id === 't:pane');
+    const templateEntry = points.paneTemplate.resolved().find((entry) => entry.id === 't:pane');
     const dTheme = sdk.theme.registerTheme({ id: 't:theme', name: 'Theme' });
     const dCss = sdk.theme.injectCssLayer('.p{}', 't-layer');
-    const missingString = getExtensionPoint('no-such-point');
+    const missingString = runtime.extensions.getPoint('no-such-point');
     const missingContribute = sdk.extensions.contribute('no-such-point', { id: 't:none', spec: {} } as never);
     sdk.extensions.contribute(promptReferenceKindExtensionPoint, {
       id: 't:kind',
@@ -624,7 +594,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       order: 1,
     });
     sdk.disposeAll();
-    clearRegisteredChangeExtractors();
+    runtime.changeExtractors.clear();
     return (
       dFolderFn !== missingContribute &&
       fnEntry !== undefined &&
@@ -655,17 +625,17 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       kindEntry.pluginId === 'p-ext' &&
       (kindEntry.sdk as unknown) === sdk &&
       dPaged !== missingContribute &&
-      getThreadEventFolders().filter((folder) => folder.id === 't:folder').length === 0 &&
-      threadEventFolderExtensionPoint.resolved().filter((entry) => entry.id.startsWith('p-ext:folder'))
-        .length === 0 &&
-      sessionFilterExtensionPoint.resolved().filter((entry) => entry.id === 't:filter').length === 0 &&
-      sessionSortExtensionPoint.resolved().filter((entry) => entry.id === 't:sort').length === 0 &&
-      paneTemplateExtensionPoint.resolved().filter((entry) => entry.id === 't:pane').length === 0 &&
-      themeExtensionPoint.resolved().filter((entry) => entry.id === 't:theme').length === 0 &&
-      getInjectedCssLayers().has('t-layer') === false &&
+      threadFolders().filter((folder) => folder.id === 't:folder').length === 0 &&
+      points.threadEventFolder.resolved().filter((entry) => entry.id.startsWith('p-ext:folder')).length ===
+        0 &&
+      points.sessionFilter.resolved().filter((entry) => entry.id === 't:filter').length === 0 &&
+      points.sessionSort.resolved().filter((entry) => entry.id === 't:sort').length === 0 &&
+      points.paneTemplate.resolved().filter((entry) => entry.id === 't:pane').length === 0 &&
+      points.theme.resolved().filter((entry) => entry.id === 't:theme').length === 0 &&
+      runtime.theme.getInjectedCssLayers().has('t-layer') === false &&
       promptReferenceKindExtensionPoint.resolved().filter((entry: { id: string }) => entry.id === 't:kind')
         .length === 0 &&
-      overlayPageExtensionPoint.resolved().filter((entry) => entry.id === 't:page2').length === 0
+      points.overlayPage.resolved().filter((entry) => entry.id === 't:page2').length === 0
     );
   }
   if (id === 'client_api_dispose') {
@@ -683,6 +653,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       },
     };
     const sdk = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-wire',
       capabilities: ALL_CAPS,
@@ -690,12 +661,24 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       events: failingHub,
     });
     const slices = sdk.client;
-    const frozen = slices !== undefined && Object.isFrozen(slices);
+    const frozen =
+      slices !== undefined &&
+      Object.isFrozen(slices) &&
+      Object.isFrozen(slices.sessions) &&
+      Object.isFrozen(slices.workspaces) &&
+      Object.isFrozen(slices.panes);
     const slicesEqual =
-      (slices?.sessions as unknown) === client.client &&
-      (slices?.workspaces as unknown) === client.client &&
-      (slices?.panes as unknown) === client.client;
-    const callResult = await sdk.api?.call<{ ok: boolean }>('GET', '/api/x');
+      typeof (slices?.sessions as { readonly sessions?: unknown } | undefined)?.sessions === 'function' &&
+      typeof (slices?.workspaces as { readonly workspaces?: unknown } | undefined)?.workspaces ===
+        'function' &&
+      typeof (slices?.panes as { readonly panes?: unknown } | undefined)?.panes === 'function' &&
+      (slices?.sessions as { readonly call?: unknown } | undefined)?.call === undefined &&
+      (slices?.sessions as { readonly createWorkspace?: unknown } | undefined)?.createWorkspace ===
+        undefined &&
+      (slices?.attachments as { readonly uploadAttachment?: unknown } | undefined)?.uploadAttachment ===
+        undefined;
+    const callResult = await sdk.api?.call<{ ok: boolean }>({ method: 'GET', path: '/api/x' });
+    const legacyCallResult = await sdk.api?.call<{ ok: boolean }>('GET', '/api/legacy');
     const stream = sdk.api?.openSseStream<unknown>({} as never);
     const binaryResponse = await sdk.api?.openStream?.('/api/blob');
     const subscribed = sdk.events?.subscribe(() => undefined);
@@ -703,6 +686,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
 
     const hub2 = makeHub();
     const sdkNoSlices = createClientPluginSdk({
+      runtime,
       displayAdapter: adapter,
       pluginId: 'p-raw',
       capabilities: ALL_CAPS,
@@ -718,23 +702,25 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     const noSlices = sdkNoSlices.client === undefined;
     const noStream = sdkNoSlices.api?.openStream === undefined;
-    const rawCallOk = (await sdkNoSlices.api?.call('GET', '/raw')) === undefined;
+    const rawCallOk = (await sdkNoSlices.api?.call({ method: 'GET', path: '/raw' })) === undefined;
     const dTheme = sdk.theme.registerTheme({ id: 't:theme-dispose', name: 'T' });
     const dPage = sdk.pages.register({ id: 't:page-dispose', path: 'p', render: () => null } as never, {
       order: 1,
     });
     sdk.disposeAll();
     const afterDispose =
-      getRegisteredThemes().filter((theme) => theme.id === 't:theme-dispose').length === 0 &&
-      overlayPageExtensionPoint.resolved().filter((entry) => entry.id === 't:page-dispose').length === 0;
+      runtime.theme.getRegisteredThemes().filter((theme) => theme.id === 't:theme-dispose').length === 0 &&
+      points.overlayPage.resolved().filter((entry) => entry.id === 't:page-dispose').length === 0;
     sdk.disposeAll();
     sdkNoSlices.disposeAll();
     return (
       frozen &&
       slicesEqual &&
       callResult?.ok === true &&
+      legacyCallResult?.ok === true &&
       client.calls[0]?.method === 'GET' &&
       client.calls[0]?.path === '/api/x' &&
+      client.calls[1]?.path === '/api/legacy' &&
       client.streams.length === 1 &&
       stream !== undefined &&
       client.closes === 1 &&
@@ -757,6 +743,15 @@ const selectorUsed = (...values: unknown[]): boolean => values.every((value) => 
 
 const afterUnsubDispatchOK = (log: string[]): boolean => log[log.length - 1] === 'submit:steer';
 
+const evaluate = async (id: CaseId): Promise<boolean> => {
+  const runtime = createClientRuntime();
+  try {
+    return await evaluateWithRuntime(id, runtime);
+  } finally {
+    runtime.dispose();
+  }
+};
+
 export const checkContextCase = async (id: CaseId) => {
   if (lastCase !== 'none') return;
   lastCase = id;
@@ -764,3 +759,42 @@ export const checkContextCase = async (id: CaseId) => {
 };
 
 export const contextCasesHold = () => lastCase === 'none' || caseHolds;
+
+// Two runtimes with separate SDKs/grants/settings/points never share state.
+const runtimeA = createClientRuntime();
+const runtimeB = createClientRuntime();
+const adapterA = createDisplayAdapter();
+const adapterB = createDisplayAdapter();
+const sdkA = createClientPluginSdk({
+  runtime: runtimeA,
+  displayAdapter: adapterA,
+  pluginId: 'p-iso',
+  capabilities: ALL_CAPS,
+});
+const sdkB = createClientPluginSdk({
+  runtime: runtimeB,
+  displayAdapter: adapterB,
+  pluginId: 'p-iso',
+  capabilities: ALL_CAPS,
+});
+runtimeA.capabilities.set('p-iso', ['commands:register']);
+const disposeA = sdkA.commands.register({ id: 't:iso', title: 'Iso', handler: () => 'a' });
+const isolationSnapshot = {
+  commandHidden: sdkB.commands.list().every((command) => command.id !== 't:iso'),
+  commandVisible: sdkA.commands.list().some((command) => command.id === 't:iso'),
+  grantHidden: runtimeB.capabilities.get('p-iso') === undefined,
+  grantVisible: runtimeA.capabilities.get('p-iso')?.has('commands:register') === true,
+  storeSeparate: sdkA.store !== sdkB.store,
+};
+disposeA();
+sdkA.disposeAll();
+sdkB.disposeAll();
+runtimeA.dispose();
+runtimeB.dispose();
+
+export const contextRuntimeIsolationHolds = () =>
+  isolationSnapshot.commandHidden &&
+  isolationSnapshot.commandVisible &&
+  isolationSnapshot.grantHidden &&
+  isolationSnapshot.grantVisible &&
+  isolationSnapshot.storeSeparate;

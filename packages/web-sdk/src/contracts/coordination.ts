@@ -5,7 +5,12 @@
  * `@dirijen/coordination` or `@dirijen/runtime` in browser bundles.
  */
 
-export type CatalogCostTier = 'free' | 'economy' | 'standard' | 'frontier';
+import type { AutoSettleMode, CoordWorkspaceMode, CostTier } from './vocabularies.ts';
+
+export type CatalogCostTier = CostTier;
+
+/** Catalog tier id: the built-ins plus host/plugin-registered tiers resolved by the coordination host. */
+export type CatalogTierId = 'db' | 'user' | 'workspace' | (string & {});
 
 export type CoordRunState = 'active' | 'completed' | 'failed' | 'cancelled';
 
@@ -69,7 +74,7 @@ export interface UpsertCatalogProfileRequest {
   readonly avoidFor?: string;
   readonly effort?: string;
   readonly permissionMode?: string;
-  readonly scope?: 'db' | 'user' | 'workspace';
+  readonly scope?: CatalogTierId;
   readonly cwd?: string;
 }
 
@@ -115,7 +120,7 @@ export interface CoordWorkspaceDto {
   readonly worktreePath: string;
   readonly branch: string;
   readonly baseCommit: string;
-  readonly mode?: 'isolated' | 'readonly';
+  readonly mode?: CoordWorkspaceMode;
   readonly baseRef?: string;
   readonly fromParticipantId?: string;
   readonly createdAt: number;
@@ -155,7 +160,7 @@ export interface CoordParticipantDto {
   readonly state: string;
   readonly turnCount: number;
   readonly caps?: CoordCapsDto;
-  readonly autoSettle?: 'on_turn_end' | 'explicit_only';
+  readonly autoSettle?: AutoSettleMode;
   readonly wakeParentOnEvent?: boolean;
   readonly workspace?: CoordWorkspaceDto;
   readonly dependsOn?: readonly string[];

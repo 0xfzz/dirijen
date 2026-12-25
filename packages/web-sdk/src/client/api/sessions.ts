@@ -2,6 +2,7 @@ import type {
   ArchiveBody,
   CommandsResponse,
   CompactionOutcome,
+  CreateSession,
   ForkBody,
   McpStatusResponse,
   MessagesResponse,
@@ -31,7 +32,7 @@ import type {
   SteerBody,
   UpdateSessionDraftBody,
 } from '../../contracts/index.ts';
-import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import {
   commandsDecoder,
   compactionOutcomeDecoder,
@@ -50,13 +51,42 @@ import {
   viewDecoder,
 } from '../runtime/wire-core-schemas.ts';
 import { decodeText, decodeVoid } from '../runtime/wire-decode.ts';
+import type { QueryParams } from '../runtime/wire-url.ts';
+import { apiCall, apiCallWithHeaders } from './call.ts';
 
-type Json = Record<string, unknown>;
+export type CreateSessionBody = CreateSession & { workspaceId?: string };
+
+export interface MessagesQueryOptions {
+  limit?: number;
+  afterSeq?: number;
+  beforeSeq?: number;
+  roles?: string[];
+}
+
+export interface MessagesSnapshotResponse {
+  messages: MessagesResponse;
+  seq: number;
+  truncated?: boolean;
+}
+
+/** Response headers emitted by `GET /api/sessions/:id/messages` for snapshots. */
+export const MESSAGES_SEQ_HEADER = 'x-dirijen-seq';
+export const MESSAGES_TRUNCATED_HEADER = 'x-dirijen-truncated';
+
+/** Shared query builder for `messages()` and `messagesSnapshot()`. */
+export function messagesQuery(opts: MessagesQueryOptions = {}): QueryParams {
+  return {
+    limit: opts.limit,
+    afterSeq: opts.afterSeq,
+    beforeSeq: opts.beforeSeq,
+    roles: opts.roles?.length ? opts.roles.join(',') : undefined,
+  };
+}
 
 export interface SessionApi {
   sessions(filter?: SessionFilter): Promise<SessionsListResponse>;
   session(id: string): Promise<SessionResponse>;
-  createSession(body: Json): Promise<SessionResponse>;
+  createSession(body: CreateSessionBody): Promise<SessionResponse>;
   deleteSession(id: string): Promise<void>;
   resumeLatest(body?: ResumeLatestBody): Promise<SessionResponse>;
 
@@ -103,14 +133,8 @@ export interface SessionApi {
     endLine: number,
     projectionHeadSeq?: number,
   ): Promise<PointerResolutionResponse>;
-  messages(
-    id: string,
-    opts?: { limit?: number; afterSeq?: number; beforeSeq?: number; roles?: string[] },
-  ): Promise<MessagesResponse>;
-  messagesSnapshot(
-    id: string,
-    opts?: { limit?: number; afterSeq?: number; beforeSeq?: number; roles?: string[] },
-  ): Promise<{ messages: MessagesResponse; seq: number; truncated?: boolean }>;
+  messages(id: string, opts?: MessagesQueryOptions): Promise<MessagesResponse>;
+  messagesSnapshot(id: string, opts?: MessagesQueryOptions): Promise<MessagesSnapshotResponse>;
   nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
   resumeNative(body: {
     adapterId: string;
@@ -134,235 +158,296 @@ export interface SessionApi {
 export function createSessionApi(transport: HttpTransport): SessionApi {
   return {
     sessions: (filter = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/sessions',
+        query: {
           adapterId: filter.adapterId,
           workspaceId: filter.workspaceId,
           state: Array.isArray(filter.state) ? filter.state.join(',') : filter.state,
           needingAttention: filter.needingAttention,
           archived: filter.archived,
-        })}`,
-        undefined,
-        undefined,
-        { decode: sessionsListDecoder },
-      ),
+        },
+        decode: sessionsListDecoder,
+      }),
     session: (id) =>
-      transport.call('GET', `/api/sessions/${enc(id)}`, undefined, undefined, { decode: sessionDecoder }),
+      apiCall(transport, { method: 'GET', path: `/api/sessions/${enc(id)}`, decode: sessionDecoder }),
     createSession: (body) =>
-      transport.call('POST', '/api/sessions', body, undefined, { decode: sessionDecoder }),
+      apiCall(transport, { method: 'POST', path: '/api/sessions', body, decode: sessionDecoder }),
     deleteSession: (id) =>
-      transport.call('DELETE', `/api/sessions/${enc(id)}`, undefined, undefined, { decode: decodeVoid }),
+      apiCall(transport, {
+        method: 'DELETE',
+        path: `/api/sessions/${enc(id)}`,
+        decode: decodeVoid,
+      }),
     resumeLatest: (body = {}) =>
-      transport.call('POST', '/api/sessions/resume-latest', body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/sessions/resume-latest',
+        body,
         decode: sessionDecoder,
       }),
 
     closeSession: (id) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/close`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/close`,
         decode: decodeVoid,
       }),
     setModel: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/model`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/model`,
+        body,
         decode: sessionDecoder,
       }),
     setMode: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/mode`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/mode`,
+        body,
         decode: sessionDecoder,
       }),
     setEffort: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/effort`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/effort`,
+        body,
         decode: sessionDecoder,
       }),
     setConfig: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/config`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/config`,
+        body,
         decode: sessionDecoder,
       }),
     commands: (id) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/commands`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/commands`,
         decode: commandsDecoder,
       }),
     mcpServers: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/mcp${query({ refresh: opts.refresh ? 1 : undefined })}`,
-        undefined,
-        undefined,
-        { decode: mcpStatusDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/mcp`,
+        query: { refresh: opts.refresh ? 1 : undefined },
+        decode: mcpStatusDecoder,
+      }),
     prepareSession: (id, opts = {}) =>
-      transport.call(
-        'POST',
-        `/api/sessions/${enc(id)}/prepare${query({ warmup: opts.warmup ? 1 : undefined })}`,
-        undefined,
-        undefined,
-        { decode: sessionDecoder },
-      ),
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/prepare`,
+        query: { warmup: opts.warmup ? 1 : undefined },
+        decode: sessionDecoder,
+      }),
     fork: (id, body = {}) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/fork`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/fork`,
+        body,
         decode: sessionDecoder,
       }),
     compact: (id) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/compact`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/compact`,
         decode: compactionOutcomeDecoder,
       }),
     rollback: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/rollback`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/rollback`,
+        body,
         decode: decodeVoid,
       }),
     rename: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/rename`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/rename`,
+        body,
         decode: sessionDecoder,
       }),
     archive: (id, body = {}) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/archive`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/archive`,
+        body,
         decode: sessionDecoder,
       }),
     setWorkspace: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/workspace`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/workspace`,
+        body,
         decode: sessionDecoder,
       }),
     shell: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/shell`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/shell`,
+        body,
         decode: decodeVoid,
       }),
     stopTask: (id, taskId) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/tasks/${enc(taskId)}/stop`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/tasks/${enc(taskId)}/stop`,
         decode: decodeVoid,
       }),
     seen: (id) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/seen`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/seen`,
         decode: sessionDecoder,
       }),
     interrupt: (id) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/interrupt`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/interrupt`,
         decode: decodeVoid,
       }),
     steer: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/steer`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/steer`,
+        body,
         decode: decodeVoid,
       }),
     resume: (id) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/resume`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/resume`,
         decode: sessionDecoder,
       }),
     prompt: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/prompt`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/prompt`,
+        body,
         decode: promptAcceptedDecoder,
       }),
     view: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/view${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/view`,
+        query: {
           view: opts.view,
           grep: opts.grep,
           query: opts.query,
           lines: opts.lines,
           maxTokens: opts.maxTokens,
-        })}`,
-        undefined,
-        undefined,
-        { decode: viewDecoder },
-      ),
+        },
+        decode: viewDecoder,
+      }),
     recallPreview: (id, body) =>
-      transport.call('POST', `/api/sessions/${enc(id)}/recall/preview`, body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(id)}/recall/preview`,
+        body,
         decode: recallPreviewDecoder,
       }),
     recallConfig: () =>
-      transport.call('GET', '/api/recall/config', undefined, undefined, { decode: recallConfigDecoder }),
+      apiCall(transport, { method: 'GET', path: '/api/recall/config', decode: recallConfigDecoder }),
     updateRecallConfig: (body) =>
-      transport.call('PUT', '/api/recall/config', body, undefined, {
+      apiCall(transport, {
+        method: 'PUT',
+        path: '/api/recall/config',
+        body,
         decode: recallConfigDecoder,
       }),
     rebuildRecallIndex: () =>
-      transport.call('POST', '/api/recall/rebuild', {}, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/recall/rebuild',
+        body: {},
         decode: recallStatsDecoder,
       }),
     resolvePointer: (sessionId, startLine, endLine, projectionHeadSeq) =>
-      transport.call(
-        'POST',
-        `/api/sessions/${enc(sessionId)}/pointer`,
-        {
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/sessions/${enc(sessionId)}/pointer`,
+        body: {
           startLine,
           endLine,
           ...(projectionHeadSeq !== undefined ? { projectionHeadSeq } : {}),
         },
-        undefined,
-        { decode: pointerResolutionDecoder },
-      ),
+        decode: pointerResolutionDecoder,
+      }),
     messages: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/messages${query({
-          limit: opts.limit,
-          afterSeq: opts.afterSeq,
-          beforeSeq: opts.beforeSeq,
-          roles: opts.roles?.length ? opts.roles.join(',') : undefined,
-        })}`,
-        undefined,
-        undefined,
-        { decode: messagesDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/messages`,
+        query: messagesQuery(opts),
+        decode: messagesDecoder,
+      }),
     messagesSnapshot: async (id, opts = {}) => {
-      const { data, headers } = await transport.callWithHeaders<MessagesResponse>(
-        'GET',
-        `/api/sessions/${enc(id)}/messages${query({
-          limit: opts.limit,
-          afterSeq: opts.afterSeq,
-          beforeSeq: opts.beforeSeq,
-          roles: opts.roles?.length ? opts.roles.join(',') : undefined,
-        })}`,
-        undefined,
-        undefined,
-        { decode: messagesDecoder },
-      );
-      const rawSeq = Number(headers.get('x-dirijen-seq'));
+      const { data, headers } = await apiCallWithHeaders<MessagesResponse>(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/messages`,
+        query: messagesQuery(opts),
+        decode: messagesDecoder,
+      });
+      const rawSeq = Number(headers.get(MESSAGES_SEQ_HEADER));
       return {
         messages: data,
         seq: Number.isFinite(rawSeq) ? rawSeq : 0,
-        ...(headers.get('x-dirijen-truncated') === '1' ? { truncated: true } : {}),
+        ...(headers.get(MESSAGES_TRUNCATED_HEADER) === '1' ? { truncated: true } : {}),
       };
     },
     nativeHistory: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/history${query({ cursor: opts.cursor, limit: opts.limit })}`,
-        undefined,
-        undefined,
-        { decode: nativeHistoryDecoder },
-      ),
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/history`,
+        query: { cursor: opts.cursor, limit: opts.limit },
+        decode: nativeHistoryDecoder,
+      }),
     resumeNative: (body) =>
-      transport.call('POST', '/api/sessions/resume-native', body, undefined, {
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/sessions/resume-native',
+        body,
         decode: sessionDecoder,
       }),
     exportSession: (id, format = 'json') =>
-      transport.call('GET', `/api/sessions/${enc(id)}/export${query({ format })}`, undefined, true, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/export`,
+        query: { format },
+        asText: true,
         decode: decodeText,
       }),
     getDraft: (id) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/draft`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/draft`,
         decode: sessionDraftDecoder,
       }),
     saveDraft: (id, body) =>
-      transport.call('PUT', `/api/sessions/${enc(id)}/draft`, body, undefined, {
+      apiCall(transport, {
+        method: 'PUT',
+        path: `/api/sessions/${enc(id)}/draft`,
+        body,
         decode: sessionDraftDecoder,
       }),
     deleteDraft: (id) =>
-      transport.call('DELETE', `/api/sessions/${enc(id)}/draft`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'DELETE',
+        path: `/api/sessions/${enc(id)}/draft`,
         decode: decodeVoid,
       }),
     promptHistory: (opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/prompts/history${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/prompts/history',
+        query: {
           sessionId: opts.sessionId,
           workspaceId: opts.workspaceId,
           q: opts.q,
           limit: opts.limit,
-        })}`,
-        undefined,
-        undefined,
-        { decode: promptHistoryDecoder },
-      ),
+        },
+        decode: promptHistoryDecoder,
+      }),
   };
 }

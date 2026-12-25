@@ -1,14 +1,14 @@
 /**
  * DIRECT — exercises `packages/web-sdk/src/plugins/lifecycle-types.ts`
- * (`canTransition`).
+ * (`canTransition`, `isRunning`).
  *
  * State: `status` explores the plugin lifecycle FSM table.
- * Bounds: all 10 plugin lifecycle states.
+ * Bounds: all 11 plugin lifecycle states.
  * No constraints or symmetry reductions.
  * Exclusions: manager boot/hook execution, persistence, capability grants,
- * `satisfiesApiVersion` (uses `Bun.semver`, unavailable in TLA-ts's Node realm).
+ * `satisfiesApiVersion` (covered in lifecycle-guards.tla.ts).
  */
-import { canTransition } from '../src/plugins/lifecycle-types.ts';
+import { canTransition, isRunning } from '../src/plugins/lifecycle-types.ts';
 import type { PluginLifecycleState } from '../src/plugins/manifest.ts';
 
 let status: PluginLifecycleState = 'discovered';
@@ -44,3 +44,8 @@ export const errorCanOnlyRecoverOrDisable = () =>
     !canTransition('error', 'unloaded'));
 
 export const startedStateReachesActive = () => status !== 'starting' || canTransition('starting', 'active');
+
+export const runningPredicateMatchesStatus = () => {
+  const running = status === 'active' || status === 'degraded' || status === 'initialized';
+  return isRunning(status) === running && isRunning({ status }) === running;
+};

@@ -7,37 +7,194 @@
  */
 import { isRecord } from '../shared/primitives.ts';
 
-export const DEFAULT_BROWSER_SDK_SPECIFIERS = [
-  '@dirijen/web-sdk',
-  '@dirijen/web-sdk/contracts',
-  '@dirijen/web-sdk/display',
-  '@dirijen/web-sdk/ui',
-  '@dirijen/web-sdk/ui/utils',
-  '@dirijen/web-sdk/ui/format',
-  '@dirijen/web-sdk/client',
-  '@dirijen/web-sdk/client/hooks',
-  '@dirijen/web-sdk/client/runtime/responsive',
-  '@dirijen/web-sdk/client/plugins/react',
-  '@dirijen/web-sdk/plugins',
-] as const;
+/** Global installed by the host page that resolves shared browser modules. */
+export const HOST_MODULE_GLOBAL = '__DIRIJEN_HOST__';
 
-const SERVER_OR_NON_RUNTIME_SUBPATHS = new Set(['./server', './dev']);
+/** Package whose `exports` map is the single source for browser SDK host modules. */
+export const WEB_SDK_PACKAGE_NAME = '@dirijen/web-sdk';
 
-/** Derive the browser-external SDK subpaths from a parsed package.json value. */
-export function deriveBrowserSdkSpecifiersFromPackage(raw: unknown): string[] {
-  const exportsField = isRecord(raw) ? raw['exports'] : undefined;
-  const exportsMap = isRecord(exportsField) ? exportsField : {};
-  const out: string[] = [];
-  for (const key of Object.keys(exportsMap)) {
-    if (SERVER_OR_NON_RUNTIME_SUBPATHS.has(key)) continue;
-    if (key.includes('*') || key.endsWith('.css')) continue;
-    out.push(key === '.' ? '@dirijen/web-sdk' : `@dirijen/web-sdk/${key.slice(2)}`);
-  }
-  return out;
+/** A relative request alias that resolves to a host module specifier. */
+export interface HostModuleAliasRule {
+  /** Substring matched against the normalized importer path (e.g. a package name). */
+  readonly importerIncludes: string;
+  /** Regular-expression source matched against the requested specifier. */
+  readonly requestPattern: string;
 }
 
-export function isBrowserHostSpecifier(specifier: string, shimmedSpecifiers: ReadonlySet<string>): boolean {
-  return shimmedSpecifiers.has(specifier) || specifier.startsWith('@dirijen/web-sdk/client/hooks/');
+/** One module provided by the host page or externalized from plugin builds. */
+export interface HostModuleSpec {
+  /** Exact module specifier, or trailing `/*` wildcard for export subpaths. */
+  readonly specifier: string;
+  /** Keep exact specifiers external in plugin bundles. */
+  readonly external: boolean;
+  /** Rewrite browser imports to the host module shim. */
+  readonly browserShim: boolean;
+  /** Optional relative imports that alias onto this host module. */
+  readonly aliases?: readonly HostModuleAliasRule[];
+}
+
+/** Declarative policy for deriving host modules from `@dirijen/web-sdk` exports. */
+export interface HostModulePolicy {
+  readonly sdkPackageName: string;
+  /** SDK export subpaths never shimmed in browsers (`./server`, `./dev`). */
+  readonly nonBrowserExportSubpaths: readonly string[];
+  /** SDK export subpaths externalized for Bun builds but never browser-shimmed. */
+  readonly serverExternalExportSubpaths: readonly string[];
+  /** Non-SDK host modules shared with browser and server builds. */
+  readonly hostModules: readonly HostModuleSpec[];
+}
+
+export const HOST_MODULE_POLICY: HostModulePolicy = {
+  sdkPackageName: WEB_SDK_PACKAGE_NAME,
+  nonBrowserExportSubpaths: ['./server', './dev'],
+  serverExternalExportSubpaths: ['./server'],
+  hostModules: [
+    { specifier: 'react', external: true, browserShim: true },
+    { specifier: 'react-dom', external: true, browserShim: true },
+    { specifier: 'react-dom/client', external: true, browserShim: true },
+    { specifier: 'react/jsx-runtime', external: true, browserShim: true },
+    { specifier: 'react/jsx-dev-runtime', external: true, browserShim: true },
+    {
+      specifier: '@phosphor-icons/react/lib/context',
+      external: true,
+      browserShim: true,
+      aliases: [
+        {
+          importerIncludes: '@phosphor-icons/react',
+          requestPattern: String.raw`^\./context(?:\.es)?\.js$`,
+        },
+      ],
+    },
+  ],
+};
+
+/** Resolved host-module configuration shared by externals, shim regex, and aliases. */
+export interface HostModuleConfig {
+  readonly sdkPackageName: string;
+  readonly specs: readonly HostModuleSpec[];
+  /** Browser-safe SDK exports (excluding server/dev/css/wildcards per policy). */
+  readonly sdkBrowserSpecifiers: readonly string[];
+  /** Wildcard browser SDK specifiers derived from exports (e.g. `.../client/hooks/*`). */
+  readonly sdkBrowserPatterns: readonly string[];
+  /** SDK exports externalized for Bun builds only (e.g. `.../server`). */
+  readonly sdkServerSpecifiers: readonly string[];
+  /** Exact specifiers kept external in plugin builds. */
+  readonly externalSpecifiers: readonly string[];
+  /** Exact specifiers rewritten to the host module shim in browser bundles. */
+  readonly browserShimSpecifiers: readonly string[];
+  /** Wildcard specifiers rewritten to the host module shim in browser bundles. */
+  readonly browserShimPatterns: readonly string[];
+}
+
+function sdkSpecifierForExportKey(packageName: string, exportKey: string): string {
+  return exportKey === '.' ? packageName : `${packageName}/${exportKey.slice(2)}`;
+}
+
+function isExcludedWildcardExport(key: string, policy: HostModulePolicy): boolean {
+  return policy.nonBrowserExportSubpaths.some((subpath) => key.startsWith(`${subpath}/`));
+}
+
+/** Derive host-module config from a parsed `@dirijen/web-sdk/package.json` value. */
+export function deriveHostModuleConfigFromPackage(
+  raw: unknown,
+  policy: HostModulePolicy = HOST_MODULE_POLICY,
+): HostModuleConfig {
+  const exportsField = isRecord(raw) ? raw['exports'] : undefined;
+  const exportsMap = isRecord(exportsField) ? exportsField : {};
+  const sdkBrowserSpecifiers: string[] = [];
+  const sdkBrowserPatterns: string[] = [];
+  const sdkServerSpecifiers: string[] = [];
+  const derivedSpecs: HostModuleSpec[] = [];
+
+  for (const key of Object.keys(exportsMap)) {
+    if (key.includes('*')) {
+      if (!key.endsWith('/*') || key.endsWith('.css') || isExcludedWildcardExport(key, policy)) continue;
+      const pattern = sdkSpecifierForExportKey(policy.sdkPackageName, key);
+      sdkBrowserPatterns.push(pattern);
+      derivedSpecs.push({ specifier: pattern, external: false, browserShim: true });
+      continue;
+    }
+    if (key.endsWith('.css')) continue;
+    const specifier = sdkSpecifierForExportKey(policy.sdkPackageName, key);
+    if (policy.nonBrowserExportSubpaths.includes(key)) {
+      if (policy.serverExternalExportSubpaths.includes(key)) {
+        sdkServerSpecifiers.push(specifier);
+        derivedSpecs.push({ specifier, external: true, browserShim: false });
+      }
+      continue;
+    }
+    sdkBrowserSpecifiers.push(specifier);
+    derivedSpecs.push({ specifier, external: true, browserShim: true });
+  }
+
+  const specs = [...policy.hostModules, ...derivedSpecs];
+  const externalSpecifiers: string[] = [];
+  const browserShimSpecifiers: string[] = [];
+  const browserShimPatterns: string[] = [];
+  for (const spec of specs) {
+    if (spec.specifier.includes('*')) {
+      if (spec.browserShim) browserShimPatterns.push(spec.specifier);
+      continue;
+    }
+    if (spec.external) externalSpecifiers.push(spec.specifier);
+    if (spec.browserShim) browserShimSpecifiers.push(spec.specifier);
+  }
+
+  return {
+    sdkPackageName: policy.sdkPackageName,
+    specs,
+    sdkBrowserSpecifiers,
+    sdkBrowserPatterns,
+    sdkServerSpecifiers,
+    externalSpecifiers,
+    browserShimSpecifiers,
+    browserShimPatterns,
+  };
+}
+
+/** Browser SDK specifiers declared explicitly by package exports (no css/wildcards). */
+export function deriveBrowserSdkSpecifiersFromPackage(
+  raw: unknown,
+  policy: HostModulePolicy = HOST_MODULE_POLICY,
+): string[] {
+  return [...deriveHostModuleConfigFromPackage(raw, policy).sdkBrowserSpecifiers];
+}
+
+function matchesHostPattern(specifier: string, pattern: string): boolean {
+  return pattern.endsWith('/*') ? specifier.startsWith(pattern.slice(0, -1)) : specifier === pattern;
+}
+
+export function isBrowserHostSpecifier(specifier: string, config: HostModuleConfig): boolean {
+  return (
+    config.browserShimSpecifiers.includes(specifier) ||
+    config.browserShimPatterns.some((pattern) => matchesHostPattern(specifier, pattern))
+  );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Generate the bundler `onResolve` filter matching every configured browser host module. */
+export function hostModuleShimFilterSource(config: HostModuleConfig): string {
+  const alternatives = [
+    ...config.browserShimSpecifiers.map(escapeRegExp),
+    ...config.browserShimPatterns.map((pattern) =>
+      pattern.endsWith('/*') ? `${escapeRegExp(pattern.slice(0, -1))}.*` : escapeRegExp(pattern),
+    ),
+  ];
+  return `^(?:${alternatives.join('|')})$`;
+}
+
+export interface ResolvedHostModuleAliasRule extends HostModuleAliasRule {
+  readonly specifier: string;
+}
+
+/** Flatten configured alias rules into `(requestPattern, importerIncludes) -> specifier` entries. */
+export function hostModuleAliasRules(config: HostModuleConfig): readonly ResolvedHostModuleAliasRule[] {
+  return config.specs.flatMap((spec) =>
+    (spec.aliases ?? []).map((alias) => ({ ...alias, specifier: spec.specifier })),
+  );
 }
 
 export interface RawMetafileLike {

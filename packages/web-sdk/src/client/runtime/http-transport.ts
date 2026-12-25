@@ -1,29 +1,31 @@
 import { sleep } from '@dirijen/platform/sleep';
+import { decodeResponse } from './http-transport-decode.ts';
+import {
+  type AuthBroadcastChannelPort,
+  type AuthBroadcastMessage,
+  type ClientOptions,
+  DEFAULT_AUTH_CHANNEL_NAME,
+  DEFAULT_AUTH_LOCK_NAME,
+  DEFAULT_AUTH_PATH_PREFIX,
+  DEFAULT_AUTH_REFRESH_PATH,
+  DEFAULT_PROACTIVE_REFRESH_SKEW_MS,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  DEFAULT_UPLOAD_TIMEOUT_MS,
+  normalizeAuthPathPrefix,
+  resolveBroadcastChannel,
+  resolveLocksPort,
+  resolveTransportUrl,
+  sessionIdFromAccessToken,
+  sseReconnectDelayMs,
+} from './http-transport-options.ts';
 import { nextSseCursor, parseSseFrameData, splitSseFrames } from './sse-parse.ts';
 import { authRefreshDecoder } from './wire-core-schemas.ts';
-import { decodeUnknown, WireDecodeError, type WireDecoder } from './wire-decode.ts';
+import { decodeUnknown, type WireDecoder } from './wire-decode.ts';
 import { WireError } from './wire-error.ts';
 import { buildQueryString, type QueryParams } from './wire-url.ts';
 
+export * from './http-transport-options.ts';
 export { WireError } from './wire-error.ts';
-
-export interface ClientOptions {
-  /** Defaults to same-origin, which is the only supported topology (§8). */
-  baseUrl?: string;
-  /** Optional initial access token held in memory (never written to web storage). */
-  token?: string;
-  /** Injectable for tests. */
-  fetchImpl?: typeof fetch;
-  /** Invoked when a session expires or is logged out (across tabs too). */
-  onUnauthenticated?: () => void;
-  /** Per-request deadline (ms) for JSON calls; every call is bounded so a stalled network can never spin forever. Default 30s. */
-  requestTimeoutMs?: number;
-  /** Per-request deadline (ms) for uploads. Default 120s. */
-  uploadTimeoutMs?: number;
-}
-
-export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-export const DEFAULT_UPLOAD_TIMEOUT_MS = 120_000;
 
 import { type BoundedFetchHandle, readBoundedBody, timeoutError, withDeadline } from './http-deadline.ts';
 
@@ -102,7 +104,13 @@ export interface HttpTransport {
   tokenizedUrl(pathOrUrl: string): string;
   openSseStream<T>(opts: OpenSseStreamOptions<T>): EventStream;
   /** Open an authenticated response stream (for binary plugin transports). */
-  openBinaryStream(path: string, opts?: { readonly signal?: AbortSignal | undefined }): Promise<Response>;
+  openBinaryStream(
+    path: string,
+    opts?: {
+      readonly signal?: AbortSignal | undefined;
+      readonly headers?: Readonly<Record<string, string>> | undefined;
+    },
+  ): Promise<Response>;
   setAccessToken(token: string | null, expiresAt?: number | null): void;
   /**
    * Server-issued session id (`sid` claim, the refresh-token family) of the
@@ -116,107 +124,10 @@ export interface HttpTransport {
   notifyLoggedOut(): void;
 }
 
-/** Extract the `sid` claim from a JWT access token without verifying it. */
-function sessionIdFromAccessToken(token: string | null): string | null {
-  if (token === null) return null;
-  const parts = token.split('.');
-  const payloadPart = parts[1];
-  if (parts.length !== 3 || payloadPart === undefined || payloadPart === '') return null;
-  try {
-    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = `${base64}${'='.repeat((4 - (base64.length % 4)) % 4)}`;
-    const parsed: unknown = JSON.parse(globalThis.atob(padded));
-    if (parsed === null || typeof parsed !== 'object') return null;
-    const sid = (parsed as Record<string, unknown>)['sid'];
-    return typeof sid === 'string' && sid.trim() !== '' ? sid : null;
-  } catch {
-    return null;
-  }
-}
-
 export const enc = encodeURIComponent;
 
 export function query(params: QueryParams): string {
   return buildQueryString(params);
-}
-
-const MAX_BACKOFF_MS = 10_000;
-const PROACTIVE_REFRESH_SKEW_MS = 30_000;
-const AUTH_CHANNEL_NAME = 'dirijen-web:auth';
-const AUTH_LOCK_NAME = 'dirijen-web:auth-refresh';
-
-type AuthBroadcastMessage =
-  | { type: 'refreshed'; accessToken: string; expiresAt: number }
-  | { type: 'logged-out' };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function wireFailure(value: unknown): WireError | undefined {
-  if (!isRecord(value)) return undefined;
-  const error = value['error'];
-  if (!isRecord(error)) return undefined;
-  const code = error['code'];
-  const message = error['message'];
-  const hint = error['hint'];
-  if (typeof code !== 'string' || typeof message !== 'string') return undefined;
-  if (hint !== undefined && typeof hint !== 'string') return undefined;
-  return new WireError(0, code, message, hint);
-}
-
-function validate<T>(decoder: WireDecoder<T>, value: unknown, status: number): T {
-  try {
-    return decoder(value);
-  } catch (error) {
-    if (error instanceof WireDecodeError) {
-      throw new WireError(status, 'INVALID_RESPONSE', error.message);
-    }
-    throw error;
-  }
-}
-
-/** Decode an already-read body with a mandatory runtime decoder. */
-function decodeResponse<T>(
-  res: Response,
-  text: string,
-  asText: boolean,
-  decoder: WireDecoder<T>,
-): { data: T; headers: Headers } {
-  // A failure is the wire's error shape in every case, so decode it before
-  // deciding how to return a success.
-  if (!res.ok) {
-    let failure: unknown = null;
-    if (text !== '') {
-      try {
-        failure = JSON.parse(text);
-      } catch {
-        failure = text;
-      }
-    }
-    const shaped = wireFailure(failure);
-    if (shaped !== undefined) {
-      throw new WireError(res.status, shaped.code, shaped.message, shaped.hint);
-    }
-    throw new WireError(res.status, 'INTERNAL', typeof failure === 'string' ? failure : res.statusText);
-  }
-
-  if (res.status === 204 || res.status === 205) {
-    return { data: validate(decoder, undefined, res.status), headers: res.headers };
-  }
-  if (asText) {
-    return { data: validate(decoder, text, res.status), headers: res.headers };
-  }
-  if (text === '') {
-    return { data: validate(decoder, undefined, res.status), headers: res.headers };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new WireError(res.status, 'INVALID_RESPONSE', 'successful response was not valid JSON');
-  }
-  return { data: validate(decoder, parsed, res.status), headers: res.headers };
 }
 
 export function createHttpTransport(options: ClientOptions = {}): HttpTransport {
@@ -225,6 +136,16 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const uploadTimeoutMs = options.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
+  const now = options.clock?.now ?? options.now ?? Date.now;
+  const auth = options.auth ?? {};
+  const authPathPrefix = normalizeAuthPathPrefix(auth.pathPrefix ?? DEFAULT_AUTH_PATH_PREFIX);
+  const authRefreshPath = auth.refreshPath ?? DEFAULT_AUTH_REFRESH_PATH;
+  const authChannelName = auth.channelName === undefined ? DEFAULT_AUTH_CHANNEL_NAME : auth.channelName;
+  const authLockName = auth.lockName ?? DEFAULT_AUTH_LOCK_NAME;
+  const proactiveRefreshSkewMs = auth.proactiveRefreshSkewMs ?? DEFAULT_PROACTIVE_REFRESH_SKEW_MS;
+  const retryPolicy = options.retry ?? {};
+  const realm = options.realm;
+  const sleepImpl = realm?.sleep ?? sleep;
 
   /**
    * One bounded fetch attempt: the deadline stays live in the returned
@@ -285,32 +206,36 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
   let refreshPromise: Promise<boolean> | null = null;
   let refreshCounter = 0;
 
-  const channel: BroadcastChannel | null =
-    typeof window !== 'undefined' && typeof globalThis.BroadcastChannel === 'function'
-      ? new BroadcastChannel(AUTH_CHANNEL_NAME)
-      : null;
+  const readAccessToken = (): string | null =>
+    auth.getAccessToken !== undefined ? auth.getAccessToken() : accessToken;
+  const recordToken = (token: string | null, expiresAt: number | null): void => {
+    accessToken = token;
+    accessExpiresAt = expiresAt;
+    auth.onTokenChanged?.(token, expiresAt);
+  };
 
+  const channel: AuthBroadcastChannelPort | null = resolveBroadcastChannel(realm, authChannelName);
   if (channel !== null) {
-    channel.addEventListener('message', (event: MessageEvent<AuthBroadcastMessage>) => {
-      const msg = event.data;
+    channel.addEventListener('message', (event) => {
+      const msg = event.data as AuthBroadcastMessage | null | undefined;
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'refreshed' && typeof msg.accessToken === 'string') {
-        accessToken = msg.accessToken;
-        accessExpiresAt = typeof msg.expiresAt === 'number' ? msg.expiresAt : null;
+        recordToken(msg.accessToken, typeof msg.expiresAt === 'number' ? msg.expiresAt : null);
         refreshCounter += 1;
       } else if (msg.type === 'logged-out') {
-        accessToken = null;
-        accessExpiresAt = null;
+        recordToken(null, null);
         options.onUnauthenticated?.();
       }
     });
   }
 
-  const isAuthPath = (path: string): boolean => path.startsWith('/api/auth/');
+  const isAuthPath = (path: string): boolean => {
+    const withoutBase = baseUrl !== '' && path.startsWith(baseUrl) ? path.slice(baseUrl.length) : path;
+    return withoutBase.startsWith(authPathPrefix);
+  };
 
   const setAccessToken = (token: string | null, expiresAt: number | null = null): void => {
-    accessToken = token;
-    accessExpiresAt = expiresAt;
+    recordToken(token, expiresAt);
     if (token !== null && expiresAt !== null && channel !== null) {
       channel.postMessage({
         type: 'refreshed',
@@ -321,27 +246,55 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
   };
 
   const notifyLoggedOut = (): void => {
-    accessToken = null;
-    accessExpiresAt = null;
+    recordToken(null, null);
     if (channel !== null) {
       channel.postMessage({ type: 'logged-out' } satisfies AuthBroadcastMessage);
     }
   };
 
-  const authHeaders = (): Record<string, string> =>
-    accessToken === null ? {} : { authorization: `Bearer ${accessToken}` };
+  const authHeaders = (): Record<string, string> => {
+    const token = readAccessToken();
+    return token === null ? {} : { authorization: `Bearer ${token}` };
+  };
+
+  const refreshUrl = resolveTransportUrl(baseUrl, authRefreshPath);
 
   const executeRefresh = async (silent: boolean): Promise<boolean> => {
     const startCounter = refreshCounter;
 
+    const failRefresh = (): false => {
+      recordToken(null, null);
+      if (!silent) options.onUnauthenticated?.();
+      return false;
+    };
+
     const perform = async (): Promise<boolean> => {
       // Another tab may have already completed rotation while we waited on the lock.
-      if (refreshCounter !== startCounter && accessToken !== null) {
+      if (refreshCounter !== startCounter && readAccessToken() !== null) {
         return true;
+      }
+      if (auth.refresh !== undefined) {
+        const deadline = withDeadline(requestTimeoutMs);
+        try {
+          const result = await auth.refresh({
+            url: refreshUrl,
+            silent,
+            requestTimeoutMs,
+            signal: deadline.signal,
+          });
+          if (result === null) return failRefresh();
+          setAccessToken(result.accessToken, result.expiresAt);
+          refreshCounter += 1;
+          return true;
+        } catch {
+          return false;
+        } finally {
+          deadline.cleanup();
+        }
       }
       try {
         const handle = await fetchBounded(
-          `${baseUrl}/api/auth/refresh`,
+          refreshUrl,
           {
             method: 'POST',
             credentials: 'same-origin',
@@ -351,21 +304,13 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
           requestTimeoutMs,
         );
         try {
-          if (!handle.response.ok) {
-            accessToken = null;
-            accessExpiresAt = null;
-            if (!silent) options.onUnauthenticated?.();
-            return false;
-          }
+          if (!handle.response.ok) return failRefresh();
           const raw: unknown = await readBoundedBody(handle, async () => handle.response.json());
           let parsed: ReturnType<typeof authRefreshDecoder>;
           try {
             parsed = authRefreshDecoder(raw);
           } catch {
-            accessToken = null;
-            accessExpiresAt = null;
-            if (!silent) options.onUnauthenticated?.();
-            return false;
+            return failRefresh();
           }
           setAccessToken(parsed.accessToken, parsed.expiresAt);
           refreshCounter += 1;
@@ -378,18 +323,9 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
       }
     };
 
-    const locks = ((): Navigator['locks'] | undefined => {
-      // Browser-only Web Locks path (the same `window` gate used by the auth
-      // BroadcastChannel above); embedded/Node realms expose partial navigators.
-      if (typeof window === 'undefined' || typeof globalThis.navigator === 'undefined') return undefined;
-      try {
-        return globalThis.navigator.locks;
-      } catch {
-        return undefined;
-      }
-    })();
-    if (locks && typeof locks.request === 'function') {
-      return locks.request(AUTH_LOCK_NAME, perform);
+    const locks = resolveLocksPort(realm);
+    if (locks !== null) {
+      return locks.request(authLockName, perform);
     }
     return perform();
   };
@@ -405,16 +341,12 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
 
   const ensureFreshBeforeRequest = async (path: string): Promise<void> => {
     if (isAuthPath(path) || accessExpiresAt === null) return;
-    if (Date.now() >= accessExpiresAt - PROACTIVE_REFRESH_SKEW_MS) {
+    if (now() >= accessExpiresAt - proactiveRefreshSkewMs) {
       await refreshSession({ silent: false });
     }
   };
 
-  const resolveUrl = (pathOrUrl: string): string => {
-    if (!pathOrUrl) return pathOrUrl;
-    if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) return pathOrUrl;
-    return `${baseUrl}${pathOrUrl}`;
-  };
+  const resolveUrl = (pathOrUrl: string): string => resolveTransportUrl(baseUrl, pathOrUrl);
 
   const withAuthorizedRetry = async <T>(args: {
     readonly path: string;
@@ -545,14 +477,21 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
 
   async function openBinaryStream(
     path: string,
-    opts: { readonly signal?: AbortSignal | undefined } = {},
+    opts: {
+      readonly signal?: AbortSignal | undefined;
+      readonly headers?: Readonly<Record<string, string>> | undefined;
+    } = {},
   ): Promise<Response> {
     // Streaming responses keep the caller-owned abort signal for their whole
     // lifetime; only auth retry, URL resolution, and error decoding are shared.
     const response = await fetchAuthorizedResponse(path, () => ({
       method: 'GET',
       credentials: 'same-origin',
-      headers: { accept: 'application/octet-stream', ...authHeaders() },
+      headers: {
+        accept: 'application/octet-stream',
+        ...opts.headers,
+        ...authHeaders(),
+      },
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     }));
     if (!response.ok) {
@@ -629,8 +568,8 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
 
         if (state.closed) return;
 
-        const wait = Math.min(MAX_BACKOFF_MS, 250 * 2 ** Math.min(state.attempt, 6));
-        await sleep(wait, controller.signal).catch(() => undefined);
+        const wait = sseReconnectDelayMs(state.attempt, retryPolicy);
+        await sleepImpl(wait, controller.signal).catch(() => undefined);
       }
     };
 
@@ -659,7 +598,7 @@ export function createHttpTransport(options: ClientOptions = {}): HttpTransport 
     openSseStream,
     openBinaryStream,
     setAccessToken,
-    sessionId: () => sessionIdFromAccessToken(accessToken),
+    sessionId: () => sessionIdFromAccessToken(readAccessToken()),
     refreshSession,
     notifyLoggedOut,
   };

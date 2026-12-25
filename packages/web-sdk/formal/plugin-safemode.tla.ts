@@ -1,7 +1,8 @@
 /**
  * DIRECT — exercises `packages/web-sdk/src/plugins/lifecycle.ts`
- * (`PluginLifecycleManager` with `safeMode: true`: `boot`, `enable`, `disable`)
- * against the real `lifecycle-types.ts` FSM.
+ * (`PluginLifecycleManager` with `safeMode: true`: `boot`, `enable`, `disable`,
+ * `registerPlugin`) against the real `lifecycle-types.ts` FSM and shared
+ * `assertActivatable` guard.
  *
  * State: booted flag, last action/id/outcome, before/after status+enabled of
  * the acted plugin, persisted store records, context settings.
@@ -9,10 +10,10 @@
  * enabled and bootable; action ids cover both. `Date.now` is pinned to `0` so
  * `persist()` is deterministic.
  * No constraints or symmetry reductions.
- * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch (`Bun.semver`
- * unavailable in TLA-ts's Node realm), non-safe-mode behavior (separate
- * `plugin-manager.tla.ts`), `registerPlugin`, `reorder`, `remove`, `shutdown`,
- * real module loading, disposer callbacks, HTTP transport.
+ * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch (covered in
+ * `lifecycle-guards.tla.ts`), non-safe-mode behavior (separate
+ * `plugin-manager.tla.ts`), `reorder`, `remove`, `shutdown`, real module
+ * loading, disposer callbacks, HTTP transport.
  */
 import { PluginLifecycleManager } from '../src/plugins/lifecycle.ts';
 import type {
@@ -25,7 +26,7 @@ import type { ResolvedPlugin } from '../src/plugins/resolver.ts';
 import type { PluginServerContext } from '../src/server/context.ts';
 
 type Id = 'builtin' | 'user';
-type ActionName = 'none' | 'boot' | 'enable' | 'disable';
+type ActionName = 'none' | 'boot' | 'enable' | 'disable' | 'register';
 type Outcome = 'none' | 'ok' | 'rejected_safe_mode' | 'rejected_not_found' | 'rejected_invalid_state';
 type StatusOrNone = PluginLifecycleState | 'none';
 
@@ -52,38 +53,37 @@ const context = {
   },
 } as PluginServerContext;
 
-const plugins: readonly ResolvedPlugin[] = [
-  {
+const builtinPlugin: ResolvedPlugin = {
+  id: 'builtin',
+  layer: 'builtin',
+  layerRank: 1,
+  priority: 0,
+  root: '/tmp/builtin',
+  source: 'builtin',
+  status: 'ok',
+  manifest: {
     id: 'builtin',
-    layer: 'builtin',
-    layerRank: 1,
-    priority: 0,
-    root: '/tmp/builtin',
-    source: 'builtin',
-    status: 'ok',
-    manifest: {
-      id: 'builtin',
-      displayName: 'Builtin',
-      apiVersion: '*',
-      capabilities: [],
-    },
+    displayName: 'Builtin',
+    apiVersion: '*',
+    capabilities: [],
   },
-  {
+};
+const userPlugin: ResolvedPlugin = {
+  id: 'user',
+  layer: 'user',
+  layerRank: 3,
+  priority: 0,
+  root: '/tmp/user',
+  source: 'user',
+  status: 'ok',
+  manifest: {
     id: 'user',
-    layer: 'user',
-    layerRank: 3,
-    priority: 0,
-    root: '/tmp/user',
-    source: 'user',
-    status: 'ok',
-    manifest: {
-      id: 'user',
-      displayName: 'User',
-      apiVersion: '*',
-      capabilities: [],
-    },
+    displayName: 'User',
+    apiVersion: '*',
+    capabilities: [],
   },
-];
+};
+const plugins: readonly ResolvedPlugin[] = [builtinPlugin, userPlugin];
 
 const loader: PluginServerModuleLoader = async () => ({ onLoad: () => {}, onStart: () => {} });
 
@@ -116,6 +116,7 @@ const enableErrorOutcome = (error: unknown): Outcome => {
 };
 
 let booted = false;
+let registered = false;
 let lastAction: ActionName = 'none';
 let lastId: Id | 'none' = 'none';
 let lastOutcome: Outcome = 'none';
@@ -146,6 +147,23 @@ export const enable = async (id: Id) => {
   } catch (error) {
     lastOutcome = enableErrorOutcome(error);
   }
+  const after = manager.get(id);
+  lastStatusAfter = after.status;
+  lastEnabledAfter = after.enabled;
+};
+
+export const register = async (id: Id) => {
+  if (!booted || registered) return;
+  registered = true;
+  const before = manager.get(id);
+  lastAction = 'register';
+  lastId = id;
+  lastStatusBefore = before.status;
+  lastEnabledBefore = before.enabled;
+  const resolved = id === 'builtin' ? builtinPlugin : userPlugin;
+  const snapshot = await manager.registerPlugin(resolved);
+  lastOutcome =
+    snapshot.status === 'active' || snapshot.status === 'disabled' ? 'ok' : 'rejected_invalid_state';
   const after = manager.get(id);
   lastStatusAfter = after.status;
   lastEnabledAfter = after.enabled;
@@ -202,4 +220,14 @@ export const disableLeavesPluginDisabled = () => {
   if (lastId === 'none') return true;
   const snapshot = manager.get(lastId);
   return snapshot.status === 'disabled' && snapshot.enabled === false;
+};
+
+export const registeredNonBuiltinIsDisabledInSafeMode = () => {
+  if (lastAction !== 'register' || lastId !== 'user') return true;
+  return manager.get('user').status === 'disabled';
+};
+
+export const registeredBuiltinActivatesInSafeMode = () => {
+  if (lastAction !== 'register' || lastId !== 'builtin') return true;
+  return manager.get('builtin').status === 'active';
 };

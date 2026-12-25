@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as v from 'valibot';
 import {
   createPluginSettingsAccess,
+  createPluginSettingsStore,
   createPluginStorageAccess,
   hydratePluginSettings,
 } from '../src/client/plugins/storage.ts';
@@ -97,4 +98,97 @@ test('plugin KV reads are schema/codec aware and reject malformed payloads', asy
   await storage.set('good-remote', { count: 5 }, 'global');
   assert.deepEqual(await storage.load('good-remote', 'global', countSchema), { count: 5 });
   assert.equal(await storage.load('good-remote', 'global', decodeCount), 5);
+});
+
+test('plugin settings and KV route through narrow PluginsApi slices instead of raw call URLs', async () => {
+  const events: string[] = [];
+  const store = createPluginSettingsStore();
+  const plugins = {
+    saveSettings: async (id: string, settings: Record<string, unknown>) => {
+      events.push(`save:${id}:${String(settings.theme)}`);
+      return { plugin: null } as never;
+    },
+    kvGet: async (id: string, opts?: { readonly scope?: string; readonly key?: string }) => {
+      events.push(`get:${id}:${opts?.scope ?? 'global'}:${opts?.key ?? ''}`);
+      return { scope: (opts?.scope ?? 'global') as never, key: opts?.key ?? '', value: 'from-port' };
+    },
+    kvSet: async (
+      id: string,
+      body: { readonly scope?: string; readonly key: string; readonly value: unknown },
+    ) => {
+      events.push(`set:${id}:${body.scope ?? 'global'}:${body.key}:${String(body.value)}`);
+      return { scope: (body.scope ?? 'global') as never, key: body.key, value: body.value };
+    },
+    kvDelete: async (id: string, opts: { readonly scope?: string; readonly key: string }) => {
+      events.push(`delete:${id}:${opts.scope ?? 'global'}:${opts.key}`);
+      return { deleted: true };
+    },
+  };
+  const poisonedClient = {
+    call: async () => {
+      throw new Error('raw call fallback must not be used when PluginsApi slices exist');
+    },
+  };
+
+  const settings = createPluginSettingsAccess({
+    pluginId: 'port-plugin',
+    settings: store,
+    plugins,
+    client: poisonedClient,
+    registerDisposer: () => {},
+  });
+  await settings.update({ theme: 'dark' });
+  assert.deepEqual(settings.get(), { theme: 'dark' });
+
+  const storage = createPluginStorageAccess({
+    pluginId: 'port-plugin',
+    allowedRemote: () => true,
+    plugins,
+    client: poisonedClient,
+    localStorage: createMemoryStorage(),
+    registerDisposer: () => {},
+  });
+  assert.equal(await storage.load('k', 'session:s1'), 'from-port');
+  await storage.set('k', 'v', 'session:s1');
+  await storage.delete('k', 'session:s1');
+  assert.deepEqual(events, [
+    'save:port-plugin:dark',
+    'get:port-plugin:session:s1:k',
+    'set:port-plugin:session:s1:k:v',
+    'delete:port-plugin:session:s1:k',
+  ]);
+});
+
+test('plugin KV delete attaches SSE listener for remote scopes', async () => {
+  let subscriptions = 0;
+  let disposed = 0;
+  const plugins = {
+    saveSettings: async () => ({ plugin: null }) as never,
+    kvGet: async () => ({ scope: 'global' as const, key: 'k', value: undefined }),
+    kvSet: async () => ({ scope: 'global' as const, key: 'k', value: undefined }),
+    kvDelete: async () => ({ deleted: true }),
+  };
+  const storage = createPluginStorageAccess({
+    pluginId: 'delete-sse-plugin',
+    allowedRemote: () => true,
+    plugins,
+    events: {
+      subscribe: () => {
+        subscriptions += 1;
+        return () => {
+          disposed += 1;
+        };
+      },
+    },
+    localStorage: createMemoryStorage(),
+    registerDisposer: (fn) => {
+      void fn;
+    },
+  });
+
+  await storage.delete('k', 'local');
+  assert.equal(subscriptions, 0);
+  await storage.delete('k', 'global');
+  assert.equal(subscriptions, 1);
+  assert.equal(disposed, 0);
 });

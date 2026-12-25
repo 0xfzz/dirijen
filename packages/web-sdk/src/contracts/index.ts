@@ -17,3 +17,6 @@ export * from './plugins.ts';
 export * from './prompt-block.ts';
 export * from './prompt-reference.ts';
 export * from './prompt-reference-kinds.ts';
+export * from './slot-context.ts';
+export * from './version.ts';
+export * from './vocabularies.ts';

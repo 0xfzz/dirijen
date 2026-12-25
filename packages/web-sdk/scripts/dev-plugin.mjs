@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { watchPlugin } from '../src/dev/index.ts';
+import { readPluginManifestResult } from '../src/plugins/manifest-reader.ts';
 
 function readArg(flag) {
   const idx = process.argv.indexOf(flag);
@@ -13,6 +14,8 @@ const root = resolve(
 );
 const serverUrl = readArg('--server') ?? process.env.DIRIJEN_DEV_SERVER;
 const watchMode = process.argv.includes('--watch');
+const manifest = (await readPluginManifestResult(root)).manifest;
+if (manifest) console.log(`[plugin:dev] ${manifest.id} (${manifest.displayName})`);
 
 if (!watchMode) {
   const { buildPlugin } = await import('../src/dev/index.ts');

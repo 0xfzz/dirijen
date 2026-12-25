@@ -2,6 +2,7 @@ import { resolveAttachmentMediaType, type UploadedAttachment } from '../../contr
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 import { uploadedAttachmentDecoder } from '../runtime/wire-core-schemas.ts';
 import { decodeVoid } from '../runtime/wire-decode.ts';
+import { apiCall } from './call.ts';
 
 export interface AttachmentsApi {
   uploadAttachment(
@@ -30,7 +31,7 @@ export function createAttachmentsApi(transport: HttpTransport): AttachmentsApi {
       );
     },
     deleteAttachment: (id) =>
-      transport.call('DELETE', `/api/attachments/${enc(id)}`, undefined, undefined, { decode: decodeVoid }),
+      apiCall(transport, { method: 'DELETE', path: `/api/attachments/${enc(id)}`, decode: decodeVoid }),
     attachmentUrl: (path) => transport.tokenizedUrl(path),
   };
 }

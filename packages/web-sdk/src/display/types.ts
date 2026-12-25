@@ -61,9 +61,31 @@ export type DisplaySurface =
   | 'toast'
   | 'status-bar'
   | 'crew-stage'
-  | 'crew-dock';
+  | 'crew-dock'
+  | `plugin.${string}`;
 
 export type DisplayTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+/** Error event reported by display adapters, node renderers, and actions. */
+export interface DisplayErrorEvent {
+  readonly pluginId?: string;
+  readonly error: Error;
+}
+
+export type DisplayErrorHandler = (event: DisplayErrorEvent) => void;
+
+/** Rendering hooks that let a host refine built-in display primitives. */
+export interface DisplayRenderEnhancers {
+  readonly renderMarkdown?: (content: string) => ReactNode;
+  readonly renderCodeLine?: (line: string, language: string) => ReactNode;
+  readonly renderDiff?: (props: {
+    readonly patch?: string | undefined;
+    readonly oldText?: string | undefined;
+    readonly newText?: string | undefined;
+    readonly path?: string | undefined;
+    readonly compact: boolean;
+  }) => ReactNode;
+}
 
 /** The raw input a translator receives. `payload` is domain-specific. */
 export interface DisplayInput<TPayload = unknown> {
@@ -94,63 +116,124 @@ export interface DisplayContext {
   readonly linkedDiffs?: readonly DisplayLinkedDiff[];
 }
 
-/** A declarative, theme-token-aware UI primitive. */
-export type DisplayNode =
-  | { readonly type: 'text'; readonly text: string; readonly mono?: boolean }
-  | { readonly type: 'markdown'; readonly content: string }
-  | {
-      readonly type: 'code';
-      readonly code: string;
-      readonly language?: string;
-      readonly filename?: string;
-    }
-  | {
-      readonly type: 'diff';
-      readonly oldText?: string;
-      readonly newText?: string;
-      readonly patch?: string;
-      readonly path?: string;
-    }
-  | {
-      readonly type: 'facts';
-      readonly items: ReadonlyArray<{ label: string; value: string; mono?: boolean }>;
-    }
-  | {
-      readonly type: 'table';
-      readonly columns: readonly string[];
-      readonly rows: readonly (readonly string[])[];
-    }
-  | {
-      readonly type: 'status';
-      readonly label: string;
-      readonly tone: DisplayTone;
-      readonly pulse?: boolean;
-    }
-  | {
-      readonly type: 'card';
-      readonly title?: string;
-      readonly description?: string;
-      readonly children: readonly DisplayNode[];
-    }
-  | {
-      readonly type: 'group';
-      readonly direction?: 'row' | 'col';
-      readonly gap?: 'sm' | 'md';
-      readonly children: readonly DisplayNode[];
-    }
-  | {
-      readonly type: 'media';
-      readonly kind: 'image' | 'audio' | 'video' | 'pdf';
-      readonly url: string;
-      readonly name: string;
-    }
-  | { readonly type: 'custom'; readonly render: (ctx: DisplayRenderContext) => ReactNode };
+/**
+ * Built-in declarative, theme-token-aware UI primitives. Plugins can add new
+ * node kinds by augmenting `DisplayNodeTypeMap` and registering a matching
+ * renderer through a node-renderer registry; the `custom` escape hatch remains
+ * for one-off inline React rendering.
+ */
+export interface DisplayNodeTypeMap {
+  text: { readonly type: 'text'; readonly text: string; readonly mono?: boolean };
+  markdown: { readonly type: 'markdown'; readonly content: string };
+  code: {
+    readonly type: 'code';
+    readonly code: string;
+    readonly language?: string;
+    readonly filename?: string;
+  };
+  diff: {
+    readonly type: 'diff';
+    readonly oldText?: string;
+    readonly newText?: string;
+    readonly patch?: string;
+    readonly path?: string;
+  };
+  facts: {
+    readonly type: 'facts';
+    readonly items: ReadonlyArray<{ label: string; value: string; mono?: boolean }>;
+  };
+  table: {
+    readonly type: 'table';
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+  };
+  status: {
+    readonly type: 'status';
+    readonly label: string;
+    readonly tone: DisplayTone;
+    readonly pulse?: boolean;
+  };
+  card: {
+    readonly type: 'card';
+    readonly title?: string;
+    readonly description?: string;
+    readonly children: readonly DisplayNode[];
+  };
+  group: {
+    readonly type: 'group';
+    readonly direction?: 'row' | 'col';
+    readonly gap?: 'sm' | 'md';
+    readonly children: readonly DisplayNode[];
+  };
+  media: {
+    readonly type: 'media';
+    readonly kind: 'image' | 'audio' | 'video' | 'pdf';
+    readonly url: string;
+    readonly name: string;
+  };
+  custom: { readonly type: 'custom'; readonly render: (ctx: DisplayRenderContext) => ReactNode };
+}
+
+export type DisplayNodeType = keyof DisplayNodeTypeMap;
+
+export type DisplayNode = DisplayNodeTypeMap[DisplayNodeType];
 
 export interface DisplayRenderContext {
   readonly input: DisplayInput;
   readonly unit: DisplayUnit;
   readonly compact: boolean;
 }
+
+export interface DisplayNodeRendererProps<TNode = DisplayNode> {
+  readonly node: TNode;
+  readonly ctx: DisplayRenderContext;
+  readonly enhancers: DisplayRenderEnhancers;
+  readonly renderNodes: (nodes: readonly DisplayNode[]) => ReactNode;
+}
+
+export type DisplayNodeRenderer<TNode = DisplayNode> = (props: DisplayNodeRendererProps<TNode>) => ReactNode;
+
+export interface DisplayNodeRendererRegistration {
+  readonly renderer: DisplayNodeRenderer;
+  readonly pluginId?: string;
+}
+
+export interface DisplayNodeRendererRegistrationOptions {
+  readonly pluginId?: string;
+}
+
+export interface DisplayNodeRendererRegisterRequest extends DisplayNodeRendererRegistration {
+  readonly type: string;
+}
+
+export type DisplayNodeRendererEntry = DisplayNodeRenderer | DisplayNodeRendererRegistration;
+
+export type DisplayNodeRendererMap = Readonly<Record<string, DisplayNodeRendererEntry>>;
+
+export type DisplayNodeRendererMapLike =
+  | DisplayNodeRendererMap
+  | ReadonlyMap<string, DisplayNodeRendererEntry>;
+
+export interface DisplayNodeRendererRegistry {
+  get(type: string): DisplayNodeRenderer | undefined;
+  resolve(type: string): DisplayNodeRendererRegistration | undefined;
+  has(type: string): boolean;
+  listTypes(): readonly string[];
+  register(
+    type: string,
+    renderer: DisplayNodeRenderer,
+    options?: DisplayNodeRendererRegistrationOptions,
+  ): () => void;
+  register(request: DisplayNodeRendererRegisterRequest): () => void;
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): number;
+}
+
+export type DisplayNodeRenderersSource = DisplayNodeRendererRegistry | DisplayNodeRendererMapLike;
+
+export type DisplayNodeRenderersInitial =
+  | DisplayNodeRenderersSource
+  | readonly DisplayNodeRendererRegisterRequest[];
 
 export interface DisplayAction {
   readonly id: string;

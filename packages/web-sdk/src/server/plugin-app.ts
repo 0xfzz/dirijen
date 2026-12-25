@@ -1,8 +1,9 @@
 import { errorMessage } from '@dirijen/protocol';
 import { Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { pluginApiBase } from '../plugins/plugin-paths.ts';
 import { HttpError } from '../shared/http-error.ts';
 import type { PluginServerContext } from './context.ts';
+import { toWireErrorResponse } from './http.ts';
 
 export interface PluginAppOptions {
   /** Optional hook for logging unexpected route failures. */
@@ -17,20 +18,12 @@ export interface PluginAppOptions {
 export function createPluginApp(options: PluginAppOptions = {}): Hono {
   const app = new Hono();
   app.onError((error, c) => {
-    if (error instanceof HttpError) {
-      return c.json(
-        {
-          error: {
-            code: error.code,
-            message: error.message,
-            ...(error.hint !== undefined ? { hint: error.hint } : {}),
-          },
-        },
-        error.status as ContentfulStatusCode,
-      );
+    if (!(error instanceof HttpError)) options.onError?.(error);
+    const shaped = toWireErrorResponse(error);
+    if (shaped.headers !== undefined) {
+      for (const [name, value] of Object.entries(shaped.headers)) c.header(name, value);
     }
-    options.onError?.(error);
-    return c.json({ error: { code: 'INTERNAL', message: 'Internal error' } }, 500);
+    return c.json(shaped.body, shaped.status);
   });
   return app;
 }
@@ -59,7 +52,7 @@ export function mountPluginRoutes(
 ): string {
   const id = pluginId.trim();
   if (id === '') throw new HttpError(400, 'INVALID_BODY', 'plugin id is required to mount routes');
-  const path = `/api/plugins/${id}`;
+  const path = pluginApiBase(id);
   ctx.routes?.mount(path, app);
   ctx.log?.info(`${options.label ?? id} routes mounted at ${path}`);
   return path;

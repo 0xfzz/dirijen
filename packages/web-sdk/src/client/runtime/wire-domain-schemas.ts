@@ -1,22 +1,27 @@
 import * as v from 'valibot';
 import { commandSchema, mcpServerStatusSchema, modelSchema, quotaWindowSchema } from './wire-core-schemas.ts';
 import { schemaDecoder } from './wire-decode.ts';
+import {
+  attentionKindSchema,
+  attentionOutcomeTypeSchema,
+  boolean,
+  effortLevelSchema,
+  kvScopeSchema,
+  nullableStr,
+  num,
+  onNoAnswerSchema,
+  permissionModeSchema,
+  pluginCapabilitySchema,
+  pluginLayerSchema,
+  pluginLifecycleStateSchema,
+  pluginSettingTypeSchema,
+  pluginSourceTypeSchema,
+  recordUnknown,
+  str,
+  strArray,
+} from './wire-primitives.ts';
 
 export { loginResultDecoder } from './wire-core-schemas.ts';
-
-import type { PluginKvScopeKey } from '../../contracts/plugins.ts';
-
-const str = v.string();
-const kvScope = v.custom<PluginKvScopeKey>(
-  (value) =>
-    typeof value === 'string' &&
-    (value === 'global' || value.startsWith('workspace:') || value.startsWith('session:')),
-);
-const num = v.number();
-const boolean = v.boolean();
-const strArray = v.array(str);
-const recordUnknown = v.record(str, v.unknown());
-const nullableStr = v.nullable(str);
 
 const integrationStatusSchema = v.object({
   id: str,
@@ -30,19 +35,8 @@ const integrationStatusSchema = v.object({
 
 const attentionCapabilitiesSchema = v.object({
   structured: boolean,
-  kinds: v.array(v.picklist(['permission', 'question', 'form', 'plan', 'auth', 'trust', 'limit'])),
-  outcomes: v.array(
-    v.picklist([
-      'selected',
-      'answers',
-      'submitted',
-      'approved',
-      'rejected',
-      'cancelled',
-      'timed_out',
-      'deferred',
-    ]),
-  ),
+  kinds: v.array(attentionKindSchema),
+  outcomes: v.array(attentionOutcomeTypeSchema),
   persistence: v.picklist(['none', 'session', 'project', 'global']),
   policyBinding: boolean,
   policyIntercept: boolean,
@@ -68,8 +62,11 @@ const capabilitiesSchema = v.looseObject({
   tasks: v.exactOptional(boolean),
 });
 
+const authModeSchema = v.picklist(['api-key', 'oauth-personal', 'cloud', 'none']);
+const adapterSourceSchema = v.picklist(['builtin', 'cli', 'workspace', 'user', 'npm', 'plugin']);
+
 const authProfileSchema = v.object({
-  allowed: v.array(v.picklist(['api-key', 'oauth-personal', 'cloud', 'none'])),
+  allowed: v.array(authModeSchema),
   orchestratorConsumerOAuth: v.picklist(['allowed', 'discouraged', 'prohibited']),
   requiresUnmodifiedBinary: boolean,
 });
@@ -77,7 +74,7 @@ const authProfileSchema = v.object({
 const authStateSchema = v.variant('state', [
   v.object({
     state: v.literal('authenticated'),
-    mode: v.picklist(['api-key', 'oauth-personal', 'cloud', 'none']),
+    mode: authModeSchema,
     account: v.exactOptional(str),
     provider: v.exactOptional(str),
   }),
@@ -90,12 +87,6 @@ const probeResultSchema = v.variant('installed', [
   v.object({ installed: v.literal(true), binary: str, version: str, auth: authStateSchema }),
 ]);
 
-const permissionModeSchema = v.object({
-  id: str,
-  name: v.exactOptional(str),
-  detail: v.exactOptional(str),
-});
-const effortLevelSchema = v.object({ id: str, name: v.exactOptional(str) });
 const iconUrlsSchema = v.object({ light: str, dark: str });
 
 const adapterInfoSchema = v.object({
@@ -107,9 +98,9 @@ const adapterInfoSchema = v.object({
   capabilities: capabilitiesSchema,
   auth: authProfileSchema,
   attention: attentionCapabilitiesSchema,
-  onNoAnswer: v.exactOptional(v.picklist(['deny', 'cancel', 'defer', 'allow_once'])),
+  onNoAnswer: v.exactOptional(onNoAnswerSchema),
   probe: v.nullable(probeResultSchema),
-  source: v.picklist(['builtin', 'cli', 'workspace', 'user', 'npm', 'plugin']),
+  source: adapterSourceSchema,
   models: v.object({ selectable: boolean, listable: boolean }),
   quota: v.object({ reportable: boolean }),
   session: v.object({ longLived: boolean, importable: boolean, history: boolean }),
@@ -123,7 +114,7 @@ export const decoratedAdapterInfoSchema = v.looseObject({
 });
 
 const settingPropertySchema = v.looseObject({
-  type: v.picklist(['string', 'number', 'integer', 'boolean', 'array']),
+  type: pluginSettingTypeSchema,
   title: v.exactOptional(str),
   description: v.exactOptional(str),
   default: v.exactOptional(v.unknown()),
@@ -150,7 +141,7 @@ const managedAdapterSnapshotSchema = v.object({
   description: v.exactOptional(str),
   version: str,
   contractVersion: num,
-  source: v.picklist(['builtin', 'cli', 'workspace', 'user', 'npm', 'plugin']),
+  source: adapterSourceSchema,
   sourcePath: str,
   enabled: boolean,
   status: v.picklist(['active', 'disabled', 'error']),
@@ -194,50 +185,19 @@ const adapterIntegrationsResponseSchema = v.object({
   ),
 });
 
-const pluginCapability = v.picklist([
-  'display:translate',
-  'ui:slots',
-  'ui:override',
-  'ui:pages',
-  'ui:contribute',
-  'composer:providers',
-  'theme:register',
-  'commands:register',
-  'storage:kv',
-  'wire:routes',
-  'wire:override',
-  'hooks:core',
-  'harness:provider',
-  'db:own-tables',
-  'events:publish',
-]);
-const pluginLifecycleState = v.picklist([
-  'discovered',
-  'validated',
-  'resolved',
-  'initialized',
-  'starting',
-  'active',
-  'degraded',
-  'stopping',
-  'disabled',
-  'unloaded',
-  'error',
-]);
-
 const pluginSnapshotBaseSchema = v.object({
   id: str,
   displayName: str,
   version: str,
-  sourceType: str,
+  sourceType: pluginSourceTypeSchema,
   sourcePath: str,
-  layer: str,
+  layer: pluginLayerSchema,
   priority: num,
   loadOrder: num,
   enabled: boolean,
-  status: pluginLifecycleState,
+  status: pluginLifecycleStateSchema,
   lastError: nullableStr,
-  capabilities: v.array(pluginCapability),
+  capabilities: v.array(pluginCapabilitySchema),
   requires: strArray,
   after: strArray,
   before: strArray,
@@ -245,7 +205,7 @@ const pluginSnapshotBaseSchema = v.object({
   settings: v.unknown(),
   clientUrl: v.exactOptional(str),
   stylesUrl: v.exactOptional(str),
-  grantedCaps: v.array(pluginCapability),
+  grantedCaps: v.array(pluginCapabilitySchema),
 });
 const pluginSnapshotSchema = v.pipe(
   pluginSnapshotBaseSchema,
@@ -254,22 +214,22 @@ const pluginSnapshotSchema = v.pipe(
 
 const pluginBootstrapEntrySchema = v.object({
   id: str,
-  layer: str,
+  layer: pluginLayerSchema,
   priority: num,
   loadOrder: num,
   rev: v.exactOptional(str),
   clientUrl: v.exactOptional(str),
   stylesUrl: v.exactOptional(str),
   settings: v.exactOptional(v.unknown()),
-  capabilities: v.exactOptional(v.array(pluginCapability)),
-  grantedCaps: v.exactOptional(v.array(pluginCapability)),
+  capabilities: v.exactOptional(v.array(pluginCapabilitySchema)),
+  grantedCaps: v.exactOptional(v.array(pluginCapabilitySchema)),
 });
 
 const pluginInstallPreviewSchema = v.object({
   id: str,
   displayName: str,
   version: str,
-  capabilities: v.array(pluginCapability),
+  capabilities: v.array(pluginCapabilitySchema),
   requires: strArray,
   settingsSchema: v.nullable(settingsSchema),
   sourcePath: str,
@@ -346,11 +306,13 @@ export const pluginInstallDecoder = schemaDecoder(
 /** KV responses stay opaque unless the caller supplies a value decoder. */
 export const pluginKvGetDecoder = schemaDecoder(
   v.object({
-    scope: kvScope,
+    scope: kvScopeSchema,
     key: v.exactOptional(str),
     value: v.exactOptional(v.unknown()),
     entries: v.exactOptional(v.record(str, v.unknown())),
   }),
 );
-export const pluginKvPutDecoder = schemaDecoder(v.object({ scope: kvScope, key: str, value: v.unknown() }));
+export const pluginKvPutDecoder = schemaDecoder(
+  v.object({ scope: kvScopeSchema, key: str, value: v.unknown() }),
+);
 export const pluginKvDeleteDecoder = schemaDecoder(v.object({ deleted: boolean }));

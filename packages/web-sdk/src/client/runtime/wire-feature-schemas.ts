@@ -2,14 +2,19 @@ import * as v from 'valibot';
 import { logEntrySchema, sessionSchema } from './wire-core-schemas.ts';
 import { schemaDecoder } from './wire-decode.ts';
 import { decoratedAdapterInfoSchema } from './wire-domain-schemas.ts';
-import { paneSchema, workspaceSchema } from './wire-ui-schemas.ts';
-
-const str = v.string();
-const num = v.number();
-const boolean = v.boolean();
-const strArray = v.array(str);
-const recordUnknown = v.record(str, v.unknown());
-const nullableStr = v.nullable(str);
+import {
+  autoSettleSchema,
+  boolean,
+  coordWorkspaceModeSchema,
+  costTierSchema,
+  fileKindSchema,
+  nullableStr,
+  num,
+  recordUnknown,
+  str,
+  strArray,
+} from './wire-primitives.ts';
+import { paneSchema, subworkspaceSchema, workspaceSchema } from './wire-ui-schemas.ts';
 
 const filesListSchema = v.object({
   kind: v.literal('directory'),
@@ -19,22 +24,7 @@ const filesListSchema = v.object({
       name: str,
       path: str,
       kind: v.picklist(['directory', 'file', 'symlink', 'other']),
-      fileKind: v.exactOptional(
-        v.picklist([
-          'text',
-          'markdown',
-          'image',
-          'pdf',
-          'audio',
-          'video',
-          'document',
-          'spreadsheet',
-          'presentation',
-          'csv',
-          'archive',
-          'binary',
-        ]),
-      ),
+      fileKind: v.exactOptional(fileKindSchema),
       size: v.exactOptional(num),
       mtimeMs: v.exactOptional(num),
     }),
@@ -46,20 +36,7 @@ const filesListSchema = v.object({
 const filesTextSchema = v.object({
   kind: v.literal('text'),
   path: str,
-  fileKind: v.picklist([
-    'text',
-    'markdown',
-    'image',
-    'pdf',
-    'audio',
-    'video',
-    'document',
-    'spreadsheet',
-    'presentation',
-    'csv',
-    'archive',
-    'binary',
-  ]),
+  fileKind: fileKindSchema,
   text: str,
   size: num,
   mtimeMs: num,
@@ -151,7 +128,7 @@ const coordinationCatalogProfileSchema = v.object({
   title: str,
   adapterId: str,
   model: nullableStr,
-  costTier: v.picklist(['free', 'economy', 'standard', 'frontier']),
+  costTier: costTierSchema,
   capabilities: strArray,
   goodFor: str,
   avoidFor: v.exactOptional(str),
@@ -201,12 +178,11 @@ const coordCapsSchema = v.object({
   maxTurnsPerParticipant: num,
   maxMessagesPerRoot: num,
   turnTimeoutMs: num,
-  maxCostTier: v.picklist(['free', 'economy', 'standard', 'frontier']),
+  maxCostTier: costTierSchema,
   allowUncatalogedModels: boolean,
   maxTotalTurns: v.exactOptional(num),
   maxRunDurationMs: v.exactOptional(num),
 });
-const costTier = v.picklist(['free', 'economy', 'standard', 'frontier']);
 const coordWorkspaceSchema = v.object({
   id: str,
   participantId: str,
@@ -214,7 +190,7 @@ const coordWorkspaceSchema = v.object({
   worktreePath: str,
   branch: str,
   baseCommit: str,
-  mode: v.exactOptional(v.picklist(['isolated', 'readonly'])),
+  mode: v.exactOptional(coordWorkspaceModeSchema),
   baseRef: v.exactOptional(str),
   fromParticipantId: v.exactOptional(str),
   createdAt: num,
@@ -246,12 +222,12 @@ const coordParticipantSchema = v.object({
   adapterId: nullableStr,
   model: nullableStr,
   effort: v.exactOptional(str),
-  costTier: v.exactOptional(costTier),
+  costTier: v.exactOptional(costTierSchema),
   cwd: v.exactOptional(str),
   state: str,
   turnCount: num,
   caps: v.exactOptional(coordCapsSchema),
-  autoSettle: v.exactOptional(v.picklist(['on_turn_end', 'explicit_only'])),
+  autoSettle: v.exactOptional(autoSettleSchema),
   wakeParentOnEvent: v.exactOptional(boolean),
   workspace: v.exactOptional(coordWorkspaceSchema),
   dependsOn: v.exactOptional(strArray),
@@ -443,14 +419,6 @@ export const bootstrapDecoder = schemaDecoder(
 export const worktreeCreateDecoder = schemaDecoder(
   v.object({
     workspace: workspaceSchema,
-    subworkspace: v.object({
-      cwd: str,
-      name: str,
-      kind: v.picklist(['folder', 'worktree']),
-      repoRoot: v.exactOptional(str),
-      branch: v.exactOptional(str),
-      detached: v.exactOptional(boolean),
-      isMainWorktree: v.exactOptional(boolean),
-    }),
+    subworkspace: subworkspaceSchema,
   }),
 );

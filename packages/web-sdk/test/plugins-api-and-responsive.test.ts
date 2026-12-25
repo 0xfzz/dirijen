@@ -9,7 +9,12 @@ import {
   type PluginSnapshot,
   resolveAttachmentMediaType,
 } from '@dirijen/web-sdk';
-import { createClient, createPluginsApi, type PluginsApi, type WireClient } from '@dirijen/web-sdk/client';
+import {
+  createClient,
+  createPluginsApi,
+  type PluginsApiWithBootstrap,
+  type WireClient,
+} from '@dirijen/web-sdk/client';
 import {
   getViewportWidth,
   isCoarsePointer,
@@ -87,17 +92,16 @@ test('PluginsApi is wired into WireClient and issues expected control-plane requ
   };
 
   const client: WireClient = createClient({ baseUrl: 'http://localhost:8788', fetchImpl: fakeFetch });
-  const api: PluginsApi = client;
 
-  await api.list({ status: 'active' });
-  await api.bootstrap({ safeMode: true });
-  await api.enable('my-plugin');
-  await api.disable('my-plugin');
-  await api.reorder(['a', 'b']);
-  await api.saveSettings('my-plugin', { threshold: 5 });
-  await api.previewInstall({ path: '/workspace/plugins/x', overwrite: true });
-  await api.install({ path: '/workspace/plugins/x', overwrite: true });
-  await api.uninstall('my-plugin');
+  await client.list({ status: 'active' });
+  await client.pluginBootstrap?.({ safeMode: true });
+  await client.enable('my-plugin');
+  await client.disable('my-plugin');
+  await client.reorder(['a', 'b']);
+  await client.saveSettings('my-plugin', { threshold: 5 });
+  await client.previewInstall({ path: '/workspace/plugins/x', overwrite: true });
+  await client.install({ path: '/workspace/plugins/x', overwrite: true });
+  await client.uninstall('my-plugin');
 
   assert.deepEqual(
     calls.map((c) => `${c.method} ${c.url}`),
@@ -118,6 +122,7 @@ test('PluginsApi is wired into WireClient and issues expected control-plane requ
   assert.deepEqual(calls[6]?.body, { path: '/workspace/plugins/x', overwrite: true, preview: true });
   assert.deepEqual(calls[7]?.body, { path: '/workspace/plugins/x', overwrite: true, preview: false });
   assert.equal(typeof createPluginsApi, 'function');
+  assert.equal(typeof (client as Partial<PluginsApiWithBootstrap>).pluginBootstrap, 'function');
 });
 
 test('responsive helpers are SSR-safe without window and expose breakpoint constants', () => {

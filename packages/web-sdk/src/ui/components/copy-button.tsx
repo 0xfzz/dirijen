@@ -1,5 +1,6 @@
 import { Check, Copy } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { COPY_FEEDBACK_MS } from '../../client/runtime/client-config.ts';
 import { copyToClipboard } from '../lib/format.ts';
 import { cn } from '../lib/utils.ts';
 import { useToast } from './composed/toast-provider.tsx';
@@ -56,7 +57,7 @@ export function CopyButton({
       setCopied(true);
       if (toastMessage !== undefined) toast.push(toastMessage, 'info');
       if (timerRef.current !== null) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 1500);
+      timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
     });
   };
 

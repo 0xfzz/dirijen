@@ -472,14 +472,17 @@ const evaluate = (id: CaseId): boolean => {
     );
   }
   if (id === 'builtin_kinds') {
-    const labels = listPromptReferenceKinds()
-      .slice(0, 4)
+    const kinds = listPromptReferenceKinds()
       .map((spec) => spec.kind)
       .join(',');
     return (
-      labels === 'file,directory,selection,git-diff' &&
+      kinds === 'file,directory,selection,git-diff,session,agent-session,agent-profile' &&
       getPromptReferenceKind('file')?.label === 'File' &&
       getPromptReferenceKind('git-diff')?.label === 'Git diff' &&
+      getPromptReferenceKind('session')?.label === 'Session' &&
+      getPromptReferenceKind('agent-session')?.label === 'Agent session' &&
+      getPromptReferenceKind('agent-profile')?.label === 'Agent profile' &&
+      getPromptReferenceKind('session')?.context === undefined &&
       getPromptReferenceKind('missing-kind') === undefined &&
       promptReferenceKindLabel('file') === 'File' &&
       promptReferenceKindLabel('custom_kind') === 'Custom Kind'
@@ -546,6 +549,23 @@ const evaluate = (id: CaseId): boolean => {
       name: 'app.ts',
       path: 'src/app.ts',
     });
+    const sessionBuilt = buildPromptReference({
+      kind: 'session',
+      label: 'Prior',
+      sessionId: 'ses_1',
+      adapterId: 'a1',
+      excerpt: 'recall',
+    });
+    const sessionParsed = sessionBuilt === null ? null : parsePromptReferenceWire({ ...sessionBuilt });
+    const profileBuilt = buildPromptReference({
+      kind: 'agent-profile',
+      label: 'Planner',
+      profileId: 'prof',
+      adapterId: 'a1',
+      model: 'm1',
+      costTier: 'frontier',
+    });
+    const profileParsed = profileBuilt === null ? null : parsePromptReferenceWire({ ...profileBuilt });
     return (
       parsed !== null &&
       parsed.kind === 'file' &&
@@ -563,7 +583,15 @@ const evaluate = (id: CaseId): boolean => {
       minimal.detail === 'src/app.ts' &&
       minimal.token === '' &&
       minimal.serialized === 'src/app.ts' &&
-      minimal.range === undefined
+      minimal.range === undefined &&
+      sessionParsed !== null &&
+      sessionParsed.sessionId === 'ses_1' &&
+      sessionParsed.adapterId === 'a1' &&
+      sessionParsed.excerpt === 'recall' &&
+      profileParsed !== null &&
+      profileParsed.profileId === 'prof' &&
+      profileParsed.model === 'm1' &&
+      profileParsed.costTier === 'frontier'
     );
   }
   if (id === 'wire_parse_invalid') {

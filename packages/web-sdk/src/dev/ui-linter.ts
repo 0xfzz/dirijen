@@ -1,6 +1,7 @@
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { type Dirent, existsSync, readdirSync, readFileSync } from '@dirijen/platform/fs';
+import { createNodeModuleLoader } from './node-module-loader.ts';
+import type { ModuleLoaderPort } from './ports.ts';
 import { withTypeScriptSpawnShim } from './typescript-sync-spawn.ts';
 import {
   hasForbiddenColor,
@@ -17,6 +18,8 @@ export interface LintPluginUiOptions {
   readonly root?: string;
   readonly files?: readonly string[];
   readonly disableTypeScriptAst?: boolean;
+  /** Override module loading for the TypeScript AST (defaults to Node `require`). */
+  readonly moduleLoader?: ModuleLoaderPort | undefined;
 }
 
 export interface LintPluginUiViolation {
@@ -77,14 +80,14 @@ function walkPluginTsFiles(dir: string, root: string, out: string[]): void {
 export function tryLoadTypeScript(
   root: string,
   bases: readonly string[] = [join(root, 'package.json'), import.meta.url],
+  moduleLoader: ModuleLoaderPort = createNodeModuleLoader(),
 ): TypeScriptAstModules | null {
   for (const base of bases) {
     try {
-      const req = createRequire(base);
       return {
-        sync: req('typescript/sync') as typeof import('typescript/sync'),
-        ast: req('typescript/ast') as typeof import('typescript/ast'),
-        is: req('typescript/ast/is') as typeof import('typescript/ast/is'),
+        sync: moduleLoader.load('typescript/sync', base) as typeof import('typescript/sync'),
+        ast: moduleLoader.load('typescript/ast', base) as typeof import('typescript/ast'),
+        is: moduleLoader.load('typescript/ast/is', base) as typeof import('typescript/ast/is'),
       };
     } catch {
       // Try next resolution root.
@@ -265,7 +268,7 @@ export function lintPluginUi(options: LintPluginUiOptions | string = {}): LintPl
     }
   }
 
-  const modules = opts.disableTypeScriptAst ? null : tryLoadTypeScript(root);
+  const modules = opts.disableTypeScriptAst ? null : tryLoadTypeScript(root, undefined, opts.moduleLoader);
   const violations: LintPluginUiViolation[] = [];
   let api: import('typescript/sync').API | undefined;
 

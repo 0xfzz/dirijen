@@ -10,10 +10,10 @@ import {
   createMemoryStorage,
   dispatchKeybindingEvent,
   getActionsForLocation,
+  getDefaultClientRuntime,
   getHostStore,
   hydratePluginSettings,
   provideScopedCapability,
-  resetHostStoreForTest,
   setActiveScope,
   TextBufferCapabilityToken,
   updateHostStoreState,
@@ -130,7 +130,7 @@ test('ScopeTree targets only matching or focused pane buffer instead of broadcas
 });
 
 test('CommandBus, interceptors, KeybindingRegistry, and ActionContribution enforce capabilities & scope', async () => {
-  resetHostStoreForTest();
+  getDefaultClientRuntime().hostStore.reset();
   updateHostStoreState({ serverCwd: '/workspace' });
   setActiveScope({ workspaceId: 'ws-a', sessionId: 's-1', surface: 'thread' });
 

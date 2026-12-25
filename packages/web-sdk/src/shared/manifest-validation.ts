@@ -4,16 +4,12 @@
 
 import { isRecord } from '@dirijen/protocol';
 import * as v from 'valibot';
+import { PLUGIN_SETTING_TYPES } from './plugin-vocabularies.ts';
 
 export const SLUG_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
-export const ALLOWED_SETTING_TYPES: ReadonlySet<string> = new Set([
-  'string',
-  'number',
-  'integer',
-  'boolean',
-  'array',
-]);
+/** Backwards-compatible set view of the canonical {@link PLUGIN_SETTING_TYPES} list. */
+export const ALLOWED_SETTING_TYPES: ReadonlySet<string> = new Set(PLUGIN_SETTING_TYPES);
 
 type CheckMessage = v.ErrorMessage<v.CheckIssue<unknown>>;
 

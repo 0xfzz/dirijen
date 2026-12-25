@@ -13,6 +13,7 @@ import {
   type DirijenBlockPrompt,
 } from '@dirijen/protocol/prompt-block';
 import type { AgentAttachOptions, AgentSpawnOptions, PromptReference } from './prompt-reference.ts';
+import type { AutoSettleMode, CostTier, WorkspaceMode } from './vocabularies.ts';
 
 export const COORDINATION_MENTIONS_TAG = 'dirijen_coordination_mentions';
 export const COORDINATION_MENTIONS_NOTE =
@@ -25,18 +26,18 @@ export interface CoordinationMentionTemplateEntry {
   readonly session?: string | undefined;
   readonly adapter?: string | undefined;
   readonly model?: string | null | undefined;
-  readonly cost?: string | undefined;
+  readonly cost?: CostTier | undefined;
   readonly role?: string | undefined;
   readonly name?: string | undefined;
-  readonly workspace?: 'shared' | 'isolated' | 'readonly' | undefined;
+  readonly workspace?: WorkspaceMode | undefined;
   readonly baseRef?: string | undefined;
   readonly fromParticipantId?: string | undefined;
   readonly dependsOn?: readonly string[] | undefined;
   readonly includeDirty?: boolean | undefined;
   readonly effort?: string | undefined;
   readonly permission?: string | undefined;
-  readonly maxCost?: string | undefined;
-  readonly autoSettle?: 'on_turn_end' | 'explicit_only' | undefined;
+  readonly maxCost?: CostTier | undefined;
+  readonly autoSettle?: AutoSettleMode | undefined;
 }
 
 function pushAttribute(
@@ -103,6 +104,73 @@ export function renderCoordinationMentionBlock(
   return createCoordinationMentionBlock(mentions)?.render() ?? '';
 }
 
+interface MentionFieldSource {
+  readonly ref?: string | undefined;
+  readonly profile?: string | undefined;
+  readonly session?: string | undefined;
+  readonly adapter?: string | undefined;
+  readonly model?: string | undefined;
+  readonly cost?: CostTier | undefined;
+  readonly role?: string | undefined;
+  readonly name?: string | undefined;
+  readonly workspace?: WorkspaceMode | undefined;
+  readonly baseRef?: string | undefined;
+  readonly fromParticipantId?: string | undefined;
+  readonly dependsOn?: readonly string[] | undefined;
+  readonly includeDirty?: boolean | undefined;
+  readonly effort?: string | undefined;
+  readonly permission?: string | undefined;
+  readonly maxCost?: CostTier | undefined;
+  readonly autoSettle?: AutoSettleMode | undefined;
+}
+
+/** One field table interprets `PromptReference`/`Agent*Options` into template attributes. */
+const MENTION_FIELD_MAP = [
+  ['ref', 'ref'],
+  ['profile', 'profile'],
+  ['session', 'session'],
+  ['adapter', 'adapter'],
+  ['model', 'model'],
+  ['cost', 'cost'],
+  ['role', 'role'],
+  ['name', 'name'],
+  ['workspace', 'workspace'],
+  ['baseRef', 'baseRef'],
+  ['fromParticipantId', 'fromParticipantId'],
+  ['dependsOn', 'dependsOn'],
+  ['includeDirty', 'includeDirty'],
+  ['effort', 'effort'],
+  ['permission', 'permission'],
+  ['maxCost', 'maxCost'],
+  ['autoSettle', 'autoSettle'],
+] as const satisfies readonly (readonly [
+  keyof MentionFieldSource,
+  keyof Omit<CoordinationMentionTemplateEntry, 'kind'>,
+])[];
+
+function trimmed(value: string | null | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const next = value.trim();
+  return next === '' ? undefined : next;
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+function entryFromSource(
+  kind: CoordinationMentionTemplateEntry['kind'],
+  source: MentionFieldSource,
+): CoordinationMentionTemplateEntry {
+  const entry: Mutable<CoordinationMentionTemplateEntry> = { kind };
+  for (const [sourceKey, targetKey] of MENTION_FIELD_MAP) {
+    const value = source[sourceKey];
+    if (value === undefined || value === null) continue;
+    if (typeof value === 'string' && value.trim() === '') continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    Object.assign(entry, { [targetKey]: value });
+  }
+  return entry;
+}
+
 /** Map a composer delegation reference to its canonical mention template entry. */
 export function coordinationMentionTemplateEntryOfReference(
   reference: Pick<
@@ -111,62 +179,41 @@ export function coordinationMentionTemplateEntryOfReference(
   >,
 ): CoordinationMentionTemplateEntry | null {
   if (reference.kind === 'agent-session') {
-    const sessionId = reference.sessionId?.trim() ?? '';
-    if (sessionId === '') return null;
+    const session = trimmed(reference.sessionId);
+    if (session === undefined) return null;
     const options = (reference.agentOptions ?? {}) as AgentAttachOptions;
-    const name = options.name?.trim() || reference.name.trim();
-    const role = options.role?.trim();
-    return {
-      kind: 'attach',
+    return entryFromSource('attach', {
       ref: reference.id,
-      session: sessionId,
-      ...(reference.adapterId !== undefined && reference.adapterId.trim() !== ''
-        ? { adapter: reference.adapterId.trim() }
-        : {}),
-      ...(role !== undefined && role !== '' ? { role } : {}),
-      ...(name !== '' ? { name } : {}),
-      ...(options.autoSettle !== undefined ? { autoSettle: options.autoSettle } : {}),
-    };
+      session,
+      adapter: trimmed(reference.adapterId),
+      role: trimmed(options.role),
+      name: trimmed(options.name) ?? trimmed(reference.name),
+      autoSettle: options.autoSettle,
+    });
   }
   if (reference.kind === 'agent-profile') {
-    const profile = reference.profileId?.trim() ?? '';
-    if (profile === '') return null;
+    const profile = trimmed(reference.profileId);
+    if (profile === undefined) return null;
     const options = (reference.agentOptions ?? {}) as AgentSpawnOptions;
-    const name = options.name?.trim() || reference.name.trim();
-    const role = options.role?.trim();
-    return {
-      kind: 'spawn',
+    return entryFromSource('spawn', {
       ref: reference.id,
       profile,
-      ...(reference.adapterId !== undefined && reference.adapterId.trim() !== ''
-        ? { adapter: reference.adapterId.trim() }
-        : {}),
-      ...(reference.model !== undefined && reference.model !== null && reference.model.trim() !== ''
-        ? { model: reference.model.trim() }
-        : {}),
-      ...(reference.costTier !== undefined ? { cost: reference.costTier } : {}),
-      ...(role !== undefined && role !== '' ? { role } : {}),
-      ...(name !== '' ? { name } : {}),
-      ...(options.workspaceMode !== undefined ? { workspace: options.workspaceMode } : {}),
-      ...(options.baseRef !== undefined && options.baseRef.trim() !== ''
-        ? { baseRef: options.baseRef.trim() }
-        : {}),
-      ...(options.fromParticipantId !== undefined && options.fromParticipantId.trim() !== ''
-        ? { fromParticipantId: options.fromParticipantId.trim() }
-        : {}),
-      ...(options.dependsOn !== undefined && options.dependsOn.length > 0
-        ? { dependsOn: options.dependsOn }
-        : {}),
-      ...(options.includeDirty !== undefined ? { includeDirty: options.includeDirty } : {}),
-      ...(options.effort !== undefined && options.effort.trim() !== ''
-        ? { effort: options.effort.trim() }
-        : {}),
-      ...(options.permissionMode !== undefined && options.permissionMode.trim() !== ''
-        ? { permission: options.permissionMode.trim() }
-        : {}),
-      ...(options.maxCostTier !== undefined ? { maxCost: options.maxCostTier } : {}),
-      ...(options.autoSettle !== undefined ? { autoSettle: options.autoSettle } : {}),
-    };
+      adapter: trimmed(reference.adapterId),
+      model: trimmed(reference.model),
+      cost: reference.costTier,
+      role: trimmed(options.role),
+      name: trimmed(options.name) ?? trimmed(reference.name),
+      workspace: options.workspaceMode,
+      baseRef: trimmed(options.baseRef),
+      fromParticipantId: trimmed(options.fromParticipantId),
+      dependsOn:
+        options.dependsOn !== undefined && options.dependsOn.length > 0 ? options.dependsOn : undefined,
+      includeDirty: options.includeDirty,
+      effort: trimmed(options.effort),
+      permission: trimmed(options.permissionMode),
+      maxCost: options.maxCostTier,
+      autoSettle: options.autoSettle,
+    });
   }
   return null;
 }

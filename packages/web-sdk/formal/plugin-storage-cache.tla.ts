@@ -2,24 +2,36 @@
  * DIRECT — exercises `packages/web-sdk/src/client/plugins/storage.ts`
  * (`createPluginStorageAccess`: `load`/`get`/`getSync`/`isLoaded`, the
  * `inflight` dedupe map, the `remoteCache` loaded/hasValue entries, error
- * non-caching, key subscriptions, `ensureSse`, and the `plugin.kv.updated`
- * SSE handler including its data validator/filter guards).
+ * non-caching, remote `set`/`delete` optimistic cache with rollback on wire
+ * failure and `allowedRemote() === false` bypass, key subscriptions, `ensureSse`,
+ * and the `plugin.kv.updated` SSE handler including its data validator/filter
+ * guards).
  *
  * State: guarded scenario result fields (load deltas/result tags, cached-get
  * delta, failure retry deltas, missing-key loaded flags), key-notification
- * count, SSE attachment count/listener count, and the linear SSE stage 0..4.
- * Bounds: one plugin id, two keys (`k`, `fail`, plus `missing`), fixed fake
+ * counts, SSE attachment count/listener count, linear SSE stage 0..4,
+ * optimistic set/delete call deltas, and failed-set/failed-delete rollback
+ * values/loaded/notify deltas.
+ * Bounds: plugins `p1`/`p_local_only`, keys `k`/`fail`/`missing`/`sse`/
+ * `optimistic`/`blocked`/`fail-set`/`fail-delete`; fixed fake
  * client/event/local-storage doubles; each scenario and SSE step runs once in
  * the fixed order wrong-plugin -> set -> delete -> malformed. `Date.now` is
  * unused.
  * No constraints or symmetry reductions.
+ * Properties: `sseAttachedExactlyOnce`, `remoteSetDeleteOptimisticHolds`,
+ * `remoteFailureRollbackRestoresCache`, `allowedRemoteFalseSkipsWireHolds`,
+ * `concurrentLoadsDedupeInflight`, `cachedGetAvoidsRemoteFetch`,
+ * `failedLoadsDedupeAndAreNotCached`, `absentRemoteKeyCachesLoadedMissingValue`,
+ * `sseWrongPluginIsIgnoredProperty`, `sseSetUpdatesCacheAndNotifiesProperty`,
+ * `sseDeleteClearsCacheAndNotifiesProperty`,
+ * `sseMalformedPayloadIsIgnoredProperty`.
  * Exclusions: `local` scope writes/reads (in-memory `KeyValueStorage`),
- * typed Valibot schema/decoder reads, `call` HTTP fallback,
+ * typed Valibot schema/decoder reads, `PluginsApi` narrow-port wiring (covered by
+ * `plugin-storage-hardening.test.ts`), legacy positional `call` fallback,
  * plugin-settings store / `hydratePluginSettings`, localStorage quota errors.
- * Added scenarios exercise remote `set`/`delete` optimistic cache + kvSet/
- * kvDelete calls and `allowedRemote() === false` skipping wire calls.
  */
 
+import { createClientRuntime } from '../src/client/plugins/runtime.ts';
 import { createPluginStorageAccess } from '../src/client/plugins/storage.ts';
 import type { KeyValueStorage } from '../src/client/runtime/storage.ts';
 import type { StreamItem } from '../src/contracts/api.ts';
@@ -37,6 +49,7 @@ let kvDeleteCalls = 0;
 let disposerRegistrations = 0;
 let keyNotifications = 0;
 let optimisticNotifications = 0;
+let rollbackNotifications = 0;
 const eventListeners: Array<(item: StreamItem) => void> = [];
 
 const local: KeyValueStorage = {
@@ -44,6 +57,7 @@ const local: KeyValueStorage = {
   setItem: () => {},
   removeItem: () => {},
 };
+const runtime = createClientRuntime({ storage: local });
 
 const client = {
   async kvGet(
@@ -62,6 +76,7 @@ const client = {
     input: { readonly scope?: PluginKvScopeKey; readonly key: string; readonly value: unknown },
   ): Promise<{ readonly scope: PluginKvScopeKey; readonly key: string; readonly value: unknown }> {
     kvSetCalls += 1;
+    if (input.value === 'after') throw new Error('network');
     return {
       scope: input.scope ?? 'global',
       key: input.key,
@@ -70,9 +85,10 @@ const client = {
   },
   async kvDelete(
     _pluginId: string,
-    _input: { readonly scope?: PluginKvScopeKey; readonly key: string },
+    input: { readonly scope?: PluginKvScopeKey; readonly key: string },
   ): Promise<{ readonly deleted: boolean }> {
     kvDeleteCalls += 1;
+    if (input.key === 'fail-delete') throw new Error('network');
     return { deleted: true };
   },
 };
@@ -81,7 +97,7 @@ const storage = createPluginStorageAccess({
   pluginId: 'p1',
   allowedRemote: () => true,
   client,
-  localStorage: local,
+  localStorage: runtime.storage,
   registerDisposer: () => {
     disposerRegistrations += 1;
   },
@@ -98,6 +114,12 @@ storage.subscribe('sse', undefined, () => {
 });
 storage.subscribe('optimistic', undefined, () => {
   optimisticNotifications += 1;
+});
+storage.subscribe('fail-set', undefined, () => {
+  rollbackNotifications += 1;
+});
+storage.subscribe('fail-delete', undefined, () => {
+  rollbackNotifications += 1;
 });
 
 const streamItem = (pluginId: string, type: string, data: unknown): StreamItem => ({
@@ -202,6 +224,16 @@ let localOnlySetSync = 'unset';
 let localOnlyDeleteSync = 'unset';
 let localOnlyLoaded = false;
 
+let rollbackRan = false;
+let rollbackSetThrew = false;
+let rollbackSetSync = 'unset';
+let rollbackSetLoaded = false;
+let rollbackSetNotifyDelta = 0;
+let rollbackDeleteThrew = false;
+let rollbackDeleteSync = 'unset';
+let rollbackDeleteLoaded = false;
+let rollbackDeleteNotifyDelta = 0;
+
 let sseStage: 0 | 1 | 2 | 3 | 4 = 0;
 let wrongPluginSyncTag = 'unset';
 let wrongPluginLoaded = false;
@@ -227,7 +259,7 @@ const localOnlyStorage = createPluginStorageAccess({
   pluginId: 'p_local_only',
   allowedRemote: () => false,
   client,
-  localStorage: local,
+  localStorage: runtime.storage,
   registerDisposer: () => {},
 });
 
@@ -246,6 +278,32 @@ export const remoteSetDeleteOptimistic = async () => {
   optimisticDeleteSync = tagOf(storage.getSync('optimistic', 'global'));
   optimisticDeleteLoaded = storage.isLoaded('optimistic', 'global');
   optimisticNotifyDelta = optimisticNotifications - beforeNotifies;
+};
+
+export const remoteFailureRollback = async () => {
+  if (rollbackRan) return;
+  rollbackRan = true;
+  await storage.set('fail-set', 'before', 'global');
+  const beforeSet = rollbackNotifications;
+  try {
+    await storage.set('fail-set', 'after', 'global');
+  } catch {
+    rollbackSetThrew = true;
+  }
+  rollbackSetSync = tagOf(storage.getSync('fail-set', 'global'));
+  rollbackSetLoaded = storage.isLoaded('fail-set', 'global');
+  rollbackSetNotifyDelta = rollbackNotifications - beforeSet;
+
+  await storage.set('fail-delete', 'seed', 'global');
+  const beforeDelete = rollbackNotifications;
+  try {
+    await storage.delete('fail-delete', 'global');
+  } catch {
+    rollbackDeleteThrew = true;
+  }
+  rollbackDeleteSync = tagOf(storage.getSync('fail-delete', 'global'));
+  rollbackDeleteLoaded = storage.isLoaded('fail-delete', 'global');
+  rollbackDeleteNotifyDelta = rollbackNotifications - beforeDelete;
 };
 
 export const allowedRemoteFalseSkipsWire = async () => {
@@ -329,6 +387,20 @@ export const remoteSetDeleteOptimisticHolds = () => {
     optimisticDeleteSync === 'undefined' &&
     optimisticDeleteLoaded === true &&
     optimisticNotifyDelta === 2
+  );
+};
+
+export const remoteFailureRollbackRestoresCache = () => {
+  if (!rollbackRan) return true;
+  return (
+    rollbackSetThrew &&
+    rollbackSetSync === 'before' &&
+    rollbackSetLoaded === true &&
+    rollbackSetNotifyDelta === 2 &&
+    rollbackDeleteThrew &&
+    rollbackDeleteSync === 'seed' &&
+    rollbackDeleteLoaded === true &&
+    rollbackDeleteNotifyDelta === 2
   );
 };
 

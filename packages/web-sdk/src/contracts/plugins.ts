@@ -5,15 +5,21 @@
  * Types only — zero server/Node runtime weight.
  */
 
-import type { DirijenPluginManifest, PluginCapability, PluginLifecycleState } from '../plugins/manifest.ts';
+import type {
+  DirijenPluginManifest,
+  PluginCapability,
+  PluginLayer,
+  PluginLifecycleState,
+  PluginSourceType,
+} from '../plugins/manifest.ts';
 
 export interface PluginSnapshot {
   readonly id: string;
   readonly displayName: string;
   readonly version: string;
-  readonly sourceType: string;
+  readonly sourceType: PluginSourceType;
   readonly sourcePath: string;
-  readonly layer: string;
+  readonly layer: PluginLayer;
   readonly priority: number;
   readonly loadOrder: number;
   readonly enabled: boolean;
@@ -30,28 +36,25 @@ export interface PluginSnapshot {
   readonly grantedCaps: readonly PluginCapability[];
 }
 
-export interface PluginBootstrapEntry {
-  readonly id: string;
-  readonly layer: string;
-  readonly priority: number;
-  readonly loadOrder: number;
+/** Shared identity/ordering core of a snapshot; bootstrap entries are a sparse view of it. */
+type PluginSnapshotCore = Pick<PluginSnapshot, 'id' | 'layer' | 'priority' | 'loadOrder'>;
+
+export interface PluginBootstrapEntry extends PluginSnapshotCore {
   readonly rev?: string | undefined;
-  readonly clientUrl?: string | undefined;
-  readonly stylesUrl?: string | undefined;
-  readonly settings?: unknown;
-  readonly capabilities?: readonly PluginCapability[] | undefined;
-  readonly grantedCaps?: readonly PluginCapability[] | undefined;
+  readonly clientUrl?: PluginSnapshot['clientUrl'];
+  readonly stylesUrl?: PluginSnapshot['stylesUrl'];
+  readonly settings?: PluginSnapshot['settings'];
+  readonly capabilities?: PluginSnapshot['capabilities'];
+  readonly grantedCaps?: PluginSnapshot['grantedCaps'];
 }
 
-export interface PluginInstallPreview {
-  readonly id: string;
-  readonly displayName: string;
-  readonly version: string;
-  readonly capabilities: readonly PluginCapability[];
-  readonly requires: readonly string[];
-  readonly settingsSchema: DirijenPluginManifest['settingsSchema'] | null;
-  readonly sourcePath: string;
-}
+export type PluginInstallPreview = Pick<
+  PluginSnapshot,
+  'id' | 'displayName' | 'version' | 'capabilities' | 'requires' | 'sourcePath'
+> & {
+  /** `null` when the plugin declares no settings schema (wire uses null, snapshot undefined). */
+  readonly settingsSchema: NonNullable<PluginSnapshot['settingsSchema']> | null;
+};
 
 export interface PluginListResponse {
   readonly plugins: readonly PluginSnapshot[];
@@ -101,23 +104,26 @@ export interface PluginSettingsUpdateBody {
   readonly settings: Record<string, unknown>;
 }
 
-export type PluginKvScopeKey = 'global' | `workspace:${string}` | `session:${string}`;
+/** Canonical plugin KV scope key (`global`, `workspace:<id>`, or `session:<id>`). */
+export type PluginKvScope = 'global' | `workspace:${string}` | `session:${string}`;
+/** Backwards-compatible alias for {@link PluginKvScope}. */
+export type PluginKvScopeKey = PluginKvScope;
 
 export interface PluginKvGetResponse<T = unknown> {
-  readonly scope: PluginKvScopeKey;
+  readonly scope: PluginKvScope;
   readonly key?: string;
   readonly value?: T;
   readonly entries?: Record<string, T>;
 }
 
 export interface PluginKvPutBody<T = unknown> {
-  readonly scope?: PluginKvScopeKey | undefined;
+  readonly scope?: PluginKvScope | undefined;
   readonly key: string;
   readonly value: T;
 }
 
 export interface PluginKvPutResponse<T = unknown> {
-  readonly scope: PluginKvScopeKey;
+  readonly scope: PluginKvScope;
   readonly key: string;
   readonly value: T;
 }

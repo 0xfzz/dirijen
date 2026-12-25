@@ -7,7 +7,7 @@ import type {
   GitPanelStatusOutcome,
   SessionGitContext,
 } from '../../contracts/index.ts';
-import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
+import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import {
   gitBlobDecoder,
   gitContextDecoder,
@@ -15,6 +15,7 @@ import {
   gitPatchDecoder,
   gitStatusDecoder,
 } from '../runtime/wire-feature-schemas.ts';
+import { apiCall } from './call.ts';
 
 export interface GitApi {
   gitContext(id: string): Promise<SessionGitContext>;
@@ -33,48 +34,49 @@ export interface GitApi {
 export function createGitApi(transport: HttpTransport): GitApi {
   return {
     gitContext: (id) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/git/context`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/git/context`,
         decode: gitContextDecoder,
       }),
     gitHistory: (id) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/git/history`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/git/history`,
         decode: gitHistoryDecoder,
       }),
     gitStatus: (id, opts) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/git/status${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/git/status`,
+        query: {
           mode: opts.mode,
           commit: opts.commit,
-        })}`,
-        undefined,
-        undefined,
-        { decode: gitStatusDecoder },
-      ),
+        },
+        decode: gitStatusDecoder,
+      }),
     gitPatch: (id, opts) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/git/patch${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/git/patch`,
+        query: {
           mode: opts.mode,
           commit: opts.commit,
           path: opts.paths,
-        })}`,
-        undefined,
-        undefined,
-        { decode: gitPatchDecoder },
-      ),
+        },
+        decode: gitPatchDecoder,
+      }),
     gitBlob: (id, opts) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/git/blob${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/git/blob`,
+        query: {
           mode: opts.mode,
           commit: opts.commit,
           side: opts.side,
           path: opts.path,
-        })}`,
-        undefined,
-        undefined,
-        { decode: gitBlobDecoder },
-      ),
+        },
+        decode: gitBlobDecoder,
+      }),
   };
 }

@@ -33,7 +33,7 @@ test('createPluginApp shapes HttpError and hides unexpected failures', async () 
   const boom = await app.request('http://example.com/boom');
   assert.equal(boom.status, 500);
   assert.deepEqual(await boom.json(), {
-    error: { code: 'INTERNAL', message: 'Internal error' },
+    error: { code: 'INTERNAL', message: 'internal server error' },
   });
   assert.equal(errors.length, 1);
   assert.equal((errors[0] as Error).message, 'internal secret');

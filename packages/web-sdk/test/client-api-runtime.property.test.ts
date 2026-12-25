@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
+import { MESSAGES_SEQ_HEADER, MESSAGES_TRUNCATED_HEADER, messagesQuery } from '../src/client/api/index.ts';
 import { createClient } from '../src/client/index.ts';
 import { describeError } from '../src/client/runtime/errors.ts';
 import { createHttpTransport, query, WireError } from '../src/client/runtime/http-transport.ts';
@@ -595,4 +596,72 @@ test('client/api/*: every WireClient resource method hits its expected endpoint 
   assert.equal(evStream.lastSeq, 7);
   assert.deepEqual(logIds, [12]);
   assert.ok(requests.length >= 80);
+});
+
+test('client/api: object-parameterized call, explicit bootstrap aliases, and shared messages query', async () => {
+  const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    requests.push({ method, url, body });
+    const path = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0] ?? '';
+    if (path === '/api/bootstrap') {
+      return new Response(JSON.stringify(fixtureFor(method, url, init?.body).body), { status: 200 });
+    }
+    if (path === '/api/plugins/bootstrap') {
+      return new Response(JSON.stringify({ plugins: [], safeMode: true }), { status: 200 });
+    }
+    if (path === '/api/health') {
+      return new Response(JSON.stringify({ ok: true, version: '1', startedAt: 1, uptimeMs: 1, echo: url }), {
+        status: 200,
+      });
+    }
+    return new Response(JSON.stringify({ id: 'raw' }), { status: 200 });
+  };
+
+  const client = createClient({ baseUrl: 'http://localhost:8788', fetchImpl: fakeFetch });
+  const boot = await client.systemBootstrap();
+  const pluginBoot = await client.pluginBootstrap({ safeMode: true });
+  const legacyBoot = await client.bootstrap();
+  const raw = await client.call({
+    method: 'GET',
+    path: '/api/health',
+    query: { probe: 'yes', count: 2 },
+  });
+
+  assert.ok(Array.isArray(boot.sessions));
+  assert.ok(Array.isArray(legacyBoot.sessions));
+  assert.equal(pluginBoot.safeMode, true);
+  assert.deepEqual(raw, {
+    ok: true,
+    version: '1',
+    startedAt: 1,
+    uptimeMs: 1,
+    echo: 'http://localhost:8788/api/health?probe=yes&count=2',
+  });
+  assert.deepEqual(
+    requests.map((request) => `${request.method} ${request.url}`),
+    [
+      'GET http://localhost:8788/api/bootstrap',
+      'GET http://localhost:8788/api/plugins/bootstrap?safeMode=1',
+      'GET http://localhost:8788/api/bootstrap',
+      'GET http://localhost:8788/api/health?probe=yes&count=2',
+    ],
+  );
+
+  assert.deepEqual(messagesQuery(), {
+    limit: undefined,
+    afterSeq: undefined,
+    beforeSeq: undefined,
+    roles: undefined,
+  });
+  assert.deepEqual(messagesQuery({ limit: 5, afterSeq: 2, roles: ['user', 'assistant'] }), {
+    limit: 5,
+    afterSeq: 2,
+    beforeSeq: undefined,
+    roles: 'user,assistant',
+  });
+  assert.equal(MESSAGES_SEQ_HEADER, 'x-dirijen-seq');
+  assert.equal(MESSAGES_TRUNCATED_HEADER, 'x-dirijen-truncated');
 });

@@ -1,6 +1,7 @@
 import type { LogEntry, LogLevel, LogSource, LogsResponse } from '../../contracts/index.ts';
 import { type EventStream, type HttpTransport, query } from '../runtime/http-transport.ts';
 import { logEntryDecoder, logsResponseDecoder } from '../runtime/wire-core-schemas.ts';
+import { apiCall } from './call.ts';
 
 export interface LogStreamOptions {
   afterId?: number;
@@ -25,18 +26,17 @@ export interface LogsApi {
 export function createLogsApi(transport: HttpTransport): LogsApi {
   return {
     logs: (opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/logs${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/logs',
+        query: {
           afterId: opts.afterId,
           level: opts.level,
           source: opts.source,
           limit: opts.limit,
-        })}`,
-        undefined,
-        undefined,
-        { decode: logsResponseDecoder },
-      ),
+        },
+        decode: logsResponseDecoder,
+      }),
     logStream: (opts = {}) => {
       let firstAttempt = true;
       return transport.openSseStream<LogEntry>({

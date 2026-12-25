@@ -41,6 +41,41 @@ export type {
   PluginStateRecord,
 } from '../plugins/lifecycle.ts';
 export { assertPluginCapability, canTransition, PluginLifecycleManager } from '../plugins/lifecycle.ts';
+export {
+  activationExclusion,
+  assertActivatable,
+  assertPluginActivatable,
+  isPluginRunning,
+  isRunning,
+} from '../plugins/lifecycle-types.ts';
+export {
+  ADAPTER_MANIFEST_FILE,
+  ADAPTER_MANIFEST_PACKAGE_KEY,
+  ADAPTER_MANIFEST_PACKAGE_KEYS,
+  type AdapterManifestReadResult,
+  type ManifestDiagnostic,
+  type ManifestDiagnosticKind,
+  type PackageJsonReadResult,
+  PLUGIN_MANIFEST_FILE,
+  PLUGIN_MANIFEST_PACKAGE_KEY,
+  type PluginManifestReadResult,
+  readAdapterManifestResult,
+  readPackageJsonResult,
+  readPluginManifestResult,
+} from '../plugins/manifest-reader.ts';
+export {
+  PLUGIN_API_PREFIX,
+  PLUGIN_DIST_DIR,
+  pluginApiBase,
+  pluginAssetUrl,
+  pluginDistAssetPath,
+  pluginDistAssetPathFromUrl,
+} from '../plugins/plugin-paths.ts';
+export {
+  isProtectedApiPath,
+  isProtectedPath,
+  PROTECTED_API_PREFIXES,
+} from '../plugins/protected-routes.ts';
 export type {
   PluginResolution,
   ResolvedPlugin,
@@ -53,38 +88,66 @@ export { resolvePluginOrder } from '../plugins/resolver.ts';
 export { grantedCapabilities, isTrustedSource } from '../plugins/trust.ts';
 export type {
   PluginAuthService,
+  PluginChildProcess,
   PluginClientState,
+  PluginClockPort,
   PluginCoordinationView,
   PluginDatabase,
   PluginEventsAccess,
   PluginFilesService,
   PluginGitService,
   PluginHarnessAccess,
+  PluginHarnessAdapterSpec,
   PluginHarnessProvider,
+  PluginHostEnvPort,
+  PluginHostFileStat,
+  PluginHostFsPort,
+  PluginHostPorts,
   PluginHostServices,
+  PluginIdGenerator,
   PluginKvDecoder,
   PluginKvSchema,
   PluginKvScope,
   PluginLogBuffer,
+  PluginLoopbackListener,
+  PluginNetworkPort,
+  PluginNetworkSocket,
+  PluginProcessPort,
+  PluginProcessSpawnOptions,
   PluginPromptReferenceRegistry,
   PluginRouteMount,
+  PluginScheduledTask,
+  PluginSchedulerPort,
   PluginScopedDb,
   PluginScopedLogger,
   PluginServerContext,
   PluginTranscriptMarkdown,
+  PluginWebSocket,
   PluginWireServices,
 } from './context.ts';
 export { definePluginServerContext } from './context.ts';
+export type * from './hook-specs.ts';
 export type {
+  HookedOperationResult,
   HookHandler,
-  HookName,
-  HookPayloadFor,
-  HookPayloadMap,
   HookRegistrationOptions,
+  HookVeto,
   OperationPipelineOptions,
+  RunBeforeOptions,
   ServerHookPipeline,
+  TypedHookRunner,
 } from './hooks.ts';
-export { createServerHookPipeline, executeHookedOperation } from './hooks.ts';
+export {
+  createHookVetoError,
+  createServerHookPipeline,
+  executeHookedOperation,
+  HOOK_SPECS,
+  HookVetoError,
+  isHookVeto,
+  runAfter,
+  runBefore,
+  runNotify,
+} from './hooks.ts';
 export {
   DEFAULT_MAX_JSON_BYTES,
   HttpError,
@@ -93,6 +156,11 @@ export {
   parseQuery,
   readBoundedRequestBytes,
   statusForErrorCode,
+  toWireErrorResponse,
+  WIRE_INTERNAL_ERROR_MESSAGE,
+  type WireErrorBody,
+  type WireErrorResponse,
+  wireErrorBody,
 } from './http.ts';
 export type { MountPluginRoutesOptions, PluginAppOptions } from './plugin-app.ts';
 export { createPluginApp, guardPluginRoute, mountPluginRoutes } from './plugin-app.ts';

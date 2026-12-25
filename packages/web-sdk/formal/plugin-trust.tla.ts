@@ -7,8 +7,9 @@
  * `persisted` capability presets, `granted` result list, `trusted` result, and
  * `evaluated` flag.
  * Actions: choose layer/source/declared/persisted, evaluate.
- * Bounds: 5 layers x 5 sources x 4 declared presets x 4 persisted modes;
- * capability presets hold at most 2 capabilities.
+ * Bounds: 5 layers x 5 sources x 5 declared presets x 5 persisted modes;
+ * capability presets hold at most 2 capabilities (host preset exercises host
+ * port caps).
  * Properties: trust comes only from trusted layers (kernel/builtin) or trusted
  * sources (rank <= workspace); trusted subjects keep every effective grant;
  * untrusted subjects lose every privileged capability; persisted grants
@@ -19,8 +20,8 @@
 import type { PluginCapability, PluginLayer, PluginSourceType } from '../src/plugins/manifest.ts';
 import { grantedCapabilities, isTrustedSource } from '../src/plugins/trust.ts';
 
-type CapPreset = 'none' | 'public' | 'privileged' | 'mixed';
-type PersistedMode = 'none' | 'empty' | 'public' | 'privileged';
+type CapPreset = 'none' | 'public' | 'privileged' | 'mixed' | 'host';
+type PersistedMode = 'none' | 'empty' | 'public' | 'privileged' | 'host';
 
 const PUBLIC_CAP: PluginCapability = 'ui:contribute';
 const PRIVILEGED_CAP: PluginCapability = 'wire:override';
@@ -29,6 +30,7 @@ const capabilitiesOf = (preset: CapPreset): PluginCapability[] => {
   if (preset === 'public') return [PUBLIC_CAP];
   if (preset === 'privileged') return [PRIVILEGED_CAP];
   if (preset === 'mixed') return ['hooks:core', PUBLIC_CAP];
+  if (preset === 'host') return ['host:fs', PUBLIC_CAP];
   return [];
 };
 
@@ -36,6 +38,7 @@ const persistedCapabilities = (mode: PersistedMode): PluginCapability[] | null =
   if (mode === 'empty') return [];
   if (mode === 'public') return [PUBLIC_CAP];
   if (mode === 'privileged') return [PRIVILEGED_CAP];
+  if (mode === 'host') return ['host:process'];
   return null;
 };
 
@@ -46,6 +49,9 @@ const PRIVILEGED: readonly PluginCapability[] = [
   'wire:override',
   'harness:provider',
   'db:own-tables',
+  'host:process',
+  'host:fs',
+  'host:net',
 ];
 
 let layer: PluginLayer = 'user';

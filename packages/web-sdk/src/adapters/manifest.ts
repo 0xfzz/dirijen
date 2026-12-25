@@ -7,8 +7,9 @@
  *   - **Zero manifest.** A single `.ts`/`.mjs` file (or a package with no
  *     manifest) exporting `createAdapter(options?)`. It still works; it just has
  *     no declared display name, icon or settings form.
- *   - **Manifest.** `dirijen.adapter.json`, or `package.json#dirijenAdapter`,
- *     describing the id, brand marks and the settings the host may collect.
+ *   - **Manifest.** `dirijen.adapter.json`, `package.json#dirijenAdapter`, or an
+ *     adapter-shaped `package.json#dirijen`, describing the id, brand marks and
+ *     the settings the host may collect.
  *
  * This module is TYPES PLUS PURE HELPERS ONLY. It never imports `@dirijen/web`,
  * never touches the filesystem, and never executes the harness: an adapter
@@ -129,6 +130,9 @@ const adapterManifestSchema = v.looseObject({
       dark: v.optional(relativePathSchema('icons.dark')),
     }),
   ),
+  // Detailed settings validation runs via settingsSchemaProblems after parse so
+  // every problem is reported individually.
+  settingsSchema: v.optional(v.unknown()),
 });
 
 const manifestObjectSchema = v.pipe(

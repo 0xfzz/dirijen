@@ -1,6 +1,6 @@
 # `@dirijen/web-sdk`
 
-Shared contracts, plugin lifecycle/runtime APIs, generalized extension primitives (`ExtensionPoint`, `ScopeTree`, `CommandBus`, `HostStore`, `ActionMenuItems`/`ActionBar`, reactive `PluginStorage`), the Unified Display IR, and the reusable UI kit & client ports shared by `@dirijen/web` and external Dirijen plugins (dependency inversion).
+Shared contracts, plugin lifecycle/runtime APIs, generalized extension primitives (`ExtensionPoint`, `ScopeTree`, `CommandBus`, `HostStore`, `ActionMenuItems`/`ActionBar`, reactive `PluginStorage`), the Unified Display IR, canonical tool display/media contracts, and the reusable UI kit & client ports shared by `@dirijen/web` and external Dirijen plugins (dependency inversion).
 
 ## Package Layout
 
@@ -19,10 +19,10 @@ packages/web-sdk/
 └─ src/
    ├─ index.ts          isomorphic contracts, Display IR types, manifest vocabulary, `createExtensionPoint`
    ├─ adapters/         adapter manifest schema and helpers
-   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `coordination.ts`, `coordination-mentions.ts`, `file-kind.ts`, `git-types.ts`, `prompt-block.ts`, `prompt-reference.ts`)
+   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `attachments.ts`, `coordination.ts`, `coordination-mentions.ts`, `file-kind.ts`, `git-types.ts`, `prompt-block.ts`, `prompt-reference.ts`, `prompt-reference-kinds.ts`, `slot-context.ts`, `version.ts`, `vocabularies.ts`)
    ├─ shared/           `ExtensionPoint` registry (`extension-registry.ts`), `HttpError`, settings validation
    ├─ display/          Display IR types & translator adapter registry
-   ├─ plugins/          manifest schema, trust policy, lifecycle FSM, topological load-order resolver
+   ├─ plugins/          manifest schema + shared manifest reader, plugin API/asset path helpers, protected-route registry, trust policy, lifecycle FSM/guards, topological load-order resolver
    ├─ server/           Bun/Hono plugin server context, `ctx.log`, `ServerHookPipeline` / `executeHookedOperation`, HTTP errors, settings, SSE
    ├─ dev/              `buildPlugin()` / `watchPlugin()` (standalone Tailwind v4 CSS + `__DIRIJEN_HOST__` shim + `@layer`) and `lintPluginUi()`
    ├─ client/
@@ -31,9 +31,9 @@ packages/web-sdk/
    │  ├─ plugins/       `ClientPluginSdk`, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `KeybindingRegistry`, `ActionContribution`, `HostStore`, `PluginStorage`
    │  └─ runtime/       transport, error formatting, storage, viewport & shell layout persistence
    └─ ui/
-      ├─ components/    14 shared composites + `ui/` (25 shadcn primitives)
-      ├─ lib/           `utils.ts` (`cn`, `resolvePortalContainer`), `format.ts`, `control-classes.ts`, & `schema-validation.ts`
-      ├─ styles/        `plugin-tokens.css` (standalone `@theme` & variant mappings for external plugin CSS builds)
+      ├─ components/    17 molecules/composites + `composed/` organisms + `ui/` (27 primitive files)
+      ├─ lib/           `utils.ts` (`cn`, `resolvePortalContainer`), `format.ts`, `control-classes.ts`, `schema-validation.ts`, `typography.ts`
+      ├─ styles/        `plugin-tokens.css` (standalone `@theme`, variant & shared utility mappings for external plugin CSS builds)
       └─ runtime/       `DisplayRenderer`, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `PluginErrorBoundary`
 ```
 
@@ -42,18 +42,20 @@ packages/web-sdk/
 | Subpath | Contents |
 |---|---|
 | `@dirijen/web-sdk` | Isomorphic wire contracts, Display IR types, plugin manifest helpers, `createExtensionPoint` |
+| `@dirijen/web-sdk/adapters` | Adapter-harness manifest schema, validation, and `ADAPTER_SOURCE_RANK` discovery precedence |
 | `@dirijen/web-sdk/contracts` | Shared interface-C API, plugin DTOs, **adapter control-plane DTOs** (`adapters.ts`), file-kind, git, and prompt-reference types |
 | `@dirijen/web-sdk/display` | Display IR + adapter registry |
 | `@dirijen/web-sdk/ui` | shadcn primitives, shared UI composites, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `DisplayRenderer` |
 | `@dirijen/web-sdk/ui/utils` | `cn()` and portal helpers |
 | `@dirijen/web-sdk/ui/format` | Path, time, and clipboard formatting helpers |
-| `@dirijen/web-sdk/styles/plugin-tokens.css` | Standalone Tailwind v4 theme & breakpoint contract imported by external plugin CSS builds |
+| `@dirijen/web-sdk/styles/plugin-tokens.css` | Standalone Tailwind v4 theme, breakpoint, variant & shared utility contract imported by external plugin CSS builds |
 | `@dirijen/web-sdk/plugins` | Plugin manifest schema, trust helpers, lifecycle FSM, and dependency-order resolver |
-| `@dirijen/web-sdk/client` | Interface-C typed client, storage/layout helpers, browser plugin SDK, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `HostStore` |
+| `@dirijen/web-sdk/client` | Interface-C typed client, storage/layout helpers, browser plugin SDK, `ExtensionPoints`, scope/command runtimes (`createScopeRuntime`, `createCommandRuntime`), `HostStore` |
 | `@dirijen/web-sdk/client/hooks` / `client/hooks/*` | React responsive/layout hooks (kept separate so `@dirijen/web-sdk/client` stays React-free in non-UI tests) |
-| `@dirijen/web-sdk/client/plugins/react` | React hooks & context bridges (`PluginProvider`, `usePluginSdk`, `ScopeProvider`, `useScope`, `useHostStore`, `useExtensionContributions`, `usePluginSettings`, `usePluginStorage`) |
-| `@dirijen/web-sdk/server` | Plugin server context, Hono/valibot helpers, typed hook/operation pipeline, lifecycle/capability helpers |
-| `@dirijen/web-sdk/dev` | Standalone plugin bundler (`buildPlugin`, `watchPlugin`) & UI AST linter (`lintPluginUi`) |
+| `@dirijen/web-sdk/client/runtime/responsive` | React-free viewport breakpoint constants and media queries |
+| `@dirijen/web-sdk/client/plugins/react` | React hooks & context bridges (`PluginProvider`, `usePluginSdk`, `usePluginContext`, `ScopeProvider`, `useScope`, `useHostStore`, `useProvideScopedCapability`, `useScopedCapability`, `useExtensionContributions`, `usePluginSettings`, `usePluginStorage`, `ClientRuntimeProvider`, `useClientRuntime`, `useOptionalClientRuntime`) |
+| `@dirijen/web-sdk/server` | Plugin server context, manifest reader, path/protected-route helpers, Hono/valibot helpers + shared wire-error serializer, typed hook/operation pipeline, lifecycle/capability guards |
+| `@dirijen/web-sdk/dev` | Standalone plugin bundler (`buildPlugin`, `watchPlugin` using the shared manifest reader) & UI AST linter (`lintPluginUi`) |
 
 ## Harness control plane (interface C, additive)
 

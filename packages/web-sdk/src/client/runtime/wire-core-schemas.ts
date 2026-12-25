@@ -1,7 +1,30 @@
-import type { RecallSource } from '@dirijen/protocol';
 import * as v from 'valibot';
 import type { LogSource, MessageCoordinationTarget } from '../../contracts/index.ts';
 import { schemaDecoder } from './wire-decode.ts';
+import {
+  attentionKindSchema,
+  attentionOptionKindSchema,
+  autoSettleSchema,
+  boolean,
+  costTierSchema,
+  effortLevelSchema,
+  failureClassSchema,
+  num,
+  onNoAnswerSchema,
+  permissionModeSchema,
+  recallScopeSchema,
+  recallSourceSchema,
+  recordUnknown,
+  sessionStateSchema,
+  str,
+  strArray,
+  toolKindSchema,
+  toolOperationSchema,
+  toolStatusSchema,
+  unknownArray,
+  viewKindSchema,
+  workspaceModeSchema,
+} from './wire-primitives.ts';
 import {
   authStatusResponseSchema,
   authTokenResponseSchema,
@@ -13,42 +36,7 @@ import {
   workspaceSchema,
 } from './wire-ui-schemas.ts';
 
-const str = v.string();
-const num = v.number();
-const boolean = v.boolean();
-const strArray = v.array(str);
-const recordUnknown = v.record(str, v.unknown());
-const unknownArray = v.array(v.unknown());
-const harnessState = v.picklist([
-  'starting',
-  'idle',
-  'working',
-  'blocked',
-  'cancelled',
-  'exited',
-  'errored',
-  'unknown',
-]);
-const attentionKind = v.picklist(['permission', 'question', 'form', 'plan', 'auth', 'trust', 'limit']);
-const attentionOptionKind = v.picklist([
-  'allow_once',
-  'allow_always',
-  'allow_session',
-  'reject_once',
-  'reject_always',
-  'other',
-]);
-const recallScope = v.picklist(['cwd', 'workspace', 'repo', 'all']);
-const viewKind = v.picklist(['full', 'brief', 'adaptive', 'transposed']);
-const failureClass = v.picklist([
-  'usage_limit',
-  'rate_limit',
-  'auth',
-  'provider_error',
-  'transport_error',
-  'harness_crash',
-  'unknown',
-]);
+export { effortLevelSchema, permissionModeSchema };
 
 export const usageSchema = v.object({
   inputTokens: v.exactOptional(num),
@@ -68,17 +56,6 @@ export const quotaWindowSchema = v.object({
   usedPercent: v.exactOptional(num),
   resetsAt: v.exactOptional(num),
   disabled: v.exactOptional(boolean),
-});
-
-export const permissionModeSchema = v.object({
-  id: str,
-  name: v.exactOptional(str),
-  detail: v.exactOptional(str),
-});
-
-export const effortLevelSchema = v.object({
-  id: str,
-  name: v.exactOptional(str),
 });
 
 export const modelSchema = v.object({
@@ -135,7 +112,7 @@ const attentionOptionSchema = v.object({
   id: str,
   label: str,
   severity: v.exactOptional(v.picklist(['normal', 'dangerous'])),
-  kind: attentionOptionKind,
+  kind: attentionOptionKindSchema,
   detail: v.exactOptional(str),
 });
 
@@ -162,7 +139,7 @@ export const attentionRequestSchema = v.object({
   id: str,
   sessionId: str,
   generation: num,
-  kind: attentionKind,
+  kind: attentionKindSchema,
   title: str,
   detail: v.exactOptional(str),
   options: v.exactOptional(v.array(attentionOptionSchema)),
@@ -185,13 +162,7 @@ const viewPointerSchema = v.object({
   startLine: num,
   endLine: num,
   projectionHeadSeq: v.exactOptional(num),
-  source: v.exactOptional(
-    v.custom<RecallSource>(
-      (value) =>
-        typeof value === 'string' &&
-        (value === 'dirijen-log' || (value.startsWith('native:') && value.length > 7)),
-    ),
-  ),
+  source: v.exactOptional(recallSourceSchema),
   seqRange: v.exactOptional(v.object({ start: num, end: num })),
   blockIds: v.exactOptional(strArray),
 });
@@ -201,38 +172,75 @@ const recallReferenceSchema = v.object({
   title: v.exactOptional(str),
   adapterId: str,
   updatedAt: num,
-  view: viewKind,
+  view: viewKindSchema,
   pointers: v.array(viewPointerSchema),
   tokens: num,
   digestHash: str,
   truncated: boolean,
-  source: v.custom<RecallSource>(
-    (value) =>
-      typeof value === 'string' &&
-      (value === 'dirijen-log' || (value.startsWith('native:') && value.length > 7)),
-  ),
+  source: recallSourceSchema,
 });
 
 const messageRecallSchema = v.object({
   query: str,
-  scope: recallScope,
+  scope: recallScopeSchema,
   references: v.array(recallReferenceSchema),
   latencyMs: v.exactOptional(num),
   redactionCount: v.exactOptional(num),
 });
 
-const toolStatus = v.picklist(['pending', 'in_progress', 'ok', 'failed', 'declined']);
-const toolKind = v.picklist([
-  'read',
-  'edit',
-  'delete',
-  'move',
-  'search',
-  'execute',
-  'think',
-  'fetch',
-  'other',
+const toolSubjectSchema = v.variant('type', [
+  v.object({
+    type: v.literal('file'),
+    path: str,
+    line: v.exactOptional(num),
+    endLine: v.exactOptional(num),
+  }),
+  v.object({ type: v.literal('files'), paths: strArray }),
+  v.object({ type: v.literal('command'), command: str, cwd: v.exactOptional(str) }),
+  v.object({
+    type: v.literal('search'),
+    query: str,
+    path: v.exactOptional(str),
+    glob: v.exactOptional(str),
+  }),
+  v.object({ type: v.literal('url'), url: str }),
+  v.object({ type: v.literal('question'), question: str }),
+  v.object({ type: v.literal('agent'), agentId: v.exactOptional(str), title: v.exactOptional(str) }),
+  v.object({ type: v.literal('text'), text: str }),
+  v.object({ type: v.literal('none') }),
 ]);
+const toolFactSchema = v.object({ label: str, value: str, mono: v.exactOptional(boolean) });
+const toolFileChangeSchema = v.object({
+  path: str,
+  previousPath: v.exactOptional(str),
+  change: v.picklist(['create', 'edit', 'delete', 'move']),
+  unified: v.exactOptional(str),
+  addedLines: v.exactOptional(num),
+  removedLines: v.exactOptional(num),
+});
+const toolContentSchema = v.variant('type', [
+  v.object({ type: v.literal('text'), text: str }),
+  v.object({ type: v.literal('diff'), change: toolFileChangeSchema }),
+  v.object({
+    type: v.literal('media'),
+    mediaId: str,
+    mediaType: str,
+    name: v.exactOptional(str),
+    width: v.exactOptional(num),
+    height: v.exactOptional(num),
+    bytes: v.exactOptional(num),
+  }),
+]);
+const toolActivitySchema = v.object({
+  operation: toolOperationSchema,
+  label: v.exactOptional(str),
+  subject: v.exactOptional(toolSubjectSchema),
+  facts: v.exactOptional(v.array(toolFactSchema)),
+  changes: v.exactOptional(v.array(toolFileChangeSchema)),
+  content: v.exactOptional(v.array(toolContentSchema)),
+  error: v.exactOptional(str),
+  nativeName: v.exactOptional(str),
+});
 const blockSchema = v.variant('type', [
   v.object({ type: v.literal('text'), text: str }),
   v.object({ type: v.literal('thinking'), text: str }),
@@ -241,11 +249,12 @@ const blockSchema = v.variant('type', [
     id: str,
     name: str,
     input: v.exactOptional(v.unknown()),
-    status: toolStatus,
+    status: toolStatusSchema,
     result: v.exactOptional(v.unknown()),
     title: v.exactOptional(str),
-    kind: v.exactOptional(toolKind),
+    kind: v.exactOptional(toolKindSchema),
     locations: v.exactOptional(v.array(v.object({ path: str, line: v.exactOptional(num) }))),
+    activity: v.exactOptional(toolActivitySchema),
     briefHidden: v.exactOptional(boolean),
     output: v.exactOptional(str),
   }),
@@ -282,7 +291,7 @@ const blockSchema = v.variant('type', [
   v.object({
     type: v.literal('attention'),
     requestId: str,
-    kind: attentionKind,
+    kind: attentionKindSchema,
     title: str,
     detail: v.exactOptional(str),
     options: v.exactOptional(v.array(attentionOptionSchema)),
@@ -300,7 +309,7 @@ const blockSchema = v.variant('type', [
     type: v.literal('error'),
     message: str,
     code: v.exactOptional(str),
-    failureClass: v.exactOptional(failureClass),
+    failureClass: v.exactOptional(failureClassSchema),
   }),
 ]);
 
@@ -323,7 +332,6 @@ const promptReferenceFields = {
   name: str,
   detail: str,
   path: str,
-  relPath: v.exactOptional(str),
   range: v.exactOptional(v.object({ start: num, end: num })),
   context: v.exactOptional(str),
   snippet: v.exactOptional(str),
@@ -332,6 +340,7 @@ const promptReferenceFields = {
 
 const messagePromptReferenceSchema = v.object({
   ...promptReferenceFields,
+  relPath: v.exactOptional(str),
   token: v.exactOptional(str),
 });
 
@@ -339,6 +348,27 @@ const promptReferenceSchema = v.object({
   ...promptReferenceFields,
   token: str,
   serialized: str,
+  sessionId: v.exactOptional(str),
+  adapterId: v.exactOptional(str),
+  excerpt: v.exactOptional(str),
+  profileId: v.exactOptional(str),
+  model: v.exactOptional(v.nullable(str)),
+  costTier: v.exactOptional(costTierSchema),
+  agentOptions: v.exactOptional(
+    v.looseObject({
+      role: v.exactOptional(str),
+      name: v.exactOptional(str),
+      workspaceMode: v.exactOptional(workspaceModeSchema),
+      baseRef: v.exactOptional(str),
+      fromParticipantId: v.exactOptional(str),
+      dependsOn: v.exactOptional(strArray),
+      includeDirty: v.exactOptional(boolean),
+      effort: v.exactOptional(str),
+      permissionMode: v.exactOptional(str),
+      maxCostTier: v.exactOptional(costTierSchema),
+      autoSettle: v.exactOptional(autoSettleSchema),
+    }),
+  ),
 });
 const coordinationTargetSchema = v.object({
   referenceId: str,
@@ -350,8 +380,8 @@ const coordinationTargetSchema = v.object({
   profileId: v.exactOptional(str),
   adapterId: v.exactOptional(str),
   model: v.exactOptional(v.nullable(str)),
-  costTier: v.exactOptional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  workspaceMode: v.exactOptional(v.picklist(['shared', 'isolated', 'readonly'])),
+  costTier: v.exactOptional(costTierSchema),
+  workspaceMode: v.exactOptional(workspaceModeSchema),
   agentOptions: v.exactOptional(
     v.custom<NonNullable<MessageCoordinationTarget['agentOptions']>>(
       (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
@@ -387,7 +417,7 @@ export const sessionSchema = v.object({
   parentSessionId: v.nullable(str),
   cwd: str,
   title: v.exactOptional(str),
-  state: v.union([harnessState, v.literal('done')]),
+  state: sessionStateSchema,
   nativeId: v.nullable(str),
   adopted: v.exactOptional(v.literal(true)),
   forkFrom: v.nullable(str),
@@ -411,7 +441,7 @@ export const sessionSchema = v.object({
   generation: num,
   error: v.exactOptional(str),
   preAuthorized: boolean,
-  onNoAnswer: v.picklist(['deny', 'cancel', 'defer', 'allow_once']),
+  onNoAnswer: onNoAnswerSchema,
   preAuthorize: v.nullable(preAuthorizeSchema),
   configOptions: v.exactOptional(v.array(configOptionSchema)),
   suggestions: v.exactOptional(strArray),
@@ -444,7 +474,7 @@ export const promptAcceptedSchema = v.object({
   turnId: v.exactOptional(str),
   queued: v.exactOptional(boolean),
   accepted: v.literal(true),
-  state: v.union([harnessState, v.literal('done')]),
+  state: sessionStateSchema,
 });
 
 export const compactionOutcomeSchema = v.object({
@@ -456,12 +486,8 @@ export const compactionOutcomeSchema = v.object({
 
 export const sessionViewSchema = v.object({
   sessionId: str,
-  view: viewKind,
-  source: v.custom<RecallSource>(
-    (value) =>
-      typeof value === 'string' &&
-      (value === 'dirijen-log' || (value.startsWith('native:') && value.length > 7)),
-  ),
+  view: viewKindSchema,
+  source: recallSourceSchema,
   projectionHeadSeq: num,
   markdown: str,
   lines: strArray,
@@ -475,11 +501,7 @@ export const sessionViewSchema = v.object({
 
 export const pointerResolutionSchema = v.object({
   sessionId: str,
-  source: v.custom<RecallSource>(
-    (value) =>
-      typeof value === 'string' &&
-      (value === 'dirijen-log' || (value.startsWith('native:') && value.length > 7)),
-  ),
+  source: recallSourceSchema,
   projectionHeadSeq: num,
   currentHeadSeq: num,
   startLine: num,
@@ -492,7 +514,7 @@ export const pointerResolutionSchema = v.object({
 });
 
 export const recallConfigSchema = v.object({
-  scope: v.exactOptional(recallScope),
+  scope: v.exactOptional(recallScopeSchema),
   maxSessions: v.exactOptional(num),
   maxTokens: v.exactOptional(num),
   minScore: v.exactOptional(num),
@@ -527,7 +549,7 @@ export const recallPreviewSchema = v.object({
   query: str,
   candidates: v.array(recallCandidateSchema),
   totalTokens: num,
-  scope: v.exactOptional(recallScope),
+  scope: v.exactOptional(recallScopeSchema),
 });
 
 export const recallStatsSchema = v.object({

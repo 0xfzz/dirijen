@@ -18,8 +18,14 @@
  * fixture scenario produces its deterministic expected order/errors.
  * Exclusions: manifest discovery/file I/O, quarantine log text, lifecycle boot.
  */
-import type { DiscoveredPlugin, PluginLayer, PluginSourceType } from '../src/plugins/manifest.ts';
+import {
+  type DiscoveredPlugin,
+  PLUGIN_LAYER_RANK,
+  type PluginLayer,
+  type PluginSourceType,
+} from '../src/plugins/manifest.ts';
 import { resolvePluginOrder } from '../src/plugins/resolver.ts';
+import { LAYER_RANK, pluginLayerRank } from '../src/shared/extension-registry.ts';
 
 type Id = 'a' | 'b' | 'c' | 'd';
 type Scenario =
@@ -294,7 +300,16 @@ export const cycleErrorsMatchScenario = () => {
   return cycleErrors === 0;
 };
 
+const sharedLayerRankHolds =
+  LAYER_RANK === PLUGIN_LAYER_RANK &&
+  pluginLayerRank('kernel') === PLUGIN_LAYER_RANK.kernel &&
+  pluginLayerRank('builtin') === PLUGIN_LAYER_RANK.builtin &&
+  pluginLayerRank('harness') === PLUGIN_LAYER_RANK.harness &&
+  pluginLayerRank('user') === PLUGIN_LAYER_RANK.user &&
+  pluginLayerRank('override') === PLUGIN_LAYER_RANK.override;
+
 export const scenarioExpectations = () => {
+  if (!sharedLayerRankHolds) return false;
   if (!resolved) return true;
   const defaults = !disabledA && !disabledB && !disabledC && overrideA === 0 && overrideB === 0;
   if (defaults) {

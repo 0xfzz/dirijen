@@ -18,18 +18,22 @@ import type { PluginServerContext } from '../server/context.ts';
 import { HttpError } from '../shared/http-error.ts';
 import { validatePluginSettings } from '../shared/plugin-settings.ts';
 import {
+  activationExclusion,
+  assertActivatable,
   assertPluginCapability,
   assertTransition,
   canTransition,
+  isRunning,
   type LifecycleManagerOptions,
   type PluginLifecycleStore,
   type PluginServerModule,
   type PluginServerModuleLoader,
   type PluginStateRecord,
   pluginVersionOf,
-  satisfiesApiVersion,
+  safeModeExcludes,
 } from './lifecycle-types.ts';
 import type { PluginCapability, PluginLifecycleState } from './manifest.ts';
+import { pluginAssetUrl } from './plugin-paths.ts';
 import type { ResolvedPlugin } from './resolver.ts';
 import { grantedCapabilities } from './trust.ts';
 
@@ -53,6 +57,8 @@ interface Entry {
   grantedCaps: readonly PluginCapability[];
   lastError: string | null;
   module: PluginServerModule | null;
+  /** Context created for the current activation (identity-stable through onStop). */
+  context: PluginServerContext | null;
   /** Undo handles returned by `onStart` (route/hook deregistration). */
   disposers: Array<() => void>;
 }
@@ -96,10 +102,38 @@ export class PluginLifecycleManager {
         grantedCaps: grantedCapabilities(plugin, persisted?.grantedCaps),
         lastError: plugin.status === 'error' ? (plugin.error ?? 'quarantined during resolution') : null,
         module: null,
+        context: null,
         disposers: [],
       });
       fallbackOrder += 1;
     }
+  }
+
+  private activationGuardOptions(): {
+    safeMode: boolean;
+    hostApiVersion: string | undefined;
+    statusOf: (id: string) => PluginLifecycleState | undefined;
+    checkRequires: true;
+  } {
+    return {
+      safeMode: this.safeMode,
+      hostApiVersion: this.hostApiVersion,
+      statusOf: (id) => this.entries.get(id)?.status,
+      checkRequires: true,
+    };
+  }
+
+  /** Single activation guard used by boot, enable, and registerPlugin. */
+  private assertActivatable(entry: Entry): void {
+    assertActivatable(entry.resolved, this.activationGuardOptions());
+  }
+
+  private activationExclusion(entry: Entry) {
+    return activationExclusion(entry.resolved, this.activationGuardOptions());
+  }
+
+  private isRunning(entry: Entry): boolean {
+    return isRunning(entry);
   }
 
   /** Snapshot of every known plugin, ordered by load order then id. */
@@ -131,7 +165,7 @@ export class PluginLifecycleManager {
     if (!validated.ok) {
       throw new HttpError(400, 'INVALID_BODY', validated.problems.join('; '));
     }
-    const context = this.contextFor(pluginId);
+    const context = entry.context ?? this.contextFor(pluginId);
     context.scopedDb.saveSettings(validated.value);
     const onSettingsChange = entry.module?.onSettingsChange;
     if (onSettingsChange) {
@@ -178,22 +212,23 @@ export class PluginLifecycleManager {
         continue;
       }
       this.setStatus(entry, 'validated');
-      if (this.safeMode && entry.resolved.layer !== 'builtin') {
-        this.setStatus(entry, 'disabled');
-        this.log?.('info', `plugin '${entry.resolved.id}' skipped (safe mode)`);
-        continue;
-      }
-      if (!satisfiesApiVersion(entry.resolved.manifest.apiVersion, this.hostApiVersion)) {
-        const message = `apiVersion '${entry.resolved.manifest.apiVersion}' excludes host '${this.hostApiVersion}'`;
-        this.setStatus(entry, 'error', message);
-        this.log?.('warn', `plugin '${entry.resolved.id}' failed apiVersion check`, {
-          error: entry.lastError,
-        });
-        continue;
-      }
-
       if (!entry.enabled) {
         this.setStatus(entry, 'disabled');
+        continue;
+      }
+      try {
+        this.assertActivatable(entry);
+      } catch (error) {
+        const message = errorMessage(error);
+        if (safeModeExcludes(entry.resolved, this.safeMode)) {
+          this.setStatus(entry, 'disabled');
+          this.log?.('info', `plugin '${entry.resolved.id}' skipped (safe mode)`);
+        } else {
+          this.setStatus(entry, 'error', message);
+          this.log?.('warn', `plugin '${entry.resolved.id}' failed activation guard`, {
+            error: message,
+          });
+        }
         continue;
       }
 
@@ -210,6 +245,7 @@ export class PluginLifecycleManager {
       const module = await this.loadServerModule(entry.resolved);
       entry.module = module;
       const context = this.contextFor(id);
+      entry.context = context;
 
       if (module?.onLoad) await module.onLoad(context);
       this.setStatus(entry, 'initialized');
@@ -228,6 +264,7 @@ export class PluginLifecycleManager {
         }
       }
       entry.module = null;
+      entry.context = null;
       this.setStatus(entry, 'error', message);
       this.log?.('error', `plugin '${id}' failed to start`, { error: message });
     }
@@ -236,8 +273,7 @@ export class PluginLifecycleManager {
   /** Stop a plugin: `onStop` for the disposers, then `disabled`. */
   async disable(pluginId: string): Promise<PluginSnapshot> {
     const entry = this.require(pluginId);
-    const stopsModule =
-      entry.status === 'active' || entry.status === 'degraded' || entry.status === 'initialized';
+    const stopsModule = this.isRunning(entry);
     // Validate an illegal transition before mutating `enabled`, so a rejected
     // disable leaves both the in-memory snapshot and persisted row unchanged.
     if (!stopsModule && entry.status !== 'disabled') {
@@ -257,20 +293,18 @@ export class PluginLifecycleManager {
   /** Re-enable a disabled/errored plugin with full safeMode, apiVersion, and requires validation. */
   async enable(pluginId: string): Promise<PluginSnapshot> {
     const entry = this.require(pluginId);
-    if (this.safeMode && entry.resolved.layer !== 'builtin') {
-      throw new HttpError(409, 'INVALID_STATE', `plugin '${pluginId}' cannot be enabled in safe mode`);
-    }
-    if (!satisfiesApiVersion(entry.resolved.manifest.apiVersion, this.hostApiVersion)) {
-      const message = `apiVersion '${entry.resolved.manifest.apiVersion}' excludes host '${this.hostApiVersion}'`;
-      this.setStatus(entry, 'error', message);
-      throw new HttpError(409, 'INVALID_STATE', message);
-    }
-    for (const reqId of entry.resolved.manifest.requires ?? []) {
-      const dep = this.entries.get(reqId);
-      if (dep?.status !== 'active') {
-        const message = `plugin '${pluginId}' requires active plugin '${reqId}'`;
-        throw new HttpError(409, 'INVALID_STATE', message);
+    try {
+      this.assertActivatable(entry);
+    } catch (error) {
+      const exclusion = this.activationExclusion(entry);
+      if (
+        exclusion?.reason === 'api_version' &&
+        entry.status !== 'error' &&
+        canTransition(entry.status, 'error')
+      ) {
+        this.setStatus(entry, 'error', exclusion.message);
       }
+      throw error;
     }
     entry.enabled = true;
     if (entry.status === 'disabled' || entry.status === 'error' || entry.status === 'validated') {
@@ -283,11 +317,7 @@ export class PluginLifecycleManager {
   async registerPlugin(resolved: ResolvedPlugin, opts?: { enable?: boolean }): Promise<PluginSnapshot> {
     const existing = this.entries.get(resolved.id);
     if (existing) {
-      if (
-        existing.status === 'active' ||
-        existing.status === 'degraded' ||
-        existing.status === 'initialized'
-      ) {
+      if (this.isRunning(existing)) {
         await this.stop(existing);
       }
       this.entries.delete(resolved.id);
@@ -304,24 +334,23 @@ export class PluginLifecycleManager {
       grantedCaps: grantedCapabilities(resolved),
       lastError: null,
       module: null,
+      context: null,
       disposers: [],
     };
     this.entries.set(resolved.id, entry);
     this.setStatus(entry, 'validated');
-    if (this.safeMode && entry.resolved.layer !== 'builtin') {
-      this.setStatus(entry, 'disabled');
-      return this.snapshot(entry);
-    }
-    if (!satisfiesApiVersion(entry.resolved.manifest.apiVersion, this.hostApiVersion)) {
-      this.setStatus(
-        entry,
-        'error',
-        `apiVersion '${entry.resolved.manifest.apiVersion}' excludes host '${this.hostApiVersion}'`,
-      );
-      return this.snapshot(entry);
-    }
     if (!shouldEnable) {
       this.setStatus(entry, 'disabled');
+      return this.snapshot(entry);
+    }
+    try {
+      this.assertActivatable(entry);
+    } catch (error) {
+      if (safeModeExcludes(entry.resolved, this.safeMode)) {
+        this.setStatus(entry, 'disabled');
+      } else {
+        this.setStatus(entry, 'error', errorMessage(error));
+      }
       return this.snapshot(entry);
     }
     await this.activate(entry);
@@ -351,7 +380,7 @@ export class PluginLifecycleManager {
   async remove(pluginId: string): Promise<void> {
     const entry = this.entries.get(pluginId);
     if (!entry) return;
-    if (entry.status === 'active' || entry.status === 'degraded' || entry.status === 'initialized') {
+    if (this.isRunning(entry)) {
       await this.stop(entry);
     }
     if (canTransition(entry.status, 'unloaded')) {
@@ -364,7 +393,7 @@ export class PluginLifecycleManager {
   /** Stop every active plugin (server shutdown). */
   async shutdown(): Promise<void> {
     for (const entry of this.entries.values()) {
-      if (entry.status === 'active' || entry.status === 'degraded' || entry.status === 'initialized') {
+      if (this.isRunning(entry)) {
         await this.stop(entry);
       }
     }
@@ -372,8 +401,9 @@ export class PluginLifecycleManager {
 
   private async stop(entry: Entry): Promise<void> {
     this.setStatus(entry, 'stopping');
+    const context = entry.context ?? this.contextFor(entry.resolved.id);
     try {
-      await entry.module?.onStop?.(this.contextFor(entry.resolved.id));
+      await entry.module?.onStop?.(context);
     } catch (error) {
       const message = errorMessage(error);
       this.log?.('warn', `plugin '${entry.resolved.id}' onStop threw`, { error: message });
@@ -386,6 +416,7 @@ export class PluginLifecycleManager {
       }
     }
     entry.module = null;
+    entry.context = null;
     this.setStatus(entry, 'disabled');
   }
 
@@ -419,7 +450,8 @@ export class PluginLifecycleManager {
   private snapshot(entry: Entry): PluginSnapshot {
     const settingsResult = this.settings(entry.resolved.id);
     const manifest = entry.resolved.manifest;
-    const distBase = `/api/plugins/${manifest.id}/assets`;
+    const clientUrl = pluginAssetUrl(manifest.id, manifest.client) ?? undefined;
+    const stylesUrl = pluginAssetUrl(manifest.id, manifest.styles) ?? undefined;
     const snapshot: PluginSnapshot = {
       id: manifest.id,
       displayName: manifest.displayName,
@@ -439,14 +471,9 @@ export class PluginLifecycleManager {
       settingsSchema: manifest.settingsSchema,
       settings: settingsResult.ok ? settingsResult.value : {},
       grantedCaps: entry.grantedCaps,
-      ...(manifest.client ? { clientUrl: `${distBase}/${basename(manifest.client)}` } : {}),
-      ...(manifest.styles ? { stylesUrl: `${distBase}/${basename(manifest.styles)}` } : {}),
+      ...(clientUrl !== undefined ? { clientUrl } : {}),
+      ...(stylesUrl !== undefined ? { stylesUrl } : {}),
     };
     return snapshot;
   }
-}
-
-function basename(path: string): string {
-  const parts = path.split(/[\\/]/);
-  return parts[parts.length - 1] ?? path;
 }

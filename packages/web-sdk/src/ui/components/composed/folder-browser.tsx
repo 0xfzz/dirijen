@@ -1,6 +1,7 @@
-import { errorMessage } from '@dirijen/protocol';
 import { ArrowUp, Check, FolderPlus, FolderSimple, GitBranch, House, Plus, X } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAsyncResource } from '../../../client/hooks/use-async-resource.ts';
+import { describeError } from '../../../client/runtime/errors.ts';
 import type { FsDirsResponse } from '../../../contracts/index.ts';
 import { cn } from '../../lib/utils.ts';
 import { IconButton } from '../icon-button.tsx';
@@ -40,36 +41,49 @@ export function FolderBrowser({
   onSelect,
   className,
 }: FolderBrowserProps) {
-  const [data, setData] = useState<FsDirsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [request, setRequest] = useState<{ readonly path: string | undefined; readonly nonce: number }>({
+    path: initialPath,
+    nonce: 0,
+  });
+  const [previousInitialPath, setPreviousInitialPath] = useState<string | undefined>(initialPath);
+  if (initialPath !== previousInitialPath) {
+    setPreviousInitialPath(initialPath);
+    setRequest((previous) => ({ path: initialPath, nonce: previous.nonce + 1 }));
+  }
+  const requestRef = useRef(request);
+  requestRef.current = request;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const [filter, setFilter] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [creatingBusy, setCreatingBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const visit = useCallback(
-    (target?: string) => {
-      setLoading(true);
-      setError(null);
-      void loadDirs(target)
-        .then((next) => {
-          setData(next);
-          setFilter('');
-        })
-        .catch((caught: unknown) => {
-          setError(errorMessage(caught));
-        })
-        .finally(() => {
-          setLoading(false);
-        });
+  const resource = useAsyncResource<FsDirsResponse>({
+    load: () => loadDirs(request.path),
+    deps: [loadDirs, request],
+    formatError: (caught) => describeError(caught, 'Unable to load folders.'),
+    onStart: () => {
+      setCreateError(null);
     },
-    [loadDirs],
-  );
+    onSuccess: () => {
+      setFilter('');
+    },
+  });
+  const data = resource.data ?? null;
+  const loading = resource.loading || (data === null && resource.error === null);
+  const error = resource.error ?? createError;
 
-  useEffect(() => {
-    visit(initialPath);
-  }, [initialPath, visit]);
+  const visit = useCallback((target?: string) => {
+    setRequest((previous) => ({ path: target, nonce: previous.nonce + 1 }));
+  }, []);
 
   const selectedSet = useMemo(() => new Set(selectedPaths), [selectedPaths]);
 
@@ -87,21 +101,25 @@ export function FolderBrowser({
     const name = newName.trim();
     if (name === '') return;
 
+    const originPath = data.path;
+    const activeRequest = requestRef.current;
     setCreatingBusy(true);
-    setError(null);
-    void createDir(data.path, name)
+    setCreateError(null);
+    void createDir(originPath, name)
       .then((next) => {
-        setData(next);
+        if (!mountedRef.current || requestRef.current !== activeRequest) return;
+        resource.setData(next);
         setFilter('');
         setNewName('');
         setCreating(false);
         onSelect(next.path);
       })
       .catch((caught: unknown) => {
-        setError(errorMessage(caught));
+        if (!mountedRef.current || requestRef.current !== activeRequest) return;
+        setCreateError(describeError(caught, 'Unable to create folder.'));
       })
       .finally(() => {
-        setCreatingBusy(false);
+        if (mountedRef.current) setCreatingBusy(false);
       });
   };
 
@@ -168,7 +186,7 @@ export function FolderBrowser({
             onClick={() => {
               setCreating((prev) => !prev);
               setNewName('');
-              setError(null);
+              setCreateError(null);
             }}
             className="shrink-0 gap-1.5 coarse:h-11"
           >

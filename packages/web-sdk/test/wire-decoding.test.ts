@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as v from 'valibot';
 import { createClient, createHttpTransport, WireError } from '../src/client/index.ts';
-import { messagesDecoder, sessionDecoder } from '../src/client/runtime/wire-core-schemas.ts';
+import {
+  messagesDecoder,
+  sessionDecoder,
+  sessionDraftDecoder,
+} from '../src/client/runtime/wire-core-schemas.ts';
 import { schemaDecoder, WireDecodeError } from '../src/client/runtime/wire-decode.ts';
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -162,5 +166,51 @@ test('message decoding accepts display prompt references without draft-only seri
     },
   ]);
   assert.equal(messages[0]?.promptReferences?.[0]?.name, 'app.ts');
+  assert.equal(messages[0]?.promptReferences?.[0]?.relPath, 'app.ts');
   assert.equal(messages[0]?.promptReferences?.[0]?.serialized, undefined);
+});
+
+test('draft references decode every PromptReference contract field', () => {
+  const reference = {
+    id: 'ref-1',
+    kind: 'agent-profile',
+    name: 'backend',
+    detail: 'backend (profile backend-coder, adapter-a:coder-model, standard)',
+    token: '@spawn:backend-coder',
+    path: 'backend-coder',
+    serialized: 'backend',
+    sessionId: 'ses_peer',
+    adapterId: 'adapter-a',
+    excerpt: 'short excerpt',
+    profileId: 'backend-coder',
+    model: null,
+    costTier: 'standard',
+    agentOptions: {
+      role: 'Implementer',
+      name: 'backend',
+      workspaceMode: 'shared',
+      dependsOn: ['ses_peer'],
+      includeDirty: true,
+      maxCostTier: 'frontier',
+      autoSettle: 'on_turn_end',
+    },
+    data: { source: 'catalog' },
+  };
+  const draft = sessionDraftDecoder({
+    sessionId: 's1',
+    text: 'handoff @spawn:backend-coder',
+    updatedAt: 1,
+    references: [reference],
+  });
+  assert.deepEqual(draft.references[0], reference);
+  assert.throws(
+    () =>
+      sessionDraftDecoder({
+        sessionId: 's1',
+        text: '',
+        updatedAt: 1,
+        references: [{ ...reference, agentOptions: { workspaceMode: 'teleport' } }],
+      }),
+    WireDecodeError,
+  );
 });

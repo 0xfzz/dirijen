@@ -26,7 +26,7 @@ export const DEFAULT_MAX_JSON_BYTES = 1024 * 1024;
 export { HttpError };
 
 /** Error codes raised by the wire itself, outside core's error-code union. */
-type WireErrorCode =
+export type WireErrorCode =
   | 'INVALID_JSON'
   | 'INVALID_BODY'
   | 'INVALID_QUERY'
@@ -40,7 +40,9 @@ type WireErrorCode =
   | 'WORKSPACE_NOT_FOUND'
   | 'CONFLICT'
   | 'BODY_TOO_LARGE'
-  | 'TIMEOUT';
+  | 'TIMEOUT'
+  | 'PLUGIN_FAILED'
+  | 'INTERNAL';
 
 /** Exhaustive by type: a new core code fails the build until it has a status. */
 const CORE_STATUS: Record<DirijenErrorCode, ContentfulStatusCode> = {
@@ -73,6 +75,8 @@ const WIRE_STATUS: Record<WireErrorCode, ContentfulStatusCode> = {
   CONFLICT: 409,
   BODY_TOO_LARGE: 413,
   TIMEOUT: 504,
+  PLUGIN_FAILED: 502,
+  INTERNAL: 500,
 };
 
 const STATUS_BY_CODE = { ...WIRE_STATUS, ...CORE_STATUS } satisfies Record<
@@ -87,6 +91,75 @@ function isErrorCode(code: string): code is WireErrorCode | DirijenErrorCode {
 /** Branch on `code`, never on the message; unknown codes are an honest 500. */
 export function statusForErrorCode(code: string): ContentfulStatusCode {
   return isErrorCode(code) ? STATUS_BY_CODE[code] : 500;
+}
+
+/** Client-safe internal failure message shared by plugin apps and the host wire. */
+export const WIRE_INTERNAL_ERROR_MESSAGE = 'internal server error';
+
+export interface WireErrorBody {
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+    readonly hint?: string;
+  };
+}
+
+export interface WireErrorResponse {
+  readonly status: ContentfulStatusCode;
+  readonly body: WireErrorBody;
+  readonly headers?: Record<string, string>;
+}
+
+/**
+ * Serialize any thrown value into the host wire's client-safe error envelope.
+ * Explicit `HttpError`s carry their own status/code/message; unknown values and
+ * unexpected 5xx failures are masked as `500 INTERNAL`.
+ */
+export function toWireErrorResponse(error: unknown): WireErrorResponse {
+  if (error instanceof HttpError) {
+    const status = error.status >= 400 ? (error.status as ContentfulStatusCode) : 500;
+    return {
+      status,
+      body: {
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.hint !== undefined ? { hint: error.hint } : {}),
+        },
+      },
+      ...(error.headers !== undefined ? { headers: error.headers } : {}),
+    };
+  }
+  if (error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    const raw = 'message' in error && typeof error.message === 'string' ? error.message : 'request failed';
+    const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : undefined;
+    const status = statusForErrorCode(error.code);
+    if (status >= 500) {
+      return {
+        status: 500,
+        body: { error: { code: 'INTERNAL', message: WIRE_INTERNAL_ERROR_MESSAGE } },
+      };
+    }
+    return {
+      status,
+      body: {
+        error: {
+          code: error.code,
+          message: raw,
+          ...(hint !== undefined ? { hint } : {}),
+        },
+      },
+    };
+  }
+  return {
+    status: 500,
+    body: { error: { code: 'INTERNAL', message: WIRE_INTERNAL_ERROR_MESSAGE } },
+  };
+}
+
+/** Envelope-only convenience helper over {@link toWireErrorResponse}. */
+export function wireErrorBody(error: unknown): WireErrorBody {
+  return toWireErrorResponse(error).body;
 }
 
 /**

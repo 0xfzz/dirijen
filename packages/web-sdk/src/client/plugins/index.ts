@@ -8,7 +8,13 @@ export * from './extension-points.ts';
 export * from './host-store.ts';
 export * from './inspector-panels.ts';
 export * from './launcher.ts';
+export {
+  getDefaultClientRuntime,
+  hasDefaultClientRuntime,
+  installDefaultClientRuntime,
+} from './legacy-runtime.ts';
 export * from './pane-templates.ts';
+export * from './runtime.ts';
 export * from './scope-tree.ts';
 export * from './session-ext.ts';
 export * from './storage.ts';

@@ -1,8 +1,7 @@
 import { Fragment, type ReactNode, useMemo, useSyncExternalStore } from 'react';
-import { actionContributionExtensionPoint, getActionsForLocation } from '../../client/plugins/actions.ts';
-import { executeCommand, getRegisteredCommand } from '../../client/plugins/command-bus.ts';
-import { getHostStore, type HostStoreSnapshot } from '../../client/plugins/host-store.ts';
+import type { HostStoreSnapshot } from '../../client/plugins/host-store.ts';
 import { useHostStore, useScope } from '../../client/plugins/react-context.ts';
+import { useClientRuntime } from '../../client/plugins/runtime-react.ts';
 import { mergeScopes, type ScopeSnapshot } from '../../client/plugins/scope-tree.ts';
 import { Button } from '../components/ui/button.tsx';
 import { DropdownMenuItem, DropdownMenuSeparator } from '../components/ui/dropdown-menu.tsx';
@@ -36,6 +35,33 @@ function isActionDisabled(
 }
 
 /**
+ * Shared scope resolution, extension subscription, host-store subscription, and
+ * `when` filtering for `ActionMenuItems` and `ActionBar`.
+ */
+export function useActionItems(location: string, scope?: ScopeSnapshot | undefined) {
+  const runtime = useClientRuntime();
+  const actionPoint = runtime.extensions.points.action;
+  const ambientScope = useScope();
+  const resolvedScope = useMemo(
+    () => (scope !== undefined ? mergeScopes(ambientScope, scope) : ambientScope),
+    [ambientScope, scope],
+  );
+  const version = useSyncExternalStore(
+    actionPoint.subscribe,
+    actionPoint.getSnapshot,
+    actionPoint.getSnapshot,
+  );
+  const state = useHostStore();
+
+  const items = useMemo(() => {
+    void version;
+    return runtime.actions.list(location, resolvedScope, state);
+  }, [location, resolvedScope, runtime, state, version]);
+
+  return { runtime, resolvedScope, state, items };
+}
+
+/**
  * Render plugin/host `ActionContribution`s for `location` inside any Radix
  * `<DropdownMenuContent>`. Groups automatically separate with dividers.
  */
@@ -48,22 +74,7 @@ export function ActionMenuItems({
   readonly scope?: ScopeSnapshot | undefined;
   readonly leadingSeparator?: boolean;
 }) {
-  const ambientScope = useScope();
-  const resolvedScope = useMemo(
-    () => (explicitScope ? mergeScopes(ambientScope, explicitScope) : ambientScope),
-    [ambientScope, explicitScope],
-  );
-  const version = useSyncExternalStore(
-    actionContributionExtensionPoint.subscribe,
-    actionContributionExtensionPoint.getSnapshot,
-    actionContributionExtensionPoint.getSnapshot,
-  );
-  const state = useHostStore();
-
-  const items = useMemo(() => {
-    void version;
-    return getActionsForLocation(location, resolvedScope, state);
-  }, [location, resolvedScope, state, version]);
+  const { runtime, resolvedScope, state, items } = useActionItems(location, explicitScope);
 
   if (items.length === 0) return null;
 
@@ -74,7 +85,7 @@ export function ActionMenuItems({
       {leadingSeparator ? <DropdownMenuSeparator /> : null}
       {items.map((entry, idx) => {
         const spec = entry.spec;
-        const command = getRegisteredCommand(spec.commandId);
+        const command = runtime.commands.get(spec.commandId);
         const label = spec.label ?? command?.title ?? spec.commandId;
         const icon = renderActionIcon(spec.icon ?? command?.icon, 15);
         const disabled = isActionDisabled(spec.disabled, resolvedScope, state);
@@ -88,8 +99,8 @@ export function ActionMenuItems({
                 disabled={disabled}
                 {...(spec.destructive ? { variant: 'destructive' as const } : {})}
                 onSelect={() => {
-                  const args = resolveArgs(spec.args, resolvedScope, getHostStore().getState());
-                  void executeCommand(spec.commandId, args, resolvedScope);
+                  const args = resolveArgs(spec.args, resolvedScope, runtime.hostStore.getState());
+                  void runtime.commands.execute(spec.commandId, args, resolvedScope);
                 }}
               >
                 {icon !== null ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
@@ -123,22 +134,7 @@ export function ActionBar({
   readonly variant?: 'ghost' | 'outline' | 'secondary';
   readonly className?: string;
 }) {
-  const ambientScope = useScope();
-  const resolvedScope = useMemo(
-    () => (explicitScope ? mergeScopes(ambientScope, explicitScope) : ambientScope),
-    [ambientScope, explicitScope],
-  );
-  const version = useSyncExternalStore(
-    actionContributionExtensionPoint.subscribe,
-    actionContributionExtensionPoint.getSnapshot,
-    actionContributionExtensionPoint.getSnapshot,
-  );
-  const state = useHostStore();
-
-  const items = useMemo(() => {
-    void version;
-    return getActionsForLocation(location, resolvedScope, state);
-  }, [location, resolvedScope, state, version]);
+  const { runtime, resolvedScope, state, items } = useActionItems(location, explicitScope);
 
   if (items.length === 0) return null;
 
@@ -146,7 +142,7 @@ export function ActionBar({
     <div data-action-bar={location} className={className ?? 'flex flex-wrap items-center gap-1'}>
       {items.map((entry) => {
         const spec = entry.spec;
-        const command = getRegisteredCommand(spec.commandId);
+        const command = runtime.commands.get(spec.commandId);
         const label = spec.label ?? command?.title ?? spec.commandId;
         const icon = renderActionIcon(spec.icon ?? command?.icon, 14);
         const disabled = isActionDisabled(spec.disabled, resolvedScope, state);
@@ -164,8 +160,8 @@ export function ActionBar({
               aria-label={label}
               title={label}
               onClick={() => {
-                const args = resolveArgs(spec.args, resolvedScope, getHostStore().getState());
-                void executeCommand(spec.commandId, args, resolvedScope);
+                const args = resolveArgs(spec.args, resolvedScope, runtime.hostStore.getState());
+                void runtime.commands.execute(spec.commandId, args, resolvedScope);
               }}
               className="gap-1.5"
             >

@@ -4,7 +4,7 @@ Both `@dirijen/web` and external plugins depend on `@dirijen/web-sdk` rather tha
 
 ## Manifest (`src/plugins/manifest.ts`)
 
-Plugins declare metadata in `dirijen.plugin.json` (or under the `"dirijen"` key of `package.json`), optionally typed with `defineDirijenPlugin()`:
+Plugins declare metadata in `dirijen.plugin.json` (optional `{ manifest }` wrapper) or under the `"dirijen"` key of `package.json`, optionally typed with `defineDirijenPlugin()`. Host discovery, `@dirijen/web-sdk/dev` watch, the dev/adapter scripts, and scaffolding all read manifests through the shared `src/plugins/manifest-reader.ts` reader, which also accepts adapter manifests from `dirijen.adapter.json` (optional `{ manifest }` wrapper), `package.json#dirijenAdapter`, or an adapter-shaped `package.json#dirijen`:
 
 | Field | Required | Description |
 |---|---|---|
@@ -14,7 +14,7 @@ Plugins declare metadata in `dirijen.plugin.json` (or under the `"dirijen"` key 
 | `layer` | No | `'kernel' \| 'builtin' \| 'harness' \| 'user' \| 'override'` (default inferred from discovery source) |
 | `priority` | No | Signed integer tie-breaker within a layer (higher runs outermost) |
 | `requires`, `after`, `before` | No | Hard (`requires`) and soft (`after`/`before`) ordering edges |
-| `server`, `client`, `styles` | No | Entry paths relative to plugin root |
+| `server`, `client`, `styles` | No | Entry paths relative to plugin root; `client`/`styles` assets must resolve inside `dist/` |
 | `capabilities` | No | Declared `PluginCapability[]` requested from the host |
 | `settingsSchema` | No | JSON-Schema object subset validated at settings save & boot (`validatePluginSettings`) |
 
@@ -26,11 +26,11 @@ Plugins declare metadata in `dirijen.plugin.json` (or under the `"dirijen"` key 
 |---|---|
 | `ui:contribute` | Generalized UI contribution surfaces — aliases `ui:slots`, `ui:pages`, `composer:providers`, `display:translate`, and action menu/bar items |
 | `commands:register` | Registering/intercepting commands (`sdk.commands`) and global keybindings (`sdk.keybindings`) |
-| `storage:kv` | Reading/writing scoped server KV (`global` / `workspace:<id>` / `session:<id>`) via `/api/plugins/:id/kv` and `sdk.storage` |
+| `storage:kv` | Reading/writing scoped server KV (`global` / `workspace:<id>` / `session:<id>`) via `/api/plugins/:id/kv` and `sdk.storage` (requires `storage:kv` explicitly; `wire:routes` is not a substitute) |
 | `ui:override`, `theme:register` | Wrapping/replacing `<Overridable>` targets and registering themes/CSS layers |
 | `wire:routes` | Mounting Hono routes/middleware under `/api/plugins/<id>` |
 | `events:publish` | Publishing custom stream events to `/api/events` via `ctx.events.publish` |
-| `wire:override` *(privileged)* | Mounting routes/middleware **before** built-in core routes (`/api/plugins/*` and `/api/auth/*` remain protected); granted only to trusted sources |
+| `wire:override` *(privileged)* | Mounting routes/middleware **before** built-in core routes (the declarative protected-prefix registry blocks `/api/auth`, `/api/plugins`, `/api/adapters`, and `/api/coordination`); granted only to trusted sources |
 | `hooks:core` *(privileged)* | Subscribing to `ServerHookPipeline` core lifecycle hooks; granted only to trusted sources |
 | `harness:provider` *(privileged)* | Registering custom `HarnessProvider` instances via `ctx.harness.registerProvider`; granted only to trusted sources |
 | `db:own-tables` *(privileged)* | Running custom SQLite migrations (`scopedDb.migrate`) or accessing raw `ctx.db`; granted only to trusted sources |
@@ -48,7 +48,7 @@ Instead of per-widget escape hatches, Dirijen organizes host extensibility aroun
 
 ## Discovery & Load-Order Resolution (`src/plugins/resolver.ts`)
 
-1. The host scans 4 precedence tiers (highest precedence wins on duplicate IDs): `builtin` &rarr; CLI `--plugin` / `DIRIJEN_WEB_PLUGIN_DIRS` &rarr; workspace (`./plugins`, `./.ansambel/plugins`) &rarr; user (`~/.dirijen/plugins`).
+1. The host scans 4 precedence tiers (highest precedence wins on duplicate IDs): `builtin` (host-shipped bundled plugins, trusted `builtin` source tier) &rarr; CLI `--plugin` / `DIRIJEN_WEB_PLUGIN_DIRS` &rarr; workspace (`./plugins`, `./.ansambel/plugins`) &rarr; user (`~/.dirijen/plugins`). A workspace/user manifest cannot promote itself into `builtin`.
 2. `resolvePluginOrder()` orders plugins purely from manifest data without executing plugin code:
    - Layer rank tiers (`LAYER_RANK`: `kernel: 0`, `builtin: 1`, `harness: 2`, `user: 3`, `override: 4`).
    - Kahn topological sort over `requires` (hard) and `after` / `before` (soft).
@@ -60,6 +60,8 @@ Instead of per-widget escape hatches, Dirijen organizes host extensibility aroun
 `PluginLifecycleManager` enforces legal transitions with `assertTransition(from, to)` (`409 INVALID_STATE` on illegal edges) and persists state via `PluginLifecycleStore`:
 
 - **States:** `discovered`, `validated`, `resolved`, `initialized`, `starting`, `active`, `degraded`, `stopping`, `disabled`, `unloaded`, `error`.
-- **Boot sequence (`boot()`):** Runs `onLoad(ctx)` then `onStart(ctx)` in resolved order. In `--safe-mode`, plugins with `layer !== 'builtin'` are skipped.
+- **Boot sequence (`boot()`):** Runs `onLoad(ctx)` then `onStart(ctx)` in resolved order. In `--safe-mode`, only plugins discovered from the trusted host-shipped `builtin` source tier are booted; workspace/user plugins (even with a manifest declaring `layer: 'builtin'`) are skipped.
+- **Shared activation guards:** `assertActivatable(plugin, options)` (with `activationExclusion`) centralizes safe-mode, `apiVersion`, and `requires` checks for boot, `enable()`, and `registerPlugin()`; `isRunning(entry)` is the single running-state predicate. Missing/inactive requirements quarantine enabled plugins (`error`) and reject `enable()` without mutating state.
 - **Fault containment:** Any error thrown by `onLoad` or `onStart` transitions only that plugin to `error` (`lastError` recorded) without aborting other plugins.
 - **Runtime control:** `enable(id)` re-validates `safeMode`, `apiVersion`, and `requires` before booting; `disable(id)` invokes `onStop(ctx)` and tears down host routes/hooks/formatters; `unload(id)` removes runtime state and transitions to `unloaded`.
+- **Asset URLs/rev:** plugin client/style URLs come from the manifest entry paths via shared `pluginApiBase`/`pluginAssetUrl` helpers (`src/plugins/plugin-paths.ts`); bootstrap revisions stat those manifest-derived paths rather than fixed `dist/client.js` names.

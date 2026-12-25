@@ -5,7 +5,7 @@
  * `host-store.ts`, `inspector-panels.ts`, `launcher.ts`, `pane-templates.ts`,
  * `session-ext.ts`, `theme-registry.ts`, and `thread-events.ts`.
  *
- * State: `lastCase` selects one of 11 registry scenarios; `caseHolds` records
+ * State: `lastCase` selects one of 12 registry scenarios; `caseHolds` records
  * the asynchronously evaluated result (one-time evaluation from the initial
  * state). Each scenario disposes/resets its own registrations.
  * Bounds: fixed ids/priorities/orders/capacities; two registrations per
@@ -18,7 +18,8 @@
  * panel + pane template defaulting/order/dispose/snapshot; launcher multi-surface
  * registration order and reverse rollback on failure; session filter/sort
  * composition and snapshot; theme registry disposer ownership, CSS layer
- * hoisting/wrapping and SSR layer map; thread event folder registry lifecycle.
+ * hoisting/wrapping and SSR layer map; thread event folder registry lifecycle;
+ * layered UI override precedence (priority desc, layer rank desc, plugin id).
  * Exclusions: browser DOM history navigation (`openOverlayPage` is SSR no-op
  * here), React rendering of panels/actions, ResizeObserver/timers, real
  * CSSOM `document` injection (SSR map path modeled), actual Promise scheduling
@@ -26,90 +27,20 @@
  */
 
 import type { ActionContributionSpec } from '../src/client/plugins/actions.ts';
-import {
-  actionContributionExtensionPoint,
-  getActionsForLocation,
-  registerActionContribution,
-} from '../src/client/plugins/actions.ts';
-import {
-  clearRegisteredChangeExtractors,
-  listRegisteredChangeExtractors,
-  registerChangeExtractor,
-  subscribeChangeExtractors,
-} from '../src/client/plugins/change-extractors.ts';
-import {
-  attachComposerArtifact,
-  clearPendingComposerArtifactsForTest,
-  discardPendingComposerArtifact,
-  drainPendingComposerArtifacts,
-  enqueueComposerArtifact,
-  PENDING_COMPOSER_ARTIFACT_TTL_MS,
-  pendingComposerArtifactCount,
-  subscribeComposerArtifacts,
-  takePendingComposerArtifacts,
-} from '../src/client/plugins/composer-attachments.ts';
+import { PENDING_COMPOSER_ARTIFACT_TTL_MS } from '../src/client/plugins/composer-attachments.ts';
+import type { ClientPluginSdk } from '../src/client/plugins/context.ts';
 import {
   type ComposerDraft,
-  dispatchComposerPrompt,
-  getComposerInterceptors,
-  registerComposerInterceptor,
-  runComposerInterceptors,
-  subscribeComposerPromptDispatch,
-} from '../src/client/plugins/composer-intercept.ts';
-import type { ClientPluginSdk } from '../src/client/plugins/context.ts';
-import type { OverlayPageSpec } from '../src/client/plugins/extension-points.ts';
-import {
-  getHostStore,
-  hostStore,
-  resetHostStoreForTest,
-  updateHostStoreState,
-} from '../src/client/plugins/host-store.ts';
-import type { InspectorPanelRegistration } from '../src/client/plugins/inspector-panels.ts';
-import {
-  getInspectorPanelsSnapshot,
-  getRegisteredInspectorPanels,
-  inspectorPanelExtensionPoint,
-  registerInspectorPanel,
-  subscribeInspectorPanels,
-} from '../src/client/plugins/inspector-panels.ts';
+  contributeInspectorPanel,
+  contributePaneTemplate,
+  contributeThreadEventFolder,
+  type InspectorPanelRegistration,
+  type OverlayPageSpec,
+} from '../src/client/plugins/index.ts';
 import { openOverlayPage, registerLauncherSurface } from '../src/client/plugins/launcher.ts';
-import {
-  findRegisteredPaneTemplate,
-  getPaneTemplatesSnapshot,
-  getRegisteredPaneTemplates,
-  paneTemplateExtensionPoint,
-  registerPaneTemplate,
-  subscribePaneTemplates,
-} from '../src/client/plugins/pane-templates.ts';
-import type { ComposerAttachmentCapability, ScopeSnapshot } from '../src/client/plugins/scope-tree.ts';
-import {
-  applySessionFilters,
-  applySessionSorts,
-  getSessionExtensionsSnapshot,
-  getSessionFilters,
-  getSessionSorts,
-  registerSessionFilter,
-  registerSessionSort,
-  subscribeSessionExtensions,
-} from '../src/client/plugins/session-ext.ts';
-import {
-  getInjectedCssLayers,
-  getRegisteredThemes,
-  getThemeRegistrySnapshot,
-  injectCssLayer,
-  PLUGIN_CSS_LAYER,
-  registerTheme,
-  subscribeThemeRegistry,
-  themeExtensionPoint,
-  wrapPluginLayer,
-} from '../src/client/plugins/theme-registry.ts';
-import {
-  getThreadEventFolders,
-  getThreadEventFoldersSnapshot,
-  registerThreadEventFolder,
-  subscribeThreadEventFolders,
-  threadEventFolderExtensionPoint,
-} from '../src/client/plugins/thread-events.ts';
+import { type ClientRuntime, createClientRuntime } from '../src/client/plugins/runtime.ts';
+import type { ComposerAttachmentCapability } from '../src/client/plugins/scope-tree.ts';
+import { PLUGIN_CSS_LAYER, wrapPluginLayer } from '../src/client/plugins/theme-registry.ts';
 import type { Session, StreamItem } from '../src/contracts/api.ts';
 
 type CaseId =
@@ -123,13 +54,13 @@ type CaseId =
   | 'pane_templates'
   | 'session_ext'
   | 'theme_registry'
-  | 'thread_events';
+  | 'thread_events'
+  | 'ui_override_layers';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
 
-const scroll = {} as ScopeSnapshot;
-const emptyHostState = () => getHostStore().getState();
+const scroll = {} as import('../src/client/plugins/scope-tree.ts').ScopeSnapshot;
 
 const sessionOf = (id: string): Session =>
   ({
@@ -204,9 +135,10 @@ const makeAttachmentCapability = (
   return { capability, log, uploads, removed };
 };
 
-const evaluate = async (id: CaseId): Promise<boolean> => {
+const evaluateWithRuntime = async (id: CaseId, runtime: ClientRuntime): Promise<boolean> => {
   if (id === 'actions_registry') {
-    const d1 = registerActionContribution(
+    const actionPoint = runtime.extensions.points.action;
+    const d1 = runtime.actions.register(
       {
         id: 't:throw',
         location: 'toolbar',
@@ -218,47 +150,47 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       },
       { pluginId: 'p1' },
     );
-    const d2 = registerActionContribution(
+    const d2 = runtime.actions.register(
       { id: 't:second', location: 'toolbar', commandId: 'cmd.x', order: 2 },
       { pluginId: 'p1' },
     );
-    const d3 = registerActionContribution(
+    const d3 = runtime.actions.register(
       { id: 't:first', location: 'toolbar', commandId: 'cmd.x', order: 1 },
       { pluginId: 'p1' },
     );
-    const other = registerActionContribution(
+    const other = runtime.actions.register(
       { id: 't:other', location: 'menu', commandId: 'cmd.x', order: 0 },
       { pluginId: 'p1' },
     );
     let holds = false;
     try {
-      const toolbar = getActionsForLocation('toolbar', scroll, emptyHostState());
-      const menu = getActionsForLocation('menu', scroll, emptyHostState());
+      const toolbar = runtime.actions.list('toolbar', scroll, runtime.hostStore.getState());
+      const menu = runtime.actions.list('menu', scroll, runtime.hostStore.getState());
       const ids = toolbar.map((entry) => entry.spec.id).join(',');
       holds =
         ids === 't:first,t:second' &&
         menu.length === 1 &&
         menu[0]?.spec.id === 't:other' &&
-        actionContributionExtensionPoint.descriptor.id === 'ui.action' &&
-        actionContributionExtensionPoint.descriptor.dedupeById === true &&
-        Array.isArray(actionContributionExtensionPoint.descriptor.capability);
+        actionPoint.descriptor.id === 'ui.action' &&
+        actionPoint.descriptor.dedupeById === true &&
+        Array.isArray(actionPoint.descriptor.capability);
     } finally {
       d1();
       d2();
       d3();
       other();
     }
-    return holds && getActionsForLocation('toolbar', scroll, emptyHostState()).length === 0;
+    return holds && runtime.actions.list('toolbar', scroll, runtime.hostStore.getState()).length === 0;
   }
   if (id === 'change_extractors') {
-    clearRegisteredChangeExtractors();
+    runtime.changeExtractors.clear();
     let ticks = 0;
-    const unsub = subscribeChangeExtractors(() => {
+    const unsub = runtime.changeExtractors.subscribe(() => {
       ticks += 1;
     });
     const invalidId = (() => {
       try {
-        registerChangeExtractor({ id: '  ', extract: () => [] });
+        runtime.changeExtractors.register({ id: '  ', extract: () => [] });
         return false;
       } catch (error) {
         return error instanceof Error && error.message.includes('id must be a non-empty');
@@ -266,32 +198,35 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     })();
     const invalidExtract = (() => {
       try {
-        registerChangeExtractor({ id: 'x', extract: undefined as never });
+        runtime.changeExtractors.register({ id: 'x', extract: undefined as never });
         return false;
       } catch (error) {
         return error instanceof Error && error.message.includes('extract must be a function');
       }
     })();
-    const low = registerChangeExtractor({ id: 't:low', priority: 0, extract: () => [] });
-    const high = registerChangeExtractor({ id: 't:high', priority: 10, extract: () => [] });
-    const ordered = listRegisteredChangeExtractors()
+    const low = runtime.changeExtractors.register({ id: 't:low', priority: 0, extract: () => [] });
+    const high = runtime.changeExtractors.register({ id: 't:high', priority: 10, extract: () => [] });
+    const ordered = runtime.changeExtractors
+      .list()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
-    const replacement = registerChangeExtractor({ id: 't:high', priority: 1, extract: () => [] });
-    const afterReplace = listRegisteredChangeExtractors()
+    const replacement = runtime.changeExtractors.register({ id: 't:high', priority: 1, extract: () => [] });
+    const afterReplace = runtime.changeExtractors
+      .list()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
     low();
     high();
-    const afterOldDispose = listRegisteredChangeExtractors()
+    const afterOldDispose = runtime.changeExtractors
+      .list()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
-    clearRegisteredChangeExtractors();
+    runtime.changeExtractors.clear();
     replacement();
-    const empty = listRegisteredChangeExtractors().filter((entry) => entry.id.startsWith('t:')).length;
+    const empty = runtime.changeExtractors.list().filter((entry) => entry.id.startsWith('t:')).length;
     unsub();
     return (
       invalidId &&
@@ -301,13 +236,13 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       afterOldDispose === 't:high' &&
       empty === 0 &&
       ticks >= 3 &&
-      clearRegisteredChangeExtractors() === undefined
+      runtime.changeExtractors.clear() === undefined
     );
   }
   if (id === 'composer_attachments') {
-    clearPendingComposerArtifactsForTest();
+    runtime.composer.clear();
     let ticks = 0;
-    const unsub = subscribeComposerArtifacts(() => {
+    const unsub = runtime.composer.subscribeArtifacts(() => {
       ticks += 1;
     });
     const ttl = PENDING_COMPOSER_ARTIFACT_TTL_MS;
@@ -317,25 +252,25 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       fileName: 'a.txt',
       buildContext: () => 'ctx',
     });
-    const a = enqueueComposerArtifact(input(), base);
-    const b = enqueueComposerArtifact(input(), base + 10);
-    const countLive = pendingComposerArtifactCount(base + 20);
-    const discardedMissing = discardPendingComposerArtifact('missing');
-    const discarded = discardPendingComposerArtifact(a);
-    const taken = takePendingComposerArtifacts(base + 20);
-    const takenAgain = takePendingComposerArtifacts(base + 20);
+    const a = runtime.composer.enqueue(input(), base);
+    const b = runtime.composer.enqueue(input(), base + 10);
+    const countLive = runtime.composer.count(base + 20);
+    const discardedMissing = runtime.composer.discard('missing');
+    const discarded = runtime.composer.discard(a);
+    const taken = runtime.composer.take(base + 20);
+    const takenAgain = runtime.composer.take(base + 20);
     const idsOk =
       taken.length === 1 &&
       taken[0]?.id === b &&
       takenAgain.length === 0 &&
       discardedMissing === false &&
       discarded === true;
-    enqueueComposerArtifact(input(), 5000);
-    const ttlNear = pendingComposerArtifactCount(5000 + ttl - 1);
-    const ttlGone = pendingComposerArtifactCount(5000 + ttl);
+    runtime.composer.enqueue(input(), 5000);
+    const ttlNear = runtime.composer.count(5000 + ttl - 1);
+    const ttlGone = runtime.composer.count(5000 + ttl);
 
     const okCap = makeAttachmentCapability();
-    const uploadOk = await attachComposerArtifact(okCap.capability, {
+    const uploadOk = await runtime.composer.attach(okCap.capability, {
       blob: {} as Blob,
       fileName: 'ok.png',
       buildReference: () => ({
@@ -349,7 +284,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       }),
     });
     const contextCap = makeAttachmentCapability();
-    await attachComposerArtifact(contextCap.capability, {
+    await runtime.composer.attach(contextCap.capability, {
       blob: {} as Blob,
       fileName: 'ctx.txt',
       buildContext: () => ' body ',
@@ -357,14 +292,14 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const failAdd = makeAttachmentCapability({ addUploaded: false });
     let addThrew = false;
     try {
-      await attachComposerArtifact(failAdd.capability, { blob: {} as Blob, fileName: 'x' });
+      await runtime.composer.attach(failAdd.capability, { blob: {} as Blob, fileName: 'x' });
     } catch (error) {
       addThrew = error instanceof Error && error.message === 'The target composer is no longer available.';
     }
     const failRef = makeAttachmentCapability({ addReference: false });
     let refThrew = false;
     try {
-      await attachComposerArtifact(failRef.capability, {
+      await runtime.composer.attach(failRef.capability, {
         blob: {} as Blob,
         fileName: 'x',
         buildReference: () => ({
@@ -384,7 +319,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const failCtx = makeAttachmentCapability({ appendContext: false });
     let ctxThrew = false;
     try {
-      await attachComposerArtifact(failCtx.capability, {
+      await runtime.composer.attach(failCtx.capability, {
         blob: {} as Blob,
         fileName: 'x',
         buildContext: () => 'ctx',
@@ -397,15 +332,15 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const failUpload = makeAttachmentCapability({ uploadFails: true });
     let uploadThrew = false;
     try {
-      await attachComposerArtifact(failUpload.capability, { blob: {} as Blob, fileName: 'x' });
+      await runtime.composer.attach(failUpload.capability, { blob: {} as Blob, fileName: 'x' });
     } catch (error) {
       uploadThrew = error instanceof Error && error.message === 'upload failed';
     }
-    clearPendingComposerArtifactsForTest();
-    enqueueComposerArtifact({ blob: {} as Blob, fileName: 'first' }, 5000);
-    enqueueComposerArtifact({ blob: {} as Blob, fileName: 'second' }, 5000);
+    runtime.composer.clear();
+    runtime.composer.enqueue({ blob: {} as Blob, fileName: 'first' }, 5000);
+    runtime.composer.enqueue({ blob: {} as Blob, fileName: 'second' }, 5000);
     const drainErrors: string[] = [];
-    await drainPendingComposerArtifacts(okCap.capability, {
+    await runtime.composer.drain(okCap.capability, {
       now: 5000,
       onError: (error, artifact) => drainErrors.push(`${artifact.fileName}:${String(error)}`),
     });
@@ -435,28 +370,28 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       drainErrors.length === 0 &&
       okCap.log.includes('upload:first') &&
       okCap.log.includes('upload:second') &&
-      clearPendingComposerArtifactsForTest() === undefined
+      runtime.composer.clear() === undefined
     );
   }
   if (id === 'composer_intercept') {
-    const dispose1 = registerComposerInterceptor({
+    const dispose1 = runtime.composer.registerInterceptor({
       id: 't:low',
       priority: 0,
       pluginId: 'p1',
       handler: (draft, next) => next({ ...draft, text: `${draft.text}B` }),
     });
-    const dispose2 = registerComposerInterceptor({
+    const dispose2 = runtime.composer.registerInterceptor({
       id: 't:high',
       priority: 10,
       pluginId: 'p1',
       handler: (draft, next) => next({ ...draft, text: `${draft.text}A` }),
     });
     const submitted: string[] = [];
-    const chainOk = await runComposerInterceptors({ text: 'x' }, async (draft) => {
+    const chainOk = await runtime.composer.runInterceptors({ text: 'x' }, async (draft) => {
       submitted.push(draft.text);
     });
     const nextCalls = { count: 0 };
-    const dispose3 = registerComposerInterceptor({
+    const dispose3 = runtime.composer.registerInterceptor({
       id: 't:double',
       priority: 100,
       pluginId: 'p1',
@@ -468,22 +403,23 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       },
     });
     const submitCount = { count: 0 };
-    const doubleOk = await runComposerInterceptors({ text: 'y' }, async () => {
+    const doubleOk = await runtime.composer.runInterceptors({ text: 'y' }, async () => {
       submitCount.count += 1;
     });
     dispose3();
-    const disposeCancel = registerComposerInterceptor({
+    const disposeCancel = runtime.composer.registerInterceptor({
       id: 't:cancel',
       priority: 200,
       pluginId: 'p1',
       handler: () => undefined,
     });
     const cancelSubmit = { count: 0 };
-    const cancelResult = await runComposerInterceptors({ text: 'z' }, async () => {
+    const cancelResult = await runtime.composer.runInterceptors({ text: 'z' }, async () => {
       cancelSubmit.count += 1;
     });
     disposeCancel();
-    const interceptorsList = getComposerInterceptors()
+    const interceptorsList = runtime.composer
+      .getInterceptors()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
@@ -491,13 +427,13 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     dispose2();
 
     const dispatched: ComposerDraft[] = [];
-    const unsub = subscribeComposerPromptDispatch((request) => {
+    const unsub = runtime.composer.subscribePromptDispatch((request) => {
       dispatched.push({ text: request.text });
     });
-    const blank = dispatchComposerPrompt({ text: '   ', mode: 'replace' });
-    const sent = dispatchComposerPrompt({ text: 'hello', mode: 'append', onBusy: 'steer' });
+    const blank = runtime.composer.dispatchPrompt({ text: '   ', mode: 'replace' });
+    const sent = runtime.composer.dispatchPrompt({ text: 'hello', mode: 'append', onBusy: 'steer' });
     unsub();
-    const afterUnsub = dispatchComposerPrompt({ text: 'again', mode: 'replace' });
+    const afterUnsub = runtime.composer.dispatchPrompt({ text: 'again', mode: 'replace' });
     return (
       chainOk &&
       submitted.join(',') === 'xAB' &&
@@ -517,23 +453,23 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'host_store') {
-    resetHostStoreForTest();
+    runtime.hostStore.reset();
     let ticks = 0;
-    const unsub = hostStore.subscribe(() => {
+    const unsub = runtime.hostStore.subscribe(() => {
       ticks += 1;
     });
-    const initial = getHostStore().getState();
-    updateHostStoreState({ serverCwd: '/w' });
-    const patched = getHostStore().getState();
+    const initial = runtime.hostStore.getState();
+    runtime.hostStore.update({ serverCwd: '/w' });
+    const patched = runtime.hostStore.getState();
     const same = patched;
-    updateHostStoreState(() => same);
+    runtime.hostStore.update(() => same);
     const skippedNotify = ticks;
-    updateHostStoreState((prev) => ({ ...prev, loading: true }));
-    const functional = getHostStore().getState();
-    resetHostStoreForTest();
-    const reset = getHostStore().getState();
+    runtime.hostStore.update((prev) => ({ ...prev, loading: true }));
+    const functional = runtime.hostStore.getState();
+    runtime.hostStore.reset();
+    const reset = runtime.hostStore.getState();
     unsub();
-    updateHostStoreState({ serverCwd: '/ignored' });
+    runtime.hostStore.update({ serverCwd: '/ignored' });
     return (
       initial.loading === false &&
       initial.route.kind === 'home' &&
@@ -544,16 +480,17 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       functional.loading === true &&
       reset.serverCwd === '' &&
       ticks === 3 &&
-      getHostStore().getState().serverCwd === '/ignored'
+      runtime.hostStore.getState().serverCwd === '/ignored'
     );
   }
   if (id === 'inspector_panels') {
+    const inspectorPoint = runtime.extensions.points.inspectorPanel;
     let ticks = 0;
-    const unsub = subscribeInspectorPanels(() => {
+    const unsub = inspectorPoint.subscribe(() => {
       ticks += 1;
     });
-    const before = getInspectorPanelsSnapshot();
-    const d1 = registerInspectorPanel({
+    const before = inspectorPoint.getSnapshot();
+    const d1 = contributeInspectorPanel(inspectorPoint, {
       id: 't:second',
       title: 'Second',
       description: '',
@@ -561,7 +498,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       renderIcon: () => null,
       renderBody: () => null,
     });
-    const d2 = registerInspectorPanel({
+    const d2 = contributeInspectorPanel(inspectorPoint, {
       id: 't:first',
       title: 'First',
       description: '',
@@ -573,13 +510,19 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       renderIcon: () => null,
       renderBody: () => null,
     });
-    const list = getRegisteredInspectorPanels().filter((panel) => panel.id.startsWith('t:'));
+    const list = inspectorPoint
+      .resolved()
+      .map((entry) => entry.spec)
+      .filter((panel) => panel.id.startsWith('t:'));
     const first = list.find((panel) => panel.id === 't:first');
     const second = list.find((panel) => panel.id === 't:second');
-    const during = getInspectorPanelsSnapshot();
+    const during = inspectorPoint.getSnapshot();
     d1();
     d2();
-    const after = getRegisteredInspectorPanels().filter((panel) => panel.id.startsWith('t:')).length;
+    const after = inspectorPoint
+      .resolved()
+      .map((entry) => entry.spec)
+      .filter((panel) => panel.id.startsWith('t:')).length;
     unsub();
     return (
       before >= 0 &&
@@ -593,8 +536,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       during >= before + 2 &&
       after === 0 &&
       ticks >= 2 &&
-      inspectorPanelExtensionPoint.descriptor.id === 'inspector.panel' &&
-      inspectorPanelExtensionPoint.descriptor.dedupeById === true
+      inspectorPoint.descriptor.id === 'inspector.panel' &&
+      inspectorPoint.descriptor.dedupeById === true
     );
   }
   if (id === 'launcher') {
@@ -715,18 +658,19 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'pane_templates') {
+    const panePoint = runtime.extensions.points.paneTemplate;
     let ticks = 0;
-    const unsub = subscribePaneTemplates(() => {
+    const unsub = panePoint.subscribe(() => {
       ticks += 1;
     });
-    const before = getPaneTemplatesSnapshot();
-    const d1 = registerPaneTemplate({
+    const before = panePoint.getSnapshot();
+    const d1 = contributePaneTemplate(panePoint, {
       id: 't:second',
       label: 'Second',
       order: 2,
       render: () => null,
     } as never);
-    const d2 = registerPaneTemplate({
+    const d2 = contributePaneTemplate(panePoint, {
       id: 't:first',
       label: 'First',
       order: 1,
@@ -735,13 +679,14 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       pluginId: 'plugin-a',
       render: () => null,
     } as never);
-    const list = getRegisteredPaneTemplates().filter((entry) => entry.id.startsWith('t:'));
-    const found = findRegisteredPaneTemplate('t:first');
-    const missing = findRegisteredPaneTemplate('t:none');
-    const during = getPaneTemplatesSnapshot();
+    const registeredPaneSpecs = () => panePoint.resolved().map((entry) => entry.spec);
+    const list = registeredPaneSpecs().filter((entry) => entry.id.startsWith('t:'));
+    const found = panePoint.find('t:first')?.spec;
+    const missing = panePoint.find('t:none')?.spec;
+    const during = panePoint.getSnapshot();
     d1();
     d2();
-    const after = getRegisteredPaneTemplates().filter((entry) => entry.id.startsWith('t:')).length;
+    const after = registeredPaneSpecs().filter((entry) => entry.id.startsWith('t:')).length;
     unsub();
     return (
       before >= 0 &&
@@ -757,58 +702,62 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       during >= before + 2 &&
       after === 0 &&
       ticks >= 2 &&
-      paneTemplateExtensionPoint.descriptor.id === 'pane.template' &&
-      paneTemplateExtensionPoint.descriptor.dedupeById === true
+      panePoint.descriptor.id === 'pane.template' &&
+      panePoint.descriptor.dedupeById === true
     );
   }
   if (id === 'session_ext') {
     let ticks = 0;
-    const unsub = subscribeSessionExtensions(() => {
+    const unsub = runtime.sessionExtensions.subscribe(() => {
       ticks += 1;
     });
-    const before = getSessionExtensionsSnapshot();
-    const dFilter1 = registerSessionFilter({
+    const before = runtime.sessionExtensions.getSnapshot();
+    const dFilter1 = runtime.sessionExtensions.registerFilter({
       id: 't:f1',
       pluginId: 'p1',
       filter: (session) => session.id !== 's2',
     });
-    const dFilter2 = registerSessionFilter({
+    const dFilter2 = runtime.sessionExtensions.registerFilter({
       id: 't:f2',
       pluginId: 'p1',
       filter: (session) => session.id !== 's3',
     });
-    const dSort1 = registerSessionSort({
+    const dSort1 = runtime.sessionExtensions.registerSort({
       id: 't:s1',
       pluginId: 'p1',
       sort: (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     });
-    const dSort2 = registerSessionSort({
+    const dSort2 = runtime.sessionExtensions.registerSort({
       id: 't:s2',
       pluginId: 'p1',
       sort: () => 0,
     });
-    const filtered = applySessionFilters([sessionOf('s1'), sessionOf('s2'), sessionOf('s3')])
+    const filtered = runtime.sessionExtensions
+      .applyFilters([sessionOf('s1'), sessionOf('s2'), sessionOf('s3')])
       .map((session) => session.id)
       .join(',');
-    const sorted = applySessionSorts([sessionOf('s2'), sessionOf('s1')])
+    const sorted = runtime.sessionExtensions
+      .applySorts([sessionOf('s2'), sessionOf('s1')])
       .map((session) => session.id)
       .join(',');
-    const filters = getSessionFilters()
+    const filters = runtime.sessionExtensions
+      .filters()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
-    const sorts = getSessionSorts()
+    const sorts = runtime.sessionExtensions
+      .sorts()
       .filter((entry) => entry.id.startsWith('t:'))
       .map((entry) => entry.id)
       .join(',');
-    const during = getSessionExtensionsSnapshot();
+    const during = runtime.sessionExtensions.getSnapshot();
     dFilter1();
     dFilter2();
     dSort1();
     dSort2();
     const after =
-      getSessionFilters().filter((entry) => entry.id.startsWith('t:')).length +
-      getSessionSorts().filter((entry) => entry.id.startsWith('t:')).length;
+      runtime.sessionExtensions.filters().filter((entry) => entry.id.startsWith('t:')).length +
+      runtime.sessionExtensions.sorts().filter((entry) => entry.id.startsWith('t:')).length;
     unsub();
     return (
       before >= 0 &&
@@ -819,8 +768,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       during >= before + 4 &&
       after === 0 &&
       ticks >= 4 &&
-      applySessionFilters([]).length === 0 &&
-      applySessionSorts([]).length === 0
+      runtime.sessionExtensions.applyFilters([]).length === 0 &&
+      runtime.sessionExtensions.applySorts([]).length === 0
     );
   }
   if (id === 'theme_registry') {
@@ -838,26 +787,28 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       wrapPluginLayer('@import "escaped\\"q.css";') === '@import "escaped\\"q.css" layer(dirijen-plugins);';
 
     let ticks = 0;
-    const unsub = subscribeThemeRegistry(() => {
+    const unsub = runtime.theme.subscribe(() => {
       ticks += 1;
     });
-    const before = getThemeRegistrySnapshot();
-    const disposeInjected = injectCssLayer('.a{}', 'layer-x');
-    const injected = getInjectedCssLayers().get('layer-x');
+    const before = runtime.theme.getSnapshot();
+    const disposeInjected = runtime.theme.injectCssLayer('.a{}', 'layer-x');
+    const injected = runtime.theme.getInjectedCssLayers().get('layer-x');
     disposeInjected();
-    const removedInjected = getInjectedCssLayers().has('layer-x');
-    const d1 = registerTheme({ id: 't:theme', name: 'Theme', css: '.t{}' });
-    const themesAfter1 = getRegisteredThemes().filter((theme) => theme.id === 't:theme').length;
-    const cssAfter1 = getInjectedCssLayers().get('theme:t:theme');
-    const d2 = registerTheme({ id: 't:theme', name: 'Theme2', css: '.u{}' });
+    const removedInjected = runtime.theme.getInjectedCssLayers().has('layer-x');
+    const d1 = runtime.theme.registerTheme({ id: 't:theme', name: 'Theme', css: '.t{}' });
+    const themesAfter1 = runtime.theme.getRegisteredThemes().filter((theme) => theme.id === 't:theme').length;
+    const cssAfter1 = runtime.theme.getInjectedCssLayers().get('theme:t:theme');
+    const d2 = runtime.theme.registerTheme({ id: 't:theme', name: 'Theme2', css: '.u{}' });
     d1();
-    const cssStillOwnedBySecond = getInjectedCssLayers().get('theme:t:theme');
-    const d3 = registerTheme({ id: 't:plain', name: 'Plain' });
+    const cssStillOwnedBySecond = runtime.theme.getInjectedCssLayers().get('theme:t:theme');
+    const d3 = runtime.theme.registerTheme({ id: 't:plain', name: 'Plain' });
     d2();
     d3();
-    const afterDispose = getRegisteredThemes().filter((theme) => theme.id.startsWith('t:')).length;
-    const cssAfterSecondDispose = getInjectedCssLayers().has('theme:t:theme');
-    const during = getThemeRegistrySnapshot();
+    const afterDispose = runtime.theme
+      .getRegisteredThemes()
+      .filter((theme) => theme.id.startsWith('t:')).length;
+    const cssAfterSecondDispose = runtime.theme.getInjectedCssLayers().has('theme:t:theme');
+    const during = runtime.theme.getSnapshot();
     unsub();
     return (
       wrapChecks &&
@@ -870,16 +821,56 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       !cssAfterSecondDispose &&
       during >= before + 4 &&
       ticks >= 2 &&
-      themeExtensionPoint.descriptor.id === 'ui.theme' &&
-      themeExtensionPoint.descriptor.dedupeById === true
+      runtime.extensions.points.theme.descriptor.id === 'ui.theme' &&
+      runtime.extensions.points.theme.descriptor.dedupeById === true
+    );
+  }
+  if (id === 'ui_override_layers') {
+    const dUser = runtime.ui.registerComponentOverride({
+      id: 't:user',
+      targetId: 't:layer',
+      mode: 'replace',
+      priority: 1,
+      pluginId: 'a-user',
+      layer: 'user',
+      component: () => null,
+    });
+    const dBuiltin = runtime.ui.registerComponentOverride({
+      id: 't:builtin',
+      targetId: 't:layer',
+      mode: 'replace',
+      priority: 1,
+      pluginId: 'z-builtin',
+      layer: 'builtin',
+      component: () => null,
+    });
+    const dOverride = runtime.ui.registerComponentOverride({
+      id: 't:override',
+      targetId: 't:layer',
+      mode: 'replace',
+      priority: 2,
+      pluginId: 'b-override',
+      layer: 'override',
+      component: () => null,
+    });
+    const ordered = runtime.ui
+      .getComponentOverrides('t:layer')
+      .map((entry) => entry.id)
+      .join(',');
+    dUser();
+    dBuiltin();
+    dOverride();
+    return (
+      ordered === 't:override,t:user,t:builtin' && runtime.ui.getComponentOverrides('t:layer').length === 0
     );
   }
   if (id === 'thread_events') {
+    const threadPoint = runtime.extensions.points.threadEventFolder;
     let ticks = 0;
-    const unsub = subscribeThreadEventFolders(() => {
+    const unsub = threadPoint.subscribe(() => {
       ticks += 1;
     });
-    const before = getThreadEventFoldersSnapshot();
+    const before = threadPoint.getSnapshot();
     const item = {
       stream: 'plugin',
       seq: 1,
@@ -888,25 +879,31 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       pluginId: 'p',
       event: { type: 'x' },
     } as StreamItem;
-    const d1 = registerThreadEventFolder({
+    const d1 = contributeThreadEventFolder(threadPoint, {
       id: 't:folder1',
       pluginId: 'p1',
       initial: 0,
       reduce: (state: number, stream: StreamItem) => state + (stream.stream === 'plugin' ? 1 : 0),
     });
-    const d2 = registerThreadEventFolder({
+    const d2 = contributeThreadEventFolder(threadPoint, {
       id: 't:folder2',
       pluginId: 'p2',
       initial: 'init',
       reduce: (state: string) => `${state}:x`,
     });
-    const folders = getThreadEventFolders().filter((entry) => entry.id.startsWith('t:'));
+    const folders = threadPoint
+      .resolved()
+      .map((entry) => entry.spec)
+      .filter((entry) => entry.id.startsWith('t:'));
     const first = folders.find((entry) => entry.id === 't:folder1');
     const reduced = first?.reduce(0, item);
-    const during = getThreadEventFoldersSnapshot();
+    const during = threadPoint.getSnapshot();
     d1();
     d2();
-    const after = getThreadEventFolders().filter((entry) => entry.id.startsWith('t:')).length;
+    const after = threadPoint
+      .resolved()
+      .map((entry) => entry.spec)
+      .filter((entry) => entry.id.startsWith('t:')).length;
     unsub();
     return (
       before >= 0 &&
@@ -918,11 +915,20 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       during >= before + 2 &&
       after === 0 &&
       ticks >= 2 &&
-      threadEventFolderExtensionPoint.descriptor.id === 'thread.eventFolder' &&
-      threadEventFolderExtensionPoint.descriptor.dedupeById === true
+      threadPoint.descriptor.id === 'thread.eventFolder' &&
+      threadPoint.descriptor.dedupeById === true
     );
   }
   return false;
+};
+
+const evaluate = async (id: CaseId): Promise<boolean> => {
+  const runtime = createClientRuntime();
+  try {
+    return await evaluateWithRuntime(id, runtime);
+  } finally {
+    runtime.dispose();
+  }
 };
 
 export const checkPluginRegistryCase = async (id: CaseId) => {
@@ -932,3 +938,36 @@ export const checkPluginRegistryCase = async (id: CaseId) => {
 };
 
 export const pluginRegistryCasesHold = () => lastCase === 'none' || caseHolds;
+
+// Registry runtime isolation: contributions in one runtime never appear in another.
+const isolatedRuntime = createClientRuntime();
+const primaryRuntime = createClientRuntime();
+const disposePrimary = contributeInspectorPanel(primaryRuntime.extensions.points.inspectorPanel, {
+  id: 't:isolation-panel',
+  title: 'Isolation',
+  description: '',
+  renderIcon: () => null,
+  renderBody: () => null,
+});
+const disposeIsolated = isolatedRuntime.actions.register(
+  { id: 't:isolation-action', location: 'toolbar', commandId: 'cmd.x' },
+  { pluginId: 'p1' },
+);
+const isolationSnapshot = {
+  panelHidden: isolatedRuntime.extensions.points.inspectorPanel.find('t:isolation-panel') === undefined,
+  panelVisible: primaryRuntime.extensions.points.inspectorPanel.find('t:isolation-panel') !== undefined,
+  actionHidden:
+    primaryRuntime.actions.list('toolbar', scroll, primaryRuntime.hostStore.getState()).length === 0,
+  actionVisible:
+    isolatedRuntime.actions.list('toolbar', scroll, isolatedRuntime.hostStore.getState()).length === 1,
+};
+disposeIsolated();
+disposePrimary();
+isolatedRuntime.dispose();
+primaryRuntime.dispose();
+
+export const pluginRegistryRuntimeIsolationHolds = () =>
+  isolationSnapshot.panelHidden &&
+  isolationSnapshot.panelVisible &&
+  isolationSnapshot.actionHidden &&
+  isolationSnapshot.actionVisible;

@@ -1,6 +1,9 @@
-import { errorMessage } from '@dirijen/protocol';
 import { WarningCircle } from '@phosphor-icons/react';
 import { Component, type ReactNode } from 'react';
+import { getDefaultClientRuntime } from '../../client/plugins/legacy-runtime.ts';
+import type { ClientRuntime } from '../../client/plugins/runtime.ts';
+import { useClientRuntime } from '../../client/plugins/runtime-react.ts';
+import { describeError } from '../../client/runtime/errors.ts';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card.tsx';
 import { cn } from '../lib/utils.ts';
@@ -8,19 +11,11 @@ import { cn } from '../lib/utils.ts';
 type DisablePluginHandler = (pluginId: string) => Promise<void> | void;
 type PluginUiErrorHandler = (event: { readonly pluginId?: string; readonly error: Error }) => void;
 
-let globalDisableHandler: DisablePluginHandler | null = null;
-let globalErrorHandler: PluginUiErrorHandler | null = null;
-
 export function setPluginUiHandlers(handlers: {
   readonly onDisablePlugin?: DisablePluginHandler | null;
   readonly onPluginError?: PluginUiErrorHandler | null;
 }): void {
-  if (handlers.onDisablePlugin !== undefined) {
-    globalDisableHandler = handlers.onDisablePlugin;
-  }
-  if (handlers.onPluginError !== undefined) {
-    globalErrorHandler = handlers.onPluginError;
-  }
+  getDefaultClientRuntime().errors.setHandlers(handlers);
 }
 
 /**
@@ -28,7 +23,7 @@ export function setPluginUiHandlers(handlers: {
  * `when` predicate) to the host's error handler, so isolation is observable.
  */
 export function reportPluginUiError(event: { readonly pluginId?: string; readonly error: Error }): void {
-  globalErrorHandler?.(event);
+  getDefaultClientRuntime().errors.report(event);
 }
 
 export interface PluginRecoveryCardProps {
@@ -44,7 +39,8 @@ export function PluginRecoveryCard({
   onDisablePlugin,
   className,
 }: PluginRecoveryCardProps) {
-  const disableHandler = onDisablePlugin ?? globalDisableHandler;
+  const runtime = useClientRuntime();
+  const disableHandler = onDisablePlugin ?? runtime.errors.getDisableHandler();
   return (
     <Card className={cn('bg-warning-soft', className)} data-display-recovery="true">
       <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 py-2.5">
@@ -91,8 +87,11 @@ interface PluginErrorBoundaryState {
   readonly prevResetKey?: string | number | undefined;
 }
 
-export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, PluginErrorBoundaryState> {
-  constructor(props: PluginErrorBoundaryProps) {
+class PluginErrorBoundaryInner extends Component<
+  PluginErrorBoundaryProps & { readonly runtime?: ClientRuntime | undefined },
+  PluginErrorBoundaryState
+> {
+  constructor(props: PluginErrorBoundaryProps & { readonly runtime?: ClientRuntime | undefined }) {
     super(props);
     this.state = { failed: false, prevResetKey: props.resetKey };
   }
@@ -110,13 +109,14 @@ export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, Plu
   static getDerivedStateFromError(error: unknown): Partial<PluginErrorBoundaryState> {
     return {
       failed: true,
-      errorMessage: errorMessage(error),
+      errorMessage: describeError(error),
     };
   }
 
   override componentDidCatch(error: Error): void {
     this.props.onError?.(error);
-    globalErrorHandler?.({
+    const runtime = this.props.runtime ?? getDefaultClientRuntime();
+    runtime.errors.report({
       ...(this.props.pluginId !== undefined ? { pluginId: this.props.pluginId } : {}),
       error,
     });
@@ -136,4 +136,13 @@ export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, Plu
     }
     return this.props.children;
   }
+}
+
+/**
+ * Render-time error boundary bound to the enclosing client runtime's error
+ * handler. Falls back to the temporary legacy default outside a provider.
+ */
+export function PluginErrorBoundary(props: PluginErrorBoundaryProps) {
+  const runtime = useClientRuntime();
+  return <PluginErrorBoundaryInner {...props} runtime={runtime} />;
 }

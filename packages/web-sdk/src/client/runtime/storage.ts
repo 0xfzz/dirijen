@@ -11,18 +11,6 @@ export interface KeyValueStorage {
   removeItem?(key: string): void;
 }
 
-const fallbackMemory = new Map<string, string>();
-
-const MEMORY_STORAGE: KeyValueStorage = {
-  getItem: (key) => fallbackMemory.get(key) ?? null,
-  setItem: (key, value) => {
-    fallbackMemory.set(key, value);
-  },
-  removeItem: (key) => {
-    fallbackMemory.delete(key);
-  },
-};
-
 export function createMemoryStorage(): KeyValueStorage {
   const store = new Map<string, string>();
   return {
@@ -45,7 +33,7 @@ export function createBrowserStorage(): KeyValueStorage {
   } catch {
     // Private browsing or blocked storage falls back to in-memory storage.
   }
-  return MEMORY_STORAGE;
+  return createMemoryStorage();
 }
 
 export function readStorageItem(storage: KeyValueStorage, key: string): string | null {

@@ -5,6 +5,7 @@ import type {
 } from '../../contracts/index.ts';
 import { enc, type HttpTransport, query } from '../runtime/http-transport.ts';
 import { filesListDecoder, filesSearchDecoder, filesTextDecoder } from '../runtime/wire-feature-schemas.ts';
+import { apiCall } from './call.ts';
 
 export interface FilesApi {
   sessionFilesList(id: string, opts?: { path?: string; hidden?: boolean }): Promise<SessionFilesListData>;
@@ -16,22 +17,27 @@ export interface FilesApi {
 export function createFilesApi(transport: HttpTransport): FilesApi {
   return {
     sessionFilesList: (id, opts = {}) =>
-      transport.call(
-        'GET',
-        `/api/sessions/${enc(id)}/files${query({
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/files`,
+        query: {
           path: opts.path ?? '',
           hidden: opts.hidden ? '1' : undefined,
-        })}`,
-        undefined,
-        undefined,
-        { decode: filesListDecoder },
-      ),
+        },
+        decode: filesListDecoder,
+      }),
     sessionFileRead: (id, path) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/files/read${query({ path })}`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/files/read`,
+        query: { path },
         decode: filesTextDecoder,
       }),
     sessionFilesSearch: (id, q) =>
-      transport.call('GET', `/api/sessions/${enc(id)}/files/search${query({ q })}`, undefined, undefined, {
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/sessions/${enc(id)}/files/search`,
+        query: { q },
         decode: filesSearchDecoder,
       }),
     sessionFileDownloadUrl: (id, path, attach = false) =>

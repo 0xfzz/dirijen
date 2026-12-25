@@ -2,6 +2,7 @@ import type { PolicyExplainResponse, PolicyIntent, PolicyLoadBody } from '../../
 import type { HttpTransport } from '../runtime/http-transport.ts';
 import { policyDecisionDecoder } from '../runtime/wire-core-schemas.ts';
 import { decodeVoid } from '../runtime/wire-decode.ts';
+import { apiCall } from './call.ts';
 
 export interface PolicyApi {
   policyExplain(intent: PolicyIntent): Promise<PolicyExplainResponse>;
@@ -12,8 +13,15 @@ export interface PolicyApi {
 export function createPolicyApi(transport: HttpTransport): PolicyApi {
   return {
     policyExplain: (intent) =>
-      transport.call('POST', '/api/policy/explain', intent, undefined, { decode: policyDecisionDecoder }),
-    addPolicy: (rules) => transport.call('POST', '/api/policy', rules, undefined, { decode: decodeVoid }),
-    loadPolicy: (body) => transport.call('POST', '/api/policy/load', body, undefined, { decode: decodeVoid }),
+      apiCall(transport, {
+        method: 'POST',
+        path: '/api/policy/explain',
+        body: intent,
+        decode: policyDecisionDecoder,
+      }),
+    addPolicy: (rules) =>
+      apiCall(transport, { method: 'POST', path: '/api/policy', body: rules, decode: decodeVoid }),
+    loadPolicy: (body) =>
+      apiCall(transport, { method: 'POST', path: '/api/policy/load', body, decode: decodeVoid }),
   };
 }

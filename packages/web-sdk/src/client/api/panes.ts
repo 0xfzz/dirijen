@@ -7,6 +7,7 @@ import type {
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import { paneDecoder, panesDecoder } from '../runtime/wire-core-schemas.ts';
 import { decodeVoid } from '../runtime/wire-decode.ts';
+import { apiCall } from './call.ts';
 
 export interface PaneApi {
   panes(): Promise<PanesListResponse>;
@@ -18,13 +19,13 @@ export interface PaneApi {
 
 export function createPaneApi(transport: HttpTransport): PaneApi {
   return {
-    panes: () => transport.call('GET', '/api/panes', undefined, undefined, { decode: panesDecoder }),
-    pane: (id) =>
-      transport.call('GET', `/api/panes/${enc(id)}`, undefined, undefined, { decode: paneDecoder }),
-    createPane: (body) => transport.call('POST', '/api/panes', body, undefined, { decode: paneDecoder }),
+    panes: () => apiCall(transport, { method: 'GET', path: '/api/panes', decode: panesDecoder }),
+    pane: (id) => apiCall(transport, { method: 'GET', path: `/api/panes/${enc(id)}`, decode: paneDecoder }),
+    createPane: (body) =>
+      apiCall(transport, { method: 'POST', path: '/api/panes', body, decode: paneDecoder }),
     updatePane: (id, body) =>
-      transport.call('PATCH', `/api/panes/${enc(id)}`, body, undefined, { decode: paneDecoder }),
+      apiCall(transport, { method: 'PATCH', path: `/api/panes/${enc(id)}`, body, decode: paneDecoder }),
     deletePane: (id) =>
-      transport.call('DELETE', `/api/panes/${enc(id)}`, undefined, undefined, { decode: decodeVoid }),
+      apiCall(transport, { method: 'DELETE', path: `/api/panes/${enc(id)}`, decode: decodeVoid }),
   };
 }

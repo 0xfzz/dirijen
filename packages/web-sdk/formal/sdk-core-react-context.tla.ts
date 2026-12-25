@@ -27,6 +27,7 @@ import {
   PLUGIN_CONTEXT_ERROR,
   requirePluginContext,
   resolveCapabilityScope,
+  resolveClientRuntime,
   resolvePluginStorageNextValue,
   selectHostStoreCached,
   shouldWrapWithPluginSdk,
@@ -39,7 +40,8 @@ type CaseId =
   | 'host_selection_cache'
   | 'storage_decode_write'
   | 'extension_context_detect'
-  | 'capability_scope_merge';
+  | 'capability_scope_merge'
+  | 'runtime_resolution';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -140,6 +142,18 @@ const evaluate = (id: CaseId): boolean => {
       extensionContributionsUseContext([null]) === true &&
       extensionContributionsUseContext([0]) === true &&
       extensionContributionsUseContext(['x']) === true
+    );
+  }
+  if (id === 'runtime_resolution') {
+    const ambient = { marker: 'ambient' };
+    const fallback = { marker: 'fallback' };
+    const other = { marker: 'other-ambient' };
+    return (
+      resolveClientRuntime(ambient, fallback) === ambient &&
+      resolveClientRuntime(null, fallback) === fallback &&
+      resolveClientRuntime(undefined, fallback) === fallback &&
+      resolveClientRuntime(other, fallback) === other &&
+      resolveClientRuntime(ambient, fallback) !== resolveClientRuntime(other, fallback)
     );
   }
   const ambient: ScopeSnapshot = { workspaceId: 'w1', sessionId: 's1', paneId: 'p1' };

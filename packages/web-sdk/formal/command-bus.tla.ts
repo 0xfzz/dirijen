@@ -15,13 +15,10 @@
  * store/active-scope updates, React rendering, locale-sensitive command sort
  * across distinct ids (`localeCompare`, unsupported by TLA-ts's Intl realm).
  */
-import {
-  commandExtensionPoint,
-  executeCommand,
-  getRegisteredCommand,
-  registerCommand,
-  registerCommandInterceptor,
-} from '../src/client/plugins/command-bus.ts';
+import { createClientRuntime } from '../src/client/plugins/runtime.ts';
+
+const runtime = createClientRuntime();
+const commandExtensionPoint = runtime.extensions.points.command;
 
 const tagOf = (value: unknown): string => {
   if (typeof value === 'string') return value;
@@ -43,15 +40,15 @@ export const checkPriorityDedupe = () => {
   if (priorityRan) return;
   priorityRan = true;
 
-  const disposeLow = registerCommand(
+  const disposeLow = runtime.commands.register(
     { id: 'cmd-prio', title: 'low', handler: () => 'low' },
     { pluginId: 'p1', priority: 0 },
   );
-  const disposeHigh = registerCommand(
+  const disposeHigh = runtime.commands.register(
     { id: 'cmd-prio', title: 'high', handler: () => 'high' },
     { pluginId: 'p1', priority: 10 },
   );
-  const highWinner = getRegisteredCommand('cmd-prio');
+  const highWinner = runtime.commands.get('cmd-prio');
   priorityWinner = highWinner === undefined ? 'missing' : highWinner.title;
 
   priorityVersionBeforeHighDispose = commandExtensionPoint.getSnapshot();
@@ -60,25 +57,25 @@ export const checkPriorityDedupe = () => {
   disposeHigh();
   priorityVersionAfterSecondHighDispose = commandExtensionPoint.getSnapshot();
 
-  const lowWinner = getRegisteredCommand('cmd-prio');
+  const lowWinner = runtime.commands.get('cmd-prio');
   priorityWinnerAfterHighDisposed = lowWinner === undefined ? 'missing' : lowWinner.title;
   disposeLow();
-  const afterDispose = getRegisteredCommand('cmd-prio');
+  const afterDispose = runtime.commands.get('cmd-prio');
   priorityAfterDispose = afterDispose === undefined ? 'missing' : afterDispose.title;
 
-  const disposeTieFirst = registerCommand(
+  const disposeTieFirst = runtime.commands.register(
     { id: 'cmd-tie', title: 'first', handler: () => 'first' },
     { pluginId: 'p1', priority: 5 },
   );
-  const disposeTieSecond = registerCommand(
+  const disposeTieSecond = runtime.commands.register(
     { id: 'cmd-tie', title: 'second', handler: () => 'second' },
     { pluginId: 'p1', priority: 5 },
   );
-  const tieWinner = getRegisteredCommand('cmd-tie');
+  const tieWinner = runtime.commands.get('cmd-tie');
   priorityTieWinner = tieWinner === undefined ? 'missing' : tieWinner.title;
   disposeTieFirst();
   disposeTieSecond();
-  const tieAfterDispose = getRegisteredCommand('cmd-tie');
+  const tieAfterDispose = runtime.commands.get('cmd-tie');
   priorityTieAfterDispose = tieAfterDispose === undefined ? 'missing' : tieAfterDispose.title;
 };
 
@@ -94,7 +91,7 @@ export const checkInterceptorNextOnce = async () => {
   if (interceptorRan) return;
   interceptorRan = true;
 
-  const disposeCommand = registerCommand(
+  const disposeCommand = runtime.commands.register(
     {
       id: 'cmd-next',
       title: 'next',
@@ -105,7 +102,7 @@ export const checkInterceptorNextOnce = async () => {
     },
     { pluginId: 'p1' },
   );
-  const disposeWildcard = registerCommandInterceptor(
+  const disposeWildcard = runtime.commands.intercept(
     '*',
     async (_ctx, next) => {
       wildcardCalls += 1;
@@ -113,7 +110,7 @@ export const checkInterceptorNextOnce = async () => {
     },
     { pluginId: 'p1', priority: 0 },
   );
-  const disposeSpecific = registerCommandInterceptor(
+  const disposeSpecific = runtime.commands.intercept(
     'cmd-next',
     async (_ctx, next) => {
       nextInvokedTwice = true;
@@ -126,7 +123,7 @@ export const checkInterceptorNextOnce = async () => {
     { pluginId: 'p1', priority: 10 },
   );
 
-  const result = await executeCommand('cmd-next');
+  const result = await runtime.commands.execute('cmd-next');
   doubleNextCommandResult = tagOf(result);
   disposeSpecific();
   disposeWildcard();
@@ -141,7 +138,7 @@ export const checkInterceptorShortCircuit = async () => {
   if (shortCircuitRan) return;
   shortCircuitRan = true;
 
-  const disposeCommand = registerCommand(
+  const disposeCommand = runtime.commands.register(
     {
       id: 'cmd-short',
       title: 'short',
@@ -152,11 +149,11 @@ export const checkInterceptorShortCircuit = async () => {
     },
     { pluginId: 'p1' },
   );
-  const disposeInterceptor = registerCommandInterceptor('cmd-short', () => 'intercepted', {
+  const disposeInterceptor = runtime.commands.intercept('cmd-short', () => 'intercepted', {
     pluginId: 'p1',
     priority: 0,
   });
-  const result = await executeCommand('cmd-short');
+  const result = await runtime.commands.execute('cmd-short');
   shortCircuitResult = tagOf(result);
   disposeInterceptor();
   disposeCommand();
@@ -191,3 +188,21 @@ export const shortCircuitSkipsHandler = () => {
   if (!shortCircuitRan) return true;
   return shortCircuitHandlerCalls === 0 && shortCircuitResult === 'intercepted';
 };
+
+// Runtime isolation: commands/interceptors registered in one runtime are absent in another.
+const isolatedRuntime = createClientRuntime();
+const disposeIsolated = isolatedRuntime.commands.register({
+  id: 'cmd-isolated',
+  title: 'Isolated',
+  handler: () => 'isolated',
+});
+const isolationSnapshot = {
+  foreignMissing: runtime.commands.get('cmd-isolated') === undefined,
+  ownPresent: isolatedRuntime.commands.get('cmd-isolated') !== undefined,
+  foreignListMissing: runtime.commands.list().every((entry) => entry.id !== 'cmd-isolated'),
+};
+disposeIsolated();
+isolatedRuntime.dispose();
+
+export const commandRuntimeIsolationHolds = () =>
+  isolationSnapshot.foreignMissing && isolationSnapshot.ownPresent && isolationSnapshot.foreignListMissing;

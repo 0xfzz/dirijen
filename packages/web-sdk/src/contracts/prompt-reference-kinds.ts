@@ -1,8 +1,9 @@
 /**
  * Pluggable prompt-reference kind registry.
  *
- * Core registers its built-in file/diff kinds at `layer: 'builtin'`. Plugins
- * register their own kinds (for example `annotation`) through their server
+ * Core registers its built-in kinds from the declarative table in
+ * `prompt-reference.ts` at `layer: 'builtin'`. Plugins register their own kinds
+ * (for example `annotation`) through their server
  * context; the registry validates the wire envelope and its serialized
  * `<dirijen_{block}>` block with the shared runtime prompt-block parser, then lets the
  * kind own its payload sanitizer and outbound-context formatter.
@@ -17,8 +18,23 @@ import {
 import * as v from 'valibot';
 import type { PluginLayer } from '../plugins/manifest.ts';
 import { createExtensionPoint } from '../shared/extension-registry.ts';
-import { formatIdentifierLabel } from '../shared/primitives.ts';
-import type { MentionLineRange, PromptReference, PromptReferenceData } from './prompt-reference.ts';
+import { fnv1a32Hex, formatIdentifierLabel } from '../shared/primitives.ts';
+import {
+  AGENT_COST_TIERS,
+  AGENT_WORKSPACE_MODES,
+  type AgentAttachOptions,
+  type AgentCostTier,
+  type AgentSpawnOptions,
+  type AgentWorkspaceMode,
+  BUILTIN_PROMPT_REFERENCE_KINDS,
+  type BuiltinPromptReferenceStrategy,
+  type MentionLineRange,
+  type PromptReference,
+  type PromptReferenceData,
+  sanitizeAttachOptions,
+  sanitizeSpawnOptions,
+} from './prompt-reference.ts';
+import { AUTO_SETTLE_MODES, type AutoSettleMode } from './vocabularies.ts';
 
 export interface PromptReferenceFormatContext {
   readonly cwd?: string | undefined;
@@ -65,6 +81,12 @@ export interface PromptReferenceKindSpec<TPayload extends PromptReferenceData = 
   readonly normalizePath?: (path: string) => string | null;
   /** Attach this kind to an outbound context formatter group. */
   readonly context?: PromptReferenceContextGroupSpec | undefined;
+  /** Whether the kind carries file/directory/selection/diff path semantics. */
+  readonly fileLike?: boolean | undefined;
+  /** Parse kind-specific fields from the raw wire record; return undefined to reject. */
+  readonly parseFields?:
+    | ((rawReference: Readonly<Record<string, unknown>>) => Partial<PromptReference> | undefined)
+    | undefined;
 }
 
 const KIND_PATTERN = /^[a-z][a-z0-9_-]*$/;
@@ -171,7 +193,7 @@ const promptReferenceWireSchema = v.object({
   kind: requiredTrimmedString,
   id: requiredTrimmedString,
   name: requiredTrimmedString,
-  path: requiredTrimmedString,
+  path: v.optional(lenientTrimmedString),
   detail: v.optional(lenientTrimmedString),
   token: v.optional(lenientRawString),
   serialized: v.optional(lenientNonEmptyRawString),
@@ -194,7 +216,11 @@ export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptRe
   const spec = getPromptReferenceKind(wire.kind);
   if (spec === undefined) return null;
 
-  const path = spec.normalizePath ? spec.normalizePath(wire.path) : wire.path;
+  const parsedFields = spec.parseFields === undefined ? {} : spec.parseFields(raw);
+  if (parsedFields === undefined) return null;
+  const rawPath = wire.path ?? parsedFields.path;
+  if (rawPath === undefined) return null;
+  const path = spec.normalizePath ? spec.normalizePath(rawPath) : rawPath;
   if (path === null || path.trim() === '') return null;
 
   const detail = wire.detail ?? (path || wire.name);
@@ -214,8 +240,9 @@ export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptRe
 
   const snippet = wire.snippet ?? wire.excerpt;
   const range = parseWireRange(wire.range);
+  const { path: _fallbackPath, ...extraFields } = parsedFields;
 
-  return {
+  const reference: PromptReference = {
     id: wire.id,
     kind: wire.kind,
     name: wire.name,
@@ -228,15 +255,11 @@ export function parsePromptReferenceWire(raw: Record<string, unknown>): PromptRe
     ...(snippet !== undefined ? { snippet } : {}),
     ...(data !== undefined ? { data } : {}),
   };
+  return { ...extraFields, ...reference };
 }
 
 function stableSerializedId(kind: string, raw: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < raw.length; index += 1) {
-    hash ^= raw.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `serialized-${kind}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  return `serialized-${kind}-${fnv1a32Hex(raw)}`;
 }
 
 export interface RecoveredPromptReferences {
@@ -302,12 +325,178 @@ const REFERENCED_CONTEXT_GROUP: PromptReferenceContextGroupSpec = {
   },
 };
 
-const BUILTIN_REFERENCE_KINDS: readonly PromptReferenceKindSpec[] = [
-  { kind: 'file', label: 'File', context: REFERENCED_CONTEXT_GROUP },
-  { kind: 'directory', label: 'Directory', context: REFERENCED_CONTEXT_GROUP },
-  { kind: 'selection', label: 'Code selection', context: REFERENCED_CONTEXT_GROUP },
-  { kind: 'git-diff', label: 'Git diff', context: REFERENCED_CONTEXT_GROUP },
-];
+type WireRecord = Readonly<Record<string, unknown>>;
+
+const AGENT_COST_TIER_SET: ReadonlySet<string> = new Set(AGENT_COST_TIERS);
+const AGENT_WORKSPACE_MODE_SET: ReadonlySet<string> = new Set(AGENT_WORKSPACE_MODES);
+const AUTO_SETTLE_MODE_SET: ReadonlySet<string> = new Set(AUTO_SETTLE_MODES);
+
+function parseAutoSettleField(value: unknown): AutoSettleMode | undefined | null {
+  if (value === undefined) return undefined;
+  return typeof value === 'string' && AUTO_SETTLE_MODE_SET.has(value) ? (value as AutoSettleMode) : null;
+}
+
+function wireRecord(value: unknown): WireRecord | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as WireRecord)
+    : undefined;
+}
+
+function wireTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+function wireNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function parseAttachOptionsField(raw: unknown): AgentAttachOptions | undefined | null {
+  if (raw === undefined) return undefined;
+  const record = wireRecord(raw);
+  if (record === undefined) return null;
+  const role = record['role'];
+  const name = record['name'];
+  if (role !== undefined && typeof role !== 'string') return null;
+  if (name !== undefined && typeof name !== 'string') return null;
+  const autoSettle = parseAutoSettleField(record['autoSettle']);
+  if (autoSettle === null) return null;
+  return sanitizeAttachOptions({
+    ...(typeof role === 'string' ? { role } : {}),
+    ...(typeof name === 'string' ? { name } : {}),
+    ...(autoSettle !== undefined ? { autoSettle } : {}),
+  });
+}
+
+function parseSpawnOptionsField(raw: unknown): AgentSpawnOptions | undefined | null {
+  if (raw === undefined) return undefined;
+  const record = wireRecord(raw);
+  if (record === undefined) return null;
+  const stringKeys = ['role', 'name', 'baseRef', 'fromParticipantId', 'effort', 'permissionMode'] as const;
+  for (const key of stringKeys) {
+    if (record[key] !== undefined && typeof record[key] !== 'string') return null;
+  }
+  const workspaceMode = record['workspaceMode'];
+  if (
+    workspaceMode !== undefined &&
+    (typeof workspaceMode !== 'string' || !AGENT_WORKSPACE_MODE_SET.has(workspaceMode))
+  ) {
+    return null;
+  }
+  const maxCostTier = record['maxCostTier'];
+  if (
+    maxCostTier !== undefined &&
+    (typeof maxCostTier !== 'string' || !AGENT_COST_TIER_SET.has(maxCostTier))
+  ) {
+    return null;
+  }
+  const includeDirty = record['includeDirty'];
+  if (includeDirty !== undefined && typeof includeDirty !== 'boolean') return null;
+  const autoSettle = parseAutoSettleField(record['autoSettle']);
+  if (autoSettle === null) return null;
+  const dependsOnRaw = record['dependsOn'];
+  if (
+    dependsOnRaw !== undefined &&
+    (!Array.isArray(dependsOnRaw) || !dependsOnRaw.every((item) => typeof item === 'string'))
+  ) {
+    return null;
+  }
+  const stringField = (key: (typeof stringKeys)[number]): string | undefined =>
+    typeof record[key] === 'string' ? (record[key] as string) : undefined;
+  const role = stringField('role');
+  const name = stringField('name');
+  const baseRef = stringField('baseRef');
+  const fromParticipantId = stringField('fromParticipantId');
+  const effort = stringField('effort');
+  const permissionMode = stringField('permissionMode');
+  return sanitizeSpawnOptions({
+    ...(role !== undefined ? { role } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(workspaceMode !== undefined ? { workspaceMode: workspaceMode as AgentWorkspaceMode } : {}),
+    ...(baseRef !== undefined ? { baseRef } : {}),
+    ...(fromParticipantId !== undefined ? { fromParticipantId } : {}),
+    ...(dependsOnRaw !== undefined ? { dependsOn: dependsOnRaw as readonly string[] } : {}),
+    ...(typeof includeDirty === 'boolean' ? { includeDirty } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(permissionMode !== undefined ? { permissionMode } : {}),
+    ...(typeof maxCostTier === 'string' ? { maxCostTier: maxCostTier as AgentCostTier } : {}),
+    ...(autoSettle !== undefined ? { autoSettle } : {}),
+  });
+}
+
+function parseSessionTargetFields(rawReference: WireRecord): Partial<PromptReference> | undefined {
+  const sessionId = wireTrimmedString(rawReference['sessionId']);
+  if (sessionId === undefined) return undefined;
+  const adapterId = wireTrimmedString(rawReference['adapterId']);
+  const excerpt = wireNonEmptyString(rawReference['excerpt']) ?? wireNonEmptyString(rawReference['snippet']);
+  return {
+    path: wireTrimmedString(rawReference['name']) ?? sessionId,
+    sessionId,
+    ...(adapterId !== undefined ? { adapterId } : {}),
+    ...(excerpt !== undefined ? { excerpt } : {}),
+  };
+}
+
+function parseAgentSessionTargetFields(rawReference: WireRecord): Partial<PromptReference> | undefined {
+  const sessionId = wireTrimmedString(rawReference['sessionId']);
+  if (sessionId === undefined) return undefined;
+  const adapterId = wireTrimmedString(rawReference['adapterId']);
+  const agentOptions = parseAttachOptionsField(rawReference['agentOptions']);
+  if (agentOptions === null) return undefined;
+  return {
+    path: sessionId,
+    sessionId,
+    ...(adapterId !== undefined ? { adapterId } : {}),
+    ...(agentOptions !== undefined ? { agentOptions } : {}),
+  };
+}
+
+function parseAgentProfileTargetFields(rawReference: WireRecord): Partial<PromptReference> | undefined {
+  const profileId = wireTrimmedString(rawReference['profileId']);
+  if (profileId === undefined) return undefined;
+  const adapterRaw = rawReference['adapterId'];
+  if (adapterRaw !== undefined && typeof adapterRaw !== 'string') return undefined;
+  const modelRaw = rawReference['model'];
+  if (modelRaw !== undefined && modelRaw !== null && typeof modelRaw !== 'string') return undefined;
+  const costRaw = rawReference['costTier'];
+  if (costRaw !== undefined && (typeof costRaw !== 'string' || !AGENT_COST_TIER_SET.has(costRaw))) {
+    return undefined;
+  }
+  const agentOptions = parseSpawnOptionsField(rawReference['agentOptions']);
+  if (agentOptions === null) return undefined;
+  return {
+    path: profileId,
+    profileId,
+    adapterId: typeof adapterRaw === 'string' ? adapterRaw.trim() : '',
+    model: typeof modelRaw === 'string' ? modelRaw : null,
+    costTier: (typeof costRaw === 'string' ? costRaw : 'standard') as AgentCostTier,
+    ...(agentOptions !== undefined ? { agentOptions } : {}),
+  };
+}
+
+const BUILTIN_FIELD_PARSERS: Readonly<
+  Record<BuiltinPromptReferenceStrategy, PromptReferenceKindSpec['parseFields']>
+> = {
+  standard: undefined,
+  session: parseSessionTargetFields,
+  'agent-session': parseAgentSessionTargetFields,
+  'agent-profile': parseAgentProfileTargetFields,
+};
+
+const BUILTIN_REFERENCE_KINDS: readonly PromptReferenceKindSpec[] = BUILTIN_PROMPT_REFERENCE_KINDS.map(
+  (builtin) => {
+    const parseFields = BUILTIN_FIELD_PARSERS[builtin.strategy];
+    const fileLike = builtin.strategy === 'standard';
+    return {
+      kind: builtin.kind,
+      label: builtin.label,
+      fileLike,
+      ...(fileLike ? { context: REFERENCED_CONTEXT_GROUP } : {}),
+      ...(parseFields !== undefined ? { parseFields } : {}),
+    };
+  },
+);
 
 for (const spec of BUILTIN_REFERENCE_KINDS) {
   registerPromptReferenceKind(spec, { pluginId: 'dirijen', layer: 'builtin', order: 0 });

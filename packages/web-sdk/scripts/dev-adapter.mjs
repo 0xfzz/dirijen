@@ -13,10 +13,10 @@
  * `--watch` re-runs on every change under the package.
  */
 import { watch } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateAdapterManifest } from '../src/adapters/manifest.ts';
+import { readAdapterManifestResult } from '../src/plugins/manifest-reader.ts';
 
 const argv = process.argv.slice(2);
 const watchMode = argv.includes('--watch') || argv.includes('-w');
@@ -37,24 +37,22 @@ class HarnessProblem extends Error {}
  * and a missing `displayName` pass locally and fail at install time instead.
  */
 async function readManifest(root) {
-  const path = join(root, 'dirijen.adapter.json');
-  let raw;
-  try {
-    raw = await readFile(path, 'utf8');
-  } catch {
-    throw new HarnessProblem(`no dirijen.adapter.json in ${root}`);
+  const result = await readAdapterManifestResult(root);
+  if (result.manifest === null) {
+    const detail = result.diagnostics
+      .map((diagnostic) =>
+        diagnostic.kind === 'schema'
+          ? (diagnostic.reason ?? 'invalid manifest')
+          : diagnostic.kind === 'parse'
+            ? `invalid JSON in ${diagnostic.path}`
+            : `failed to read ${diagnostic.path}`,
+      )
+      .join('\n  - ');
+    throw new HarnessProblem(
+      `no valid adapter manifest in ${root} (dirijen.adapter.json, package.json#dirijenAdapter, or package.json#dirijen)${detail ? `:\n  - ${detail}` : ''}`,
+    );
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new HarnessProblem(`dirijen.adapter.json is not valid JSON: ${error.message}`);
-  }
-  const problems = validateAdapterManifest(parsed);
-  if (problems.length > 0) {
-    throw new HarnessProblem(`dirijen.adapter.json is invalid:\n  - ${problems.join('\n  - ')}`);
-  }
-  const manifest = parsed;
+  const manifest = result.manifest;
   const entryPath = resolve(root, manifest.entry);
   const entryStat = await stat(entryPath).catch(() => null);
   if (entryStat === null) throw new HarnessProblem(`entry does not exist: ${entryPath}`);

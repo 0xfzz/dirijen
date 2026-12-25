@@ -36,6 +36,66 @@ export interface AsyncResourceState<T> {
   readonly loading: boolean;
   readonly error: string | null;
   readonly retry: () => void;
+  /** Replace the snapshot after an in-place mutation (e.g. creating a folder). */
+  readonly setData: (value: T | undefined) => void;
+}
+
+interface DependencyTracker {
+  readonly objectIds: WeakMap<object, number>;
+  readonly symbolIds: Map<symbol, number>;
+  nextId: number;
+}
+
+function nextIdentity(tracker: DependencyTracker): number {
+  tracker.nextId += 1;
+  return tracker.nextId;
+}
+
+function dependencyToken(value: unknown, tracker: DependencyTracker): string {
+  if (value === undefined) return 'undefined';
+  if (value === null) return 'null';
+  const kind = typeof value;
+  if (kind === 'string') return `string:${JSON.stringify(value)}`;
+  if (kind === 'boolean') return `boolean:${String(value)}`;
+  if (kind === 'number') {
+    if (Number.isNaN(value)) return 'number:NaN';
+    if (Object.is(value, -0)) return 'number:-0';
+    return `number:${String(value)}`;
+  }
+  if (kind === 'bigint') return `bigint:${String(value)}`;
+  if (kind === 'symbol') {
+    const symbol = value as symbol;
+    let id = tracker.symbolIds.get(symbol);
+    if (id === undefined) {
+      id = nextIdentity(tracker);
+      tracker.symbolIds.set(symbol, id);
+    }
+    return `symbol:${id}`;
+  }
+  const object = value as object;
+  let id = tracker.objectIds.get(object);
+  if (id === undefined) {
+    id = nextIdentity(tracker);
+    tracker.objectIds.set(object, id);
+  }
+  return `${kind}:${id}`;
+}
+
+/**
+ * Stable dependency key for variable-length `deps` arrays.
+ *
+ * Comparing serialized tokens avoids spreading a variable-length array into
+ * React's effect dependency list (which React rejects) while still treating a
+ * newly-created array with equal primitive/identity elements as unchanged.
+ */
+function useDependencyKey(deps: readonly unknown[] | undefined): string {
+  const trackerRef = useRef<DependencyTracker | null>(null);
+  let tracker = trackerRef.current;
+  if (tracker === null) {
+    tracker = { objectIds: new WeakMap(), symbolIds: new Map(), nextId: 0 };
+    trackerRef.current = tracker;
+  }
+  return JSON.stringify((deps ?? []).map((dependency) => dependencyToken(dependency, tracker)));
 }
 
 /**
@@ -44,18 +104,20 @@ export interface AsyncResourceState<T> {
  * Callers keep query construction and derived UI state outside.
  */
 export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncResourceState<T> {
-  const { enabled = true, deps = [], initialData, resetOnLoad = false, resetOnError = false } = options;
+  const { enabled = true, deps, resetOnLoad = false, resetOnError = false } = options;
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const depsKey = useDependencyKey(deps);
 
   const [snapshot, dispatch] = useReducer(
     (state: AsyncResourceSnapshot<T>, event: AsyncResourceEvent<T>) => asyncResourceReducer(state, event),
-    initialData,
+    options.initialData,
     initialAsyncResourceSnapshot,
   );
   const { data, loading, error, retryNonce } = snapshot;
 
   useEffect(() => {
+    void depsKey;
     void retryNonce;
     if (!enabled) {
       dispatch({ type: 'disabled' });
@@ -67,7 +129,11 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
     let live = true;
 
     current.onStart?.();
-    dispatch({ type: 'start', resetOnLoad, initialData });
+    dispatch({
+      type: 'start',
+      resetOnLoad,
+      initialData: current.initialData,
+    });
 
     void Promise.resolve()
       .then(() => current.load({ signal: controller.signal }))
@@ -79,7 +145,12 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
       .catch((caught: unknown) => {
         if (!shouldApplyAsyncResponse(live, controller.signal.aborted)) return;
         const message = resolveAsyncResourceError(caught, current.formatError);
-        dispatch({ type: 'error', message, resetOnError, initialData });
+        dispatch({
+          type: 'error',
+          message,
+          resetOnError,
+          initialData: current.initialData,
+        });
         current.onError?.(message);
       });
 
@@ -87,8 +158,9 @@ export function useAsyncResource<T>(options: UseAsyncResourceOptions<T>): AsyncR
       live = false;
       controller.abort();
     };
-  }, [enabled, retryNonce, resetOnLoad, resetOnError, initialData, ...deps]);
+  }, [depsKey, enabled, resetOnError, resetOnLoad, retryNonce]);
 
   const retry = useCallback(() => dispatch({ type: 'retry' }), []);
-  return { data, loading, error, retry };
+  const setData = useCallback((value: T | undefined) => dispatch({ type: 'set', value }), []);
+  return { data, loading, error, retry, setData };
 }

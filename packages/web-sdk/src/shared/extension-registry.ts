@@ -8,7 +8,7 @@
  */
 
 import { toError } from '@dirijen/protocol';
-import type { PluginCapability, PluginLayer } from '../plugins/manifest.ts';
+import { PLUGIN_LAYER_RANK, type PluginCapability, type PluginLayer } from '../plugins/manifest.ts';
 
 export type ExtensionCapabilityRequirement = PluginCapability | readonly PluginCapability[];
 
@@ -70,22 +70,43 @@ export interface ExtensionPoint<TSpec, TContext = unknown> {
   find(id: string): RegisteredContribution<TSpec, TContext> | undefined;
   subscribe(listener: () => void): () => void;
   getSnapshot(): number;
+  /** Remove all contributions and listeners (runtime container disposal). */
+  dispose(): void;
 }
 
-const LAYER_RANK: Readonly<Record<PluginLayer, number>> = {
-  kernel: 0,
-  builtin: 1,
-  harness: 2,
-  user: 3,
-  override: 4,
-};
+export type ExtensionPointCollisionPolicy = 'error' | 'replace';
+
+export interface ExtensionPointRegistry {
+  create<TSpec, TContext = unknown>(
+    descriptor: ExtensionPointDescriptor<TSpec, TContext>,
+  ): ExtensionPoint<TSpec, TContext>;
+  get<TSpec = unknown, TContext = unknown>(id: string): ExtensionPoint<TSpec, TContext> | undefined;
+  list(): readonly ExtensionPoint<unknown, unknown>[];
+  has(id: string): boolean;
+  dispose(): void;
+}
+
+export interface ExtensionPointRegistryOptions {
+  /**
+   * Deterministic same-id behavior for point creation in one catalog. The
+   * default rejects collisions so two owners cannot silently shadow each other.
+   */
+  readonly onCollision?: ExtensionPointCollisionPolicy;
+}
+
+/** Backwards-compatible alias of the single shared layer-rank table. */
+export const LAYER_RANK: Readonly<Record<PluginLayer, number>> = PLUGIN_LAYER_RANK;
+
+export function pluginLayerRank(layer: string): number {
+  return (PLUGIN_LAYER_RANK as Readonly<Record<string, number>>)[layer] ?? PLUGIN_LAYER_RANK.user;
+}
 
 function compareWinner<TSpec, TContext>(
   a: RegisteredContribution<TSpec, TContext>,
   b: RegisteredContribution<TSpec, TContext>,
 ): number {
   if (a.priority !== b.priority) return b.priority - a.priority;
-  const rankDiff = (LAYER_RANK[b.layer] ?? 3) - (LAYER_RANK[a.layer] ?? 3);
+  const rankDiff = pluginLayerRank(b.layer) - pluginLayerRank(a.layer);
   if (rankDiff !== 0) return rankDiff;
   return b.seq - a.seq;
 }
@@ -115,19 +136,7 @@ function evaluateWhen<TSpec, TContext>(
   }
 }
 
-const extensionPointCatalog = new Map<string, ExtensionPoint<unknown, unknown>>();
-
-export function getExtensionPoint<TSpec = unknown, TContext = unknown>(
-  id: string,
-): ExtensionPoint<TSpec, TContext> | undefined {
-  return extensionPointCatalog.get(id) as ExtensionPoint<TSpec, TContext> | undefined;
-}
-
-export function listExtensionPoints(): readonly ExtensionPoint<unknown, unknown>[] {
-  return [...extensionPointCatalog.values()];
-}
-
-export function createExtensionPoint<TSpec, TContext = unknown>(
+function createPointImplementation<TSpec, TContext>(
   descriptor: ExtensionPointDescriptor<TSpec, TContext>,
 ): ExtensionPoint<TSpec, TContext> {
   const entries: RegisteredContribution<TSpec, TContext>[] = [];
@@ -227,8 +236,84 @@ export function createExtensionPoint<TSpec, TContext = unknown>(
     getSnapshot() {
       return version;
     },
+    dispose() {
+      entries.length = 0;
+      listeners.clear();
+      cachedSorted = null;
+      cachedResolved = null;
+      version += 1;
+    },
   };
 
-  extensionPointCatalog.set(descriptor.id, point as ExtensionPoint<unknown, unknown>);
   return point;
+}
+
+/**
+ * Create an isolated extension-point catalog. Client runtimes own one each; the
+ * module-level default catalog below exists only for shared/server contracts
+ * during the client-container migration.
+ */
+export function createExtensionPointRegistry(
+  options: ExtensionPointRegistryOptions = {},
+): ExtensionPointRegistry {
+  const policy = options.onCollision ?? 'error';
+  const catalog = new Map<string, ExtensionPoint<unknown, unknown>>();
+
+  return {
+    create<TSpec, TContext = unknown>(
+      descriptor: ExtensionPointDescriptor<TSpec, TContext>,
+    ): ExtensionPoint<TSpec, TContext> {
+      const existing = catalog.get(descriptor.id);
+      if (existing !== undefined) {
+        if (policy === 'replace') {
+          existing.dispose();
+          catalog.delete(descriptor.id);
+        } else {
+          throw new Error(`Extension point "${descriptor.id}" is already registered`);
+        }
+      }
+      const point = createPointImplementation(descriptor);
+      catalog.set(descriptor.id, point as ExtensionPoint<unknown, unknown>);
+      return point;
+    },
+    get<TSpec = unknown, TContext = unknown>(id: string): ExtensionPoint<TSpec, TContext> | undefined {
+      return catalog.get(id) as ExtensionPoint<TSpec, TContext> | undefined;
+    },
+    list(): readonly ExtensionPoint<unknown, unknown>[] {
+      return [...catalog.values()];
+    },
+    has(id: string): boolean {
+      return catalog.has(id);
+    },
+    dispose(): void {
+      for (const point of catalog.values()) point.dispose();
+      catalog.clear();
+    },
+  };
+}
+
+/**
+ * Shared/server extension-point catalog allowlist (Phase 2). `promptReferenceKindExtensionPoint`,
+ * server hooks, and server markdown points live here until server-side ownership migrates;
+ * every client runtime extension point uses its own `createExtensionPointRegistry()`.
+ */
+const defaultExtensionPointRegistry = createExtensionPointRegistry({ onCollision: 'error' });
+
+export function getExtensionPoint<TSpec = unknown, TContext = unknown>(
+  id: string,
+): ExtensionPoint<TSpec, TContext> | undefined {
+  return defaultExtensionPointRegistry.get<TSpec, TContext>(id);
+}
+
+export function listExtensionPoints(): readonly ExtensionPoint<unknown, unknown>[] {
+  return defaultExtensionPointRegistry.list();
+}
+
+export function createExtensionPoint<TSpec, TContext = unknown>(
+  descriptor: ExtensionPointDescriptor<TSpec, TContext>,
+  options?: { readonly registry?: ExtensionPointRegistry },
+): ExtensionPoint<TSpec, TContext> {
+  return options?.registry
+    ? options.registry.create(descriptor)
+    : defaultExtensionPointRegistry.create(descriptor);
 }

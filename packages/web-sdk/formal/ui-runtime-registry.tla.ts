@@ -6,25 +6,34 @@
  * order+id ordering, `when` filtering with per-item error isolation,
  * `subscribePluginUiRuntime`/`getPluginUiRuntimeSnapshot` version emission),
  * `packages/web-sdk/src/ui/lib/typography.ts` (role -> utility mapping is total
- * and distinct), `packages/web-sdk/src/ui/lib/control-classes.ts` (bottom-sheet
- * geometry tokens agree), `packages/web-sdk/src/ui/lib/format.ts` (path, time,
+ * and distinct), `packages/web-sdk/src/ui/lib/control-classes.ts` and
+ * `ui/lib/ui-geometry.ts` (dialog/floating/bottom-sheet geometry tokens agree,
+ * including `computeFloatingGeometry`), `packages/web-sdk/src/ui/lib/format.ts` (path, time,
  * size and title helpers), `packages/web-sdk/src/ui/lib/schema-validation.ts`
  * (shared field validators) and `packages/web-sdk/src/ui/lib/utils.ts` (`cn`
- * merge behaviour).
+ * merge behaviour). It also exercises `src/display/registry.ts` and
+ * `src/ui/runtime/display-runtime.ts` (translator error reporting with pluginId
+ * and fallback, per-runtime enhancer isolation, and node-renderer registry
+ * registration/unregistration/isolation).
  *
  * State: registry version/listener counter, resolved override ids, resolved
- * slot ids, `when`-error reporting, and one-shot disposal flags.
+ * slot ids, `when`-error reporting, and one-shot disposal flags; plus display
+ * adapter error events, enhancer probe outputs, and node-renderer registration
+ * snapshots.
  * Bounds: 2 component overrides over 1 target, 3 slot items over 1 slot, one
- * listener; each disposal action runs once.
+ * listener; each disposal action runs once; fixed display adapter/translator,
+ * node-renderer, and runtime fixtures.
  * No constraints or symmetry reductions.
  * Exclusions: the equal-priority/equal-order `localeCompare` tie-breaks in
  * `getComponentOverrides`/`getSlotItems` (TLA-ts's Node realm has no Intl);
  * `resolvePortalContainer` needs a live `document` (DOM realm);
  * `copyToClipboard` needs `navigator.clipboard`; the `format: 'uri'` validator
  * needs `URL`; `formatRelativeTime`'s `toLocaleDateString` branch (>= 7 days)
- * needs Intl/Date formatting.
+ * needs Intl/Date formatting; React rendering of node renderers/error boundaries
+ * (`display-renderer.tsx`) is covered by unit tests.
  */
 
+import { createDisplayAdapter, createDisplayNodeRendererRegistry } from '../src/display/registry.ts';
 import {
   BOTTOM_SHEET_SURFACE,
   CHOICE_CONTROL_SURFACE,
@@ -32,6 +41,7 @@ import {
   SEGMENTED_THUMB_ACTIVE,
   SEGMENTED_TRACK,
 } from '../src/ui/lib/control-classes.ts';
+import { computeFloatingGeometry } from '../src/ui/lib/floating-geometry.ts';
 import {
   capitalize,
   deriveTitleFromText,
@@ -42,52 +52,53 @@ import {
 } from '../src/ui/lib/format.ts';
 import { shouldShowFieldError, validateSchemaValue } from '../src/ui/lib/schema-validation.ts';
 import { TYPOGRAPHY_ROLES, typographyClass } from '../src/ui/lib/typography.ts';
-import { cn } from '../src/ui/lib/utils.ts';
 import {
-  getComponentOverrides,
-  getPluginUiRuntimeSnapshot,
-  getSlotItems,
-  registerComponentOverride,
-  registerSlotItem,
-  subscribePluginUiRuntime,
-} from '../src/ui/runtime/plugin-runtime-registry.ts';
+  DIALOG_SIZE_CLASSES,
+  DIALOG_SIZE_GEOMETRY,
+  FLOATING_MIN_HEIGHT_PX,
+} from '../src/ui/lib/ui-geometry.ts';
+import { cn } from '../src/ui/lib/utils.ts';
+import { createDisplayRuntime } from '../src/ui/runtime/display-runtime.ts';
+import { createPluginUiRegistry } from '../src/ui/runtime/plugin-runtime-registry.ts';
 
 // --- plugin runtime registry -------------------------------------------------
 
+const ui = createPluginUiRegistry();
+
 let listenerCalls = 0;
-const unsubscribeListener = subscribePluginUiRuntime(() => {
+const unsubscribeListener = ui.subscribe(() => {
   listenerCalls += 1;
 });
 
-const unregisterLow = registerComponentOverride({
+const unregisterLow = ui.registerComponentOverride({
   id: 'low',
   targetId: 'btn',
   mode: 'wrap',
   priority: 0,
   pluginId: 'a',
 });
-const unregisterHigh = registerComponentOverride({
+const unregisterHigh = ui.registerComponentOverride({
   id: 'high',
   targetId: 'btn',
   mode: 'replace',
   priority: 1,
   pluginId: 'b',
 });
-const unregisterSlotLate = registerSlotItem({
+const unregisterSlotLate = ui.registerSlotItem({
   id: 'late',
   slotId: 'slot',
   order: 1,
   pluginId: 'b',
   render: () => 'late',
 });
-registerSlotItem({
+ui.registerSlotItem({
   id: 'early',
   slotId: 'slot',
   order: 0,
   pluginId: 'a',
   render: () => 'early',
 });
-registerSlotItem({
+ui.registerSlotItem({
   id: 'throwing',
   slotId: 'slot',
   order: 2,
@@ -98,8 +109,8 @@ registerSlotItem({
   render: () => 'throwing',
 });
 
-let overrideIds: string[] = getComponentOverrides('btn').map((entry) => entry.id);
-let slotIds: string[] = getSlotItems('slot', undefined).map((entry) => entry.id);
+let overrideIds: string[] = ui.getComponentOverrides('btn').map((entry) => entry.id);
+let slotIds: string[] = ui.getSlotItems('slot', undefined).map((entry) => entry.id);
 let errorPlugin = '';
 let errorCount = 0;
 
@@ -116,32 +127,32 @@ let probeVersionDelta = -1;
 export const disposeLow = () => {
   if (lowDisposed) return;
   lowDisposed = true;
-  const before = getComponentOverrides('btn').map((entry) => entry.id);
+  const before = ui.getComponentOverrides('btn').map((entry) => entry.id);
   unregisterLow();
-  overrideIds = getComponentOverrides('btn').map((entry) => entry.id);
+  overrideIds = ui.getComponentOverrides('btn').map((entry) => entry.id);
   lowRemovalOk = overrideIds.length === before.length - 1 && !overrideIds.includes('low');
 };
 
 export const disposeLowAgain = () => {
   if (!lowDisposed || lowDisposedTwice) return;
   lowDisposedTwice = true;
-  idsBeforeSecondDispose = getComponentOverrides('btn').map((entry) => entry.id);
+  idsBeforeSecondDispose = ui.getComponentOverrides('btn').map((entry) => entry.id);
   unregisterLow();
-  overrideIds = getComponentOverrides('btn').map((entry) => entry.id);
+  overrideIds = ui.getComponentOverrides('btn').map((entry) => entry.id);
 };
 
 export const disposeSlotLate = () => {
   if (slotLateDisposed) return;
   slotLateDisposed = true;
-  const before = getSlotItems('slot', undefined).map((entry) => entry.id);
+  const before = ui.getSlotItems('slot', undefined).map((entry) => entry.id);
   unregisterSlotLate();
-  slotIds = getSlotItems('slot', undefined).map((entry) => entry.id);
+  slotIds = ui.getSlotItems('slot', undefined).map((entry) => entry.id);
   slotRemovalOk = slotIds.length === before.length - 1 && !slotIds.includes('late');
 };
 
 export const collectSlotErrors = () => {
   if (errorCount > 0) return;
-  const items = getSlotItems('slot', undefined, (event) => {
+  const items = ui.getSlotItems('slot', undefined, (event) => {
     errorPlugin = event.pluginId;
     errorCount += 1;
   });
@@ -153,13 +164,13 @@ export const removeListener = () => {
   listenerRemoved = true;
   unsubscribeListener();
   callsAtRemoval = listenerCalls;
-  const versionBefore = getPluginUiRuntimeSnapshot();
+  const versionBefore = ui.getSnapshot();
   unregisterHigh();
-  probeVersionDelta = getPluginUiRuntimeSnapshot() - versionBefore;
+  probeVersionDelta = ui.getSnapshot() - versionBefore;
 };
 
 export const listenerReceivesEveryChange = () =>
-  listenerRemoved ? listenerCalls === callsAtRemoval : listenerCalls === getPluginUiRuntimeSnapshot();
+  listenerRemoved ? listenerCalls === callsAtRemoval : listenerCalls === ui.getSnapshot();
 
 // The dispose closure rewrites the target list and emits even when the entry was
 // already removed (another override keeps the list non-empty), so a second dispose
@@ -179,7 +190,7 @@ export const removedListenerIsNotCalled = () =>
   !listenerRemoved || (listenerCalls === callsAtRemoval && probeVersionDelta === 1);
 
 export const overridePriorityOrderHolds = () => {
-  const list = getComponentOverrides('btn');
+  const list = ui.getComponentOverrides('btn');
   if (list.length < 2) return true;
   return (list[0]?.priority ?? 0) > (list[1]?.priority ?? 0);
 };
@@ -189,7 +200,7 @@ export const disposeRemovedExactlyLow = () => !lowDisposed || lowRemovalOk;
 export const slotDisposeRemovedExactlyLate = () => !slotLateDisposed || slotRemovalOk;
 
 export const slotOrderHolds = () => {
-  const orders = getSlotItems('slot', undefined).map((entry) => entry.order);
+  const orders = ui.getSlotItems('slot', undefined).map((entry) => entry.order);
   if (orders.length < 2) return true;
   if (orders.length === 2) return (orders[0] ?? 0) <= (orders[1] ?? 0);
   return (orders[0] ?? 0) <= (orders[1] ?? 0) && (orders[1] ?? 0) <= (orders[2] ?? 0);
@@ -197,7 +208,7 @@ export const slotOrderHolds = () => {
 
 export const throwingWhenIsIsolated = () => {
   if (errorCount === 0) return true;
-  const ids = getSlotItems('slot', undefined).map((entry) => entry.id);
+  const ids = ui.getSlotItems('slot', undefined).map((entry) => entry.id);
   return errorPlugin === 'a' && errorCount === 1 && !ids.includes('throwing') && ids.includes('early');
 };
 
@@ -250,7 +261,23 @@ export const controlTokensAgree = () =>
   BOTTOM_SHEET_SURFACE.maxHeight.length > 0 &&
   BOTTOM_SHEET_SURFACE.bottom.includes(BOTTOM_SHEET_SURFACE.bottomOffset) &&
   BOTTOM_SHEET_SURFACE.bottom.includes(BOTTOM_SHEET_SURFACE.maxHeight) &&
-  BOTTOM_SHEET_SURFACE.compact.includes(BOTTOM_SHEET_SURFACE.bottomOffset);
+  BOTTOM_SHEET_SURFACE.compact.includes(BOTTOM_SHEET_SURFACE.bottomOffset) &&
+  DIALOG_SIZE_GEOMETRY.default.width === 560 &&
+  DIALOG_SIZE_GEOMETRY.default.maxHeight === 640 &&
+  DIALOG_SIZE_GEOMETRY.wide.width === 780 &&
+  DIALOG_SIZE_GEOMETRY.wide.maxHeight === 720 &&
+  DIALOG_SIZE_CLASSES.default.includes('560px') &&
+  DIALOG_SIZE_CLASSES.wide.includes('780px') &&
+  computeFloatingGeometry({
+    anchor: { top: 100, bottom: 130, left: 200, right: 280 },
+    content: { width: 300, height: 200 },
+    viewport: { top: 0, left: 0, width: 800, height: 600 },
+    align: 'start',
+    side: 'auto',
+    sideOffset: 6,
+    margin: 8,
+    minHeight: FLOATING_MIN_HEIGHT_PX,
+  }).top === 136;
 
 // --- format helpers ---------------------------------------------------------
 
@@ -341,3 +368,134 @@ export const checkCn = () => {
 };
 
 export const cnMergesConflicts = () => !cnChecked || cnOk;
+
+// Two UI registries are isolated: an override/slot in one is invisible to the other.
+const isolatedUi = createPluginUiRegistry();
+isolatedUi.registerComponentOverride({
+  id: 'isolated-override',
+  targetId: 'btn',
+  mode: 'wrap',
+  priority: 0,
+  pluginId: 'iso',
+  wrapper: () => null,
+});
+isolatedUi.registerSlotItem({
+  id: 'isolated-slot',
+  slotId: 'slot',
+  order: 0,
+  pluginId: 'iso',
+  render: () => null,
+});
+const uiIsolationSnapshot = {
+  overrideAbsent: ui.getComponentOverrides('btn').every((entry) => entry.id !== 'isolated-override'),
+  slotAbsent: ui.getSlotItems('slot', undefined).every((entry) => entry.id !== 'isolated-slot'),
+  isolatedOwnOverride: isolatedUi
+    .getComponentOverrides('btn')
+    .some((entry) => entry.id === 'isolated-override'),
+  isolatedOwnSlot: isolatedUi.getSlotItems('slot', undefined).some((entry) => entry.id === 'isolated-slot'),
+};
+isolatedUi.dispose();
+
+export const uiRegistryIsolationHolds = () =>
+  uiIsolationSnapshot.overrideAbsent &&
+  uiIsolationSnapshot.slotAbsent &&
+  uiIsolationSnapshot.isolatedOwnOverride &&
+  uiIsolationSnapshot.isolatedOwnSlot;
+
+// --- display adapter, enhancer isolation, and node-renderer registry --------
+
+const displayErrors: string[] = [];
+const displayAdapter = createDisplayAdapter([
+  {
+    id: 'builtin',
+    pluginId: 'builtin',
+    priority: 0,
+    translate: () => ({
+      id: 'display-unit',
+      sourcePluginId: 'builtin',
+      title: 'base',
+      body: { type: 'text' as const, text: 'base' },
+    }),
+  },
+  {
+    id: 'exploding',
+    pluginId: 'plugin-a',
+    priority: 10,
+    translate: () => {
+      throw new Error('boom');
+    },
+  },
+]);
+const displayRuntimeA = createDisplayRuntime({
+  adapter: displayAdapter,
+  enhancers: { renderMarkdown: (content) => `A:${content}` },
+  nodeRenderers: { sparkline: () => 'a-sparkline' },
+  onError: (event) => {
+    displayErrors.push(`${event.pluginId ?? ''}:${event.error.message}`);
+  },
+});
+const displayRuntimeB = createDisplayRuntime({
+  enhancers: { renderMarkdown: (content) => `B:${content}` },
+});
+const displayInput = {
+  id: 'display-input',
+  domain: 'transcript.block' as const,
+  kind: 'text',
+  surface: 'transcript' as const,
+  payload: null,
+  context: { compact: false },
+};
+const displayTranslated = displayRuntimeA.adapter.translate(displayInput);
+displayRuntimeA.reportError({ pluginId: 'plugin-report', error: new Error('reported') });
+const displayErrorsWithReport = displayErrors.length;
+const displayEnhancerA = displayRuntimeA.getEnhancers().renderMarkdown?.('x');
+const displayEnhancerB = displayRuntimeB.getEnhancers().renderMarkdown?.('x');
+const displayEnhancerIsolation =
+  displayEnhancerA === 'A:x' &&
+  displayEnhancerB === 'B:x' &&
+  displayRuntimeA.getEnhancers().renderMarkdown !== displayRuntimeB.getEnhancers().renderMarkdown;
+const displayNodeIsolatedFromB = !displayRuntimeB.nodeRenderers.has('sparkline');
+const displayNodeStop = displayRuntimeA.registerNodeRenderer('custom-node', () => null, {
+  pluginId: 'plugin-node',
+});
+const displayNodePluginId = displayRuntimeA.nodeRenderers.resolve('custom-node')?.pluginId ?? '';
+displayNodeStop();
+const displayNodeStopped = !displayRuntimeA.nodeRenderers.has('custom-node');
+
+const displayRegistry = createDisplayNodeRendererRegistry({
+  builtin: () => null,
+});
+const displayRegistryVersionBefore = displayRegistry.getSnapshot();
+const displayRegistryStop = displayRegistry.register('sparkline', () => null, {
+  pluginId: 'plugin-b',
+});
+const displayRegistryIsolated =
+  !displayRuntimeA.nodeRenderers.has('builtin') && displayRegistry.has('builtin');
+const displayRegistryResolved = displayRegistry.resolve('sparkline')?.pluginId === 'plugin-b';
+const displayRegistryVersionBumped = displayRegistry.getSnapshot() === displayRegistryVersionBefore + 1;
+displayRegistryStop();
+const displayRegistryRemoved = !displayRegistry.has('sparkline') && displayRegistry.has('builtin');
+
+displayRuntimeA.dispose();
+displayAdapter.translate(displayInput);
+const displayErrorsAfterDispose = displayErrors.length;
+
+export const displayTranslatorErrorReported = () =>
+  displayTranslated?.title === 'base' &&
+  displayErrorsWithReport === 2 &&
+  displayErrors[0] === 'plugin-a:boom' &&
+  displayErrors[1] === 'plugin-report:reported';
+
+export const displayRuntimeEnhancerIsolationHolds = () => displayEnhancerIsolation;
+
+export const displayNodeRendererRegistryHolds = () =>
+  displayNodePluginId === 'plugin-node' &&
+  displayNodeStopped &&
+  displayNodeIsolatedFromB &&
+  displayRegistryIsolated &&
+  displayRegistryResolved &&
+  displayRegistryVersionBumped &&
+  displayRegistryRemoved;
+
+export const displayRuntimeDisposeDetachesAdapter = () =>
+  displayErrorsAfterDispose === displayErrorsWithReport;

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClient } from '../src/client/index.ts';
 import {
-  clearPendingComposerArtifactsForTest,
   drainPendingComposerArtifacts,
   enqueueComposerArtifact,
   PENDING_COMPOSER_ARTIFACT_TTL_MS,
@@ -10,6 +9,7 @@ import {
   takePendingComposerArtifacts,
 } from '../src/client/plugins/composer-attachments.ts';
 import { type ComposerArtifactAttachResult, createClientPluginSdk } from '../src/client/plugins/context.ts';
+import { getDefaultClientRuntime } from '../src/client/plugins/legacy-runtime.ts';
 import {
   type ComposerAttachmentCapability,
   ComposerAttachmentCapabilityToken,
@@ -53,7 +53,7 @@ test('plugin SDK exposes the attachments wire slice', () => {
 });
 
 test('composer attachArtifact uploads, renders context from the returned attachment, and attaches atomically', async () => {
-  clearPendingComposerArtifactsForTest();
+  getDefaultClientRuntime().composer.clear();
   const sdk = sdkWithComposer();
   const calls: string[] = [];
   const capability: ComposerAttachmentCapability = {
@@ -97,7 +97,7 @@ test('composer attachArtifact uploads, renders context from the returned attachm
 });
 
 test('composer attachArtifact can attach a structured mention instead of raw context text', async () => {
-  clearPendingComposerArtifactsForTest();
+  getDefaultClientRuntime().composer.clear();
   const sdk = sdkWithComposer();
   const calls: string[] = [];
   const scope = { sessionId: 's1', surface: 'composer', targetId: 'composer:s1' };
@@ -153,7 +153,7 @@ test('composer attachArtifact can attach a structured mention instead of raw con
 });
 
 test('composer attachArtifact removes the upload when context rendering or attachment fails', async () => {
-  clearPendingComposerArtifactsForTest();
+  getDefaultClientRuntime().composer.clear();
   const sdk = sdkWithComposer();
   const calls: string[] = [];
   const scope = { sessionId: 's1', surface: 'composer', targetId: 'composer:s1' };
@@ -191,7 +191,7 @@ test('composer attachArtifact removes the upload when context rendering or attac
 });
 
 test('composer attachArtifact queues when no composer is mounted and expires stale requests', async () => {
-  clearPendingComposerArtifactsForTest();
+  getDefaultClientRuntime().composer.clear();
   const sdk = sdkWithComposer();
   try {
     const result = await sdk.composer.attachArtifact({
@@ -211,7 +211,7 @@ test('composer attachArtifact queues when no composer is mounted and expires sta
     assert.equal(pendingComposerArtifactCount(), 0);
   } finally {
     sdk.disposeAll();
-    clearPendingComposerArtifactsForTest();
+    getDefaultClientRuntime().composer.clear();
   }
 
   enqueueComposerArtifact({ blob: new Blob(['old']), fileName: 'old.png', buildContext: () => '' }, 1_000);
@@ -240,7 +240,7 @@ test('composer attachArtifact requires the composer:providers capability', async
 });
 
 test('drainPendingComposerArtifacts runs queued artifacts in FIFO order and rolls back failures through the capability', async () => {
-  clearPendingComposerArtifactsForTest();
+  getDefaultClientRuntime().composer.clear();
   const calls: string[] = [];
   const errors: unknown[] = [];
   const cap: ComposerAttachmentCapability = {
@@ -299,6 +299,6 @@ test('drainPendingComposerArtifacts runs queued artifacts in FIFO order and roll
     assert.equal(errors.length, 1);
     assert.equal(pendingComposerArtifactCount(), 0);
   } finally {
-    clearPendingComposerArtifactsForTest();
+    getDefaultClientRuntime().composer.clear();
   }
 });

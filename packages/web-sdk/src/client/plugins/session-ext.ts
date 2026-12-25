@@ -1,103 +1,46 @@
-/**
- * Session filter / sort extensions (PRD §4.2).
- */
-
 import type { Session } from '../../contracts/api.ts';
-import { createExtensionPoint } from '../../shared/extension-registry.ts';
+import { createLegacyExtensionPoint } from './legacy-point.ts';
+import { getDefaultClientRuntime } from './legacy-runtime.ts';
+import type { SessionFilterRegistration, SessionSortRegistration } from './session-ext-core.ts';
 
-export type SessionFilterExtension = (session: Session, context?: unknown) => boolean;
-export type SessionSortExtension = (a: Session, b: Session, context?: unknown) => number;
+export * from './session-ext-core.ts';
 
-export interface SessionFilterRegistration {
-  readonly id: string;
-  readonly pluginId: string;
-  readonly filter: SessionFilterExtension;
-}
+export const sessionFilterExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.sessionFilter,
+);
 
-export interface SessionSortRegistration {
-  readonly id: string;
-  readonly pluginId: string;
-  readonly sort: SessionSortExtension;
-}
-
-export const sessionFilterExtensionPoint = createExtensionPoint<SessionFilterRegistration>({
-  id: 'session.filter',
-  capability: ['ui:slots', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => a.seq - b.seq,
-});
-
-export const sessionSortExtensionPoint = createExtensionPoint<SessionSortRegistration>({
-  id: 'session.sort',
-  capability: ['ui:slots', 'ui:contribute'],
-  dedupeById: true,
-  sort: (a, b) => a.seq - b.seq,
-});
-
-const sessionExtListeners = new Set<() => void>();
-let sessionExtVersion = 0;
-
-function emitSessionExtChange(): void {
-  sessionExtVersion += 1;
-  for (const listener of sessionExtListeners) {
-    listener();
-  }
-}
-
-sessionFilterExtensionPoint.subscribe(emitSessionExtChange);
-sessionSortExtensionPoint.subscribe(emitSessionExtChange);
+export const sessionSortExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.sessionSort,
+);
 
 export function subscribeSessionExtensions(listener: () => void): () => void {
-  sessionExtListeners.add(listener);
-  return () => {
-    sessionExtListeners.delete(listener);
-  };
+  return getDefaultClientRuntime().sessionExtensions.subscribe(listener);
 }
 
 export function getSessionExtensionsSnapshot(): number {
-  return sessionExtVersion;
+  return getDefaultClientRuntime().sessionExtensions.getSnapshot();
 }
 
 export function registerSessionFilter(registration: SessionFilterRegistration): () => void {
-  return sessionFilterExtensionPoint.contribute({
-    id: registration.id,
-    pluginId: registration.pluginId,
-    spec: registration,
-  });
+  return getDefaultClientRuntime().sessionExtensions.registerFilter(registration);
 }
 
 export function registerSessionSort(registration: SessionSortRegistration): () => void {
-  return sessionSortExtensionPoint.contribute({
-    id: registration.id,
-    pluginId: registration.pluginId,
-    spec: registration,
-  });
+  return getDefaultClientRuntime().sessionExtensions.registerSort(registration);
 }
 
 export function getSessionFilters(): readonly SessionFilterRegistration[] {
-  return sessionFilterExtensionPoint.resolved().map((entry) => entry.spec);
+  return getDefaultClientRuntime().sessionExtensions.filters();
 }
 
 export function getSessionSorts(): readonly SessionSortRegistration[] {
-  return sessionSortExtensionPoint.resolved().map((entry) => entry.spec);
+  return getDefaultClientRuntime().sessionExtensions.sorts();
 }
 
 export function applySessionFilters(sessions: readonly Session[], context?: unknown): Session[] {
-  const list = [...sessions];
-  const registered = getSessionFilters();
-  if (registered.length === 0) return list;
-  return list.filter((session) => registered.every((entry) => entry.filter(session, context)));
+  return getDefaultClientRuntime().sessionExtensions.applyFilters(sessions, context);
 }
 
 export function applySessionSorts(sessions: readonly Session[], context?: unknown): Session[] {
-  const list = [...sessions];
-  const registered = getSessionSorts();
-  if (registered.length === 0) return list;
-  return list.sort((a, b) => {
-    for (const entry of registered) {
-      const result = entry.sort(a, b, context);
-      if (result !== 0) return result;
-    }
-    return 0;
-  });
+  return getDefaultClientRuntime().sessionExtensions.applySorts(sessions, context);
 }

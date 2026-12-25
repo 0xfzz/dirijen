@@ -1,5 +1,9 @@
 import { useId } from 'react';
-import { getExtensionPoint } from '../../../shared/extension-registry.ts';
+import { getDefaultClientRuntime } from '../../../client/plugins/legacy-runtime.ts';
+import {
+  AGENT_AVATAR_DURATION_MIN_MS,
+  AGENT_AVATAR_DURATION_SPREAD_MS,
+} from '../../../client/runtime/client-config.ts';
 import { cn } from '../../lib/utils.ts';
 
 /**
@@ -269,8 +273,21 @@ export const AGENT_EYE_SPECS: readonly AgentEyeSpec[] = [
   },
 ];
 
+/**
+ * Curated art-palette exception: agent mascot colors are illustrated 2-color
+ * identities (not UI surface/status semantic tokens), so they intentionally
+ * live as a fixed palette instead of CSS variables; plugin avatar packs can
+ * extend them through the `coordination.avatarPack` extension point.
+ */
+const DEFAULT_AGENT_PALETTE: AgentPaletteSpec = {
+  id: 'lavender',
+  label: 'Lavender',
+  bodyColor: '#D9D7F8',
+  eyeColor: '#2B276B',
+};
+
 export const AGENT_PALETTE_SPECS: readonly AgentPaletteSpec[] = [
-  { id: 'lavender', label: 'Lavender', bodyColor: '#D9D7F8', eyeColor: '#2B276B' },
+  DEFAULT_AGENT_PALETTE,
   { id: 'mint', label: 'Mint', bodyColor: '#BDEBD7', eyeColor: '#13473D' },
   { id: 'coral', label: 'Coral', bodyColor: '#F9C5B6', eyeColor: '#5B2216' },
   { id: 'sky', label: 'Sky', bodyColor: '#BDE2FB', eyeColor: '#153A5E' },
@@ -311,8 +328,8 @@ export function listAgentAvatarSpecs(): {
   readonly eyes: readonly AgentEyeSpec[];
   readonly palettes: readonly AgentPaletteSpec[];
 } {
-  const point = getExtensionPoint<RegisteredAvatarPackShape>('coordination.avatarPack');
-  const packs = point ? point.resolved().map((entry) => entry.spec) : [];
+  const point = getDefaultClientRuntime().extensions.points.avatarPack;
+  const packs = point.resolved().map((entry) => entry.spec as RegisteredAvatarPackShape);
   if (packs.length === 0) {
     return {
       bodies: AGENT_BODY_SPECS,
@@ -378,12 +395,7 @@ const FALLBACK_EYE: AgentEyeSpec = {
   ),
 };
 
-const FALLBACK_PALETTE: AgentPaletteSpec = {
-  id: 'lavender',
-  label: 'Lavender',
-  bodyColor: '#D9D7F8',
-  eyeColor: '#2B276B',
-};
+const FALLBACK_PALETTE: AgentPaletteSpec = DEFAULT_AGENT_PALETTE;
 
 function renderAgentExpression(
   expression: AgentAvatarExpression,
@@ -585,7 +597,7 @@ export function AgentAvatar({
 
   // Stagger both phase and cadence per rendered instance so avatars never bounce in lockstep.
   const instanceHash = hashAgentSeed(`${id}:${reactId}`);
-  const durationMs = 2150 + (instanceHash % 750);
+  const durationMs = AGENT_AVATAR_DURATION_MIN_MS + (instanceHash % AGENT_AVATAR_DURATION_SPREAD_MS);
   const delayMs = -(instanceHash % durationMs);
 
   return (

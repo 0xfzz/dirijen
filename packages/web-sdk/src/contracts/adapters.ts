@@ -73,16 +73,16 @@ export interface AdapterInstallRequest {
 }
 
 /** What a preview reports before anything is installed. */
-export interface AdapterInstallPreview {
-  readonly id: string;
-  readonly displayName: string;
+export interface AdapterInstallPreview
+  extends Pick<
+    ManagedAdapterSnapshot,
+    'id' | 'displayName' | 'version' | 'contractVersion' | 'settingsSchema'
+  > {
   readonly description?: string;
-  readonly version: string;
-  readonly contractVersion: number;
   readonly tier?: 'T0' | 'T1' | 'T2';
   readonly capabilities?: Capabilities;
   readonly probe?: ProbeResult | null;
-  readonly settingsSchema: PluginSettingsSchema | null;
+  /** Package/device root the preview resolved from. */
   readonly source: string;
 }
 

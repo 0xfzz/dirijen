@@ -9,8 +9,10 @@
 // harmless — the resizable group ignores it.
 
 import { createBrowserStorage, type KeyValueStorage, readJsonStorage, writeJsonStorage } from './storage.ts';
+import { SHELL_LAYOUT_STORAGE_KEY } from './storage-keys.ts';
 
-const STORAGE_KEY = 'dirijen-web:shell-layout:v1';
+export { SHELL_LAYOUT_STORAGE_KEY } from './storage-keys.ts';
+
 const SCHEMA_VERSION = 1;
 
 export type StorageLike = KeyValueStorage;
@@ -28,7 +30,7 @@ function isSize(value: unknown): value is number {
  * record is rejected whole — a half-applied split is worse than the defaults.
  */
 export function loadShellLayout(storage: StorageLike): ShellLayout | null {
-  const parsed = readJsonStorage(storage, STORAGE_KEY);
+  const parsed = readJsonStorage(storage, SHELL_LAYOUT_STORAGE_KEY);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (record['version'] !== SCHEMA_VERSION) return null;
@@ -51,7 +53,7 @@ export function saveShellLayout(storage: StorageLike, layout: ShellLayout): void
     if (id !== '' && isSize(size)) sizes[id] = size;
   }
   if (Object.keys(sizes).length === 0) return;
-  writeJsonStorage(storage, STORAGE_KEY, { version: SCHEMA_VERSION, sizes });
+  writeJsonStorage(storage, SHELL_LAYOUT_STORAGE_KEY, { version: SCHEMA_VERSION, sizes });
 }
 
 /** `localStorage` when the browser exposes it, else an in-memory stand-in. */

@@ -14,7 +14,16 @@ export type {
   PluginSnapshot,
   PluginStateRecord,
 } from './lifecycle.ts';
+export {
+  activationExclusion,
+  assertActivatable,
+  assertPluginActivatable,
+  isPluginRunning,
+  isRunning,
+} from './lifecycle-types.ts';
 export * from './manifest.ts';
+export * from './plugin-paths.ts';
+export * from './protected-routes.ts';
 export type {
   PluginResolution,
   ResolvedPlugin,

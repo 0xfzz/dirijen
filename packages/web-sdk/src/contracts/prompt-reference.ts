@@ -5,6 +5,15 @@
  * (`prompt-reference-kinds.ts`), never in a hardcoded union here.
  */
 
+import { fnv1a32Hex } from '../shared/primitives.ts';
+import {
+  type AutoSettleMode,
+  COST_TIERS,
+  type CostTier,
+  WORKSPACE_MODES,
+  type WorkspaceMode,
+} from './vocabularies.ts';
+
 export interface MentionLineRange {
   readonly start: number;
   readonly end: number;
@@ -25,7 +34,10 @@ export interface MentionTarget {
   readonly text?: string | undefined;
 }
 
-export type AgentCostTier = 'free' | 'economy' | 'standard' | 'frontier';
+export const AGENT_COST_TIERS = COST_TIERS;
+export type AgentCostTier = CostTier;
+export const AGENT_WORKSPACE_MODES = WORKSPACE_MODES;
+export type AgentWorkspaceMode = WorkspaceMode;
 
 /**
  * Open prompt-reference kind. Core owns the built-in kinds (`file`,
@@ -41,13 +53,13 @@ export type PromptReferenceData = Readonly<Record<string, unknown>>;
 export interface AgentAttachOptions {
   readonly role?: string;
   readonly name?: string;
-  readonly autoSettle?: 'on_turn_end' | 'explicit_only';
+  readonly autoSettle?: AutoSettleMode;
 }
 
 export interface AgentSpawnOptions {
   readonly role?: string;
   readonly name?: string;
-  readonly workspaceMode?: 'shared' | 'isolated' | 'readonly';
+  readonly workspaceMode?: AgentWorkspaceMode;
   readonly baseRef?: string;
   readonly fromParticipantId?: string;
   readonly dependsOn?: readonly string[];
@@ -55,7 +67,7 @@ export interface AgentSpawnOptions {
   readonly effort?: string;
   readonly permissionMode?: string;
   readonly maxCostTier?: AgentCostTier;
-  readonly autoSettle?: 'on_turn_end' | 'explicit_only';
+  readonly autoSettle?: AutoSettleMode;
 }
 
 export type AgentTargetOptions = AgentAttachOptions | AgentSpawnOptions;
@@ -142,15 +154,6 @@ export interface PromptReferenceInput extends Partial<Omit<MentionTarget, 'label
   readonly data?: PromptReferenceData | undefined;
 }
 
-function fingerprint(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 export function referencePath(root: string, path: string): string {
   const target = path.trim();
   if (target === '') return '';
@@ -230,7 +233,7 @@ function buildSessionPromptReference(input: PromptReferenceInput, label: string)
       ? `${header}\n${fenceFor(excerpt)}\n${excerpt}\n${fenceFor(excerpt)}`
       : header;
   return {
-    id: input.id?.trim() || fingerprint(`${input.kind}|${serialized}`),
+    id: input.id?.trim() || fnv1a32Hex(`${input.kind}|${serialized}`),
     kind: 'session',
     name,
     detail: header,
@@ -256,50 +259,53 @@ function tokenSlug(label: string): string {
   return collapsed === '' ? 'agent' : collapsed;
 }
 
-function sanitizeAttachOptions(options: AgentAttachOptions | undefined): AgentAttachOptions | undefined {
-  if (options === undefined) return undefined;
-  const role = options.role?.trim();
-  const name = options.name?.trim();
-  const autoSettle = options.autoSettle;
-  if (
-    (role === undefined || role === '') &&
-    (name === undefined || name === '') &&
-    autoSettle === undefined
-  ) {
-    return undefined;
-  }
-  return {
-    ...(role !== undefined && role !== '' ? { role } : {}),
-    ...(name !== undefined && name !== '' ? { name } : {}),
-    ...(autoSettle !== undefined ? { autoSettle } : {}),
-  };
+function trimmedString(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === '' ? undefined : trimmed;
 }
 
-function sanitizeSpawnOptions(options: AgentSpawnOptions | undefined): AgentSpawnOptions | undefined {
+type CompactOptionEntry<T extends object> = { [K in keyof T]-?: readonly [K, T[K] | undefined] }[keyof T];
+
+/** Drop unset/empty entries from a field table so option objects stay sparse. */
+function compactOptions<T extends object>(entries: readonly CompactOptionEntry<T>[]): Partial<T> | undefined {
+  const result: Partial<T> = {};
+  let hasEntries = false;
+  for (const [key, value] of entries) {
+    if (value === undefined || value === null) continue;
+    if (typeof value === 'string' && value === '') continue;
+    result[key] = value;
+    hasEntries = true;
+  }
+  return hasEntries ? result : undefined;
+}
+
+export function sanitizeAttachOptions(options?: AgentAttachOptions): Partial<AgentAttachOptions> | undefined {
   if (options === undefined) return undefined;
-  const role = options.role?.trim();
-  const name = options.name?.trim();
-  const baseRef = options.baseRef?.trim();
-  const fromParticipantId = options.fromParticipantId?.trim();
+  return compactOptions<AgentAttachOptions>([
+    ['role', trimmedString(options.role)],
+    ['name', trimmedString(options.name)],
+    ['autoSettle', options.autoSettle],
+  ]);
+}
+
+export function sanitizeSpawnOptions(options?: AgentSpawnOptions): Partial<AgentSpawnOptions> | undefined {
+  if (options === undefined) return undefined;
   const dependsOn = options.dependsOn
     ?.map((dep) => dep.trim())
-    .filter((dep, index, arr) => dep !== '' && arr.indexOf(dep) === index);
-  const effort = options.effort?.trim();
-  const permissionMode = options.permissionMode?.trim();
-  const cleaned: AgentSpawnOptions = {
-    ...(role !== undefined && role !== '' ? { role } : {}),
-    ...(name !== undefined && name !== '' ? { name } : {}),
-    ...(options.workspaceMode !== undefined ? { workspaceMode: options.workspaceMode } : {}),
-    ...(baseRef !== undefined && baseRef !== '' ? { baseRef } : {}),
-    ...(fromParticipantId !== undefined && fromParticipantId !== '' ? { fromParticipantId } : {}),
-    ...(dependsOn !== undefined && dependsOn.length > 0 ? { dependsOn } : {}),
-    ...(options.includeDirty !== undefined ? { includeDirty: options.includeDirty } : {}),
-    ...(effort !== undefined && effort !== '' ? { effort } : {}),
-    ...(permissionMode !== undefined && permissionMode !== '' ? { permissionMode } : {}),
-    ...(options.maxCostTier !== undefined ? { maxCostTier: options.maxCostTier } : {}),
-    ...(options.autoSettle !== undefined ? { autoSettle: options.autoSettle } : {}),
-  };
-  return Object.keys(cleaned).length === 0 ? undefined : cleaned;
+    .filter((dep, i, all) => dep !== '' && all.indexOf(dep) === i);
+  return compactOptions<AgentSpawnOptions>([
+    ['role', trimmedString(options.role)],
+    ['name', trimmedString(options.name)],
+    ['workspaceMode', options.workspaceMode],
+    ['baseRef', trimmedString(options.baseRef)],
+    ['fromParticipantId', trimmedString(options.fromParticipantId)],
+    ['dependsOn', dependsOn !== undefined && dependsOn.length > 0 ? dependsOn : undefined],
+    ['includeDirty', options.includeDirty],
+    ['effort', trimmedString(options.effort)],
+    ['permissionMode', trimmedString(options.permissionMode)],
+    ['maxCostTier', options.maxCostTier],
+    ['autoSettle', options.autoSettle],
+  ]);
 }
 
 /** Build an existing-session delegation target (`@agent:<label>`). */
@@ -315,7 +321,7 @@ export function buildAgentSessionTargetReference(
   const header = `${label} (session ${sessionId}${adapterId ? `, ${adapterId}` : ''})`;
   const agentOptions = sanitizeAttachOptions(input.agentOptions as AgentAttachOptions | undefined);
   return {
-    id: input.id?.trim() || fingerprint(`agent-session|${sessionId}|${header}`),
+    id: input.id?.trim() || fnv1a32Hex(`agent-session|${sessionId}|${header}`),
     kind: 'agent-session',
     name,
     detail: header,
@@ -344,7 +350,7 @@ export function buildAgentProfileTargetReference(
   const header = `${label} (profile ${profileId}, ${modelLabel}, ${costTier})`;
   const agentOptions = sanitizeSpawnOptions(input.agentOptions as AgentSpawnOptions | undefined);
   return {
-    id: input.id?.trim() || fingerprint(`agent-profile|${profileId}|${header}`),
+    id: input.id?.trim() || fnv1a32Hex(`agent-profile|${profileId}|${header}`),
     kind: 'agent-profile',
     name,
     detail: header,
@@ -359,32 +365,36 @@ export function buildAgentProfileTargetReference(
   };
 }
 
+/** Single declarative table of core kinds; registry/parser/serializer/formatter all derive from it. */
+export const BUILTIN_PROMPT_REFERENCE_KINDS = [
+  { kind: 'file', label: 'File', strategy: 'standard' },
+  { kind: 'directory', label: 'Directory', strategy: 'standard' },
+  { kind: 'selection', label: 'Code selection', strategy: 'standard' },
+  { kind: 'git-diff', label: 'Git diff', strategy: 'standard' },
+  { kind: 'session', label: 'Session', strategy: 'session' },
+  { kind: 'agent-session', label: 'Agent session', strategy: 'agent-session' },
+  { kind: 'agent-profile', label: 'Agent profile', strategy: 'agent-profile' },
+] as const;
+
+export type BuiltinPromptReferenceKind = (typeof BUILTIN_PROMPT_REFERENCE_KINDS)[number];
+export type BuiltinPromptReferenceStrategy = BuiltinPromptReferenceKind['strategy'];
+
+function builtinReferenceKind(kind: string): BuiltinPromptReferenceKind | undefined {
+  return BUILTIN_PROMPT_REFERENCE_KINDS.find((entry) => entry.kind === kind);
+}
+
 /** True for delegation targets (`agent-session`, `agent-profile`), never recall/file references. */
 export function isCoordinationTargetReference(ref: Pick<PromptReference, 'kind'>): boolean {
-  return ref.kind === 'agent-session' || ref.kind === 'agent-profile';
+  const strategy = builtinReferenceKind(ref.kind)?.strategy;
+  return strategy === 'agent-session' || strategy === 'agent-profile';
 }
 
-const FILE_LIKE_KINDS: ReadonlySet<string> = new Set(['file', 'directory', 'selection', 'git-diff']);
-
-function sanitizeReferenceData(data: PromptReferenceData | undefined): PromptReferenceData | undefined {
-  if (data === undefined) return undefined;
-  const cleaned: Record<string, unknown> = { ...data };
-  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
-}
-
-/**
- * Build a prompt reference for any kind. Built-in session/agent kinds keep
- * their specialized serializers; file-like built-ins use path tokens; any
- * plugin-defined kind supplies its own `serialized` block and generic `data`.
- */
-export function buildPromptReference(input: PromptReferenceInput): PromptReference | null {
-  const kind = input.kind.trim();
-  if (kind === '') return null;
-  const label = input.label.trim();
-  if (label === '') return null;
-  if (kind === 'session') return buildSessionPromptReference({ ...input, kind }, label);
-  if (kind === 'agent-session') return buildAgentSessionTargetReference({ ...input, kind });
-  if (kind === 'agent-profile') return buildAgentProfileTargetReference({ ...input, kind });
+function buildStandardPromptReference(
+  input: PromptReferenceInput,
+  kind: string,
+  label: string,
+  fileLike: boolean,
+): PromptReference | null {
   const context = input.context?.trim();
   const path = input.path?.trim() || label;
   if (path === '') return null;
@@ -402,16 +412,16 @@ export function buildPromptReference(input: PromptReferenceInput): PromptReferen
       ...(context !== undefined && context !== '' ? { context } : {}),
       ...(input.text !== undefined ? { text: input.text } : {}),
     });
-  const fileLike = FILE_LIKE_KINDS.has(kind);
   const baseName =
     input.name?.trim() || (fileLike ? `${fileNameFromLabel(label)}${rangeSuffix(input.range)}` : label);
   const rawToken =
     input.token?.trim() ||
     (fileLike ? `@${fileNameFromLabel(label)}${rangeSuffix(input.range)}` : `@${kind}:${tokenSlug(label)}`);
   const token = rawToken.startsWith('@') ? rawToken : `@${rawToken}`;
-  const data = sanitizeReferenceData(input.data);
+  const data =
+    input.data === undefined || Object.keys(input.data).length === 0 ? undefined : { ...input.data };
   return {
-    id: input.id?.trim() || fingerprint(`${kind}|${serialized}`),
+    id: input.id?.trim() || fnv1a32Hex(`${kind}|${serialized}`),
     kind,
     name: baseName,
     detail: input.detail?.trim() || header,
@@ -423,6 +433,28 @@ export function buildPromptReference(input: PromptReferenceInput): PromptReferen
     ...(input.text !== undefined && input.text !== '' ? { snippet: input.text } : {}),
     ...(data !== undefined ? { data } : {}),
   };
+}
+
+type PromptReferenceBuilder = (input: PromptReferenceInput, label: string) => PromptReference | null;
+const BUILTIN_REFERENCE_BUILDERS: Readonly<Record<string, PromptReferenceBuilder>> = {
+  'agent-profile': (input) => buildAgentProfileTargetReference(input),
+  'agent-session': (input) => buildAgentSessionTargetReference(input),
+  session: (input, label) => buildSessionPromptReference(input, label),
+};
+/**
+ * Build a prompt reference for any kind. Core behavior comes from the built-in
+ * kind table; plugin-defined kinds supply their own `serialized` block + data.
+ */
+export function buildPromptReference(input: PromptReferenceInput): PromptReference | null {
+  const kind = input.kind.trim();
+  if (kind === '') return null;
+  const label = input.label.trim();
+  if (label === '') return null;
+  const normalized = { ...input, kind };
+  const builtin = builtinReferenceKind(kind);
+  const builder = builtin === undefined ? undefined : BUILTIN_REFERENCE_BUILDERS[builtin.strategy];
+  if (builder !== undefined) return builder(normalized, label);
+  return buildStandardPromptReference(normalized, kind, label, builtin?.strategy === 'standard');
 }
 
 function escapeRegex(value: string): string {

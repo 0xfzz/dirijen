@@ -1,12 +1,12 @@
 import type { PluginServerContext } from '@dirijen/web-sdk/server';
-import { PLUGIN_ID } from './shared.ts';
 
 export async function onLoad(ctx: PluginServerContext) {
-  ctx.scopedDb.migrate(1, (db) => {
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS "${PLUGIN_ID.replace(/-/g, '_')}_state" (key TEXT PRIMARY KEY, value TEXT);`,
-    );
-  });
+  // Scoped KV is available to every plugin. Custom tables and schema
+  // migrations require the privileged `db:own-tables` capability and an
+  // explicit grant, so the starter keeps to scoped KV only.
+  if (ctx.scopedDb.get('initialized') === undefined) {
+    ctx.scopedDb.set('initialized', true);
+  }
 }
 
 export async function onStart(_ctx: PluginServerContext) {}

@@ -5,31 +5,36 @@
  * decoding, JSON body/upload construction, error normalization, 401 refresh
  * retry, binary stream, JWT `sessionId` parsing), `src/client/runtime/http-deadline.ts`
  * (`withDeadline`, `timeoutError`, `readBoundedBody`), `src/client/runtime/wire-url.ts`
- * (`encodeQueryComponent`, `buildQueryString`), and `src/client/runtime/sse-parse.ts`
- * (`splitSseFrames`, `parseSseFrameData`, `nextSseCursor`).
+ * (`encodeQueryComponent`, `buildQueryString`), `src/client/runtime/sse-parse.ts`
+ * (`splitSseFrames`, `parseSseFrameData`, `nextSseCursor`), and
+ * `src/client/runtime/errors.ts` (`describeError` WireError hint preservation).
  *
- * State: `lastCase` selects one of 12 transport scenarios; `caseHolds` records
+ * State: `lastCase` selects one of 13 transport scenarios; `caseHolds` records
  * the asynchronously evaluated result (one-time evaluation from the initial state).
  * Bounds: fixed fake fetch sequences, response fixtures, headers, and tokens;
  * each scenario builds a fresh transport.
  * Properties: query encoding/omission/repetition; SSE framing/remainder, data
  * extraction and cursor validation; timeout error shape and parent-signal
- * deadline passthrough/body rejection propagation; URL normalization and bearer
- * header injection; JSON body/content-type; 204/text/empty response decoding;
- * error envelope -> `WireError` normalization (status/code/message/hint),
- * non-JSON success rejection, schema mismatch `INVALID_RESPONSE`; JWT `sid`
- * extraction/invalid token handling and logout reset; 401 single refresh retry
- * success/failure + `onUnauthenticated`; upload `POST`/media-type/body; binary
- * stream accept header and error decoding.
+ * deadline passthrough/body rejection propagation; URL normalization (including
+ * protocol-relative and custom-scheme passthrough) and bearer header injection;
+ * config defaults and injected auth path prefix/refresh path/custom refresh port, configured
+ * cross-tab channel/lock names, injected clock-driven proactive refresh and
+ * backoff policy helpers; JSON body/content-type; 204/text/empty response
+ * decoding; error envelope -> `WireError` normalization
+ * (status/code/message/hint) plus `describeError` hint preservation, non-JSON success rejection, schema mismatch
+ * `INVALID_RESPONSE`; JWT `sid` extraction/invalid token handling and logout
+ * reset; 401 single refresh retry success/failure + `onUnauthenticated`; upload
+ * `POST`/media-type/body; binary stream accept header and error decoding.
  * Exclusions: real timers/`AbortSignal.timeout` expiry and backoff sleeps
  * (TLA-ts cannot keep pending timers in model state), `openSseStream` live
  * reader/reconnect loop (requires `TextDecoder`/`ReadableStream`, unavailable in
- * the TLA-ts realm; framing/cursor helpers are modeled directly), BroadcastChannel
- * multi-tab messaging (`window` absent), navigator.locks refresh serialization,
- * React consumers.
+ * the TLA-ts realm; framing/cursor helpers are modeled directly), live
+ * BroadcastChannel/navigator.locks delivery (injected realm ports are modeled
+ * through the transport call path), React consumers.
  */
 
 import * as v from 'valibot';
+import { describeError } from '../src/client/runtime/errors.ts';
 import {
   type DeadlineHandle,
   readBoundedBody,
@@ -38,10 +43,17 @@ import {
 } from '../src/client/runtime/http-deadline.ts';
 import {
   createHttpTransport,
+  DEFAULT_AUTH_CHANNEL_NAME,
+  DEFAULT_AUTH_LOCK_NAME,
   DEFAULT_REQUEST_TIMEOUT_MS,
+  DEFAULT_SSE_BASE_DELAY_MS,
+  DEFAULT_SSE_MAX_ATTEMPT_EXPONENT,
+  DEFAULT_SSE_MAX_BACKOFF_MS,
   DEFAULT_UPLOAD_TIMEOUT_MS,
   enc,
   query,
+  resolveTransportUrl,
+  sseReconnectDelayMs,
   WireError,
 } from '../src/client/runtime/http-transport.ts';
 import { nextSseCursor, parseSseFrameData, splitSseFrames } from '../src/client/runtime/sse-parse.ts';
@@ -60,7 +72,8 @@ type CaseId =
   | 'refresh_failure'
   | 'upload'
   | 'binary_stream'
-  | 'decode_contracts';
+  | 'decode_contracts'
+  | 'configured_transport';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -260,6 +273,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     return (
       DEFAULT_REQUEST_TIMEOUT_MS === 30_000 &&
       DEFAULT_UPLOAD_TIMEOUT_MS === 120_000 &&
+      DEFAULT_AUTH_CHANNEL_NAME === 'dirijen-web:auth' &&
+      DEFAULT_AUTH_LOCK_NAME === 'dirijen-web:auth-refresh' &&
+      DEFAULT_SSE_BASE_DELAY_MS === 250 &&
+      DEFAULT_SSE_MAX_BACKOFF_MS === 10_000 &&
+      DEFAULT_SSE_MAX_ATTEMPT_EXPONENT === 6 &&
       transport.baseUrl === 'http://api.example' &&
       result.id === 'x' &&
       request !== undefined &&
@@ -356,7 +374,19 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
     const untyped = await transport.call('GET', '/api/e5');
     void untyped;
-    return envelope && plain && empty && badJson && badShape;
+    const formattedHint = describeError(new WireError(400, 'BAD', 'bad request', 'fix it'));
+    const formattedBare = describeError(new WireError(500, 'INTERNAL', 'boom'));
+    const formattedRaw = describeError('raw');
+    return (
+      envelope &&
+      plain &&
+      empty &&
+      badJson &&
+      badShape &&
+      formattedHint === 'bad request — fix it' &&
+      formattedBare === 'boom' &&
+      formattedRaw === 'raw'
+    );
   }
   if (id === 'session_id') {
     const fetchImpl = makeFetch(() => fakeResponse({}), []);
@@ -501,6 +531,108 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       okRequest.headers['authorization'] === 'Bearer tok' &&
       okRequest.credentials === 'same-origin' &&
       denied
+    );
+  }
+  if (id === 'configured_transport') {
+    const requests: RecordedRequest[] = [];
+    let mode = 'ok';
+    const channelMessages: unknown[] = [];
+    let channelName = '';
+    let lockName = '';
+    let lockCalls = 0;
+    let refreshContextUrl = '';
+    let clockValue = 1_000;
+    const fetchImpl = makeFetch(({ url }) => {
+      if (url.endsWith('/custom/auth/status')) {
+        return fakeResponse({ error: { code: 'UNAUTHORIZED', message: 'auth path' } }, 401);
+      }
+      if (url.endsWith('/api/data') && mode === '401') {
+        mode = 'ok';
+        return fakeResponse({ error: { code: 'UNAUTHORIZED', message: 'expired' } }, 401);
+      }
+      return fakeResponse({ value: 7 }, 200);
+    }, requests);
+    const transport = createHttpTransport({
+      baseUrl: 'http://api.example',
+      token: 'old',
+      fetchImpl,
+      requestTimeoutMs: 0,
+      uploadTimeoutMs: 0,
+      now: () => clockValue,
+      auth: {
+        pathPrefix: '/custom/auth/',
+        refreshPath: '/custom/auth/refresh',
+        channelName: 'custom:auth',
+        lockName: 'custom:lock',
+        proactiveRefreshSkewMs: 1_000,
+        refresh: async (context) => {
+          refreshContextUrl = context.url;
+          return { accessToken: 'new', expiresAt: 5_000 };
+        },
+      },
+      realm: {
+        createBroadcastChannel: (name) => {
+          channelName = name;
+          return {
+            addEventListener: () => {},
+            postMessage: (message) => {
+              channelMessages.push(message);
+            },
+          };
+        },
+        locks: {
+          request: async (name, callback) => {
+            lockName = name;
+            lockCalls += 1;
+            return callback();
+          },
+        },
+      },
+    });
+    const decoder = schemaDecoder(v.object({ value: v.number() }));
+    const authPathSkipped = await rejectsWire(
+      () => transport.call('GET', '/custom/auth/status', undefined, undefined, { decode: decoder }),
+      { status: 401, code: 'UNAUTHORIZED', message: 'auth path' },
+    );
+    const afterAuthOnly = requests.length;
+    mode = '401';
+    const refreshedValue = await transport.call('GET', '/api/data', undefined, undefined, {
+      decode: decoder,
+    });
+    const refreshed = requests[requests.length - 1];
+    clockValue = 4_500;
+    const proactiveValue = await transport.call('GET', '/api/data2', undefined, undefined, {
+      decode: decoder,
+    });
+    const proactiveRequest = requests[requests.length - 1];
+    const rewritten = resolveTransportUrl('http://api.example', 'blob:x') === 'blob:x';
+    const protocolRelative =
+      resolveTransportUrl('http://api.example', '//cdn.example/y') === '//cdn.example/y';
+    const relative = resolveTransportUrl('http://api.example', '/api/x') === 'http://api.example/api/x';
+    const backoff =
+      sseReconnectDelayMs(0, { baseDelayMs: 100, maxBackoffMs: 350, maxAttemptExponent: 2 }) === 100 &&
+      sseReconnectDelayMs(1, { baseDelayMs: 100, maxBackoffMs: 350, maxAttemptExponent: 2 }) === 200 &&
+      sseReconnectDelayMs(2, { baseDelayMs: 100, maxBackoffMs: 350, maxAttemptExponent: 2 }) === 350 &&
+      sseReconnectDelayMs(8, { baseDelayMs: 100, maxBackoffMs: 350, maxAttemptExponent: 2 }) === 350;
+    return (
+      authPathSkipped &&
+      afterAuthOnly === 1 &&
+      refreshedValue.value === 7 &&
+      refreshed?.url === 'http://api.example/api/data' &&
+      refreshed.headers['authorization'] === 'Bearer new' &&
+      requests[0]?.url === 'http://api.example/custom/auth/status' &&
+      refreshContextUrl === 'http://api.example/custom/auth/refresh' &&
+      channelName === 'custom:auth' &&
+      lockName === 'custom:lock' &&
+      lockCalls === 2 &&
+      channelMessages.length === 2 &&
+      proactiveValue.value === 7 &&
+      proactiveRequest?.url === 'http://api.example/api/data2' &&
+      proactiveRequest.headers['authorization'] === 'Bearer new' &&
+      rewritten &&
+      protocolRelative &&
+      relative &&
+      backoff
     );
   }
   const refreshed = authRefreshDecoder({ accessToken: 't', expiresAt: 1 });

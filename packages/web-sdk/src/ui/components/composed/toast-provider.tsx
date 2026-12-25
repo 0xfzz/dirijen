@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { MAX_VISIBLE_TOASTS, TOAST_AUTO_DISMISS_MS } from '../../../client/runtime/client-config.ts';
 import { Toast, type ToastAction, ToastViewport } from '../ui/toast.tsx';
 
 export type ToastVariant = 'default' | 'info' | 'success' | 'warning' | 'destructive';
@@ -24,9 +25,6 @@ interface ToastContextValue {
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
-
-const AUTO_DISMISS_MS = 4000;
-const MAX_VISIBLE_TOASTS = 2;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastEntry[]>([]);
@@ -57,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         setTimeout(() => {
           timers.current.delete(id);
           setItems((current) => current.filter((item) => item.id !== id));
-        }, AUTO_DISMISS_MS),
+        }, TOAST_AUTO_DISMISS_MS),
       );
     },
     [clearTimer],

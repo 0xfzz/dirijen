@@ -37,17 +37,20 @@ import * as clientPluginsBarrel from '../src/client/plugins/index.ts';
 import * as inspectorPanelsDirect from '../src/client/plugins/inspector-panels.ts';
 import * as launcherDirect from '../src/client/plugins/launcher.ts';
 import * as paneTemplatesDirect from '../src/client/plugins/pane-templates.ts';
+import * as runtimeDirect from '../src/client/plugins/runtime.ts';
 import * as scopeTreeDirect from '../src/client/plugins/scope-tree.ts';
 import * as sessionExtDirect from '../src/client/plugins/session-ext.ts';
 import * as pluginStorageDirect from '../src/client/plugins/storage.ts';
 import * as themeRegistryDirect from '../src/client/plugins/theme-registry.ts';
 import * as threadEventsDirect from '../src/client/plugins/thread-events.ts';
+import * as clientConfigDirect from '../src/client/runtime/client-config.ts';
 import * as errorsDirect from '../src/client/runtime/errors.ts';
 import * as httpTransportDirect from '../src/client/runtime/http-transport.ts';
 import * as runtimeBarrel from '../src/client/runtime/index.ts';
 import * as responsiveDirect from '../src/client/runtime/responsive.ts';
 import * as shellLayoutDirect from '../src/client/runtime/shell-layout.ts';
 import * as storageDirect from '../src/client/runtime/storage.ts';
+import * as storageKeysDirect from '../src/client/runtime/storage-keys.ts';
 import * as wireDecodeDirect from '../src/client/runtime/wire-decode.ts';
 import * as wireErrorDirect from '../src/client/runtime/wire-error.ts';
 import * as apiContractDirect from '../src/contracts/api.ts';
@@ -105,6 +108,10 @@ const evaluate = (id: GroupId): boolean => {
       root.isTrustedSource === trustDirect.isTrustedSource &&
       root.hasGrantedCapability === manifestDirect.hasGrantedCapability &&
       root.PLUGIN_LIFECYCLE_STATES === manifestDirect.PLUGIN_LIFECYCLE_STATES &&
+      root.PLUGIN_LAYERS === manifestDirect.PLUGIN_LAYERS &&
+      root.PLUGIN_LAYER_RANK === manifestDirect.PLUGIN_LAYER_RANK &&
+      root.LAYER_RANK === manifestDirect.PLUGIN_LAYER_RANK &&
+      root.pluginLayerRank === extensionRegistryDirect.pluginLayerRank &&
       root.clamp === primitivesDirect.clamp &&
       root.isRecord === primitivesDirect.isRecord &&
       root.createExtensionPoint === extensionRegistryDirect.createExtensionPoint
@@ -118,6 +125,8 @@ const evaluate = (id: GroupId): boolean => {
       contractsBarrel.classifyFile === fileKindDirect.classifyFile &&
       contractsBarrel.isRepoPath === gitTypesDirect.isRepoPath &&
       contractsBarrel.buildPromptReference === promptReferenceDirect.buildPromptReference &&
+      contractsBarrel.BUILTIN_PROMPT_REFERENCE_KINDS ===
+        promptReferenceDirect.BUILTIN_PROMPT_REFERENCE_KINDS &&
       contractsBarrel.parsePromptReferenceWire === promptKindsDirect.parsePromptReferenceWire &&
       contractsBarrel.createDirijenBlockPrompt === promptBlockDirect.createDirijenBlockPrompt &&
       contractsBarrel.PANE_GRID_TEMPLATES === apiContractDirect.PANE_GRID_TEMPLATES &&
@@ -128,6 +137,8 @@ const evaluate = (id: GroupId): boolean => {
     return (
       pluginsBarrel.validatePluginManifest === manifestDirect.validatePluginManifest &&
       pluginsBarrel.PLUGIN_CAPABILITIES === manifestDirect.PLUGIN_CAPABILITIES &&
+      pluginsBarrel.PLUGIN_LAYERS === manifestDirect.PLUGIN_LAYERS &&
+      pluginsBarrel.PLUGIN_LAYER_RANK === manifestDirect.PLUGIN_LAYER_RANK &&
       pluginsBarrel.grantedCapabilities === trustDirect.grantedCapabilities &&
       pluginsBarrel.isTrustedSource === trustDirect.isTrustedSource
     );
@@ -146,6 +157,7 @@ const evaluate = (id: GroupId): boolean => {
       clientBarrel.query === httpTransportDirect.query &&
       clientBarrel.executeCommand === commandBusDirect.executeCommand &&
       clientBarrel.createClientPluginSdk === contextDirect.createClientPluginSdk &&
+      clientBarrel.createClientRuntime === runtimeDirect.createClientRuntime &&
       clientBarrel.createMemoryStorage === storageDirect.createMemoryStorage
     );
   }
@@ -156,6 +168,10 @@ const evaluate = (id: GroupId): boolean => {
       runtimeBarrel.schemaDecoder === wireDecodeDirect.schemaDecoder &&
       runtimeBarrel.describeError === errorsDirect.describeError &&
       runtimeBarrel.isCompactViewport === responsiveDirect.isCompactViewport &&
+      runtimeBarrel.COMPACT_VIEWPORT_WIDTH === clientConfigDirect.COMPACT_VIEWPORT_WIDTH &&
+      runtimeBarrel.TOAST_AUTO_DISMISS_MS === clientConfigDirect.TOAST_AUTO_DISMISS_MS &&
+      runtimeBarrel.CLIENT_STORAGE_PREFIX === storageKeysDirect.CLIENT_STORAGE_PREFIX &&
+      runtimeBarrel.SHELL_LAYOUT_STORAGE_KEY === storageKeysDirect.SHELL_LAYOUT_STORAGE_KEY &&
       runtimeBarrel.loadShellLayout === shellLayoutDirect.loadShellLayout &&
       runtimeBarrel.createMemoryStorage === storageDirect.createMemoryStorage &&
       runtimeBarrel.messagesDecoder !== undefined &&
@@ -192,6 +208,7 @@ const evaluate = (id: GroupId): boolean => {
       clientPluginsBarrel.registerComposerInterceptor ===
         composerInterceptDirect.registerComposerInterceptor &&
       clientPluginsBarrel.createClientPluginSdk === contextDirect.createClientPluginSdk &&
+      clientPluginsBarrel.createClientRuntime === runtimeDirect.createClientRuntime &&
       clientPluginsBarrel.overlayPageExtensionPoint === extensionPointsDirect.overlayPageExtensionPoint &&
       clientPluginsBarrel.getHostStore === hostStoreDirect.getHostStore &&
       clientPluginsBarrel.registerInspectorPanel === inspectorPanelsDirect.registerInspectorPanel &&

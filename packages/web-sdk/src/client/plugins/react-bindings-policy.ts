@@ -11,6 +11,14 @@ import { mergeScopes, type ScopeSnapshot } from './scope-tree.ts';
 
 export const PLUGIN_CONTEXT_ERROR = 'usePluginContext must be used inside <PluginProvider>';
 
+/** Prefer the ambient provider runtime; fall back to the legacy default during migration. */
+export function resolveClientRuntime<TRuntime>(
+  ambient: TRuntime | null | undefined,
+  fallback: TRuntime,
+): TRuntime {
+  return ambient ?? fallback;
+}
+
 export function shouldWrapWithPluginSdk(sdk: unknown): boolean {
   return sdk !== undefined && sdk !== null;
 }

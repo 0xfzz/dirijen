@@ -14,7 +14,30 @@
  *   `@dirijen/web-sdk/server`   — Bun/Hono plugin server context
  */
 
-export { errorMessage, toError } from '@dirijen/protocol';
+export type {
+  McpToolNameParts,
+  ToolActivity,
+  ToolActivityInput,
+  ToolContent,
+  ToolContentInput,
+  ToolFact,
+  ToolFileChange,
+  ToolMediaInput,
+  ToolMediaRef,
+  ToolOperation,
+  ToolSubject,
+} from '@dirijen/protocol';
+export {
+  errorMessage,
+  escapeRegex,
+  formatMcpToolName,
+  isMcpToolName,
+  mergeToolActivity,
+  parseJson,
+  parseMcpToolName,
+  TOOL_OPERATIONS,
+  toError,
+} from '@dirijen/protocol';
 export * from './adapters/manifest.ts';
 export * from './contracts/index.ts';
 export * from './display/types.ts';
@@ -22,13 +45,39 @@ export * from './plugins/manifest.ts';
 export { grantedCapabilities, isTrustedSource } from './plugins/trust.ts';
 export {
   createExtensionPoint,
+  createExtensionPointRegistry,
   type ExtensionCapabilityRequirement,
   type ExtensionContributionInput,
   type ExtensionPoint,
+  type ExtensionPointCollisionPolicy,
   type ExtensionPointDescriptor,
   type ExtensionPointErrorReporter,
+  type ExtensionPointRegistry,
+  type ExtensionPointRegistryOptions,
   getExtensionPoint,
+  LAYER_RANK,
   listExtensionPoints,
+  pluginLayerRank,
   type RegisteredContribution,
 } from './shared/extension-registry.ts';
-export { clamp, formatIdentifierLabel, isRecord, sleep } from './shared/primitives.ts';
+export {
+  createEventBus,
+  createObservableStore,
+  type EventBus,
+  type EventBusListener,
+  type EventBusOptions,
+  type ObservableErrorReporter,
+  type ObservableListenerErrorInfo,
+  type ObservableStore,
+  type ObservableStoreListener,
+  type ObservableStoreOptions,
+  type Unsubscribe,
+} from './shared/observable-store.ts';
+export {
+  clamp,
+  fnv1a32,
+  fnv1a32Hex,
+  formatIdentifierLabel,
+  isRecord,
+  sleep,
+} from './shared/primitives.ts';

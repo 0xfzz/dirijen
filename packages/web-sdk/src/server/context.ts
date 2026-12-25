@@ -39,6 +39,7 @@ import type {
   CoordRunState,
   CoordStateEntryDto,
 } from '../contracts/coordination.ts';
+import type { PluginKvScope } from '../contracts/plugins.ts';
 import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
 import type { HttpError } from '../shared/http-error.ts';
 import type { ServerHookPipeline } from './hooks.ts';
@@ -194,6 +195,146 @@ export interface PluginAuthService {
   readonly enabled: boolean;
 }
 
+/** File metadata returned by the capability-gated host filesystem port. */
+export interface PluginHostFileStat {
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+  readonly size: number;
+}
+
+/**
+ * Host filesystem and path port (`host:fs` capability).
+ *
+ * Plugins never import `node:fs`/`node:path` or `@dirijen/platform/fs`; the
+ * host supplies this narrow surface so virtual plugins can be tested with an
+ * in-memory fake and untrusted plugins can be denied host IO.
+ */
+export interface PluginHostFsPort {
+  readFile(path: string): Promise<Uint8Array>;
+  readTextFile(path: string, encoding?: 'utf8' | 'latin1'): Promise<string>;
+  readdir(path: string): Promise<readonly string[]>;
+  /** `null` when the path does not exist; other failures reject. */
+  stat(path: string): Promise<PluginHostFileStat | null>;
+  isReadable(path: string): Promise<boolean>;
+  isExecutable(path: string): Promise<boolean>;
+  /** Create a fresh host temp directory with the given name prefix. */
+  mkdtemp(prefix: string): Promise<string>;
+  remove(path: string, options?: { readonly recursive?: boolean; readonly force?: boolean }): Promise<void>;
+  join(...parts: string[]): string;
+  resolve(...parts: string[]): string;
+  dirname(path: string): string;
+  basename(path: string): string;
+  isAbsolute(path: string): boolean;
+}
+
+/** Host environment identity and variables (`host:process` capability). */
+export interface PluginHostEnvPort {
+  readonly platform: string;
+  /** OS path-list delimiter (`:` POSIX, `;` Windows). */
+  readonly pathDelimiter: string;
+  get(name: string): string | undefined;
+  homedir(): string;
+  tmpdir(): string;
+  isRoot(): boolean;
+}
+
+/** Child process handle returned by `PluginProcessPort.spawn` (`host:process`). */
+export interface PluginChildProcess {
+  readonly exitCode: number | null;
+  readonly signalCode: string | null;
+  onStdout(listener: (chunk: Uint8Array) => void): () => void;
+  onStderr(listener: (chunk: Uint8Array) => void): () => void;
+  /** Fires once when the process exits/closes, with its exit code and signal. */
+  onExit(listener: (code: number | null, signal: string | null) => void): () => void;
+  onError(listener: (error: Error) => void): () => void;
+  kill(signal?: string): void;
+}
+
+export interface PluginProcessSpawnOptions {
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly windowsHide?: boolean;
+}
+
+/** Capability-gated host process spawning port (`host:process`). */
+export interface PluginProcessPort {
+  spawn(command: string, args: readonly string[], options?: PluginProcessSpawnOptions): PluginChildProcess;
+}
+
+/** Text websocket abstraction returned by the network port (`host:net`). */
+export interface PluginWebSocket {
+  onMessage(listener: (data: string) => void): () => void;
+  onError(listener: (error: Error) => void): () => void;
+  onClose(listener: () => void): () => void;
+  send(data: string): void;
+  close(): void;
+}
+
+/** Loopback socket abstraction used by local tunnel protocols (`host:net`). */
+export interface PluginNetworkSocket {
+  readonly destroyed: boolean;
+  setNoDelay(enabled: boolean): void;
+  write(data: Uint8Array): void;
+  destroy(): void;
+  onData(listener: (chunk: Uint8Array) => void): () => void;
+  onClose(listener: () => void): () => void;
+  onError(listener: (error: Error) => void): () => void;
+}
+
+export interface PluginLoopbackListener {
+  readonly port: number;
+  close(): Promise<void>;
+  onError(listener: (error: Error) => void): () => void;
+}
+
+/** Capability-gated host network port (`host:net`). */
+export interface PluginNetworkPort {
+  connectWebSocket(url: string, options?: { readonly timeoutMs?: number }): Promise<PluginWebSocket>;
+  listenLoopback(onConnection: (socket: PluginNetworkSocket) => void): Promise<PluginLoopbackListener>;
+}
+
+export interface PluginScheduledTask {
+  cancel(): void;
+  unref?(): void;
+}
+
+export interface PluginClockPort {
+  now(): number;
+}
+
+export interface PluginSchedulerPort {
+  setTimeout(
+    callback: () => void,
+    delayMs: number,
+    options?: { readonly unref?: boolean },
+  ): PluginScheduledTask;
+  setInterval(callback: () => void, intervalMs: number): PluginScheduledTask;
+  sleep(delayMs: number, signal?: AbortSignal): Promise<void>;
+}
+
+export interface PluginIdGenerator {
+  next(prefix?: string): string;
+  randomBytes(length: number): Uint8Array;
+}
+
+/**
+ * Capability-gated host I/O ports injected by the web kernel into
+ * `PluginServerContext.host`. Process/filesystem/network ports are privileged
+ * (`host:process`/`host:fs`/`host:net`) so untrusted plugin sources cannot run
+ * host binaries, touch host files, or open sockets; clock/scheduler/ID ports
+ * are safe host services for deterministic plugin timing and identifiers.
+ */
+export interface PluginHostPorts {
+  readonly process: PluginProcessPort;
+  readonly fs: PluginHostFsPort;
+  readonly net: PluginNetworkPort;
+  /** Host env/platform; gated by `host:process` like binary discovery. */
+  readonly env: PluginHostEnvPort;
+  readonly clock: PluginClockPort;
+  readonly scheduler: PluginSchedulerPort;
+  readonly ids: PluginIdGenerator;
+}
+
 /** Structural view of the kernel's shared SQLite handle. */
 export interface PluginDatabase {
   readonly db: SqlDatabase;
@@ -201,8 +342,7 @@ export interface PluginDatabase {
   readonly owned: boolean;
 }
 
-/** Composite scopes a plugin may key KV data under (PRD §8.1). */
-export type PluginKvScope = 'global' | `workspace:${string}` | `session:${string}`;
+export type { PluginKvScope } from '../contracts/plugins.ts';
 
 /**
  * Per-plugin, namespaced SQLite access. Simpler plugins never open a connection
@@ -255,7 +395,46 @@ export interface PluginWireServices {
   readonly defaultTurnTimeoutMs: number;
 }
 
-/** A harness provider a plugin may contribute (mirrors the kernel registry). */
+/**
+ * Structural exec-adapter spec accepted by plugin harness providers.
+ *
+ * Mirrors the fields `@dirijen/exec` consumes without making the SDK depend on
+ * `@dirijen/exec` (the host validates/compiles it through `isExecSpec` and
+ * `defineExecAdapter`). Plugin authors can pass any `ExecAdapterSpec` value.
+ */
+export interface PluginHarnessAdapterSpec {
+  readonly id: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly homepage?: string;
+  readonly tier?: unknown;
+  readonly capabilities?: unknown;
+  readonly auth?: unknown;
+  readonly attention?: unknown;
+  readonly probe?: unknown;
+  readonly permissions?: unknown;
+  readonly effortLevels?: unknown;
+  readonly models?: unknown;
+  readonly login?: unknown;
+  readonly nativeHistory?: unknown;
+  readonly nativeSessions?: unknown;
+  readonly mcpServers?: unknown;
+  readonly listCommands?: unknown;
+  readonly inspectIntegrations?: unknown;
+  readonly installIntegration?: unknown;
+  readonly tools?: unknown;
+  readonly launch: object;
+  readonly rules: readonly object[];
+  readonly promptFrame?: unknown;
+  readonly control?: unknown;
+  readonly streamFormat?: unknown;
+  readonly session?: unknown;
+  readonly commands?: unknown;
+  readonly mcp?: unknown;
+  readonly usage?: unknown;
+  readonly quota?: unknown;
+}
+
 /**
  * A harness a plugin contributes.
  *
@@ -274,7 +453,7 @@ export interface PluginHarnessProvider {
   readonly displayName?: string;
   readonly description?: string;
   createAdapters?(): Promise<readonly AgentAdapter[]> | readonly AgentAdapter[];
-  createAdapterSpecs?(): Promise<readonly unknown[]> | readonly unknown[];
+  createAdapterSpecs?(): Promise<readonly PluginHarnessAdapterSpec[]> | readonly PluginHarnessAdapterSpec[];
 }
 
 export interface PluginHarnessAccess {
@@ -331,6 +510,12 @@ export interface PluginServerContext {
   readonly harness: PluginHarnessAccess;
   readonly events?: PluginEventsAccess;
   readonly services: PluginHostServices;
+  /**
+   * Capability-gated host process/filesystem/network ports plus injectable
+   * clock/scheduler/ID services. Absent only in partial embedded/test contexts;
+   * the web kernel always supplies it.
+   */
+  readonly host?: PluginHostPorts;
   /**
    * Register a prompt-reference kind owned by this plugin. The host validates
    * wire references and formats outbound context through this spec; disposal

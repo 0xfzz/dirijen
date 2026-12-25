@@ -1,20 +1,37 @@
 // shadcn/ui's class merge helper: clsx for conditional classes, then
 // tailwind-merge configured with our custom `--text-ui-*` font-size tokens so
 // `text-ui-xs` never collides with text-color classes like `text-primary-foreground`.
+
 import { type ClassValue, clsx } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
+
+/** Font-size utility tokens declared by `--text-ui-*` in `plugin-tokens.css`. */
+export const UI_TEXT_SIZE_TOKENS = [
+  'ui-2xs',
+  'ui-xs',
+  'ui-sm',
+  'ui-md',
+  'ui-lg',
+  'ui-xl',
+  'ui-2xl',
+  'ui-display',
+  'ui-hero',
+] as const;
+
+/** Shadow utility tokens declared by `--shadow-elev-*` in `plugin-tokens.css`. */
+export const UI_SHADOW_TOKENS = ['elev-1', 'elev-2', 'elev-3', 'elev-sheet', 'elev-panel'] as const;
 
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
       'font-size': [
         {
-          text: ['ui-2xs', 'ui-xs', 'ui-sm', 'ui-md', 'ui-lg', 'ui-xl', 'ui-2xl', 'ui-display', 'ui-hero'],
+          text: [...UI_TEXT_SIZE_TOKENS],
         },
       ],
       shadow: [
         {
-          shadow: ['elev-1', 'elev-2', 'elev-3', 'elev-sheet', 'elev-panel'],
+          shadow: [...UI_SHADOW_TOKENS],
         },
       ],
     },

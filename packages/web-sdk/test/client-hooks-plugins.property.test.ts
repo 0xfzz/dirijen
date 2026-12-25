@@ -17,10 +17,7 @@ import {
 } from '../src/client/hooks/index.ts';
 import { createClient } from '../src/client/index.ts';
 import { getActionsForLocation, registerActionContribution } from '../src/client/plugins/actions.ts';
-import {
-  clearRegisteredChangeExtractors,
-  subscribeChangeExtractors,
-} from '../src/client/plugins/change-extractors.ts';
+import { subscribeChangeExtractors } from '../src/client/plugins/change-extractors.ts';
 import {
   commandExtensionPoint,
   dispatchKeybindingEvent,
@@ -49,15 +46,12 @@ import {
   settingsSectionExtensionPoint,
   sidebarViewExtensionPoint,
 } from '../src/client/plugins/extension-points.ts';
-import {
-  getHostStore,
-  resetHostStoreForTest,
-  updateHostStoreState,
-} from '../src/client/plugins/host-store.ts';
+import { getHostStore, updateHostStoreState } from '../src/client/plugins/host-store.ts';
 import {
   getInspectorPanelsSnapshot,
   registerInspectorPanel,
 } from '../src/client/plugins/inspector-panels.ts';
+import { getDefaultClientRuntime } from '../src/client/plugins/legacy-runtime.ts';
 import {
   findRegisteredPaneTemplate,
   getPaneTemplatesSnapshot,
@@ -334,7 +328,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   const unsubExt = subscribeChangeExtractors(() => {
     extTicks += 1;
   });
-  clearRegisteredChangeExtractors();
+  getDefaultClientRuntime().changeExtractors.clear();
   unsubExt();
   assert.equal(typeof extTicks, 'number');
 
@@ -405,7 +399,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   dSet2();
 
   // host-store notify & reset
-  resetHostStoreForTest();
+  getDefaultClientRuntime().hostStore.reset();
   let hsTicks = 0;
   const unsubHs = getHostStore().subscribe(() => {
     hsTicks += 1;
@@ -414,7 +408,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   assert.equal(hsTicks, 0);
   updateHostStoreState({ loading: true });
   assert.equal(hsTicks, 1);
-  resetHostStoreForTest();
+  getDefaultClientRuntime().hostStore.reset();
   assert.equal(hsTicks, 2);
   unsubHs();
 

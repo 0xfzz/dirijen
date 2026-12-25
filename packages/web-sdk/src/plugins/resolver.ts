@@ -19,18 +19,10 @@
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
+  PLUGIN_LAYER_RANK,
   PLUGIN_SOURCE_RANK,
   type PluginLayer,
 } from './manifest.ts';
-
-/** Tier for each layer, lowest boots first. */
-const LAYER_RANK: Readonly<Record<PluginLayer, number>> = {
-  kernel: 0,
-  builtin: 1,
-  harness: 2,
-  user: 3,
-  override: 4,
-};
 
 export type ResolvedPluginStatus = 'ok' | 'error';
 
@@ -77,7 +69,7 @@ const EMPTY = new Set<string>();
 function discoveryRank(a: DiscoveredPlugin, b: DiscoveredPlugin): number {
   return (
     PLUGIN_SOURCE_RANK[a.source] - PLUGIN_SOURCE_RANK[b.source] ||
-    LAYER_RANK[a.layer] - LAYER_RANK[b.layer] ||
+    PLUGIN_LAYER_RANK[a.layer] - PLUGIN_LAYER_RANK[b.layer] ||
     (b.manifest.priority ?? 0) - (a.manifest.priority ?? 0) ||
     (a.manifest.id < b.manifest.id ? -1 : a.manifest.id > b.manifest.id ? 1 : 0)
   );
@@ -153,7 +145,7 @@ export function resolvePluginOrder(
     resolved.set(plugin.manifest.id, {
       id: plugin.manifest.id,
       layer,
-      layerRank: LAYER_RANK[layer],
+      layerRank: PLUGIN_LAYER_RANK[layer],
       priority: effectivePriority(plugin.manifest, priorityOverrides),
       manifest: plugin.manifest,
       root: plugin.root,

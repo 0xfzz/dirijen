@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createDirijenBlockPrompt } from '../src/contracts/prompt-block.ts';
 import {
+  BUILTIN_PROMPT_REFERENCE_KINDS,
   buildPromptReference,
   composePromptWithReferences,
   insertReferenceToken,
+  isCoordinationTargetReference,
   moveReferenceToken,
   orderPromptReferences,
   relativeReferencePath,
@@ -11,7 +14,14 @@ import {
   segmentPromptText,
   uniqueReference,
 } from '../src/contracts/prompt-reference.ts';
-import { formatPromptReferencesContext } from '../src/contracts/prompt-reference-kinds.ts';
+import {
+  formatPromptReferencesContext,
+  getPromptReferenceKind,
+  listPromptReferenceKinds,
+  parsePromptReferenceWire,
+  recoverPromptReferencesFromText,
+  registerPromptReferenceKind,
+} from '../src/contracts/prompt-reference-kinds.ts';
 
 test('plugin-defined references retain serialized context and generic data', () => {
   const serialized =
@@ -266,4 +276,225 @@ test('segmentPromptText splits inline prose and multiple mention kinds in exact 
       ['text', ' to be clean'],
     ],
   );
+});
+
+test('built-in prompt-reference kinds match the declarative table and registry', () => {
+  const documented = [
+    'file',
+    'directory',
+    'selection',
+    'git-diff',
+    'session',
+    'agent-session',
+    'agent-profile',
+  ];
+  assert.deepEqual(
+    BUILTIN_PROMPT_REFERENCE_KINDS.map((spec) => spec.kind),
+    documented,
+  );
+  const registeredBuiltins = listPromptReferenceKinds()
+    .map((spec) => spec.kind)
+    .filter((kind) => documented.includes(kind));
+  assert.deepEqual(registeredBuiltins, documented);
+  assert.equal(getPromptReferenceKind('file')?.label, 'File');
+  assert.equal(getPromptReferenceKind('directory')?.label, 'Directory');
+  assert.equal(getPromptReferenceKind('selection')?.label, 'Code selection');
+  assert.equal(getPromptReferenceKind('git-diff')?.label, 'Git diff');
+  assert.equal(getPromptReferenceKind('session')?.label, 'Session');
+  assert.equal(getPromptReferenceKind('agent-session')?.label, 'Agent session');
+  assert.equal(getPromptReferenceKind('agent-profile')?.label, 'Agent profile');
+  for (const kind of ['file', 'directory', 'selection', 'git-diff']) {
+    assert.ok(getPromptReferenceKind(kind)?.context, `${kind} formats referenced context`);
+  }
+  for (const kind of ['session', 'agent-session', 'agent-profile']) {
+    assert.equal(getPromptReferenceKind(kind)?.context, undefined);
+  }
+  assert.equal(isCoordinationTargetReference({ kind: 'agent-session' }), true);
+  assert.equal(isCoordinationTargetReference({ kind: 'agent-profile' }), true);
+  assert.equal(isCoordinationTargetReference({ kind: 'session' }), false);
+  assert.equal(isCoordinationTargetReference({ kind: 'file' }), false);
+});
+
+test('all built-in prompt-reference kinds round-trip through wire parsing with specialized fields', () => {
+  const refs = [
+    buildPromptReference({
+      kind: 'file',
+      label: '/workspace/src/app.ts',
+      range: { start: 2, end: 4 },
+      context: 'main',
+      text: 'const x = 1;',
+    }),
+    buildPromptReference({
+      kind: 'directory',
+      label: '/workspace/src/',
+      name: 'src/',
+      token: '@src/',
+    }),
+    buildPromptReference({
+      kind: 'selection',
+      label: '/workspace/src/app.ts',
+      range: { start: 1, end: 2 },
+      text: 'const x = 1;',
+    }),
+    buildPromptReference({
+      kind: 'git-diff',
+      label: '/workspace/src/app.ts',
+      path: 'src/app.ts',
+      context: 'main',
+      text: '+++ b/src/app.ts',
+    }),
+    buildPromptReference({
+      kind: 'session',
+      label: 'Prior',
+      sessionId: 'ses_1',
+      adapterId: 'adapter-a',
+      excerpt: 'Decided to rotate the token store.',
+    }),
+    buildPromptReference({
+      kind: 'agent-session',
+      label: 'Worker',
+      sessionId: 'ses_2',
+      adapterId: 'adapter-b',
+      agentOptions: { role: 'coder', autoSettle: 'on_turn_end' },
+    }),
+    buildPromptReference({
+      kind: 'agent-profile',
+      label: 'Planner',
+      profileId: 'profile-1',
+      adapterId: 'adapter-c',
+      model: 'model-1',
+      costTier: 'frontier',
+      agentOptions: {
+        workspaceMode: 'isolated',
+        dependsOn: ['b', 'a', 'a'],
+        includeDirty: false,
+        maxCostTier: 'standard',
+      },
+    }),
+  ];
+  for (const ref of refs) {
+    assert.ok(ref, `build failed for ${refs.indexOf(ref)}`);
+    const parsed = parsePromptReferenceWire({ ...ref });
+    assert.ok(parsed, `wire round-trip failed for ${ref.kind}`);
+    assert.equal(parsed.kind, ref.kind);
+    assert.equal(parsed.id, ref.id);
+    assert.equal(parsed.name, ref.name);
+    assert.equal(parsed.path, ref.path);
+    assert.equal(parsed.detail, ref.detail);
+    assert.equal(parsed.token, ref.token);
+    assert.equal(parsed.serialized, ref.serialized);
+    assert.deepEqual(parsed.range, ref.range);
+    assert.equal(parsed.snippet, ref.snippet);
+    assert.equal(parsed.context, ref.context);
+  }
+
+  const session = parsePromptReferenceWire({ ...refs[4]! });
+  assert.equal(session?.sessionId, 'ses_1');
+  assert.equal(session?.adapterId, 'adapter-a');
+  assert.equal(session?.excerpt, 'Decided to rotate the token store.');
+
+  const agentSession = parsePromptReferenceWire({ ...refs[5]! });
+  assert.equal(agentSession?.sessionId, 'ses_2');
+  assert.equal(agentSession?.adapterId, 'adapter-b');
+  assert.deepEqual(agentSession?.agentOptions, { role: 'coder', autoSettle: 'on_turn_end' });
+
+  const agentProfile = parsePromptReferenceWire({ ...refs[6]! });
+  assert.equal(agentProfile?.profileId, 'profile-1');
+  assert.equal(agentProfile?.adapterId, 'adapter-c');
+  assert.equal(agentProfile?.model, 'model-1');
+  assert.equal(agentProfile?.costTier, 'frontier');
+  assert.deepEqual(agentProfile?.agentOptions, refs[6]?.agentOptions);
+
+  const sessionFallback = parsePromptReferenceWire({
+    kind: 'session',
+    id: 's-fallback',
+    name: 'Prev',
+    sessionId: 'ses_9',
+  });
+  assert.ok(sessionFallback);
+  assert.equal(sessionFallback.path, 'Prev');
+  assert.equal(sessionFallback.sessionId, 'ses_9');
+
+  assert.equal(parsePromptReferenceWire({ kind: 'session', id: 's', name: 'P', path: 'P' }), null);
+  assert.equal(
+    parsePromptReferenceWire({ kind: 'agent-session', id: 's', name: 'W', path: 'W', sessionId: '  ' }),
+    null,
+  );
+  assert.equal(
+    parsePromptReferenceWire({ kind: 'agent-profile', id: 's', name: 'P', path: 'P', profileId: '' }),
+    null,
+  );
+  assert.equal(
+    parsePromptReferenceWire({
+      kind: 'agent-profile',
+      id: 's',
+      name: 'P',
+      path: 'P',
+      profileId: 'prof',
+      costTier: 'bogus',
+    }),
+    null,
+  );
+  assert.equal(
+    parsePromptReferenceWire({
+      kind: 'agent-profile',
+      id: 's',
+      name: 'P',
+      path: 'P',
+      profileId: 'prof',
+      agentOptions: { workspaceMode: 'bogus' },
+    }),
+    null,
+  );
+});
+
+test('context formatting covers every file-like built-in and skips session/agent targets', () => {
+  const refs = [
+    buildPromptReference({ kind: 'file', label: '/workspace/src/app.ts' }),
+    buildPromptReference({ kind: 'directory', label: '/workspace/src/' }),
+    buildPromptReference({ kind: 'selection', label: '/workspace/src/app.ts', range: { start: 1, end: 2 } }),
+    buildPromptReference({
+      kind: 'git-diff',
+      label: '/workspace/src/app.ts',
+      path: 'src/app.ts',
+      context: 'main',
+    }),
+    buildPromptReference({ kind: 'session', label: 'Prior', sessionId: 'ses_1' }),
+    buildPromptReference({ kind: 'agent-session', label: 'Worker', sessionId: 'ses_2' }),
+    buildPromptReference({ kind: 'agent-profile', label: 'Planner', profileId: 'profile-1' }),
+  ];
+  const formatted = formatPromptReferencesContext(refs, { cwd: '/workspace' });
+  assert.ok(formatted);
+  assert.match(formatted, /\[1\] File: src\/app\.ts/);
+  assert.match(formatted, /\[2\] Directory: src\//);
+  assert.match(formatted, /\[3\] Code selection: src\/app\.ts:1-2/);
+  assert.match(formatted, /\[4\] Git diff: src\/app\.ts/);
+  assert.doesNotMatch(formatted, /Prior|Worker|Planner/);
+});
+
+test('legacy block recovery keeps working with the table-driven built-in registry', () => {
+  const block = createDirijenBlockPrompt('p3_recovery');
+  block.custom('mention', { attributes: { name: 'a.md' } });
+  const dispose = registerPromptReferenceKind({
+    kind: 'p3-annotation',
+    label: 'P3 annotation',
+    blockSlug: 'p3_recovery',
+    recoverFromBlock: (parsed) => {
+      const name = parsed.children[0]?.attributes['name'];
+      return name ? { name, path: `notes/${name}` } : null;
+    },
+  });
+  try {
+    const recovered = recoverPromptReferencesFromText(`hello ${block.render()} world`);
+    assert.equal(recovered.references.length, 1);
+    assert.equal(recovered.references[0]?.kind, 'p3-annotation');
+    assert.equal(recovered.references[0]?.path, 'notes/a.md');
+    assert.equal(recovered.references[0]?.id.startsWith('serialized-p3-annotation-'), true);
+    assert.doesNotMatch(recovered.text, /<dirijen_p3_recovery/);
+  } finally {
+    dispose();
+  }
+  const afterDispose = recoverPromptReferencesFromText(`hello ${block.render()} world`);
+  assert.equal(afterDispose.references.length, 0);
+  assert.match(afterDispose.text, /<dirijen_p3_recovery/);
 });

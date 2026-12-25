@@ -35,6 +35,9 @@ export const BANNED_ICON_PACKAGES = new Set([
 
 export const FORBIDDEN_COLORS = /(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\brgba?\s*\()/;
 
+/** Alias used by the host shadcn linter parity checks. */
+export const COLOR_LITERAL_RE = FORBIDDEN_COLORS;
+
 export const VISUAL_COLOR_ATTRS = new Set([
   'classname',
   'class',
@@ -67,6 +70,16 @@ export function hasForbiddenColor(text: string): boolean {
 
 export function isVisualColorAttribute(name: string): boolean {
   return VISUAL_COLOR_ATTRS.has(name.toLowerCase());
+}
+
+/** Whether a `role` attribute value requires the Alert primitive instead of a raw div. */
+export function isAlertRoleValue(value: string | undefined): boolean {
+  return value === 'alert';
+}
+
+/** Whether an SVG `data-slot` value opts into a custom graphic rather than an icon. */
+export function isCustomGraphicSlotValue(value: string | undefined): boolean {
+  return value === 'custom-graphic';
 }
 
 export function isUiPrimitivePath(relativePath: string): boolean {
@@ -106,6 +119,15 @@ export function lintSourceWithRegex(
           file: rel,
           rule: 'shadcn/no-raw-svg-icon',
           message: 'Raw <svg> is disallowed; use @phosphor-icons/react components.',
+          line: index + 1,
+        });
+      }
+      const alertRole = /<div\b[^>]*\brole\s*=\s*["']([^"']+)["']/.exec(line);
+      if (alertRole !== null && isAlertRoleValue(alertRole[1])) {
+        violations.push({
+          file: rel,
+          rule: 'shadcn/use-alert-primitive',
+          message: 'Use <Alert> instead of raw <div role="alert">.',
           line: index + 1,
         });
       }

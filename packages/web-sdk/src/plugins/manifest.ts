@@ -12,56 +12,38 @@
  */
 
 import { isRecord } from '@dirijen/protocol';
+import * as v from 'valibot';
+import {
+  nonEmptyStringArraySchema,
+  SLUG_ID_RE,
+  settingsSchemaProblems,
+} from '../shared/manifest-validation.ts';
+import {
+  PLUGIN_CAPABILITIES,
+  PLUGIN_LAYER_RANK,
+  PLUGIN_LAYERS,
+  PLUGIN_LIFECYCLE_STATES,
+  PLUGIN_SETTING_TYPES,
+  PLUGIN_SOURCE_RANK,
+  PLUGIN_SOURCE_TYPES,
+  type PluginCapability,
+  type PluginLayer,
+  type PluginLifecycleState,
+  type PluginSettingType,
+  type PluginSourceType,
+} from '../shared/plugin-vocabularies.ts';
+import { pluginDistAssetPath } from './plugin-paths.ts';
 
-/** Where a plugin came from, highest precedence first when IDs collide. */
-export type PluginLayer = 'kernel' | 'builtin' | 'harness' | 'user' | 'override';
-
-export type PluginSourceType = 'builtin' | 'cli' | 'workspace' | 'user' | 'npm';
-
-/**
- * Host-controlled source precedence. Discovery emits sources in this order and
- * the resolver uses the same table to dedupe by id, so precedence is computed
- * from data rather than from the order a caller happens to pass.
- */
-export const PLUGIN_SOURCE_RANK: Readonly<Record<PluginSourceType, number>> = {
-  builtin: 0,
-  cli: 1,
-  workspace: 2,
-  user: 3,
-  npm: 3,
+export type { PluginCapability, PluginLayer, PluginLifecycleState, PluginSettingType, PluginSourceType };
+export {
+  PLUGIN_CAPABILITIES,
+  PLUGIN_LAYER_RANK,
+  PLUGIN_LAYERS,
+  PLUGIN_LIFECYCLE_STATES,
+  PLUGIN_SETTING_TYPES,
+  PLUGIN_SOURCE_RANK,
+  PLUGIN_SOURCE_TYPES,
 };
-
-/** Lifecycle states persisted per plugin; see the kernel's FSM. */
-export type PluginLifecycleState =
-  | 'discovered'
-  | 'validated'
-  | 'resolved'
-  | 'initialized'
-  | 'starting'
-  | 'active'
-  | 'degraded'
-  | 'stopping'
-  | 'disabled'
-  | 'unloaded'
-  | 'error';
-
-/** What a plugin is allowed to do. The kernel grants these at activation. */
-export type PluginCapability =
-  | 'display:translate'
-  | 'ui:slots'
-  | 'ui:override'
-  | 'ui:pages'
-  | 'ui:contribute'
-  | 'composer:providers'
-  | 'theme:register'
-  | 'commands:register'
-  | 'storage:kv'
-  | 'wire:routes'
-  | 'wire:override'
-  | 'hooks:core'
-  | 'harness:provider'
-  | 'db:own-tables'
-  | 'events:publish';
 
 const UI_CONTRIBUTE_IMPLIES: readonly PluginCapability[] = [
   'ui:slots',
@@ -102,7 +84,7 @@ export interface PluginSettingsSchema {
 }
 
 export interface PluginSettingProperty {
-  readonly type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
+  readonly type: PluginSettingType;
   readonly title?: string;
   readonly description?: string;
   readonly default?: unknown;
@@ -163,55 +145,7 @@ export function defineDirijenPlugin(manifest: DirijenPluginManifest): DirijenPlu
   return manifest;
 }
 
-import * as v from 'valibot';
-import {
-  nonEmptyStringArraySchema,
-  SLUG_ID_RE,
-  settingsSchemaProblems,
-} from '../shared/manifest-validation.ts';
-
-/** Runtime vocabulary for {@link PluginCapability}, shared with persistence decoders. */
-export const PLUGIN_CAPABILITIES = [
-  'display:translate',
-  'ui:slots',
-  'ui:override',
-  'ui:pages',
-  'ui:contribute',
-  'composer:providers',
-  'theme:register',
-  'commands:register',
-  'storage:kv',
-  'wire:routes',
-  'wire:override',
-  'hooks:core',
-  'harness:provider',
-  'db:own-tables',
-  'events:publish',
-] as const satisfies readonly PluginCapability[];
-
-/** Runtime vocabulary for {@link PluginLifecycleState}, shared with persistence decoders. */
-export const PLUGIN_LIFECYCLE_STATES = [
-  'discovered',
-  'validated',
-  'resolved',
-  'initialized',
-  'starting',
-  'active',
-  'degraded',
-  'stopping',
-  'disabled',
-  'unloaded',
-  'error',
-] as const satisfies readonly PluginLifecycleState[];
-
-const PLUGIN_LAYERS: ReadonlySet<string> = new Set<PluginLayer>([
-  'kernel',
-  'builtin',
-  'harness',
-  'user',
-  'override',
-]);
-
+const PLUGIN_LAYER_SET: ReadonlySet<string> = new Set(PLUGIN_LAYERS);
 const PLUGIN_CAPABILITY_SET: ReadonlySet<string> = new Set(PLUGIN_CAPABILITIES);
 
 function checked(
@@ -239,8 +173,8 @@ const pluginManifestSchema = v.looseObject({
   ),
   layer: v.optional(
     checked(
-      (value) => typeof value === 'string' && PLUGIN_LAYERS.has(value),
-      `layer must be one of ${[...PLUGIN_LAYERS].join(', ')}`,
+      (value) => typeof value === 'string' && PLUGIN_LAYER_SET.has(value),
+      `layer must be one of ${PLUGIN_LAYERS.join(', ')}`,
     ),
   ),
   priority: v.optional(
@@ -269,11 +203,38 @@ const pluginManifestSchema = v.looseObject({
   requires: v.optional(nonEmptyStringArraySchema('requires')),
   after: v.optional(nonEmptyStringArraySchema('after')),
   before: v.optional(nonEmptyStringArraySchema('before')),
+  description: v.optional(checked((value) => typeof value === 'string', 'description must be a string')),
+  server: v.optional(
+    checked(
+      (value) =>
+        typeof value === 'string' &&
+        value.trim() !== '' &&
+        !value.startsWith('/') &&
+        !/^[a-zA-Z]:[\\/]/.test(value) &&
+        !value.split(/[\\/]/).includes('..'),
+      'server must be a relative path inside the plugin root',
+    ),
+  ),
+  client: v.optional(
+    checked(
+      (value) => typeof value === 'string' && pluginDistAssetPath(value) !== null,
+      'client must be a relative path inside dist/',
+    ),
+  ),
+  styles: v.optional(
+    checked(
+      (value) => typeof value === 'string' && pluginDistAssetPath(value) !== null,
+      'styles must be a relative path inside dist/',
+    ),
+  ),
+  // Detailed settings validation runs via settingsSchemaProblems after parse so
+  // every problem is reported individually.
+  settingsSchema: v.optional(v.unknown()),
 });
 
 const pluginManifestObjectSchema = checked((value) => isRecord(value), 'manifest is not an object');
 
-/** Cheap structural validation used by discovery; the scaffold uses a template instead. */
+/** Shared manifest validation used by discovery, dev tooling, and scaffolds. */
 /** Type-guard form of {@link validatePluginManifest}: true when the value is usable as a manifest. */
 export function isPluginManifest(manifest: unknown): manifest is DirijenPluginManifest {
   return validatePluginManifest(manifest).length === 0;

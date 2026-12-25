@@ -1,11 +1,12 @@
 // shadcn/ui sheet (new-york) backed by native <dialog>.showModal().
 // Bottom sheets follow the visual viewport so soft keyboards never cover actions.
-// Shared geometry and the direct-form flex guard live in `lib/control-classes.ts`.
+// Shared lifecycle lives in `lib/modal-dialog.ts`; geometry in `lib/ui-geometry.ts`.
 import * as React from "react";
 import { X } from "@phosphor-icons/react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { BOTTOM_SHEET_SURFACE } from "../../lib/control-classes.ts";
+import { useModalDialog } from "../../lib/modal-dialog.ts";
+import { BOTTOM_SHEET_SURFACE, SHEET_SIDE_CLASSES } from "../../lib/ui-geometry.ts";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -22,14 +23,10 @@ const sheetVariants = cva(
   {
     variants: {
       side: {
-        bottom:
-          `top-auto ${BOTTOM_SHEET_SURFACE.bottom} left-0 right-0 m-0 w-full max-w-none rounded-t-xl rounded-b-none border-t border-border`,
-        responsive:
-          `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
-        right:
-          "top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-elev-panel",
-        left:
-          "top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] shadow-elev-3",
+        bottom: SHEET_SIDE_CLASSES.bottom,
+        responsive: SHEET_SIDE_CLASSES.responsive,
+        right: SHEET_SIDE_CLASSES.right,
+        left: SHEET_SIDE_CLASSES.left,
       },
     },
     defaultVariants: { side: "bottom" },
@@ -54,59 +51,20 @@ function Sheet({
   onCancel,
   ...props
 }: SheetProps) {
-  const ref = React.useRef<HTMLDialogElement>(null);
-  const returnFocusRef = React.useRef<HTMLElement | null>(null);
-  const titleId = React.useId();
-  const descriptionId = React.useId();
-  const onOpenChangeRef = React.useRef(onOpenChange);
-  onOpenChangeRef.current = onOpenChange;
-  const dismissibleRef = React.useRef(dismissible);
-  dismissibleRef.current = dismissible;
-  const close = React.useCallback(() => {
-    onOpenChangeRef.current(false);
-  }, []);
+  const {
+    dialogRef: ref,
+    titleId,
+    descriptionId,
+    close,
+    handleCancel,
+  } = useModalDialog({
+    open,
+    onOpenChange,
+    dismissible,
+    focusContainerSelector: "[data-sheet-drag-handle]",
+  });
 
-  React.useLayoutEffect(() => {
-    const node = ref.current;
-    if (!open || node === null) return;
-    if (!node.open) {
-      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      node.showModal();
-      if (
-        document.activeElement?.closest(
-          '[data-sheet-drag-handle]',
-        ) !== null
-      ) {
-        node.focus({ preventScroll: true });
-      }
-    }
-    let pointerDownTarget: EventTarget | null = null;
-    const handlePointerDown = (event: PointerEvent): void => {
-      pointerDownTarget = event.target;
-    };
-    const handleBackdropClick = (event: MouseEvent): void => {
-      const startedOnBackdrop = pointerDownTarget === node;
-      pointerDownTarget = null;
-      if (dismissibleRef.current && event.target === node && startedOnBackdrop) onOpenChangeRef.current(false);
-    };
-    node.addEventListener("pointerdown", handlePointerDown);
-    node.addEventListener("click", handleBackdropClick);
-    return () => {
-      node.removeEventListener("pointerdown", handlePointerDown);
-      node.removeEventListener("click", handleBackdropClick);
-      if (node.open) node.close();
-      const target = returnFocusRef.current;
-      if (target !== null && target.isConnected) {
-        returnFocusRef.current = null;
-        requestAnimationFrame(() => target.focus({ preventScroll: true }));
-      }
-    };
-  }, [open]);
-
-  const context = React.useMemo(
-    () => ({ close, titleId, descriptionId }),
-    [close, titleId, descriptionId],
-  );
+  const context = React.useMemo(() => ({ close, titleId, descriptionId }), [close, titleId, descriptionId]);
 
   if (!open) return null;
 
@@ -125,12 +83,7 @@ function Sheet({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       className={cn(sheetVariants({ side }), className)}
-      onCancel={(event) => {
-        onCancel?.(event);
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        if (dismissible) onOpenChange(false);
-      }}
+      onCancel={(event) => handleCancel(event, onCancel)}
       {...props}
     >
       <SheetContext.Provider value={context}>
@@ -183,7 +136,11 @@ function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
     <h2
       id={ctx?.titleId}
       data-slot="sheet-title"
-      className={cn("m-0 min-w-0 flex-1 select-none truncate text-foreground", 'type-dialog-title', className)}
+      className={cn(
+        "m-0 min-w-0 flex-1 select-none truncate text-foreground",
+        "type-dialog-title",
+        className,
+      )}
       {...props}
     />
   );
@@ -195,7 +152,7 @@ function SheetDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       id={ctx?.descriptionId}
       data-slot="sheet-description"
-      className={cn("m-0 text-muted-foreground", 'type-body-secondary', className)}
+      className={cn("m-0 text-muted-foreground", "type-body-secondary", className)}
       {...props}
     />
   );

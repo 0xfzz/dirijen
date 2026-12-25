@@ -7,13 +7,15 @@
  *
  * State: booted flag, last action/id/outcome, before/after status+enabled of
  * the acted plugin, removed-id list, persisted store records, context settings.
- * Bounds: three plugins (`core`, `needs`, `flaky`); `needs` starts persisted
- * disabled and `requires: ['core']`; `flaky`'s loader `onStart` throws; action
- * domains cover all three ids. `Date.now` is pinned to `0` so `persist()` is
- * deterministic (timestamps are not part of the checked behavior).
+ * Bounds: four plugins (`core`, persisted-disabled `needs` with `requires:
+ * ['core']`, `flaky` whose loader `onStart` throws, and boot-only `blocked`
+ * enabled with `requires: ['needs']`); action domains cover the three mutable
+ * ids (`blocked` is inspected at boot only to keep the FSM bounded). `Date.now`
+ * is pinned to `0` so `persist()` is deterministic (timestamps are not part of
+ * the checked behavior).
  * No constraints or symmetry reductions.
- * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch branch (`Bun.semver`
- * unavailable in TLA-ts's Node realm), `safeMode` (separate
+ * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch branch (covered in
+ * `lifecycle-guards.tla.ts`), `safeMode` (separate
  * `plugin-safemode.tla.ts`), `registerPlugin`, `reorder`, `shutdown`,
  * `onSettingsChange`, real module loading, disposer callbacks, HTTP transport.
  */
@@ -104,6 +106,22 @@ const plugins: readonly ResolvedPlugin[] = [
       capabilities: [],
     },
   }),
+  resolved({
+    id: 'blocked',
+    layer: 'user',
+    layerRank: 3,
+    priority: 0,
+    root: '/tmp/blocked',
+    source: 'user',
+    status: 'ok',
+    manifest: {
+      id: 'blocked',
+      displayName: 'Blocked By Disabled Dependency',
+      apiVersion: '*',
+      requires: ['needs'],
+      capabilities: [],
+    },
+  }),
 ];
 
 records.set('needs', {
@@ -167,7 +185,7 @@ let lastStatusBefore: StatusOrNone = 'none';
 let lastStatusAfter: StatusOrNone = 'none';
 let lastEnabledBefore = false;
 let lastEnabledAfter = false;
-const removed: Id[] = [];
+const removed: (Id | 'blocked')[] = [];
 
 export const boot = async () => {
   if (booted) return;
@@ -251,7 +269,7 @@ const isTerminal = (status: PluginLifecycleState): boolean =>
 
 export const bootedPluginsSettleToTerminal = () => {
   if (!booted) return true;
-  const ids: readonly Id[] = ['core', 'needs', 'flaky'];
+  const ids: readonly (Id | 'blocked')[] = ['core', 'needs', 'flaky', 'blocked'];
   for (const id of ids) {
     if (removed.includes(id)) continue;
     const status = manager.get(id).status;
@@ -265,8 +283,16 @@ export const successfulBootActivatesOthersWhileQuarantiningFlaky = () => {
   return (
     manager.get('core').status === 'active' &&
     manager.get('needs').status === 'disabled' &&
-    manager.get('flaky').status === 'error'
+    manager.get('flaky').status === 'error' &&
+    manager.get('blocked').status === 'error'
   );
+};
+
+export const blockedBootWithInactiveRequirementQuarantines = () => {
+  if (lastAction !== 'boot') return true;
+  if (!booted || removed.includes('blocked')) return true;
+  const snapshot = manager.get('blocked');
+  return snapshot.status === 'error' && (snapshot.lastError ?? '').includes("requires active plugin 'needs'");
 };
 
 export const flakyEnabledImpliesQuarantined = () => {

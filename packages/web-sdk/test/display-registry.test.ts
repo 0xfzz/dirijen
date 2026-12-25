@@ -7,8 +7,18 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDisplayAdapter, orderTranslators } from '../src/display/registry.ts';
-import type { DisplayInput, DisplayTranslator, DisplayUnit } from '../src/display/types.ts';
+import {
+  createDisplayAdapter,
+  createDisplayNodeRendererRegistry,
+  orderTranslators,
+} from '../src/display/registry.ts';
+import type {
+  DisplayErrorEvent,
+  DisplayInput,
+  DisplayNodeRenderer,
+  DisplayTranslator,
+  DisplayUnit,
+} from '../src/display/types.ts';
 
 function unit(sourcePluginId: string, title: string): DisplayUnit {
   return { id: `u:${sourcePluginId}`, sourcePluginId, title, body: { type: 'text', text: title } };
@@ -187,4 +197,135 @@ test('register() returns a working unsubscribe that leaves no translator behind'
   // Unsubscribing twice is harmless.
   unsubscribe();
   assert.equal(adapter.translate(input())?.title, 'base');
+});
+
+test('translator failures are reported through onError with pluginId and still fall through', () => {
+  const events: DisplayErrorEvent[] = [];
+  const builtIn: DisplayTranslator = {
+    id: 'builtin',
+    pluginId: 'builtin',
+    priority: 0,
+    translate: () => unit('builtin', 'safe'),
+  };
+  const exploding: DisplayTranslator = {
+    id: 'exploding',
+    pluginId: 'my-plugin',
+    priority: 10,
+    translate: () => {
+      throw new Error('plugin blew up');
+    },
+  };
+
+  const adapter = createDisplayAdapter([builtIn, exploding], {
+    onError: (event) => events.push(event),
+  });
+  const result = adapter.translate(input());
+  assert.equal(result?.title, 'safe');
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.pluginId, 'my-plugin');
+  assert.equal(events[0]?.error.message, 'plugin blew up');
+});
+
+test('adapter error listeners are unsubscribeable, isolated from throwing hooks, and explicit reporters also fire', () => {
+  const first: string[] = [];
+  const second: string[] = [];
+  const explicit: string[] = [];
+  const builtIn: DisplayTranslator = {
+    id: 'builtin',
+    pluginId: 'builtin',
+    priority: 0,
+    translate: () => unit('builtin', 'safe'),
+  };
+  const exploding: DisplayTranslator = {
+    id: 'exploding',
+    pluginId: 'my-plugin',
+    priority: 10,
+    translate: () => {
+      throw 'not an Error';
+    },
+  };
+  const adapter = createDisplayAdapter([builtIn, exploding]);
+  const addListener = adapter.addErrorListener;
+  assert.ok(addListener !== undefined);
+  const stopFirst = addListener.call(adapter, (event) => {
+    first.push(`${event.pluginId ?? ''}:${event.error.message}`);
+    throw new Error('listener failed');
+  });
+  const stopSecond = addListener.call(adapter, (event) => {
+    second.push(event.error.message);
+  });
+
+  assert.equal(
+    adapter.translate(input(), undefined, (event) => explicit.push(event.error.message))?.title,
+    'safe',
+  );
+  assert.deepEqual(first, ['my-plugin:not an Error']);
+  assert.deepEqual(second, ['not an Error']);
+  assert.deepEqual(explicit, ['not an Error']);
+
+  stopFirst();
+  stopSecond();
+  explicit.length = 0;
+  adapter.translate(input(), undefined, (event) => explicit.push(event.error.message));
+  assert.equal(first.length, 1);
+  assert.equal(second.length, 1);
+  assert.deepEqual(explicit, ['not an Error']);
+});
+
+test('node-renderer registry resolves by type, supports string/object registration, and restores prior renderers on unregister', () => {
+  const base: DisplayNodeRenderer = () => null;
+  const override: DisplayNodeRenderer = () => null;
+  const sparkline: DisplayNodeRenderer = () => null;
+  const registry = createDisplayNodeRendererRegistry({
+    text: { renderer: base, pluginId: 'builtin' },
+  });
+  assert.equal(registry.has('text'), true);
+  assert.equal(registry.get('text'), base);
+  assert.equal(registry.resolve('text')?.pluginId, 'builtin');
+  assert.equal(registry.has('missing'), false);
+  assert.equal(registry.get('missing'), undefined);
+  assert.deepEqual(registry.listTypes(), ['text']);
+
+  let notifications = 0;
+  const unsubscribe = registry.subscribe(() => {
+    notifications += 1;
+  });
+  const startVersion = registry.getSnapshot();
+  const stopSparkline = registry.register('sparkline', sparkline, {
+    pluginId: 'plugin-custom',
+  });
+  assert.equal(registry.has('sparkline'), true);
+  assert.equal(registry.get('sparkline'), sparkline);
+  assert.equal(registry.resolve('sparkline')?.pluginId, 'plugin-custom');
+  assert.equal(registry.getSnapshot(), startVersion + 1);
+  assert.equal(notifications, 1);
+  assert.deepEqual(registry.listTypes().sort(), ['sparkline', 'text']);
+
+  const stopOverride = registry.register('text', override, { pluginId: 'plugin-override' });
+  assert.equal(registry.get('text'), override);
+  assert.equal(registry.resolve('text')?.pluginId, 'plugin-override');
+  stopOverride();
+  stopOverride(); // Idempotent.
+  assert.equal(registry.get('text'), base);
+
+  stopSparkline();
+  stopSparkline();
+  assert.equal(registry.has('sparkline'), false);
+  assert.equal(notifications, 4);
+  unsubscribe();
+  const versionAfterUnsubscribe = registry.getSnapshot();
+  registry.register({ type: 'object-form', renderer: sparkline, pluginId: 'plugin-object' });
+  assert.equal(registry.resolve('object-form')?.pluginId, 'plugin-object');
+  assert.equal(registry.getSnapshot(), versionAfterUnsubscribe + 1);
+});
+
+test('node-renderer registries and their initial arrays are isolated from one another', () => {
+  const renderer: DisplayNodeRenderer = () => null;
+  const a = createDisplayNodeRendererRegistry([{ type: 'sparkline', renderer, pluginId: 'plugin-a' }]);
+  const b = createDisplayNodeRendererRegistry();
+  assert.equal(a.has('sparkline'), true);
+  assert.equal(b.has('sparkline'), false);
+  b.register('sparkline', renderer, { pluginId: 'plugin-b' });
+  assert.equal(a.resolve('sparkline')?.pluginId, 'plugin-a');
+  assert.equal(b.resolve('sparkline')?.pluginId, 'plugin-b');
 });

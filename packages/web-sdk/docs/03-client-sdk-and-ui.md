@@ -8,17 +8,17 @@ Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` 
 
 | Namespace | Methods / Purpose |
 |---|---|
-| `sdk.store` | Read-only reactive `HostStore` snapshots (`getSnapshot()`, `subscribe(listener)`) exposing `route`, `focusedScope`, `sessions`, `workspaces`, `panes`, `pendingAttention`, `activePane` |
-| `sdk.settings` | Reactive schema-validated plugin settings (`get()`, `patch(partial)`, `subscribe(fn)`) backed by `/api/plugins/:id/settings` |
-| `sdk.storage` | Capability-gated (`storage:kv`) client KV persistence (`get(key, scope?)`, `set(key, val, scope?)`, `delete(key, scope?)`, `subscribe(fn, scope?)`) backed by `/api/plugins/:id/kv` + `plugin.kv.updated` SSE |
-| `sdk.display` | `adapter` (`DisplayAdapter`), `registerTranslator(translator)` (automatically passes `sdk` as the 3rd translator argument) |
+| `sdk.store` | Read-only reactive `HostStore` (`getState()`, `subscribe(listener)`) exposing `sessions`, `archivedSessions`, `workspaces`, `panes`, `adapters`, `attention`, `route`, `focus`, `connectionStatus`, `loading`, and `serverCwd` |
+| `sdk.settings` | Reactive schema-validated plugin settings (`get()`, `update(partial)`, `subscribe(fn)`, `getSnapshot()`) backed by `/api/plugins/:id/settings` |
+| `sdk.storage` | Capability-gated (`storage:kv`) client KV persistence (`get(key, scope?)`, `getSync(key, scope?)`, `load(key, scope?)`, `isLoaded(key, scope?)`, `set(key, value, scope?)`, `delete(key, scope?)`, `subscribe(key, scope, listener)`) backed by `/api/plugins/:id/kv` + `plugin.kv.updated` SSE |
+| `sdk.display` | `adapter` (`DisplayAdapter`), `registerTranslator(translator)` (automatically passes `sdk` as the 3rd translator argument), `registerNodeRenderer(type, renderer, opts?)` (registers/overrides a display node renderer on the owning runtime, gated by `display:translate`) |
 | `sdk.ui` | `slot(slotId, item)` (or `registerSlotItem`), `panel(registration)` (routes to `ExtensionPoints.inspectorPanel`), `wrap(targetId, wrapper, opts?)`, `replace(targetId, component, opts?)`, `disable(targetId, opts?)`, `registerComponentOverride` |
 | `sdk.events` | `subscribe(listener)` over the host interface-C stream (only injected by hosts that own an event bus; dispose with the returned function). Items carry `stream: 'agent' \| 'runtime' \| 'plugin' \| 'pane'`; `pane.created` / `pane.updated` / `pane.deleted` frames describe saved panes, and `plugin.lifecycle` / `plugin.kv.updated` synchronize live state without polling |
-| `sdk.api` | `call(method, path, body?)` and `openSseStream(opts)` for plugin-owned server routes, reusing the host transport's auth/refresh/reconnect |
-| `sdk.client` | Typed interface-C domain slices (`sessions`, `workspaces`, `panes`, `attention`, `files`, `git`, `adapters`, `system`) backed by the host `WireClient` |
+| `sdk.api` | Optional host transport port: `call(request)` (or legacy `call(method, path, body?, asText?)`), `openSseStream(opts)`, and optional `openStream(path, opts?)` for plugin-owned server routes, reusing the host transport's auth/refresh/reconnect |
+| `sdk.client` | Optional narrow per-domain interface-C role ports (`sessions`, `workspaces`, `panes`, `attention`, `files`, `git`, `adapters`, `coordination`, `system`, `attachments`) exposing only each domain's methods; raw transport calls stay on `sdk.api` |
 | `sdk.scopes` | `active()`, `resolve(token, explicitScope?)`, `provide(token, scope, instance)` over the host hierarchical `ScopeTree` (`app -> workspace -> pane -> session -> textBuffer`) |
 | `sdk.commands` | `register(def, opts?)`, `intercept(commandId, fn, opts?)`, `execute(commandId, args?, explicitScope?)`, `list()` |
-| `sdk.keybindings` | `register({ commandId, keys, when?, order? })` bound to the global `KeybindingRegistry` |
+| `sdk.keybindings` | `register({ id?, commandId, key, args?, allowInInput?, when?, priority? })` bound to the global `KeybindingRegistry` |
 | `sdk.actions` | `contribute(spec, opts?)` targeting declarative `<ActionBar>` / `<ActionMenuItems>` locations (e.g., `composer.addMenu`, `composer.toolbar.left`, `composer.toolbar.right`, `sidebar.actions.menu`, `sidebar.footer.menu`, `session.item.menu`, `thread.header.menu`) |
 | `sdk.composer` | `interceptSubmit(handler, opts?)`, `loadPrompt(text, opts?)` (`mode?: 'replace' \| 'append' \| 'send'`, `onBusy?: 'queue' \| 'steer'`, `scope?: ScopeSnapshot`; resolves `TextBufferCapabilityToken` via `ScopeTree` before active fallback) |
 | `sdk.thread` | `addEventFolder({ id?, initial?, reduce })` (folds incoming SSE `StreamItem`s) |
@@ -31,11 +31,13 @@ Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` 
 
 ### React Context & Hooks (`@dirijen/web-sdk/client/plugins/react`)
 
-- **`<PluginProvider sdk>` / `usePluginSdk()`:** Provides the active `ClientPluginSdk` without manual prop plumbing.
+- **`<PluginProvider sdk>` / `usePluginSdk()` / `usePluginContext()` / `useOptionalPluginSdk()`:** Provides or reads the active `ClientPluginSdk` without manual prop plumbing.
 - **`<ScopeProvider scope={...}>` / `useScope()`:** Establishes a hierarchical `ScopeSnapshot` subtree in React and auto-registers DOM focus tracking for `ScopeTree`.
-- **`useHostStore(selector)` / `useHostStoreSlice(selector)`:** Subscribes a plugin component selectively to `HostStore` state.
+- **`useHostStore()` / `useHostStore(selector, isEqual?)`:** Subscribes a plugin component to the full `HostStore` snapshot or a selected slice via `useSyncExternalStore`.
 - **`useExtensionContributions(pointOrId, context?)`:** Subscribes to sorted, predicate-filtered contributions on any `ExtensionPoint`.
-- **`usePluginSettings<T>()` & `usePluginStorage<T>(key, { scope?, defaultValue, normalize? })`:** Optimistic, SSE-synchronized React state hooks over `sdk.settings` and `sdk.storage`.
+- **`useProvideScopedCapability` / `useScopedCapability`:** Provides or resolves a scoped capability for the active/targeted `ScopeTree` scope.
+- **`usePluginSettings()`:** Returns the optimistic `[settings, update]` tuple over `sdk.settings` (`update` maps to `sdk.settings.update`).
+- **`usePluginStorage<T>(key, { scope?, defaultValue, normalize })`:** Returns `[value, setValue, { loading, remove }]` over `sdk.storage`; `normalize` (required) validates/migrates untrusted persisted JSON and returns `undefined` to fall back to `defaultValue`.
 
 ### Right-sidebar inspector & overlay pages
 
@@ -58,9 +60,10 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 ## UI Extensibility (`src/ui/runtime/` & `src/client/plugins/`)
 
 - **`<ActionBar location="..." scope? ... />` & `<ActionMenuItems location="..." scope? />`:** Declarative host toolbars and dropdown menus rendering sorted `sdk.actions.contribute(...)` items and dispatching bound `CommandBus` commands on click.
-- **`<Slot id="..." context={...} fallback={...} alwaysRender? />`:** Renders registered plugin slot items sorted by `order` ascending (tie-broken by `id`), filtered by `when?.(context)`. Returns `null` when empty unless `alwaysRender` is set or `fallback` is supplied. Each plugin item renders inside `<PluginErrorBoundary>`.
+- **`<Slot id="..." context={...} fallback={...} alwaysRender? />`:** Renders registered plugin slot items sorted by `order` ascending (tie-broken by `id`), filtered by `when?.(context)`. Returns `null` when empty unless `alwaysRender` is set or a static/context-aware `fallback` is supplied. Each plugin item renders inside `<PluginErrorBoundary>`.
+- **Extension points (`ExtensionPoints`):** Built-in prompt-reference kinds are a single declarative table covering `file`, `directory`, `selection`, `git-diff`, `session`, `agent-session`, and `agent-profile`; plugins can register additional kinds and UI surfaces. Component override precedence is `priority` descending, then shared plugin layer rank (`PLUGIN_LAYER_RANK`/`LAYER_RANK`/`pluginLayerRank`), then `pluginId`.
 - **`<Overridable id="..." props={...} fallback={(props) => <JSX />} />`:**
-  - Composes overrides registered for `id` sorted by `priority` descending (tie-broken by `pluginId`):
+  - Composes overrides registered for `id` sorted by `priority` descending, then shared layer rank (`PLUGIN_LAYER_RANK`), then `pluginId`:
   - `mode: 'disable'` suppresses rendering (returns `null`).
   - `mode: 'replace'` substitutes the highest-priority replacement component.
   - `mode: 'wrap'` nests wrappers outermost-first; each wrapper receives `{ Original, ...props }` where `<Original {...nextProps} />` delegates to the next override down the chain and ultimately to the host fallback.
@@ -73,14 +76,17 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
 
 - **`api/` (`WireClient`):** Typed HTTP/SSE ports (`adapters`, `attachments`, `attention`, `auth`, `coordination`, `events`, `files`, `git`, `logs`, `panes`, `plugins`, `policy`, `sessions`, `system`, `workspaces`).
 - **`runtime/`:** `createHttpTransport`, `WireError`, `describeError`, `createBrowserStorage`, `responsive` (`isCompactViewport`), `shell-layout` persistence.
+- **`plugins/runtime.ts` (`createClientRuntime`):** Headless per-host container for host store, scopes, capability grants, settings/storage access, extension points, UI overrides/slots, display enhancers/node renderers, theme layers, errors, composer queues, motion, storage/transport ports, clock, and deterministic IDs. `ClientRuntimeProvider` / `useClientRuntime()` / `useOptionalClientRuntime()` from `@dirijen/web-sdk/client/plugins/react` inject one runtime per React host; `createClientRuntime({ displayNodeRenderers })` accepts initial node renderers and `dispose()` releases runtime-owned listeners/registrations without touching other runtimes.
 - **`hooks/*` (`@dirijen/web-sdk/client/hooks` / `@dirijen/web-sdk/client/hooks/*`):** React hooks (`useCompactViewport`, `useTouchOrCompact`, `useContainerSplit`, `useKeyboardCollapseViewport`, `useShellLayout`, `useVisualViewportSync`).
 
 ## UI Kit (`@dirijen/web-sdk/ui`)
 
 Exports the shared Dirijen design system:
 
-- **Atoms — 24 primitives (`src/ui/components/ui/`):** `Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Collapsible`, `Dialog`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip`. (`AgentAvatar` keeps a compatibility re-export shim here; its implementation is a shared organism.)
-- **Molecules (`src/ui/components/`):** `ChoiceChips`, `CopyButton`, `EmptyState`, `FactList`, `Field`, `IconButton`, `ListFrame`, `MediaFrame`, `MediaStage`, `OptionListItem`, `PaneHeading`, `SearchInput`, `SegmentedControl`, `StandalonePageTemplate`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`), `WorkbenchAlert`, `WorkbenchMetaBar`, `WorkbenchToolbar`.
+- **Atoms — 27 files (`src/ui/components/ui/`):** 26 live primitives — `Alert`, `Badge`, `Button`, `Card`, `Checkbox`, `Collapsible` (also exporting `AnimatedCollapsibleContent`), `Dialog`, `DirijenMark`, `DropdownMenu`, `Input`, `Kbd`, `Label`, `LiveAppear`, `Popover`, `RadioGroup`, `ScrollArea`, `Select`, `Separator`, `Sheet`, `Skeleton`, `SvgCanvas`, `Switch`, `Tabs`, `Textarea`, `Toast`, `Tooltip` — plus `agent-avatar.tsx`, a compatibility re-export shim for the shared organism `AgentAvatar`.
+- **Transcript motion primitives:** `AnimatedCollapsibleContent` animates disclosure open/close with `--duration-normal`/`--ease-enter` (initial open renders static; closing unmounts after the transition, or immediately when motion is off). `LiveAppear` fades/translates a block only when `live` is true and suppresses replays for a stable `appearKey` across virtualized remounts; stable keys (per-session thinking identity, tool `block.id`) keep streamed updates and status changes from re-animating. Both gate on the host's persisted `html[data-animations="off"]` setting (`dirijen-web:animations`) and OS `prefers-reduced-motion` via the exported `useMotionEnabled()` hook, reacting live to either change. Shared classes/keyframes (`ui-collapsible-animated`, `ui-live-enter`, `ui-status-swap`, `ui-progress-sheen`, `ui-media-fade`) live in host `globals.css` (global reset) and as tree-shaken Tailwind `@utility`/`@theme` entries in `styles/plugin-tokens.css` (each utility gates itself), so both `html[data-animations="off"]` and `prefers-reduced-motion` disable them. Thinking generations and tool-call cards wrap in `LiveAppear`.
+- **Canonical tool presentation & media contracts:** `@dirijen/web-sdk` re-exports `ToolActivity`, `ToolContent`, `ToolMediaRef`, `ToolOperation`, `TOOL_OPERATIONS`, and `mergeToolActivity` from `@dirijen/protocol`. The host selects operation-specific bodies from canonical `activity.operation` and only falls back to legacy vendor heuristics when `block.activity` is absent. Media content is always a `ToolMediaRef` served from the auth-protected immutable route `/api/media/:id`; `ToolMediaGallery` renders thumbnails + a native-dialog lightbox with broken-image/loading states, and workspace image reads fall back to the session file download URL when no media ref exists.
+- **Molecules (`src/ui/components/`):** `ChoiceChipGroup`, `CopyButton`, `EmptyState`, `FactList`, `Field` (`useFieldControl`), `IconButton`, `InspectorSection`, `ListFrame`, `MediaFrame`, `MediaStage`, `OptionListItem`, `PaneHeading`, `SearchInput`, `SegmentedControl`, `StandalonePageTemplate`, `StatusBadge` (+ `StatusDot`, `StatusGlyph`, `StatusTone`, `sessionTone`), `WorkbenchAlert`, `WorkbenchMetaBar`, `WorkbenchToolbar`.
 - **Remote workbench contract:** `StandalonePageTemplate` supports `layout: 'document' | 'workbench'` (workbench pins `h-dvh min-h-0 overflow-hidden`, adds `@container/workbench`, a toolbar slot, skip link, and `<main>`). `WorkbenchToolbar` lays out leading/primary/actions as one row at `>= 640px` of the workbench container and stacks session/action rows below that (driven by the named container, not viewport `compact:` rules). `WorkbenchMetaBar` is the `min-h-9` metadata strip, `MediaStage` is the `bg-muted/20` pedestal with a shared hint badge slot, `MediaFrame` attaches the host previewer frame (`rounded-lg border border-border bg-background shadow-elev-1`) to the media child, and `WorkbenchAlert` is the single prioritized compact alert region.
 - **Shared organisms (`src/ui/components/composed/`):** `AgentAvatar`, `AttachmentStrip`, `FolderBrowser`, `SchemaSettingsForm`, `ToastProvider` (`useToast`).
 - **Utilities:** `@dirijen/web-sdk/ui/utils` (`cn`, `resolvePortalContainer`) and `@dirijen/web-sdk/ui/format` (`shortPath`, `folderName`, `formatRelativeTime`, `deriveTitleFromText`, `copyToClipboard`).

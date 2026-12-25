@@ -22,6 +22,11 @@ const PRIVILEGED_CAPABILITIES: ReadonlySet<PluginCapability> = new Set<PluginCap
   // trusted sources may hold it, and untrusted plugins keep the scoped KV/
   // settings surface instead.
   'db:own-tables',
+  // Host I/O ports execute host binaries, touch the host filesystem, and open
+  // loopback/websocket connections; never granted to untrusted sources.
+  'host:process',
+  'host:fs',
+  'host:net',
 ]);
 
 /** Tiers whose declarations the host trusts verbatim. */

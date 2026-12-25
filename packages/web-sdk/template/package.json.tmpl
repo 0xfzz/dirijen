@@ -1,9 +1,9 @@
 {
-  "name": "@dirijen-plugins/{{name}}",
-  "version": "0.1.0",
+  "name": "@dirijen-plugins/{{id}}",
+  "version": "{{packageVersion}}",
   "type": "module",
   "engines": {
-    "bun": ">=1.5.0"
+    "bun": "{{bunEngine}}"
   },
   "scripts": {
     "build": "bun build.mjs",
@@ -18,22 +18,22 @@
     "id": "{{id}}",
     "displayName": "{{displayName}}",
     "description": "A Dirijen plugin.",
-    "apiVersion": "^1.0.0",
+    "apiVersion": "{{apiVersion}}",
     "layer": "user",
     "priority": 100,
     "server": "./dist/server.js",
     "client": "./dist/client.js",
     "styles": "./dist/styles.css",
-    "capabilities": ["display:translate", "ui:slots"]
+    "capabilities": ["display:translate", "ui:slots", "storage:kv"]
   },
   "peerDependencies": {
-    "@dirijen/web-sdk": "^0.1.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "@dirijen/web-sdk": "{{webSdkRange}}",
+    "react": "{{reactRange}}",
+    "react-dom": "{{reactDomRange}}"
   },
   "devDependencies": {
-    "@dirijen/web-sdk": "^0.1.0",
-    "@types/bun": "^1.5.0",
-    "typescript": "^7.1.2"
+    "@dirijen/web-sdk": "{{webSdkRange}}",
+    "@types/bun": "{{typesBunRange}}",
+    "typescript": "{{typescriptRange}}"
   }
 }

@@ -5,7 +5,8 @@
  * `packages/web-sdk/src/client/runtime/wire-error.ts` (`WireError`),
  * `src/client/runtime/errors.ts` (`describeError`), plus the Valibot wire
  * decoders exported by `wire-ui-schemas.ts`, `wire-core-schemas.ts`,
- * `wire-domain-schemas.ts`, and `wire-feature-schemas.ts`.
+ * `wire-domain-schemas.ts`, and `wire-feature-schemas.ts`. Those modules all
+ * consume the shared primitives/vocabulary schemas from `wire-primitives.ts`.
  *
  * State: `lastCase` selects one of 23 schema fixture scenarios; `caseHolds`
  * records the evaluated result (one-time evaluation from the initial state).
@@ -680,6 +681,14 @@ const evaluate = (id: CaseId): boolean => {
         .preview &&
       pluginInstallDecoder({ plugin: pluginPreview(), restartRequired: false }).plugin.id === 'p1' &&
       throwsDecode(pluginListDecoder, { plugins: [{ id: 'p1' }], safeMode: false }) &&
+      throwsDecode(pluginListDecoder, {
+        plugins: [{ ...pluginSnapshot(), layer: 'unknown-layer' }],
+        safeMode: false,
+      }) &&
+      throwsDecode(pluginListDecoder, {
+        plugins: [{ ...pluginSnapshot(), sourceType: 'unknown-source' }],
+        safeMode: false,
+      }) &&
       throwsDecode(pluginToggleDecoder, { plugin: pluginSnapshot() }) &&
       throwsDecode(pluginInstallPreviewDecoder, {
         plugin: pluginPreview(),
@@ -771,6 +780,8 @@ const evaluate = (id: CaseId): boolean => {
     const event = coordEvent();
     return (
       coordinationCatalogDecoder({ entries: [profile] }).entries.length === 1 &&
+      coordinationCatalogDecoder({ entries: [{ ...profile, source: 'team' }] }).entries[0]?.source ===
+        'team' &&
       coordinationCatalogGetDecoder({ entry: profile, profile: null }).entry?.id === 'cp' &&
       coordinationRecommendDecoder({ recommendations: [profile] }).recommendations.length === 1 &&
       coordinationDiscoverDecoder({ adapters: [] }).adapters.length === 0 &&

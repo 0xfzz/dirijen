@@ -15,12 +15,20 @@
  * Exclusions: default sort's `localeCompare` tie-break, `dedupeById: false`,
  * `when` context filtering / error reporting, point catalog lookup, listener
  * unsubscription, dynamic contribution in an action (setup is top-level).
+ * Shared `PLUGIN_LAYER_RANK`/`LAYER_RANK` identity and `pluginLayerRank`
+ * fallback are checked once in `priorityAndLayerDedupeHolds`.
  */
-import { createExtensionPoint } from '../src/shared/extension-registry.ts';
+import { PLUGIN_LAYER_RANK } from '../src/plugins/manifest.ts';
+import {
+  createExtensionPointRegistry,
+  LAYER_RANK,
+  pluginLayerRank,
+} from '../src/shared/extension-registry.ts';
 
 type Spec = { readonly tag: string };
 
-const point = createExtensionPoint<Spec>({
+const registry = createExtensionPointRegistry({ onCollision: 'error' });
+const point = registry.create<Spec>({
   id: 'formal.extension-registry.point',
   dedupeById: true,
   sort: (a, b) =>
@@ -155,10 +163,57 @@ const resolutionIs = (
   return !hasWinner && !hasLoser;
 };
 
+const sharedLayerRankHolds =
+  LAYER_RANK === PLUGIN_LAYER_RANK &&
+  pluginLayerRank('kernel') === PLUGIN_LAYER_RANK.kernel &&
+  pluginLayerRank('builtin') === PLUGIN_LAYER_RANK.builtin &&
+  pluginLayerRank('harness') === PLUGIN_LAYER_RANK.harness &&
+  pluginLayerRank('user') === PLUGIN_LAYER_RANK.user &&
+  pluginLayerRank('override') === PLUGIN_LAYER_RANK.override &&
+  pluginLayerRank('unknown-layer') === PLUGIN_LAYER_RANK.user;
+
 export const priorityAndLayerDedupeHolds = () =>
+  sharedLayerRankHolds &&
   resolutionIs('x-high', 'x-low', xHighDisposed, xLowDisposed) &&
   resolutionIs('y-user', 'y-builtin', yUserDisposed, yBuiltinDisposed) &&
   resolutionIs('z-new', 'z-old', zNewDisposed, zOldDisposed);
+
+// Catalog ownership: same-id point creation is a deterministic collision, and
+// separate runtimes/catalogs can each own the same descriptor id independently.
+const collisionRegistry = createExtensionPointRegistry({ onCollision: 'error' });
+const replaceRegistry = createExtensionPointRegistry({ onCollision: 'replace' });
+const descriptor = { id: 'formal.extension-registry.collision', dedupeById: true };
+const firstPoint = collisionRegistry.create<Spec>(descriptor);
+let duplicateThrew = false;
+try {
+  collisionRegistry.create<Spec>(descriptor);
+} catch (error) {
+  duplicateThrew =
+    error instanceof Error &&
+    error.message === 'Extension point "formal.extension-registry.collision" is already registered';
+}
+const replaceRegistryPoint = replaceRegistry.create<Spec>(descriptor);
+const replacedPoint = replaceRegistry.create<Spec>(descriptor);
+const otherRegistry = createExtensionPointRegistry({ onCollision: 'error' });
+const isolatedPoint = otherRegistry.create<Spec>(descriptor);
+const isolationSnapshot = {
+  duplicateThrew,
+  sameRegistryLookup: collisionRegistry.get(descriptor.id) === firstPoint,
+  replaceChangesPoint:
+    replacedPoint !== replaceRegistryPoint && replaceRegistry.get(descriptor.id) === replacedPoint,
+  otherRegistrySeparate: isolatedPoint !== firstPoint && otherRegistry.get(descriptor.id) === isolatedPoint,
+  firstStillLive: firstPoint.getSnapshot() === 0,
+};
+collisionRegistry.dispose();
+replaceRegistry.dispose();
+otherRegistry.dispose();
+
+export const registryCollisionPolicyHolds = () =>
+  isolationSnapshot.duplicateThrew &&
+  isolationSnapshot.sameRegistryLookup &&
+  isolationSnapshot.replaceChangesPoint &&
+  isolationSnapshot.otherRegistrySeparate &&
+  isolationSnapshot.firstStillLive;
 
 export const disposeIsIdempotent = () => {
   if (!xHighDisposed) return true;

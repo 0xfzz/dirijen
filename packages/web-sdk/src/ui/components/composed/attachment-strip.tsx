@@ -12,6 +12,12 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
+import {
+  assetMimeTypeFor,
+  classifyFile,
+  type FileKind,
+  languageFromPath,
+} from '../../../contracts/file-kind.ts';
 import { formatFileSize } from '../../lib/format.ts';
 import { cn } from '../../lib/utils.ts';
 import { Badge } from '../ui/badge.tsx';
@@ -37,13 +43,29 @@ export interface AttachmentStripProps {
   className?: string | undefined;
 }
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|svg|bmp|ico)$/i;
-const CODE_EXT_RE = /\.(tsx?|jsx?|py|rs|go|java|rb|sh|css|html|json|ya?ml|toml|sql|xml)$/i;
-const TEXT_EXT_RE = /\.(txt|md|mdx|log|rst)$/i;
+const PLAIN_TEXT_LANGUAGES = new Set(['text', 'txt', 'log', 'md', 'mdx', 'rst']);
+
+function effectiveMediaType(item: Pick<AttachmentStripItem, 'name' | 'mediaType'>): string {
+  const declared = item.mediaType?.trim();
+  return declared !== undefined && declared !== '' ? declared : assetMimeTypeFor(item.name);
+}
+
+/** Canonical attachment classification backed by `contracts/file-kind.ts`. */
+export function attachmentFileKind(item: Pick<AttachmentStripItem, 'name' | 'mediaType'>): FileKind {
+  const classified = classifyFile(item.name);
+  if (classified !== 'binary') return classified;
+  const mime = effectiveMediaType(item).toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (mime === 'application/pdf') return 'pdf';
+  if (mime === 'text/csv') return 'csv';
+  if (mime.startsWith('text/') || mime.startsWith('application/json') || mime.startsWith('application/xml')) {
+    return 'text';
+  }
+  return classified;
+}
 
 export function isImageAttachment(item: Pick<AttachmentStripItem, 'name' | 'mediaType'>): boolean {
-  if (item.mediaType?.startsWith('image/')) return true;
-  return IMAGE_EXT_RE.test(item.name);
+  return attachmentFileKind(item) === 'image';
 }
 
 function fileExtensionLabel(item: Pick<AttachmentStripItem, 'name' | 'mediaType'>): string {
@@ -60,18 +82,18 @@ export function renderFileGlyph(
   size = 18,
   className?: string,
 ) {
-  if (isImageAttachment(item)) return <ImageIcon size={size} className={className} aria-hidden="true" />;
-  if (item.mediaType === 'application/pdf' || /\.pdf$/i.test(item.name)) {
-    return <FilePdf size={size} className={className} aria-hidden="true" />;
-  }
-  if (item.mediaType === 'text/csv' || /\.csv$/i.test(item.name)) {
-    return <FileCsv size={size} className={className} aria-hidden="true" />;
-  }
-  if (CODE_EXT_RE.test(item.name) || item.mediaType === 'application/json') {
-    return <FileCode size={size} className={className} aria-hidden="true" />;
-  }
-  if (TEXT_EXT_RE.test(item.name) || item.mediaType?.startsWith('text/')) {
-    return <FileText size={size} className={className} aria-hidden="true" />;
+  const kind = attachmentFileKind(item);
+  if (kind === 'image') return <ImageIcon size={size} className={className} aria-hidden="true" />;
+  if (kind === 'pdf') return <FilePdf size={size} className={className} aria-hidden="true" />;
+  if (kind === 'csv') return <FileCsv size={size} className={className} aria-hidden="true" />;
+  if (kind === 'markdown') return <FileText size={size} className={className} aria-hidden="true" />;
+  if (kind === 'text') {
+    const language = languageFromPath(item.name);
+    return PLAIN_TEXT_LANGUAGES.has(language) ? (
+      <FileText size={size} className={className} aria-hidden="true" />
+    ) : (
+      <FileCode size={size} className={className} aria-hidden="true" />
+    );
   }
   return <File size={size} className={className} aria-hidden="true" />;
 }

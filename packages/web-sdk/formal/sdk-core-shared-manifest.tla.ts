@@ -1,11 +1,12 @@
 /**
  * DIRECT — exercises `packages/web-sdk/src/shared/primitives.ts`
- * (`clamp`, `formatIdentifierLabel`, `isRecord`), `packages/web-sdk/src/shared/http-error.ts`
+ * (`clamp`, `formatIdentifierLabel`, `isRecord`, `fnv1a32`, `fnv1a32Hex`),
+ * `packages/web-sdk/src/shared/http-error.ts`
  * (`HttpError` fields/name/inheritance), and `packages/web-sdk/src/adapters/manifest.ts`
  * (`validateAdapterManifest`, `isAdapterManifest`, `defineDirijenAdapterManifest`,
  * `ADAPTER_SOURCE_RANK`).
  *
- * State: `lastCase` selects one of 22 fixture scenarios; `caseHolds` records
+ * State: `lastCase` selects one of 23 fixture scenarios; `caseHolds` records
  * the evaluated result.
  * Bounds: fixed literal fixtures and manifest objects.
  * Properties: clamp bounds/non-finite fallback, identifier label title-casing,
@@ -26,7 +27,7 @@ import {
   validateAdapterManifest,
 } from '../src/adapters/manifest.ts';
 import { HttpError } from '../src/shared/http-error.ts';
-import { clamp, formatIdentifierLabel, isRecord } from '../src/shared/primitives.ts';
+import { clamp, fnv1a32, fnv1a32Hex, formatIdentifierLabel, isRecord } from '../src/shared/primitives.ts';
 
 type CaseId =
   | 'clamp_bounds'
@@ -34,6 +35,8 @@ type CaseId =
   | 'label_titlecase'
   | 'label_empty'
   | 'is_record'
+  | 'fnv1a32_vectors'
+  | 'fnv1a32_hex'
   | 'http_error_fields'
   | 'http_error_optional'
   | 'manifest_identity'
@@ -104,6 +107,12 @@ const evaluate = (id: CaseId): boolean => {
       !isRecord('value') &&
       !isRecord(3)
     );
+  }
+  if (id === 'fnv1a32_vectors') {
+    return fnv1a32('') === 0x811c9dc5 && fnv1a32('a') === 0xe40c292c && fnv1a32('foobar') === 0xbf9cf968;
+  }
+  if (id === 'fnv1a32_hex') {
+    return fnv1a32Hex('') === '811c9dc5' && fnv1a32Hex('foobar') === 'bf9cf968';
   }
   if (id === 'http_error_fields') {
     const error = new HttpError(409, 'INVALID_STATE', 'cannot enable', 'fix it', { 'retry-after': '1' });
