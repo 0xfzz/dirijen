@@ -1,9 +1,11 @@
 /**
  * MODELED — mirrors the `rpc.exited` handler and active-turn ordering in
- * `packages/adapter-pi/src/pi-session.ts` (`send`'s activeTurn lifecycle,
- * `rpc.exited.then` pushes fatal error + `turn.completed`, then `queue.fail`).
- * Transport/Effect imports block direct loading, so the exit timing is
- * abstracted here. Complements `session-open.tla.ts` (bootstrap exits).
+ * `packages/adapter-pi/src/pi-session.ts` (`send`'s activeTurn lifecycle),
+ * `pi-event-channel.ts` (active/idle queue failure), and `pi-turn-state.ts`
+ * (`markExited`/`markActiveTurnSettled`): `rpc.exited.then` pushes fatal error
+ * + `turn.completed`, then fails the queue. Transport/Effect imports block
+ * direct loading, so the exit timing is abstracted here. Complements
+ * `session-open.tla.ts` (bootstrap exits).
  *
  * State: `activePhase` (`idle|prompt_pending|streaming`), `exited`,
  * `exitHadActiveTurn`, `queueFailed`, `queueState`, `lastNext`, `sendOutcome`.

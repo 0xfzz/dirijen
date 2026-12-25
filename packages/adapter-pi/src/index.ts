@@ -7,14 +7,18 @@ import {
   normalizeLaunchEnv,
   withLaunchEnv,
 } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 import { createPiAdapter, PI_RPC_ARGV } from './pi.ts';
 
+export { PI_DESCRIPTOR } from './descriptor.ts';
 export { createPiAdapter, PI_RPC_ARGV, type PiAdapterOptions } from './pi.ts';
 export {
   classifyFailure,
   createPiEventState,
   eventsFromPiRecord,
   type PiEventState,
+  piToolFormats,
+  piTools,
   toolKindFor,
 } from './pi-events.ts';
 export { foldPiTranscript, readPiHistory } from './pi-history.ts';
@@ -40,7 +44,7 @@ export interface PiLaunchOptions extends AdapterLaunchOptions {
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: PiLaunchOptions = {}): AgentAdapter {
   const argv = [
-    options.binary ?? PI_RPC_ARGV[0] ?? 'pi',
+    options.binary ?? PI_RPC_ARGV[0] ?? PI_DESCRIPTOR.binary,
     ...PI_RPC_ARGV.slice(1),
     ...(options.extraArgs ?? []),
   ];
@@ -51,8 +55,8 @@ export function createAdapter(options: PiLaunchOptions = {}): AgentAdapter {
   });
   const baseEnv = normalizeLaunchEnv(options.env) ?? {};
   const env: Record<string, string> = { ...baseEnv };
-  if (options.agentDir?.trim()) env['PI_CODING_AGENT_DIR'] = options.agentDir.trim();
-  if (options.sessionDir?.trim()) env['PI_CODING_AGENT_SESSION_DIR'] = options.sessionDir.trim();
+  if (options.agentDir?.trim()) env[PI_DESCRIPTOR.env.agentDir] = options.agentDir.trim();
+  if (options.sessionDir?.trim()) env[PI_DESCRIPTOR.env.sessionDir] = options.sessionDir.trim();
   return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 

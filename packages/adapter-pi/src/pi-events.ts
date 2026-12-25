@@ -3,8 +3,26 @@
  * Dirijen `AgentEvent[]`.
  */
 
-import { classifyFailureMessage, extractTextBlocks, isRecord, num, str } from '@dirijen/harness-kit';
-import type { AgentEvent, ConfigOption, ToolKind, ToolLocation, Usage } from '@dirijen/protocol/adapter';
+import {
+  classifyFailureMessage,
+  extractTextBlocks,
+  extractToolContent,
+  isRecord,
+  normalizeToolEvent,
+  num,
+  str,
+  type ToolNormalizerSpec,
+  type ToolPayloadFormat,
+} from '@dirijen/harness-kit';
+import {
+  type AgentEvent,
+  type ConfigOption,
+  formatMcpToolName,
+  isMcpToolName,
+  type ToolKind,
+  type ToolLocation,
+  type Usage,
+} from '@dirijen/protocol/adapter';
 
 export interface PiEventState {
   turnStarted: boolean;
@@ -42,21 +60,31 @@ export function resetTurnState(state: PiEventState): void {
 
 export const classifyFailure = classifyFailureMessage;
 
-const TOOL_KIND_BY_NAME: Readonly<Record<string, ToolKind>> = {
-  read: 'read',
-  ls: 'read',
-  find: 'read',
-  grep: 'search',
-  edit: 'edit',
-  write: 'edit',
-  bash: 'execute',
-  powershell: 'execute',
+const PI_NATIVE_TOOLS: Readonly<
+  Record<
+    string,
+    {
+      kind: ToolKind;
+      operation: 'read' | 'list' | 'search' | 'edit' | 'write' | 'shell';
+      label: string;
+    }
+  >
+> = {
+  read: { kind: 'read', operation: 'read', label: 'Read' },
+  ls: { kind: 'read', operation: 'list', label: 'List' },
+  find: { kind: 'read', operation: 'search', label: 'Find' },
+  grep: { kind: 'search', operation: 'search', label: 'Search' },
+  edit: { kind: 'edit', operation: 'edit', label: 'Edit' },
+  write: { kind: 'edit', operation: 'write', label: 'Write' },
+  bash: { kind: 'execute', operation: 'shell', label: 'Shell' },
+  powershell: { kind: 'execute', operation: 'shell', label: 'Shell' },
 };
 
 export function toolKindFor(name: string): ToolKind {
   // hasOwn, not a plain index: inherited Object.prototype keys ("toString",
   // "constructor", ...) are not tool names and must fall back to 'other'.
-  return (Object.hasOwn(TOOL_KIND_BY_NAME, name) ? TOOL_KIND_BY_NAME[name] : undefined) ?? 'other';
+  const entry = Object.hasOwn(PI_NATIVE_TOOLS, name) ? PI_NATIVE_TOOLS[name] : undefined;
+  return entry?.kind ?? 'other';
 }
 
 export function toolLocationsFor(args: unknown): ToolLocation[] | undefined {
@@ -66,6 +94,50 @@ export function toolLocationsFor(args: unknown): ToolLocation[] | undefined {
   const line = num(args['offset']) ?? num(args['line']) ?? num(args['startLine']);
   return [line !== undefined ? { path, line } : { path }];
 }
+
+/**
+ * Pi tool payload aliases. Pi's own tools use `path`, `oldText`, `newText`,
+ * `content`, `offset`/`line`, `pattern`, `glob`, and `command`; keep the
+ * adapter's own table so the generic harness defaults cannot change it.
+ */
+export const piToolFormats: readonly ToolPayloadFormat[] = [
+  {
+    name: 'pi',
+    keys: {
+      path: ['path', 'file_path'],
+      oldText: ['oldText', 'old_string', 'oldString'],
+      newText: ['newText', 'new_string', 'newString'],
+      writeContent: ['content'],
+      diffText: ['diff', 'patch', 'patchText', 'unified'],
+    },
+    subjectKeys: {
+      path: ['path', 'file_path'],
+      command: ['command'],
+      query: ['pattern', 'query'],
+      searchPath: ['path', 'directory'],
+      glob: ['glob'],
+      url: ['url'],
+      agentId: ['agentId', 'agent_id', 'subagent_type'],
+      agentTitle: ['description', 'title', 'prompt'],
+      question: ['question'],
+      questions: ['questions'],
+      listPath: ['path', 'directory'],
+    },
+  },
+];
+
+/** Pi's native tool-name/kind mapping onto canonical tool activity. */
+export const piTools: ToolNormalizerSpec = {
+  formats: piToolFormats,
+  classify({ name }) {
+    if (isMcpToolName(name)) {
+      return { operation: 'mcp', label: formatMcpToolName(name) ?? name.trim() };
+    }
+    const entry = Object.hasOwn(PI_NATIVE_TOOLS, name) ? PI_NATIVE_TOOLS[name] : undefined;
+    if (entry) return { operation: entry.operation, label: entry.label };
+    return undefined;
+  },
+};
 
 export function extractContentText(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
@@ -226,16 +298,18 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
   tool_execution_end: (record) => {
     const id = str(record['toolCallId']) ?? '';
     const isError = record['isError'] === true;
-    const text = extractContentText(record['result']);
+    const rawResult = record['result'];
+    const text = extractContentText(rawResult);
+    const hasMedia = extractToolContent(rawResult).some((item) => item.type === 'media');
     return [
       {
         type: 'tool.result',
         id,
         status: isError ? 'failed' : 'ok',
-        ...(text !== undefined
+        ...(!hasMedia && text !== undefined
           ? { result: text }
-          : record['result'] !== undefined
-            ? { result: record['result'] }
+          : rawResult !== undefined
+            ? { result: rawResult }
             : {}),
       },
     ];
@@ -345,7 +419,7 @@ export function eventsFromPiRecord(record: Record<string, unknown>, state: PiEve
   if (!type) return [];
 
   const mapper = Object.hasOwn(PI_RECORD_MAPPERS, type) ? PI_RECORD_MAPPERS[type] : undefined;
-  if (mapper) return mapper(record, state);
+  if (mapper) return mapper(record, state).map((event) => normalizeToolEvent(event, piTools));
   if (SILENT_EVENTS.has(type)) return [];
   return [{ type: 'raw', transport: 'pi-rpc', payload: record }];
 }

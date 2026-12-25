@@ -1,7 +1,8 @@
 /**
  * MODELED — mirrors the Pi session bootstrap in
- * `packages/adapter-pi/src/pi-session.ts` (`openPiSession`): spawn, mandatory
- * `get_state`, best-effort catalog requests (`get_available_models`,
+ * `packages/adapter-pi/src/pi-session.ts` (`openPiSession` facade) and
+ * `packages/adapter-pi/src/pi-session-setup.ts` (launch argv/commands): spawn,
+ * mandatory `get_state`, best-effort catalog requests (`get_available_models`,
  * `get_available_thinking_levels`, `get_commands`), session-id validation, and
  * failure cleanup (`rpc.close`). The module imports `@dirijen/harness-kit` /
  * Effect-backed transport whose Node built-ins TLA-ts cannot load, so the

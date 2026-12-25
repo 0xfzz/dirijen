@@ -31,7 +31,6 @@ let toolTimer = null;
 let abortTimer = null;
 let abortPending = false;
 let pendingUiResolve = null;
-let queuedPrompts = [];
 let exitingAfterState = false;
 
 const write = (obj) => {
@@ -319,9 +318,6 @@ function handleCommand(cmd) {
             });
           }
           write({ type: 'agent_settled', aborted: true });
-          const queued = queuedPrompts;
-          queuedPrompts = [];
-          for (const queuedCmd of queued) runPrompt(queuedCmd, true);
         };
         const delay = Number(process.env.PI_FAKE_ABORT_DELAY_MS ?? '0');
         if (delay > 0) {
@@ -348,9 +344,18 @@ function handleCommand(cmd) {
       break;
 
     case 'prompt':
-      if (abortPending) {
-        respond(id, type, true, { disposition: 'started' });
-        queuedPrompts.push(cmd);
+      // Match Pi's RPC guard: a plain prompt while a run is still active (or
+      // aborting) is rejected unless streamingBehavior is supplied.
+      if (
+        !String(cmd.message ?? '').startsWith('/handled') &&
+        (abortPending || activeTimer !== null || toolTimer !== null || pendingUiResolve !== null)
+      ) {
+        respond(
+          id,
+          type,
+          false,
+          "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+        );
         break;
       }
       runPrompt(cmd, false);

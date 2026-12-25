@@ -2,10 +2,11 @@
  * MODELED — mirrors the Pi prompt attachment routing and formatting rules in
  * `packages/adapter-pi/src/pi-attachments.ts` (`normalizeExplicitMime`,
  * `canonicalRasterMime`, `sniffRasterImageMime`, `tryDecodeUtf8Text`,
- * `escapeXmlAttribute`, `renderPiFileBlock`, `preparePiPromptAttachments`).
- * The module imports `node:path`/`node:url` and `@dirijen/platform/fs`, whose
- * Node built-ins TLA-ts cannot load, so the pure routing rules are replicated
- * over fixture attachment bytes/files and a virtual filesystem.
+ * `escapeXmlAttribute`, `renderPiFileBlock`, `preparePiPromptAttachments`),
+ * with byte limits from `src/descriptor.ts`. The module imports
+ * `node:path`/`node:url` and reads via `AdapterCtx.fs`, whose Node built-ins
+ * TLA-ts cannot load, so the pure routing rules are replicated over fixture
+ * attachment bytes/files and a virtual filesystem.
  *
  * State: `scenario` selects one representative attachment fixture.
  * Bounds: literal scenario enum; at most three attachments per fixture (the
@@ -29,7 +30,7 @@
  * normalization beyond simple relative segments (fixtures use `letter.txt` and
  * `/workspace/letter.txt`), Windows path semantics.
  *
- * @covers packages/adapter-pi/src/pi-attachments.ts
+ * @covers packages/adapter-pi/src/pi-attachments.ts packages/adapter-pi/src/descriptor.ts
  */
 type Scenario =
   | 'no_attachments_undefined'

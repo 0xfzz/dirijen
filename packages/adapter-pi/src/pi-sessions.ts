@@ -5,23 +5,31 @@
 
 import { join } from 'node:path';
 import { extractTextBlocks, isRecord, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/harness-kit';
-import { createReadStream, readdir, stat } from '@dirijen/platform/fs';
-import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
-import { readLfLines } from './rpc.ts';
+import { createCtx } from '@dirijen/platform';
+import { type AdapterCtx, type NativeSessionInfo, parseJson } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 
 /** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
-export function piAgentDir(env?: Record<string, string>, homeDir?: string): string {
-  const source = env ?? process.env;
-  const override = source['PI_CODING_AGENT_DIR']?.trim();
+export function piAgentDir(
+  env?: Record<string, string | undefined>,
+  homeDir?: string,
+  ctx?: Pick<AdapterCtx, 'env'>,
+): string {
+  const source = env ?? ctx?.env() ?? {};
+  const override = source[PI_DESCRIPTOR.env.agentDir]?.trim();
   if (override) return override;
-  return join(resolveHomeDir(env, homeDir), '.pi', 'agent');
+  return join(resolveHomeDir(env, homeDir), PI_DESCRIPTOR.paths.homeDir, PI_DESCRIPTOR.paths.agentDirName);
 }
 
-export function piSessionsRoot(env?: Record<string, string>): string {
-  const source = env ?? process.env;
-  const override = source['PI_CODING_AGENT_SESSION_DIR']?.trim();
+export function piSessionsRoot(
+  env?: Record<string, string | undefined>,
+  homeDir?: string,
+  ctx?: Pick<AdapterCtx, 'env'>,
+): string {
+  const source = env ?? ctx?.env() ?? {};
+  const override = source[PI_DESCRIPTOR.env.sessionDir]?.trim();
   if (override) return override;
-  return join(piAgentDir(env), 'sessions');
+  return join(piAgentDir(env, homeDir, ctx), PI_DESCRIPTOR.paths.sessionsDirName);
 }
 
 export function encodePiSessionDir(cwd: string): string {
@@ -50,12 +58,7 @@ function createHeadScanner() {
       const maybeUser = firstPrompt === undefined && raw.includes('"role":"user"');
       if (!maybeHeader && !maybeInfo && !maybeUser) return;
 
-      let entry: unknown;
-      try {
-        entry = JSON.parse(raw);
-      } catch {
-        return;
-      }
+      const entry = parseJson(raw);
       if (!isRecord(entry)) return;
 
       if (entry['type'] === 'session') {
@@ -92,15 +95,22 @@ export function describePiSessionHead(text: string): {
   return scanner.finish();
 }
 
-async function describePiSessionFile(path: string): Promise<{
+function stripTrailingCr(line: string): string {
+  return line.endsWith('\r') ? line.slice(0, -1) : line;
+}
+
+async function describePiSessionFile(
+  ctx: AdapterCtx,
+  path: string,
+): Promise<{
   nativeId?: string;
   cwd?: string;
   title?: string;
 }> {
   const scanner = createHeadScanner();
   try {
-    for await (const raw of readLfLines(createReadStream(path))) {
-      scanner.feed(raw);
+    for await (const raw of ctx.fs.readLines(path)) {
+      scanner.feed(stripTrailingCr(raw));
     }
   } catch {
     return {};
@@ -108,16 +118,12 @@ async function describePiSessionFile(path: string): Promise<{
   return scanner.finish();
 }
 
-async function readPiSessionHeaderId(path: string): Promise<string | undefined> {
+async function readPiSessionHeaderId(ctx: AdapterCtx, path: string): Promise<string | undefined> {
   try {
-    for await (const raw of readLfLines(createReadStream(path))) {
-      if (!raw.includes('"type":"session"')) continue;
-      let entry: unknown;
-      try {
-        entry = JSON.parse(raw);
-      } catch {
-        continue;
-      }
+    for await (const raw of ctx.fs.readLines(path)) {
+      const line = stripTrailingCr(raw);
+      if (!line.includes('"type":"session"')) continue;
+      const entry = parseJson(line);
       if (!isRecord(entry) || entry['type'] !== 'session') continue;
       const id = str(entry['id']);
       if (id) return id;
@@ -130,11 +136,12 @@ async function readPiSessionHeaderId(path: string): Promise<string | undefined> 
 
 export async function findPiSessionFile(
   nativeId: string,
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<string | undefined> {
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
-  const root = piSessionsRoot(opts.env);
-  const allFolders = await readdir(root).catch(() => [] as string[]);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const root = piSessionsRoot(opts.env, ctx.homeDir(), ctx);
+  const allFolders = await ctx.fs.readdir(root).catch(() => [] as string[]);
   const cwdFolder = opts.cwd ? encodePiSessionDir(opts.cwd) : undefined;
   const folders =
     cwdFolder === undefined
@@ -143,10 +150,13 @@ export async function findPiSessionFile(
 
   for (const folder of folders) {
     const dir = join(root, folder);
-    const files = await readdir(dir).catch(() => [] as string[]);
+    const files = await ctx.fs.readdir(dir).catch(() => [] as string[]);
     for (const file of files) {
-      if (!file.endsWith('.jsonl')) continue;
-      if (file === `${nativeId}.jsonl` || file.endsWith(`_${nativeId}.jsonl`)) {
+      if (!file.endsWith(PI_DESCRIPTOR.paths.transcriptSuffix)) continue;
+      if (
+        file === `${nativeId}${PI_DESCRIPTOR.paths.transcriptSuffix}` ||
+        file.endsWith(`_${nativeId}${PI_DESCRIPTOR.paths.transcriptSuffix}`)
+      ) {
         return join(dir, file);
       }
     }
@@ -155,11 +165,11 @@ export async function findPiSessionFile(
   // Fallback: check header `id` across all folders when `cwd` was omitted or moved.
   for (const folder of folders) {
     const dir = join(root, folder);
-    const files = await readdir(dir).catch(() => [] as string[]);
+    const files = await ctx.fs.readdir(dir).catch(() => [] as string[]);
     for (const file of files) {
-      if (!file.endsWith('.jsonl')) continue;
+      if (!file.endsWith(PI_DESCRIPTOR.paths.transcriptSuffix)) continue;
       const path = join(dir, file);
-      if ((await readPiSessionHeaderId(path)) === nativeId) return path;
+      if ((await readPiSessionHeaderId(ctx, path)) === nativeId) return path;
     }
   }
   return undefined;
@@ -168,22 +178,26 @@ export async function findPiSessionFile(
 export async function listPiSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  ctx?: AdapterCtx;
 }): Promise<NativeSessionInfo[]> {
-  const root = piSessionsRoot(opts.env);
-  const dirs = opts.cwd ? [encodePiSessionDir(opts.cwd)] : await readdir(root).catch(() => [] as string[]);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const root = piSessionsRoot(opts.env, ctx.homeDir(), ctx);
+  const dirs = opts.cwd
+    ? [encodePiSessionDir(opts.cwd)]
+    : await ctx.fs.readdir(root).catch(() => [] as string[]);
 
   const found: NativeSessionInfo[] = [];
   for (const dir of dirs) {
     const folder = join(root, dir);
-    const files = await readdir(folder).catch(() => [] as string[]);
+    const files = await ctx.fs.readdir(folder).catch(() => [] as string[]);
     for (const file of files) {
-      if (!file.endsWith('.jsonl')) continue;
+      if (!file.endsWith(PI_DESCRIPTOR.paths.transcriptSuffix)) continue;
       const path = join(folder, file);
-      const info = await stat(path).catch(() => undefined);
+      const info = await ctx.fs.stat(path).catch(() => undefined);
       if (!info?.isFile()) continue;
 
-      const described = await describePiSessionFile(path);
-      const fallbackId = file.slice(0, -'.jsonl'.length).split('_').pop() ?? '';
+      const described = await describePiSessionFile(ctx, path);
+      const fallbackId = file.slice(0, -PI_DESCRIPTOR.paths.transcriptSuffix.length).split('_').pop() ?? '';
       const nativeId = described.nativeId ?? fallbackId;
       if (!nativeId) continue;
 

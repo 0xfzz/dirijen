@@ -1,7 +1,9 @@
 /**
  * MODELED — mirrors Pi binary/version/auth detection in
  * `packages/adapter-pi/src/pi-probe.ts` (`readPiVersion`, `detectPiAuth`,
- * `probePi`). The module imports `@dirijen/harness-kit` / `@dirijen/platform/fs`
+ * `probePi`), using constants from `src/descriptor.ts` (timeout, version regex,
+ * auth filename, provider-key cap, env key order) and canonical protocol
+ * `parseJson`. The module imports `@dirijen/harness-kit` / `@dirijen/platform`
  * (Node/Effect-backed `createCoreCliRunner`, fs exists/read), so the rules are
  * replicated here over fixture command outcomes, env maps, and a virtual
  * auth.json. Auth-label sanitization mirrors `sanitizeAuthLabel` for the
@@ -29,7 +31,7 @@
  * fallback when no env/ctx env is provided, non-string env entries,
  * JSON.parse error text.
  *
- * @covers packages/adapter-pi/src/pi-probe.ts
+ * @covers packages/adapter-pi/src/pi-probe.ts packages/adapter-pi/src/descriptor.ts
  */
 type Scenario =
   | 'version_plain'

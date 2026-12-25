@@ -1,13 +1,16 @@
 /**
- * Long-lived Pi RPC session lifecycle (`openPiSession`).
+ * Long-lived Pi RPC session facade (`openPiSession`).
+ *
+ * Turn lifecycle state lives in `pi-turn-state.ts`, per-consumer queues live in
+ * `pi-event-channel.ts`, pure setup lives in `pi-session-setup.ts`, and this
+ * module wires them to the RPC transport and the `AgentSession` surface.
  */
 
 import {
   classifyFailureMessage,
   classifyResumeError,
-  createEventQueue,
-  type EventQueue,
   isRecord,
+  normalizeToolEvent,
   num,
   str,
 } from '@dirijen/harness-kit';
@@ -16,58 +19,24 @@ import {
   type AdapterCtx,
   type AgentEvent,
   type AgentSession,
-  type Command,
   DirijenError,
   type RunOptions,
   type SessionLaunch,
-  validCommands,
 } from '@dirijen/protocol/adapter';
 import { preparePiPromptAttachments } from './pi-attachments.ts';
-import { createPiEventState, eventsFromPiRecord, resetTurnState, thinkingOptions } from './pi-events.ts';
+import { createPiEventRouter } from './pi-event-channel.ts';
+import {
+  createPiEventState,
+  eventsFromPiRecord,
+  piTools,
+  resetTurnState,
+  thinkingOptions,
+} from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
+import { buildCommands, buildLaunchArgv, initialPiEvents, parseThinkingLevels } from './pi-session-setup.ts';
+import { createPiTurnState } from './pi-turn-state.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 import { startPiRpc } from './rpc.ts';
-
-function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaunch): string[] {
-  const argv = [...baseArgv];
-  if (launch.fork) {
-    argv.push('--fork', launch.fork);
-  } else if (launch.resume) {
-    argv.push('--session', launch.resume);
-  }
-  if (launch.model) {
-    argv.push('--model', launch.model);
-  }
-  if (launch.permissionMode === 'bypass' && !argv.includes('--approve')) {
-    argv.push('--approve');
-  }
-  return argv;
-}
-
-function buildCommands(commandsData: Record<string, unknown>): Command[] {
-  const rawCommandsList = Array.isArray(commandsData['commands']) ? commandsData['commands'] : [];
-  const discovered = validCommands(
-    rawCommandsList
-      .filter(isRecord)
-      .map((cmd) => ({
-        name: str(cmd['name']) ?? '',
-        description: str(cmd['description']) ?? '',
-      }))
-      .filter((cmd) => cmd.name !== ''),
-  );
-  // Pi's RPC `get_commands` omits built-in TUI commands like `/compact`; expose
-  // `/compact` here so both the `/` menu and `sessions.compact()` can run it.
-  return discovered.some((cmd) => cmd.name === 'compact')
-    ? discovered
-    : [
-        {
-          name: 'compact',
-          description: 'Compact conversation context to reduce token usage',
-          input: { hint: 'optional custom instructions' },
-        },
-        ...discovered,
-      ];
-}
 
 export async function openPiSession(
   ctx: AdapterCtx,
@@ -128,9 +97,7 @@ export async function openPiSession(
   const rawModelsList = Array.isArray(modelsData['models']) ? modelsData['models'] : [];
   const modelCatalog = rawModelsList.map(formatModelRef).filter((m): m is PiModelRef => m !== null);
   let currentModel = formatModelRef(stateData['model']);
-  const availableLevels = Array.isArray(levelsData['levels'])
-    ? levelsData['levels'].filter((lvl): lvl is string => typeof lvl === 'string')
-    : [];
+  const availableLevels = parseThinkingLevels(levelsData, []);
   const initialThinking = str(stateData['thinkingLevel']) ?? availableLevels[0] ?? 'medium';
   const commands = buildCommands(commandsData);
 
@@ -140,102 +107,30 @@ export async function openPiSession(
     availableThinkingLevels: availableLevels,
   });
 
-  type ChannelKind = 'turn' | 'shell';
-  interface EventChannel {
-    kind: ChannelKind;
-    queue: EventQueue<AgentEvent>;
-    attention: RunOptions['attention'] | undefined;
-    cancelled: boolean;
-    started: boolean;
-    settled: boolean;
-  }
-  const idleQueue = createEventQueue<AgentEvent>();
-  let activeChannel: EventChannel | null = null;
-  // After interrupt, Pi's aborted turn may still emit its `agent_settled` (and
-  // trailing frames) before it starts the next prompt. Drop those stale frames
-  // instead of feeding them to the next turn's channel: a late abort
-  // settlement must not complete (or cancel) the following prompt.
-  let discardStaleTurn = false;
+  const router = createPiEventRouter();
+  const turnState = createPiTurnState(stateData['isStreaming'] === true);
   let announced = false;
-  let manualCompactActive = false;
-
-  const publishEvent = (event: AgentEvent): void => {
-    if (activeChannel !== null) activeChannel.queue.push(event);
-    else idleQueue.push(event);
-  };
-
-  const cancelChannel = (channel: EventChannel): void => {
-    if (channel.cancelled) return;
-    channel.cancelled = true;
-    if (activeChannel === channel) activeChannel = null;
-    channel.queue.close();
-    while (channel.queue.shift() !== undefined) {
-      // Discard events buffered for the abandoned turn.
-    }
-  };
-
-  const finishChannel = (channel: EventChannel): void => {
-    if (channel.cancelled) return;
-    if (activeChannel === channel) activeChannel = null;
-    // Keep frames that landed just after turn.completed for the next consumer,
-    // matching the old shared-queue behavior without letting old turns leak
-    // into new ones.
-    for (let ev = channel.queue.shift(); ev !== undefined; ev = channel.queue.shift()) {
-      if (activeChannel !== null) activeChannel.queue.push(ev);
-      else idleQueue.push(ev);
-    }
-    channel.queue.close();
-  };
-
-  const openChannel = (kind: ChannelKind, attention?: RunOptions['attention']): EventChannel => {
-    if (activeChannel !== null) cancelChannel(activeChannel);
-    const channel: EventChannel = {
-      kind,
-      queue: createEventQueue<AgentEvent>(),
-      attention,
-      cancelled: false,
-      started: false,
-      settled: false,
-    };
-    for (let ev = idleQueue.shift(); ev !== undefined; ev = idleQueue.shift()) {
-      channel.queue.push(ev);
-    }
-    activeChannel = channel;
-    return channel;
-  };
 
   rpc.onEvent((record) => {
-    if (
-      manualCompactActive &&
-      (record['type'] === 'compaction_start' || record['type'] === 'compaction_end')
-    ) {
-      return;
-    }
-    if (discardStaleTurn) {
-      const type = record['type'];
-      if (type === 'agent_settled') {
-        discardStaleTurn = false;
-        return;
-      }
-      if (type !== 'agent_start') return;
-      discardStaleTurn = false;
-    }
+    const recordType = str(record['type']);
+    if (!turnState.admitRecord(recordType)) return;
     const events = eventsFromPiRecord(record, eventState);
+    const active = router.active();
     for (const ev of events) {
-      if (ev.type === 'turn.started' && activeChannel?.kind === 'turn') activeChannel.started = true;
-      if (ev.type === 'turn.completed' && activeChannel?.kind === 'turn') activeChannel.settled = true;
-      publishEvent(ev);
+      if (active?.kind === 'turn') turnState.noteTurnEvent(ev.type);
+      router.publish(ev);
     }
   });
 
   rpc.onUiRequest((request) => {
     const noticeEvents = uiNoticeEvents(request);
-    for (const ev of noticeEvents) publishEvent(ev);
+    for (const ev of noticeEvents) router.publish(ev);
 
     const draft = uiRequestDraft(request);
     if (!draft) return;
 
-    const attention = activeChannel?.kind === 'turn' ? activeChannel.attention : undefined;
+    const active = router.active();
+    const attention = active?.kind === 'turn' ? active.attention : undefined;
     if (!attention?.onRequest) {
       rpc.respondUi(uiResponseFor(request, { type: 'cancelled' }));
       return;
@@ -248,9 +143,15 @@ export async function openPiSession(
   });
 
   void rpc.exited.then((code) => {
+    turnState.markExited();
     const failure = new DirijenError('INVALID_STATE', `pi rpc exited with code ${code}`);
-    const channel = activeChannel;
-    if (channel !== null && channel.kind === 'turn' && !channel.cancelled && !channel.settled) {
+    const channel = router.active();
+    if (
+      channel !== null &&
+      channel.kind === 'turn' &&
+      !channel.isCancelled() &&
+      !turnState.activeTurnSettled()
+    ) {
       channel.queue.push({
         type: 'error',
         message: `pi rpc exited with code ${code}`,
@@ -258,12 +159,10 @@ export async function openPiSession(
         fatal: true,
       });
       channel.queue.push({ type: 'turn.completed', stopReason: 'error' });
-      channel.settled = true;
-      channel.queue.fail(failure);
-    } else if (channel !== null) {
+      turnState.markActiveTurnSettled();
       channel.queue.fail(failure);
     } else {
-      idleQueue.fail(failure);
+      router.fail(failure);
     }
   });
 
@@ -311,15 +210,11 @@ export async function openPiSession(
         rpc.request('get_available_thinking_levels'),
         rpc.request('get_state'),
       ]);
-      const levels =
-        isRecord(rawLevels) && Array.isArray(rawLevels['levels'])
-          ? rawLevels['levels'].filter((lvl): lvl is string => typeof lvl === 'string')
-          : eventState.availableThinkingLevels;
-      eventState.availableThinkingLevels = levels;
+      eventState.availableThinkingLevels = parseThinkingLevels(rawLevels, eventState.availableThinkingLevels);
       const reported = isRecord(rawState) ? str(rawState['thinkingLevel']) : undefined;
       if (reported) eventState.thinkingLevel = reported;
       if (eventState.thinkingLevel) {
-        publishEvent({
+        router.publish({
           type: 'config',
           options: thinkingOptions(eventState.thinkingLevel, eventState.availableThinkingLevels),
         });
@@ -331,7 +226,7 @@ export async function openPiSession(
   };
 
   async function* runCompact(customInstructions?: string): AsyncIterable<AgentEvent> {
-    manualCompactActive = true;
+    turnState.beginManualCompact();
     yield { type: 'compaction', status: 'started' };
     try {
       const payload = customInstructions ? { customInstructions } : undefined;
@@ -356,41 +251,19 @@ export async function openPiSession(
         failureClass: classifyFailureMessage(message),
       };
     } finally {
-      manualCompactActive = false;
+      turnState.endManualCompact();
     }
   }
 
   function initialEvents(): AgentEvent[] {
-    const events: AgentEvent[] = [
-      {
-        type: 'session.started',
-        sessionId: nativeId,
-        cwd: launch.cwd,
-        ...(currentModel ? { model: currentModel.id } : {}),
-        ...(modelCatalog.length > 0
-          ? {
-              availableModels: modelCatalog.map((m) => ({
-                id: m.id,
-                ...(m.name ? { name: m.name } : {}),
-                ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}),
-              })),
-            }
-          : {}),
-      },
-    ];
-    if (commands.length > 0) {
-      events.push({ type: 'commands', commands });
-    }
-    if (eventState.thinkingLevel) {
-      events.push({
-        type: 'config',
-        options: thinkingOptions(eventState.thinkingLevel, eventState.availableThinkingLevels),
-      });
-    }
-    if (eventState.contextWindow !== undefined) {
-      events.push({ type: 'usage', contextWindow: eventState.contextWindow });
-    }
-    return events;
+    return initialPiEvents({
+      nativeId,
+      cwd: launch.cwd,
+      currentModel,
+      modelCatalog,
+      commands,
+      eventState,
+    });
   }
 
   return {
@@ -404,14 +277,15 @@ export async function openPiSession(
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       resetTurnState(eventState);
-      const channel = openChannel('turn', turn.attention);
+      const channel = router.open('turn', turn.attention);
+      turnState.beginTurn();
       const cancelledCompletion = (): AgentEvent => ({
         type: 'turn.completed',
         stopReason: 'cancelled',
       });
 
       try {
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
           yield cancelledCompletion();
           return;
         }
@@ -419,14 +293,21 @@ export async function openPiSession(
           announced = true;
           for (const ev of initialEvents()) yield ev;
         }
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
+          yield cancelledCompletion();
+          return;
+        }
+        // An interrupt settles the Dirijen turn before Pi's aborted run has
+        // necessarily finished. Wait for Pi to become idle, otherwise its RPC
+        // rejects the next prompt with "Agent is already processing...".
+        if (!(await turnState.waitTurnReady(channel.cancellation, () => channel.isCancelled()))) {
           yield cancelledCompletion();
           return;
         }
         if (turn.model && turn.model !== currentModel?.id && turn.model !== currentModel?.rawId) {
           await applyModel(turn.model);
         }
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
           yield cancelledCompletion();
           return;
         }
@@ -442,7 +323,7 @@ export async function openPiSession(
           await rpc.request('set_thinking_level', { level: turn.effort });
           eventState.thinkingLevel = turn.effort;
         }
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
           yield cancelledCompletion();
           return;
         }
@@ -463,7 +344,7 @@ export async function openPiSession(
           turn.prompt,
           turn.attachments,
         );
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
           yield cancelledCompletion();
           return;
         }
@@ -471,7 +352,7 @@ export async function openPiSession(
           message,
           ...(images.length > 0 ? { images } : {}),
         });
-        if (channel.cancelled) {
+        if (channel.isCancelled()) {
           yield cancelledCompletion();
           return;
         }
@@ -484,7 +365,7 @@ export async function openPiSession(
 
         for (;;) {
           const event = await channel.queue.next();
-          if (channel.cancelled) {
+          if (channel.isCancelled()) {
             yield cancelledCompletion();
             return;
           }
@@ -493,34 +374,45 @@ export async function openPiSession(
           }
           yield event;
           if (event.type === 'turn.completed') {
-            channel.settled = true;
+            turnState.markActiveTurnSettled();
             return;
           }
         }
       } finally {
-        finishChannel(channel);
+        router.finish(channel);
       }
     },
 
     async steer(text: string): Promise<void> {
-      const channel = activeChannel;
-      if (channel === null || channel.kind !== 'turn' || channel.cancelled) {
+      const channel = router.active();
+      if (channel === null || channel.kind !== 'turn' || channel.isCancelled()) {
         throw new DirijenError('INVALID_STATE', 'no turn is running to steer');
       }
       await rpc.request('steer', { message: text });
     },
 
     async interrupt(): Promise<void> {
-      const channel = activeChannel;
-      if (channel === null || channel.kind !== 'turn' || channel.cancelled) return;
+      const channel = router.active();
+      if (channel === null || channel.kind !== 'turn' || channel.isCancelled()) return;
       // The Pi agent turn is still alive until its aborted agent_settled
       // arrives; fence that stale completion out of the next turn.
-      if (!channel.settled) discardStaleTurn = true;
-      cancelChannel(channel);
+      turnState.armStaleTurnOnInterrupt();
+      router.cancel(channel);
+      const task = (async () => {
+        try {
+          await rpc.request('abort');
+        } catch {
+          // Process already exited or closed while aborting.
+        }
+        // Real Pi responds to abort only once it is idle, but keep the event
+        // barrier as the source of truth if a transport acknowledges earlier.
+        await turnState.waitForIdle();
+      })();
+      turnState.trackAbort(task);
       try {
-        await rpc.request('abort');
-      } catch {
-        // Process already exited or closed while aborting.
+        await task;
+      } finally {
+        turnState.clearAbort(task);
       }
     },
 
@@ -554,18 +446,21 @@ export async function openPiSession(
     },
 
     async *shell(command: string): AsyncIterable<AgentEvent> {
-      const bashId = `bash_${Date.now()}`;
-      const channel = openChannel('shell');
+      const bashId = `bash_${ctx.clock.now()}`;
+      const channel = router.open('shell');
       eventState.activeBashId = bashId;
       try {
-        yield {
-          type: 'tool.call',
-          id: bashId,
-          name: 'bash',
-          input: { command },
-          title: command,
-          kind: 'execute',
-        };
+        yield normalizeToolEvent(
+          {
+            type: 'tool.call',
+            id: bashId,
+            name: 'bash',
+            input: { command },
+            title: command,
+            kind: 'execute',
+          },
+          piTools,
+        );
         const done = rpc
           .request('bash', { command })
           .then((res) => ({ ok: true as const, data: isRecord(res) ? res : {} }))
@@ -594,21 +489,29 @@ export async function openPiSession(
 
         const outcome = await done;
         if (!outcome.ok) {
-          yield { type: 'tool.result', id: bashId, status: 'failed', result: outcome.error };
+          yield normalizeToolEvent(
+            { type: 'tool.result', id: bashId, status: 'failed', result: outcome.error },
+            piTools,
+          );
           return;
         }
         const data = outcome.data;
         const exitCode = num(data['exitCode']);
         const cancelled = data['cancelled'] === true;
         const status = cancelled ? 'declined' : exitCode !== undefined && exitCode !== 0 ? 'failed' : 'ok';
-        yield {
-          type: 'tool.result',
-          id: bashId,
-          status,
-          result: { exitCode, output: str(data['output']) ?? '' },
-        };
+        yield normalizeToolEvent(
+          {
+            type: 'tool.result',
+            id: bashId,
+            status,
+            name: 'bash',
+            kind: 'execute',
+            result: { exitCode, output: str(data['output']) ?? '' },
+          },
+          piTools,
+        );
       } finally {
-        finishChannel(channel);
+        router.finish(channel);
       }
     },
 

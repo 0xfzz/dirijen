@@ -4,7 +4,7 @@
 
 Pi's RPC mode runs one subprocess over JSONL on stdin/stdout, supporting multi-turn sessions, mid-turn `steer`, `abort`, live model and thinking-level switches, manual `compact`, `bash` shell execution, image attachments, and extension UI dialogs (`select`, `confirm`, `input`, `editor`).
 
-This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about Pi; everything specific to Pi lives in this package.
+This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about Pi; everything specific to Pi lives in this package. Shared adapter metadata, CLI vocabulary, paths, limits, and timeouts live in `src/descriptor.ts`, which the manifest/unit parity test keeps aligned with `dirijen.adapter.json`.
 
 ## Use it
 
@@ -30,6 +30,18 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
   sessions nor background shell tasks (subagents are extension-provided, and the
   `bash` RPC command runs foreground with `abort_bash`), so this wrapper emits no
   `subagent.*` / `task.*` events for Pi core.
+- **Canonical tool activity**: `piTools` (`src/pi-events.ts`) maps Pi's native tool names
+  (`read`, `write`, `edit`, `bash`, `grep`, …) onto `ToolActivity` for live events and
+  classifies MCP tool identifiers (`mcp__<server>__<tool>`) as `mcp` with a dynamically
+  derived `server / tool` label; `piToolFormats` owns Pi's payload aliases so the adapter
+  does not depend on generic harness defaults. Native history folding merges call/result
+  activity with `mergeToolActivity` (see [`@dirijen/harness-kit`](../harness-kit/README.md)).
+- **Session internals**: `openPiSession` (`src/pi-session.ts`) is a thin facade over the
+  single turn-state owner (`src/pi-turn-state.ts`), the per-turn/shell event channel router
+  (`src/pi-event-channel.ts`), pure setup helpers (`src/pi-session-setup.ts`), and the
+  existing pure event/model/UI/history/session modules. Characterization tests in
+  `test/session-characterization.test.ts` pin announcement, manual compaction suppression,
+  cancellation, and stale aborted-turn fencing.
 
 ## Tests
 

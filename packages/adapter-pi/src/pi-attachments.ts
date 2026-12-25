@@ -11,8 +11,8 @@
 
 import { basename, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { open, readFile, stat } from '@dirijen/platform/fs';
 import type { AdapterCtx, Attachment } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 
 export interface PiImageAttachment {
   type: 'image';
@@ -40,8 +40,8 @@ const RASTER_MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.bmp': 'image/bmp',
 };
 
-const MAX_INLINE_DATA_TEXT_BYTES = 64 * 1024;
-const HEADER_SNIFF_BYTES = 32;
+const MAX_INLINE_DATA_TEXT_BYTES = PI_DESCRIPTOR.limits.maxInlineDataTextBytes;
+const HEADER_SNIFF_BYTES = PI_DESCRIPTOR.limits.headerSniffBytes;
 
 function normalizeExplicitMime(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
@@ -91,8 +91,8 @@ function sniffRasterImageMime(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
-async function readHeaderBytes(filePath: string): Promise<Uint8Array> {
-  const handle = await open(filePath, 'r');
+async function readHeaderBytes(ctx: AdapterCtx, filePath: string): Promise<Uint8Array> {
+  const handle = await ctx.fs.open(filePath, 'r');
   try {
     const buf = new Uint8Array(HEADER_SNIFF_BYTES);
     const { bytesRead } = await handle.read(buf, 0, HEADER_SNIFF_BYTES, 0);
@@ -186,24 +186,28 @@ export async function preparePiPromptAttachments(
     const extMime = Object.hasOwn(RASTER_MIME_BY_EXT, pathExt) ? RASTER_MIME_BY_EXT[pathExt] : undefined;
     const sniffedMime =
       explicitMime === undefined && extMime === undefined
-        ? sniffRasterImageMime(await readHeaderBytes(filePath))
+        ? sniffRasterImageMime(await readHeaderBytes(ctx, filePath))
         : undefined;
     const candidateMime = explicitMime ?? extMime ?? sniffedMime;
     const rasterMime = canonicalRasterMime(candidateMime);
 
     if (rasterMime) {
-      const bytes = await readFile(filePath);
+      const bytes = await ctx.fs.readFile(filePath);
       ctx.log.debug({
         msg: 'encoded pi image attachment',
         path: filePath,
         mimeType: rasterMime,
-        bytes: bytes.length,
+        bytes: bytes.byteLength,
       });
-      images.push({ type: 'image', data: bytes.toString('base64'), mimeType: rasterMime });
+      images.push({
+        type: 'image',
+        data: Buffer.from(bytes).toString('base64'),
+        mimeType: rasterMime,
+      });
       continue;
     }
 
-    const info = await stat(filePath);
+    const info = await ctx.fs.stat(filePath);
     const displayName = attachment.name?.trim() || basename(filePath);
     const displayMime = attachment.mediaType?.trim() || 'application/octet-stream';
     ctx.log.debug({

@@ -2,10 +2,25 @@
  * Pi's own persisted transcript, paged newest-first for `readNativeHistory`.
  */
 
-import { extractTextBlocks, isRecord, num, pageNewestFirst, str } from '@dirijen/harness-kit';
-import { readFile } from '@dirijen/platform/fs';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
-import { extractContentText, toolKindFor, toolLocationsFor, usageFromPi } from './pi-events.ts';
+import {
+  extractTextBlocks,
+  isRecord,
+  normalizeToolEvent,
+  num,
+  pageNewestFirst,
+  str,
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  type Block,
+  type Message,
+  mergeToolActivity,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
+  parseJson,
+} from '@dirijen/protocol/adapter';
+import { extractContentText, piTools, toolKindFor, toolLocationsFor, usageFromPi } from './pi-events.ts';
 import { findPiSessionFile } from './pi-sessions.ts';
 
 function timestampOf(entry: Record<string, unknown>, message: Record<string, unknown>): number {
@@ -26,12 +41,7 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
 
   text.split('\n').forEach((raw, index) => {
     if (raw.trim() === '') return;
-    let entry: unknown;
-    try {
-      entry = JSON.parse(raw);
-    } catch {
-      return;
-    }
+    const entry = parseJson(raw);
     if (!isRecord(entry) || entry['type'] !== 'message' || !isRecord(entry['message'])) return;
 
     const msg = entry['message'];
@@ -61,6 +71,19 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
       if (output !== undefined) {
         block.output = output;
         block.result = output;
+      }
+      const resultActivity = normalizeToolEvent(
+        {
+          type: 'tool.result',
+          id: callId ?? block.id,
+          status: block.status,
+          ...(msg['content'] !== undefined ? { result: msg['content'] } : {}),
+        },
+        piTools,
+      );
+      if (resultActivity.type === 'tool.result') {
+        const merged = mergeToolActivity(block.activity, resultActivity.activity);
+        if (merged !== undefined) block.activity = merged;
       }
       return;
     }
@@ -116,6 +139,21 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
           ...(locations ? { locations } : {}),
           status: 'in_progress',
         };
+        const callActivity = normalizeToolEvent(
+          {
+            type: 'tool.call',
+            id: part['id'],
+            name,
+            kind: toolKindFor(name),
+            ...(part['arguments'] !== undefined ? { input: part['arguments'] } : {}),
+            ...(locations ? { locations } : {}),
+          },
+          piTools,
+        );
+        if (callActivity.type === 'tool.call') {
+          const merged = mergeToolActivity(undefined, callActivity.activity);
+          if (merged !== undefined) toolBlock.activity = merged;
+        }
         toolBlocks.set(part['id'], toolBlock);
         blocks.push(toolBlock);
       }
@@ -144,12 +182,16 @@ export function foldPiTranscript(text: string, sessionId: string): Message[] {
   return messages;
 }
 
-export async function readPiHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
+export async function readPiHistory(
+  opts: NativeHistoryRequest & { ctx?: AdapterCtx },
+): Promise<NativeHistoryPage> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const path = await findPiSessionFile(opts.nativeId, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.env === undefined ? {} : { env: opts.env }),
+    ctx,
   });
   if (!path) return { messages: [] };
-  const text = await readFile(path, 'utf8');
+  const text = await ctx.fs.readFile(path, 'utf8');
   return pageNewestFirst(foldPiTranscript(text, opts.nativeId), opts.cursor, opts.limit);
 }

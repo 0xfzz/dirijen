@@ -4,8 +4,9 @@
  * (`isProjectOverrideEntry`, `isValidBuiltInEntry`,
  * `collectValidServerRecord`, `resolveCanonicalDir`, `isPiProjectTrusted`,
  * `listPiMcpServers`, `piServerEntry`, `installPiMcpServer`, and
- * `createPiIntegrationMethods` skillDirs). The module imports
- * `@dirijen/harness-kit` / `@dirijen/platform/fs` / `node:path`, whose Node
+ * `createPiIntegrationMethods` skillDirs), using descriptor paths and typed
+ * `DirijenError` failures (message text preserved). The module imports
+ * `@dirijen/harness-kit` / `@dirijen/platform` / `node:path`, whose Node
  * built-ins TLA-ts cannot load, so the rules are replicated over fixture
  * configs and a virtual path/config store. Helper status projection/merge and
  * target sanitization mirror the harness-kit/protocol behavior Pi composes.
@@ -46,7 +47,7 @@
  * `mcp.json` is modeled), and integration inspect/install orchestration beyond
  * `skillDirs` + MCP methods.
  *
- * @covers packages/adapter-pi/src/pi-mcp.ts
+ * @covers packages/adapter-pi/src/pi-mcp.ts packages/adapter-pi/src/descriptor.ts
  */
 type Scenario =
   | 'trust_missing_config'

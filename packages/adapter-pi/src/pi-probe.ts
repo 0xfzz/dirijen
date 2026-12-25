@@ -3,23 +3,9 @@
  */
 
 import { createCoreCliRunner, isRecord, sanitizeAuthLabel } from '@dirijen/harness-kit';
-import type { AdapterCtx, AuthState, ProbeResult } from '@dirijen/protocol/adapter';
+import { type AdapterCtx, type AuthState, type ProbeResult, parseJson } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 import { piAgentDir } from './pi-sessions.ts';
-
-const API_KEY_ENV_VARS = [
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'ANTHROPIC_OAUTH_TOKEN',
-  'OPENAI_API_KEY',
-  'GEMINI_API_KEY',
-  'OPENROUTER_API_KEY',
-  'GROQ_API_KEY',
-  'DEEPSEEK_API_KEY',
-  'MISTRAL_API_KEY',
-  'XAI_API_KEY',
-  'AWS_ACCESS_KEY_ID',
-  'AWS_BEARER_TOKEN_BEDROCK',
-];
 
 /** Read Pi's semantic version via `createCoreCliRunner` (drains stderr cleanly). */
 export async function readPiVersion(
@@ -31,10 +17,10 @@ export async function readPiVersion(
   try {
     const { stdout } = await run(binary, ['--version'], {
       ...(env === undefined ? {} : { env }),
-      timeoutMs: 5_000,
+      timeoutMs: PI_DESCRIPTOR.timeouts.versionProbeMs,
     });
-    const match = /(\d+\.\d+\.\d+)/.exec(stdout);
-    return match?.[1] ?? match?.[0] ?? 'unknown';
+    const match = PI_DESCRIPTOR.versionRegex.exec(stdout);
+    return match?.[1] ?? 'unknown';
   } catch {
     return 'unknown';
   }
@@ -47,13 +33,15 @@ export async function detectPiAuth(ctx: AdapterCtx, env?: Record<string, string>
   for (const [k, v] of Object.entries(source)) {
     if (v !== undefined) compact[k] = v;
   }
-  const authPath = `${piAgentDir(compact, ctx.homeDir())}/auth.json`;
+  const authPath = `${piAgentDir(compact, ctx.homeDir())}/${PI_DESCRIPTOR.paths.authFile}`;
   if (await ctx.fs.exists(authPath)) {
     try {
       const content = await ctx.fs.read(authPath);
-      const parsed = JSON.parse(content) as unknown;
+      const parsed = parseJson(content);
       if (isRecord(parsed) && Object.keys(parsed).length > 0) {
-        const provider = sanitizeAuthLabel(Object.keys(parsed).slice(0, 3).join(', '));
+        const provider = sanitizeAuthLabel(
+          Object.keys(parsed).slice(0, PI_DESCRIPTOR.limits.authProviderKeys).join(', '),
+        );
         return {
           state: 'authenticated',
           mode: 'oauth-personal',
@@ -64,7 +52,7 @@ export async function detectPiAuth(ctx: AdapterCtx, env?: Record<string, string>
       /* fall back to env var check */
     }
   }
-  for (const name of API_KEY_ENV_VARS) {
+  for (const name of PI_DESCRIPTOR.apiKeyEnvVars) {
     const val = source[name];
     if (val && val.trim() !== '') {
       return { state: 'authenticated', mode: 'api-key', provider: `env:${name}` };

@@ -2,7 +2,7 @@
  * MODELED — mirrors Pi persisted transcript folding and history-page wiring in
  * `packages/adapter-pi/src/pi-history.ts` (`foldPiTranscript`,
  * `readPiHistory`). The module imports `@dirijen/harness-kit` and
- * `@dirijen/platform/fs`, whose Node built-ins TLA-ts cannot load, so the fold
+ * `@dirijen/platform`, whose Node built-ins TLA-ts cannot load, so the fold
  * rules are replicated here with the small Pi-event helpers
  * (`extractContentText`, `toolKindFor`, `toolLocationsFor`, `usageFromPi`) they
  * depend on. `readPiHistory` is modeled as a composition over a virtual file

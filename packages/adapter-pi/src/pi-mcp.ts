@@ -8,18 +8,24 @@
 import { dirname, join, resolve } from 'node:path';
 import {
   type AdapterIntegrationMethods,
-  createAdapterIntegrationMethods,
   isRecord,
   mcpEnvRecord,
   mcpStatusesFromRecord,
   readJsonConfig,
   resolveHomeDir,
   str,
-  updateJsonConfigObject,
 } from '@dirijen/harness-kit';
-import { realpath } from '@dirijen/platform/fs';
-import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
-import { mergeMcpStatus } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  DirijenError,
+  type McpServerSpec,
+  type McpServerStatus,
+  mergeMcpStatus,
+  parseJson,
+} from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
+import { createCtxIntegrationMethods } from './integration-methods.ts';
 import { piAgentDir } from './pi-sessions.ts';
 
 const OVERRIDE_KEYS = new Set(['enabled', 'exposure', 'toolExposure']);
@@ -59,10 +65,10 @@ function collectValidServerRecord(raw: unknown, scope: 'user' | 'project'): Reco
   return valid;
 }
 
-async function resolveCanonicalDir(dir: string): Promise<string[]> {
+async function resolveCanonicalDir(ctx: AdapterCtx, dir: string): Promise<string[]> {
   const resolved = resolve(dir);
   try {
-    const canonical = await realpath(resolved);
+    const canonical = await ctx.fs.realpath(resolved);
     return canonical === resolved ? [canonical] : [canonical, resolved];
   } catch {
     return [resolved];
@@ -70,11 +76,12 @@ async function resolveCanonicalDir(dir: string): Promise<string[]> {
 }
 
 /** Check Pi's `trust.json` ancestor chain to see whether `cwd` is trusted. */
-export async function isPiProjectTrusted(agentDir: string, cwd: string): Promise<boolean> {
-  const trustConfig = await readJsonConfig(join(agentDir, 'trust.json'));
+export async function isPiProjectTrusted(agentDir: string, cwd: string, ctx?: AdapterCtx): Promise<boolean> {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  const trustConfig = await readJsonConfig(join(agentDir, PI_DESCRIPTOR.paths.trustFile), { ctx: runtime });
   if (!trustConfig) return false;
 
-  const startDirs = await resolveCanonicalDir(cwd);
+  const startDirs = await resolveCanonicalDir(runtime, cwd);
   for (const startDir of startDirs) {
     let currentDir = startDir;
     for (;;) {
@@ -94,10 +101,11 @@ export async function isPiProjectTrusted(agentDir: string, cwd: string): Promise
  * workspace directory is trusted in `${agentDir}/trust.json`, `<cwd>/.pi/mcp.json`.
  */
 export async function listPiMcpServers(
-  opts: { cwd?: string; env?: Record<string, string>; homeDir?: string } = {},
+  opts: { cwd?: string; env?: Record<string, string>; homeDir?: string; ctx?: AdapterCtx } = {},
 ): Promise<McpServerStatus[]> {
-  const agentDir = piAgentDir(opts.env, opts.homeDir);
-  const userConfig = await readJsonConfig(join(agentDir, 'mcp.json'));
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const agentDir = piAgentDir(opts.env, opts.homeDir ?? ctx.homeDir(), ctx);
+  const userConfig = await readJsonConfig(join(agentDir, PI_DESCRIPTOR.paths.mcpFile), { ctx });
   const userServers = mergeMcpStatus(
     mcpStatusesFromRecord(collectValidServerRecord(userConfig?.['mcpServers'], 'user'), {
       source: 'config',
@@ -107,10 +115,13 @@ export async function listPiMcpServers(
 
   if (!opts.cwd) return userServers;
 
-  const trusted = await isPiProjectTrusted(agentDir, opts.cwd);
+  const trusted = await isPiProjectTrusted(agentDir, opts.cwd, ctx);
   if (!trusted) return userServers;
 
-  const projectConfig = await readJsonConfig(join(opts.cwd, '.pi', 'mcp.json'));
+  const projectConfig = await readJsonConfig(
+    join(opts.cwd, PI_DESCRIPTOR.paths.projectDir, PI_DESCRIPTOR.paths.mcpFile),
+    { ctx },
+  );
   if (!isRecord(projectConfig?.['mcpServers'])) return userServers;
 
   const userByName = new Map(userServers.map((server) => [server.name, server]));
@@ -144,13 +155,17 @@ export async function listPiMcpServers(
 
 function piServerEntry(server: McpServerSpec): Record<string, unknown> {
   if (server.transport === 'sse') {
-    throw new Error(`MCP server '${server.name}' uses unsupported transport 'sse'`);
+    throw new DirijenError('INVALID_STATE', `MCP server '${server.name}' uses unsupported transport 'sse'`);
   }
   if (server.transport !== 'stdio') {
-    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    if (!server.url) {
+      throw new DirijenError('INVALID_STATE', `MCP server '${server.name}' is missing its url`);
+    }
     return { type: 'streamable-http', url: server.url };
   }
-  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  if (!server.command) {
+    throw new DirijenError('INVALID_STATE', `MCP server '${server.name}' is missing its command`);
+  }
   const env = mcpEnvRecord(server);
   return {
     command: server.command,
@@ -159,14 +174,41 @@ function piServerEntry(server: McpServerSpec): Record<string, unknown> {
   };
 }
 
+async function updateJsonConfigObject(
+  ctx: AdapterCtx,
+  path: string,
+  mutate: (data: Record<string, unknown>) => void,
+): Promise<void> {
+  let data: Record<string, unknown> = {};
+  let text: string | undefined;
+  try {
+    text = await ctx.fs.readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') {
+      throw new DirijenError('INVALID_STATE', 'cannot read existing harness config');
+    }
+  }
+  if (text !== undefined) {
+    const parsed = parseJson(text);
+    if (!isRecord(parsed)) {
+      throw new DirijenError('INVALID_STATE', 'existing harness config is not a valid JSON object');
+    }
+    data = parsed;
+  }
+  mutate(data);
+  await ctx.fs.write(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
 /** Persist one MCP server in Pi's user `${agentDir}/mcp.json`. */
 export async function installPiMcpServer(opts: {
   server: McpServerSpec;
   env?: Record<string, string>;
   homeDir?: string;
+  ctx?: AdapterCtx;
 }): Promise<{ location: string }> {
-  const path = join(piAgentDir(opts.env, opts.homeDir), 'mcp.json');
-  await updateJsonConfigObject(path, (data) => {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const path = join(piAgentDir(opts.env, opts.homeDir ?? ctx.homeDir(), ctx), PI_DESCRIPTOR.paths.mcpFile);
+  await updateJsonConfigObject(ctx, path, (data) => {
     const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
     servers[opts.server.name] = piServerEntry(opts.server);
     data['mcpServers'] = servers;
@@ -174,26 +216,34 @@ export async function installPiMcpServer(opts: {
   return { location: path };
 }
 
-export function createPiIntegrationMethods(): AdapterIntegrationMethods {
-  return createAdapterIntegrationMethods({
+export function createPiIntegrationMethods(ctx?: AdapterCtx): AdapterIntegrationMethods {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  return createCtxIntegrationMethods(runtime, {
     skillDirs: ({ cwd, env }) => {
-      const agentDir = piAgentDir(env);
-      const home = resolveHomeDir(env);
+      const agentDir = piAgentDir(env, runtime.homeDir(), runtime);
+      const home = resolveHomeDir(env, runtime.homeDir());
       return [
-        ...(cwd ? [join(cwd, '.pi', 'skills'), join(cwd, '.agents', 'skills')] : []),
-        join(agentDir, 'skills'),
-        join(home, '.agents', 'skills'),
+        ...(cwd
+          ? [
+              join(cwd, PI_DESCRIPTOR.paths.projectDir, PI_DESCRIPTOR.paths.skillsDirName),
+              join(cwd, PI_DESCRIPTOR.paths.agentsDir, PI_DESCRIPTOR.paths.skillsDirName),
+            ]
+          : []),
+        join(agentDir, PI_DESCRIPTOR.paths.skillsDirName),
+        join(home, PI_DESCRIPTOR.paths.agentsDir, PI_DESCRIPTOR.paths.skillsDirName),
       ];
     },
     listMcpServers: (opts) =>
       listPiMcpServers({
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
     installMcpServer: (opts) =>
       installPiMcpServer({
         server: opts.server,
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
   });
 }

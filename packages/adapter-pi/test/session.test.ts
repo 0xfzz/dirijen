@@ -212,6 +212,11 @@ test('pi adapter — a prompt after interrupting a running tool is not swallowed
     assert.match(second.text, /echo:hello again\|/);
 
     const messages = await d.sessions.messages(session.id);
+    assert.equal(
+      messages.some((message) => JSON.stringify(message).includes('Agent is already processing')),
+      false,
+      'a prompt queued behind the interrupted run waits for Pi to settle',
+    );
     const tool = messages
       .flatMap((message) => message.blocks)
       .find((block) => block.type === 'tool_call' && block.id === 'tc-sleep');

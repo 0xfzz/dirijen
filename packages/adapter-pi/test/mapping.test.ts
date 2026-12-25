@@ -67,6 +67,12 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
         input: { path: 'src/index.ts', offset: 10 },
         kind: 'read',
         locations: [{ path: 'src/index.ts', line: 10 }],
+        activity: {
+          operation: 'read',
+          label: 'Read',
+          nativeName: 'read',
+          subject: { type: 'file', path: 'src/index.ts', line: 10 },
+        },
       },
     ],
   );
@@ -82,7 +88,15 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
       },
       state,
     ),
-    [{ type: 'tool.result', id: 'call_1', status: 'ok', result: 'line 10' }],
+    [
+      {
+        type: 'tool.result',
+        id: 'call_1',
+        status: 'ok',
+        result: 'line 10',
+        activity: { operation: 'other', content: [{ type: 'text', text: 'line 10' }] },
+      },
+    ],
   );
 
   assert.deepEqual(
@@ -123,6 +137,44 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
     assert.equal(settled[0].stopReason, 'end_turn');
     assert.equal(settled[0].usage?.outputTokens, 25);
   }
+});
+
+test('eventsFromPiRecord — normalizes MCP tool names dynamically', () => {
+  const state = createPiEventState();
+  const events = eventsFromPiRecord(
+    {
+      type: 'tool_execution_start',
+      toolCallId: 'call_mcp_1',
+      toolName: 'mcp__acme_inventory__reserve_item',
+      args: { sku: 'W-1' },
+    },
+    state,
+  );
+  assert.deepEqual(events, [
+    {
+      type: 'tool.call',
+      id: 'call_mcp_1',
+      name: 'mcp__acme_inventory__reserve_item',
+      input: { sku: 'W-1' },
+      kind: 'other',
+      activity: {
+        operation: 'mcp',
+        label: 'acme_inventory / reserve_item',
+        nativeName: 'mcp__acme_inventory__reserve_item',
+      },
+    },
+  ]);
+
+  const malformed = eventsFromPiRecord(
+    {
+      type: 'tool_execution_start',
+      toolCallId: 'call_mcp_2',
+      toolName: 'mcp__single_segment',
+      args: {},
+    },
+    state,
+  );
+  assert.equal(malformed[0]?.type === 'tool.call' ? malformed[0].activity?.operation : undefined, 'mcp');
 });
 
 test('eventsFromPiRecord — maps abort, provider error, retries, compaction, and unknown raw', () => {

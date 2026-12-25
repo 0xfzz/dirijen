@@ -19,6 +19,7 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 import { readPiHistory } from './pi-history.ts';
 import { createPiIntegrationMethods, listPiMcpServers } from './pi-mcp.ts';
 import { listPiModels } from './pi-models.ts';
@@ -26,7 +27,7 @@ import { probePi } from './pi-probe.ts';
 import { openPiSession } from './pi-session.ts';
 import { listPiSessions, piAgentDir } from './pi-sessions.ts';
 
-export const PI_RPC_ARGV = ['pi', '--mode', 'rpc'];
+export const PI_RPC_ARGV = [PI_DESCRIPTOR.binary, ...PI_DESCRIPTOR.rpcArgs];
 
 export interface PiAdapterOptions {
   /** Override the argv used to launch Pi in RPC mode (useful for test doubles). */
@@ -42,19 +43,20 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   const loginProvider = opts.loginProvider?.trim() || undefined;
   const auth: AuthProfile = {
-    allowed: ['api-key', 'oauth-personal'],
-    orchestratorConsumerOAuth: 'discouraged',
-    requiresUnmodifiedBinary: false,
+    allowed: [...PI_DESCRIPTOR.auth.allowed],
+    orchestratorConsumerOAuth: PI_DESCRIPTOR.auth.orchestratorConsumerOAuth,
+    requiresUnmodifiedBinary: PI_DESCRIPTOR.auth.requiresUnmodifiedBinary,
   };
 
   const login = loginProvider
-    ? loginWith(ctx, { argv: [baseArgv[0] ?? 'pi', 'auth', 'login', loginProvider] })
+    ? loginWith(ctx, { argv: [baseArgv[0] ?? PI_DESCRIPTOR.binary, 'auth', 'login', loginProvider] })
     : undefined;
   return defineAdapter({
-    id: 'pi',
-    name: 'Pi',
-    homepage: 'https://github.com/earendil-works/pi',
-    tier: 'T2',
+    id: PI_DESCRIPTOR.id,
+    name: PI_DESCRIPTOR.displayName,
+    description: PI_DESCRIPTOR.description,
+    homepage: PI_DESCRIPTOR.homepage,
+    tier: PI_DESCRIPTOR.tier,
     capabilities: {
       streaming: true,
       resume: true,
@@ -79,8 +81,8 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
       persistence: 'none',
     },
 
-    permissionModes: () => permissionModesFrom({ ask: 'ask', bypass: 'bypass' }),
-    probe: (env) => probePi(ctx, baseArgv[0] ?? 'pi', env),
+    permissionModes: () => permissionModesFrom({ ...PI_DESCRIPTOR.permissionModes }),
+    probe: (env) => probePi(ctx, baseArgv[0] ?? PI_DESCRIPTOR.binary, env),
     ...(login === undefined ? {} : { login }),
 
     async *run(runOptions: RunOptions): AsyncIterable<AgentEvent> {
@@ -98,28 +100,44 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     },
 
     openSession: (launch: SessionLaunch) => openPiSession(ctx, baseArgv, launch),
-    listNativeSessions: (listOpts) => listPiSessions(listOpts),
-    readNativeHistory: (historyOpts) => readPiHistory(historyOpts),
+    listNativeSessions: (listOpts) => listPiSessions({ ...listOpts, ctx }),
+    readNativeHistory: (historyOpts) => readPiHistory({ ...historyOpts, ctx }),
     listMcpServers: (listOpts) =>
       listPiMcpServers({
         ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
         ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
+        ctx,
       }),
-    ...createPiIntegrationMethods(),
+    ...createPiIntegrationMethods(ctx),
     listCommands: (cmdOpts) => {
-      const agentDir = piAgentDir(cmdOpts.env);
-      const home = resolveHomeDir(cmdOpts.env);
+      const agentDir = piAgentDir(cmdOpts.env, ctx.homeDir(), ctx);
+      const home = resolveHomeDir(cmdOpts.env, ctx.homeDir());
       const sources = [
         ...(cmdOpts.cwd
           ? [
-              { dir: join(cmdOpts.cwd, '.pi', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-              { dir: join(cmdOpts.cwd, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-              { dir: join(cmdOpts.cwd, '.pi', 'prompts'), kind: 'markdown' as const },
+              {
+                dir: join(cmdOpts.cwd, PI_DESCRIPTOR.paths.projectDir, PI_DESCRIPTOR.paths.skillsDirName),
+                kind: 'skills' as const,
+                prefix: 'skill:',
+              },
+              {
+                dir: join(cmdOpts.cwd, PI_DESCRIPTOR.paths.agentsDir, PI_DESCRIPTOR.paths.skillsDirName),
+                kind: 'skills' as const,
+                prefix: 'skill:',
+              },
+              {
+                dir: join(cmdOpts.cwd, PI_DESCRIPTOR.paths.projectDir, PI_DESCRIPTOR.paths.promptsDirName),
+                kind: 'markdown' as const,
+              },
             ]
           : []),
-        { dir: join(agentDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-        { dir: join(home, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-        { dir: join(agentDir, 'prompts'), kind: 'markdown' as const },
+        { dir: join(agentDir, PI_DESCRIPTOR.paths.skillsDirName), kind: 'skills' as const, prefix: 'skill:' },
+        {
+          dir: join(home, PI_DESCRIPTOR.paths.agentsDir, PI_DESCRIPTOR.paths.skillsDirName),
+          kind: 'skills' as const,
+          prefix: 'skill:',
+        },
+        { dir: join(agentDir, PI_DESCRIPTOR.paths.promptsDirName), kind: 'markdown' as const },
       ];
       const builtIn: Command[] = [
         {
@@ -128,7 +146,12 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
           input: { hint: 'optional custom instructions' },
         },
       ];
-      return discoverCommandsFromSources(sources, builtIn);
+      return discoverCommandsFromSources(sources, builtIn, {
+        fs: {
+          readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+          readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+        },
+      });
     },
     models: (env) => listPiModels(ctx, baseArgv, env),
   });

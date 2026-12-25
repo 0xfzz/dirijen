@@ -3,8 +3,9 @@
  * transcript head scanning, lookup, and listing in
  * `packages/adapter-pi/src/pi-sessions.ts` (`piAgentDir`, `piSessionsRoot`,
  * `encodePiSessionDir`, `createHeadScanner`/`describePiSessionHead`,
- * `describePiSessionFile`, `findPiSessionFile`, `listPiSessions`). The module
- * imports `node:path` / `@dirijen/harness-kit` / `@dirijen/platform/fs`, whose
+ * `describePiSessionFile`, `findPiSessionFile`, `listPiSessions`) with path
+ * names from `src/descriptor.ts` and canonical protocol `parseJson`. The module
+ * imports `node:path` / `@dirijen/harness-kit` / `@dirijen/platform`, whose
  * Node built-ins TLA-ts cannot load, so the rules are replicated over virtual
  * filesystem fixtures. Head title truncation mirrors `truncateSessionTitle`
  * and text extraction mirrors `extractTextBlocks`.
@@ -39,7 +40,7 @@
  * streaming large-file behavior, exact error text/partial scanner discard
  * beyond modeled read errors.
  *
- * @covers packages/adapter-pi/src/pi-sessions.ts
+ * @covers packages/adapter-pi/src/pi-sessions.ts packages/adapter-pi/src/descriptor.ts
  */
 type Scenario =
   | 'agent_default_home'

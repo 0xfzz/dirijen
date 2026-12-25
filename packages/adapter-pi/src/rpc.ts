@@ -8,6 +8,7 @@
 
 import { readLfLines, startJsonRpcStdioTransport, str } from '@dirijen/harness-kit';
 import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 
 export { readLfLines };
 
@@ -56,10 +57,10 @@ export function startPiRpc(
     argv,
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.env === undefined ? {} : { env: opts.env }),
-    label: 'pi rpc',
+    label: PI_DESCRIPTOR.rpcLabel,
     lineReader: readLfLines,
     onMessage: dispatch,
-    gracefulExitMs: 500,
+    gracefulExitMs: PI_DESCRIPTOR.timeouts.rpcGracefulExitMs,
   });
 
   return {

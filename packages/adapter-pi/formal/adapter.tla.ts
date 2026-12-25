@@ -1,8 +1,9 @@
 /**
  * MODELED — mirrors Pi adapter construction and launch wiring in
- * `packages/adapter-pi/src/pi.ts` (`createPiAdapter`) and
- * `packages/adapter-pi/src/index.ts` (`createAdapter`): argv default/custom/
- * extra-args composition, login-provider trimming and login capability/argv,
+ * `packages/adapter-pi/src/pi.ts` (`createPiAdapter`), `src/index.ts`
+ * (`createAdapter`), and the shared constants in `src/descriptor.ts`: argv
+ * default/custom/extra-args composition, login-provider trimming and login
+ * capability/argv,
  * capability/auth/attention/permission-mode/probe defaults, `listCommands`
  * source ordering and built-in compact command, and launch env normalization
  * with trimmed agent/session dir overrides. The modules import
@@ -35,7 +36,7 @@
  * (`mcp.tla.ts`), defineAdapter validation/contract stamping (protocol model),
  * filesystem/path normalization beyond simple POSIX join, Windows argv/paths.
  *
- * @covers packages/adapter-pi/src/pi.ts packages/adapter-pi/src/index.ts
+ * @covers packages/adapter-pi/src/pi.ts packages/adapter-pi/src/index.ts packages/adapter-pi/src/descriptor.ts
  */
 type Scenario =
   | 'config_defaults'

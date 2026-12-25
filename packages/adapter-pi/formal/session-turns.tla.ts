@@ -1,11 +1,12 @@
 /**
- * MODELED — mirrors the per-turn event channel routing in
- * `packages/adapter-pi/src/pi-session.ts` (`openPiSession`: `activeChannel`,
- * `idleQueue`, `openChannel`/`cancelChannel`/`finishChannel`, `interrupt`'s
- * stale-abort fence, `rpc.onEvent` stale dropping, and `send`'s per-turn
- * queue). The module imports `@dirijen/harness-kit`/`Effect`/process transport
- * whose Node built-ins TLA-ts cannot load, so the routing state machine is
- * replicated here.
+ * MODELED — mirrors the per-turn event channel routing and turn-state machine
+ * in `packages/adapter-pi/src/pi-session.ts`, `pi-event-channel.ts`
+ * (`activeChannel`, `idleQueue`, open/cancel/finish, publishing), and
+ * `pi-turn-state.ts` (`admitRecord` stale-abort fence + `armStaleTurnOnInterrupt`,
+ * `beginTurn`/`noteTurnEvent` settlement), plus `send`'s per-turn queue. The
+ * module imports `@dirijen/harness-kit`/`Effect`/process transport whose Node
+ * built-ins TLA-ts cannot load, so the routing state machine is replicated
+ * here.
  *
  * State: `g1`/`g2` generator lifecycles (`stopped|open|cancelled|finished`),
  * `activeChannel` (`none|t1|t2`), the active channel's `started`/`settled`
