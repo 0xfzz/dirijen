@@ -5,20 +5,25 @@
 import { join } from 'node:path';
 import {
   type AdapterIntegrationMethods,
-  createAdapterIntegrationMethods,
   isRecord,
   type Line,
   mcpEnvRecord,
   mcpStatusesFromRecord,
   normalizeMcpStatus,
-  readJsonConfig,
   resolveConfigDir,
   resolveHomeDir,
   str,
-  updateJsonConfigObject,
-} from '@dirijen/exec';
-import { stat } from '@dirijen/platform/fs';
-import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  DirijenError,
+  type McpServerSpec,
+  type McpServerStatus,
+  mergeMcpStatus,
+} from '@dirijen/protocol/adapter';
+import { claudeDescriptor } from './descriptor.ts';
+import { createCtxIntegrationMethods } from './integration-methods.ts';
 
 const normalizeServerKey = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
@@ -73,21 +78,77 @@ export function extractClaudeMcpServers(line: Line): McpServerStatus[] | undefin
   return out;
 }
 
+function withoutHomeEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const {
+    HOME: _home,
+    USERPROFILE: _userProfile,
+    [claudeDescriptor.configDir.envVar]: _configDir,
+    ...rest
+  } = env;
+  return rest;
+}
+
+async function readJsonObject(ctx: AdapterCtx, path: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(await ctx.fs.readFile(path, 'utf8'));
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function updateJsonObject(
+  ctx: AdapterCtx,
+  path: string,
+  mutate: (data: Record<string, unknown>) => void,
+): Promise<void> {
+  let data: Record<string, unknown> = {};
+  let text: string | undefined;
+  try {
+    text = await ctx.fs.readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') {
+      throw new DirijenError('ADAPTER_FAILED', 'cannot read existing harness config');
+    }
+  }
+  if (text !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new DirijenError('ADAPTER_INVALID', 'existing harness config is not a valid JSON object');
+    }
+    if (!isRecord(parsed)) {
+      throw new DirijenError('ADAPTER_INVALID', 'existing harness config is not a valid JSON object');
+    }
+    data = parsed;
+  }
+  mutate(data);
+  await ctx.fs.write(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
 /** Discover configured Claude MCP servers across `~/.claude.json` and `<cwd>/.mcp.json`. */
 export async function listClaudeMcpServers(
-  opts: { cwd?: string; env?: Record<string, string>; homeDir?: string } = {},
+  opts: { cwd?: string; env?: Record<string, string>; homeDir?: string; ctx?: AdapterCtx } = {},
 ): Promise<McpServerStatus[]> {
-  const home = resolveHomeDir(opts.env, opts.homeDir);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const rawEnv = { ...ctx.env(), ...(opts.env ?? {}) };
+  const isolatedHome = opts.homeDir !== undefined && opts.env === undefined;
+  const env = isolatedHome ? withoutHomeEnv(rawEnv) : rawEnv;
+  const homeDir = opts.homeDir ?? ctx.homeDir();
+  const home = resolveHomeDir(env, homeDir);
   const configDir = resolveConfigDir({
-    ...(opts.env === undefined ? {} : { env: opts.env }),
-    envVar: 'CLAUDE_CONFIG_DIR',
-    defaultSubpath: '.claude',
-    ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
+    env,
+    envVar: claudeDescriptor.configDir.envVar,
+    defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+    homeDir,
   });
   const [dirConfig, homeConfig, projectConfig] = await Promise.all([
-    readJsonConfig(join(configDir, '.claude.json')),
-    readJsonConfig(join(home, '.claude.json')),
-    opts.cwd ? readJsonConfig(join(opts.cwd, '.mcp.json')) : Promise.resolve(undefined),
+    readJsonObject(ctx, join(configDir, claudeDescriptor.configDir.configFile)),
+    readJsonObject(ctx, join(home, claudeDescriptor.configDir.configFile)),
+    opts.cwd
+      ? readJsonObject(ctx, join(opts.cwd, claudeDescriptor.projectConfigFile))
+      : Promise.resolve(undefined),
   ]);
   const userConfig = dirConfig ?? homeConfig;
 
@@ -121,10 +182,14 @@ export async function listClaudeMcpServers(
 
 function claudeServerEntry(server: McpServerSpec): Record<string, unknown> {
   if (server.transport !== 'stdio') {
-    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    if (!server.url) {
+      throw new DirijenError('ADAPTER_INVALID', `MCP server '${server.name}' is missing its url`);
+    }
     return { type: server.transport, url: server.url };
   }
-  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  if (!server.command) {
+    throw new DirijenError('ADAPTER_INVALID', `MCP server '${server.name}' is missing its command`);
+  }
   const env = mcpEnvRecord(server);
   return {
     command: server.command,
@@ -133,22 +198,29 @@ function claudeServerEntry(server: McpServerSpec): Record<string, unknown> {
   };
 }
 
-async function claudeUserConfigPath(opts: {
-  env?: Record<string, string>;
-  homeDir?: string;
-}): Promise<{ configDir: string; home: string; path: string }> {
-  const home = resolveHomeDir(opts.env, opts.homeDir);
+async function claudeUserConfigPath(
+  ctx: AdapterCtx,
+  opts: {
+    env?: Record<string, string>;
+    homeDir?: string;
+  },
+): Promise<{ configDir: string; home: string; path: string }> {
+  const rawEnv = { ...ctx.env(), ...(opts.env ?? {}) };
+  const isolatedHome = opts.homeDir !== undefined && opts.env === undefined;
+  const env = isolatedHome ? withoutHomeEnv(rawEnv) : rawEnv;
+  const homeDir = opts.homeDir ?? ctx.homeDir();
+  const home = resolveHomeDir(env, homeDir);
   const configDir = resolveConfigDir({
-    ...(opts.env === undefined ? {} : { env: opts.env }),
-    envVar: 'CLAUDE_CONFIG_DIR',
-    defaultSubpath: '.claude',
-    ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
+    env,
+    envVar: claudeDescriptor.configDir.envVar,
+    defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+    homeDir,
   });
-  const dirConfig = join(configDir, '.claude.json');
-  const homeConfig = join(home, '.claude.json');
+  const dirConfig = join(configDir, claudeDescriptor.configDir.configFile);
+  const homeConfig = join(home, claudeDescriptor.configDir.configFile);
   for (const candidate of [dirConfig, homeConfig]) {
     if (
-      await stat(candidate).then(
+      await ctx.fs.stat(candidate).then(
         (info) => info.isFile(),
         () => false,
       )
@@ -156,7 +228,7 @@ async function claudeUserConfigPath(opts: {
       return { configDir, home, path: candidate };
     }
   }
-  const configuredDir = opts.env?.['CLAUDE_CONFIG_DIR']?.trim();
+  const configuredDir = env[claudeDescriptor.configDir.envVar]?.trim();
   return { configDir, home, path: configuredDir ? dirConfig : homeConfig };
 }
 
@@ -165,12 +237,14 @@ export async function installClaudeMcpServer(opts: {
   server: McpServerSpec;
   env?: Record<string, string>;
   homeDir?: string;
+  ctx?: AdapterCtx;
 }): Promise<{ location: string }> {
-  const target = await claudeUserConfigPath({
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const target = await claudeUserConfigPath(ctx, {
     ...(opts.env === undefined ? {} : { env: opts.env }),
     ...(opts.homeDir === undefined ? {} : { homeDir: opts.homeDir }),
   });
-  await updateJsonConfigObject(target.path, (data) => {
+  await updateJsonObject(ctx, target.path, (data) => {
     const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
     servers[opts.server.name] = claudeServerEntry(opts.server);
     data['mcpServers'] = servers;
@@ -178,30 +252,38 @@ export async function installClaudeMcpServer(opts: {
   return { location: target.path };
 }
 
-export function createClaudeIntegrationMethods(): AdapterIntegrationMethods {
-  return createAdapterIntegrationMethods({
-    skillDirs: ({ cwd, env }) => {
-      const home = resolveHomeDir(env);
+export function createClaudeIntegrationMethods(ctx?: AdapterCtx): AdapterIntegrationMethods {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  const handlers = {
+    skillDirs: ({ cwd, env }: { cwd?: string; env?: Record<string, string> }) => {
+      const mergedEnv = { ...runtime.env(), ...(env ?? {}) };
+      const home = resolveHomeDir(mergedEnv, runtime.homeDir());
       const configDir = resolveConfigDir({
-        ...(env === undefined ? {} : { env }),
-        envVar: 'CLAUDE_CONFIG_DIR',
-        defaultSubpath: '.claude',
+        env: mergedEnv,
+        envVar: claudeDescriptor.configDir.envVar,
+        defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+        homeDir: runtime.homeDir(),
       });
       return [
-        ...(cwd ? [join(cwd, '.claude', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        ...(cwd
+          ? [join(cwd, claudeDescriptor.configDir.defaultSubpath, 'skills'), join(cwd, '.agents', 'skills')]
+          : []),
         join(configDir, 'skills'),
         join(home, '.agents', 'skills'),
       ];
     },
-    listMcpServers: (opts) =>
+    listMcpServers: (opts: { cwd?: string; env?: Record<string, string> }) =>
       listClaudeMcpServers({
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
-    installMcpServer: (opts) =>
+    installMcpServer: (opts: { server: McpServerSpec; cwd?: string; env?: Record<string, string> }) =>
       installClaudeMcpServer({
         server: opts.server,
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
-  });
+  };
+  return createCtxIntegrationMethods(runtime, handlers);
 }

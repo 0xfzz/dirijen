@@ -9,9 +9,7 @@
  */
 
 import type { Block, Message } from '@dirijen/protocol/adapter';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { fnv1a32Hex, isRecord, parseJson } from '@dirijen/protocol/adapter';
 
 const num = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -52,15 +50,6 @@ const DISCARD_SUBTYPES = new Set([
   'local_command',
 ]);
 const HIDE_EXACT = new Set(['Continue from where you left off.', 'No response requested.']);
-
-function hash(value: string): string {
-  let result = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    result ^= value.charCodeAt(index);
-    result = Math.imul(result, 0x01000193);
-  }
-  return (result >>> 0).toString(16).padStart(8, '0');
-}
 
 export function sanitizeClaudeText(text: string): string {
   if (!text) return text;
@@ -133,7 +122,7 @@ function recordArtifact(
         ? 'image/png'
         : 'application/octet-stream';
   const ext = mediaExt(mediaType, kind === 'image' ? 'png' : 'bin');
-  const id = `artifact_${hash(source['data'])}.${ext}`;
+  const id = `artifact_${fnv1a32Hex(source['data'])}.${ext}`;
   if (!artifacts.some((item) => item.id === id)) {
     artifacts.push({ id, mediaType, data: source['data'] });
   }
@@ -180,12 +169,7 @@ export function parseClaudeTranscript(text: string, sessionId: string): ParsedCl
   const entries: RecordEntry[] = [];
   text.split('\n').forEach((raw, index) => {
     if (raw.trim() === '') return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return;
-    }
+    const parsed: unknown = parseJson(raw);
     if (!isRecord(parsed)) return;
     if (isDiscarded(parsed)) return;
     if (parsed['isSidechain'] === true || parsed['isMeta'] === true) return;

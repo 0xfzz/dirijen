@@ -19,9 +19,9 @@
  *      the output was discarded.
  */
 import { join } from 'node:path';
+import type { ExecAdapterSpec } from '@dirijen/exec';
 import {
   discoverCommandsFromSources,
-  type ExecAdapterSpec,
   epochMillis,
   get,
   type Line,
@@ -33,8 +33,9 @@ import {
   resolveHomeDir,
   sanitizeAuthLabel,
   str,
-} from '@dirijen/exec';
-import type { AuthState, QuotaWindow } from '@dirijen/protocol/adapter';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, AuthState, Command, QuotaWindow } from '@dirijen/protocol/adapter';
 import { claudeControl, claudePromptFrame, claudeResponse } from './claude-control.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import {
@@ -44,6 +45,8 @@ import {
 } from './claude-mcp.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
 import { claudeTaskRules } from './claude-tasks.ts';
+import { claudeTools } from './claude-tools.ts';
+import { claudeDescriptor } from './descriptor.ts';
 
 /** `message.content[0]` — every capture shows exactly one block per message. */
 const block = (line: Line): unknown => get(line, 'message', 'content', 0);
@@ -209,21 +212,64 @@ export function parseClaudeAuthStatus(result: {
   }
 }
 
+export async function listClaudeCommands(
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
+): Promise<Command[]> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const env = { ...ctx.env(), ...(opts.env ?? {}) };
+  const configDir = resolveConfigDir({
+    env,
+    envVar: claudeDescriptor.configDir.envVar,
+    defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+    homeDir: ctx.homeDir(),
+  });
+  const home = resolveHomeDir(env, ctx.homeDir());
+  return discoverCommandsFromSources(
+    [
+      ...(opts.cwd
+        ? [
+            {
+              dir: join(opts.cwd, claudeDescriptor.configDir.defaultSubpath, 'commands'),
+              kind: 'markdown' as const,
+            },
+            {
+              dir: join(opts.cwd, claudeDescriptor.configDir.defaultSubpath, 'skills'),
+              kind: 'skills' as const,
+            },
+            { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+          ]
+        : []),
+      { dir: join(configDir, 'commands'), kind: 'markdown' as const },
+      { dir: join(configDir, 'skills'), kind: 'skills' as const },
+      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+    ],
+    [],
+    {
+      fs: {
+        readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+        readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+      },
+    },
+  );
+}
+
 export const claudeSpec: ExecAdapterSpec = {
-  id: 'claude',
-  name: 'Claude Code',
-  homepage: 'https://claude.com/claude-code',
+  id: claudeDescriptor.id,
+  name: claudeDescriptor.name,
+  homepage: claudeDescriptor.homepage,
   tier: 'T1',
 
+  tools: claudeTools,
+
   probe: {
-    binary: 'claude',
+    binary: claudeDescriptor.binary,
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
     auth: {
       kind: 'anyOf',
       checks: [
         {
           kind: 'command',
-          args: ['auth', 'status', '--json'],
+          args: [...claudeDescriptor.authStatusArgs],
           parse: parseClaudeAuthStatus,
         },
         {
@@ -233,15 +279,15 @@ export const claudeSpec: ExecAdapterSpec = {
         },
         {
           kind: 'file',
-          path: '~/.claude/.credentials.json',
-          configDirEnv: 'CLAUDE_CONFIG_DIR',
+          path: `~/${claudeDescriptor.configDir.defaultSubpath}/${claudeDescriptor.configDir.credentialsFile}`,
+          configDirEnv: claudeDescriptor.configDir.envVar,
           mode: 'oauth-personal',
         },
       ],
     },
   },
 
-  login: { argv: ['claude', 'auth', 'login'] },
+  login: { argv: [claudeDescriptor.binary, ...claudeDescriptor.loginArgs] },
 
   // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
   // from the spec fields below, so they cannot claim more than the CLI accepts.
@@ -253,7 +299,7 @@ export const claudeSpec: ExecAdapterSpec = {
   effortLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }, { id: 'xhigh' }, { id: 'max' }],
 
   launch: {
-    argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose', '--forward-subagent-text'],
+    argv: [claudeDescriptor.binary, ...claudeDescriptor.launchArgs],
     prompt: { via: 'stdin' },
     resume: { flag: '--resume' },
     model: { flag: '--model' },
@@ -466,26 +512,7 @@ export const claudeSpec: ExecAdapterSpec = {
   mcp: extractClaudeMcpServers,
   mcpServers: listClaudeMcpServers,
   ...createClaudeIntegrationMethods(),
-  listCommands: (cmdOpts) => {
-    const configDir = resolveConfigDir({
-      ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
-      envVar: 'CLAUDE_CONFIG_DIR',
-      defaultSubpath: '.claude',
-    });
-    const home = resolveHomeDir(cmdOpts.env);
-    return discoverCommandsFromSources([
-      ...(cmdOpts.cwd
-        ? [
-            { dir: join(cmdOpts.cwd, '.claude', 'commands'), kind: 'markdown' as const },
-            { dir: join(cmdOpts.cwd, '.claude', 'skills'), kind: 'skills' as const },
-            { dir: join(cmdOpts.cwd, '.agents', 'skills'), kind: 'skills' as const },
-          ]
-        : []),
-      { dir: join(configDir, 'commands'), kind: 'markdown' as const },
-      { dir: join(configDir, 'skills'), kind: 'skills' as const },
-      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
-    ]);
-  },
+  listCommands: listClaudeCommands,
 
   /**
    * Live context telemetry, without stealing the line's primary event.

@@ -24,12 +24,51 @@ import {
   quotaStatusForPercent,
   resolveHomeDir,
   str,
-} from '@dirijen/exec';
-import { readFile } from '@dirijen/platform/fs';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
+import { DirijenError } from '@dirijen/protocol/adapter';
 import { CLAUDE_WINDOW_SECONDS } from './claude.ts';
+import { claudeDescriptor } from './descriptor.ts';
 
-const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const DEFAULT_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+
+/** Minimal fetch port accepted by the quota client (injectable for tests/hosts). */
+export interface QuotaFetchResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}
+
+export type QuotaFetch = (
+  input: string,
+  init: {
+    headers: Record<string, string>;
+    signal?: AbortSignal;
+  },
+) => Promise<QuotaFetchResponse>;
+
+export interface ClaudeQuotaOptions {
+  /** Override the usage endpoint (defaults to Anthropic's OAuth usage API). */
+  endpoint?: string;
+  /** Explicit fetch implementation; `ctx.fetch` is used when omitted. */
+  fetchImpl?: QuotaFetch;
+  /** Request timeout in milliseconds; 0 disables the timeout signal. */
+  timeoutMs?: number;
+  /** Optional AbortSignal overriding the default timeout signal. */
+  signal?: AbortSignal;
+}
+
+function resolveFetch(ctx: AdapterCtx, opts: ClaudeQuotaOptions): QuotaFetch {
+  const injected = opts.fetchImpl ?? ctx.fetch;
+  if (typeof injected !== 'function') {
+    throw new DirijenError(
+      'ADAPTER_INVALID',
+      'claude quota requires an injected fetch (AdapterCtx.fetch or fetchImpl)',
+    );
+  }
+  return injected as QuotaFetch;
+}
 
 /** Keys that are not plan windows: opt-in credit spend, not an allowance. */
 const SKIP_KEYS = new Set(['extra_usage']);
@@ -94,40 +133,39 @@ export function quotaWindowsFromUsage(payload: unknown): QuotaWindow[] {
  */
 async function accessToken(
   env: Record<string, string> | undefined,
-  ctx?: AdapterCtx,
+  ctx: AdapterCtx,
 ): Promise<string | undefined> {
-  // Injected I/O when a ctx was supplied (tests); the process environment and
-  // fs otherwise, matching how the history reader finds the same store.
-  const fromCtx = ctx?.env();
+  // Every read goes through the injected ctx: caller env overrides the host's
+  // env, and credentials are read through ctx.fs (never host env/host fs).
+  const fromCtx = ctx.env();
   if (env?.['CLAUDE_CODE_OAUTH_TOKEN']) return env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   // An explicitly isolated config dir names the account: its credential file
   // is that account's token. The shell's exported token belongs to whatever
   // profile the shell happens to use, so it must never outrank the isolated
   // profile's own store (multi-profile setups would read the wrong account).
-  const isolatedConfigDir = env?.['CLAUDE_CONFIG_DIR'];
+  const isolatedConfigDir = env?.[claudeDescriptor.configDir.envVar];
   if (isolatedConfigDir !== undefined && isolatedConfigDir !== '') {
     const fromFile = await tokenFromConfigDir(isolatedConfigDir, ctx);
     if (fromFile !== undefined) return fromFile;
     // A ctx token for the SAME dir is the same account; anything else is not.
-    return fromCtx?.['CLAUDE_CONFIG_DIR'] === isolatedConfigDir
+    return fromCtx[claudeDescriptor.configDir.envVar] === isolatedConfigDir
       ? fromCtx['CLAUDE_CODE_OAUTH_TOKEN']
       : undefined;
   }
 
-  const explicit = fromCtx?.['CLAUDE_CODE_OAUTH_TOKEN'] ?? process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+  const explicit = fromCtx['CLAUDE_CODE_OAUTH_TOKEN'];
   if (explicit) return explicit;
   const configDir =
-    fromCtx?.['CLAUDE_CONFIG_DIR'] ??
-    process.env['CLAUDE_CONFIG_DIR'] ??
-    join(resolveHomeDir(env), '.claude');
+    fromCtx[claudeDescriptor.configDir.envVar] ??
+    join(resolveHomeDir({ ...fromCtx, ...env }, ctx.homeDir()), claudeDescriptor.configDir.defaultSubpath);
   return tokenFromConfigDir(configDir, ctx);
 }
 
-async function tokenFromConfigDir(configDir: string, ctx?: AdapterCtx): Promise<string | undefined> {
+async function tokenFromConfigDir(configDir: string, ctx: AdapterCtx): Promise<string | undefined> {
   try {
-    const path = join(configDir, '.credentials.json');
-    const text = ctx ? await ctx.fs.read(path) : await readFile(path, 'utf8');
+    const path = join(configDir, claudeDescriptor.configDir.credentialsFile);
+    const text = await ctx.fs.readFile(path, 'utf8');
     const parsed: unknown = JSON.parse(text);
     const token = str(get(obj(parsed), 'claudeAiOauth', 'accessToken'));
     return token === undefined || token === '' ? undefined : token;
@@ -140,13 +178,20 @@ async function tokenFromConfigDir(configDir: string, ctx?: AdapterCtx): Promise<
 export async function fetchClaudeQuota(
   env?: Record<string, string>,
   ctx?: AdapterCtx,
+  opts: ClaudeQuotaOptions = {},
 ): Promise<QuotaWindow[]> {
-  const token = await accessToken(env, ctx);
+  const runtime = ctx ?? createCtx({ quiet: true });
+  const token = await accessToken(env, runtime);
   if (token === undefined) return [];
-  const response = await fetch(USAGE_URL, {
+  const timeoutMs = opts.timeoutMs ?? claudeDescriptor.timeouts.quotaMs;
+  const signal: AbortSignal | undefined =
+    opts.signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined);
+  const response = await resolveFetch(runtime, opts)(opts.endpoint ?? DEFAULT_USAGE_URL, {
     headers: { Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01' },
-    signal: AbortSignal.timeout(10_000),
+    ...(signal === undefined ? {} : { signal }),
   });
-  if (!response.ok) throw new Error(`claude usage endpoint answered ${response.status}`);
+  if (!response.ok) {
+    throw new DirijenError('ADAPTER_FAILED', `claude usage endpoint answered ${response.status}`);
+  }
   return quotaWindowsFromUsage(await response.json());
 }

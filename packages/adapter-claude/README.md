@@ -60,6 +60,14 @@ Also implemented in this wrapper:
 - **Fork, MCP & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`,
   plus MCP discovery/redaction in `src/claude-mcp.ts` (`extractClaudeMcpServers`,
   `listClaudeMcpServers` from `~/.claude.json` and `<cwd>/.mcp.json`).
+- **Canonical tool activity:** `claudeTools` (`src/claude-tools.ts`, sharing the pure classifier in
+  `src/claude-tools-pure.ts` with the native-transcript parser) maps Claude tool names and
+  payloads onto `ToolActivity`; the exec builder attaches it to `tool.call` / `tool.result`
+  events (see [`@dirijen/harness-kit`](../harness-kit/README.md)).
+  Claude's file-path/edit/write field aliases are declared as a `ToolPayloadFormat` on the
+  spec, and MCP names classify through `@dirijen/protocol`'s canonical `isMcpToolName` /
+  `formatMcpToolName`. Launch names, config paths, timeouts, and manifest metadata live in
+  `src/descriptor.ts` and are pinned against `dirijen.adapter.json` by a parity test.
 
 An approval may carry the input the user edited (`approved` with `input`), which is sent
 back as the CLI's `updatedInput`.

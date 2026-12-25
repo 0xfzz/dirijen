@@ -9,12 +9,13 @@
  */
 
 import { join } from 'node:path';
-import { resolveConfigDir } from '@dirijen/exec';
-import { type FileHandle, open, readdir, stat } from '@dirijen/platform/fs';
-import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { resolveConfigDir } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { claudeDescriptor } from './descriptor.ts';
 
 /** How much of a transcript is read to find its title. Titles are near the top. */
-const TITLE_SCAN_BYTES = 64 * 1024;
+const TITLE_SCAN_BYTES = claudeDescriptor.timeouts.titleScanBytes;
 
 import {
   describeHead,
@@ -27,10 +28,11 @@ import {
 export { describeHead, encodeProjectDir, titleOf };
 
 /** Read at most `maxBytes` from the start of a transcript file without loading the full file. */
-export async function readHead(path: string, maxBytes = TITLE_SCAN_BYTES): Promise<string> {
-  let handle: FileHandle | undefined;
+export async function readHead(path: string, maxBytes = TITLE_SCAN_BYTES, ctx?: AdapterCtx): Promise<string> {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  let handle: Awaited<ReturnType<AdapterCtx['fs']['open']>> | undefined;
   try {
-    handle = await open(path, 'r');
+    handle = await runtime.fs.open(path, 'r');
     const buf = Buffer.allocUnsafe(maxBytes);
     const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
     return buf.toString('utf8', 0, bytesRead);
@@ -44,19 +46,25 @@ export async function readHead(path: string, maxBytes = TITLE_SCAN_BYTES): Promi
 export async function listClaudeSessions(opts: {
   cwd?: string;
   env?: Record<string, string>;
+  ctx?: AdapterCtx;
 }): Promise<NativeSessionInfo[]> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const env = { ...ctx.env(), ...(opts.env ?? {}) };
   const configDir = resolveConfigDir({
-    ...(opts.env === undefined ? {} : { env: opts.env }),
-    envVar: 'CLAUDE_CONFIG_DIR',
-    defaultSubpath: '.claude',
+    env,
+    envVar: claudeDescriptor.configDir.envVar,
+    defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+    homeDir: ctx.homeDir(),
   });
   const root = join(configDir, 'projects');
-  const dirs = opts.cwd ? [encodeProjectDir(opts.cwd)] : await readdir(root).catch(() => [] as string[]);
+  const dirs = opts.cwd
+    ? [encodeProjectDir(opts.cwd)]
+    : await ctx.fs.readdir(root).catch(() => [] as string[]);
 
   const found: NativeSessionInfo[] = [];
   for (const dir of dirs) {
     const projectDir = join(root, dir);
-    const files = await readdir(projectDir).catch(() => [] as string[]);
+    const files = await ctx.fs.readdir(projectDir).catch(() => [] as string[]);
     for (const file of files) {
       if (!file.endsWith('.jsonl')) continue;
       const nativeId = nativeIdFromTranscriptFile(file);
@@ -64,9 +72,9 @@ export async function listClaudeSessions(opts: {
       // create an unimportable empty-id session entry.
       if (!nativeId) continue;
       const path = join(projectDir, file);
-      const info = await stat(path).catch(() => undefined);
+      const info = await ctx.fs.stat(path).catch(() => undefined);
       if (!info) continue;
-      const head = await readHead(path, TITLE_SCAN_BYTES);
+      const head = await readHead(path, TITLE_SCAN_BYTES, ctx);
       const described = describeHead(head);
       // An explicitly scoped listing is asking about THAT directory, so the scope
       // wins. Unscoped, each session reports the directory it actually ran in —

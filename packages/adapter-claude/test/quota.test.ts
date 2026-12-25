@@ -8,14 +8,53 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, FetchInit, FetchLike, FetchResponse } from '@dirijen/protocol/adapter';
 import { claudeSpec } from '../src/claude.ts';
 import { fetchClaudeQuota, quotaWindowsFromUsage } from '../src/claude-quota.ts';
 
 const RESET = '2026-12-13T10:00:00.000Z';
+
+function jsonResponse(payload: unknown, status = 200): FetchResponse {
+  const body = JSON.stringify(payload);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? 'OK' : 'Error',
+    text: async () => body,
+    json: async () => payload,
+    arrayBuffer: async () => new TextEncoder().encode(body).buffer,
+  };
+}
+
+function fakeCtx(
+  opts: {
+    env?: Record<string, string>;
+    homeDir?: string;
+    files?: Record<string, string>;
+    fetchImpl?: FetchLike;
+  } = {},
+): AdapterCtx {
+  const { fetch: _hostFetch, ...base } = createCtx({ quiet: true, env: opts.env ?? {} });
+  const files = opts.files ?? {};
+  return {
+    ...base,
+    env: () => opts.env ?? {},
+    homeDir: () => opts.homeDir ?? '/fake/home',
+    fs: {
+      ...base.fs,
+      readFile: async (path: string, encoding?: string) => {
+        const raw = files[path];
+        if (raw === undefined) {
+          throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+        }
+        return encoding === undefined ? new TextEncoder().encode(raw) : raw;
+      },
+    } as AdapterCtx['fs'],
+    ...(opts.fetchImpl === undefined ? {} : { fetch: opts.fetchImpl }),
+  };
+}
 
 test('classic shape: window keys become quota windows, percent as-is', () => {
   const windows = quotaWindowsFromUsage({
@@ -86,117 +125,130 @@ test('a rate-limit line without unified windows still reports its headline windo
   assert.equal(empty, undefined);
 });
 
-test('fetchClaudeQuota sends the bearer token and maps the windows', async () => {
-  const calls: Array<{ url: string; authorization?: string }> = [];
-  const originalFetch = globalThis.fetch;
-  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  const fetchStub = Object.assign(
-    async (url: string | URL | Request, init?: RequestInit) => {
+test('fetchClaudeQuota sends the ctx bearer token through injected fetch and maps the windows', async () => {
+  const calls: Array<{ url: string; authorization?: string; signal?: AbortSignal }> = [];
+  const ctx = fakeCtx({
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'test-token' },
+    fetchImpl: async (url: string | URL, init?: FetchInit) => {
       const authorization = new Headers(init?.headers).get('authorization');
       calls.push({
         url: String(url),
         ...(authorization === null ? {} : { authorization }),
+        ...(init?.signal === undefined ? {} : { signal: init.signal }),
       });
-      return new Response(JSON.stringify({ five_hour: { utilization: 97, resets_at: RESET } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return jsonResponse({ five_hour: { utilization: 97, resets_at: RESET } });
     },
-    { preconnect: () => {} },
+  });
+
+  const windows = await fetchClaudeQuota({}, ctx);
+  assert.deepEqual(
+    calls.map(({ url, authorization }) => ({ url, authorization })),
+    [{ url: 'https://api.anthropic.com/api/oauth/usage', authorization: 'Bearer test-token' }],
   );
-  globalThis.fetch = fetchStub;
-  process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
-  try {
-    const windows = await fetchClaudeQuota({});
-    assert.deepEqual(calls, [
-      { url: 'https://api.anthropic.com/api/oauth/usage', authorization: 'Bearer test-token' },
-    ]);
-    assert.deepEqual(windows, [
-      {
-        status: 'warning',
-        limitType: 'five_hour',
-        windowSeconds: 18_000,
-        usedPercent: 97,
-        resetsAt: Date.parse(RESET),
-      },
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (originalEnv === undefined) delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-    else process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
-  }
+  assert.ok(calls[0]?.signal, 'default request carries an abort timeout signal');
+  assert.deepEqual(windows, [
+    {
+      status: 'warning',
+      limitType: 'five_hour',
+      windowSeconds: 18_000,
+      usedPercent: 97,
+      resetsAt: Date.parse(RESET),
+    },
+  ]);
+});
+
+test('fetchClaudeQuota supports a configurable endpoint, timeout, and fetchImpl option', async () => {
+  const calls: Array<{ url: string; signal?: AbortSignal }> = [];
+  const ctx = fakeCtx({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'test-token' } });
+  const windows = await fetchClaudeQuota({}, ctx, {
+    endpoint: 'https://proxy.example.com/usage',
+    timeoutMs: 0,
+    fetchImpl: async (url: string | URL, init?: FetchInit) => {
+      calls.push({ url: String(url), ...(init?.signal === undefined ? {} : { signal: init.signal }) });
+      return jsonResponse({ limits: [{ kind: 'session', percent: 10, resets_at: RESET }] });
+    },
+  });
+  assert.deepEqual(calls, [{ url: 'https://proxy.example.com/usage' }]);
+  assert.equal(windows[0]?.usedPercent, 10);
+
+  const controller = new AbortController();
+  const signalCalls: Array<AbortSignal | undefined> = [];
+  await fetchClaudeQuota({}, ctx, {
+    signal: controller.signal,
+    fetchImpl: async (_url: string | URL, init?: FetchInit) => {
+      signalCalls.push(init?.signal);
+      return jsonResponse({ limits: [{ kind: 'session', percent: 15, resets_at: RESET }] });
+    },
+  });
+  assert.deepEqual(signalCalls, [controller.signal]);
 });
 
 test('fetchClaudeQuota without a token reports nothing and never calls out', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  const originalDir = process.env['CLAUDE_CONFIG_DIR'];
   let called = false;
-  const refusingFetch = Object.assign(
-    async () => {
+  const ctx = fakeCtx({
+    env: {},
+    fetchImpl: async () => {
       called = true;
       throw new Error('must not be called');
     },
-    { preconnect: () => {} },
-  );
-  globalThis.fetch = refusingFetch;
-  delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  process.env['CLAUDE_CONFIG_DIR'] = '/nonexistent-dirijen-test-config';
-  try {
-    assert.deepEqual(await fetchClaudeQuota({}), []);
-    assert.equal(called, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (originalEnv !== undefined) process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
-    if (originalDir === undefined) delete process.env['CLAUDE_CONFIG_DIR'];
-    else process.env['CLAUDE_CONFIG_DIR'] = originalDir;
-  }
+  });
+  assert.deepEqual(await fetchClaudeQuota({}, ctx), []);
+  assert.equal(called, false);
 });
 
-test('an isolated config dir reads ITS credential file, not the shell token', async () => {
+test('an isolated config dir reads ITS credential file through ctx.fs, not the ctx token', async () => {
   // Multi-profile: the caller pinned CLAUDE_CONFIG_DIR to profile B while
-  // the shell exports profile A's token. Profile B's file must win —
+  // the ctx exports profile A's token. Profile B's file must win —
   // otherwise the panel silently reports the wrong account's allowance.
-  const dir = await mkdtemp(join(tmpdir(), 'dirijen-claude-quota-'));
-  await writeFile(
-    join(dir, '.credentials.json'),
-    JSON.stringify({ claudeAiOauth: { accessToken: 'profile-token' } }),
-  );
   const authorizations: Array<string | undefined> = [];
-  const originalFetch = globalThis.fetch;
-  const originalEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  const fetchStub = Object.assign(
-    async (_url: string | URL | Request, init?: RequestInit) => {
-      authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
-      return new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: RESET } }), {
-        status: 200,
-      });
+  const ctx = fakeCtx({
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'shell-token' },
+    files: {
+      '/isolated/.credentials.json': JSON.stringify({
+        claudeAiOauth: { accessToken: 'profile-token' },
+      }),
     },
-    { preconnect: () => {} },
-  );
-  globalThis.fetch = fetchStub;
-  process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'shell-token';
-  try {
-    const windows = await fetchClaudeQuota({ CLAUDE_CONFIG_DIR: dir });
-    assert.deepEqual(authorizations, ['Bearer profile-token']);
-    assert.equal(windows[0]?.usedPercent, 10);
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (originalEnv === undefined) delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-    else process.env['CLAUDE_CODE_OAUTH_TOKEN'] = originalEnv;
-    await rm(dir, { recursive: true, force: true });
-  }
+    fetchImpl: async (_url: string | URL, init?: FetchInit) => {
+      authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
+      return jsonResponse({ five_hour: { utilization: 10, resets_at: RESET } });
+    },
+  });
+
+  const windows = await fetchClaudeQuota({ CLAUDE_CONFIG_DIR: '/isolated' }, ctx);
+  assert.deepEqual(authorizations, ['Bearer profile-token']);
+  assert.equal(windows[0]?.usedPercent, 10);
+});
+
+test('default home config dir credential lookup uses ctx.homeDir and ctx.fs', async () => {
+  const authorizations: Array<string | undefined> = [];
+  const ctx = fakeCtx({
+    homeDir: '/home/u',
+    env: {},
+    files: {
+      '/home/u/.claude/.credentials.json': JSON.stringify({
+        claudeAiOauth: { accessToken: 'home-token' },
+      }),
+    },
+    fetchImpl: async (_url: string | URL, init?: FetchInit) => {
+      authorizations.push(new Headers(init?.headers).get('authorization') ?? undefined);
+      return jsonResponse({ five_hour: { utilization: 20, resets_at: RESET } });
+    },
+  });
+
+  const windows = await fetchClaudeQuota({}, ctx);
+  assert.deepEqual(authorizations, ['Bearer home-token']);
+  assert.equal(windows[0]?.usedPercent, 20);
 });
 
 test('fetchClaudeQuota surfaces a non-OK endpoint answer as a thrown read', async () => {
-  const originalFetch = globalThis.fetch;
-  const unauthorizedFetch = Object.assign(async () => new Response('nope', { status: 401 }), {
-    preconnect: () => {},
+  const ctx = fakeCtx({
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'test-token' },
+    fetchImpl: async () => jsonResponse({ error: 'nope' }, 401),
   });
-  globalThis.fetch = unauthorizedFetch;
-  try {
-    await assert.rejects(fetchClaudeQuota({ CLAUDE_CODE_OAUTH_TOKEN: 'test-token' }), /answered 401/);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  await assert.rejects(fetchClaudeQuota({}, ctx), /answered 401/);
+});
+
+test('fetchClaudeQuota requires an injected fetch instead of using the global one', async () => {
+  const ctx = fakeCtx({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'test-token' } });
+  await assert.rejects(fetchClaudeQuota({}, ctx), /requires an injected fetch/);
 });

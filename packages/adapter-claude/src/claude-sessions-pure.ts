@@ -5,8 +5,7 @@
  * directly by `formal/sessions.tla.ts`; `claude-sessions.ts` re-exports and
  * delegates here (behavior unchanged).
  */
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isRecord, parseJson } from '@dirijen/protocol/adapter';
 
 function extractTextBlocks(blocks: unknown, separator = '\n'): string | undefined {
   if (typeof blocks === 'string') return blocks.length > 0 ? blocks : undefined;
@@ -68,12 +67,7 @@ export function describeHead(text: string): { title?: string; cwd?: string } {
   let cwd: string | undefined;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      continue;
-    }
+    const parsed: unknown = parseJson(raw);
     if (!isRecord(parsed)) continue;
     if (parsed['type'] === 'summary' && typeof parsed['summary'] === 'string') summary = parsed['summary'];
     if (

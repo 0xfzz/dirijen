@@ -18,33 +18,39 @@
  */
 
 import { join } from 'node:path';
-import { pageNewestFirst, resolveConfigDir } from '@dirijen/exec';
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from '@dirijen/platform/fs';
-import type { NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
+import { pageNewestFirst, resolveConfigDir } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { isSafeClaudeArtifactId, isSafeClaudeNativeId } from './claude-history-pure.ts';
 import { parseClaudeTranscript } from './claude-transcript-pure.ts';
+import { claudeDescriptor } from './descriptor.ts';
 
 export { foldTranscript } from './claude-history-pure.ts';
 
-async function findTranscript(nativeId: string, env?: Record<string, string>): Promise<string | undefined> {
+async function findTranscript(
+  ctx: AdapterCtx,
+  nativeId: string,
+  env: Record<string, string | undefined>,
+): Promise<string | undefined> {
   // The id becomes a file name, so anything that could escape the folder is refused.
   if (!isSafeClaudeNativeId(nativeId)) return undefined;
   const configDir = resolveConfigDir({
-    ...(env === undefined ? {} : { env }),
-    envVar: 'CLAUDE_CONFIG_DIR',
-    defaultSubpath: '.claude',
+    env,
+    envVar: claudeDescriptor.configDir.envVar,
+    defaultSubpath: claudeDescriptor.configDir.defaultSubpath,
+    homeDir: ctx.homeDir(),
   });
   const root = join(configDir, 'projects');
   let folders: string[];
   try {
-    folders = await readdir(root);
+    folders = await ctx.fs.readdir(root);
   } catch {
     return undefined;
   }
   for (const folder of folders) {
     const path = join(root, folder, `${nativeId}.jsonl`);
     try {
-      if ((await stat(path)).isFile()) return path;
+      if ((await ctx.fs.stat(path)).isFile()) return path;
     } catch {
       // Not in this project folder.
     }
@@ -55,29 +61,34 @@ async function findTranscript(nativeId: string, env?: Record<string, string>): P
 export const pageOf = pageNewestFirst;
 
 async function writeArtifacts(
+  ctx: AdapterCtx,
   artifactDir: string,
   parsed: ReturnType<typeof parseClaudeTranscript>,
 ): Promise<void> {
   if (parsed.artifacts.length === 0) return;
-  await mkdir(artifactDir, { recursive: true, mode: 0o700 });
-  await chmod(artifactDir, 0o700).catch(() => {});
+  await ctx.fs.mkdir(artifactDir, { recursive: true, mode: 0o700 });
+  await ctx.fs.chmod(artifactDir, 0o700).catch(() => {});
   for (const artifact of parsed.artifacts) {
     if (!isSafeClaudeArtifactId(artifact.id)) continue;
     const target = join(artifactDir, artifact.id);
     const bytes = Buffer.from(artifact.data, 'base64');
-    await writeFile(target, bytes, { mode: 0o600 });
-    await chmod(target, 0o600).catch(() => {});
+    await ctx.fs.writeFile(target, bytes, { mode: 0o600 });
+    await ctx.fs.chmod(target, 0o600).catch(() => {});
   }
 }
 
-export async function readClaudeHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
-  const path = await findTranscript(opts.nativeId, opts.env);
+export async function readClaudeHistory(
+  opts: NativeHistoryRequest & { ctx?: AdapterCtx },
+): Promise<NativeHistoryPage> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const env = { ...ctx.env(), ...(opts.env ?? {}) };
+  const path = await findTranscript(ctx, opts.nativeId, env);
   if (!path) return { messages: [] };
-  const text = await readFile(path, 'utf8');
+  const text = await ctx.fs.readFile(path, 'utf8');
   const parsed = parseClaudeTranscript(text, opts.nativeId);
   if (opts.artifactDir !== undefined) {
     try {
-      await writeArtifacts(opts.artifactDir, parsed);
+      await writeArtifacts(ctx, opts.artifactDir, parsed);
     } catch {
       // Artifact extraction is best effort; text placeholders still remain.
     }

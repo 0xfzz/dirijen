@@ -138,6 +138,12 @@ test('forwarded subagent messages carry parent_tool_use_id as agentId, without s
       name: 'Read',
       input: { file_path: 'a.ts' },
       agentId: 'toolu_child',
+      activity: {
+        operation: 'read',
+        label: 'Read',
+        nativeName: 'Read',
+        subject: { type: 'file', path: 'a.ts' },
+      },
     },
   ]);
 
@@ -152,7 +158,14 @@ test('forwarded subagent messages carry parent_tool_use_id as agentId, without s
     }),
   );
   assert.deepEqual(toolResult, [
-    { type: 'tool.result', id: 'toolu_nested', status: 'ok', result: 'ok', agentId: 'toolu_child' },
+    {
+      type: 'tool.result',
+      id: 'toolu_nested',
+      status: 'ok',
+      result: 'ok',
+      agentId: 'toolu_child',
+      activity: { operation: 'other', content: [{ type: 'text', text: 'ok' }] },
+    },
   ]);
 
   const main = await map(

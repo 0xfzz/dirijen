@@ -6,6 +6,8 @@
  * module owns the recognition and rules for those frames so `claude.ts` stays
  * focused on the rest of the stream vocabulary.
  */
+import { isRecord } from '@dirijen/protocol/adapter';
+
 type Line = Record<string, unknown>;
 type StreamRule = {
   event:
@@ -22,11 +24,6 @@ type StreamRule = {
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
-
-const obj = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 
 const CLAUDE_AGENT_TASK_TYPES = new Set(['local_agent', 'remote_agent']);
 const CLAUDE_AGENT_TASK_PREFIXES = new Set(['a', 'r']);
@@ -74,7 +71,7 @@ function claudeProgressText(line: Line): string | undefined {
 }
 
 function claudePatch(line: Line): Record<string, unknown> | undefined {
-  return obj(line['patch']);
+  return isRecord(line['patch']) ? line['patch'] : undefined;
 }
 
 function isClaudeTaskFrame(line: Line): boolean {

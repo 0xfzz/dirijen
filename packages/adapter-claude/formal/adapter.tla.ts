@@ -9,10 +9,12 @@
  *     `createAdapter` normalized env + trimmed `configDir` override +
  *     `withLaunchEnv` omission when empty, and quota wrapper presence;
  *   - `src/claude-quota.ts` bearer-token precedence (explicit env token,
- *     isolated config-dir credential file, same-dir ctx token only, ctx/host
- *     token fallback, config-dir fallback), malformed/empty credential
- *     tolerance, no-token short circuit, endpoint non-OK throw, and successful
- *     window conversion;
+ *     isolated config-dir credential file, same-dir ctx token only, ctx-only
+ *     token/config lookup with no ambient host-env fallback, config-dir
+ *     fallback), malformed/empty credential tolerance, no-token short
+ *     circuit, injected fetch requirement/source (ctx.fetch / options
+ *     fetchImpl), configurable endpoint/timeout, endpoint non-OK throw, and
+ *     successful window conversion;
  *   - `src/claude-mcp.ts` server-entry validation, user-config path preference
  *     (config-dir file then home file, else configured-dir vs home fallback),
  *     user/project/local MCP merge with disabled set, and integration skill
@@ -78,11 +80,13 @@ type Scenario =
   | 'quota_isolated_other_ctx_not_used'
   | 'quota_isolated_missing_returns_undefined'
   | 'quota_ctx_explicit_token'
-  | 'quota_host_token_fallback'
+  | 'quota_ctx_only_no_host_fallback'
   | 'quota_ctx_config_dir_file'
   | 'quota_default_home_config_file'
   | 'quota_token_file_malformed_or_empty'
   | 'quota_fetch_no_token_empty'
+  | 'quota_fetch_requires_injection'
+  | 'quota_fetch_endpoint_and_timeout'
   | 'quota_fetch_non_ok_throws'
   | 'quota_fetch_ok_windows'
   | 'mcp_entry_stdio_full'
@@ -280,12 +284,11 @@ const commandSourcesMirror = (opts: { cwd?: string; env?: Record<string, string>
 const accessTokenMirror = (opts: {
   env?: Record<string, string>;
   ctxEnv?: Record<string, string>;
-  hostEnv?: Record<string, string>;
+  ctxHomeDir?: string;
   files: Record<string, string | undefined>;
 }): string | undefined => {
   const env = opts.env;
   const ctx = opts.ctxEnv;
-  const host = opts.hostEnv ?? {};
   const files = (dir: string) => {
     const raw = opts.files[dir];
     if (raw === undefined) return undefined;
@@ -304,11 +307,41 @@ const accessTokenMirror = (opts: {
     if (fromFile !== undefined) return fromFile;
     return ctx?.['CLAUDE_CONFIG_DIR'] === isolated ? ctx?.['CLAUDE_CODE_OAUTH_TOKEN'] : undefined;
   }
-  const explicit = ctx?.['CLAUDE_CODE_OAUTH_TOKEN'] ?? host['CLAUDE_CODE_OAUTH_TOKEN'];
+  const explicit = ctx?.['CLAUDE_CODE_OAUTH_TOKEN'];
   if (explicit) return explicit;
   const configDir =
-    ctx?.['CLAUDE_CONFIG_DIR'] ?? host['CLAUDE_CONFIG_DIR'] ?? joinPath(resolveHome(env), '.claude');
+    ctx?.['CLAUDE_CONFIG_DIR'] ??
+    joinPath(resolveHome({ ...ctx, ...(env ?? {}) }, opts.ctxHomeDir), '.claude');
   return files(configDir);
+};
+
+const resolveFetchMirror = (opts: {
+  ctxFetch?: string;
+  optionFetch?: string;
+  token?: string;
+}): { used?: string; error?: string } => {
+  if (!opts.token) return {};
+  const injected = opts.optionFetch ?? opts.ctxFetch;
+  if (injected === undefined) return { error: 'requires an injected fetch' };
+  return { used: opts.optionFetch !== undefined ? 'option' : 'ctx' };
+};
+
+const quotaRequestMirror = (opts: {
+  endpoint?: string;
+  timeoutMs?: number;
+  ctxFetch?: string;
+  optionFetch?: string;
+  token?: string;
+}): { url?: string; timeoutMs?: number; fetchSource?: string; error?: string } => {
+  const resolved = resolveFetchMirror(opts);
+  if (resolved.error !== undefined) return { error: resolved.error };
+  if (resolved.used === undefined) return {};
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  return {
+    url: opts.endpoint ?? 'https://api.anthropic.com/api/oauth/usage',
+    timeoutMs,
+    fetchSource: resolved.used,
+  };
 };
 
 const claudeServerEntryMirror = (server: {
@@ -679,7 +712,7 @@ export const claudeAdapterRulesHold = () => {
       return (
         accessTokenMirror({
           env: { CLAUDE_CONFIG_DIR: '/iso' },
-          hostEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'shell-token' },
+          ctxEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'shell-token' },
           files: { '/iso': JSON.stringify({ claudeAiOauth: { accessToken: 'file-token' } }) },
         }) === 'file-token'
       );
@@ -698,7 +731,6 @@ export const claudeAdapterRulesHold = () => {
         accessTokenMirror({
           env: { CLAUDE_CONFIG_DIR: '/iso' },
           ctxEnv: { CLAUDE_CONFIG_DIR: '/other', CLAUDE_CODE_OAUTH_TOKEN: 'ctx-token' },
-          hostEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'shell-token' },
           files: {},
         }) === undefined
       );
@@ -710,14 +742,15 @@ export const claudeAdapterRulesHold = () => {
       return (
         accessTokenMirror({
           ctxEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'ctx-token' },
-          hostEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'host-token' },
           files: {},
         }) === 'ctx-token'
       );
     }
-    if (scenario === 'quota_host_token_fallback') {
+    if (scenario === 'quota_ctx_only_no_host_fallback') {
       return (
-        accessTokenMirror({ hostEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'host-token' }, files: {} }) === 'host-token'
+        accessTokenMirror({ env: {}, ctxEnv: {}, files: {} }) === undefined &&
+        // Without a ctx token/config or credential file there is no shell-env fallback.
+        resolveFetchMirror({ ctxFetch: 'ctx.fetch' }).used === undefined
       );
     }
     if (scenario === 'quota_ctx_config_dir_file') {
@@ -733,7 +766,14 @@ export const claudeAdapterRulesHold = () => {
         accessTokenMirror({
           env: { HOME: '/home/u' },
           files: { '/home/u/.claude': JSON.stringify({ claudeAiOauth: { accessToken: 'home-file' } }) },
-        }) === 'home-file'
+        }) === 'home-file' &&
+        accessTokenMirror({
+          env: {},
+          ctxHomeDir: '/ctx/home',
+          files: {
+            '/ctx/home/.claude': JSON.stringify({ claudeAiOauth: { accessToken: 'ctx-home-file' } }),
+          },
+        }) === 'ctx-home-file'
       );
     }
     if (scenario === 'quota_token_file_malformed_or_empty') {
@@ -745,7 +785,37 @@ export const claudeAdapterRulesHold = () => {
         }) === undefined
       );
     }
-    if (scenario === 'quota_fetch_no_token_empty') return true;
+    if (scenario === 'quota_fetch_no_token_empty') {
+      return resolveFetchMirror({}).used === undefined;
+    }
+    if (scenario === 'quota_fetch_requires_injection') {
+      return resolveFetchMirror({ token: 'tok' }).error === 'requires an injected fetch';
+    }
+    if (scenario === 'quota_fetch_endpoint_and_timeout') {
+      const viaCtx = quotaRequestMirror({
+        token: 'tok',
+        ctxFetch: 'ctx.fetch',
+        endpoint: 'https://proxy.example.com/usage',
+        timeoutMs: 0,
+      });
+      const viaOption = quotaRequestMirror({
+        token: 'tok',
+        ctxFetch: 'ctx.fetch',
+        optionFetch: 'options.fetchImpl',
+        timeoutMs: 2500,
+      });
+      const defaults = quotaRequestMirror({ token: 'tok', ctxFetch: 'ctx.fetch' });
+      return (
+        viaCtx.url === 'https://proxy.example.com/usage' &&
+        viaCtx.timeoutMs === 0 &&
+        viaCtx.fetchSource === 'ctx' &&
+        viaOption.fetchSource === 'option' &&
+        viaOption.timeoutMs === 2500 &&
+        defaults.url === 'https://api.anthropic.com/api/oauth/usage' &&
+        defaults.timeoutMs === 10_000 &&
+        defaults.fetchSource === 'ctx'
+      );
+    }
     if (scenario === 'quota_fetch_non_ok_throws') return true;
     return true;
   }

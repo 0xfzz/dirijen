@@ -5,7 +5,7 @@
  * longest normalized server prefix, `extractClaudeMcpServers` init-frame
  * extraction, merged user/project/local scope precedence with disabled
  * override, and config entry validation. The module imports
- * `@dirijen/exec`/`@dirijen/platform/fs`, whose Node built-ins TLA-ts cannot load.
+ * `@dirijen/exec`/`@dirijen/platform`, whose Node built-ins TLA-ts cannot load.
  *
  * State: `scenario` selects one representative frame/config branch.
  * Bounds: literal scenario enum; one input per state.

@@ -5,22 +5,21 @@
  * `formal/control.tla.ts`; `claude-control.ts` re-exports and delegates here
  * (behavior unchanged).
  */
+
 import type {
   AttentionOption,
   AttentionOutcome,
   AttentionRequestDraft,
   Question,
 } from '@dirijen/protocol/adapter';
+import { isRecord } from '@dirijen/protocol/adapter';
 
 type Line = Record<string, unknown>;
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
-const obj = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+const obj = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 function formatQuestionsDetail(questions: readonly Question[]): string {
   return questions

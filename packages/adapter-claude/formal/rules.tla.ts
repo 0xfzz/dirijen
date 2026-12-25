@@ -3,8 +3,8 @@
  * `parseClaudeTranscript` from `packages/adapter-claude/src/claude-transcript.ts`
  * (a pure re-export of `claude-transcript-pure.ts`); the quota window rules are
  * modeled from `packages/adapter-claude/src/claude-quota.ts`, which cannot be
- * imported because it pulls `@dirijen/exec`/`@dirijen/platform/fs` and
- * TLA-ts fails loading `node:readline` at `packages/platform/src/ctx/fs.ts:9`.
+ * imported because it pulls `@dirijen/exec`/`@dirijen/platform` and their
+ * Node built-ins TLA-ts cannot load.
  *
  * State: quota clamp/status inputs; transcript fixture selector.
  * Bounds: 5 percent presets; 4 status presets; 4 labels; 8 transcript fixtures.
