@@ -19,13 +19,29 @@ If a chat capability cannot be expressed through interface B, the fix belongs in
 **B**, not here.
 
 A harness is **discovered, not imported**: `src/server/harnesses/discovery.ts` scans the
-tier roots (`cli` → `workspace` → `npm` → `user` → `builtin`), `storage.ts` owns the
+tier roots (`cli` → `workspace` → `user` / `npm` → `plugin` → `builtin`), `storage.ts` owns the
 managed install directory, and `manager.ts` loads a manifest, imports its entry, calls
 `createAdapter(settings)`, and registers the result with core — hot, and undoable.
-No adapter package is a dependency of this package. `--no-default-adapters` skips the
-builtin discovery scope (workspace/installed `@dirijen/adapter-*` packages); `--adapter` /
-`--adapter-dir` add roots, exactly as the CLI does. That is rule **R2**, and it is what makes this package evidence that
-core's API is complete rather than merely plausible.
+No adapter package is a dependency of this package. Host-shipped resources (bundled plugins,
+builtin skills, and builtin harness adapters) resolve from explicit `StartOptions` overrides,
+a `dirijen.host.json` manifest, or package-relative packaged/workspace layouts through
+`src/server/plugins/host-resources.ts`; no monorepo-relative `../../` path or
+`@dirijen/adapter-*` package-name assumption is required. `--no-default-adapters` skips the
+builtin adapter discovery scope; `--adapter` / `--adapter-dir` add roots, exactly as the CLI
+does. That is rule **R2**, and it is what makes this package evidence that core's API is
+complete rather than merely plausible.
+
+Plugins use the same trusted discovery model: host-shipped bundled plugins are registered from
+the explicit `builtin` source tier, while project-local (`./plugins` and `./.ansambel/plugins`)
+and global user (`~/.dirijen/plugins`) sources stay `user` tier.
+`--safe-mode` boots only the bundled `builtin` tier — workspace/user plugins stay disabled even
+if their manifest claims `layer: 'builtin'`. Plugin and adapter discovery share the SDK manifest
+reader (`dirijen.plugin.json` or `package.json#dirijen` for plugins; `dirijen.adapter.json`,
+`package.json#dirijenAdapter`, or adapter-shaped `package.json#dirijen` for harnesses).
+Plugin asset URLs and cache revisions derive from manifest `client`/`styles` entries inside `dist/`,
+local installs resolve relative paths against the host `cwd`, KV routes require `storage:kv`
+(`wire:routes` is not a substitute), and the declarative protected-prefix registry blocks overrides
+of `/api/auth`, `/api/plugins`, `/api/adapters`, and `/api/coordination`.
 
 ```
    web  ─┐
@@ -37,9 +53,9 @@ core's API is complete rather than merely plausible.
 
 ```bash
 bun install
-cp ../../.env.example .env         # configure DIRIJEN_WEB_* in .env (loaded automatically via loadCliEnvFiles)
+cp ../../.env.example .env         # configure the web server in .env (loaded automatically via loadCliEnvFiles)
 bun run build                      # Bun.build -> public/app.js, Tailwind v4 CLI -> public/globals.css, PWA -> public/sw.js + manifest + icons
-bun start                          # http://127.0.0.1:8788
+bun start                          # http://127.0.0.1:<DEFAULT_WEB_PORT> (default 8788)
 
 # behind an HTTPS reverse proxy / tunnel on port 9000
 DIRIJEN_WEB_PASSWORD="$(openssl rand -hex 24)" bun server.ts --port 9000 --host 0.0.0.0 --trust-proxy
@@ -50,21 +66,26 @@ bun server.ts --no-auth
 
 | Flag | Env var (`.env`) | Default | Meaning |
 |---|---|---|---|
-| `--port` | `DIRIJEN_WEB_PORT` | `8788` | TCP port |
+| `--port` | `DIRIJEN_WEB_PORT` | `DEFAULT_WEB_PORT` (8788) | TCP port |
 | `--host` | `DIRIJEN_WEB_HOST` | `127.0.0.1` | Bind host (`--no-auth` is refused on non-loopback binds) |
 | `--password` | `DIRIJEN_WEB_PASSWORD` | — | Login passphrase (also `--token` / `DIRIJEN_WEB_TOKEN`); required unless `--no-auth` on loopback |
 | `--password-file` | `DIRIJEN_WEB_PASSWORD_FILE` | — | File holding the login passphrase |
-| `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Explicitly disable auth on loopback only (`true` / `1`) |
+| `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Explicitly disable auth on loopback only (boolean env value) |
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Respect `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` behind an HTTPS reverse proxy |
-| `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | Directory holding the shared SQLite state file `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, attachments, auth and plugin state) |
-| `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in ms |
+| `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the bundled `builtin` plugin tier |
+| `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global Dirijen config/state directory holding `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, auth and plugin state). Relative flag/env paths resolve against `cwd`. Working-directory artifacts (attachments, worktrees, workspace plugins/adapters/catalog) live under `<cwd>/.ansambel`. |
+| `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `DEFAULT_WEB_TURN_TIMEOUT_MS` (5 min) | Turn stall timeout in ms (duration suffixes accepted in env) |
+| — | `DIRIJEN_ADAPTERS` / `DIRIJEN_WEB_ADAPTER_DIRS` | — | Adapter specifiers / additional adapter roots (comma-separated) |
+| — | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin roots (comma-separated) |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`); defaults to `.env` in cwd, package root, or repo root |
 
-Token lifetime & rate-limit tuning variables (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are documented in the root [`.env.example`](../../.env.example).
+State-root, timeout, auth, adapter, plugin, CLI, and coordination variables are enumerated with
+safe placeholders in the root [`.env.example`](../../.env.example). Invalid env values fail fast at
+startup with an `EnvError` naming the key and raw value.
 
 For local UI work with no external CLI or API key, `bun scripts/dev-fixture.ts` boots the
-server on port `8792` against the deterministic fixture harness (supports `--port`,
-`--state-dir`, `--ask`, `--no-perm`).
+server on `DEFAULT_DEV_FIXTURE_PORT` (8792) against the deterministic fixture harness (supports
+`--port`, `--state-dir`, `--ask`, `--no-perm`).
 
 The installed command is `dirijen-web`, and the package entrypoint is `server.ts`
 (`startServer()`), so a test or another program can boot it in-process.
@@ -116,17 +137,17 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-141 HTTP/SSE routes mounted across 18 route modules through `src/server/wire.ts` and `src/server/routes/*`.
+142 HTTP/SSE routes mounted across 19 route modules through `src/server/wire.ts` and `src/server/routes/*`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
-`/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`,
+`/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`, `/api/media/:id`,
 drafts/history, and `/api/plugins/*`, adding `POST /api/plugins/:id/reload` and `GET/PUT/DELETE /api/plugins/:id/kv`;
 harness control-plane routes in `/api/adapters/*` (19 total) are held to the same rule one level up —
 each must call the host's `AdapterHarnessManager`). Notable additions beyond basic session CRUD include
 `POST /api/auth/{login,refresh,logout}` and `GET /api/auth/status`, `GET/POST/PATCH/DELETE /api/panes*`,
 `POST /api/sessions/resume-native` (`importNative`), `GET /api/sessions/:id/history` (`nativeHistory`),
 `GET /api/sessions/:id/mcp` (`mcpServers`), `GET /api/sessions/:id/files/*`,
-`GET /api/sessions/:id/git/*` (including `GET /api/sessions/:id/git/context`), `x-dirijen-seq` on `GET /api/sessions/:id/messages`, and live
+`GET /api/sessions/:id/git/*` (including `GET /api/sessions/:id/git/context`), `x-dirijen-seq` on `GET /api/sessions/:id/messages`, auth-protected immutable tool-media reads at `GET /api/media/:id`, and live
 diagnostics at `GET /api/logs` and `GET /api/logs/stream`.
 
 One deliberate departure: `POST /api/sessions/:id/prompt` answers **202** as soon as
@@ -153,17 +174,24 @@ Key UI workflows in `src/client/`:
 
 ## Design system
 
-Visually consistent with the reference `pi-web-minimal` UI (`pi-workflow-extensions/web`),
-and deliberately **not** dependent on it. The tokens (`src/client/styles/globals.css`),
-the 25 shadcn primitives, the theme module and its pre-paint script are copied so the
-two apps share a design language without sharing a codebase. `bun run lint:ui` enforces
-strict use of `@dirijen/web-sdk/ui` primitives, semantic CSS tokens, `@phosphor-icons/react`
-icons, and gallery coverage across `src/client/`.
+The design language is intentionally self-contained and deliberately **not** dependent on any
+external app. The tokens (`src/client/styles/globals.css`), the 27 shared UI primitives, the
+theme module and its pre-paint script live in this repo so host and plugins share one system
+without sharing a codebase. Pre-paint applies the stored color mode (`dirijen-web:theme`) and
+animation preference (`dirijen-web:animations`, default `on`, `html[data-animations="on|off"]`).
+**Settings → Appearance → Animations** (`src/client/theme/animations.ts`,
+`src/client/settings/settings-panes.tsx`) toggles UI motion; the OS `prefers-reduced-motion` is
+always honored too. Either gate disables CSS animations/transitions across host and plugin
+surfaces and gates JS primitives (`LiveAppear`, `AnimatedCollapsibleContent`); thinking
+generations and tool-call cards use `LiveAppear` with stable `appearKey`s so status updates and
+virtualized remounts do not replay arrivals. `bun run lint:ui` enforces strict use of
+`@dirijen/web-sdk/ui` primitives, semantic CSS tokens, `@phosphor-icons/react` icons, and
+gallery coverage across `src/client/`.
 
 Build: **Bun.build + the Tailwind v4 CLI**, driven from CSS. No Vite,
-no PostCSS, no `tailwind.config.js` — the same zero-extra-tooling route the reference
-takes. `@dirijen/web` is the package in the repo with a frontend build step (`packages/protocol`
-and `packages/runtime` have none).
+no PostCSS, no `tailwind.config.js` — zero extra frontend tooling. `@dirijen/web` is
+the package in the repo with a frontend build step (`packages/protocol` and
+`packages/runtime` have none).
 
 ## Security
 
@@ -208,9 +236,9 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (141 routes across 18 modules), SSE framing, wire parity, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (142 routes across 19 modules), SSE framing, wire parity, media route, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
-| [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
+| [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, motion primitives/preference, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
 | [`docs/05-remote-deployment.md`](./docs/05-remote-deployment.md) | Latency-first proxy/CDN contract for remote access and single-request bootstrap. |
 
 ## Deliberately not here

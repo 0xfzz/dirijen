@@ -3,8 +3,7 @@
 Dirijen is assumed to be reached remotely (150–300 ms RTT, low bandwidth).
 Network physics dominates perceived latency there, so the deployment
 contract is part of the product, not an ops afterthought. The budgets this
-config must satisfy live in the plan's §4.6 and are exercised by
-`bun run bench:remote`.
+config must satisfy are exercised by `bun run bench:remote`.
 
 ## Origin (this server)
 

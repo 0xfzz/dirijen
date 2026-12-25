@@ -15,7 +15,14 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
   - Non-browser API callers may request `tokenDelivery: 'json'` on login and send `Authorization: Bearer <token>`.
 - **Rate limiting & headers:** Sliding-window per-IP and global login rate limiting (`429 RATE_LIMITED`), unknown `/api/*` routes gated by auth middleware before 404 resolution, strict CSP (`script-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/*` and on missing-asset 404s (a transient deploy-window 404 must never be edge-cached). Behind Cloudflare, the strict CSP intentionally blocks Cloudflare's automatic Web Analytics beacon — disable automatic setup for this hostname in the Cloudflare dashboard if the console noise matters; the app does not depend on it.
 - **Atomic shell publish:** production builds emit into `public.staging-<pid>` and swap it into `public/` wholesale (`build.mjs` `publishStaged`), so a rebuild against a running server never opens a window where `app.js`/`index.html` are half-deleted. A failed (or over-budget) build leaves the previous complete shell serving.
-- **File containment:** Static serving (`src/server/static.ts`) is strictly confined to `public/` using `realpath` containment checks (`src/server/files/fs-safety.ts`).
+- **File containment:** Static serving (`src/server/static.ts`) is strictly confined to `public/` using `realpath` containment checks (`src/server/files/fs-safety.ts`). Session file paths use platform-safe `path.relative`/separator containment (`src/server/files/files-policy.ts`), and attachment reads/removes are confined to explicit allowed roots: the state `<stateDir>/attachments` directory plus any persisted session-workspace `ATTACHMENT_WORKSPACE_DIR` root from `@dirijen/web-sdk/contracts` (currently `.ansambel/attachments`, the legacy workspace attachment directory; the canonical state root remains `.dirijen`).
+
+## Tool Media & Offline Cache Hygiene
+
+- **Runtime ingestion:** tool events (`tool.call` / `tool.result` / `tool.progress`) are normalized by the adapter and then passed through runtime media ingestion before the bus, SQLite log, or SSE. Inline image payloads are transcoded (safe raster allowlist only: PNG/JPEG/WebP/GIF/BMP; metadata stripped; max edge 1600px; target ≤512 KiB), content-addressed by SHA-256 under `<stateDir>/media`, and replaced with `ToolMediaRef` metadata. Raw `input`/`result`/`output` fields are defense-in-depth redacted so inline base64/data URLs never persist or stream.
+- **Bounded media store:** `@dirijen/platform` `MediaStorePort` (`createStateMediaStore`) enforces input/output caps and a 256 MiB total budget with deduplication/eviction; `@napi-rs/canvas` is loaded lazily only when real images are processed (tests inject a fake `ImageTranscoderPort`).
+- **Media route:** `GET /api/media/:id` (`src/server/routes/media.ts`) requires the normal `/api/*` auth middleware, serves only known content-addressed ids with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Content-Disposition: inline`, and `Cache-Control: private, max-age=31536000, immutable` (ids are content hashes).
+- **Offline cache:** browser transcript seeds pass through `sanitizeMessagesForCache` (`src/client/thread/offline-sanitize.ts`) which strips full data URLs, embedded base64 screenshot URLs, and ≥512-char base64 strings while preserving `mediaId` references and truncating oversized strings/arrays. `OFFLINE_CACHE_SCHEMA_VERSION` is `2`, invalidating legacy cache entries that stored raw payloads. Markdown export renders media refs as links rather than inline bytes.
 
 ## Persistence (`<stateDir>/dirijen.db`)
 
@@ -25,11 +32,11 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 |---|---|
 | `workspaces` | Workspace containers (`id`, `name`, `created_at`) |
 | `panes` | Saved multi-pane groups (`id`, `name`, `session_ids`, `settings`, timestamps) |
-| `session_meta` | Per-session workspace ownership, `seen`, `unread_turn`, `archived`, `custom_title`, `title_source`, prompt attachments |
+| `session_meta` | Per-session workspace ownership, `seen`, `unread_turn`, `archived`, `custom_title`, `title_source`, auth snapshot, prompt attachments |
 | `prompt_drafts` | Per-session unsent text & references |
 | `prompt_history` | Workspace/session prompt history |
 | `auth_config`, `auth_families` | JWT signing secret and rotating refresh-token families |
-| `attachments` | Uploaded attachment metadata and session ownership |
+| `attachments` | Uploaded attachment metadata, stored path, and explicit workspace root |
 | `plugins` | Discovered/installed plugin registry (`source_type`, `source_path`, `version`, `enabled`, `load_order`, `priority_override`, `granted_caps_json`, `status`, `last_error`) |
 | `plugin_settings` | Schema-validated per-plugin settings JSON |
 | `plugin_migrations` | Versioned plugin migration ledger (`plugin_id`, `version`, `applied_at`) |
@@ -50,21 +57,23 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--password-file` | `DIRIJEN_WEB_PASSWORD_FILE` | — | Read passphrase from file |
 | `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Disable auth (loopback only) |
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Honor `X-Forwarded-*` proxy headers |
-| `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only `layer === 'builtin'` plugins |
+| `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the trusted bundled `builtin` plugin tier; workspace/user plugins stay skipped |
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
 | `--adapter` | `DIRIJEN_ADAPTERS` | — | Additional adapter module/specifier (repeatable CLI flag or comma-separated env var) |
 | `--adapter-dir` | `DIRIJEN_WEB_ADAPTER_DIRS` | — | Additional adapter directory / root (repeatable CLI flag or comma-separated env var) |
 | `--no-default-adapters` | `DIRIJEN_WEB_NO_DEFAULT_ADAPTERS` | `false` | Skip the builtin discovery scope |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`) |
-| `--state-dir` | `DIRIJEN_STATE_DIR` | `<cwd>/.dirijen` | SQLite & attachment state directory |
+| `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global SQLite & config directory (relative flag/env values resolve against `cwd`; project-local artifacts and attachments live under `<cwd>/.ansambel`) |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in milliseconds |
 
 Additional auth env vars (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are configured in `server.ts`.
 
+Host-shipped resources (bundled plugins, builtin skills, builtin harness adapters) resolve from explicit programmatic options (`hostResources`, `builtinPluginsDir`, `builtinAdapterDirs`), a `dirijen.host.json` manifest, or package-relative packaged/workspace layouts; `DIRIJEN_HOST_RESOURCES`, `DIRIJEN_WEB_BUILTIN_PLUGINS_DIR`, `DIRIJEN_WEB_SKILLS_DIR`, and `DIRIJEN_WEB_BUILTIN_ADAPTER_DIRS` override those paths.
+
 ## Verification
 
 ```bash
-bun run check                                       # Biome lint + format across workspaces
+bun run check                                       # Biome lint/format + shadcn/gallery lint + strict/guard scripts
 bun run --cwd packages/web lint                     # shadcn AST lint + gallery check + Biome
 bun run --cwd packages/web build && bun run --cwd packages/web typecheck
 bun run --cwd packages/web bench                    # Bundle, server, SSE, engine, memory & browser benchmarks
