@@ -1,9 +1,10 @@
+import { pluginApiBase } from '@dirijen/plugin-annotation';
 import { errorMessage, sleep } from '@dirijen/web-sdk';
 import { type RefObject, useEffect } from 'react';
 import { type AndroidStreamMetadata, concatBytes, hasH264Sps } from './android-view-helpers.ts';
-import { ANDROID_STREAM_KIND, AndroidStreamFrameParser, PLUGIN_ID } from './shared.ts';
+import { ANDROID_CLIENT_TIMING, ANDROID_STREAM_KIND, AndroidStreamFrameParser, PLUGIN_ID } from './shared.ts';
 
-const API_BASE = `/api/plugins/${PLUGIN_ID}`;
+const API_BASE = pluginApiBase(PLUGIN_ID);
 
 export interface AndroidStreamMirrorOptions {
   readonly active: boolean;
@@ -146,11 +147,11 @@ export function useAndroidStreamMirror({
               }
             }
           }
-          if (!controller.signal.aborted) await sleep(1_200);
+          if (!controller.signal.aborted) await sleep(ANDROID_CLIENT_TIMING.streamIdleDelayMs);
         } catch (streamFailure) {
           if (controller.signal.aborted) break;
           onError(errorMessage(streamFailure));
-          await sleep(1_500);
+          await sleep(ANDROID_CLIENT_TIMING.streamErrorDelayMs);
         }
       }
     };

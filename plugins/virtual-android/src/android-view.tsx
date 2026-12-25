@@ -1,6 +1,7 @@
+import { usePluginApi } from '@dirijen/plugin-annotation';
 import { errorMessage } from '@dirijen/web-sdk';
 import { openOverlayPage } from '@dirijen/web-sdk/client';
-import { usePluginSdk, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
+import { usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import {
   Button,
   StandalonePageTemplate,
@@ -26,7 +27,9 @@ import { useAndroidStreamMirror } from './android-stream-mirror.ts';
 import { AndroidToolbar } from './android-toolbar.tsx';
 import { type AndroidStreamMetadata, HANDLED_KEYS, mapCanvasPoint } from './android-view-helpers.ts';
 import { AndroidAnnotationEditor } from './annotation/editor.tsx';
+import { encodeAndroidInput } from './input-specs.ts';
 import {
+  ANDROID_CLIENT_TIMING,
   type AndroidDevicesResponse,
   type AndroidInputEvent,
   type AndroidNavAction,
@@ -36,9 +39,8 @@ import {
   PLUGIN_ID,
 } from './shared.ts';
 
-const API_BASE = `/api/plugins/${PLUGIN_ID}`;
-const STATUS_POLL_MS = 2_500;
-const MOVE_THROTTLE_MS = 25;
+const STATUS_POLL_MS = ANDROID_CLIENT_TIMING.statusPollMs;
+const MOVE_THROTTLE_MS = ANDROID_CLIENT_TIMING.moveThrottleMs;
 
 /** SPA navigation to the plugin's overlay page through the host router. */
 export function openVirtualAndroidPage(): void {
@@ -53,8 +55,8 @@ export interface AndroidViewProps {
 }
 
 export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: AndroidViewProps) {
-  const sdk = usePluginSdk();
   const toast = useToast();
+  const { apiBase, apiCall, openStream } = usePluginApi(PLUGIN_ID);
   const [storedSerial, setStoredSerial] = usePluginStorage<string>('last-serial', {
     scope: 'global',
     defaultValue: '',
@@ -74,16 +76,6 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   const inputChainRef = useRef<Promise<void>>(Promise.resolve());
   const streamSerial = status?.state === 'running' ? status.serial : null;
 
-  const apiCall = useCallback(
-    <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-      if (sdk.api === undefined) {
-        return Promise.reject(new Error('Plugin API is unavailable in this host.'));
-      }
-      return sdk.api.call<T>(method, path, body);
-    },
-    [sdk],
-  );
-
   const {
     annotation,
     annotationBusy,
@@ -91,12 +83,12 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     closeAnnotation,
     openAnnotationEditor,
     attachAnnotation,
-  } = useAndroidAnnotation({ apiCall, statusState: status?.state, busy });
+  } = useAndroidAnnotation({ statusState: status?.state, busy });
   const annotationOpen = annotation !== null;
 
   const loadDevices = useCallback(async (): Promise<void> => {
     try {
-      const next = await apiCall<AndroidDevicesResponse>('GET', `${API_BASE}/devices`);
+      const next = await apiCall<AndroidDevicesResponse>('GET', `${apiBase}/devices`);
       setDevices(next);
       setSelectedSerial((current) => {
         if (current !== '' && next.devices.some((device) => device.serial === current)) return current;
@@ -106,26 +98,26 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     } catch (loadError) {
       setError(`Could not list Android devices: ${errorMessage(loadError)}`);
     }
-  }, [apiCall]);
+  }, [apiBase, apiCall]);
 
   useEffect(() => {
     if (!active) return;
     void loadDevices();
-    void apiCall<AndroidStatus>('GET', `${API_BASE}/status`)
+    void apiCall<AndroidStatus>('GET', `${apiBase}/status`)
       .then((next) => setStatus(next))
       .catch((statusError: unknown) => setError(errorMessage(statusError)));
-  }, [active, apiCall, loadDevices]);
+  }, [active, apiBase, apiCall, loadDevices]);
 
   // Keep status fresh so idle stop, device unplug, and server errors surface.
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => {
-      void apiCall<AndroidStatus>('GET', `${API_BASE}/status`)
+      void apiCall<AndroidStatus>('GET', `${apiBase}/status`)
         .then((next) => setStatus(next))
         .catch(() => undefined);
     }, STATUS_POLL_MS);
     return () => clearInterval(timer);
-  }, [active, apiCall]);
+  }, [active, apiBase, apiCall]);
 
   const metadataFromStatus = useMemo<AndroidStreamMetadata | null>(() => {
     const meta: AndroidSessionMetadata | null | undefined = status?.metadata;
@@ -145,7 +137,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   useAndroidStreamMirror({
     active,
     streamSerial,
-    openStream: sdk.api?.openStream,
+    openStream,
     canvasRef,
     onMetadata: setStreamMetadata,
     onError: setStreamError,
@@ -156,15 +148,15 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       if (status === null || status.serial === null || status.state !== 'running') return;
       inputChainRef.current = inputChainRef.current
         .then(() =>
-          apiCall('POST', `${API_BASE}/input`, {
-            ...event,
+          apiCall('POST', `${apiBase}/input`, {
+            ...encodeAndroidInput(event),
             serial: status.serial,
           }),
         )
         .then(() => undefined)
         .catch(() => undefined);
     },
-    [apiCall, status],
+    [apiBase, apiCall, status],
   );
 
   // Wheel scrolling must not chain into the host page.
@@ -196,7 +188,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       setStreamError(null);
       setStreamMetadata(null);
       try {
-        const next = await apiCall<AndroidStatus>('POST', `${API_BASE}/start`, { serial: trimmed });
+        const next = await apiCall<AndroidStatus>('POST', `${apiBase}/start`, { serial: trimmed });
         setStatus(next);
         setSelectedSerial(trimmed);
         void setStoredSerial(trimmed).catch(() => undefined);
@@ -208,7 +200,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
         setBusy(false);
       }
     },
-    [apiCall, setStoredSerial, toast],
+    [apiBase, apiCall, setStoredSerial, toast],
   );
 
   const stopMirror = useCallback(async (): Promise<void> => {
@@ -217,14 +209,14 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     setStreamError(null);
     setStreamMetadata(null);
     try {
-      const next = await apiCall<AndroidStatus>('POST', `${API_BASE}/stop`, {});
+      const next = await apiCall<AndroidStatus>('POST', `${apiBase}/stop`, {});
       setStatus(next);
     } catch (stopError) {
       setError(errorMessage(stopError));
     } finally {
       setBusy(false);
     }
-  }, [apiCall]);
+  }, [apiBase, apiCall]);
 
   const reconnectMirror = useCallback(async (): Promise<void> => {
     const serial = status?.serial;
@@ -464,7 +456,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   if (!isPage) {
     return (
       <div
-        data-slot="virtual-android"
+        data-slot={PLUGIN_ID}
         data-variant="panel"
         className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
       >
@@ -481,7 +473,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   return (
     <StandalonePageTemplate
       layout="workbench"
-      slot="virtual-android"
+      slot={PLUGIN_ID}
       title="Virtual Android"
       description="Mirror an authorized Android device through adb + scrcpy. No audio, clipboard, or APK automation."
       icon={<AndroidLogo size={18} aria-hidden="true" />}

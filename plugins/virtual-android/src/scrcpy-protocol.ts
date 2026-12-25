@@ -5,8 +5,8 @@
  * control-message layout; protocol selection stays explicit so a future major
  * can add an adapter without editing the session or routes.
  */
-import { readFile } from '@dirijen/platform/fs';
 import { clamp } from '@dirijen/web-sdk';
+import type { PluginHostFsPort } from '@dirijen/web-sdk/server';
 
 export const SCRCPY_H264_CODEC_ID = 0x68323634; // 'h264'
 export const SUPPORTED_SCRCPY_MAJORS = ['3', '4'] as const;
@@ -263,9 +263,11 @@ export function resolveScrcpyProtocol(version: string): ScrcpyProtocol {
  * Read the server version embedded in scrcpy-server's compiled mismatch message.
  * Returns null when the artifact does not expose a recognizable version.
  */
-export async function detectScrcpyServerVersion(serverPath: string): Promise<string | null> {
-  const buffer = await readFile(serverPath);
-  const text = buffer.toString('latin1');
+export async function detectScrcpyServerVersion(
+  fs: Pick<PluginHostFsPort, 'readTextFile'>,
+  serverPath: string,
+): Promise<string | null> {
+  const text = await fs.readTextFile(serverPath, 'latin1');
   const match = /The server version \(([^)]+)\) does not match/.exec(text);
   const version = match?.[1]?.trim();
   if (version !== undefined && /^\d+\.\d+(?:\.\d+)?$/.test(version)) return version;

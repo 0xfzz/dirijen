@@ -1,20 +1,15 @@
+import {
+  clampNumber,
+  DEFAULT_PLUGIN_IDLE_MINUTES,
+  MAX_PLUGIN_IDLE_MINUTES,
+  type PluginMediaState,
+  type PluginMediaStatus,
+} from '@dirijen/plugin-annotation';
+import { isRecord } from '@dirijen/web-sdk';
+
 export const PLUGIN_ID = 'virtual-android';
 export const PAGE_PATH = '/android';
 export const COMMAND_OPEN_ID = 'virtual-android.open';
-
-export const DEFAULT_MAX_SIZE = 720;
-export const DEFAULT_VIDEO_BIT_RATE = 4_000_000;
-export const DEFAULT_MAX_FPS = 30;
-export const DEFAULT_IDLE_MINUTES = 10;
-export const MIN_MAX_SIZE = 240;
-export const MAX_MAX_SIZE = 2560;
-export const MIN_VIDEO_BIT_RATE = 250_000;
-export const MAX_VIDEO_BIT_RATE = 50_000_000;
-export const MIN_MAX_FPS = 1;
-export const MAX_MAX_FPS = 120;
-
-export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
-export const MAX_VIDEO_FRAME_BYTES = 8 * 1024 * 1024;
 
 export interface VirtualAndroidSettings {
   readonly adbPath?: string;
@@ -27,23 +22,55 @@ export interface VirtualAndroidSettings {
   readonly stayAwake?: boolean;
 }
 
+/**
+ * Single typed settings spec for virtual-android. Defaults/ranges are
+ * parity-tested against `dirijen.plugin.json` and consumed by
+ * `normalizeSettings`.
+ */
+export const VIRTUAL_ANDROID_SETTINGS_SPEC = {
+  adbPath: { type: 'string', default: 'adb' },
+  scrcpyServerPath: { type: 'string', default: '' },
+  scrcpyServerVersion: { type: 'string', default: '' },
+  maxSize: { type: 'number', default: 720, minimum: 240, maximum: 2560, integer: true },
+  videoBitRate: {
+    type: 'number',
+    default: 4_000_000,
+    minimum: 250_000,
+    maximum: 50_000_000,
+    integer: true,
+  },
+  maxFps: { type: 'number', default: 30, minimum: 1, maximum: 120, integer: true },
+  idleMinutes: {
+    type: 'number',
+    default: DEFAULT_PLUGIN_IDLE_MINUTES,
+    minimum: 0,
+    maximum: MAX_PLUGIN_IDLE_MINUTES,
+    integer: true,
+  },
+  stayAwake: { type: 'boolean', default: true },
+} as const;
+
+export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
+export const MAX_VIDEO_FRAME_BYTES = 8 * 1024 * 1024;
+
 export function normalizeSettings(raw: unknown): Required<VirtualAndroidSettings> {
-  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const clampNumber = (value: unknown, fallback: number, min: number, max: number): number =>
-    typeof value === 'number' && Number.isFinite(value)
-      ? Math.min(max, Math.max(min, Math.round(value)))
-      : fallback;
+  const record = isRecord(raw) ? raw : {};
+  const spec = VIRTUAL_ANDROID_SETTINGS_SPEC;
   const maxSize = Math.min(
-    MAX_MAX_SIZE,
+    spec.maxSize.maximum,
     Math.max(
-      MIN_MAX_SIZE,
-      Math.round(clampNumber(record['maxSize'], DEFAULT_MAX_SIZE, MIN_MAX_SIZE, MAX_MAX_SIZE) / 8) * 8,
+      spec.maxSize.minimum,
+      Math.round(
+        clampNumber(record['maxSize'], spec.maxSize.default, spec.maxSize.minimum, spec.maxSize.maximum, {
+          integer: true,
+        }) / 8,
+      ) * 8,
     ),
   );
   const adbPath =
     typeof record['adbPath'] === 'string' && record['adbPath'].trim() !== ''
       ? record['adbPath'].trim()
-      : 'adb';
+      : spec.adbPath.default;
   return {
     adbPath,
     scrcpyServerPath: typeof record['scrcpyServerPath'] === 'string' ? record['scrcpyServerPath'].trim() : '',
@@ -52,13 +79,22 @@ export function normalizeSettings(raw: unknown): Required<VirtualAndroidSettings
     maxSize,
     videoBitRate: clampNumber(
       record['videoBitRate'],
-      DEFAULT_VIDEO_BIT_RATE,
-      MIN_VIDEO_BIT_RATE,
-      MAX_VIDEO_BIT_RATE,
+      spec.videoBitRate.default,
+      spec.videoBitRate.minimum,
+      spec.videoBitRate.maximum,
+      { integer: true },
     ),
-    maxFps: clampNumber(record['maxFps'], DEFAULT_MAX_FPS, MIN_MAX_FPS, MAX_MAX_FPS),
-    idleMinutes: clampNumber(record['idleMinutes'], DEFAULT_IDLE_MINUTES, 0, 1440),
-    stayAwake: typeof record['stayAwake'] === 'boolean' ? record['stayAwake'] : true,
+    maxFps: clampNumber(record['maxFps'], spec.maxFps.default, spec.maxFps.minimum, spec.maxFps.maximum, {
+      integer: true,
+    }),
+    idleMinutes: clampNumber(
+      record['idleMinutes'],
+      spec.idleMinutes.default,
+      spec.idleMinutes.minimum,
+      spec.idleMinutes.maximum,
+      { integer: true },
+    ),
+    stayAwake: typeof record['stayAwake'] === 'boolean' ? record['stayAwake'] : spec.stayAwake.default,
   };
 }
 
@@ -84,7 +120,7 @@ export interface AndroidDevicesResponse {
   readonly devices: readonly AndroidDeviceInfo[];
 }
 
-export type AndroidSessionState = 'stopped' | 'starting' | 'running' | 'error';
+export type AndroidSessionState = PluginMediaState;
 
 export interface AndroidSessionMetadata {
   readonly serial: string;
@@ -97,7 +133,7 @@ export interface AndroidSessionMetadata {
   readonly nativeResolution?: { readonly width: number; readonly height: number } | undefined;
 }
 
-export interface AndroidStatus {
+export interface AndroidStatus extends PluginMediaStatus {
   readonly state: AndroidSessionState;
   readonly serial: string | null;
   readonly metadata: AndroidSessionMetadata | null;
@@ -117,45 +153,35 @@ export interface AndroidScreenshotResponse {
   readonly capturedAt: number;
 }
 
-export type AndroidInputAction = 'down' | 'move' | 'up';
+export type {
+  AndroidInputAction,
+  AndroidInputContext,
+  AndroidInputEvent,
+  AndroidInputType,
+  AndroidKeyInput,
+  AndroidNavAction,
+  AndroidNavInput,
+  AndroidScrollInput,
+  AndroidSwipeInput,
+  AndroidTapInput,
+  AndroidTouchInput,
+} from './input-specs.ts';
+export {
+  ANDROID_INPUT_TIMING,
+  ANDROID_INPUT_TYPES,
+  androidInputEnvelopeSchema,
+  applyAndroidInput,
+  encodeAndroidInput,
+  INPUT_SPECS,
+  parseAndroidInput,
+} from './input-specs.ts';
 
-export type AndroidNavAction = 'back' | 'home' | 'app-switch' | 'power';
-
-export type AndroidInputEvent =
-  | {
-      readonly type: 'touch';
-      readonly action: AndroidInputAction;
-      readonly x: number;
-      readonly y: number;
-      readonly pointerId?: number | undefined;
-    }
-  | { readonly type: 'tap'; readonly x: number; readonly y: number }
-  | {
-      readonly type: 'swipe';
-      readonly from: { readonly x: number; readonly y: number };
-      readonly to: { readonly x: number; readonly y: number };
-      readonly durationMs?: number | undefined;
-    }
-  | {
-      readonly type: 'scroll';
-      readonly x: number;
-      readonly y: number;
-      readonly deltaX: number;
-      readonly deltaY: number;
-    }
-  | {
-      readonly type: 'key';
-      readonly action: 'down' | 'up';
-      readonly key?: string | undefined;
-      readonly keycode?: number | undefined;
-      readonly text?: string | undefined;
-      readonly control?: boolean | undefined;
-      readonly alt?: boolean | undefined;
-      readonly meta?: boolean | undefined;
-      readonly shift?: boolean | undefined;
-      readonly repeat?: number | undefined;
-    }
-  | { readonly type: 'nav'; readonly action: AndroidNavAction };
+export const ANDROID_CLIENT_TIMING = {
+  statusPollMs: 2_500,
+  moveThrottleMs: 25,
+  streamIdleDelayMs: 1_200,
+  streamErrorDelayMs: 1_500,
+} as const;
 
 export const ANDROID_STREAM_KIND = {
   metadata: 1,

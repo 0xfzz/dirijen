@@ -2,24 +2,23 @@
  * Android wrapper around the optional generic annotation editor toolkit.
  */
 import {
-  type AnnotationApplyInput,
+  ANNOTATION_CANVAS_CLASS,
   AnnotationEditor,
   type AnnotationEditorProps,
 } from '@dirijen/plugin-annotation';
+import { PLUGIN_ID } from '../shared.ts';
 import type { AndroidAnnotationTarget } from './types.ts';
 
-export type AndroidAnnotationApplyInput = AnnotationApplyInput<AndroidAnnotationTarget, 'virtual-android'>;
-
 export type AndroidAnnotationEditorProps = Omit<
-  AnnotationEditorProps<AndroidAnnotationTarget, 'virtual-android'>,
+  AnnotationEditorProps<AndroidAnnotationTarget, typeof PLUGIN_ID>,
   'surface' | 'header' | 'canvasDataSlot' | 'canvasAriaLabel' | 'canvasClassName'
 >;
 
 export function AndroidAnnotationEditor(props: AndroidAnnotationEditorProps) {
   return (
-    <AnnotationEditor<AndroidAnnotationTarget, 'virtual-android'>
+    <AnnotationEditor<AndroidAnnotationTarget, typeof PLUGIN_ID>
       {...props}
-      surface="virtual-android"
+      surface={PLUGIN_ID}
       header={(target) => ({
         heading: 'Annotate device screenshot',
         metaTitle: `${target.model} · ${target.serial}`,
@@ -27,7 +26,7 @@ export function AndroidAnnotationEditor(props: AndroidAnnotationEditorProps) {
       })}
       canvasDataSlot="android-annotation-canvas"
       canvasAriaLabel="Annotated device screenshot canvas"
-      canvasClassName="virtual-android-annotation-canvas"
+      canvasClassName={ANNOTATION_CANVAS_CLASS}
     />
   );
 }

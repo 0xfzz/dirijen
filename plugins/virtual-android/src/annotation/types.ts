@@ -5,10 +5,7 @@
  */
 import {
   type AnnotationAttachment,
-  type AnnotationColor,
   type AnnotationMark,
-  type AnnotationPoint,
-  type AnnotationSize,
   type AnnotationSnapshot,
   type AnnotationSurfaceAdapter,
   annotationFileStamp,
@@ -17,32 +14,22 @@ import {
   renderAnnotationContext,
   safeAnnotationFilePart,
 } from '@dirijen/plugin-annotation';
-
-export type AndroidAnnotationSize = AnnotationSize;
-export type AndroidAnnotationPoint = AnnotationPoint;
+import type { PLUGIN_ID } from '../shared.ts';
 
 export interface AndroidAnnotationTarget {
-  readonly surface: 'virtual-android';
+  readonly surface: typeof PLUGIN_ID;
   readonly serial: string;
   readonly model: string;
   readonly androidVersion: string;
-  readonly resolution: AndroidAnnotationSize;
+  readonly resolution: { readonly width: number; readonly height: number };
   readonly packageName?: string | undefined;
   readonly capturedAt: number;
 }
 
-export type AndroidAnnotationColor = AnnotationColor;
-export type AndroidAnnotationMark = AnnotationMark;
-export type AndroidArrowMark = Extract<AnnotationMark, { type: 'arrow' }>;
-export type AndroidRectMark = Extract<AnnotationMark, { type: 'rect' }>;
-export type AndroidEllipseMark = Extract<AnnotationMark, { type: 'ellipse' }>;
-export type AndroidFreehandMark = Extract<AnnotationMark, { type: 'freehand' }>;
-export type AndroidTextMark = Extract<AnnotationMark, { type: 'text' }>;
-
-export type AndroidAnnotationSnapshot = AnnotationSnapshot<AndroidAnnotationTarget, 'virtual-android'>;
+export type AndroidAnnotationSnapshot = AnnotationSnapshot<AndroidAnnotationTarget, typeof PLUGIN_ID>;
 export type AndroidAnnotationAttachment = AnnotationAttachment;
 
-export function describeAndroidAnnotationMark(mark: AndroidAnnotationMark): string {
+export function describeAndroidAnnotationMark(mark: AnnotationMark): string {
   return describeAnnotationMark(mark);
 }
 

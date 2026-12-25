@@ -3,13 +3,19 @@
  * and control sockets, H.264 frame fan-out, serialized input, screenshots, and
  * idle cleanup. Switching devices stops the previous session first.
  */
-import type { Socket } from 'node:net';
-import { clamp, errorMessage, sleep } from '@dirijen/web-sdk';
+import { IdleController } from '@dirijen/plugin-annotation';
+import { clamp, errorMessage } from '@dirijen/web-sdk';
+import type { PluginHostPorts, PluginNetworkSocket } from '@dirijen/web-sdk/server';
 import { captureAndroidScreenshot, probeForegroundPackage } from './adb.ts';
-import { launchScrcpy, type ScrcpyLaunch } from './scrcpy-launcher.ts';
+import { ANDROID_INPUT_TIMING, type AndroidInputContext, applyAndroidInput } from './input-specs.ts';
+import {
+  launchScrcpy,
+  SCRCPY_ACCEPT_MIN_MS,
+  SCRCPY_ACCEPT_POLL_MS,
+  type ScrcpyLaunch,
+} from './scrcpy-launcher.ts';
 import {
   ANDROID_KEY_ACTION,
-  ANDROID_KEYCODE,
   ANDROID_MOTION_ACTION,
   ANDROID_MOTION_BUTTON,
   androidKeycodeForName,
@@ -34,27 +40,87 @@ import {
 } from './shared.ts';
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
-const MAX_INPUT_DURATION_MS = 1_500;
+const CONTROL_STARTUP_TIMEOUT_MS = 5_000;
 const DEFAULT_POINTER_ID = -2; // scrcpy generic finger
-const MOVE_STEP_MS = 16;
+
+export const ANDROID_TIMING = {
+  startupTimeoutMs: DEFAULT_STARTUP_TIMEOUT_MS,
+  controlStartupTimeoutMs: CONTROL_STARTUP_TIMEOUT_MS,
+  inputStepMs: ANDROID_INPUT_TIMING.stepMs,
+  maxInputDurationMs: ANDROID_INPUT_TIMING.maxDurationMs,
+} as const;
 
 interface StreamSubscriber {
   readonly controller: ReadableStreamDefaultController<Uint8Array>;
 }
 
 class SocketReader {
-  readonly #iterator: AsyncIterator<Uint8Array | Buffer>;
+  readonly #chunks: Uint8Array[] = [];
   #buffer = new Uint8Array(0);
+  #closed = false;
+  #error: Error | null = null;
+  #waiter: {
+    readonly resolve: (chunk: Uint8Array | null) => void;
+    readonly reject: (error: Error) => void;
+  } | null = null;
+  readonly #unsubscribers: Array<() => void>;
 
-  constructor(socket: Socket) {
-    this.#iterator = socket[Symbol.asyncIterator]();
+  constructor(socket: PluginNetworkSocket) {
+    this.#unsubscribers = [
+      socket.onData((chunk) => {
+        if (this.#waiter !== null) {
+          const waiter = this.#waiter;
+          this.#waiter = null;
+          waiter.resolve(chunk);
+          return;
+        }
+        this.#chunks.push(chunk);
+      }),
+      socket.onClose(() => {
+        if (this.#closed) return;
+        this.#closed = true;
+        if (this.#waiter !== null) {
+          const waiter = this.#waiter;
+          this.#waiter = null;
+          waiter.resolve(null);
+        }
+      }),
+      socket.onError((error) => {
+        if (this.#closed) return;
+        this.#closed = true;
+        this.#error = error;
+        if (this.#waiter !== null) {
+          const waiter = this.#waiter;
+          this.#waiter = null;
+          waiter.reject(error);
+        }
+      }),
+    ];
+  }
+
+  dispose(): void {
+    for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
+  }
+
+  async #readChunk(): Promise<Uint8Array | null> {
+    const queued = this.#chunks.shift();
+    if (queued !== undefined) return queued;
+    if (this.#error !== null) {
+      const error = this.#error;
+      this.#error = null;
+      throw error;
+    }
+    if (this.#closed) return null;
+    return new Promise<Uint8Array | null>((resolve, reject) => {
+      this.#waiter = { resolve, reject };
+    });
   }
 
   async readExact(length: number): Promise<Uint8Array> {
     while (this.#buffer.length < length) {
-      const next = await this.#iterator.next();
-      if (next.done === true) throw new Error('scrcpy stream closed unexpectedly.');
-      const chunk = new Uint8Array(next.value);
+      const next = await this.#readChunk();
+      if (next === null) throw new Error('scrcpy stream closed unexpectedly.');
+      const chunk = next;
       if (chunk.length === 0) continue;
       const merged = new Uint8Array(this.#buffer.length + chunk.length);
       merged.set(this.#buffer, 0);
@@ -67,14 +133,20 @@ class SocketReader {
   }
 }
 
-async function acceptWithRetry(launch: ScrcpyLaunch, deadlineMs: number): Promise<Socket> {
-  const deadline = Date.now() + deadlineMs;
-  while (Date.now() < deadline) {
+async function acceptWithRetry(
+  host: PluginHostPorts,
+  launch: ScrcpyLaunch,
+  deadlineMs: number,
+): Promise<PluginNetworkSocket> {
+  const deadline = host.clock.now() + deadlineMs;
+  while (host.clock.now() < deadline) {
     if (launch.exited()) {
       throw new Error(`scrcpy server exited before connecting.\n${launch.logs()}`.trim());
     }
-    const remaining = deadline - Date.now();
-    const socket = await launch.acceptConnection(Math.min(250, Math.max(25, remaining)));
+    const remaining = deadline - host.clock.now();
+    const socket = await launch.acceptConnection(
+      Math.min(SCRCPY_ACCEPT_POLL_MS, Math.max(SCRCPY_ACCEPT_MIN_MS, remaining)),
+    );
     if (socket !== null) return socket;
   }
   throw new Error(`Timed out waiting for the scrcpy server to connect.\n${launch.logs()}`.trim());
@@ -85,17 +157,26 @@ export class VirtualAndroidSession {
   #serial: string | null = null;
   #error: string | null = null;
   #metadata: AndroidSessionMetadata | null = null;
-  #settings = normalizeSettings({});
   #adbPath: string | null = null;
   #scrcpyServerPath: string | null = null;
   #protocol: ScrcpyProtocol | null = null;
   #launch: ScrcpyLaunch | null = null;
-  #videoSocket: Socket | null = null;
-  #controlSocket: Socket | null = null;
+  #videoSocket: PluginNetworkSocket | null = null;
+  #videoReader: SocketReader | null = null;
+  #controlSocket: PluginNetworkSocket | null = null;
   #codecConfig: Uint8Array | null = null;
   #subscribers = new Set<StreamSubscriber>();
-  #idleTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #idle: IdleController;
   #inputChain: Promise<void> = Promise.resolve();
+  readonly #host: PluginHostPorts;
+
+  constructor(host: PluginHostPorts) {
+    this.#host = host;
+    this.#idle = new IdleController({
+      scheduler: host.scheduler,
+      onIdle: () => this.stop().catch(() => undefined),
+    });
+  }
 
   getStatus(): AndroidStatus {
     return {
@@ -116,7 +197,7 @@ export class VirtualAndroidSession {
   ): Promise<AndroidStatus> {
     await this.stop();
     const settings = normalizeSettings(settingsInput);
-    this.#settings = settings;
+    this.#idle.configure(settings.idleMinutes);
     this.#serial = device.serial;
     this.#adbPath = adbPath;
     this.#scrcpyServerPath = serverPath;
@@ -128,11 +209,12 @@ export class VirtualAndroidSession {
       const configuredVersion = settings.scrcpyServerVersion?.trim() ?? '';
       const detectedVersion =
         configuredVersion === ''
-          ? await detectScrcpyServerVersion(serverPath).catch(() => null)
+          ? await detectScrcpyServerVersion(this.#host.fs, serverPath).catch(() => null)
           : configuredVersion;
       const version = detectedVersion ?? '4.0';
       const protocol = resolveScrcpyProtocol(version);
       const launch = await launchScrcpy({
+        host: this.#host,
         adbPath,
         serverPath,
         serial: device.serial,
@@ -140,11 +222,12 @@ export class VirtualAndroidSession {
         settings,
       });
       this.#launch = launch;
-      const videoSocket = await acceptWithRetry(launch, DEFAULT_STARTUP_TIMEOUT_MS);
+      const videoSocket = await acceptWithRetry(this.#host, launch, ANDROID_TIMING.startupTimeoutMs);
       this.#videoSocket = videoSocket;
       const reader = new SocketReader(videoSocket);
+      this.#videoReader = reader;
       const deviceMetaBytes = await reader.readExact(64);
-      const deviceName = Buffer.from(deviceMetaBytes).toString('utf8').replace(/\0+$/g, '').trim();
+      const deviceName = new TextDecoder().decode(deviceMetaBytes).replace(/\0+$/g, '').trim();
       const headerBytes = await reader.readExact(protocol.videoHeaderBytes);
       const header = protocol.parseVideoHeader(headerBytes);
       if (header.codecId === 0) throw new Error('scrcpy server disabled the video stream.');
@@ -155,7 +238,7 @@ export class VirtualAndroidSession {
       if (header.width <= 0 || header.height <= 0) {
         throw new Error('scrcpy server returned invalid video dimensions.');
       }
-      const controlSocket = await acceptWithRetry(launch, 5_000);
+      const controlSocket = await acceptWithRetry(this.#host, launch, ANDROID_TIMING.controlStartupTimeoutMs);
       this.#controlSocket = controlSocket;
       this.#protocol = protocol;
       this.#metadata = {
@@ -171,7 +254,7 @@ export class VirtualAndroidSession {
       this.#state = 'running';
       this.#error = null;
       this.#touch();
-      launch.process.once('exit', () => {
+      launch.process.onExit(() => {
         if (this.#state === 'running') {
           this.#state = 'error';
           this.#error = `scrcpy server exited.\n${launch.logs()}`.trim();
@@ -194,7 +277,7 @@ export class VirtualAndroidSession {
   }
 
   async stop(): Promise<AndroidStatus> {
-    this.#clearIdleTimer();
+    this.#idle.clear();
     this.#state = 'stopped';
     this.#error = null;
     this.#metadata = null;
@@ -214,7 +297,9 @@ export class VirtualAndroidSession {
   }
 
   async #cleanupResources(): Promise<void> {
-    this.#clearIdleTimer();
+    this.#idle.clear();
+    this.#videoReader?.dispose();
+    this.#videoReader = null;
     this.#videoSocket?.destroy();
     this.#videoSocket = null;
     this.#controlSocket?.destroy();
@@ -418,102 +503,49 @@ export class VirtualAndroidSession {
     if (this.#state !== 'running' || this.#metadata === null || this.#protocol === null) {
       throw new Error('Virtual Android is not running.');
     }
+    this.#touch();
+    await applyAndroidInput(event, this.#inputContext());
+  }
+
+  #inputContext(): AndroidInputContext {
     const protocol = this.#protocol;
     const metadata = this.#metadata;
-    this.#touch();
-    switch (event.type) {
-      case 'touch':
-        this.#sendControl(this.#touchEvent(event.action, event.x, event.y, event.pointerId));
-        return;
-      case 'tap':
-        this.#sendControl(this.#touchEvent('down', event.x, event.y));
-        await sleep(MOVE_STEP_MS);
-        this.#sendControl(this.#touchEvent('up', event.x, event.y));
-        return;
-      case 'swipe': {
-        const steps = Math.max(
-          2,
-          Math.min(
-            90,
-            Math.round(
-              clamp(event.durationMs ?? 250, MOVE_STEP_MS * 2, MAX_INPUT_DURATION_MS) / MOVE_STEP_MS,
-            ),
-          ),
-        );
-        this.#sendControl(this.#touchEvent('down', event.from.x, event.from.y));
-        for (let step = 1; step <= steps; step += 1) {
-          await sleep(MOVE_STEP_MS);
-          const progress = step / steps;
-          this.#sendControl(
-            this.#touchEvent(
-              step === steps ? 'up' : 'move',
-              event.from.x + (event.to.x - event.from.x) * progress,
-              event.from.y + (event.to.y - event.from.y) * progress,
-            ),
-          );
-        }
-        return;
-      }
-      case 'scroll':
+    if (protocol === null || metadata === null) throw new Error('Virtual Android is not running.');
+    return {
+      sendTouch: (action, x, y, pointerId) => {
+        this.#sendControl(this.#touchEvent(action, x, y, pointerId));
+      },
+      sendScroll: (x, y, deltaX, deltaY) => {
         this.#sendControl(
           protocol.encodeInjectScroll({
-            x: clamp(event.x, 0, metadata.width - 1),
-            y: clamp(event.y, 0, metadata.height - 1),
+            x: clamp(x, 0, metadata.width - 1),
+            y: clamp(y, 0, metadata.height - 1),
             screenWidth: metadata.width,
             screenHeight: metadata.height,
-            hscroll: clamp(event.deltaX / 400, -1, 1),
-            vscroll: clamp(event.deltaY / 400, -1, 1),
+            hscroll: clamp(deltaX / 400, -1, 1),
+            vscroll: clamp(deltaY / 400, -1, 1),
             buttons: ANDROID_MOTION_BUTTON.none,
           }),
         );
-        return;
-      case 'key': {
-        const metastate = androidMetastate(event);
-        if (event.text !== undefined && event.text !== '' && event.action === 'down') {
-          this.#sendControl(protocol.encodeInjectText(event.text));
-          return;
-        }
-        if (event.keycode !== undefined) {
-          this.#sendControl(
-            protocol.encodeInjectKeycode({
-              action: event.action === 'down' ? ANDROID_KEY_ACTION.down : ANDROID_KEY_ACTION.up,
-              keycode: event.keycode,
-              repeat: event.repeat ?? 0,
-              metastate,
-            }),
-          );
-          return;
-        }
-        const key = event.key ?? '';
-        const mapped = androidKeycodeForName(key);
-        if (mapped !== undefined) {
-          this.#sendControl(
-            protocol.encodeInjectKeycode({
-              action: event.action === 'down' ? ANDROID_KEY_ACTION.down : ANDROID_KEY_ACTION.up,
-              keycode: mapped,
-              repeat: event.repeat ?? 0,
-              metastate,
-            }),
-          );
-          return;
-        }
-        if (event.action === 'down' && key.length === 1) {
-          this.#sendControl(protocol.encodeInjectText(key));
-          return;
-        }
-        throw new Error(`Unsupported Android key '${key}'.`);
-      }
-      case 'nav': {
-        const keycode = androidNavigationKeycode(event.action);
+      },
+      sendKeycode: (action, keycode, repeat, metastate) => {
         this.#sendControl(
-          protocol.encodeInjectKeycode({ action: ANDROID_KEY_ACTION.down, keycode, repeat: 0, metastate: 0 }),
+          protocol.encodeInjectKeycode({
+            action: action === 'down' ? ANDROID_KEY_ACTION.down : ANDROID_KEY_ACTION.up,
+            keycode,
+            repeat: repeat ?? 0,
+            metastate: metastate ?? 0,
+          }),
         );
-        this.#sendControl(
-          protocol.encodeInjectKeycode({ action: ANDROID_KEY_ACTION.up, keycode, repeat: 0, metastate: 0 }),
-        );
-        return;
-      }
-    }
+      },
+      sendText: (text) => {
+        this.#sendControl(protocol.encodeInjectText(text));
+      },
+      keycodeForName: androidKeycodeForName,
+      navigationKeycode: androidNavigationKeycode,
+      metastate: androidMetastate,
+      sleep: (ms) => this.#host.scheduler.sleep(ms),
+    };
   }
 
   async captureScreenshot(): Promise<AndroidScreenshotResponse> {
@@ -528,37 +560,26 @@ export class VirtualAndroidSession {
     const serial = this.#serial;
     const adbPath = this.#adbPath;
     const metadata = this.#metadata;
-    const screenshot = await captureAndroidScreenshot(adbPath, serial);
-    const packageName = await probeForegroundPackage(adbPath, serial).catch(() => undefined);
+    const screenshot = await captureAndroidScreenshot(this.#host, adbPath, serial);
+    const packageName = await probeForegroundPackage(this.#host, adbPath, serial).catch(() => undefined);
     this.#touch();
     return {
-      pngBase64: screenshot.bytes.toString('base64'),
+      pngBase64: Buffer.from(screenshot.bytes).toString('base64'),
       width: screenshot.width,
       height: screenshot.height,
       serial,
       model: metadata.model,
       androidVersion: metadata.androidVersion,
       ...(packageName !== undefined && packageName !== '' ? { packageName } : {}),
-      capturedAt: Date.now(),
+      capturedAt: this.#host.clock.now(),
     };
   }
 
   #touch(): void {
-    this.#clearIdleTimer();
-    if (this.#state !== 'running' || this.#settings.idleMinutes <= 0) return;
-    const timer = setTimeout(() => {
-      void this.stop().catch(() => undefined);
-    }, this.#settings.idleMinutes * 60_000);
-    (timer as { unref?: () => void }).unref?.();
-    this.#idleTimer = timer;
-  }
-
-  #clearIdleTimer(): void {
-    if (this.#idleTimer !== null) {
-      clearTimeout(this.#idleTimer);
-      this.#idleTimer = null;
+    if (this.#state !== 'running') {
+      this.#idle.clear();
+      return;
     }
+    this.#idle.touch();
   }
 }
-
-export const ANDROID_KEYCODE_FOR_TESTS = ANDROID_KEYCODE;

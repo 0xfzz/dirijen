@@ -2,18 +2,31 @@
  * scrcpy server launcher: push the server artifact, install a loopback-only
  * adb reverse tunnel to a local listener, spawn `app_process` with explicit
  * argument arrays, and clean up the reverse + unique remote jar on every
- * stop/error path.
+ * stop/error path. All process, filesystem, network, clock, scheduler, and ID
+ * access flows through the injected capability-gated host ports.
  */
-import { type ChildProcess, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { createServer, type Server, type Socket } from 'node:net';
-import { sleep } from '@dirijen/web-sdk';
-import { adbForSerial } from './adb.ts';
+import type {
+  PluginHostPorts,
+  PluginLoopbackListener,
+  PluginNetworkSocket,
+  PluginScheduledTask,
+} from '@dirijen/web-sdk/server';
+import {
+  ADB_CLEANUP_TIMEOUT_MS,
+  ADB_LAUNCH_TIMEOUT_MS,
+  ADB_REVERSE_TIMEOUT_MS,
+  adbForSerial,
+} from './adb.ts';
 import { normalizeSettings, type VirtualAndroidSettings } from './shared.ts';
 
 const MAX_LOG_CHARS = 12 * 1024;
+export const SCRCPY_STOP_GRACE_MS = 1_500;
+export const SCRCPY_STOP_POLL_MS = 25;
+export const SCRCPY_ACCEPT_POLL_MS = 250;
+export const SCRCPY_ACCEPT_MIN_MS = 25;
 
 export interface ScrcpyLauncherOptions {
+  readonly host: PluginHostPorts;
   readonly adbPath: string;
   readonly serverPath: string;
   readonly serial: string;
@@ -24,64 +37,71 @@ export interface ScrcpyLauncherOptions {
 }
 
 export interface ScrcpyLaunch {
-  readonly process: ChildProcess;
+  readonly process: ReturnType<PluginHostPorts['process']['spawn']>;
   readonly localPort: number;
   readonly remoteJarPath: string;
   readonly logs: () => string;
   readonly exited: () => boolean;
   /** Wait for the next server connection (video first, then control), or null on timeout. */
-  acceptConnection(timeoutMs: number): Promise<Socket | null>;
+  acceptConnection(timeoutMs: number): Promise<PluginNetworkSocket | null>;
   stop(): Promise<void>;
 }
 
 interface AcceptWaiter {
-  readonly resolve: (socket: Socket | null) => void;
+  readonly resolve: (socket: PluginNetworkSocket | null) => void;
   readonly reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout> | null;
+  timer: PluginScheduledTask | null;
 }
 
-function appendLog(current: string, chunk: Buffer | string): string {
-  const next = current + chunk.toString();
+function appendLog(current: string, chunk: Uint8Array | string): string {
+  const next = current + (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk));
   return next.length > MAX_LOG_CHARS ? next.slice(next.length - MAX_LOG_CHARS) : next;
 }
 
+function randomScid(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const value = bytes.length >= 4 ? view.getUint32(0, false) : 0;
+  return value & 0x7fffffff;
+}
+
 export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<ScrcpyLaunch> {
+  const { host } = options;
   const settings = normalizeSettings(options.settings);
-  const scid = randomBytes(4).readUInt32BE(0) & 0x7fffffff;
+  const scid = randomScid(host.ids.randomBytes(4));
   const scidHex = scid.toString(16).padStart(8, '0');
   const reverseName = `localabstract:scrcpy_${scidHex}`;
   const remoteJarPath = `/data/local/tmp/dirijen-scrcpy-${scidHex}.jar`;
   let localPort: number | null = null;
-  let listener: Server | null = null;
+  let listener: PluginLoopbackListener | null = null;
   let reverseAttempted = false;
-  let child: ChildProcess | null = null;
+  let child: ReturnType<PluginHostPorts['process']['spawn']> | null = null;
   let logs = '';
   let exited = false;
   let stopped = false;
   let closed = false;
   let listenerFailure: Error | null = null;
-  const queuedSockets: Socket[] = [];
-  const allSockets = new Set<Socket>();
+  const queuedSockets: PluginNetworkSocket[] = [];
+  const allSockets = new Set<PluginNetworkSocket>();
   const waiters = new Set<AcceptWaiter>();
+  const unsubscribers: Array<() => void> = [];
 
-  const logChunk = (chunk: Buffer | string): void => {
+  const logChunk = (chunk: Uint8Array): void => {
     logs = appendLog(logs, chunk);
   };
 
   const rejectWaiters = (error: Error): void => {
-    for (const waiter of acceptWaiters()) {
-      if (waiter.timer !== null) clearTimeout(waiter.timer);
+    for (const waiter of [...waiters]) {
+      waiter.timer?.cancel();
       waiter.reject(error);
     }
     waiters.clear();
   };
 
-  const acceptWaiters = (): AcceptWaiter[] => [...waiters];
-
-  const dispatchConnection = (socket: Socket): void => {
+  const dispatchConnection = (socket: PluginNetworkSocket): void => {
     socket.setNoDelay(true);
     allSockets.add(socket);
-    socket.once('close', () => {
+    const unsubscribeClose = socket.onClose(() => {
+      unsubscribeClose();
       allSockets.delete(socket);
       const queuedIndex = queuedSockets.indexOf(socket);
       if (queuedIndex >= 0) queuedSockets.splice(queuedIndex, 1);
@@ -92,18 +112,18 @@ export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<Scrc
       return;
     }
     waiters.delete(waiter);
-    if (waiter.timer !== null) clearTimeout(waiter.timer);
+    waiter.timer?.cancel();
     waiter.resolve(socket);
   };
 
-  const acceptConnection = (timeoutMs: number): Promise<Socket | null> => {
+  const acceptConnection = (timeoutMs: number): Promise<PluginNetworkSocket | null> => {
     const queued = queuedSockets.shift();
     if (queued !== undefined) return Promise.resolve(queued);
     if (listenerFailure !== null) return Promise.reject(listenerFailure);
     if (closed || stopped) return Promise.reject(new Error('scrcpy listener is closed.'));
-    return new Promise<Socket | null>((resolve, reject) => {
+    return new Promise<PluginNetworkSocket | null>((resolve, reject) => {
       const waiter: AcceptWaiter = { resolve, reject, timer: null };
-      waiter.timer = setTimeout(
+      waiter.timer = host.scheduler.setTimeout(
         () => {
           waiters.delete(waiter);
           resolve(null);
@@ -121,24 +141,24 @@ export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<Scrc
     listener = null;
     rejectWaiters(new Error('scrcpy listener closed.'));
     for (const socket of queuedSockets.splice(0)) socket.destroy();
-    for (const socket of allSockets) socket.destroy();
+    for (const socket of [...allSockets]) socket.destroy();
     allSockets.clear();
     if (server !== null) {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await server.close();
     }
   };
 
   const cleanupReverse = async (): Promise<void> => {
     if (!reverseAttempted) return;
     reverseAttempted = false;
-    await adbForSerial(options.adbPath, options.serial, ['reverse', '--remove', reverseName], {
-      timeoutMs: 4_000,
+    await adbForSerial(host, options.adbPath, options.serial, ['reverse', '--remove', reverseName], {
+      timeoutMs: ADB_CLEANUP_TIMEOUT_MS,
     }).catch(() => undefined);
   };
 
   const cleanupRemoteJar = async (): Promise<void> => {
-    await adbForSerial(options.adbPath, options.serial, ['shell', 'rm', '-f', remoteJarPath], {
-      timeoutMs: 4_000,
+    await adbForSerial(host, options.adbPath, options.serial, ['shell', 'rm', '-f', remoteJarPath], {
+      timeoutMs: ADB_CLEANUP_TIMEOUT_MS,
     }).catch(() => undefined);
   };
 
@@ -151,9 +171,9 @@ export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<Scrc
       } catch {
         // Process may already be gone.
       }
-      const deadline = Date.now() + 1_500;
-      while (!exited && Date.now() < deadline) {
-        await sleep(25);
+      const deadline = host.clock.now() + SCRCPY_STOP_GRACE_MS;
+      while (!exited && host.clock.now() < deadline) {
+        await host.scheduler.sleep(SCRCPY_STOP_POLL_MS);
       }
       if (!exited) {
         try {
@@ -170,43 +190,34 @@ export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<Scrc
 
   try {
     const push = await adbForSerial(
+      host,
       options.adbPath,
       options.serial,
       ['push', options.serverPath, remoteJarPath],
-      { timeoutMs: options.pushTimeoutMs ?? 20_000 },
+      { timeoutMs: options.pushTimeoutMs ?? ADB_LAUNCH_TIMEOUT_MS },
     );
     if (push.timedOut) throw new Error('Pushing scrcpy-server to the device timed out.');
     if (push.code !== 0) {
       throw new Error(push.stderr.trim() || `adb push failed with status ${push.code ?? 'unknown'}.`);
     }
 
-    const bound = await new Promise<{ server: Server; port: number }>((resolve, reject) => {
-      const server = createServer(dispatchConnection);
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        server.off('error', reject);
-        const address = server.address();
-        if (address === null || typeof address === 'string') {
-          server.close();
-          reject(new Error('scrcpy listener did not bind to a loopback port.'));
-          return;
-        }
-        resolve({ server, port: address.port });
-      });
-    });
-    listener = bound.server;
+    const bound = await host.net.listenLoopback(dispatchConnection);
+    listener = bound;
     localPort = bound.port;
-    listener.on('error', (error) => {
-      listenerFailure = error;
-      rejectWaiters(error);
-    });
+    unsubscribers.push(
+      bound.onError((error) => {
+        listenerFailure = error;
+        rejectWaiters(error);
+      }),
+    );
 
     reverseAttempted = true;
     const reverse = await adbForSerial(
+      host,
       options.adbPath,
       options.serial,
       ['reverse', reverseName, `tcp:${localPort}`],
-      { timeoutMs: options.reverseTimeoutMs ?? 8_000 },
+      { timeoutMs: options.reverseTimeoutMs ?? ADB_REVERSE_TIMEOUT_MS },
     );
     if (reverse.timedOut) throw new Error('Creating the scrcpy adb reverse tunnel timed out.');
     if (reverse.code !== 0) {
@@ -241,34 +252,41 @@ export async function launchScrcpy(options: ScrcpyLauncherOptions): Promise<Scrc
       'cleanup=true',
       'power_on=true',
     ];
-    child = spawn(options.adbPath, serverArgs, {
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const spawned = host.process.spawn(options.adbPath, serverArgs, {
       windowsHide: true,
     });
-    child.stdout?.on('data', logChunk);
-    child.stderr?.on('data', logChunk);
-    child.once('exit', () => {
-      exited = true;
-    });
-    child.once('error', (error) => {
-      logs = appendLog(logs, `spawn error: ${error.message}\n`);
-      exited = true;
-    });
+    child = spawned;
+    unsubscribers.push(spawned.onStdout(logChunk));
+    unsubscribers.push(spawned.onStderr(logChunk));
+    unsubscribers.push(
+      spawned.onExit(() => {
+        exited = true;
+      }),
+    );
+    unsubscribers.push(
+      spawned.onError((error) => {
+        logs = appendLog(logs, `spawn error: ${error.message}\n`);
+        exited = true;
+      }),
+    );
 
-    const processRef = child;
     return {
-      process: processRef,
+      process: spawned,
       localPort,
       remoteJarPath,
       logs: () => logs,
       exited: () => exited,
       acceptConnection,
-      stop,
+      async stop() {
+        await stop();
+        for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
+      },
     };
   } catch (error) {
     await closeListener();
     await cleanupReverse();
     await cleanupRemoteJar();
+    for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
     throw error;
   }
 }

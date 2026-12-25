@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  commitAndroidAnnotationHistory,
-  createAndroidAnnotationHistory,
-  hitTestAndroidAnnotationMarks,
+  annotationReferenceInfoOf,
+  commitAnnotationHistory,
+  createAnnotationHistory,
+  hitTestAnnotationMarks,
   mapDisplayPointToSource,
-  normalizeAndroidAnnotationMark,
+  normalizeAnnotationMark,
   rectangleFromPoints,
-  redoAndroidAnnotationHistory,
-  translateAndroidAnnotationMark,
-  undoAndroidAnnotationHistory,
-} from '../src/annotation/geometry.ts';
+  redoAnnotationHistory,
+  translateAnnotationMark,
+  undoAnnotationHistory,
+} from '@dirijen/plugin-annotation';
 import {
   type AndroidAnnotationAttachment,
   type AndroidAnnotationSnapshot,
@@ -19,7 +20,6 @@ import {
   describeAndroidAnnotationMark,
   renderAndroidAnnotationContext,
 } from '../src/annotation/types.ts';
-import { annotationReferenceInfoOf } from '@dirijen/plugin-annotation';
 
 const attachment: AndroidAnnotationAttachment = {
   id: 'att_124',
@@ -43,7 +43,7 @@ test('android annotation geometry, hit testing, and history', () => {
     }),
     { x: 200, y: 400 },
   );
-  const rect = normalizeAndroidAnnotationMark(
+  const rect = normalizeAnnotationMark(
     {
       id: 'r1',
       type: 'rect',
@@ -71,23 +71,23 @@ test('android annotation geometry, hit testing, and history', () => {
     color: 'blue' as const,
     strokeWidth: 3,
   };
-  assert.equal(hitTestAndroidAnnotationMarks([arrow], { x: 50, y: 14 })?.id, 'a1');
+  assert.equal(hitTestAnnotationMarks([arrow], { x: 50, y: 14 })?.id, 'a1');
   assert.deepEqual(rectangleFromPoints({ x: 10, y: 20 }, { x: 2, y: 4 }), {
     x: 2,
     y: 4,
     width: 8,
     height: 16,
   });
-  const moved = translateAndroidAnnotationMark(arrow, 5, -5);
+  const moved = translateAnnotationMark(arrow, 5, -5);
   assert.equal(moved.type, 'arrow');
   if (moved.type === 'arrow') assert.deepEqual(moved.from, { x: 15, y: 5 });
 
-  let history = createAndroidAnnotationHistory<readonly string[]>([]);
-  history = commitAndroidAnnotationHistory(history, ['a'], 2);
-  history = commitAndroidAnnotationHistory(history, ['a', 'b'], 2);
-  history = undoAndroidAnnotationHistory(history);
+  let history = createAnnotationHistory<readonly string[]>([]);
+  history = commitAnnotationHistory(history, ['a'], 2);
+  history = commitAnnotationHistory(history, ['a', 'b'], 2);
+  history = undoAnnotationHistory(history);
   assert.deepEqual(history.present, ['a']);
-  history = redoAndroidAnnotationHistory(history);
+  history = redoAnnotationHistory(history);
   assert.deepEqual(history.present, ['a', 'b']);
 });
 

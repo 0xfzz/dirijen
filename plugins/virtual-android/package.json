@@ -17,9 +17,7 @@
     "./styles.css": "./dist/styles.css"
   },
   "dependencies": {
-    "@dirijen/platform": "*",
-    "@dirijen/plugin-annotation": "*",
-    "hono": "^4.13.23"
+    "@dirijen/plugin-annotation": "*"
   },
   "peerDependencies": {
     "@dirijen/web-sdk": "^0.1.0",

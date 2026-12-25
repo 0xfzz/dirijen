@@ -1,13 +1,12 @@
 /**
  * Host-local adb discovery, device parsing, bounded process execution, and
- * screenshot capture. Every command is spawned with an argument array; no
- * shell string is ever constructed from device or user input.
+ * screenshot capture. Every command is spawned with an argument array through
+ * the injected capability-gated host process port; no shell string is ever
+ * constructed from device or user input.
  */
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
-import { accessSync, constants, statSync } from '@dirijen/platform/fs';
 import { errorMessage, toError } from '@dirijen/web-sdk';
+import type { PluginHostPorts, PluginScheduledTask } from '@dirijen/web-sdk/server';
+import { resolveAdbPathWithHost, resolveScrcpyServerPathWithHost } from './host-tools.ts';
 import {
   type AdbDeviceState,
   type AndroidDeviceInfo,
@@ -21,10 +20,15 @@ import {
 export const ADB_TIMEOUT_MS = 8_000;
 export const ADB_PROBE_TIMEOUT_MS = 5_000;
 export const ADB_SCREENSHOT_TIMEOUT_MS = 15_000;
+export const ADB_LAUNCH_TIMEOUT_MS = 20_000;
+export const ADB_REVERSE_TIMEOUT_MS = 8_000;
+export const ADB_CLEANUP_TIMEOUT_MS = 4_000;
+export const ADB_MIN_TIMEOUT_MS = 100;
 const MAX_ADB_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MAX_STDERR_CHARS = 64 * 1024;
 
 export interface ProcessResult {
-  readonly stdout: Buffer;
+  readonly stdout: Uint8Array;
   readonly stderr: string;
   readonly code: number | null;
   readonly timedOut: boolean;
@@ -36,119 +40,80 @@ export interface RunProcessOptions {
   readonly maxStderrChars?: number | undefined;
 }
 
-function isExecutableFile(path: string): boolean {
-  try {
-    if (!statSync(path).isFile()) return false;
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
+function concatChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
   }
+  return out;
 }
 
-function isReadableFile(path: string): boolean {
-  try {
-    if (!statSync(path).isFile()) return false;
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
+export async function resolveAdbPath(
+  host: Pick<PluginHostPorts, 'fs' | 'env'>,
+  configured?: string,
+): Promise<string | null> {
+  return resolveAdbPathWithHost(host, configured);
 }
 
-function findOnPath(name: string): string | null {
-  if (name.trim() === '') return null;
-  if (isAbsolute(name) || name.includes('/') || name.includes('\\')) {
-    const candidate = resolve(name);
-    return isExecutableFile(candidate) ? candidate : null;
-  }
-  const pathEnv = process.env['PATH'] ?? '';
-  for (const dir of pathEnv.split(delimiter)) {
-    if (dir.trim() === '') continue;
-    const candidate = join(dir, name);
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  return null;
-}
-
-export function resolveAdbPath(configured?: string): string | null {
-  const direct = configured?.trim() ?? '';
-  const envOverride = process.env['DIRIJEN_VIRTUAL_ANDROID_ADB']?.trim() ?? '';
-  if (envOverride !== '') {
-    const resolved = findOnPath(envOverride);
-    if (resolved !== null) return resolved;
-  }
-  if (direct !== '' && direct !== 'adb') {
-    const resolved = findOnPath(direct);
-    if (resolved !== null) return resolved;
-  }
-  return findOnPath('adb');
-}
-
-export function resolveScrcpyServerPath(configured?: string): string | null {
-  const envOverride = process.env['DIRIJEN_VIRTUAL_ANDROID_SCRCPY_SERVER']?.trim() ?? '';
-  const direct = configured?.trim() ?? '';
-  if (envOverride !== '') {
-    const candidate = resolve(envOverride);
-    if (isReadableFile(candidate)) return candidate;
-  }
-  if (direct !== '') {
-    const candidate = resolve(direct);
-    if (isReadableFile(candidate)) return candidate;
-  }
-  const scrcpy = findOnPath('scrcpy');
-  const candidates: string[] = [];
-  if (scrcpy !== null) candidates.push(join(dirname(scrcpy), 'scrcpy-server'));
-  candidates.push(
-    '/usr/share/scrcpy/scrcpy-server',
-    '/usr/local/share/scrcpy/scrcpy-server',
-    '/usr/lib/scrcpy/scrcpy-server',
-    '/usr/local/lib/scrcpy/scrcpy-server',
-    '/opt/scrcpy/scrcpy-server',
-    join(homedir(), 'scrcpy', 'scrcpy-server'),
-    join(homedir(), '.local', 'share', 'scrcpy', 'scrcpy-server'),
-  );
-  for (const candidate of candidates) {
-    if (isReadableFile(candidate)) return candidate;
-  }
-  return null;
+export async function resolveScrcpyServerPath(
+  host: Pick<PluginHostPorts, 'fs' | 'env'>,
+  configured?: string,
+): Promise<string | null> {
+  return resolveScrcpyServerPathWithHost(host, configured);
 }
 
 export function runProcess(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
   file: string,
   args: readonly string[],
   options: RunProcessOptions = {},
 ): Promise<ProcessResult> {
   const timeoutMs = options.timeoutMs ?? ADB_TIMEOUT_MS;
   const maxOutputBytes = options.maxOutputBytes ?? MAX_ADB_OUTPUT_BYTES;
-  const maxStderrChars = options.maxStderrChars ?? 64 * 1024;
+  const maxStderrChars = options.maxStderrChars ?? MAX_STDERR_CHARS;
   return new Promise<ProcessResult>((resolvePromise, rejectPromise) => {
-    let child: ReturnType<typeof spawn>;
+    let child: ReturnType<PluginHostPorts['process']['spawn']>;
     try {
-      child = spawn(file, [...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      child = host.process.spawn(file, [...args], { windowsHide: true });
     } catch (error) {
       rejectPromise(toError(error));
       return;
     }
-    const stdoutChunks: Buffer[] = [];
+    const stdoutChunks: Uint8Array[] = [];
     let stdoutBytes = 0;
     let stderr = '';
     let settled = false;
     let timedOut = false;
+    let timer: PluginScheduledTask | null = null;
+    const unsubscribers: Array<() => void> = [];
+
+    const cleanup = (): void => {
+      timer?.cancel();
+      for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
+    };
 
     const finish = (code: number | null): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       resolvePromise({
-        stdout: Buffer.concat(stdoutChunks),
+        stdout: concatChunks(stdoutChunks, stdoutBytes),
         stderr,
         code,
         timedOut,
       });
     };
 
-    const timer = setTimeout(
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(error);
+    };
+
+    timer = host.scheduler.setTimeout(
       () => {
         timedOut = true;
         try {
@@ -157,39 +122,37 @@ export function runProcess(
           // Process may already have exited.
         }
       },
-      Math.max(100, timeoutMs),
+      Math.max(ADB_MIN_TIMEOUT_MS, timeoutMs),
     );
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (stdoutBytes >= maxOutputBytes) return;
-      const remaining = maxOutputBytes - stdoutBytes;
-      const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-      stdoutChunks.push(slice);
-      stdoutBytes += slice.length;
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderr.length >= maxStderrChars) return;
-      stderr += chunk.toString('utf8').slice(0, maxStderrChars - stderr.length);
-    });
-    child.on('error', (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      rejectPromise(error);
-    });
-    child.on('close', (code) => {
-      finish(code);
-    });
+    unsubscribers.push(
+      child.onStdout((chunk) => {
+        if (stdoutBytes >= maxOutputBytes) return;
+        const remaining = maxOutputBytes - stdoutBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stdoutChunks.push(slice);
+        stdoutBytes += slice.length;
+      }),
+    );
+    unsubscribers.push(
+      child.onStderr((chunk) => {
+        if (stderr.length >= maxStderrChars) return;
+        stderr += new TextDecoder().decode(chunk).slice(0, maxStderrChars - stderr.length);
+      }),
+    );
+    unsubscribers.push(child.onError((error) => fail(error)));
+    unsubscribers.push(child.onExit((code) => finish(code)));
   });
 }
 
 export async function adbForSerial(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
   adbPath: string,
   serial: string,
   args: readonly string[],
   options: RunProcessOptions = {},
 ): Promise<ProcessResult> {
-  return runProcess(adbPath, ['-s', serial, ...args], options);
+  return runProcess(host, adbPath, ['-s', serial, ...args], options);
 }
 
 function decodeAdbModel(model: string): string {
@@ -247,16 +210,17 @@ export interface DeviceCommandResult {
 }
 
 async function adbText(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
   adbPath: string,
   serial: string,
   args: readonly string[],
   timeoutMs = ADB_PROBE_TIMEOUT_MS,
 ): Promise<DeviceCommandResult> {
-  const result = await adbForSerial(adbPath, serial, args, { timeoutMs });
+  const result = await adbForSerial(host, adbPath, serial, args, { timeoutMs });
   return {
     code: result.code,
     timedOut: result.timedOut,
-    stdout: result.stdout.toString('utf8'),
+    stdout: new TextDecoder().decode(result.stdout),
     stderr: result.stderr,
   };
 }
@@ -283,15 +247,16 @@ export function parseForegroundPackage(output: string): string | undefined {
 
 /** Enrich one selected device with model/android release/display/foreground info. */
 export async function inspectDevice(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
   adbPath: string,
   device: AndroidDeviceInfo,
 ): Promise<AndroidDeviceInfo & { packageName?: string }> {
   if (device.state !== 'device') return device;
   const [model, release, wmSize, activities] = await Promise.all([
-    adbText(adbPath, device.serial, ['shell', 'getprop', 'ro.product.model']).catch(() => null),
-    adbText(adbPath, device.serial, ['shell', 'getprop', 'ro.build.version.release']).catch(() => null),
-    adbText(adbPath, device.serial, ['shell', 'wm', 'size']).catch(() => null),
-    adbText(adbPath, device.serial, ['shell', 'dumpsys', 'activity', 'activities']).catch(() => null),
+    adbText(host, adbPath, device.serial, ['shell', 'getprop', 'ro.product.model']).catch(() => null),
+    adbText(host, adbPath, device.serial, ['shell', 'getprop', 'ro.build.version.release']).catch(() => null),
+    adbText(host, adbPath, device.serial, ['shell', 'wm', 'size']).catch(() => null),
+    adbText(host, adbPath, device.serial, ['shell', 'dumpsys', 'activity', 'activities']).catch(() => null),
   ]);
   const probedModel = model?.stdout.trim();
   const probedRelease = release?.stdout.trim();
@@ -306,10 +271,13 @@ export async function inspectDevice(
   };
 }
 
-export async function listAndroidDevices(settings: VirtualAndroidSettings): Promise<AndroidDevicesResponse> {
+export async function listAndroidDevices(
+  host: PluginHostPorts,
+  settings: VirtualAndroidSettings,
+): Promise<AndroidDevicesResponse> {
   const normalized = normalizeSettings(settings);
-  const adbPath = resolveAdbPath(normalized.adbPath);
-  const scrcpyServerPath = resolveScrcpyServerPath(normalized.scrcpyServerPath);
+  const adbPath = await resolveAdbPath(host, normalized.adbPath);
+  const scrcpyServerPath = await resolveScrcpyServerPath(host, normalized.scrcpyServerPath);
   const base = {
     adbAvailable: adbPath !== null,
     scrcpyServerAvailable: scrcpyServerPath !== null,
@@ -321,7 +289,7 @@ export async function listAndroidDevices(settings: VirtualAndroidSettings): Prom
     return { ...base, error: androidInstallHint('adb') };
   }
   try {
-    const result = await runProcess(adbPath, ['devices', '-l'], { timeoutMs: ADB_TIMEOUT_MS });
+    const result = await runProcess(host, adbPath, ['devices', '-l'], { timeoutMs: ADB_TIMEOUT_MS });
     if (result.timedOut) {
       return { ...base, error: 'adb devices -l timed out.' };
     }
@@ -332,7 +300,7 @@ export async function listAndroidDevices(settings: VirtualAndroidSettings): Prom
         error: detail !== '' ? detail : `adb exited with status ${result.code ?? 'unknown'}.`,
       };
     }
-    const devices = parseAdbDevices(result.stdout.toString('utf8'));
+    const devices = parseAdbDevices(new TextDecoder().decode(result.stdout));
     return {
       ...base,
       devices,
@@ -350,20 +318,23 @@ export interface ValidatedDevice {
 }
 
 export async function validateSelectedDevice(
+  host: PluginHostPorts,
   settings: VirtualAndroidSettings,
   serial: string,
 ): Promise<ValidatedDevice> {
   const normalized = normalizeSettings(settings);
-  const adbPath = resolveAdbPath(normalized.adbPath);
+  const adbPath = await resolveAdbPath(host, normalized.adbPath);
   if (adbPath === null) throw new Error(androidInstallHint('adb'));
-  const scrcpyServerPath = resolveScrcpyServerPath(normalized.scrcpyServerPath);
+  const scrcpyServerPath = await resolveScrcpyServerPath(host, normalized.scrcpyServerPath);
   if (scrcpyServerPath === null) throw new Error(androidInstallHint('scrcpy'));
-  const result = await runProcess(adbPath, ['devices', '-l'], { timeoutMs: ADB_TIMEOUT_MS });
+  const result = await runProcess(host, adbPath, ['devices', '-l'], { timeoutMs: ADB_TIMEOUT_MS });
   if (result.timedOut) throw new Error('adb devices -l timed out.');
   if (result.code !== 0) {
     throw new Error(result.stderr.trim() || `adb exited with status ${result.code ?? 'unknown'}.`);
   }
-  const device = parseAdbDevices(result.stdout.toString('utf8')).find((item) => item.serial === serial);
+  const device = parseAdbDevices(new TextDecoder().decode(result.stdout)).find(
+    (item) => item.serial === serial,
+  );
   if (device === undefined) {
     throw new Error(`Device '${serial}' is not connected to adb.`);
   }
@@ -373,26 +344,28 @@ export async function validateSelectedDevice(
   return {
     adbPath,
     scrcpyServerPath,
-    device: await inspectDevice(adbPath, device),
+    device: await inspectDevice(host, adbPath, device),
   };
 }
 
-function parsePngDimensions(bytes: Buffer): { width: number; height: number } {
+function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } {
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (bytes.length < 24 || !signature.every((byte, index) => bytes[index] === byte)) {
     throw new Error('Device screenshot is not a valid PNG.');
   }
-  const width = bytes.readUInt32BE(16);
-  const height = bytes.readUInt32BE(20);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
   if (width <= 0 || height <= 0) throw new Error('Device screenshot has invalid dimensions.');
   return { width, height };
 }
 
 export async function captureAndroidScreenshot(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
   adbPath: string,
   serial: string,
-): Promise<{ bytes: Buffer; width: number; height: number }> {
-  const result = await adbForSerial(adbPath, serial, ['exec-out', 'screencap', '-p'], {
+): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+  const result = await adbForSerial(host, adbPath, serial, ['exec-out', 'screencap', '-p'], {
     timeoutMs: ADB_SCREENSHOT_TIMEOUT_MS,
     maxOutputBytes: MAX_SCREENSHOT_BYTES,
   });
@@ -405,8 +378,13 @@ export async function captureAndroidScreenshot(
   return { bytes: result.stdout, width, height };
 }
 
-export async function probeForegroundPackage(adbPath: string, serial: string): Promise<string | undefined> {
+export async function probeForegroundPackage(
+  host: Pick<PluginHostPorts, 'process' | 'scheduler'>,
+  adbPath: string,
+  serial: string,
+): Promise<string | undefined> {
   const result = await adbText(
+    host,
     adbPath,
     serial,
     ['shell', 'dumpsys', 'activity', 'activities'],

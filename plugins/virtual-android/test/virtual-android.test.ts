@@ -26,8 +26,10 @@ import {
   encodeAndroidStreamFrame,
   normalizeSettings,
 } from '../src/shared.ts';
+import { createFakeHost } from './fake-host.ts';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = resolve(PLUGIN_ROOT, '../..');
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -69,7 +71,10 @@ NOPERM no permissions (user in plugdev group; are your udev rules wrong?); see [
   );
 });
 
-test('scrcpy protocol parses headers, encode control messages, and rejects unsupported majors', () => {
+test('scrcpy protocol parses headers, encode control messages, and rejects unsupported majors', async () => {
+  const fakeFs = createFakeHost().fs;
+  fakeFs.addFile('/scrcpy-server', 'The server version (4.1) does not match the client (');
+  assert.equal(await detectScrcpyServerVersion(fakeFs, '/scrcpy-server'), '4.1');
   const protocol = resolveScrcpyProtocol('4.0');
   assert.throws(() => resolveScrcpyProtocol('2.4'), /Unsupported scrcpy server protocol/);
   assert.equal(resolveScrcpyProtocol('3.1').version, '3.1');
@@ -206,10 +211,14 @@ test('fake adb script supports device discovery and scrcpy session end-to-end', 
   const logPath = join(dir, 'adb.log');
   const controlLogPath = join(dir, 'control.log');
   const portPath = join(dir, 'reverse-port');
+  const { createWebHostPorts } = await import(
+    resolve(REPO_ROOT, 'packages/web/src/server/plugins/host-ports.ts')
+  );
+  const host = createWebHostPorts();
   const serverPath = join(dir, 'scrcpy-server');
   const fakeAdb = join(dir, 'adb');
   await writeFile(serverPath, 'The server version (4.0) does not match the client (');
-  assert.equal(await detectScrcpyServerVersion(serverPath), '4.0');
+  assert.equal(await detectScrcpyServerVersion(host.fs, serverPath), '4.0');
   const script = `#!/usr/bin/env bun
 const fs = require('node:fs');
 const net = require('node:net');
@@ -286,12 +295,12 @@ if (args.includes('shell') && args.some((arg) => arg.includes('app_process'))) {
       scrcpyServerVersion: '4.0',
       maxSize: 720,
     });
-    const discovery = await listAndroidDevices(settings);
+    const discovery = await listAndroidDevices(host, settings);
     assert.equal(discovery.adbAvailable, true);
     assert.equal(discovery.scrcpyServerAvailable, true);
     assert.equal(discovery.devices[0]?.serial, 'emulator-5554');
 
-    const session = new VirtualAndroidSession();
+    const session = new VirtualAndroidSession(host);
     const status = await session.start(
       settings,
       { serial: 'emulator-5554', state: 'device', model: 'Pixel 8', androidVersion: '15' },
@@ -348,8 +357,9 @@ if (args.includes('shell') && args.some((arg) => arg.includes('app_process'))) {
 test('virtual-android routes reject screenshot while stopped', async () => {
   const { onStart } = await import('../src/server.ts');
   let mounted: { request: (path: string, init?: RequestInit) => Promise<Response> } | undefined;
-  onStart({
+  await onStart({
     scopedDb: { settings: () => undefined },
+    host: createFakeHost(),
     routes: {
       mount(_prefix: string, app: { request: (path: string, init?: RequestInit) => Promise<Response> }) {
         mounted = app;
