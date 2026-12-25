@@ -1,4 +1,11 @@
-import { AQUARIUM_STORAGE_KEY, type AquariumSettings, type AquariumStoragePort } from './shared.ts';
+import {
+  AQUARIUM_SAVE_INTERVAL_MS,
+  AQUARIUM_STORAGE_KEY,
+  type AquariumFeedListener,
+  type AquariumSettings,
+  type AquariumStoragePort,
+  DEFAULT_AQUARIUM_SETTINGS,
+} from './shared.ts';
 import {
   type AquariumWorld,
   createAquariumWorld,
@@ -11,175 +18,201 @@ import {
   syncAquariumPopulation,
 } from './simulation.ts';
 
-const SAVE_INTERVAL_MS = 3000;
-
 interface ViewportSize {
-  width: number;
-  height: number;
+  readonly width: number;
+  readonly height: number;
 }
 
-let sharedWorld: AquariumWorld | null = null;
-let storagePort: AquariumStoragePort | null = null;
-let hydratedFromStorage = false;
-let lastStepMs = 0;
-let lastSaveMs = 0;
-const viewports = new Map<symbol, ViewportSize>();
+export interface AquariumStoreOptions {
+  /** Injectable clock for snapshot timestamps and save throttling (defaults to Date.now). */
+  readonly now?: () => number;
+  /** Injectable world RNG (defaults to Math.random via `createAquariumWorld`). */
+  readonly rng?: () => number;
+}
 
-function canonicalSize(fallbackW: number, fallbackH: number): ViewportSize {
-  let maxW = Math.max(80, Math.round(fallbackW));
-  let maxH = Math.max(60, Math.round(fallbackH));
-  if (viewports.size === 0) return { width: maxW, height: maxH };
+/**
+ * Per-plugin-activation aquarium world store. All mutable state (shared world,
+ * viewports, hydration/save timestamps, storage port, feed listeners) is owned
+ * by this instance so two activations in one process cannot cross-talk.
+ */
+export class AquariumStore {
+  #world: AquariumWorld | null = null;
+  #storagePort: AquariumStoragePort | null = null;
+  #hydratedFromStorage = false;
+  #lastStepMs = 0;
+  #lastSaveMs = 0;
+  #viewports = new Map<symbol, ViewportSize>();
+  #feedListeners = new Set<AquariumFeedListener>();
+  readonly #now: () => number;
+  readonly #rng: (() => number) | undefined;
+  #disposed = false;
 
-  maxW = 80;
-  maxH = 60;
-  for (const size of viewports.values()) {
-    if (size.width > maxW) maxW = size.width;
-    if (size.height > maxH) maxH = size.height;
+  constructor(options: AquariumStoreOptions = {}) {
+    this.#now = options.now ?? (() => Date.now());
+    this.#rng = options.rng;
   }
-  return { width: maxW, height: maxH };
-}
 
-function hydrateWorldIfReady(world: AquariumWorld, settings: AquariumSettings): void {
-  if (hydratedFromStorage || storagePort === null) return;
-  hydratedFromStorage = true;
-  try {
-    const saved = storagePort.getSync(AQUARIUM_STORAGE_KEY);
-    if (saved !== undefined) {
-      restoreAquariumSnapshot(world, saved, settings);
+  #canonicalSize(fallbackW: number, fallbackH: number): ViewportSize {
+    let maxW = Math.max(80, Math.round(fallbackW));
+    let maxH = Math.max(60, Math.round(fallbackH));
+    if (this.#viewports.size === 0) return { width: maxW, height: maxH };
+
+    maxW = 80;
+    maxH = 60;
+    for (const size of this.#viewports.values()) {
+      if (size.width > maxW) maxW = size.width;
+      if (size.height > maxH) maxH = size.height;
     }
-  } catch {
-    // Ignore malformed or unavailable local storage cleanly.
+    return { width: maxW, height: maxH };
   }
-}
 
-export function attachAquariumStorage(port: AquariumStoragePort | null): void {
-  storagePort = port;
-  hydratedFromStorage = false;
-  if (sharedWorld !== null && port !== null) {
-    // Wait for next acquire or hydrate lazily if needed; clear flag so reload can apply on fresh boot.
+  #hydrateWorldIfReady(world: AquariumWorld, settings: AquariumSettings): void {
+    if (this.#hydratedFromStorage || this.#storagePort === null) return;
+    this.#hydratedFromStorage = true;
     try {
-      const saved = port.getSync(AQUARIUM_STORAGE_KEY);
-      if (saved !== undefined && sharedWorld.time === 0) {
-        restoreAquariumSnapshot(sharedWorld, saved, {
-          enabled: true,
-          fishCount: sharedWorld.creatures.filter((c) => c.species === 'fish').length,
-          crabCount: sharedWorld.creatures.filter((c) => c.species === 'crab').length,
-          jellyfishCount: sharedWorld.creatures.filter((c) => c.species === 'jellyfish').length,
-          seahorseCount: sharedWorld.creatures.filter((c) => c.species === 'seahorse').length,
-          hungerRate: 1,
-          activitySpeed: 1,
-          waterOpacity: 0.36,
-          targetFps: 30,
-          showHungerIndicators: true,
-        });
+      const saved = this.#storagePort.getSync(AQUARIUM_STORAGE_KEY);
+      if (saved !== undefined) {
+        restoreAquariumSnapshot(world, saved, settings);
       }
-      hydratedFromStorage = true;
     } catch {
-      hydratedFromStorage = true;
+      // Ignore malformed or unavailable local storage cleanly.
     }
   }
-}
 
-export function flushAquariumSnapshot(nowMs = Date.now()): void {
-  if (sharedWorld === null || storagePort === null) return;
-  lastSaveMs = nowMs;
-  try {
-    void storagePort.set(AQUARIUM_STORAGE_KEY, serializeAquariumSnapshot(sharedWorld));
-  } catch {
-    // Ignore storage quota/serialization errors silently.
+  attachStorage(
+    port: AquariumStoragePort | null,
+    settings: AquariumSettings = DEFAULT_AQUARIUM_SETTINGS,
+  ): void {
+    this.#storagePort = port;
+    this.#hydratedFromStorage = false;
+    if (this.#world !== null && port !== null && this.#world.time === 0) {
+      try {
+        const saved = port.getSync(AQUARIUM_STORAGE_KEY);
+        if (saved !== undefined) restoreAquariumSnapshot(this.#world, saved, settings);
+        this.#hydratedFromStorage = true;
+      } catch {
+        this.#hydratedFromStorage = true;
+      }
+    }
+  }
+
+  flush(nowMs = this.#now()): void {
+    if (this.#world === null || this.#storagePort === null) return;
+    this.#lastSaveMs = nowMs;
+    try {
+      void this.#storagePort.set(AQUARIUM_STORAGE_KEY, serializeAquariumSnapshot(this.#world, nowMs));
+    } catch {
+      // Ignore storage quota/serialization errors silently.
+    }
+  }
+
+  acquireWorld(viewportId: symbol, width: number, height: number, settings: AquariumSettings): AquariumWorld {
+    const safeW = Math.max(80, Math.round(width));
+    const safeH = Math.max(60, Math.round(height));
+    this.#viewports.set(viewportId, { width: safeW, height: safeH });
+
+    const canonical = this.#canonicalSize(safeW, safeH);
+    if (this.#world === null) {
+      this.#world =
+        this.#rng === undefined
+          ? createAquariumWorld(canonical.width, canonical.height, settings)
+          : createAquariumWorld(canonical.width, canonical.height, settings, this.#rng);
+      this.#hydrateWorldIfReady(this.#world, settings);
+    } else {
+      this.#hydrateWorldIfReady(this.#world, settings);
+      resizeAquariumWorld(this.#world, canonical.width, canonical.height);
+      syncAquariumPopulation(this.#world, settings);
+    }
+
+    return this.#world;
+  }
+
+  updateViewportSize(viewportId: symbol, width: number, height: number): void {
+    const safeW = Math.max(80, Math.round(width));
+    const safeH = Math.max(60, Math.round(height));
+    this.#viewports.set(viewportId, { width: safeW, height: safeH });
+    if (this.#world === null) return;
+    const canonical = this.#canonicalSize(safeW, safeH);
+    resizeAquariumWorld(this.#world, canonical.width, canonical.height);
+  }
+
+  releaseViewport(viewportId: symbol): void {
+    this.#viewports.delete(viewportId);
+    if (this.#viewports.size === 0) {
+      this.flush();
+    }
+  }
+
+  syncSettings(settings: AquariumSettings): void {
+    if (this.#world === null) return;
+    syncAquariumPopulation(this.#world, settings);
+  }
+
+  step(nowMs: number, settings: AquariumSettings): boolean {
+    if (this.#world === null) return false;
+    const minIntervalMs = 1000 / settings.targetFps;
+    if (this.#lastStepMs !== 0 && nowMs - this.#lastStepMs < minIntervalMs * 0.85) {
+      return false;
+    }
+
+    const dtSec = this.#lastStepMs === 0 ? 0.016 : (nowMs - this.#lastStepMs) / 1000;
+    this.#lastStepMs = nowMs;
+    stepAquariumWorld(this.#world, dtSec, settings);
+
+    if (nowMs - this.#lastSaveMs >= AQUARIUM_SAVE_INTERVAL_MS) {
+      this.flush(nowMs);
+    }
+    return true;
+  }
+
+  dropPellet(viewX: number, viewY: number, viewWidth: number, viewHeight: number, count = 3): void {
+    if (this.#world === null) return;
+    const scaleX = this.#world.width / Math.max(1, viewWidth);
+    const scaleY = this.#world.height / Math.max(1, viewHeight);
+    dropPellet(this.#world, viewX * scaleX, viewY * scaleY, count);
+    this.flush();
+  }
+
+  sprinklePellets(count = 6): void {
+    if (this.#world === null) return;
+    sprinklePellets(this.#world, count);
+    this.flush();
+  }
+
+  getWorld(): AquariumWorld | null {
+    return this.#world;
+  }
+
+  subscribeFeed(listener: AquariumFeedListener): () => void {
+    if (this.#disposed) return () => {};
+    this.#feedListeners.add(listener);
+    return () => {
+      this.#feedListeners.delete(listener);
+    };
+  }
+
+  triggerFeed(sessionId?: string): void {
+    if (this.#disposed) return;
+    for (const listener of [...this.#feedListeners]) {
+      listener(sessionId);
+    }
+  }
+
+  /** Flush, detach storage, and drop listeners/world for plugin deactivation. */
+  dispose(): void {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.flush();
+    this.#storagePort = null;
+    this.#world = null;
+    this.#viewports.clear();
+    this.#feedListeners.clear();
+    this.#hydratedFromStorage = false;
+    this.#lastStepMs = 0;
+    this.#lastSaveMs = 0;
   }
 }
 
-export function acquireSharedAquariumWorld(
-  viewportId: symbol,
-  width: number,
-  height: number,
-  settings: AquariumSettings,
-): AquariumWorld {
-  const safeW = Math.max(80, Math.round(width));
-  const safeH = Math.max(60, Math.round(height));
-  viewports.set(viewportId, { width: safeW, height: safeH });
-
-  const canonical = canonicalSize(safeW, safeH);
-  if (sharedWorld === null) {
-    sharedWorld = createAquariumWorld(canonical.width, canonical.height, settings);
-    hydrateWorldIfReady(sharedWorld, settings);
-  } else {
-    hydrateWorldIfReady(sharedWorld, settings);
-    resizeAquariumWorld(sharedWorld, canonical.width, canonical.height);
-    syncAquariumPopulation(sharedWorld, settings);
-  }
-
-  return sharedWorld;
-}
-
-export function updateViewportSize(viewportId: symbol, width: number, height: number): void {
-  const safeW = Math.max(80, Math.round(width));
-  const safeH = Math.max(60, Math.round(height));
-  viewports.set(viewportId, { width: safeW, height: safeH });
-  if (sharedWorld === null) return;
-  const canonical = canonicalSize(safeW, safeH);
-  resizeAquariumWorld(sharedWorld, canonical.width, canonical.height);
-}
-
-export function releaseAquariumViewport(viewportId: symbol): void {
-  viewports.delete(viewportId);
-  if (viewports.size === 0) {
-    flushAquariumSnapshot();
-  }
-}
-
-export function syncSharedAquariumSettings(settings: AquariumSettings): void {
-  if (sharedWorld === null) return;
-  syncAquariumPopulation(sharedWorld, settings);
-}
-
-export function stepSharedAquariumWorld(nowMs: number, settings: AquariumSettings): boolean {
-  if (sharedWorld === null) return false;
-  const minIntervalMs = 1000 / settings.targetFps;
-  if (lastStepMs !== 0 && nowMs - lastStepMs < minIntervalMs * 0.85) {
-    return false;
-  }
-
-  const dtSec = lastStepMs === 0 ? 0.016 : (nowMs - lastStepMs) / 1000;
-  lastStepMs = nowMs;
-  stepAquariumWorld(sharedWorld, dtSec, settings);
-
-  if (nowMs - lastSaveMs >= SAVE_INTERVAL_MS) {
-    flushAquariumSnapshot(nowMs);
-  }
-  return true;
-}
-
-export function dropSharedPellet(
-  viewX: number,
-  viewY: number,
-  viewWidth: number,
-  viewHeight: number,
-  count = 3,
-): void {
-  if (sharedWorld === null) return;
-  const scaleX = sharedWorld.width / Math.max(1, viewWidth);
-  const scaleY = sharedWorld.height / Math.max(1, viewHeight);
-  dropPellet(sharedWorld, viewX * scaleX, viewY * scaleY, count);
-  flushAquariumSnapshot();
-}
-
-export function sprinkleSharedPellets(count = 6): void {
-  if (sharedWorld === null) return;
-  sprinklePellets(sharedWorld, count);
-  flushAquariumSnapshot();
-}
-
-export function getSharedAquariumWorld(): AquariumWorld | null {
-  return sharedWorld;
-}
-
-export function resetSharedAquariumForTest(): void {
-  sharedWorld = null;
-  storagePort = null;
-  hydratedFromStorage = false;
-  lastStepMs = 0;
-  lastSaveMs = 0;
-  viewports.clear();
+export function createAquariumStore(options?: AquariumStoreOptions): AquariumStore {
+  return new AquariumStore(options);
 }

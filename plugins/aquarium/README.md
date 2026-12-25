@@ -18,7 +18,14 @@ A lightweight Dirijen Web plugin that adds a miniature interactive aquarium to t
   - Click anywhere in the visible water behind or beside the composer to drop sinking food pellets; hungry creatures detect pellets, race toward them, eat, and settle back down.
   - Also exposes a **Feed aquarium** action in the composer `+` menu and command palette (`aquarium.feed`) for keyboard/mobile users.
 - **Lightweight rendering:**
-  - Single HTML5 `<canvas>` loop with DPR capped at `2`, default `30 FPS` frame budget, zero per-frame React re-renders, bounded entity/pellet pools, automatic pause when `document.hidden` or offscreen, and `prefers-reduced-motion` support.
+  - Single HTML5 `<canvas>` loop with DPR capped at `2`, default `30 FPS` frame budget, zero per-frame React re-renders, bounded entity/pellet pools, automatic pause when `document.hidden` or offscreen, and host motion gating (`useMotionEnabled`, honoring both `prefers-reduced-motion` and `html[data-animations="off"]`).
+
+## Settings
+
+The manifest schema ranges/defaults are mirrored by `AQUARIUM_SETTINGS_SPEC` in `src/shared.ts`
+and parity-tested against `dirijen.plugin.json`; `resolveAquariumSettings` and snapshot
+restoration consume the same resolved settings (including custom counts/rather than literal
+defaults).
 
 ## Build & Verify
 

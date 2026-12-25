@@ -36,8 +36,12 @@
     border-radius: inherit;
     pointer-events: none;
     background:
-      linear-gradient(180deg, color-mix(in oklab, #38bdf8 16%, transparent), transparent 62%),
-      radial-gradient(ellipse at 50% 112%, color-mix(in oklab, #14b8a6 22%, transparent), transparent 68%);
+      linear-gradient(180deg, color-mix(in oklab, var(--info) 16%, transparent), transparent 62%),
+      radial-gradient(
+        ellipse at 50% 112%,
+        color-mix(in oklab, var(--brand) 22%, transparent),
+        transparent 68%
+      );
   }
 
   .aquarium-crew-bubble {
@@ -46,8 +50,8 @@
     width: 8px;
     height: 8px;
     border-radius: 999px;
-    border: 1px solid color-mix(in oklab, #bae6fd 70%, transparent);
-    background: color-mix(in oklab, #e0f2fe 26%, transparent);
+    border: 1px solid color-mix(in oklab, var(--info) 70%, transparent);
+    background: color-mix(in oklab, var(--info) 26%, transparent);
     animation: aquarium-crew-rise 7s linear infinite;
   }
 
@@ -95,7 +99,7 @@
     width: 10px;
     height: 38px;
     border-radius: 999px 999px 0 0;
-    background: color-mix(in oklab, #10b981 34%, transparent);
+    background: color-mix(in oklab, var(--positive) 34%, transparent);
     transform-origin: bottom center;
     animation: aquarium-crew-sway 4.5s ease-in-out infinite;
   }
@@ -129,7 +133,7 @@
   }
 
   .crew-dock[data-world="aquarium"] {
-    background: color-mix(in oklab, var(--card) 82%, #38bdf8 8%);
+    background: color-mix(in oklab, var(--card) 82%, var(--info) 8%);
   }
 
   @keyframes aquarium-crew-rise {
@@ -164,5 +168,10 @@
     .aquarium-crew-seaweed {
       animation: none;
     }
+  }
+
+  html[data-animations="off"] .aquarium-crew-backdrop .aquarium-crew-bubble,
+  html[data-animations="off"] .aquarium-crew-backdrop .aquarium-crew-seaweed {
+    animation: none;
   }
 }

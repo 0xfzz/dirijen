@@ -1,25 +1,14 @@
 import { usePluginSettings } from '@dirijen/web-sdk/client/plugins/react';
+import { useMotionEnabled } from '@dirijen/web-sdk/ui';
 import { type PointerEvent, useEffect, useMemo, useRef } from 'react';
-import {
-  acquireSharedAquariumWorld,
-  dropSharedPellet,
-  flushAquariumSnapshot,
-  releaseAquariumViewport,
-  sprinkleSharedPellets,
-  stepSharedAquariumWorld,
-  syncSharedAquariumSettings,
-  updateViewportSize,
-} from './aquarium-store.ts';
+import { useAquariumStore } from './aquarium-context.ts';
 import { type AquariumPalette, renderAquariumWorld, resolveAquariumPalette } from './canvas-renderer.ts';
-import { resolveAquariumSettings, subscribeAquariumFeed } from './shared.ts';
+import { resolveAquariumSettings } from './shared.ts';
 import type { AquariumWorld } from './simulation.ts';
 
-function readReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 export function AquariumBackdrop({ context: _context }: { readonly context: unknown }) {
+  const store = useAquariumStore();
+  const motionEnabled = useMotionEnabled();
   const [rawSettings] = usePluginSettings();
   const settings = useMemo(() => resolveAquariumSettings(rawSettings), [rawSettings]);
 
@@ -36,18 +25,18 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
   // Keep shared creature counts synced immediately when plugin settings change.
   useEffect(() => {
     if (!settings.enabled) return;
-    syncSharedAquariumSettings(settings);
+    store.syncSettings(settings);
     renderOnceRef.current?.();
-  }, [settings]);
+  }, [settings, store]);
 
   // Allow feeding via command palette / composer menu (all sessions share the same tank).
   useEffect(() => {
     if (!settings.enabled) return;
-    return subscribeAquariumFeed(() => {
-      sprinkleSharedPellets(6);
+    return store.subscribeFeed(() => {
+      store.sprinklePellets(6);
       renderOnceRef.current?.();
     });
-  }, [settings.enabled]);
+  }, [settings.enabled, store]);
 
   // Shared cross-session Canvas 2D loop with ResizeObserver, visibility pause, and DPR cap.
   useEffect(() => {
@@ -78,14 +67,14 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
       cssHeight = safeH;
       viewSizeRef.current = { width: safeW, height: safeH };
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      updateViewportSize(viewportId, safeW, safeH);
+      store.updateViewportSize(viewportId, safeW, safeH);
     };
 
-    worldRef.current = acquireSharedAquariumWorld(viewportId, cssWidth, cssHeight, settingsRef.current);
+    worldRef.current = store.acquireWorld(viewportId, cssWidth, cssHeight, settingsRef.current);
     configureCanvasSize(cssWidth, cssHeight);
     paletteRef.current = resolveAquariumPalette(canvas);
 
-    let reducedMotion = readReducedMotion();
+    const reducedMotion = !motionEnabled;
     let inViewport = true;
     let rafId = 0;
     let lastDrawTime = 0;
@@ -110,7 +99,7 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
       if (document.hidden || !inViewport || reducedMotion) return;
 
       const minIntervalMs = 1000 / settingsRef.current.targetFps;
-      const stepped = stepSharedAquariumWorld(now, settingsRef.current);
+      const stepped = store.step(now, settingsRef.current);
       if (stepped || now - lastDrawTime >= minIntervalMs) {
         lastDrawTime = now;
         drawFrame();
@@ -150,7 +139,7 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
 
     const onVisibilityChange = (): void => {
       if (document.hidden) {
-        flushAquariumSnapshot();
+        store.flush();
         stopLoop();
       } else {
         startLoop();
@@ -159,7 +148,7 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const onPageHide = (): void => {
-      flushAquariumSnapshot();
+      store.flush();
     };
     window.addEventListener('pagehide', onPageHide);
 
@@ -175,43 +164,29 @@ export function AquariumBackdrop({ context: _context }: { readonly context: unkn
       attributeFilter: ['class', 'data-theme'],
     });
 
-    const motionQuery =
-      typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    const onMotionChange = (): void => {
-      reducedMotion = motionQuery?.matches ?? false;
-      if (reducedMotion) {
-        stopLoop();
-        drawFrame();
-      } else {
-        startLoop();
-      }
-    };
-    motionQuery?.addEventListener('change', onMotionChange);
-
     startLoop();
 
     return () => {
       stopLoop();
       renderOnceRef.current = null;
-      releaseAquariumViewport(viewportId);
+      store.releaseViewport(viewportId);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       themeObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
-      motionQuery?.removeEventListener('change', onMotionChange);
     };
-  }, [settings.enabled]);
+  }, [motionEnabled, settings.enabled, store]);
 
   if (!settings.enabled) return null;
 
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
     const canvas = canvasRef.current;
-    if (canvas === null || worldRef.current === null || readReducedMotion()) return;
+    if (canvas === null || worldRef.current === null || !motionEnabled) return;
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    dropSharedPellet(x, y, viewSizeRef.current.width, viewSizeRef.current.height, 3);
+    store.dropPellet(x, y, viewSizeRef.current.width, viewSizeRef.current.height, 3);
     renderOnceRef.current?.();
   };
 
