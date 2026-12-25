@@ -74,9 +74,18 @@ Implemented:
   `shell_output` / `task_output` / `monitor_events` / `shell_tasks` results update
   or close them, and successful `kill_shell` / `task_stop` closes them cancelled.
   ACP exposes no external task-stop method, so `stopTask` stays unavailable.
-- Native session discovery (`~/.commandcode/projects/*/*.jsonl` v3 headers + meta) and
-  paged native history (`foldCommandCodeTranscript`, tool-call/result attachment,
-  active-branch parent chain, malformed-line tolerance).
+- Native session discovery (`~/.commandcode/projects/*/*.jsonl` v3 headers + meta, streamed
+  line-by-line) and paged native history (`foldCommandCodeTranscript`, tool-call/result
+  attachment, active-branch parent chain, malformed-line tolerance).
+- Canonical tool activity: `commandCodeTools` (`src/commandcode-tools.ts`) maps Command Code's
+  native tool frames (`run_command`, `read_file`, `write_file`, `edit_file`, `agent`,
+  `shell_output`, …) onto `ToolActivity` through the ACP spec's `tools` field, owns its
+  payload aliases in `commandCodeToolFormats`, and classifies `mcp__`/`mcp:` identifiers with
+  the protocol naming helpers (see [`@dirijen/harness-kit`](../harness-kit/README.md)).
+- Streaming native reads: session discovery and history consume `AdapterCtx.fs.readLines`
+  through `src/commandcode-transcript.ts` instead of loading each transcript as one string;
+  sidecars remain small direct reads. Adapter metadata, paths, CLI args, limits, and timeouts
+  live in `src/descriptor.ts` and are parity-tested with `dirijen.adapter.json`.
 
 Deliberate boundaries:
 

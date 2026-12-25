@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { AdapterCtx } from '@dirijen/protocol/adapter';
 import * as fc from 'fast-check';
 import { foldCommandCodeTranscript, readCommandCodeHistory } from '../src/commandcode-history.ts';
 import {
@@ -13,6 +14,7 @@ import {
   parseCommandCodeSessionHeader,
   parseCommandCodeSessionMeta,
 } from '../src/commandcode-sessions.ts';
+import { createFakeCtx } from './fake-ctx.ts';
 import { fcParams } from './setup-fc.ts';
 
 const T0 = '2026-01-01T00:00:00.000Z';
@@ -317,4 +319,82 @@ test('whitespace-only session_info names fall back to the first user prompt', as
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+function tracingCtx(base: AdapterCtx): {
+  ctx: AdapterCtx;
+  readFilePaths: string[];
+  readLinesPaths: string[];
+} {
+  const readFilePaths: string[] = [];
+  const readLinesPaths: string[] = [];
+  const fs: AdapterCtx['fs'] = {
+    ...base.fs,
+    readFile: ((path: string, encoding?: 'utf8') => {
+      readFilePaths.push(path);
+      return encoding === undefined ? base.fs.readFile(path) : base.fs.readFile(path, encoding);
+    }) as AdapterCtx['fs']['readFile'],
+    readLines: (path) => {
+      readLinesPaths.push(path);
+      return base.fs.readLines(path);
+    },
+  };
+  return { ctx: { ...base, fs }, readFilePaths, readLinesPaths };
+}
+
+test('session discovery and history stream transcript reads through readLines', async () => {
+  const HOME = '/fake/home';
+  const CWD = '/workspace';
+  const transcriptPath = `${HOME}/.commandcode/projects/p1/s-stream.jsonl`;
+  const transcript = [
+    jline({ type: 'session', version: 3, id: 's-stream', timestamp: T0, cwd: CWD }),
+    '',
+    jline({ type: 'session_info', id: 'i1', parentId: null, timestamp: T1, name: 'Streamed title' }),
+    jline({
+      type: 'message',
+      id: 'u1',
+      parentId: 'i1',
+      timestamp: T2,
+      message: { role: 'user', content: 'hello from stream' },
+    }),
+    jline({
+      type: 'message',
+      id: 'a1',
+      parentId: 'u1',
+      timestamp: T3,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'streamed reply' }] },
+    }),
+  ].join('\n');
+  const base = createFakeCtx({
+    homeDir: HOME,
+    env: { HOME },
+    files: { [transcriptPath]: transcript },
+  });
+  const { ctx, readFilePaths, readLinesPaths } = tracingCtx(base);
+
+  const listed = await listCommandCodeSessions({ cwd: CWD, env: { HOME }, ctx });
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.nativeId, 's-stream');
+  assert.equal(listed[0]?.title, 'Streamed title');
+  assert.equal(listed[0]?.updatedAt, Date.parse(T3));
+  assert.ok(readLinesPaths.includes(transcriptPath));
+  assert.equal(
+    readFilePaths.some((path) => path === transcriptPath),
+    false,
+  );
+
+  readFilePaths.length = 0;
+  readLinesPaths.length = 0;
+  const found = await findCommandCodeSessionFile('s-stream', { cwd: CWD, env: { HOME }, ctx });
+  assert.equal(found, transcriptPath);
+  assert.deepEqual(readLinesPaths, [transcriptPath]);
+  assert.equal(readFilePaths.includes(transcriptPath), false);
+
+  readFilePaths.length = 0;
+  readLinesPaths.length = 0;
+  const page = await readCommandCodeHistory({ nativeId: 's-stream', cwd: CWD, env: { HOME }, ctx });
+  assert.deepEqual(page.messages, foldCommandCodeTranscript(transcript, 's-stream'));
+  assert.ok(readLinesPaths.length >= 1);
+  assert.ok(readLinesPaths.every((path) => path === transcriptPath));
+  assert.equal(readFilePaths.includes(transcriptPath), false);
 });

@@ -8,40 +8,22 @@
  * project folders and reads each header's real `cwd` instead of guessing it.
  */
 import { join, resolve } from 'node:path';
-import { extractTextBlocks, num, obj, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/harness-kit';
-import { readdir, readFile, stat } from '@dirijen/platform/fs';
-import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { obj, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import { type AdapterCtx, type NativeSessionInfo, parseJson } from '@dirijen/protocol/adapter';
+import {
+  parseCommandCodeSessionHeader,
+  readCommandCodeFirstLine,
+  scanCommandCodeTranscript,
+} from './commandcode-transcript.ts';
+import { COMMAND_CODE_DESCRIPTOR } from './descriptor.ts';
 
-export interface CommandCodeSessionHeader {
-  id: string;
-  cwd?: string;
-  timestamp?: string;
-}
+export { parseCommandCodeSessionHeader } from './commandcode-transcript.ts';
 
 export interface CommandCodeSessionMeta {
   title?: string;
   entrypoint?: string;
   parentSessionId?: string;
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-export function parseCommandCodeSessionHeader(line: string): CommandCodeSessionHeader | undefined {
-  const record = obj(parseJson(line.trim()));
-  if (!record) return undefined;
-  if (record['type'] !== 'session') return undefined;
-  if (num(record['version']) !== 3) return undefined;
-  const id = str(record['id']);
-  if (!id) return undefined;
-  const cwd = str(record['cwd']);
-  const timestamp = str(record['timestamp']);
-  return { id, ...(cwd ? { cwd } : {}), ...(timestamp ? { timestamp } : {}) };
 }
 
 export function parseCommandCodeSessionMeta(raw: unknown): CommandCodeSessionMeta | undefined {
@@ -65,11 +47,15 @@ function normalizeCwd(path: string | undefined): string | undefined {
   return resolve(trimmed);
 }
 
-export function commandCodeProjectsRoot(env?: Record<string, string>): string {
-  return join(resolveHomeDir(env), '.commandcode', 'projects');
+export function commandCodeProjectsRoot(env?: Record<string, string>, homeDir?: string): string {
+  return join(
+    resolveHomeDir(env, homeDir),
+    COMMAND_CODE_DESCRIPTOR.paths.homeDir,
+    COMMAND_CODE_DESCRIPTOR.paths.projectsDir,
+  );
 }
 
-const TRANSCRIPT_SUFFIX = '.jsonl';
+const TRANSCRIPT_SUFFIX = COMMAND_CODE_DESCRIPTOR.paths.transcriptSuffix;
 
 function isTranscriptFileName(name: string): boolean {
   return (
@@ -81,91 +67,44 @@ function isTranscriptFileName(name: string): boolean {
   );
 }
 
-async function projectDirs(env?: Record<string, string>): Promise<string[]> {
-  const root = commandCodeProjectsRoot(env);
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+async function projectDirs(ctx: AdapterCtx, env?: Record<string, string>): Promise<string[]> {
+  const root = commandCodeProjectsRoot(env, ctx.homeDir());
+  const entries = await ctx.fs.readdir(root, { withFileTypes: true }).catch(() => []);
   return entries.filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name));
 }
 
-async function firstLine(path: string): Promise<string | undefined> {
+async function readMeta(
+  ctx: AdapterCtx,
+  dir: string,
+  id: string,
+): Promise<CommandCodeSessionMeta | undefined> {
   try {
-    const text = await readFile(path, 'utf8');
-    const newline = text.indexOf('\n');
-    const line = newline === -1 ? text : text.slice(0, newline);
-    return line.trim() === '' ? undefined : line;
+    return parseCommandCodeSessionMeta(
+      await ctx.fs.readFile(join(dir, `${id}${COMMAND_CODE_DESCRIPTOR.paths.metaSuffix}`), 'utf8'),
+    );
   } catch {
     return undefined;
   }
 }
 
-async function readMeta(dir: string, id: string): Promise<CommandCodeSessionMeta | undefined> {
-  try {
-    return parseCommandCodeSessionMeta(await readFile(join(dir, `${id}.meta.json`), 'utf8'));
-  } catch {
-    return undefined;
-  }
-}
-
-function sessionInfoTitle(text: string): string | undefined {
-  let name: string | undefined;
-  for (const raw of text.split(/\r?\n/)) {
-    if (!raw.includes('"session_info"')) continue;
-    const record = obj(parseJson(raw));
-    if (record?.['type'] !== 'session_info') continue;
-    const candidate = str(record['name']);
-    if (candidate && candidate.trim() !== '') name = candidate;
-  }
-  return name;
-}
-
-function firstUserText(text: string): string | undefined {
-  for (const raw of text.split(/\r?\n/)) {
-    if (!raw.includes('"message"')) continue;
-    const record = obj(parseJson(raw));
-    if (record?.['type'] !== 'message') continue;
-    const message = obj(record['message']);
-    if (message?.['role'] !== 'user') continue;
-    const said = extractTextBlocks(message['content']);
-    if (said && said.trim() !== '') return said;
-  }
-  return undefined;
-}
-
-function latestEntryTimestamp(text: string): number | undefined {
-  let latest: number | undefined;
-  for (const raw of text.split(/\r?\n/)) {
-    if (!raw.includes('"timestamp"')) continue;
-    const record = obj(parseJson(raw));
-    const timestamp = str(record?.['timestamp']);
-    if (!timestamp) continue;
-    const parsed = Date.parse(timestamp);
-    if (!Number.isNaN(parsed) && (latest === undefined || parsed > latest)) latest = parsed;
-  }
-  return latest;
-}
-
-async function describeSessionFile(path: string, dir: string): Promise<NativeSessionInfo | undefined> {
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch {
-    return undefined;
-  }
-  const newline = text.indexOf('\n');
-  const first = (newline === -1 ? text : text.slice(0, newline)).trim();
-  if (first === '') return undefined;
-  const header = parseCommandCodeSessionHeader(first);
-  if (!header) return undefined;
+async function describeSessionFile(
+  ctx: AdapterCtx,
+  path: string,
+  dir: string,
+): Promise<NativeSessionInfo | undefined> {
+  const scanned = await scanCommandCodeTranscript(ctx, path);
+  if (!scanned) return undefined;
+  const { header } = scanned;
   const nativeId = header.id;
   if (!nativeId || !/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
 
-  const meta = await readMeta(dir, nativeId);
+  const meta = await readMeta(ctx, dir, nativeId);
   if (meta?.entrypoint === 'print') return undefined;
 
-  const info = await stat(path).catch(() => undefined);
-  const titleSource = meta?.title ?? sessionInfoTitle(text) ?? firstUserText(text);
+  const info = await ctx.fs.stat(path).catch(() => undefined);
+  const titleSource = meta?.title ?? scanned.sessionName ?? scanned.firstPrompt;
   const title = truncateSessionTitle(titleSource);
-  const updatedAt = latestEntryTimestamp(text) ?? info?.mtimeMs;
+  const updatedAt = scanned.latestTimestamp ?? info?.mtimeMs;
   const cwd = header.cwd;
 
   return {
@@ -177,17 +116,18 @@ async function describeSessionFile(path: string, dir: string): Promise<NativeSes
 }
 
 export async function listCommandCodeSessions(
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<NativeSessionInfo[]> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const wantedCwd = normalizeCwd(opts.cwd);
-  const dirs = await projectDirs(opts.env);
+  const dirs = await projectDirs(ctx, opts.env);
   const found: NativeSessionInfo[] = [];
   for (const dir of dirs) {
-    const files = await readdir(dir).catch(() => [] as string[]);
+    const files = await ctx.fs.readdir(dir).catch(() => [] as string[]);
     for (const file of files) {
       if (!isTranscriptFileName(file)) continue;
       const path = join(dir, file);
-      const info = await describeSessionFile(path, dir);
+      const info = await describeSessionFile(ctx, path, dir);
       if (!info) continue;
       const sessionCwd = normalizeCwd(info.cwd);
       if (wantedCwd && sessionCwd && wantedCwd !== sessionCwd) continue;
@@ -200,19 +140,20 @@ export async function listCommandCodeSessions(
 
 export async function findCommandCodeSessionFile(
   nativeId: string,
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<string | undefined> {
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const wantedCwd = normalizeCwd(opts.cwd);
-  const dirs = await projectDirs(opts.env);
+  const dirs = await projectDirs(ctx, opts.env);
   let fallback: string | undefined;
   for (const dir of dirs) {
     const path = join(dir, `${nativeId}${TRANSCRIPT_SUFFIX}`);
-    const info = await stat(path).catch(() => undefined);
+    const info = await ctx.fs.stat(path).catch(() => undefined);
     if (!info?.isFile()) continue;
     if (!wantedCwd) return path;
     fallback ??= path;
-    const first = await firstLine(path);
+    const first = await readCommandCodeFirstLine(ctx, path);
     const header = first ? parseCommandCodeSessionHeader(first) : undefined;
     if (normalizeCwd(header?.cwd) === wantedCwd) return path;
   }

@@ -6,7 +6,8 @@
  *     `.commandcode/commands`, project skill roots, user `.commandcode/commands`,
  *     user skill roots; workspace sources skipped without `opts.cwd`);
  *   - `commandCodeProjectsRoot`-style HOME/USERPROFILE resolution through
- *     `resolveHomeDir` and POSIX `node:path.join`.
+ *     `resolveHomeDir` and POSIX `node:path.join`, with directory names from
+ *     `src/descriptor.ts`.
  * The module imports `node:path`/`@dirijen/harness-kit`/`@dirijen/platform`,
  * whose transitive Node built-ins TLA-ts cannot load, so traversal is mirrored
  * over fixed directory-tree fixtures.
@@ -24,7 +25,7 @@
  * `discoverCommandsFromSources` markdown/frontmatter parsing from harness-kit,
  * host `os.homedir()` fallback.
  *
- * @covers packages/adapter-commandcode/src/commandcode-commands.ts
+ * @covers packages/adapter-commandcode/src/commandcode-commands.ts packages/adapter-commandcode/src/descriptor.ts
  */
 type Scenario =
   | 'sources_project_home_order'

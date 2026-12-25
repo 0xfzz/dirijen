@@ -1,20 +1,24 @@
 import type { AcpAdapterSpec, CompactTurnResult, UpdateMarker } from '@dirijen/acp';
 import { configOptionsFromAcp, planFromAcp } from '@dirijen/acp';
 import { get, obj, type ProbeAuthSpec, sanitizeAuthLabel, str } from '@dirijen/harness-kit';
-import { isProcessAlive } from '@dirijen/platform';
-import type { AgentEvent, AuthState, Model } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  type AgentEvent,
+  type AuthState,
+  type Model,
+  parseJson,
+} from '@dirijen/protocol/adapter';
 import { listCommandCodeCommands } from './commandcode-commands.ts';
 import { readCommandCodeHistory } from './commandcode-history.ts';
 import { listCommandCodeSessions } from './commandcode-sessions.ts';
 import { createCommandCodeSubagentMarker } from './commandcode-subagents.ts';
 import { commandCodeTaskPid, createCommandCodeTaskMarker } from './commandcode-tasks.ts';
+import { commandCodeTools } from './commandcode-tools.ts';
+import { COMMAND_CODE_DESCRIPTOR } from './descriptor.ts';
 
 export const COMMAND_CODE_MODE_MAP: Readonly<Record<string, string>> = {
-  ask: 'default',
-  'accept-edits': 'auto-accept',
-  plan: 'plan',
-  bypass: 'bypass',
-  'dont-ask': 'dont-ask',
+  ...COMMAND_CODE_DESCRIPTOR.modeMap,
 };
 
 export const commandCodePermissionFields = {
@@ -81,13 +85,7 @@ export function parseCommandCodeAuthStatus(result: {
 }): AuthState | null {
   const raw = result.stdout.trim();
   if (raw === '') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const record = obj(parsed);
+  const record = obj(parseJson(raw));
   if (!record) return null;
 
   const source = str(record['source']) ?? str(get(record, 'auth', 'source'));
@@ -137,17 +135,17 @@ export function parseCommandCodeAuthStatus(result: {
 export const COMMAND_CODE_PROBE_AUTH: ProbeAuthSpec = {
   kind: 'anyOf',
   checks: [
-    { kind: 'env', names: ['COMMAND_CODE_API_KEY'], mode: 'api-key' },
+    { kind: 'env', names: [COMMAND_CODE_DESCRIPTOR.env.apiKey], mode: 'api-key' },
     {
       kind: 'file',
-      path: '~/.commandcode/auth.json',
+      path: `~/${COMMAND_CODE_DESCRIPTOR.paths.homeDir}/${COMMAND_CODE_DESCRIPTOR.paths.authFile}`,
       nonEmptyJson: true,
       mode: 'oauth-personal',
     },
     {
       kind: 'command',
-      args: ['status', '--json'],
-      timeoutMs: 5_000,
+      args: [...COMMAND_CODE_DESCRIPTOR.cli.authStatusArgs],
+      timeoutMs: COMMAND_CODE_DESCRIPTOR.timeouts.authStatusMs,
       parse: parseCommandCodeAuthStatus,
     },
   ],
@@ -190,22 +188,36 @@ export function commandCodeCompactFromTurn(result: CompactTurnResult): AgentEven
   return events;
 }
 
+/**
+ * Default process-liveness probe for callers using the static spec directly.
+ * Adapter instances bind `ctx.process.isAlive` instead of this default.
+ */
+export const isCommandCodeProcessAlive = (pid: number, ctx?: AdapterCtx): boolean =>
+  (ctx ?? createCtx({ quiet: true })).process.isAlive(pid);
+
 export const commandCodeAcpSpec: AcpAdapterSpec = {
-  id: 'commandcode',
-  name: 'Command Code',
-  description: 'Drives the Command Code agent (command-code) over ACP.',
-  homepage: 'https://commandcode.ai',
-  tier: 'T0',
+  id: COMMAND_CODE_DESCRIPTOR.id,
+  name: COMMAND_CODE_DESCRIPTOR.displayName,
+  description: COMMAND_CODE_DESCRIPTOR.description,
+  homepage: COMMAND_CODE_DESCRIPTOR.homepage,
+  tier: COMMAND_CODE_DESCRIPTOR.tier,
 
   probe: {
-    binary: 'command-code',
-    version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
+    binary: COMMAND_CODE_DESCRIPTOR.binary,
+    version: {
+      args: [...COMMAND_CODE_DESCRIPTOR.cli.versionArgs],
+      regex: COMMAND_CODE_DESCRIPTOR.cli.versionRegex,
+    },
     auth: COMMAND_CODE_PROBE_AUTH,
   },
 
-  login: { argv: ['command-code', 'login'] },
+  login: {
+    argv: [COMMAND_CODE_DESCRIPTOR.binary, ...COMMAND_CODE_DESCRIPTOR.cli.loginArgs],
+  },
 
-  argv: ['command-code', 'acp'],
+  argv: [COMMAND_CODE_DESCRIPTOR.binary, ...COMMAND_CODE_DESCRIPTOR.cli.acpArgs],
+
+  tools: commandCodeTools,
 
   capabilities: {
     streaming: true,
@@ -238,7 +250,7 @@ export const commandCodeAcpSpec: AcpAdapterSpec = {
 
   models: {
     list: {
-      args: ['--list-models'],
+      args: [...COMMAND_CODE_DESCRIPTOR.cli.listModelsArgs],
       parse: parseCommandCodeModels,
     },
     session: {
@@ -261,12 +273,15 @@ export const commandCodeAcpSpec: AcpAdapterSpec = {
 
   markers: [commandCodeConfigOptionMarker, commandCodePlanMarker],
   markersFor: () => [createCommandCodeSubagentMarker(), createCommandCodeTaskMarker()],
-  taskLiveness: { pidFromUpdate: commandCodeTaskPid, isAlive: isProcessAlive },
+  taskLiveness: {
+    pidFromUpdate: commandCodeTaskPid,
+    isAlive: isCommandCodeProcessAlive,
+  },
 
   auth: {
-    allowed: ['api-key', 'oauth-personal'],
-    orchestratorConsumerOAuth: 'allowed',
-    requiresUnmodifiedBinary: true,
+    allowed: [...COMMAND_CODE_DESCRIPTOR.auth.allowed],
+    orchestratorConsumerOAuth: COMMAND_CODE_DESCRIPTOR.auth.orchestratorConsumerOAuth,
+    requiresUnmodifiedBinary: COMMAND_CODE_DESCRIPTOR.auth.requiresUnmodifiedBinary,
   },
 
   nativeSessions: listCommandCodeSessions,

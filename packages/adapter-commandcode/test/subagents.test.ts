@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { eventsFromUpdate } from '@dirijen/acp';
 import type { AgentEvent } from '@dirijen/protocol/adapter';
 import { createCommandCodeSubagentMarker } from '../src/commandcode-subagents.ts';
+import { commandCodeTools } from '../src/commandcode-tools.ts';
 
 const textContent = (text: string) => [{ type: 'content', content: { type: 'text', text } }];
 
@@ -81,6 +82,8 @@ test('agent_output wait closes the child and reports the native outcome', () => 
       rawInput: { agent_id: 'bg-1-abcdef12' },
     },
     marker,
+    undefined,
+    commandCodeTools,
   );
   assert.deepEqual(types(outputCall), ['tool.call', 'tool.call']);
   assert.deepEqual(outputCall[1], {
@@ -90,6 +93,12 @@ test('agent_output wait closes the child and reports the native outcome', () => 
     title: 'Wait for subagent: Expand runtime formal models',
     input: { agent_id: 'bg-1-abcdef12' },
     kind: 'other',
+    activity: {
+      operation: 'agent',
+      label: 'Subagent output',
+      nativeName: 'agent_output',
+      subject: { type: 'agent', agentId: 'bg-1-abcdef12' },
+    },
   });
 
   // A status peek while the child is still running does not finish it.
@@ -137,6 +146,10 @@ test('agent_output wait closes the child and reports the native outcome', () => 
           content: { type: 'text', text: `${describeText('bg-1-abcdef12', 'completed')}\n\nDone` },
         },
       ],
+      activity: {
+        operation: 'other',
+        content: [{ type: 'text', text: `${describeText('bg-1-abcdef12', 'completed')}\n\nDone` }],
+      },
     },
     { type: 'subagent.finished', agentId: 'bg-1-abcdef12', status: 'ok' },
   ]);

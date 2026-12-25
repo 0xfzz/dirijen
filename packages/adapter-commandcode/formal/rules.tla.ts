@@ -1,9 +1,9 @@
 /**
  * MODELED — mirrors the Command Code ACP mappings in
- * `packages/adapter-commandcode/src/commandcode.ts` (mode map, model/effort
- * config-option handling, singular config/plan update markers, permission
- * option binding, `/compact` synthesis) and the v3 transcript fold rules in
- * `commandcode-history.ts`. Those modules import `@dirijen/acp` and
+ * `packages/adapter-commandcode/src/commandcode.ts` (descriptor-driven mode map,
+ * model/effort config-option handling, singular config/plan update markers,
+ * permission option binding, `/compact` synthesis) and the v3 transcript fold
+ * rules in `commandcode-history.ts`. Those modules import `@dirijen/acp` and
  * `@dirijen/harness-kit`, whose transitive Node built-ins TLA-ts cannot load,
  * so the rules are replicated.
  *

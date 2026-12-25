@@ -10,42 +10,56 @@ import {
   discoverCommandsFromSources,
   resolveHomeDir,
 } from '@dirijen/harness-kit';
-import { readdir, stat } from '@dirijen/platform/fs';
-import type { Command } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, Command } from '@dirijen/protocol/adapter';
+import { COMMAND_CODE_DESCRIPTOR } from './descriptor.ts';
 
-async function hasSkillFile(dir: string): Promise<boolean> {
+async function hasSkillFile(ctx: AdapterCtx, dir: string): Promise<boolean> {
   try {
-    return (await stat(join(dir, 'SKILL.md'))).isFile();
+    return (await ctx.fs.stat(join(dir, 'SKILL.md'))).isFile();
   } catch {
     return false;
   }
 }
 
-async function skillSources(root: string, prefix: string, depth = 0): Promise<CommandDirectorySource[]> {
+async function skillSources(
+  ctx: AdapterCtx,
+  root: string,
+  prefix: string,
+  depth = 0,
+): Promise<CommandDirectorySource[]> {
   if (depth > 10) return [];
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const entries = await ctx.fs.readdir(root, { withFileTypes: true }).catch(() => []);
   const parents = new Set<string>();
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const child = join(root, entry.name);
-    if (await hasSkillFile(child)) parents.add(root);
-    for (const source of await skillSources(child, prefix, depth + 1)) parents.add(source.dir);
+    if (await hasSkillFile(ctx, child)) parents.add(root);
+    for (const source of await skillSources(ctx, child, prefix, depth + 1)) parents.add(source.dir);
   }
   return [...parents].map((dir) => ({ dir, kind: 'skills' as const, prefix }));
 }
 
 export async function listCommandCodeCommands(
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<Command[]> {
-  const home = resolveHomeDir(opts.env);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const home = resolveHomeDir(opts.env, ctx.homeDir());
+  const { homeDir, commandsDir, skillsDir, agentsDir } = COMMAND_CODE_DESCRIPTOR.paths;
+  const agentSkills = join(agentsDir, skillsDir);
   const sources: CommandDirectorySource[] = [];
   if (opts.cwd) {
-    sources.push({ dir: join(opts.cwd, '.commandcode', 'commands'), kind: 'markdown' });
-    sources.push(...(await skillSources(join(opts.cwd, '.commandcode', 'skills'), 'skill:')));
-    sources.push(...(await skillSources(join(opts.cwd, '.agents', 'skills'), 'skill:')));
+    sources.push({ dir: join(opts.cwd, homeDir, commandsDir), kind: 'markdown' });
+    sources.push(...(await skillSources(ctx, join(opts.cwd, homeDir, skillsDir), 'skill:')));
+    sources.push(...(await skillSources(ctx, join(opts.cwd, agentSkills), 'skill:')));
   }
-  sources.push({ dir: join(home, '.commandcode', 'commands'), kind: 'markdown' });
-  sources.push(...(await skillSources(join(home, '.commandcode', 'skills'), 'skill:')));
-  sources.push(...(await skillSources(join(home, '.agents', 'skills'), 'skill:')));
-  return discoverCommandsFromSources(sources);
+  sources.push({ dir: join(home, homeDir, commandsDir), kind: 'markdown' });
+  sources.push(...(await skillSources(ctx, join(home, homeDir, skillsDir), 'skill:')));
+  sources.push(...(await skillSources(ctx, join(home, agentSkills), 'skill:')));
+  return discoverCommandsFromSources(sources, [], {
+    fs: {
+      readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+      readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+    },
+  });
 }

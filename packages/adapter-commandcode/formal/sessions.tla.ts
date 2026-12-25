@@ -1,17 +1,23 @@
 /**
- * MODELED — mirrors `packages/adapter-commandcode/src/commandcode-sessions.ts`:
+ * MODELED — mirrors `packages/adapter-commandcode/src/commandcode-sessions.ts`
+ * and the streaming scanner in `commandcode-transcript.ts`
+ * (`readCommandCodeFirstLine`, `scanCommandCodeTranscript`,
+ * `parseCommandCodeSessionHeader`):
  *   - v3 session header and sidecar meta parsing (`parseCommandCodeSessionHeader`,
  *     `parseCommandCodeSessionMeta`);
  *   - transcript filename filtering (`isTranscriptFileName`);
- *   - session description helpers (`sessionInfoTitle`, `firstUserText`,
- *     `latestEntryTimestamp`, `describeSessionFile`) with title precedence,
- *     print-session hiding, title truncation and timestamp/mtime fallback;
+ *   - streaming session description facts (last `session_info` name, first
+ *     nonblank user prompt, latest timestamp) and `describeSessionFile` title
+ *     precedence, print-session hiding, title truncation and timestamp/mtime
+ *     fallback;
  *   - directory listing scope/sort (`listCommandCodeSessions`) and
  *     `findCommandCodeSessionFile` fallback/header-cwd preference;
- *   - `commandCodeProjectsRoot` POSIX path construction for HOME/USERPROFILE.
+ *   - `commandCodeProjectsRoot` POSIX path construction for HOME/USERPROFILE
+ *     using descriptor path names.
  * The module imports `node:path`/`@dirijen/harness-kit`/`@dirijen/platform`,
  * whose transitive Node built-ins TLA-ts cannot load, so the rules are
- * replicated over fixed file/directory fixtures.
+ * replicated over fixed file/directory fixtures; the streaming reader has the
+ * same line/fact semantics as the modeled full-text scan.
  *
  * State: `scenario` selects one representative parser/list/find branch.
  * Bounds: literal scenario enum; fixed literal fixture trees (at most 2
@@ -28,7 +34,7 @@
  * timezones outside the modeled ISO timestamp fixtures, `extractTextBlocks`
  * shapes beyond string/`{type:'text'}` arrays.
  *
- * @covers packages/adapter-commandcode/src/commandcode-sessions.ts
+ * @covers packages/adapter-commandcode/src/commandcode-sessions.ts packages/adapter-commandcode/src/commandcode-transcript.ts packages/adapter-commandcode/src/descriptor.ts
  */
 type Scenario =
   | 'header_valid'

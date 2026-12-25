@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { eventsFromUpdate } from '@dirijen/acp';
 import type { AgentEvent } from '@dirijen/protocol/adapter';
 import { commandCodeTaskPid, createCommandCodeTaskMarker } from '../src/commandcode-tasks.ts';
+import { commandCodeTools } from '../src/commandcode-tools.ts';
 
 const textContent = (text: string) => [{ type: 'content', content: { type: 'text', text } }];
 
@@ -45,13 +46,19 @@ test('a background shell_command launch opens a shell task with its description'
     status: 'pending',
     rawInput: { command: 'sleep 60', description: 'Run dev server', run_in_background: true },
   };
-  assert.deepEqual(eventsFromUpdate(spawn, marker), [
+  assert.deepEqual(eventsFromUpdate(spawn, marker, undefined, commandCodeTools), [
     {
       type: 'tool.call',
       id: 'call_shell',
       name: 'Shell: sleep 60',
       input: { command: 'sleep 60', description: 'Run dev server', run_in_background: true },
       title: 'Shell: sleep 60',
+      activity: {
+        operation: 'shell',
+        label: 'Shell',
+        nativeName: 'Shell: sleep 60',
+        subject: { type: 'command', command: 'sleep 60' },
+      },
     },
   ]);
 

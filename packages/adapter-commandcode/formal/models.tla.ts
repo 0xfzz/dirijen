@@ -12,7 +12,9 @@
  *     `parseCommandCodeModels`).
  * Both modules import `node:path`/`@dirijen/harness-kit`/`@dirijen/platform`,
  * whose transitive Node built-ins TLA-ts cannot load, so the rules are
- * replicated over fixed fixtures.
+ * replicated over fixed fixtures; catalog root segments and model list args
+ * come from `src/descriptor.ts` and JSON parsing uses canonical protocol
+ * `parseJson`.
  *
  * State: `scenario` selects one representative input branch.
  * Bounds: literal scenario enum; fixed literal catalog/model fixtures; no
@@ -30,7 +32,7 @@
  * `withCommandCodeCatalogNames` beyond its absent/empty/non-empty wrapper
  * branches.
  *
- * @covers packages/adapter-commandcode/src/commandcode-models.ts packages/adapter-commandcode/src/commandcode.ts
+ * @covers packages/adapter-commandcode/src/commandcode-models.ts packages/adapter-commandcode/src/commandcode.ts packages/adapter-commandcode/src/descriptor.ts
  */
 type Scenario =
   | 'catalog_label_precedence_aliases'

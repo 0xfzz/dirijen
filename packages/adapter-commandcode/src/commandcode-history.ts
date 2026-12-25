@@ -8,10 +8,27 @@
  * results attach to their matching tool-call block rather than becoming a
  * separate message.
  */
-import { extractTextBlocks, isRecord, pageNewestFirst, str } from '@dirijen/harness-kit';
-import { readFile } from '@dirijen/platform/fs';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
+import {
+  extractTextBlocks,
+  isRecord,
+  normalizeToolEvent,
+  obj,
+  pageNewestFirst,
+  str,
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import {
+  type AdapterCtx,
+  type Block,
+  type Message,
+  mergeToolActivity,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
+  parseJson,
+} from '@dirijen/protocol/adapter';
 import { findCommandCodeSessionFile, parseCommandCodeSessionHeader } from './commandcode-sessions.ts';
+import { commandCodeTools } from './commandcode-tools.ts';
+import { stripTrailingCr } from './commandcode-transcript.ts';
 
 type ToolBlock = Extract<Block, { type: 'tool_call' }>;
 
@@ -21,12 +38,7 @@ interface EntryRecord {
 }
 
 function parseRecord(text: string): Record<string, unknown> | undefined {
-  try {
-    const value: unknown = JSON.parse(text);
-    return isRecord(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
+  return obj(parseJson(text));
 }
 
 function timestampMs(record: Record<string, unknown>): number {
@@ -70,6 +82,20 @@ function attachToolResult(part: Record<string, unknown>, toolBlocks: Map<string,
     block.output = text;
     block.result = text;
   }
+  const resultEvent = normalizeToolEvent(
+    {
+      type: 'tool.result',
+      id: toolCallId,
+      name: block.name,
+      status: block.status,
+      ...(output !== undefined ? { result: output } : {}),
+    },
+    commandCodeTools,
+  );
+  if (resultEvent.type === 'tool.result') {
+    const merged = mergeToolActivity(block.activity, resultEvent.activity);
+    if (merged !== undefined) block.activity = merged;
+  }
 }
 
 function activeEntries(entries: EntryRecord[]): EntryRecord[] {
@@ -107,22 +133,7 @@ function contentParts(content: unknown): unknown[] {
   return [];
 }
 
-export function foldCommandCodeTranscript(text: string, sessionId: string): Message[] {
-  const lines = text.split(/\r?\n/);
-  const headerIndex = lines.findIndex((line) => line.trim() !== '');
-  if (headerIndex === -1) return [];
-  const header = parseCommandCodeSessionHeader(lines[headerIndex] ?? '');
-  if (!header) return [];
-
-  const entries: EntryRecord[] = [];
-  for (let index = headerIndex + 1; index < lines.length; index += 1) {
-    const raw = lines[index];
-    if (!raw || raw.trim() === '') continue;
-    const record = parseRecord(raw);
-    if (!record) continue;
-    entries.push({ lineIndex: index, record });
-  }
-
+function foldCommandCodeEntries(entries: EntryRecord[], sessionId: string): Message[] {
   const messages: Message[] = [];
   const toolBlocks = new Map<string, ToolBlock>();
 
@@ -198,6 +209,19 @@ export function foldCommandCodeTranscript(text: string, sessionId: string): Mess
           ...(input === undefined ? {} : { input }),
           status: 'in_progress',
         };
+        const callEvent = normalizeToolEvent(
+          {
+            type: 'tool.call',
+            id,
+            name,
+            ...(input === undefined ? {} : { input }),
+          },
+          commandCodeTools,
+        );
+        if (callEvent.type === 'tool.call') {
+          const merged = mergeToolActivity(undefined, callEvent.activity);
+          if (merged !== undefined) toolBlock.activity = merged;
+        }
         toolBlocks.set(id, toolBlock);
         blocks.push(toolBlock);
       } else if (partType === 'tool-result') {
@@ -220,18 +244,63 @@ export function foldCommandCodeTranscript(text: string, sessionId: string): Mess
   return messages.sort((a, b) => a.seq - b.seq);
 }
 
-export async function readCommandCodeHistory(opts: NativeHistoryRequest): Promise<NativeHistoryPage> {
+export function foldCommandCodeTranscript(text: string, sessionId: string): Message[] {
+  const lines = text.split(/\r?\n/);
+  const headerIndex = lines.findIndex((line) => line.trim() !== '');
+  if (headerIndex === -1) return [];
+  const header = parseCommandCodeSessionHeader(lines[headerIndex] ?? '');
+  if (!header) return [];
+
+  const entries: EntryRecord[] = [];
+  for (let index = headerIndex + 1; index < lines.length; index += 1) {
+    const raw = lines[index];
+    if (!raw || raw.trim() === '') continue;
+    const record = parseRecord(raw);
+    if (!record) continue;
+    entries.push({ lineIndex: index, record });
+  }
+  return foldCommandCodeEntries(entries, sessionId);
+}
+
+async function foldCommandCodeTranscriptStream(
+  lines: AsyncIterable<string>,
+  sessionId: string,
+): Promise<Message[]> {
+  let headerSeen = false;
+  let lineIndex = -1;
+  const entries: EntryRecord[] = [];
+  for await (const raw of lines) {
+    lineIndex += 1;
+    const line = stripTrailingCr(raw);
+    if (!headerSeen) {
+      if (line.trim() === '') continue;
+      if (!parseCommandCodeSessionHeader(line)) return [];
+      headerSeen = true;
+      continue;
+    }
+    if (line.trim() === '') continue;
+    const record = parseRecord(line);
+    if (!record) continue;
+    entries.push({ lineIndex, record });
+  }
+  if (!headerSeen) return [];
+  return foldCommandCodeEntries(entries, sessionId);
+}
+
+export async function readCommandCodeHistory(
+  opts: NativeHistoryRequest & { ctx?: AdapterCtx },
+): Promise<NativeHistoryPage> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const path = await findCommandCodeSessionFile(opts.nativeId, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.env === undefined ? {} : { env: opts.env }),
+    ctx,
   });
   if (!path) return { messages: [] };
-  let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    const messages = await foldCommandCodeTranscriptStream(ctx.fs.readLines(path), opts.nativeId);
+    return pageNewestFirst(messages, opts.cursor, opts.limit);
   } catch {
     return { messages: [] };
   }
-  const messages = foldCommandCodeTranscript(text, opts.nativeId);
-  return pageNewestFirst(messages, opts.cursor, opts.limit);
 }

@@ -7,7 +7,9 @@
  *     (`commandCodePermissionFields`, `parseCommandCodeAuthStatus`,
  *     `commandCodeCompactFromTurn`, `COMMAND_CODE_PROBE_AUTH` and the static
  *     `commandCodeAcpSpec` wiring: capabilities, attention, permission modes,
- *     mode/model config-option methods, compact/task/marker bindings, auth);
+ *     mode/model config-option methods, compact/task/marker bindings, auth),
+ *     with metadata/args/paths from `src/descriptor.ts` and canonical protocol
+ *     `parseJson`;
  *   - `packages/adapter-commandcode/src/index.ts` `commandCodeAcpSpecFor`
  *     binary/probe/login/extra-arg rewriting.
  * Those modules import `@dirijen/acp`/`@dirijen/harness-kit`/`@dirijen/platform`
@@ -30,7 +32,7 @@
  * `@dirijen/protocol`/`@dirijen/acp`, real `configOptionsFromAcp`/`planFromAcp`
  * projections (rules.tla.ts covers the marker predicates).
  *
- * @covers packages/adapter-commandcode/src/commandcode.ts packages/adapter-commandcode/src/commandcode-frames.ts packages/adapter-commandcode/src/index.ts
+ * @covers packages/adapter-commandcode/src/commandcode.ts packages/adapter-commandcode/src/commandcode-frames.ts packages/adapter-commandcode/src/index.ts packages/adapter-commandcode/src/descriptor.ts
  */
 type Scenario =
   | 'frames_content_string'

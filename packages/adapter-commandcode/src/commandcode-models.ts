@@ -9,11 +9,16 @@
  */
 import { join } from 'node:path';
 import { num, obj, resolveHomeDir, str } from '@dirijen/harness-kit';
-import { readdir, readFile } from '@dirijen/platform/fs';
-import type { AgentAdapter, Model } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import { type AdapterCtx, type AgentAdapter, type Model, parseJson } from '@dirijen/protocol/adapter';
+import { COMMAND_CODE_DESCRIPTOR } from './descriptor.ts';
 
-export function commandCodeModelCatalogRoot(env?: Record<string, string>): string {
-  return join(resolveHomeDir(env), '.commandcode', 'cache', 'model-catalog', 'v1');
+export function commandCodeModelCatalogRoot(env?: Record<string, string>, homeDir?: string): string {
+  return join(
+    resolveHomeDir(env, homeDir),
+    COMMAND_CODE_DESCRIPTOR.paths.homeDir,
+    ...COMMAND_CODE_DESCRIPTOR.paths.cacheSegments,
+  );
 }
 
 export function parseCommandCodeCatalogNames(raw: unknown): Map<string, string> {
@@ -44,9 +49,11 @@ export function parseCommandCodeCatalogNames(raw: unknown): Map<string, string> 
 
 export async function readCommandCodeCatalogNames(
   env?: Record<string, string>,
+  ctx?: AdapterCtx,
 ): Promise<Map<string, string>> {
-  const root = commandCodeModelCatalogRoot(env);
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const runtime = ctx ?? createCtx({ quiet: true });
+  const root = commandCodeModelCatalogRoot(env, runtime.homeDir());
+  const entries = await runtime.fs.readdir(root, { withFileTypes: true }).catch(() => []);
   const files = entries
     .filter((entry) => entry.isFile() && entry.name.startsWith('catalog-') && entry.name.endsWith('.json'))
     .map((entry) => entry.name);
@@ -55,7 +62,7 @@ export async function readCommandCodeCatalogNames(
   const catalogs: Array<{ fetchedAt: number; names: Map<string, string> }> = [];
   for (const file of files) {
     try {
-      const parsed: unknown = JSON.parse(await readFile(join(root, file), 'utf8'));
+      const parsed = parseJson(await runtime.fs.readFile(join(root, file), 'utf8'));
       const names = parseCommandCodeCatalogNames(parsed);
       if (names.size === 0) continue;
       catalogs.push({ fetchedAt: num(obj(parsed)?.['fetchedAt']) ?? 0, names });
@@ -78,7 +85,7 @@ export function applyCommandCodeCatalogNames(models: Model[], names: ReadonlyMap
   });
 }
 
-export function withCommandCodeCatalogNames(adapter: AgentAdapter): AgentAdapter {
+export function withCommandCodeCatalogNames(adapter: AgentAdapter, ctx?: AdapterCtx): AgentAdapter {
   const listed = adapter.models;
   if (!listed) return adapter;
   return {
@@ -86,7 +93,7 @@ export function withCommandCodeCatalogNames(adapter: AgentAdapter): AgentAdapter
     models: async (env) => {
       const models = await listed(env);
       if (models.length === 0) return models;
-      return applyCommandCodeCatalogNames(models, await readCommandCodeCatalogNames(env));
+      return applyCommandCodeCatalogNames(models, await readCommandCodeCatalogNames(env, ctx));
     },
   };
 }
