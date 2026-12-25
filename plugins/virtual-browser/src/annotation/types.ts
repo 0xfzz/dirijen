@@ -5,10 +5,7 @@
  */
 import {
   type AnnotationAttachment,
-  type AnnotationColor,
   type AnnotationMark,
-  type AnnotationPoint,
-  type AnnotationSize,
   type AnnotationSnapshot,
   type AnnotationSurfaceAdapter,
   annotationFileStamp,
@@ -16,30 +13,20 @@ import {
   describeAnnotationMark,
   renderAnnotationContext,
 } from '@dirijen/plugin-annotation';
-
-export type BrowserAnnotationSize = AnnotationSize;
-export type BrowserAnnotationPoint = AnnotationPoint;
+import type { PLUGIN_ID } from '../shared.ts';
 
 export interface BrowserAnnotationTarget {
-  readonly surface: 'virtual-browser';
+  readonly surface: typeof PLUGIN_ID;
   readonly url: string;
   readonly title: string;
-  readonly viewport: BrowserAnnotationSize;
+  readonly viewport: { readonly width: number; readonly height: number };
   readonly capturedAt: number;
 }
 
-export type BrowserAnnotationColor = AnnotationColor;
-export type BrowserAnnotationMark = AnnotationMark;
-export type BrowserArrowMark = Extract<AnnotationMark, { type: 'arrow' }>;
-export type BrowserRectMark = Extract<AnnotationMark, { type: 'rect' }>;
-export type BrowserEllipseMark = Extract<AnnotationMark, { type: 'ellipse' }>;
-export type BrowserFreehandMark = Extract<AnnotationMark, { type: 'freehand' }>;
-export type BrowserTextMark = Extract<AnnotationMark, { type: 'text' }>;
-
-export type BrowserAnnotationSnapshot = AnnotationSnapshot<BrowserAnnotationTarget, 'virtual-browser'>;
+export type BrowserAnnotationSnapshot = AnnotationSnapshot<BrowserAnnotationTarget, typeof PLUGIN_ID>;
 export type BrowserAnnotationAttachment = AnnotationAttachment;
 
-export function describeBrowserAnnotationMark(mark: BrowserAnnotationMark): string {
+export function describeBrowserAnnotationMark(mark: AnnotationMark): string {
   return describeAnnotationMark(mark);
 }
 

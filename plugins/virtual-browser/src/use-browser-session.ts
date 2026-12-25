@@ -1,9 +1,10 @@
+import { usePluginApi } from '@dirijen/plugin-annotation';
 import { errorMessage, sleep } from '@dirijen/web-sdk';
-import { usePluginSdk, usePluginSettings, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
+import { usePluginSettings, usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BrowserApiCall } from './browser-annotation.ts';
 import {
+  BROWSER_CLIENT_TIMING,
   type BrowserFrameResponse,
   type BrowserStatus,
   normalizeSettings,
@@ -13,10 +14,7 @@ import {
   VIEWPORT_PRESETS,
 } from './shared.ts';
 
-const API_BASE = `/api/plugins/${PLUGIN_ID}`;
-const FRAME_POLL_TIMEOUT_MS = 12_000;
-
-export type BrowserSettings = ReturnType<typeof normalizeSettings>;
+const FRAME_POLL_TIMEOUT_MS = BROWSER_CLIENT_TIMING.framePollTimeoutMs;
 
 export interface UseBrowserSessionOptions {
   readonly active: boolean;
@@ -25,8 +23,8 @@ export interface UseBrowserSessionOptions {
 
 /** Owns browser lifecycle, address state, history, and the frame long-poll loop. */
 export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions) {
-  const sdk = usePluginSdk();
   const toast = useToast();
+  const { apiBase, apiCall } = usePluginApi(PLUGIN_ID);
   const [rawSettings] = usePluginSettings();
   const settings = useMemo(() => normalizeSettings(rawSettings), [rawSettings]);
   const [storedLastUrl, setStoredLastUrl, lastUrlState] = usePluginStorage<string>('last-url', {
@@ -54,16 +52,6 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  const apiCall = useCallback<BrowserApiCall>(
-    (method, path, body) => {
-      if (sdk.api === undefined) {
-        return Promise.reject(new Error('Plugin API is unavailable in this host.'));
-      }
-      return sdk.api.call(method, path, body);
-    },
-    [sdk],
-  );
-
   const running = status?.state === 'running';
 
   const setAddressFocused = useCallback((focused: boolean): void => {
@@ -84,17 +72,19 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
     }
   }, [statusUrl]);
 
-  // Before anything runs, seed the address bar from the last visited page.
+  // Seed from the last visited page and use the configured search template.
   useEffect(() => {
     if (lastUrlState.loading || running || addressEditedRef.current) return;
-    const seeded = normalizeTargetUrl(storedLastUrl) ?? settings.defaultUrl;
+    const seeded =
+      normalizeTargetUrl(storedLastUrl, { searchUrlTemplate: settings.searchUrlTemplate }) ??
+      settings.defaultUrl;
     setAddress((current) => (current === settings.defaultUrl ? seeded : current));
-  }, [lastUrlState.loading, storedLastUrl, running, settings.defaultUrl]);
+  }, [lastUrlState.loading, storedLastUrl, running, settings.defaultUrl, settings.searchUrlTemplate]);
 
   // Initial status snapshot (do not overwrite a newer frame-loop snapshot).
   useEffect(() => {
     let cancelled = false;
-    void apiCall<BrowserStatus>('GET', `${API_BASE}/status`)
+    void apiCall<BrowserStatus>('GET', `${apiBase}/status`)
       .then((next) => {
         if (!cancelled && seqRef.current === 0) setStatus(next);
       })
@@ -105,7 +95,7 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
     return () => {
       cancelled = true;
     };
-  }, [apiCall]);
+  }, [apiBase, apiCall]);
 
   // Long-poll screencast frames. When nothing is running the server answers
   // immediately, so the loop backs off instead of spinning.
@@ -117,7 +107,7 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
         try {
           const frame = await apiCall<BrowserFrameResponse>(
             'GET',
-            `${API_BASE}/frame?after=${seqRef.current}&timeout=${FRAME_POLL_TIMEOUT_MS}`,
+            `${apiBase}/frame?after=${seqRef.current}&timeout=${FRAME_POLL_TIMEOUT_MS}`,
           );
           if (cancelled) return;
           seqRef.current = frame.seq;
@@ -125,17 +115,21 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
           if (frame.dataBase64 !== null && frame.dataBase64 !== '') {
             setFrameSrc(`data:image/jpeg;base64,${frame.dataBase64}`);
           }
-          await sleep(frame.state === 'running' ? 100 : 1500);
+          await sleep(
+            frame.state === 'running'
+              ? BROWSER_CLIENT_TIMING.runningFramePollDelayMs
+              : BROWSER_CLIENT_TIMING.idleFramePollDelayMs,
+          );
         } catch {
           if (cancelled) return;
-          await sleep(2000);
+          await sleep(BROWSER_CLIENT_TIMING.errorPollDelayMs);
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [active, apiCall]);
+  }, [active, apiBase, apiCall]);
 
   const rememberUrl = useCallback(
     (url: string): void => {
@@ -166,9 +160,15 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
 
   const openBrowser = useCallback(
     (target: string): Promise<void> => {
-      const normalized = normalizeTargetUrl(target);
+      const normalized = normalizeTargetUrl(target, {
+        searchUrlTemplate: settingsRef.current.searchUrlTemplate,
+      });
       if (normalized === null) {
-        setError('Enter a valid http(s) address, e.g. http://localhost:5173');
+        setError(
+          settingsRef.current.searchUrlTemplate === ''
+            ? `Enter an http(s) address, e.g. ${settingsRef.current.defaultUrl}`
+            : `Enter a valid http(s) address, e.g. ${settingsRef.current.defaultUrl}`,
+        );
         return Promise.resolve();
       }
       addressEditedRef.current = false;
@@ -177,7 +177,7 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
       const { viewportWidth, viewportHeight } = settingsRef.current;
       return runAction(
         () =>
-          apiCall<BrowserStatus>('POST', `${API_BASE}/open`, {
+          apiCall<BrowserStatus>('POST', `${apiBase}/open`, {
             url: normalized,
             viewportWidth,
             viewportHeight,
@@ -185,7 +185,7 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
         'Could not start the virtual browser',
       );
     },
-    [apiCall, rememberUrl, runAction],
+    [apiBase, apiCall, rememberUrl, runAction],
   );
 
   // The full page surface opens Chromium on arrival (using the last page);
@@ -194,55 +194,73 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
     if (!autoOpen || autoOpenAttemptedRef.current || !active) return;
     if (status === null || status.state !== 'stopped' || lastUrlState.loading) return;
     autoOpenAttemptedRef.current = true;
-    void openBrowser(normalizeTargetUrl(storedLastUrl) ?? settings.defaultUrl);
-  }, [active, autoOpen, lastUrlState.loading, openBrowser, settings.defaultUrl, status, storedLastUrl]);
+    void openBrowser(
+      normalizeTargetUrl(storedLastUrl, { searchUrlTemplate: settings.searchUrlTemplate }) ??
+        settings.defaultUrl,
+    );
+  }, [
+    active,
+    autoOpen,
+    lastUrlState.loading,
+    openBrowser,
+    settings.defaultUrl,
+    settings.searchUrlTemplate,
+    status,
+    storedLastUrl,
+  ]);
 
   const submitAddress = useCallback(
     (target: string): void => {
       const trimmed = target.trim();
       if (trimmed === '') return;
       if (running) {
-        const normalized = normalizeTargetUrl(trimmed);
+        const normalized = normalizeTargetUrl(trimmed, {
+          searchUrlTemplate: settingsRef.current.searchUrlTemplate,
+        });
         if (normalized === null) {
-          setError('Enter a valid http(s) address, e.g. http://localhost:5173');
+          setError(
+            settingsRef.current.searchUrlTemplate === ''
+              ? `Enter an http(s) address, e.g. ${settingsRef.current.defaultUrl}`
+              : `Enter a valid http(s) address, e.g. ${settingsRef.current.defaultUrl}`,
+          );
           return;
         }
         addressEditedRef.current = false;
         rememberUrl(normalized);
         void runAction(
-          () => apiCall<BrowserStatus>('POST', `${API_BASE}/navigate`, { url: normalized }),
+          () => apiCall<BrowserStatus>('POST', `${apiBase}/navigate`, { url: normalized }),
           'Navigation failed',
         );
       } else {
         void openBrowser(trimmed);
       }
     },
-    [apiCall, openBrowser, rememberUrl, runAction, running],
+    [apiBase, apiCall, openBrowser, rememberUrl, runAction, running],
   );
 
   const reload = useCallback((): void => {
     if (!running || busy) return;
-    void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/reload`, {}), 'Reload failed');
-  }, [apiCall, busy, runAction, running]);
+    void runAction(() => apiCall<BrowserStatus>('POST', `${apiBase}/reload`, {}), 'Reload failed');
+  }, [apiBase, apiCall, busy, runAction, running]);
 
   const goBack = useCallback((): void => {
     if (!running || busy) return;
-    void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/back`, {}), 'Back failed');
-  }, [apiCall, busy, runAction, running]);
+    void runAction(() => apiCall<BrowserStatus>('POST', `${apiBase}/back`, {}), 'Back failed');
+  }, [apiBase, apiCall, busy, runAction, running]);
 
   const goForward = useCallback((): void => {
     if (!running || busy) return;
-    void runAction(() => apiCall<BrowserStatus>('POST', `${API_BASE}/forward`, {}), 'Forward failed');
-  }, [apiCall, busy, runAction, running]);
+    void runAction(() => apiCall<BrowserStatus>('POST', `${apiBase}/forward`, {}), 'Forward failed');
+  }, [apiBase, apiCall, busy, runAction, running]);
 
   const stopBrowser = useCallback(async (): Promise<void> => {
     setFrameSrc(null);
     await runAction(
-      () => apiCall<BrowserStatus>('POST', `${API_BASE}/stop`, {}),
+      () => apiCall<BrowserStatus>('POST', `${apiBase}/stop`, {}),
       'Could not stop the browser',
     );
     setFrameSrc(null);
-  }, [apiCall, runAction]);
+  }, [apiBase, apiCall, runAction]);
 
   const applyPreset = useCallback(
     (presetId: string): void => {
@@ -250,14 +268,14 @@ export function useBrowserSession({ active, autoOpen }: UseBrowserSessionOptions
       if (preset === undefined || !running) return;
       void runAction(
         () =>
-          apiCall<BrowserStatus>('POST', `${API_BASE}/viewport`, {
+          apiCall<BrowserStatus>('POST', `${apiBase}/viewport`, {
             width: preset.width,
             height: preset.height,
           }),
         'Could not resize the virtual viewport',
       );
     },
-    [apiCall, runAction, running],
+    [apiBase, apiCall, runAction, running],
   );
 
   const currentViewport = status?.viewport ?? {

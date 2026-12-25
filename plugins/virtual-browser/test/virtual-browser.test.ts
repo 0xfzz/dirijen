@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,14 +8,20 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPlugin, lintPluginUi } from '@dirijen/web-sdk/dev';
 import { CdpClient, findBrowserExecutable } from '../src/cdp.ts';
+import { BROWSER_FIXED_PATHS, BROWSER_PATH_EXECUTABLES } from '../src/host-tools.ts';
 import { onStart } from '../src/server.ts';
+import { createFakeHost, FakeWebSocket } from './fake-host.ts';
 import {
   clampViewport,
+  DEFAULT_HOST_PORT,
+  DEFAULT_TARGET_URL,
   mapClientPoint,
   normalizeSettings,
   normalizeTargetUrl,
   pushHistory,
+  searchUrlFor,
   validateNavigationUrl,
+  VIRTUAL_BROWSER_SETTINGS_SPEC,
 } from '../src/shared.ts';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,6 +84,80 @@ test('shared helpers: urls, blocked hosts, viewport, point mapping, history', ()
   assert.equal(settings.defaultUrl, 'http://localhost:3000/', 'invalid default URL falls back');
   assert.equal(settings.viewportWidth, 2560);
   assert.equal(settings.idleMinutes, 0);
+  assert.equal(settings.searchUrlTemplate, 'https://duckduckgo.com/?q={query}');
+  assert.equal(settings.hostPort, DEFAULT_HOST_PORT);
+
+  assert.equal(
+    normalizeTargetUrl('vite react dashboard', { searchUrlTemplate: 'https://search.example/?q={query}' }),
+    'https://search.example/?q=vite%20react%20dashboard',
+  );
+  assert.equal(normalizeTargetUrl('vite react dashboard', { searchUrlTemplate: '' }), null);
+  assert.equal(searchUrlFor('not-a-template', 'x'), null);
+  assert.equal(normalizeSettings({ searchUrlTemplate: '' }).searchUrlTemplate, '');
+  assert.equal(normalizeSettings({ searchUrlTemplate: 'not-a-template' }).searchUrlTemplate, 'https://duckduckgo.com/?q={query}');
+  assert.equal(normalizeSettings({ hostPort: 99999 }).hostPort, 65535);
+  assert.equal(normalizeSettings({ hostPort: 0 }).hostPort, 1);
+});
+
+test('manifest settings schema matches typed spec and host tool tables are OS-specific', () => {
+  const manifest = JSON.parse(
+    readFileSync(join(PLUGIN_ROOT, 'dirijen.plugin.json'), 'utf8'),
+  ) as { settingsSchema: { properties: Record<string, Record<string, unknown>> } };
+  assert.deepEqual(
+    Object.keys(manifest.settingsSchema.properties).sort(),
+    Object.keys(VIRTUAL_BROWSER_SETTINGS_SPEC).sort(),
+  );
+  for (const [key, spec] of Object.entries(VIRTUAL_BROWSER_SETTINGS_SPEC)) {
+    const property = manifest.settingsSchema.properties[key];
+    assert.equal(property?.['type'], spec.type);
+    assert.equal(property?.['default'], spec.default);
+    if (spec.type === 'number') {
+      assert.equal(property?.['minimum'], spec.minimum);
+      assert.equal(property?.['maximum'], spec.maximum);
+    }
+  }
+  assert.equal(DEFAULT_TARGET_URL, 'http://localhost:3000/');
+  assert.ok(BROWSER_PATH_EXECUTABLES.includes('chromium'));
+  assert.ok(BROWSER_FIXED_PATHS['linux']?.includes('/usr/bin/chromium'));
+  assert.ok(BROWSER_FIXED_PATHS['darwin']?.includes('/Applications/Chromium.app/Contents/MacOS/Chromium'));
+  assert.ok(BROWSER_FIXED_PATHS['win32']?.some((path) => path.endsWith('chrome.exe')));
+});
+
+test('browser executable discovery honors env overrides, caches, and OS candidate tables', async () => {
+  const host = createFakeHost();
+  host.env.vars.set('PATH', '');
+  host.env.vars.set('DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE', '/opt/custom-chrome');
+  host.fs.addFile('/opt/custom-chrome', 'bin', { executable: true });
+  assert.equal(await findBrowserExecutable(undefined, host), '/opt/custom-chrome');
+  host.env.vars.set('DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE', '/opt/missing');
+  assert.equal(await findBrowserExecutable(undefined, host), null, 'explicit override does not fall through');
+
+  const cacheHost = createFakeHost();
+  cacheHost.env.vars.set('PATH', '');
+  cacheHost.env.vars.set('HOME', '/home/tester');
+  cacheHost.fs.addDir('/home/tester/.cache/ms-playwright');
+  cacheHost.fs.addDir('/home/tester/.cache/ms-playwright/chromium_headless_shell-90');
+  cacheHost.fs.addDir(
+    '/home/tester/.cache/ms-playwright/chromium_headless_shell-90/chrome-headless-shell-linux64',
+  );
+  cacheHost.fs.addFile(
+    '/home/tester/.cache/ms-playwright/chromium_headless_shell-90/chrome-headless-shell-linux64/chrome-headless-shell',
+    'bin',
+    { executable: true },
+  );
+  assert.equal(
+    await findBrowserExecutable(undefined, cacheHost),
+    '/home/tester/.cache/ms-playwright/chromium_headless_shell-90/chrome-headless-shell-linux64/chrome-headless-shell',
+  );
+
+  const macHost = createFakeHost();
+  macHost.env.platform = 'darwin';
+  macHost.env.vars.set('PATH', '');
+  macHost.fs.addFile('/Applications/Chromium.app/Contents/MacOS/Chromium', 'bin', { executable: true });
+  assert.equal(
+    await findBrowserExecutable(undefined, macHost),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  );
 });
 
 test('virtual-browser passes the plugin UI lint and builds standalone artifacts', async () => {
@@ -144,7 +225,10 @@ async function waitForTitle(
 }
 
 test('virtual browser serves frames, forwards input, navigates history, and stops cleanly', async (t) => {
-  const executable = findBrowserExecutable();
+  const { createWebHostPorts } = await import(
+    resolve(REPO_ROOT, 'packages/web/src/server/plugins/host-ports.ts')
+  );
+  const executable = await findBrowserExecutable(undefined, createWebHostPorts());
   if (executable === null) {
     // No Chromium on this machine: unit/build coverage above still applies,
     // and the plugin's own error state explains the fix to the user.
@@ -275,15 +359,17 @@ test('virtual browser serves frames, forwards input, navigates history, and stop
 
 test('routes return 409 CONFLICT for reload/back/forward when stopped', async () => {
   let mounted: { request: (path: string, init?: RequestInit) => Promise<Response> } | undefined;
-  onStart({
+  const ctx = {
     scopedDb: { settings: () => undefined },
+    host: createFakeHost(),
     routes: {
       mount(_prefix: string, app: { request: (path: string, init?: RequestInit) => Promise<Response> }) {
         mounted = app;
       },
     },
-  } as never);
-  assert.ok(mounted, 'onStart mounts Hono routes');
+  } as never;
+  await onStart(ctx);
+  assert.ok(mounted, 'onStart mounts plugin routes');
   for (const path of ['/reload', '/back', '/forward', '/screenshot']) {
     const res = await mounted.request(path, { method: 'POST' });
     assert.equal(res.status, 409, `${path} should return 409 when stopped`);
@@ -291,20 +377,11 @@ test('routes return 409 CONFLICT for reload/back/forward when stopped', async ()
 });
 
 test('CdpClient rejects pending calls promptly when the websocket closes', async () => {
-  const listeners = new Map<string, Array<(event?: unknown) => void>>();
-  const fakeSocket = {
-    addEventListener(type: string, fn: (event?: unknown) => void) {
-      const list = listeners.get(type) ?? [];
-      list.push(fn);
-      listeners.set(type, list);
-    },
-    send() {},
-    close() {},
-  } as unknown as WebSocket;
-
-  const client = new CdpClient(fakeSocket);
+  const host = createFakeHost();
+  const fakeSocket = new FakeWebSocket();
+  const client = new CdpClient(fakeSocket, host.scheduler);
   client.attach();
   const pending = client.send('Page.reload');
-  for (const fn of listeners.get('close') ?? []) fn();
+  fakeSocket.close();
   await assert.rejects(pending, /CDP websocket closed/);
 });

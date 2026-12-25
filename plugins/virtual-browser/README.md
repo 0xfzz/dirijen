@@ -36,15 +36,23 @@ Two surfaces share **one** browser session on the server:
 The server looks for an executable in this order:
 
 1. The plugin setting **Executable path**, or the
-   `DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE` env var.
+   `DIRIJEN_VIRTUAL_BROWSER_EXECUTABLE` / `CHROME_PATH` env vars.
 2. `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable`,
-   or `chrome` on `PATH`.
-3. Playwright (`~/.cache/ms-playwright`, headless shell first) and
-   Puppeteer (`~/.cache/puppeteer`) download caches.
-4. Fixed app paths (`/usr/bin/chromium`, `/Applications/Google Chrome.app`, …).
+   or `chrome` on `PATH` (Windows includes `PATHEXT` suffixes).
+3. Playwright (`PLAYWRIGHT_BROWSERS_PATH`, `~/.cache/ms-playwright`, `%LOCALAPPDATA%/ms-playwright`)
+   and Puppeteer (`~/.cache/puppeteer`) download caches, newest revision first.
+4. OS-specific fixed app paths (Linux `/usr/bin/*`, macOS `/Applications/*`, Windows
+   `Program Files/*`).
 
-If none is found, opening the browser shows an error explaining how to fix
-it (e.g. `bunx playwright install chromium`).
+Discovery uses the shared `HostToolLocator` and data tables in `src/host-tools.ts`
+(injected env/fs, no direct OS reads in plugin code), so the candidate lists are unit-tested
+with fake Linux/macOS/Windows hosts. If none is found, opening the browser shows an error
+explaining how to fix it (e.g. `bunx playwright install chromium`).
+
+Multi-word address-bar input runs a configurable web search (`searchUrlTemplate`, default
+DuckDuckGo, empty disables web search). The empty-stage quick picks include the configured
+default page and the local host at `http://127.0.0.1:<hostPort>/` (`hostPort`, default `8788`
+from platform `DEFAULT_WEB_PORT`).
 
 ## Controls
 
@@ -68,6 +76,9 @@ it (e.g. `bunx playwright install chromium`).
 - **Annotation** — while running, **Annotate** (toolbar on wide surfaces,
   More menu on narrow ones) captures a screenshot into the shared annotation
   editor and attaches the annotated PNG to the composer with page context.
+  Capture/upload/attach uses the shared `useAnnotatedScreenshot` flow and the
+  annotation editor from `@dirijen/plugin-annotation` (its Tailwind utility classes
+  are emitted by the host build's `@source` scan of that package).
 - The last visited URL and recent pages are remembered (plugin storage) and
   offered as quick one-click picks in the stopped-stage empty state; **Open**
   remains the single primary CTA in the toolbar.
@@ -76,10 +87,15 @@ it (e.g. `bunx playwright install chromium`).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Default page | `http://localhost:3000/` | Opened by the full page / Open button. |
+| Default page | `http://localhost:3000/` | Opened by the full page / Open button and included in quick picks. |
 | Chromium executable path | _(autodetect)_ | Override binary discovery (see above). |
 | Viewport width / height | `1280 × 800` | Virtual viewport for new sessions. |
 | Idle stop (minutes) | `10` | Auto-stop Chromium after inactivity (`0` = never). An open viewer counts as activity. |
+| Web search URL template | `https://duckduckgo.com/?q={query}` | Template for multi-word address-bar searches (`{query}` is URL-encoded); empty disables web search. |
+| Host web port | `8788` | Port used for the local host quick pick (`127.0.0.1:<port>`); defaults from platform `DEFAULT_WEB_PORT`. |
+
+Schema ranges/defaults are mirrored by `VIRTUAL_BROWSER_SETTINGS_SPEC` (`src/shared.ts`) and
+parity-tested against `dirijen.plugin.json`.
 
 ## Security notes
 

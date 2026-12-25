@@ -1,16 +1,23 @@
+import { type PluginApiCall, pluginApiBase } from '@dirijen/plugin-annotation';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
-import type { BrowserApiCall } from './browser-annotation.ts';
-import { type BrowserInputEvent, type BrowserViewport, mapClientPoint, PLUGIN_ID } from './shared.ts';
+import { encodeBrowserInput } from './input-specs.ts';
+import {
+  BROWSER_CLIENT_TIMING,
+  type BrowserInputEvent,
+  type BrowserViewport,
+  mapClientPoint,
+  PLUGIN_ID,
+} from './shared.ts';
 
-const API_BASE = `/api/plugins/${PLUGIN_ID}`;
-const MOVE_THROTTLE_MS = 40;
+const API_BASE = pluginApiBase(PLUGIN_ID);
+const MOVE_THROTTLE_MS = BROWSER_CLIENT_TIMING.moveThrottleMs;
 
 export interface UseBrowserInputOptions {
   readonly running: boolean;
   readonly annotationOpen: boolean;
   readonly viewport: BrowserViewport;
-  readonly apiCall: BrowserApiCall;
+  readonly apiCall: PluginApiCall;
 }
 
 /** Pointer, wheel, and keyboard forwarding from the stage into the virtual page. */
@@ -25,7 +32,7 @@ export function useBrowserInput({ running, annotationOpen, viewport, apiCall }: 
     (event: BrowserInputEvent): void => {
       // Serialize so down/move/up and key sequences keep their order.
       inputChainRef.current = inputChainRef.current
-        .then(() => apiCall('POST', `${API_BASE}/input`, event))
+        .then(() => apiCall('POST', `${API_BASE}/input`, encodeBrowserInput(event)))
         .then(() => undefined)
         .catch(() => undefined);
     },
@@ -121,7 +128,7 @@ export function useBrowserInput({ running, annotationOpen, viewport, apiCall }: 
     if (key === 'Tab') return;
     if (key === 'Escape') {
       const now = Date.now();
-      if (now - lastEscapeAtRef.current < 800) {
+      if (now - lastEscapeAtRef.current < BROWSER_CLIENT_TIMING.doubleEscapeMs) {
         lastEscapeAtRef.current = 0;
         event.currentTarget.blur();
         return;

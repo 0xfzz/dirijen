@@ -4,8 +4,9 @@
  * process), starts on first open, and auto-stops after an idle window, so
  * "lightweight" is the steady state rather than a mode.
  */
-import { rm } from '@dirijen/platform/fs';
+import { DEFAULT_PLUGIN_IDLE_MINUTES, IdleController } from '@dirijen/plugin-annotation';
 import { errorMessage } from '@dirijen/web-sdk';
+import type { PluginHostPorts, PluginScheduledTask } from '@dirijen/web-sdk/server';
 import {
   browserMissingMessage,
   CdpClient,
@@ -13,6 +14,7 @@ import {
   type LaunchedBrowser,
   launchBrowser,
 } from './cdp.ts';
+import { applyBrowserInput } from './input-specs.ts';
 import {
   type BrowserFrameResponse,
   type BrowserInputEvent,
@@ -20,6 +22,7 @@ import {
   type BrowserState,
   type BrowserStatus,
   clampViewport,
+  DEFAULT_VIEWPORT,
 } from './shared.ts';
 
 interface LatestFrame {
@@ -32,71 +35,21 @@ interface LatestFrame {
 interface FrameWaiter {
   readonly afterSeq: number;
   readonly resolve: () => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  readonly timer: PluginScheduledTask;
   readonly onAbort?: () => void;
   readonly signal?: AbortSignal;
 }
 
-interface KeyChord {
-  readonly key: string;
-  readonly code?: string;
-  readonly windowsVirtualKeyCode?: number;
-  readonly text?: string;
-}
-
-const NAMED_KEYS: Readonly<Record<string, KeyChord>> = {
-  Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 },
-  Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
-  Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
-  Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
-  Delete: { key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 },
-  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
-  ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
-  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
-  ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
-  Home: { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 },
-  End: { key: 'End', code: 'End', windowsVirtualKeyCode: 35 },
-  PageUp: { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 },
-  PageDown: { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 },
-  ' ': { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 },
-};
-
-function keyChordFor(key: string): KeyChord {
-  const named = NAMED_KEYS[key];
-  if (named !== undefined) return named;
-  if (/^F(\d{1,2})$/.test(key)) {
-    const num = Number(key.slice(1));
-    if (num >= 1 && num <= 12) return { key, code: key, windowsVirtualKeyCode: 111 + num };
-  }
-  if (key.length === 1) {
-    const isLetter = /[a-zA-Z]/.test(key);
-    const isDigit = /[0-9]/.test(key);
-    return {
-      key,
-      text: key,
-      ...(isLetter
-        ? { code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) }
-        : isDigit
-          ? { code: `Digit${key}`, windowsVirtualKeyCode: key.charCodeAt(0) }
-          : {}),
-    };
-  }
-  return { key };
-}
-
-function modifierBitmask(event: {
-  readonly control?: boolean;
-  readonly alt?: boolean;
-  readonly meta?: boolean;
-  readonly shift?: boolean;
-}): number {
-  return (
-    (event.alt === true ? 1 : 0) |
-    (event.control === true ? 2 : 0) |
-    (event.meta === true ? 4 : 0) |
-    (event.shift === true ? 8 : 0)
-  );
-}
+/** Named browser timing/retry policy (ms) shared by server and client hooks. */
+export const BROWSER_TIMING = {
+  titleRefreshThrottleMs: 2_000,
+  frameTitleRefreshMs: 1_000,
+  historyRetryAttempts: 5,
+  historyRetryDelayMs: 25,
+  historyTravelPollAttempts: 200,
+  historyTravelPollDelayMs: 25,
+  stopSigkillGraceMs: 2_000,
+} as const;
 
 export interface BrowserOpenOptions {
   readonly executablePath?: string;
@@ -116,7 +69,7 @@ export class VirtualBrowserSession {
   #title = '';
   #loading = false;
   #lastError: string | null = null;
-  #viewport = clampViewport(1280, 800);
+  #viewport = clampViewport(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height);
   #canGoBack = false;
   #canGoForward = false;
   /** Monotonic token: only the newest history read may apply its snapshot. */
@@ -124,15 +77,21 @@ export class VirtualBrowserSession {
   #frameSeq = 0;
   #latestFrame: LatestFrame | null = null;
   #waiters = new Set<FrameWaiter>();
-  #idleTimer: ReturnType<typeof setTimeout> | null = null;
-  #idleMinutes = 10;
+  readonly #idle: IdleController;
   #screencastActive = false;
   #lastTitleRefreshAt = 0;
   #documentRequests = new Set<string>();
 
+  readonly #host: PluginHostPorts;
   private readonly log?: (message: string) => void;
 
-  constructor(log?: (message: string) => void) {
+  constructor(host: PluginHostPorts, log?: (message: string) => void) {
+    this.#host = host;
+    this.#idle = new IdleController({
+      scheduler: host.scheduler,
+      idleMinutes: DEFAULT_PLUGIN_IDLE_MINUTES,
+      onIdle: () => this.stop().catch(() => undefined),
+    });
     if (log !== undefined) this.log = log;
   }
 
@@ -152,7 +111,7 @@ export class VirtualBrowserSession {
 
   /** Start (or reuse) the browser and navigate when a URL is given. */
   async open(options: BrowserOpenOptions): Promise<BrowserStatus> {
-    this.#idleMinutes = options.idleMinutes;
+    this.#idle.configure(options.idleMinutes);
     this.#viewport = clampViewport(options.viewportWidth, options.viewportHeight);
     if (this.#state === 'running') {
       await this.#applyViewport();
@@ -231,65 +190,18 @@ export class VirtualBrowserSession {
       height: this.#viewport.height,
       url: this.#url,
       title: this.#title,
-      capturedAt: Date.now(),
+      capturedAt: this.#host.clock.now(),
     };
   }
 
   async applyInput(event: BrowserInputEvent): Promise<void> {
     this.#requirePage();
     this.#touch();
-    switch (event.type) {
-      case 'mouse': {
-        await this.#page('Input.dispatchMouseEvent', {
-          type:
-            event.action === 'move'
-              ? 'mouseMoved'
-              : event.action === 'down'
-                ? 'mousePressed'
-                : 'mouseReleased',
-          x: this.#clampX(event.x),
-          y: this.#clampY(event.y),
-          button: event.button ?? 'left',
-          clickCount: event.clickCount ?? 1,
-        });
-        return;
-      }
-      case 'wheel': {
-        await this.#page('Input.dispatchMouseEvent', {
-          type: 'mouseWheel',
-          x: this.#clampX(event.x),
-          y: this.#clampY(event.y),
-          deltaX: event.deltaX,
-          deltaY: event.deltaY,
-        });
-        return;
-      }
-      case 'key': {
-        const chord = keyChordFor(event.key);
-        const modifiers = modifierBitmask(event);
-        const base = {
-          key: chord.key,
-          ...(chord.code !== undefined ? { code: chord.code } : {}),
-          ...(chord.windowsVirtualKeyCode !== undefined
-            ? { windowsVirtualKeyCode: chord.windowsVirtualKeyCode }
-            : {}),
-          ...(modifiers !== 0 ? { modifiers } : {}),
-        };
-        // One keyDown carrying `text` (for printable keys) plus keyUp —
-        // sending an additional `char` event would insert the character twice.
-        await this.#page('Input.dispatchKeyEvent', {
-          type: 'keyDown',
-          ...base,
-          ...(chord.text !== undefined ? { text: chord.text, unmodifiedText: chord.text } : {}),
-        });
-        await this.#page('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-        return;
-      }
-      case 'text': {
-        if (event.text !== '') await this.#page('Input.insertText', { text: event.text });
-        return;
-      }
-    }
+    await applyBrowserInput(event, {
+      dispatchPage: (method, params) => this.#page(method, params),
+      clampX: (x) => this.#clampX(x),
+      clampY: (y) => this.#clampY(y),
+    });
   }
 
   /**
@@ -314,7 +226,7 @@ export class VirtualBrowserSession {
     });
     if (signal?.aborted === true) return frameResponse(null);
     if (this.#latestFrame !== null && this.#frameSeq > afterSeq) {
-      await this.#refreshTitleThrottled(1000);
+      await this.#refreshTitleThrottled(BROWSER_TIMING.frameTitleRefreshMs);
       return frameResponse(this.#latestFrame.dataBase64);
     }
     if (this.#state !== 'running') return frameResponse(null);
@@ -322,7 +234,7 @@ export class VirtualBrowserSession {
       const waiter: FrameWaiter = {
         afterSeq,
         resolve,
-        timer: setTimeout(
+        timer: this.#host.scheduler.setTimeout(
           () => {
             this.#waiters.delete(waiter);
             resolve();
@@ -333,7 +245,7 @@ export class VirtualBrowserSession {
           ? {
               signal,
               onAbort: () => {
-                clearTimeout(waiter.timer);
+                waiter.timer.cancel();
                 this.#waiters.delete(waiter);
                 resolve();
               },
@@ -346,7 +258,7 @@ export class VirtualBrowserSession {
       this.#waiters.add(waiter);
     });
     if (this.#latestFrame !== null && this.#frameSeq > afterSeq) {
-      await this.#refreshTitleThrottled(1000);
+      await this.#refreshTitleThrottled(BROWSER_TIMING.frameTitleRefreshMs);
       return frameResponse(this.#latestFrame?.dataBase64 ?? null);
     }
     return frameResponse(null);
@@ -367,7 +279,7 @@ export class VirtualBrowserSession {
     this.#canGoForward = false;
     this.#latestFrame = null;
     this.#screencastActive = false;
-    this.#clearIdleTimer();
+    this.#idle.clear();
     this.#releaseWaiters();
     // Closing the socket terminates the page session (and its screencast);
     // there is no separate clean-stop step worth awaiting here.
@@ -376,17 +288,25 @@ export class VirtualBrowserSession {
       const proc = launched.process;
       if (proc.exitCode === null && proc.signalCode === null) {
         proc.kill('SIGTERM');
-        setTimeout(() => {
-          if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
-        }, 2000).unref?.();
+        if (proc.exitCode === null && proc.signalCode === null) {
+          this.#host.scheduler.setTimeout(
+            () => {
+              if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+            },
+            BROWSER_TIMING.stopSigkillGraceMs,
+            { unref: true },
+          );
+        }
       }
-      await rm(launched.userDataDir, { recursive: true, force: true }).catch(() => undefined);
+      await this.#host.fs
+        .remove(launched.userDataDir, { recursive: true, force: true })
+        .catch(() => undefined);
     }
     return this.getStatus();
   }
 
   async #start(options: BrowserOpenOptions): Promise<void> {
-    const executablePath = findBrowserExecutable(options.executablePath);
+    const executablePath = await findBrowserExecutable(options.executablePath, this.#host);
     if (executablePath === null) {
       this.#state = 'error';
       this.#lastError = browserMissingMessage();
@@ -396,12 +316,12 @@ export class VirtualBrowserSession {
     this.#lastError = null;
     let launched: LaunchedBrowser | null = null;
     try {
-      launched = await launchBrowser(executablePath, this.#viewport);
+      launched = await launchBrowser(this.#host, executablePath, this.#viewport);
       this.#launched = launched;
-      const cdp = await CdpClient.connect(launched.devToolsUrl);
+      const cdp = await CdpClient.connect(this.#host.net, this.#host.scheduler, launched.devToolsUrl);
       cdp.attach();
       this.#cdp = cdp;
-      launched.process.once('exit', () => {
+      launched.process.onExit(() => {
         if (this.#launched === launched) {
           this.#launched = null;
           this.#cdp = null;
@@ -410,9 +330,11 @@ export class VirtualBrowserSession {
           this.#loading = false;
           this.#latestFrame = null;
           this.#screencastActive = false;
-          this.#clearIdleTimer();
+          this.#idle.clear();
           this.#releaseWaiters();
-          void rm(launched?.userDataDir ?? '', { recursive: true, force: true }).catch(() => undefined);
+          void this.#host.fs
+            .remove(launched?.userDataDir ?? '', { recursive: true, force: true })
+            .catch(() => undefined);
         }
       });
       const target = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -463,7 +385,9 @@ export class VirtualBrowserSession {
       if (launched !== null) {
         this.#launched = null;
         launched.process.kill('SIGKILL');
-        await rm(launched.userDataDir, { recursive: true, force: true }).catch(() => undefined);
+        await this.#host.fs
+          .remove(launched.userDataDir, { recursive: true, force: true })
+          .catch(() => undefined);
       }
       throw error;
     }
@@ -485,7 +409,7 @@ export class VirtualBrowserSession {
               typeof metadata['deviceWidth'] === 'number' ? metadata['deviceWidth'] : this.#viewport.width,
             height:
               typeof metadata['deviceHeight'] === 'number' ? metadata['deviceHeight'] : this.#viewport.height,
-            capturedAt: Date.now(),
+            capturedAt: this.#host.clock.now(),
           };
           this.#frameSeq += 1;
         }
@@ -495,8 +419,8 @@ export class VirtualBrowserSession {
         this.#releaseWaiters();
         // Title has no change event (SPA navigations and scripts mutate it
         // freely), so poll it cheaply off the frame stream, throttled.
-        const now = Date.now();
-        if (now - this.#lastTitleRefreshAt > 2000) {
+        const now = this.#host.clock.now();
+        if (now - this.#lastTitleRefreshAt > BROWSER_TIMING.titleRefreshThrottleMs) {
           this.#lastTitleRefreshAt = now;
           void this.#refreshTitle();
         }
@@ -567,14 +491,14 @@ export class VirtualBrowserSession {
 
   async #refreshTitleThrottled(minIntervalMs: number): Promise<void> {
     if (this.#state !== 'running') return;
-    const now = Date.now();
+    const now = this.#host.clock.now();
     if (now - this.#lastTitleRefreshAt < minIntervalMs) return;
     this.#lastTitleRefreshAt = now;
     await this.#refreshTitle();
   }
 
   async #refreshTitle(): Promise<void> {
-    this.#lastTitleRefreshAt = Date.now();
+    this.#lastTitleRefreshAt = this.#host.clock.now();
     try {
       const result = await this.#page('Runtime.evaluate', {
         expression: 'document.title',
@@ -606,7 +530,7 @@ export class VirtualBrowserSession {
     // with "Not attached to an active page" around target/history commits
     // (observed under a saturated test host). Retry briefly; the seq guard
     // still ensures only the newest-started read may publish its snapshot.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < BROWSER_TIMING.historyRetryAttempts; attempt += 1) {
       try {
         const result = await this.#page('Page.getNavigationHistory', {});
         if (seq !== this.#historySeq) return;
@@ -614,7 +538,9 @@ export class VirtualBrowserSession {
         return;
       } catch {
         if (seq !== this.#historySeq || this.#state !== 'running') return;
-        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 25));
+        if (attempt < BROWSER_TIMING.historyRetryAttempts - 1) {
+          await this.#host.scheduler.sleep(BROWSER_TIMING.historyRetryDelayMs);
+        }
       }
     }
   }
@@ -634,7 +560,7 @@ export class VirtualBrowserSession {
       // caller is not a stale pre-navigation snapshot under load. Under a
       // saturated test host (many Chromium instances) the commit can take
       // over a second, so allow a generous 5 s ceiling.
-      for (let attempt = 0; attempt < 200; attempt += 1) {
+      for (let attempt = 0; attempt < BROWSER_TIMING.historyTravelPollAttempts; attempt += 1) {
         const history = await this.#page('Page.getNavigationHistory', {}).catch(() => null);
         if (history !== null) {
           if (history['currentIndex'] === targetIndex) {
@@ -642,7 +568,7 @@ export class VirtualBrowserSession {
             break;
           }
         }
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await this.#host.scheduler.sleep(BROWSER_TIMING.historyTravelPollDelayMs);
       }
     }
     this.#touch();
@@ -706,7 +632,7 @@ export class VirtualBrowserSession {
   #releaseWaiters(): void {
     for (const waiter of [...this.#waiters]) {
       if (this.#frameSeq > waiter.afterSeq || this.#state !== 'running') {
-        clearTimeout(waiter.timer);
+        waiter.timer.cancel();
         if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
           waiter.signal.removeEventListener('abort', waiter.onAbort);
         }
@@ -717,19 +643,6 @@ export class VirtualBrowserSession {
   }
 
   #touch(): void {
-    this.#clearIdleTimer();
-    if (this.#idleMinutes <= 0) return;
-    const timer = setTimeout(() => {
-      void this.stop().catch(() => undefined);
-    }, this.#idleMinutes * 60_000);
-    timer.unref?.();
-    this.#idleTimer = timer;
-  }
-
-  #clearIdleTimer(): void {
-    if (this.#idleTimer !== null) {
-      clearTimeout(this.#idleTimer);
-      this.#idleTimer = null;
-    }
+    this.#idle.touch();
   }
 }

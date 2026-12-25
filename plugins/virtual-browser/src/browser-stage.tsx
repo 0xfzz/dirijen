@@ -2,16 +2,17 @@ import { ChoiceChipGroup, EmptyState, MediaFrame, MediaStage } from '@dirijen/we
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Browser, SpinnerGap } from '@phosphor-icons/react';
 import type { KeyboardEventHandler, PointerEventHandler, RefObject } from 'react';
-import type { BrowserStatus } from './shared.ts';
+import type { BrowserStatus, VirtualBrowserSettings } from './shared.ts';
 
-const QUICK_PICKS = [
-  'http://localhost:3000/',
-  'http://localhost:5173/',
-  'http://localhost:8080/',
-  'http://127.0.0.1:8788/',
-] as const;
+const QUICK_PICKS = ['http://localhost:5173/', 'http://localhost:8080/'] as const;
+
+function quickPicksFor(settings: Required<VirtualBrowserSettings>): string[] {
+  const candidates = [settings.defaultUrl, ...QUICK_PICKS, `http://127.0.0.1:${settings.hostPort}/`];
+  return [...new Set(candidates.filter((candidate) => candidate.trim() !== ''))];
+}
 
 export interface BrowserStageProps {
+  readonly settings: Required<VirtualBrowserSettings>;
   readonly running: boolean;
   readonly busy: boolean;
   readonly frameSrc: string | null;
@@ -29,6 +30,7 @@ export interface BrowserStageProps {
 }
 
 export function BrowserStage({
+  settings,
   running,
   busy,
   frameSrc,
@@ -114,10 +116,12 @@ export function BrowserStage({
                 selectedId=""
                 onSelect={onQuickPick}
                 className="justify-center"
-                items={(history.length > 0 ? history.slice(0, 5) : QUICK_PICKS).map((quickPick) => ({
-                  id: quickPick,
-                  label: quickPick.replace(/^https?:\/\//, '').replace(/\/$/, ''),
-                }))}
+                items={(history.length > 0 ? history.slice(0, 5) : quickPicksFor(settings)).map(
+                  (quickPick) => ({
+                    id: quickPick,
+                    label: quickPick.replace(/^https?:\/\//, '').replace(/\/$/, ''),
+                  }),
+                )}
               />
             )
           }

@@ -1,24 +1,27 @@
-import { clamp } from '@dirijen/web-sdk';
+import { DEFAULT_WEB_PORT } from '@dirijen/platform/config';
+import {
+  clampNumber,
+  DEFAULT_PLUGIN_IDLE_MINUTES,
+  MAX_PLUGIN_IDLE_MINUTES,
+  type PluginMediaState,
+  type PluginMediaStatus,
+} from '@dirijen/plugin-annotation';
+import { clamp, isRecord } from '@dirijen/web-sdk';
 
 export const PLUGIN_ID = 'virtual-browser';
 export const PAGE_PATH = '/browser';
 export const COMMAND_OPEN_ID = 'virtual-browser.open';
-export const DEFAULT_TARGET_URL = 'http://localhost:3000/';
-export const DEFAULT_VIEWPORT = { width: 1280, height: 800 } as const;
-export const MAX_VIEWPORT_WIDTH = 2560;
-export const MAX_VIEWPORT_HEIGHT = 1600;
-export const MIN_VIEWPORT_WIDTH = 320;
-export const MIN_VIEWPORT_HEIGHT = 240;
 export const MAX_HISTORY_ENTRIES = 24;
+export const DEFAULT_SEARCH_URL_TEMPLATE = 'https://duckduckgo.com/?q={query}';
 
-export type BrowserState = 'stopped' | 'starting' | 'running' | 'error';
+export type BrowserState = PluginMediaState;
 
 export interface BrowserViewport {
   readonly width: number;
   readonly height: number;
 }
 
-export interface BrowserStatus {
+export interface BrowserStatus extends PluginMediaStatus {
   readonly state: BrowserState;
   readonly url: string;
   readonly title: string;
@@ -48,37 +51,80 @@ export interface BrowserScreenshotResponse {
   readonly capturedAt: number;
 }
 
-/** Semantic input the client forwards; the server translates to CDP Input events. */
-export type BrowserInputEvent =
-  | {
-      readonly type: 'mouse';
-      readonly action: 'move' | 'down' | 'up';
-      readonly x: number;
-      readonly y: number;
-      readonly button?: 'left' | 'middle' | 'right';
-      readonly clickCount?: number;
-    }
-  | {
-      readonly type: 'wheel';
-      readonly x: number;
-      readonly y: number;
-      readonly deltaX: number;
-      readonly deltaY: number;
-    }
-  | {
-      readonly type: 'key';
-      readonly key: string;
-      readonly control?: boolean;
-      readonly alt?: boolean;
-      readonly meta?: boolean;
-      readonly shift?: boolean;
-    }
-  | { readonly type: 'text'; readonly text: string };
+export type {
+  BrowserInputContext,
+  BrowserInputEvent,
+  BrowserInputType,
+  BrowserKeyInput,
+  BrowserMouseInput,
+  BrowserTextInput,
+  BrowserWheelInput,
+} from './input-specs.ts';
+export {
+  applyBrowserInput,
+  BROWSER_INPUT_TYPES,
+  browserInputEnvelopeSchema,
+  encodeBrowserInput,
+  INPUT_SPECS,
+  parseBrowserInput,
+} from './input-specs.ts';
 
 export interface ViewportPreset extends BrowserViewport {
   readonly id: string;
   readonly label: string;
 }
+
+export const BROWSER_CLIENT_TIMING = {
+  framePollTimeoutMs: 12_000,
+  runningFramePollDelayMs: 100,
+  idleFramePollDelayMs: 1_500,
+  errorPollDelayMs: 2_000,
+  moveThrottleMs: 40,
+  doubleEscapeMs: 800,
+} as const;
+
+export const BROWSER_SERVER_TIMING = {
+  frameDefaultTimeoutMs: 12_000,
+  frameMaxTimeoutMs: 25_000,
+} as const;
+
+export interface VirtualBrowserSettings {
+  readonly defaultUrl?: string;
+  readonly executablePath?: string;
+  readonly viewportWidth?: number;
+  readonly viewportHeight?: number;
+  readonly idleMinutes?: number;
+  readonly searchUrlTemplate?: string;
+  readonly hostPort?: number;
+}
+
+/**
+ * Single typed settings spec for virtual-browser. Defaults/ranges are
+ * parity-tested against `dirijen.plugin.json` and consumed by
+ * `normalizeSettings`; the host port default derives from platform config.
+ */
+export const VIRTUAL_BROWSER_SETTINGS_SPEC = {
+  defaultUrl: { type: 'string', default: 'http://localhost:3000/' },
+  executablePath: { type: 'string', default: '' },
+  viewportWidth: { type: 'number', default: 1280, minimum: 320, maximum: 2560, integer: true },
+  viewportHeight: { type: 'number', default: 800, minimum: 240, maximum: 1600, integer: true },
+  idleMinutes: {
+    type: 'number',
+    default: DEFAULT_PLUGIN_IDLE_MINUTES,
+    minimum: 0,
+    maximum: MAX_PLUGIN_IDLE_MINUTES,
+    integer: true,
+  },
+  searchUrlTemplate: { type: 'string', default: DEFAULT_SEARCH_URL_TEMPLATE },
+  hostPort: { type: 'number', default: DEFAULT_WEB_PORT, minimum: 1, maximum: 65535, integer: true },
+} as const;
+
+export const DEFAULT_TARGET_URL = VIRTUAL_BROWSER_SETTINGS_SPEC.defaultUrl.default;
+export const DEFAULT_VIEWPORT = {
+  width: VIRTUAL_BROWSER_SETTINGS_SPEC.viewportWidth.default,
+  height: VIRTUAL_BROWSER_SETTINGS_SPEC.viewportHeight.default,
+} as const;
+export const DEFAULT_HOST_PORT = VIRTUAL_BROWSER_SETTINGS_SPEC.hostPort.default;
 
 export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
   { id: 'desktop', label: 'Desktop · 1280×800', width: 1280, height: 800 },
@@ -87,42 +133,86 @@ export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
   { id: 'mobile', label: 'Mobile · 390×844', width: 390, height: 844 },
 ];
 
-export interface VirtualBrowserSettings {
-  readonly defaultUrl?: string;
-  readonly executablePath?: string;
-  readonly viewportWidth?: number;
-  readonly viewportHeight?: number;
-  readonly idleMinutes?: number;
-}
-
 export function clampViewport(width: number, height: number): BrowserViewport {
-  const rounded = (value: number, fallback: number, min: number, max: number): number =>
-    Math.round(clamp(Number.isFinite(value) ? value : fallback, min, max));
+  const spec = VIRTUAL_BROWSER_SETTINGS_SPEC;
   return {
-    width: rounded(width, DEFAULT_VIEWPORT.width, MIN_VIEWPORT_WIDTH, MAX_VIEWPORT_WIDTH),
-    height: rounded(height, DEFAULT_VIEWPORT.height, MIN_VIEWPORT_HEIGHT, MAX_VIEWPORT_HEIGHT),
+    width: clampNumber(
+      width,
+      spec.viewportWidth.default,
+      spec.viewportWidth.minimum,
+      spec.viewportWidth.maximum,
+      {
+        integer: true,
+      },
+    ),
+    height: clampNumber(
+      height,
+      spec.viewportHeight.default,
+      spec.viewportHeight.minimum,
+      spec.viewportHeight.maximum,
+      { integer: true },
+    ),
   };
 }
 
+/** Validate a search URL template (`{query}` placeholder); empty disables search. */
+export function validateSearchUrlTemplate(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return '';
+  if (!trimmed.includes('{query}')) return null;
+  try {
+    const candidate = new URL(trimmed.replaceAll('{query}', 'test'));
+    if (candidate.protocol !== 'http:' && candidate.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+  return trimmed;
+}
+
+/** Build the configured web-search URL for free-form input, or `null` when disabled. */
+export function searchUrlFor(template: string, query: string): string | null {
+  const validated = validateSearchUrlTemplate(template);
+  if (validated === null || validated === '') return null;
+  return validated.replaceAll('{query}', encodeURIComponent(query));
+}
+
 export function normalizeSettings(raw: unknown): Required<VirtualBrowserSettings> {
-  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const record = isRecord(raw) ? raw : {};
+  const spec = VIRTUAL_BROWSER_SETTINGS_SPEC;
   const viewport = clampViewport(
-    typeof record['viewportWidth'] === 'number' ? record['viewportWidth'] : DEFAULT_VIEWPORT.width,
-    typeof record['viewportHeight'] === 'number' ? record['viewportHeight'] : DEFAULT_VIEWPORT.height,
+    typeof record['viewportWidth'] === 'number' ? record['viewportWidth'] : spec.viewportWidth.default,
+    typeof record['viewportHeight'] === 'number' ? record['viewportHeight'] : spec.viewportHeight.default,
   );
-  const idleMinutes =
-    typeof record['idleMinutes'] === 'number' && Number.isFinite(record['idleMinutes'])
-      ? Math.min(24 * 60, Math.max(0, Math.round(record['idleMinutes'])))
-      : 10;
+  const defaultUrlValidation =
+    typeof record['defaultUrl'] === 'string' ? validateNavigationUrl(record['defaultUrl']) : undefined;
+  const defaultUrl = defaultUrlValidation?.ok ? defaultUrlValidation.url : spec.defaultUrl.default;
+  const rawSearch = record['searchUrlTemplate'];
+  const searchUrlTemplate =
+    typeof rawSearch === 'string'
+      ? rawSearch.trim() === ''
+        ? ''
+        : (validateSearchUrlTemplate(rawSearch) ?? spec.searchUrlTemplate.default)
+      : spec.searchUrlTemplate.default;
   return {
-    defaultUrl:
-      typeof record['defaultUrl'] === 'string' && validateNavigationUrl(record['defaultUrl']).ok
-        ? (validateNavigationUrl(record['defaultUrl']) as { url: string }).url
-        : DEFAULT_TARGET_URL,
+    defaultUrl,
     executablePath: typeof record['executablePath'] === 'string' ? record['executablePath'].trim() : '',
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
-    idleMinutes,
+    idleMinutes: clampNumber(
+      record['idleMinutes'],
+      spec.idleMinutes.default,
+      spec.idleMinutes.minimum,
+      spec.idleMinutes.maximum,
+      { integer: true },
+    ),
+    searchUrlTemplate,
+    hostPort: clampNumber(
+      record['hostPort'],
+      spec.hostPort.default,
+      spec.hostPort.minimum,
+      spec.hostPort.maximum,
+      { integer: true },
+    ),
   };
 }
 
@@ -192,13 +282,17 @@ export function validateNavigationUrl(input: string): NavigationValidation {
 /**
  * Turn free-form address-bar text into a navigable URL: bare hosts and
  * `localhost:5173`-style input gain `http://`, multi-word input becomes a
- * web search, and anything else is validated as-is.
+ * configured web search (or `null` when disabled), and anything else is
+ * validated as-is.
  */
-export function normalizeTargetUrl(input: string): string | null {
+export function normalizeTargetUrl(
+  input: string,
+  options: { readonly searchUrlTemplate?: string | undefined } = {},
+): string | null {
   const text = input.trim();
   if (text === '') return null;
   if (/\s/.test(text)) {
-    return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+    return searchUrlFor(options.searchUrlTemplate ?? DEFAULT_SEARCH_URL_TEMPLATE, text);
   }
   const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`;
   const validated = validateNavigationUrl(candidate);

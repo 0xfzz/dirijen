@@ -26,6 +26,7 @@ import { VIEWPORT_PRESETS } from './shared.ts';
 
 export interface BrowserToolbarProps {
   readonly variant: 'page' | 'panel';
+  readonly placeholderUrl: string;
   readonly running: boolean;
   readonly busy: boolean;
   readonly annotationBusy: boolean;
@@ -51,6 +52,7 @@ export interface BrowserToolbarProps {
 
 export function BrowserToolbar({
   variant,
+  placeholderUrl,
   running,
   busy,
   annotationBusy,
@@ -109,7 +111,7 @@ export function BrowserToolbar({
         onChange={(event) => onAddressChange(event.target.value)}
         onFocus={onAddressFocus}
         onBlur={onAddressBlur}
-        placeholder="http://localhost:5173"
+        placeholder={placeholderUrl}
         aria-label="Address"
         size="sm"
         spellCheck={false}

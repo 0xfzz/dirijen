@@ -11,7 +11,7 @@ import { BrowserAnnotationEditor } from './annotation/editor.tsx';
 import { useBrowserAnnotation } from './browser-annotation.ts';
 import { BrowserStage } from './browser-stage.tsx';
 import { BrowserToolbar } from './browser-toolbar.tsx';
-import { PAGE_PATH } from './shared.ts';
+import { PAGE_PATH, PLUGIN_ID } from './shared.ts';
 import { useBrowserInput } from './use-browser-input.ts';
 import { useBrowserSession } from './use-browser-session.ts';
 
@@ -47,6 +47,7 @@ export function BrowserView({
     busy,
     error,
     history,
+    settings,
     running,
     currentViewport,
     presetValue,
@@ -67,7 +68,7 @@ export function BrowserView({
     openAnnotationEditor,
     attachAnnotation,
     closeAnnotation,
-  } = useBrowserAnnotation({ apiCall, statusState: status?.state, busy });
+  } = useBrowserAnnotation({ statusState: status?.state, busy });
   const annotationOpen = annotation !== null;
 
   const input = useBrowserInput({
@@ -94,6 +95,7 @@ export function BrowserView({
   const toolbar = (
     <BrowserToolbar
       variant={variant}
+      placeholderUrl={settings.defaultUrl}
       running={running}
       busy={busy}
       annotationBusy={annotationBusy}
@@ -173,6 +175,7 @@ export function BrowserView({
 
   const stage = (
     <BrowserStage
+      settings={settings}
       running={running}
       busy={busy}
       frameSrc={frameSrc}
@@ -207,7 +210,7 @@ export function BrowserView({
   if (!isPage) {
     return (
       <div
-        data-slot="virtual-browser"
+        data-slot={PLUGIN_ID}
         data-variant="panel"
         className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
       >
@@ -223,7 +226,7 @@ export function BrowserView({
   return (
     <StandalonePageTemplate
       layout="workbench"
-      slot="virtual-browser"
+      slot={PLUGIN_ID}
       title="Virtual Browser"
       description="Headless Chromium on this host — reaches the host's localhost even when Dirijen is opened remotely."
       icon={<Browser size={18} aria-hidden="true" />}

@@ -1,24 +1,35 @@
-import { annotationPromptReferenceKind } from '@dirijen/plugin-annotation';
+import { registerAnnotationPromptReferenceKind } from '@dirijen/plugin-annotation';
 import {
   createPluginApp,
   guardPluginRoute,
   HttpError,
   mountPluginRoutes,
+  type PluginHostPorts,
   type PluginServerContext,
   parseJsonBody,
   parseOptionalIntQuery,
   v,
 } from '@dirijen/web-sdk/server';
 import { VirtualBrowserSession } from './browser-session.ts';
+import { browserInputEnvelopeSchema, parseBrowserInput } from './input-specs.ts';
 import {
-  type BrowserInputEvent,
+  BROWSER_SERVER_TIMING,
   normalizeSettings,
   PLUGIN_ID,
   type VirtualBrowserSettings,
   validateNavigationUrl,
 } from './shared.ts';
 
-const session = new VirtualBrowserSession();
+/** One session per activation context; disposed in `onStop(ctx)`. */
+const sessions = new WeakMap<PluginServerContext, VirtualBrowserSession>();
+const promptKindRegistrations = new WeakMap<PluginServerContext, () => void>();
+
+function hostPortsFor(ctx: PluginServerContext): PluginHostPorts {
+  if (ctx.host === undefined) {
+    throw new HttpError(500, 'INTERNAL', 'virtual-browser requires capability-gated host ports');
+  }
+  return ctx.host;
+}
 
 const openBody = v.object({
   url: v.optional(v.string()),
@@ -27,67 +38,25 @@ const openBody = v.object({
 });
 const navigateBody = v.object({ url: v.string() });
 const viewportBody = v.object({ width: v.number(), height: v.number() });
-const inputBody = v.object({
-  type: v.picklist(['mouse', 'wheel', 'key', 'text']),
-  action: v.optional(v.picklist(['move', 'down', 'up'])),
-  x: v.optional(v.number()),
-  y: v.optional(v.number()),
-  deltaX: v.optional(v.number()),
-  deltaY: v.optional(v.number()),
-  button: v.optional(v.picklist(['left', 'middle', 'right'])),
-  clickCount: v.optional(v.number()),
-  key: v.optional(v.string()),
-  text: v.optional(v.string()),
-  control: v.optional(v.boolean()),
-  alt: v.optional(v.boolean()),
-  meta: v.optional(v.boolean()),
-  shift: v.optional(v.boolean()),
-});
+const inputEnvelopeSchema = browserInputEnvelopeSchema(v);
 
 function settingsOf(ctx: PluginServerContext): Required<VirtualBrowserSettings> {
   return normalizeSettings(ctx.scopedDb.settings());
 }
 
-function toInputEvent(body: v.InferOutput<typeof inputBody>): BrowserInputEvent {
-  switch (body.type) {
-    case 'mouse':
-      return {
-        type: 'mouse',
-        action: body.action ?? 'move',
-        x: body.x ?? 0,
-        y: body.y ?? 0,
-        ...(body.button !== undefined ? { button: body.button } : {}),
-        ...(body.clickCount !== undefined ? { clickCount: body.clickCount } : {}),
-      };
-    case 'wheel':
-      return {
-        type: 'wheel',
-        x: body.x ?? 0,
-        y: body.y ?? 0,
-        deltaX: body.deltaX ?? 0,
-        deltaY: body.deltaY ?? 0,
-      };
-    case 'key':
-      if (body.key === undefined || body.key === '')
-        throw new HttpError(400, 'INVALID_BODY', 'key input requires a key');
-      return {
-        type: 'key',
-        key: body.key,
-        ...(body.control === true ? { control: true } : {}),
-        ...(body.alt === true ? { alt: true } : {}),
-        ...(body.meta === true ? { meta: true } : {}),
-        ...(body.shift === true ? { shift: true } : {}),
-      };
-    case 'text':
-      return { type: 'text', text: body.text ?? '' };
-  }
-}
-
 export function onLoad(ctx: PluginServerContext) {
-  ctx.promptReferences.register(annotationPromptReferenceKind);
+  promptKindRegistrations.get(ctx)?.();
+  promptKindRegistrations.set(ctx, registerAnnotationPromptReferenceKind(ctx.promptReferences));
 }
 
-export function onStart(ctx: PluginServerContext) {
+export async function onStart(ctx: PluginServerContext) {
+  const previous = sessions.get(ctx);
+  if (previous !== undefined) await previous.stop().catch(() => undefined);
+  const session = new VirtualBrowserSession(
+    hostPortsFor(ctx),
+    ctx.log === undefined ? undefined : (message) => ctx.log?.info(message),
+  );
+  sessions.set(ctx, session);
   const app = createPluginApp({
     onError: (error) => ctx.log?.error('virtual browser route failed', { error }),
   });
@@ -154,21 +123,23 @@ export function onStart(ctx: PluginServerContext) {
   });
 
   app.post('/input', async (c) => {
-    const body = await parseJsonBody(c, inputBody);
-    const event = toInputEvent(body);
+    const body = await parseJsonBody(c, inputEnvelopeSchema);
+    const parsed = parseBrowserInput(v, body);
+    if (!parsed.ok) throw new HttpError(400, 'INVALID_BODY', parsed.error);
     if (session.getStatus().state !== 'running') {
       throw new HttpError(409, 'CONFLICT', 'Virtual browser is not running.');
     }
     await guardPluginRoute(async () => {
-      await session.applyInput(event);
+      await session.applyInput(parsed.event);
     });
     return c.json({ ok: true });
   });
 
   app.get('/frame', async (c) => {
     const after = parseOptionalIntQuery(c.req.query('after'), 'after') ?? 0;
-    const timeoutRaw = parseOptionalIntQuery(c.req.query('timeout'), 'timeout') ?? 12_000;
-    const timeout = Math.min(25_000, Math.max(0, timeoutRaw));
+    const timeoutRaw =
+      parseOptionalIntQuery(c.req.query('timeout'), 'timeout') ?? BROWSER_SERVER_TIMING.frameDefaultTimeoutMs;
+    const timeout = Math.min(BROWSER_SERVER_TIMING.frameMaxTimeoutMs, Math.max(0, timeoutRaw));
     const frame = await session.waitForFrame(after, timeout, c.req.raw.signal);
     return c.json(frame);
   });
@@ -176,8 +147,13 @@ export function onStart(ctx: PluginServerContext) {
   mountPluginRoutes(ctx, PLUGIN_ID, app, { label: 'virtual browser' });
 }
 
-export async function onStop() {
-  await session.stop();
+export async function onStop(ctx?: PluginServerContext) {
+  if (ctx === undefined) return;
+  promptKindRegistrations.get(ctx)?.();
+  promptKindRegistrations.delete(ctx);
+  const session = sessions.get(ctx);
+  sessions.delete(ctx);
+  await session?.stop();
 }
 
 export default { onLoad, onStart, onStop };

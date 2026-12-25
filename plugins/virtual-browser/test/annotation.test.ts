@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  commitBrowserAnnotationHistory,
-  createBrowserAnnotationHistory,
-  hitTestBrowserAnnotationMarks,
+  annotationReferenceInfoOf,
+  commitAnnotationHistory,
+  createAnnotationHistory,
+  hitTestAnnotationMarks,
   mapDisplayPointToSource,
-  normalizeBrowserAnnotationMark,
+  normalizeAnnotationMark,
   rectangleFromPoints,
-  redoBrowserAnnotationHistory,
-  translateBrowserAnnotationMark,
-  undoBrowserAnnotationHistory,
-} from '../src/annotation/geometry.ts';
+  redoAnnotationHistory,
+  translateAnnotationMark,
+  undoAnnotationHistory,
+} from '@dirijen/plugin-annotation';
 import {
   type BrowserAnnotationAttachment,
   type BrowserAnnotationSnapshot,
@@ -19,7 +20,6 @@ import {
   describeBrowserAnnotationMark,
   renderBrowserAnnotationContext,
 } from '../src/annotation/types.ts';
-import { annotationReferenceInfoOf } from '@dirijen/plugin-annotation';
 
 const attachment: BrowserAnnotationAttachment = {
   id: 'att_123',
@@ -54,7 +54,7 @@ test('browser annotation geometry maps contained coordinates and clamps marks', 
     }),
     { x: 400, y: 0 },
   );
-  const rect = normalizeBrowserAnnotationMark(
+  const rect = normalizeAnnotationMark(
     {
       id: 'r1',
       type: 'rect',
@@ -79,7 +79,7 @@ test('browser annotation geometry maps contained coordinates and clamps marks', 
     strokeWidth: 1,
     note: 'clipped',
   });
-  const moved = translateBrowserAnnotationMark(rect, 10, -20);
+  const moved = translateAnnotationMark(rect, 10, -20);
   assert.equal(moved.type, 'rect');
   if (moved.type === 'rect') {
     assert.equal(moved.x, 190);
@@ -93,8 +93,8 @@ test('browser annotation geometry maps contained coordinates and clamps marks', 
     color: 'blue' as const,
     strokeWidth: 3,
   };
-  assert.equal(hitTestBrowserAnnotationMarks([arrow], { x: 50, y: 14 })?.id, 'a1');
-  assert.equal(hitTestBrowserAnnotationMarks([arrow], { x: 50, y: 60 }), null);
+  assert.equal(hitTestAnnotationMarks([arrow], { x: 50, y: 14 })?.id, 'a1');
+  assert.equal(hitTestAnnotationMarks([arrow], { x: 50, y: 60 }), null);
   assert.deepEqual(rectangleFromPoints({ x: 10, y: 20 }, { x: -5, y: 4 }), {
     x: -5,
     y: 4,
@@ -104,19 +104,19 @@ test('browser annotation geometry maps contained coordinates and clamps marks', 
 });
 
 test('browser annotation history supports bounded undo and redo', () => {
-  let history = createBrowserAnnotationHistory<readonly string[]>([]);
-  history = commitBrowserAnnotationHistory(history, ['a'], 2);
-  history = commitBrowserAnnotationHistory(history, ['a', 'b'], 2);
-  history = commitBrowserAnnotationHistory(history, ['a', 'b', 'c'], 2);
+  let history = createAnnotationHistory<readonly string[]>([]);
+  history = commitAnnotationHistory(history, ['a'], 2);
+  history = commitAnnotationHistory(history, ['a', 'b'], 2);
+  history = commitAnnotationHistory(history, ['a', 'b', 'c'], 2);
   assert.deepEqual(history.past, [['a'], ['a', 'b']]);
-  history = undoBrowserAnnotationHistory(history);
+  history = undoAnnotationHistory(history);
   assert.deepEqual(history.present, ['a', 'b']);
-  history = undoBrowserAnnotationHistory(history);
-  history = undoBrowserAnnotationHistory(history);
+  history = undoAnnotationHistory(history);
+  history = undoAnnotationHistory(history);
   assert.deepEqual(history.present, ['a']);
-  history = redoBrowserAnnotationHistory(history);
+  history = redoAnnotationHistory(history);
   assert.deepEqual(history.present, ['a', 'b']);
-  history = commitBrowserAnnotationHistory(history, ['a', 'd'], 2);
+  history = commitAnnotationHistory(history, ['a', 'd'], 2);
   assert.deepEqual(history.future, []);
 });
 

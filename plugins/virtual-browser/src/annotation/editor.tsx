@@ -2,24 +2,23 @@
  * Browser wrapper around the optional generic annotation editor toolkit.
  */
 import {
-  type AnnotationApplyInput,
+  ANNOTATION_CANVAS_CLASS,
   AnnotationEditor,
   type AnnotationEditorProps,
 } from '@dirijen/plugin-annotation';
+import { PLUGIN_ID } from '../shared.ts';
 import type { BrowserAnnotationTarget } from './types.ts';
 
-export type BrowserAnnotationApplyInput = AnnotationApplyInput<BrowserAnnotationTarget, 'virtual-browser'>;
-
 export type BrowserAnnotationEditorProps = Omit<
-  AnnotationEditorProps<BrowserAnnotationTarget, 'virtual-browser'>,
+  AnnotationEditorProps<BrowserAnnotationTarget, typeof PLUGIN_ID>,
   'surface' | 'header' | 'canvasDataSlot' | 'canvasAriaLabel' | 'canvasClassName'
 >;
 
 export function BrowserAnnotationEditor(props: BrowserAnnotationEditorProps) {
   return (
-    <AnnotationEditor<BrowserAnnotationTarget, 'virtual-browser'>
+    <AnnotationEditor<BrowserAnnotationTarget, typeof PLUGIN_ID>
       {...props}
-      surface="virtual-browser"
+      surface={PLUGIN_ID}
       header={(target) => ({
         heading: 'Annotate browser screenshot',
         metaTitle: target.url,
@@ -27,7 +26,7 @@ export function BrowserAnnotationEditor(props: BrowserAnnotationEditorProps) {
       })}
       canvasDataSlot="browser-annotation-canvas"
       canvasAriaLabel="Annotated browser screenshot canvas"
-      canvasClassName="virtual-browser-annotation-canvas"
+      canvasClassName={ANNOTATION_CANVAS_CLASS}
     />
   );
 }
