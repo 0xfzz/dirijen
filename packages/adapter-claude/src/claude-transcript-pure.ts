@@ -423,5 +423,12 @@ export function parseClaudeTranscript(text: string, sessionId: string): ParsedCl
     if (typeof message['model'] === 'string' && message['model'] !== '') out.model = message['model'];
     messages.push(out);
   }
+  // Orphaned tool_use entries from an interrupted session never received a
+  // tool_result; settle them so reopened history does not spin forever.
+  for (const entryCall of toolById.values()) {
+    if (entryCall.block.status === 'in_progress') {
+      entryCall.block.status = 'declined';
+    }
+  }
   return { messages, artifacts, compactSummary };
 }
