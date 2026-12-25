@@ -32,32 +32,13 @@ interface PanelLauncherProps {
 }
 
 /**
- * Calm header toggle controls for the right inspector panel: direct `Files`
- * and `Changes` shortcuts on desktop plus the single `Inspector` toggle button.
- * Full panel tab switching (`Files`, `Changes`, `Details`, `Tools`, `Logs`, and
- * plugin panels) lives inside `DetailPanel`'s own header.
+ * Stable header toggle control for the right inspector panel. Keeps a single
+ * calm anchor button so opening/closing the inspector never shifts controls
+ * under the pointer; full panel switching lives in `DetailPanel`'s vertical rail.
  */
-export function PanelLauncher({
-  hasSession,
-  activePanel,
-  waitingCount = 0,
-  compact = false,
-  registry: explicitRegistry,
-  onToggle,
-}: PanelLauncherProps) {
-  const liveRegistry = useInspectorPanelRegistry();
-  const registry = explicitRegistry ?? liveRegistry;
+export function PanelLauncher({ activePanel, waitingCount = 0, onToggle }: PanelLauncherProps) {
   const inspectorOpen = activePanel !== null;
   const inspectorTarget: RightPanelId = activePanel ?? 'overview';
-
-  // Pins are declared by the panels themselves (`pin` on the plugin spec), so a
-  // plugin can add a header shortcut without this component learning its id.
-  const pins =
-    hasSession && !inspectorOpen
-      ? [...registry.plugins]
-          .filter((panel) => panel.pin !== undefined && (!panel.sessionOnly || hasSession))
-          .sort((a, b) => (a.pin?.order ?? 0) - (b.pin?.order ?? 0))
-      : [];
 
   return (
     <div
@@ -66,34 +47,6 @@ export function PanelLauncher({
       aria-label="Right panel controls"
       data-ui="panel-launcher"
     >
-      {pins.map((panel) => (
-        <span key={panel.id} className={compact ? panel.pin?.compactClassName : panel.pin?.className}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={panel.ariaLabel}
-                aria-pressed={activePanel === panel.id}
-                data-ui="panel-launcher-pin-btn"
-                data-panel-id={panel.id}
-                onClick={() => onToggle(panel.id)}
-                className={cn(
-                  'size-7 rounded-md touch-or-compact:size-9',
-                  activePanel === panel.id
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {panel.renderIcon(15)}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{panel.title}</TooltipContent>
-          </Tooltip>
-        </span>
-      ))}
-
       <Tooltip>
         <TooltipTrigger asChild>
           <Button

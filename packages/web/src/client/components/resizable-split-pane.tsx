@@ -92,8 +92,18 @@ export function ResizableSplitPane({
   );
 
   useEffect(() => {
-    setSavedPrimaryPct(loadPrimaryPct(storageKey, minPrimaryPct, effectiveMaxPrimary));
-  }, [effectiveMaxPrimary, minPrimaryPct, storageKey]);
+    const loaded = loadPrimaryPct(storageKey, minPrimaryPct, effectiveMaxPrimary);
+    setSavedPrimaryPct(loaded);
+    const nextPrimary = clampPct(loaded ?? defaultPrimaryPct, minPrimaryPct, effectiveMaxPrimary);
+    try {
+      groupRef.current?.setLayout({
+        primary: nextPrimary,
+        secondary: Math.round((100 - nextPrimary) * 100) / 100,
+      });
+    } catch {
+      // Ignore if unmounted or not yet registered.
+    }
+  }, [defaultPrimaryPct, effectiveMaxPrimary, groupRef, minPrimaryPct, storageKey]);
 
   const activePrimaryPct = clampPct(savedPrimaryPct ?? defaultPrimaryPct, minPrimaryPct, effectiveMaxPrimary);
 

@@ -1,6 +1,7 @@
 import {
   Alert,
   AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Card,
@@ -85,7 +86,10 @@ export function BadgeAlertCardSection() {
           }
         >
           <WarningCircle size={15} aria-hidden="true" />
-          <AlertDescription>Strip warning alert.</AlertDescription>
+          <div className="min-w-0 flex-1">
+            <AlertTitle>Attention needed</AlertTitle>
+            <AlertDescription>Strip warning alert.</AlertDescription>
+          </div>
         </Alert>
       </div>
 

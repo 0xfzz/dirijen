@@ -455,6 +455,7 @@ function RawJsonControl({
         aria-invalid={rawJsonError !== null ? true : undefined}
         aria-required={fieldControl?.['aria-required']}
         variant="mono"
+        spellCheck={false}
         value={raw}
         required
         onChange={(event) => onRawChange(event.target.value)}

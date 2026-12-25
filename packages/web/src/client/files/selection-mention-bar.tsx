@@ -38,7 +38,7 @@ export function SelectionMentionBar({
   if (reference === null) return null;
 
   const rootClassName = floating
-    ? 'fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-(--z-popover) flex items-center justify-between gap-2 rounded-xl border border-border bg-popover/95 px-3 py-2 text-popover-foreground shadow-elev-3 backdrop-blur-md'
+    ? 'fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-(--z-popover) flex items-center justify-between gap-2 rounded-xl border border-border bg-popover px-3 py-2 text-popover-foreground shadow-elev-3'
     : 'flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-2.5 py-1.5 shadow-elev-1';
 
   return (

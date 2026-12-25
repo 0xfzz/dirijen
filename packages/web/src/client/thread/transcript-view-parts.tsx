@@ -27,6 +27,7 @@ export function TranscriptEarlierControls({
   if (!visible) return null;
   const showEarlierButton = !isVirtual && hiddenCount > 0 && !loadingOlder;
   const showLoadButton = (hasOlder || loadingOlder) && !showEarlierButton;
+  if (!showEarlierButton && !showLoadButton) return null;
   return (
     // Fixed-height sticky slot: swapping between Show earlier / Load earlier /
     // Loading earlier never changes message geometry or steals button focus.
@@ -43,7 +44,7 @@ export function TranscriptEarlierControls({
           variant="outline"
           size="sm"
           onClick={showEarlier}
-          className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs touch-or-compact:min-h-9"
+          className="pointer-events-auto bg-card shadow-elev-1 touch-or-compact:min-h-9"
         >
           {`Show earlier messages (${hiddenCount} older)`}
         </Button>
@@ -56,7 +57,7 @@ export function TranscriptEarlierControls({
           onClick={onLoadOlder}
           disabled={loadingOlder || onLoadOlder === undefined}
           aria-busy={loadingOlder}
-          className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs touch-or-compact:min-h-9"
+          className="pointer-events-auto bg-card shadow-elev-1 touch-or-compact:min-h-9"
         >
           {loadingOlder ? (
             <>
@@ -131,12 +132,15 @@ export function TranscriptVirtualBody({
   messages,
   virtualWindow,
   resolveAttachmentUrl,
+  busy = false,
 }: {
   virtualBodyRef: RefObject<HTMLDivElement | null>;
   messages: readonly Message[];
   virtualWindow: VirtualWindow;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
+  busy?: boolean | undefined;
 }) {
+  const lastIndex = messages.length - 1;
   return (
     // Virtual body: spacers carry the unmounted rows' estimated / measured
     // heights; each mounted row wrapper carries the fixed gap (ROW_GAP_PX
@@ -147,11 +151,20 @@ export function TranscriptVirtualBody({
       {virtualWindow.topSpacerPx > 0 ? (
         <div aria-hidden="true" data-virtual-spacer="top" style={{ height: virtualWindow.topSpacerPx }} />
       ) : null}
-      {messages.slice(virtualWindow.startIndex, virtualWindow.endIndex).map((message) => (
-        <div key={message.id} data-virtual-row-id={message.id} style={{ marginBottom: ROW_GAP_PX }}>
-          <MessageRow message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
-        </div>
-      ))}
+      {messages.slice(virtualWindow.startIndex, virtualWindow.endIndex).map((message, offset) => {
+        const index = virtualWindow.startIndex + offset;
+        const isLatest = index === lastIndex;
+        return (
+          <div key={message.id} data-virtual-row-id={message.id} style={{ marginBottom: ROW_GAP_PX }}>
+            <MessageRow
+              message={message}
+              resolveAttachmentUrl={resolveAttachmentUrl}
+              live={busy && isLatest}
+              autoOpenFailed={isLatest}
+            />
+          </div>
+        );
+      })}
       {virtualWindow.bottomSpacerPx > 0 ? (
         <div
           aria-hidden="true"

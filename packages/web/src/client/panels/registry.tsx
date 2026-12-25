@@ -1,10 +1,9 @@
 import { inspectorPanelExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import { PluginErrorBoundary, ScrollArea, Skeleton } from '@dirijen/web-sdk/ui';
-import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal, UsersThree } from '@phosphor-icons/react';
+import { PluginErrorBoundary, Skeleton } from '@dirijen/web-sdk/ui';
+import { FolderOpen, GitDiff, Info, Terminal, UsersThree } from '@phosphor-icons/react';
 import { lazy, Suspense, useMemo } from 'react';
 import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
-import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
 import { readPanelSignalSources } from './panel-signals.ts';
 import {
@@ -16,9 +15,6 @@ import {
 
 const LazyFilesPanel = lazy(() => import('@/files/files-panel.tsx').then((m) => ({ default: m.FilesPanel })));
 const LazyGitPanel = lazy(() => import('@/git/git-panel.tsx').then((m) => ({ default: m.GitPanel })));
-const LazySessionControls = lazy(() =>
-  import('../thread/controls/session-controls.tsx').then((m) => ({ default: m.SessionControls })),
-);
 const LazyLogsPanel = lazy(() => import('./logs-panel.tsx').then((m) => ({ default: m.LogsPanel })));
 const LazyAgentsPanel = lazy(() => import('./agents-panel.tsx').then((m) => ({ default: m.AgentsPanel })));
 const LazyOverviewPanel = lazy(() =>
@@ -72,38 +68,18 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     ...getRightPanelMeta('overview'),
     badgeCount: ({ waitingCount }) => waitingCount,
     renderIcon: (size) => <Info size={size} aria-hidden="true" />,
-    renderBody: ({ session, workspace, waiting, onOpenPolicy, onClose }) => (
+    renderBody: ({ session, workspace, messages, waiting, onOpenPolicy, onClose }) => (
       <Suspense fallback={INSPECTOR_LOADING}>
         <LazyOverviewPanel
           session={session}
           workspace={workspace}
+          messages={messages}
           waiting={waiting}
           onOpenPolicy={onOpenPolicy}
           onClose={onClose}
         />
       </Suspense>
     ),
-  },
-  {
-    ...getRightPanelMeta('tools'),
-    renderIcon: (size) => <SlidersHorizontal size={size} aria-hidden="true" />,
-    renderBody: ({ client, session, messages }) =>
-      session === undefined ? (
-        <InspectorNoSessionState
-          panelId="tools"
-          icon={<SlidersHorizontal size={28} aria-hidden="true" />}
-          hint="Select or start a conversation to configure its model, permissions, shell, and tasks."
-        />
-      ) : (
-        <ScrollArea className="h-full">
-          <div className="p-3">
-            {/* Keyed by session: staged values and refusals belong to one conversation. */}
-            <Suspense fallback={INSPECTOR_LOADING}>
-              <LazySessionControls key={session.id} client={client} session={session} messages={messages} />
-            </Suspense>
-          </div>
-        </ScrollArea>
-      ),
   },
   {
     ...getRightPanelMeta('agents'),

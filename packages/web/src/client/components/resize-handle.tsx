@@ -51,6 +51,7 @@ export function ResizeHandle({
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Home' && onResetSizes !== undefined) {
       event.preventDefault();
+      event.stopPropagation();
       onResetSizes();
       return;
     }
@@ -61,6 +62,7 @@ export function ResizeHandle({
     const delta = event.key === decKey ? -step : event.key === incKey ? step : 0;
     if (delta !== 0 && onKeyboardStep(delta)) {
       event.preventDefault();
+      event.stopPropagation();
     }
   };
 
@@ -68,13 +70,14 @@ export function ResizeHandle({
     <Separator
       disableDoubleClick
       aria-label={ariaLabel ?? (vertical ? 'Resize panes vertically' : 'Resize panes horizontally')}
+      data-slot="resize-handle"
       data-ui="pane-separator"
       title={
         onResetSizes !== undefined
           ? 'Drag or use arrow keys (Shift for 10%) to resize · Double-click to reset'
           : 'Drag or use arrow keys to resize'
       }
-      onKeyDown={handleKeyDown}
+      onKeyDownCapture={handleKeyDown}
       onDoubleClick={
         onResetSizes !== undefined
           ? (event) => {

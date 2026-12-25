@@ -9,7 +9,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, Check, Image as ImageIcon } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
 import { DiffStats } from './code-highlight.tsx';
 import { LegacyToolBody, useLegacyToolModel } from './legacy-tool-presenter.tsx';
@@ -41,13 +41,16 @@ interface ToolCardShellProps {
   readonly hasBody: boolean;
   readonly showAsCard: boolean;
   readonly dataFileTool?: string | undefined;
+  readonly live?: boolean | undefined;
+  readonly autoOpenFailed?: boolean | undefined;
+  readonly hasNonZeroExit?: boolean | undefined;
   readonly children?: ReactNode;
 }
 
 /**
  * Shared header/body shell for canonical and legacy tool calls. The group/
  * container chrome stays neutral; failure styling is scoped to the card itself
- * and the failed state auto-opens its error body.
+ * and live/latest-turn failures auto-open their error body.
  */
 function ToolCardShell({
   block,
@@ -60,19 +63,29 @@ function ToolCardShell({
   hasBody,
   showAsCard,
   dataFileTool,
+  live = true,
+  autoOpenFailed = true,
+  hasNonZeroExit = false,
   children,
 }: ToolCardShellProps) {
   const status = toolStatus(block.status);
   const isRunning = block.status === 'in_progress';
   const isFailed = block.status === 'failed';
-  const [open, setOpen] = useState(isFailed);
+  const shouldAutoOpen = isFailed && autoOpenFailed;
+  const [open, setOpen] = useState(shouldAutoOpen);
+  const prevStatusRef = useRef(block.status);
+  const statusChanged = prevStatusRef.current !== block.status;
 
   useEffect(() => {
-    if (isFailed) setOpen(true);
-  }, [isFailed]);
+    prevStatusRef.current = block.status;
+  }, [block.status]);
+
+  useEffect(() => {
+    if (shouldAutoOpen) setOpen(true);
+  }, [shouldAutoOpen]);
 
   return (
-    <LiveAppear live appearKey={block.id} className="min-w-0">
+    <LiveAppear live={live} appearKey={block.id} className="min-w-0">
       <TranscriptBlockCollapsible
         open={hasBody ? open : false}
         onOpenChange={(next) => {
@@ -85,7 +98,7 @@ function ToolCardShell({
         data-operation={operation}
         data-file-tool={dataFileTool}
         data-tool-card={showAsCard ? 'true' : 'false'}
-        defaultOpen={isFailed}
+        defaultOpen={shouldAutoOpen}
       >
         <CollapsibleTrigger
           disabled={!hasBody}
@@ -100,7 +113,10 @@ function ToolCardShell({
           {isRunning ? (
             <span aria-hidden="true" className="ui-progress-sheen pointer-events-none absolute inset-0" />
           ) : null}
-          <span key={block.status} className="ui-status-swap relative inline-flex shrink-0 items-center">
+          <span
+            key={block.status}
+            className={cn('relative inline-flex shrink-0 items-center', statusChanged && 'ui-status-swap')}
+          >
             <StatusGlyph
               tone={status.tone}
               pulse={isRunning}
@@ -126,7 +142,7 @@ function ToolCardShell({
             </span>
           ) : null}
           {metrics}
-          {block.status !== 'ok' ? (
+          {block.status !== 'ok' && !(isFailed && hasNonZeroExit) ? (
             <StatusBadge
               tone={status.tone}
               size="sm"
@@ -188,13 +204,18 @@ function CanonicalMetrics({ model }: { model: CanonicalToolModel }) {
 function CanonicalToolCallView({
   block,
   sessionId,
+  live,
+  autoOpenFailed,
 }: {
   block: ToolCallBlock;
   sessionId?: string | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   const model = useMemo(() => resolveCanonicalToolModel(block, sessionId), [block, sessionId]);
   if (model === undefined) return null;
   const Body = model.presenter.body;
+  const hasNonZeroExit = model.exitCode !== undefined && model.exitCode !== '0';
   return (
     <ToolCardShell
       block={block}
@@ -207,6 +228,9 @@ function CanonicalToolCallView({
       hasBody={model.hasBody}
       showAsCard={model.hasChanges || block.status === 'failed'}
       dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
+      live={live}
+      autoOpenFailed={autoOpenFailed}
+      hasNonZeroExit={hasNonZeroExit}
     >
       <Body {...model.bodyProps} />
     </ToolCardShell>
@@ -216,9 +240,13 @@ function CanonicalToolCallView({
 function LegacyToolCallView({
   block,
   linkedDiffs,
+  live,
+  autoOpenFailed,
 }: {
   block: ToolCallBlock;
   linkedDiffs?: readonly DiffBlock[] | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   const model = useLegacyToolModel(block, linkedDiffs);
   const operation =
@@ -244,6 +272,8 @@ function LegacyToolCallView({
       hasBody={model.hasBody}
       showAsCard={model.showAsCard}
       dataFileTool={model.isFileChange ? (model.primaryChange?.mode ?? 'edit') : undefined}
+      live={live}
+      autoOpenFailed={autoOpenFailed}
     >
       <LegacyToolBody block={block} model={model} />
     </ToolCardShell>
@@ -259,10 +289,14 @@ export function ToolCallBlockView({
   block,
   linkedDiffs,
   sessionId,
+  live = true,
+  autoOpenFailed = true,
 }: {
   block: ToolCallBlock;
   linkedDiffs?: readonly DiffBlock[] | undefined;
   sessionId?: string | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   return (
     <DisplayTarget
@@ -276,9 +310,19 @@ export function ToolCallBlockView({
       }}
       fallback={
         block.activity !== undefined ? (
-          <CanonicalToolCallView block={block} sessionId={sessionId} />
+          <CanonicalToolCallView
+            block={block}
+            sessionId={sessionId}
+            live={live}
+            autoOpenFailed={autoOpenFailed}
+          />
         ) : (
-          <LegacyToolCallView block={block} linkedDiffs={linkedDiffs} />
+          <LegacyToolCallView
+            block={block}
+            linkedDiffs={linkedDiffs}
+            live={live}
+            autoOpenFailed={autoOpenFailed}
+          />
         )
       }
     />

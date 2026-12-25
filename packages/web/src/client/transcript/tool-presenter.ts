@@ -247,6 +247,37 @@ function resolveToolAction(
   return formattedExplicit ?? presenter.label;
 }
 
+function normalizeErrorText(text: string): string {
+  return text.trim().replace(/\r\n/g, '\n');
+}
+
+/**
+ * Suppress duplicate neutral output/content entries when a failed tool call
+ * already surfaces the exact same text inside its destructive error block.
+ */
+export function dedupeToolError(
+  error: string | undefined,
+  texts: readonly string[],
+  output: string | undefined,
+  content: readonly ToolContent[],
+): {
+  readonly texts: string[];
+  readonly output: string | undefined;
+  readonly content: ToolContent[];
+} {
+  if (error === undefined || error.trim() === '') {
+    return { texts: [...texts], output, content: [...content] };
+  }
+  const normalizedError = normalizeErrorText(error);
+  const dedupedTexts = texts.filter((text) => normalizeErrorText(text) !== normalizedError);
+  const dedupedContent = content.filter(
+    (item) => item.type !== 'text' || normalizeErrorText(item.text) !== normalizedError,
+  );
+  const dedupedOutput =
+    output !== undefined && normalizeErrorText(output) === normalizedError ? undefined : output;
+  return { texts: dedupedTexts, output: dedupedOutput, content: dedupedContent };
+}
+
 export function resolveCanonicalToolModel(
   block: ToolCallBlock,
   sessionId?: string,
@@ -259,14 +290,18 @@ export function resolveCanonicalToolModel(
   const presenter = resolveToolOperationPresenter(operation);
   const changes = collectChanges(activity);
   const facts = activity.facts ?? [];
-  const texts = (activity.content ?? [])
+  const rawTexts = (activity.content ?? [])
     .filter((item): item is Extract<ToolContent, { type: 'text' }> => item.type === 'text')
     .map((item) => item.text)
     .filter((text) => text !== '');
   const media = collectMedia(activity.content);
   const error = activity.error;
   const path = subjectPath(activity.subject) ?? changes[0]?.path;
-  const output = mergeStreamText(block.output, texts);
+  const rawOutput = mergeStreamText(block.output, rawTexts);
+  const deduped = dedupeToolError(error, rawTexts, rawOutput, activity.content ?? []);
+  const texts = deduped.texts;
+  const output = deduped.output;
+  const content = deduped.content;
   const added = changes.reduce((sum, change) => sum + (change.addedLines ?? 0), 0);
   const removed = changes.reduce((sum, change) => sum + (change.removedLines ?? 0), 0);
   const subjectText = formatToolSubject(activity.subject);
@@ -303,7 +338,7 @@ export function resolveCanonicalToolModel(
     texts,
     media,
     changes,
-    content: activity.content ?? [],
+    content,
     path,
     sessionId,
     status: block.status,

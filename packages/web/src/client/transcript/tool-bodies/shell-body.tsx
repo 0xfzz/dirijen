@@ -1,4 +1,5 @@
 import type { ToolFact } from '@dirijen/web-sdk';
+import { CopyButton } from '@dirijen/web-sdk/ui';
 import { isExitFact } from '../tool-descriptors.ts';
 import { ToolText } from './parts.tsx';
 
@@ -43,12 +44,18 @@ export function ShellBody({ command, cwd, output, streaming, facts, error }: She
         </div>
       ) : null}
       {error !== undefined && error !== '' ? (
-        <pre
-          data-no-swipe="true"
-          className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
-        >
-          {error}
-        </pre>
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="type-overline text-destructive">Error</span>
+            <CopyButton text={error} label="Copy error" />
+          </div>
+          <pre
+            data-no-swipe="true"
+            className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
+          >
+            {error}
+          </pre>
+        </div>
       ) : null}
       {extraFacts.length > 0 ? (
         <dl className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">

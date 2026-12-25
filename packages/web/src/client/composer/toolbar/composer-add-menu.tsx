@@ -22,7 +22,6 @@ import {
   Paperclip,
   Plus,
   Robot,
-  ShieldCheck,
   UserSwitch,
 } from '@phosphor-icons/react';
 import { composerActionScope } from './scope.ts';
@@ -38,14 +37,12 @@ export function ComposerAddMenu({
   fileInputRef,
   textareaRef,
   focusTextareaOnMenuCloseRef,
-  modeLabel,
   onTriggerMention,
   onTriggerSlash,
   onOpenSpawnAgent,
   onOpenDelegateSession,
   onOpenSessionMention,
   onOpenPastPrompts,
-  onOpenModeDialog,
   canMentionSession,
 }: {
   readonly session: Session | undefined;
@@ -57,14 +54,14 @@ export function ComposerAddMenu({
   readonly fileInputRef: ComposerToolbarDraftControls['fileInputRef'];
   readonly textareaRef: ComposerToolbarDraftControls['textareaRef'];
   readonly focusTextareaOnMenuCloseRef: ComposerToolbarDraftControls['focusTextareaOnMenuCloseRef'];
-  readonly modeLabel: string;
+  readonly modeLabel?: string;
   readonly onTriggerMention: () => void;
   readonly onTriggerSlash: () => void;
   readonly onOpenSpawnAgent: () => void;
   readonly onOpenDelegateSession: () => void;
   readonly onOpenSessionMention: () => void;
   readonly onOpenPastPrompts: () => void;
-  readonly onOpenModeDialog: () => void;
+  readonly onOpenModeDialog?: () => void;
   readonly canMentionSession: boolean;
 }) {
   if (session === undefined && commands.length === 0) return null;
@@ -207,15 +204,6 @@ export function ComposerAddMenu({
                   aria-hidden="true"
                 />
                 <span className="flex-1 text-ui-sm">Past prompts</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-ui="composer-mode-item"
-                disabled={sending !== null}
-                onSelect={onOpenModeDialog}
-              >
-                <ShieldCheck size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1 text-ui-sm">Approval mode</span>
-                <span className="max-w-24 truncate type-identifier text-muted-foreground">{modeLabel}</span>
               </DropdownMenuItem>
             </>
           ) : commands.length > 0 ? (

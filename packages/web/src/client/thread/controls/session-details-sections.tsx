@@ -2,7 +2,6 @@ import type { AdapterInfo, QuotaWindow, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
 import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
 import { mergeQuotaWindows } from '../../lib/quota.ts';
-import { McpServersList } from './mcp-servers-list.tsx';
 import { ModePickerBody } from './mode-control.tsx';
 import { QuotaUsage } from './quota-usage.tsx';
 
@@ -80,7 +79,10 @@ export function SessionDetailsSections({
       </section>
 
       <section data-ui="composer-details-mcp" className="border-t border-border pt-2.5">
-        <McpServersList client={client} session={session} adapter={adapter} variant="popover" />
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ui-xs font-medium text-foreground">MCP servers</span>
+          <span className="text-ui-xs text-muted-foreground">View in Session inspector</span>
+        </div>
       </section>
     </>
   );

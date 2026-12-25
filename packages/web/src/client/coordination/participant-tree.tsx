@@ -4,15 +4,7 @@
  */
 
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
-import {
-  Badge,
-  Button,
-  IconButton,
-  StatusDot,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@dirijen/web-sdk/ui';
+import { Badge, Button, IconButton, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretDown, CaretRight, ChatCircle, Columns, GitBranch } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
@@ -378,42 +370,30 @@ export function ParticipantTree({
                 </span>
               </span>
             </Button>
-            <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within/tree-row:flex group-hover/tree-row:flex touch-or-compact:hidden">
+            <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-focus-within/tree-row:flex group-hover/tree-row:flex touch-or-compact:flex coarse:gap-2">
               {participant.sessionId !== null && onOpenSession !== undefined ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      label={`Open chat for ${label}`}
-                      tabIndex={-1}
-                      onClick={() => onOpenSession(participant.sessionId as string)}
-                      className="size-6 text-muted-foreground hover:text-foreground"
-                    >
-                      <ChatCircle size={13} aria-hidden="true" />
-                    </IconButton>
-                  </TooltipTrigger>
-                  <TooltipContent>Open chat</TooltipContent>
-                </Tooltip>
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  label={`Open chat for ${label}`}
+                  onClick={() => onOpenSession(participant.sessionId as string)}
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                >
+                  <ChatCircle size={13} aria-hidden="true" />
+                </IconButton>
               ) : null}
               {participant.sessionId !== null && onOpenSplit !== undefined ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      label={`Open ${label} in split`}
-                      tabIndex={-1}
-                      onClick={() => onOpenSplit(participant.sessionId as string)}
-                      className="size-6 text-muted-foreground hover:text-foreground"
-                    >
-                      <Columns size={13} aria-hidden="true" />
-                    </IconButton>
-                  </TooltipTrigger>
-                  <TooltipContent>Open in split</TooltipContent>
-                </Tooltip>
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  label={`Open ${label} in split`}
+                  onClick={() => onOpenSplit(participant.sessionId as string)}
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                >
+                  <Columns size={13} aria-hidden="true" />
+                </IconButton>
               ) : null}
             </div>
           </div>

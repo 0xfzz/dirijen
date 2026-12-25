@@ -1,5 +1,14 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
-import { Badge, Button, CopyButton, SearchInput, SegmentedControl, StatusDot } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  CopyButton,
+  SearchInput,
+  SegmentedControl,
+  Select,
+  SelectItem,
+  StatusDot,
+} from '@dirijen/web-sdk/ui';
 import { Trash } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -234,46 +243,48 @@ export function LogsPanel({ active, formatTimestamp = formatClock }: LogsPanelPr
         </div>
       </div>
 
-      <SearchInput
-        aria-label="Search logs"
-        value={query}
-        onValueChange={setQuery}
-        clearLabel="Clear log filter"
-        placeholder={
-          sourceMode === 'runtime' ? 'Filter log text or JSON…' : 'Filter event type, session, payload…'
-        }
-        spellCheck={false}
-        autoComplete="off"
-        className="h-7.5 compact:text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
-      />
-
-      {sourceMode === 'runtime' ? (
-        <div
-          data-no-swipe="true"
-          className="flex flex-nowrap items-center gap-1 overflow-x-auto overscroll-x-contain scrollbar-none touch-pan-x [&::-webkit-scrollbar]:hidden compact:flex-wrap compact:overflow-visible"
-        >
-          <SegmentedControl
-            aria-label="Filter log level"
-            value={levelFilter}
-            onValueChange={setLevelFilter}
-            options={LEVEL_OPTIONS.map((lvl) => ({
-              value: lvl,
-              label: lvl.charAt(0).toUpperCase() + lvl.slice(1),
-            }))}
-            className="shrink-0 flex-nowrap"
-          />
-          <SegmentedControl
-            aria-label="Filter log origin"
-            value={sourceFilter}
-            onValueChange={setSourceFilter}
-            options={SOURCE_OPTIONS.map((src) => ({
-              value: src,
-              label: src.charAt(0).toUpperCase() + src.slice(1),
-            }))}
-            className="shrink-0 flex-nowrap"
-          />
-        </div>
-      ) : null}
+      <div className="flex items-center gap-1.5">
+        <SearchInput
+          aria-label="Search logs"
+          value={query}
+          onValueChange={setQuery}
+          clearLabel="Clear log filter"
+          placeholder={
+            sourceMode === 'runtime' ? 'Filter logs or JSON…' : 'Filter event type, session, payload…'
+          }
+          spellCheck={false}
+          autoComplete="off"
+          className="h-7.5 min-w-0 flex-1 compact:text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
+        />
+        {sourceMode === 'runtime' ? (
+          <>
+            <Select
+              aria-label="Filter log level"
+              value={levelFilter}
+              onValueChange={(value) => setLevelFilter(value as typeof levelFilter)}
+              className="h-7.5 w-22 shrink-0 touch-or-compact:h-9"
+            >
+              {LEVEL_OPTIONS.map((lvl) => (
+                <SelectItem key={lvl} value={lvl}>
+                  {lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+                </SelectItem>
+              ))}
+            </Select>
+            <Select
+              aria-label="Filter log origin"
+              value={sourceFilter}
+              onValueChange={(value) => setSourceFilter(value as typeof sourceFilter)}
+              className="h-7.5 w-22 shrink-0 touch-or-compact:h-9"
+            >
+              {SOURCE_OPTIONS.map((src) => (
+                <SelectItem key={src} value={src}>
+                  {src.charAt(0).toUpperCase() + src.slice(1)}
+                </SelectItem>
+              ))}
+            </Select>
+          </>
+        ) : null}
+      </div>
 
       <div
         ref={listRef}

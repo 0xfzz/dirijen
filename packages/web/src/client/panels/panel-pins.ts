@@ -34,18 +34,18 @@ const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRigh
   },
   overview: {
     id: 'overview',
-    title: 'Details',
-    description: 'Session facts, commands, export & policy',
+    title: 'Session',
+    description: 'Session facts, harness controls, commands, and MCP servers',
     sessionOnly: false,
     ariaLabel: 'Show inspector',
     activeAriaLabel: 'Hide inspector',
   },
   tools: {
     id: 'tools',
-    title: 'Tools',
+    title: 'Session',
     description: 'Model, permissions, shell, tasks & rollback',
     sessionOnly: true,
-    ariaLabel: 'Session tools',
+    ariaLabel: 'Session controls',
   },
   agents: {
     id: 'agents',

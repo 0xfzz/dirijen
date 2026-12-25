@@ -177,7 +177,7 @@ export function ThreadHeaderView({
               ) : null}
               <h1
                 className={cn(
-                  'm-0 flex min-w-0 flex-1 items-center overflow-hidden @[560px]/thread:max-w-11/25',
+                  'm-0 flex min-w-0 flex-initial items-center overflow-hidden @[560px]/thread:max-w-3/5',
                   isSplitCell ? 'type-control-compact' : 'type-control',
                   isSplitCell ? null : 'touch-or-compact:text-ui-md',
                 )}
@@ -206,7 +206,7 @@ export function ThreadHeaderView({
               {compactSplitCell ? null : (
                 <div
                   className={cn(
-                    'hidden min-w-0 flex-2 overflow-hidden',
+                    'hidden min-w-0 flex-1 overflow-hidden',
                     isSplitCell ? '@[460px]/thread:block' : '@[520px]/thread:block',
                   )}
                 >

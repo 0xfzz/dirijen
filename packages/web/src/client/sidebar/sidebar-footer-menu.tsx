@@ -74,18 +74,6 @@ export function SidebarFooterMenu({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="w-52">
-            {onOpenSettings !== undefined ? (
-              <DropdownMenuItem
-                data-ui="sidebar-menu-settings"
-                onSelect={() => {
-                  onNavigated?.();
-                  onOpenSettings(DEFAULT_SETTINGS_SECTION_ID);
-                }}
-              >
-                <GearSix size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>Settings…</span>
-              </DropdownMenuItem>
-            ) : null}
             {onOpenPolicy === undefined ? null : (
               <DropdownMenuItem
                 data-ui="sidebar-menu-policy"
@@ -123,10 +111,7 @@ export function SidebarFooterMenu({
               </DropdownMenuItem>
             )}
             {onLogout !== undefined &&
-            (onOpenSettings !== undefined ||
-              onOpenPolicy !== undefined ||
-              onOpenPlugins !== undefined ||
-              onOpenGallery !== undefined) ? (
+            (onOpenPolicy !== undefined || onOpenPlugins !== undefined || onOpenGallery !== undefined) ? (
               <DropdownMenuSeparator />
             ) : null}
             {onLogout === undefined ? null : (

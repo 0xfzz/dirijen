@@ -1,5 +1,7 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: transcript scroller is keyboard focusable
 // biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
+
+import type { Message } from '@dirijen/web-sdk';
 import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowDown } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -27,6 +29,44 @@ import {
   TranscriptLoadingPlaceholder,
   TranscriptVirtualBody,
 } from './transcript-view-parts.tsx';
+
+/**
+ * Visually coalesce consecutive top-level assistant messages (no intervening
+ * user/tool message) into one turn so reopened native history folds tool runs
+ * into ActivityGroups instead of leaving blank row gaps between steps.
+ */
+function coalesceAssistantTurns(messages: readonly Message[]): readonly Message[] {
+  if (messages.length < 2) return messages;
+  let merged: Message[] | null = null;
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
+    if (msg === undefined) continue;
+    const prev = merged !== null ? merged.at(-1) : messages[i - 1];
+    if (
+      prev !== undefined &&
+      prev.role === 'assistant' &&
+      prev.agentId === undefined &&
+      msg.role === 'assistant' &&
+      msg.agentId === undefined
+    ) {
+      if (merged === null) {
+        merged = messages.slice(0, i);
+      }
+      const last = merged.at(-1);
+      if (last !== undefined) {
+        merged[merged.length - 1] = {
+          ...last,
+          blocks: [...last.blocks, ...msg.blocks],
+          ...(last.model === undefined && msg.model !== undefined ? { model: msg.model } : {}),
+        };
+      }
+      continue;
+    }
+    if (merged !== null) merged.push(msg);
+  }
+  return merged ?? messages;
+}
+
 import {
   distanceFromBottom,
   INITIAL_VISIBLE_MESSAGES,
@@ -49,7 +89,7 @@ import { useDetectUserScrollUp, useTranscriptScrollInput } from './use-transcrip
 import { scrollTranscriptToTask, useTranscriptViewport } from './use-transcript-viewport.ts';
 
 export function TranscriptView({
-  messages,
+  messages: rawMessages,
   loading,
   busy = false,
   hasOlder = false,
@@ -64,6 +104,7 @@ export function TranscriptView({
   onSelectStarter,
   viewportPorts,
 }: TranscriptViewProps) {
+  const messages = useMemo(() => coalesceAssistantTurns(rawMessages), [rawMessages]);
   // Only DOM handles live in refs; all viewport/scroll geometry state is owned
   // by the single TranscriptViewportStore below.
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -505,11 +546,21 @@ export function TranscriptView({
               messages={messages}
               virtualWindow={virtualWindow}
               resolveAttachmentUrl={resolveAttachmentUrl}
+              busy={busy}
             />
           ) : (
-            visibleMessages.map((message) => (
-              <MessageRow key={message.id} message={message} resolveAttachmentUrl={resolveAttachmentUrl} />
-            ))
+            visibleMessages.map((message, offset) => {
+              const isLatest = offset === visibleMessages.length - 1;
+              return (
+                <MessageRow
+                  key={message.id}
+                  message={message}
+                  resolveAttachmentUrl={resolveAttachmentUrl}
+                  live={busy && isLatest}
+                  autoOpenFailed={isLatest}
+                />
+              );
+            })
           )}
           {busy ? <TranscriptBusyIndicator /> : null}
         </div>
@@ -533,7 +584,7 @@ export function TranscriptView({
               event.preventDefault();
             }}
             onClick={jumpToLatest}
-            className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-ui-xs shadow-elev-2 backdrop-blur-xs touch-manipulation"
+            className="pointer-events-auto h-8 gap-1.5 bg-card px-3 text-ui-xs shadow-elev-2 touch-manipulation"
           >
             <ArrowDown size={13} aria-hidden="true" />
             <span>Jump to latest</span>

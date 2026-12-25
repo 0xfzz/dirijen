@@ -48,6 +48,10 @@ export interface BlockRendererProps<B extends Block = Block> {
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  /** Whether this block belongs to a live/newly arriving turn (gates entrance motion). */
+  live?: boolean | undefined;
+  /** Whether a failed block should auto-expand on initial mount (true for live/latest turn). */
+  autoOpenFailed?: boolean | undefined;
 }
 
 export interface BlockDescriptorFor<K extends Block['type']> extends BlockMetadataFor<K> {

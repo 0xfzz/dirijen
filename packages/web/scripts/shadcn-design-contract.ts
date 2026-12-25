@@ -299,6 +299,15 @@ export function validateDesignContract(
           message: 'Hardcoded bg-white/bg-black is disallowed; use semantic background/card tokens.',
         });
       }
+      if (!inUiPrimitive && /\bbackdrop-blur(?:-[a-z0-9]+)?\b/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-backdrop-blur',
+          message:
+            'backdrop-blur-* is disallowed in client surfaces; use opaque semantic tokens (bg-card, bg-popover, bg-sidebar).',
+        });
+      }
       if (/\brounded-\[(?!inherit\])[^\]]+\]/.test(line)) {
         violations.push({
           file: relPath,

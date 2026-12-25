@@ -1,5 +1,5 @@
 import type { ShellLayout } from '@dirijen/web-sdk/client';
-import { Sheet } from '@dirijen/web-sdk/ui';
+import { Sheet, SheetTitle } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { ReactNode, RefObject } from 'react';
 import { Group, type GroupImperativeHandle, Panel } from 'react-resizable-panels';
@@ -85,8 +85,8 @@ export function WorkspaceShellTemplate({
                 onSessionsOpenChange(open);
               }}
               side="left"
-              aria-label="Conversations"
             >
+              <SheetTitle className="sr-only">Conversations</SheetTitle>
               <div className="h-full min-h-0">{sidebar}</div>
             </Sheet>
             <Sheet
@@ -96,8 +96,8 @@ export function WorkspaceShellTemplate({
                 onDetailOpenChange(open);
               }}
               side="right"
-              aria-label="Inspector"
             >
+              <SheetTitle className="sr-only">Inspector</SheetTitle>
               <div className="h-full min-h-0">{inspector}</div>
             </Sheet>
           </>

@@ -10,7 +10,7 @@ type PlanStep = PlanBlock['steps'][number];
 function StepMarker({ status }: { status: PlanStep['status'] }) {
   switch (status) {
     case 'completed':
-      return <Check size={13} weight="bold" className="text-positive" aria-hidden="true" />;
+      return <Check size={13} className="text-positive" aria-hidden="true" />;
     case 'in_progress':
       return <CircleNotch size={13} className="animate-spin text-info" aria-hidden="true" />;
     default:
@@ -26,7 +26,7 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
   return (
     <TranscriptBlockCard data-block="plan" className="bg-card/65 px-3.5 py-2.5">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <div className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</div>
+        <h3 className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</h3>
         <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
           {`${completed}/${total}`}
         </span>

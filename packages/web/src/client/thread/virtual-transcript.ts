@@ -130,8 +130,34 @@ export function indexAtOffset(heights: readonly number[], offset: number): numbe
 export function estimateMessageHeight(message: Message): number {
   let height = message.role === 'user' ? 36 : 16;
   height += (message.attachments?.length ?? 0) * 76;
-  for (const block of message.blocks) {
-    height += estimateBlockHeight(block);
+  if (message.role === 'user') {
+    for (const block of message.blocks) height += estimateBlockHeight(block);
+  } else {
+    // Account for ActivityGroup folding (3+ consecutive activity blocks collapse
+    // into a single ~36px disclosure row when settled).
+    let runLength = 0;
+    let runHeight = 0;
+    const flushRun = (): void => {
+      if (runLength === 0) return;
+      height += runLength >= 3 ? 36 : runHeight;
+      runLength = 0;
+      runHeight = 0;
+    };
+    for (const block of message.blocks) {
+      if (
+        block.type === 'thinking' ||
+        block.type === 'tool_call' ||
+        block.type === 'task' ||
+        (block.type === 'attention' && block.outcome !== undefined)
+      ) {
+        runLength += 1;
+        runHeight += estimateBlockHeight(block);
+      } else {
+        flushRun();
+        height += estimateBlockHeight(block);
+      }
+    }
+    flushRun();
   }
   if (message.blocks.length === 0) height += 32;
   return clamp(height, MIN_MESSAGE_HEIGHT_PX, MAX_MESSAGE_HEIGHT_PX);

@@ -114,22 +114,19 @@ export function WorkspaceGroupSection({
           : '',
       )}
     >
-      <div
-        className={cn(
-          'group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none',
-          tone !== undefined &&
-            'border border-(--workspace-tone-border) bg-(--workspace-tone-bg) transition-colors hover:bg-(--workspace-tone-active)',
-        )}
-      >
+      <div className="group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none transition-colors hover:bg-sidebar-accent/40">
         <CollapsibleTrigger className="group/ws-trigger flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9">
           <CaretRight
             size={11}
-            className={cn(
-              'shrink-0 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90',
-              tone !== undefined ? 'text-(--workspace-tone-accent)' : 'text-muted-foreground/65',
-            )}
+            className="shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90"
             aria-hidden="true"
           />
+          {tone !== undefined ? (
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-full bg-(--workspace-tone-accent)"
+            />
+          ) : null}
           <DisplayTarget
             input={{
               id: `ws:${ws.id}`,

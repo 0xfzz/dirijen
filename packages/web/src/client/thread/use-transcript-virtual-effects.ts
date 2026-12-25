@@ -57,21 +57,62 @@ export function useVirtualRowMeasurement({
       if (id !== undefined && store.recordMeasured(id, row.offsetHeight)) changed = true;
     }
     let rafId: number | null = null;
+    let settleTimer: number | null = null;
+    let activeDisclosureTransitions = 0;
+    const commit = (): void => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      store.updateMeasuredVersion((value) => value + 1);
+    };
     const schedule = (): void => {
+      if (activeDisclosureTransitions > 0) {
+        // Coalesce per-frame ResizeObserver ticks from animating disclosures
+        // into one commit on transitionend (with a bounded fallback timer).
+        if (settleTimer !== null) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(commit, 240);
+        return;
+      }
       if (rafId !== null || typeof requestAnimationFrame !== 'function') return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
         store.updateMeasuredVersion((value) => value + 1);
       });
     };
+    const isDisclosureTransition = (event: TransitionEvent): boolean =>
+      event.propertyName === 'grid-template-rows' &&
+      event.target instanceof HTMLElement &&
+      event.target.classList.contains('ui-collapsible-animated');
+    const onTransitionStart = (event: TransitionEvent): void => {
+      if (!isDisclosureTransition(event)) return;
+      activeDisclosureTransitions += 1;
+    };
+    const onTransitionFinish = (event: TransitionEvent): void => {
+      if (!isDisclosureTransition(event)) return;
+      activeDisclosureTransitions = Math.max(0, activeDisclosureTransitions - 1);
+      if (activeDisclosureTransitions === 0) commit();
+    };
+    body.addEventListener('transitionstart', onTransitionStart, true);
+    body.addEventListener('transitionend', onTransitionFinish, true);
+    body.addEventListener('transitioncancel', onTransitionFinish, true);
     if (changed) {
       // Apply measurements in the same commit so the next virtual geometry
       // calculation cannot disagree with the mounted DOM heights.
       store.updateMeasuredVersion((value) => value + 1);
     }
     const cleanupTimers = (): void => {
+      body.removeEventListener('transitionstart', onTransitionStart, true);
+      body.removeEventListener('transitionend', onTransitionFinish, true);
+      body.removeEventListener('transitioncancel', onTransitionFinish, true);
       if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       rafId = null;
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      settleTimer = null;
     };
     if (typeof ResizeObserver === 'undefined') return cleanupTimers;
     const observer = new ResizeObserver((entries) => {

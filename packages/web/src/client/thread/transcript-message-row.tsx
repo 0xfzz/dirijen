@@ -63,14 +63,20 @@ function ActivityGroup({
   diffsByToolId,
   startedAt,
   sessionId,
+  live = true,
+  autoOpenFailed = true,
 }: {
   blocks: readonly Block[];
   diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
   /** The carrying message's timestamp, for ageing its running tasks. */
   startedAt?: number | undefined;
   sessionId?: string | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
-  const hasAttention = blocks.some(isActiveOrFailed);
+  const summary = summarizeActivityGroup(blocks);
+  const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
+  const hasAttention = running || unsettled || (failed > 0 && autoOpenFailed);
   const taskIds = blocks.flatMap((block) => (block.type === 'task' ? [block.taskId] : []));
   const [open, setOpen] = useState(hasAttention);
   const [showThoughts, setShowThoughts] = useState(false);
@@ -90,8 +96,6 @@ function ActivityGroup({
     });
   }, [taskIdsKey]);
 
-  const summary = summarizeActivityGroup(blocks);
-  const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
   const canFilterThoughts = thinkingCount >= 3 && toolCount > 0;
   const filteredBlocks =
     open && canFilterThoughts && !showThoughts ? blocks.filter((b) => b.type !== 'thinking') : blocks;
@@ -181,6 +185,8 @@ function ActivityGroup({
               linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
               startedAt={startedAt}
               sessionId={sessionId}
+              live={live}
+              autoOpenFailed={autoOpenFailed}
             />
           ))}
           {remainingCount > 0 ? (
@@ -339,9 +345,13 @@ function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionM
 export const MessageRow = memo(function MessageRow({
   message,
   resolveAttachmentUrl,
+  live = true,
+  autoOpenFailed = true,
 }: {
   message: Message;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   const touchOrCompact = useTouchOrCompact();
   const crewPreferences = useCrewPreferences();
@@ -518,6 +528,8 @@ export const MessageRow = memo(function MessageRow({
                           diffsByToolId={diffsByToolId}
                           startedAt={message.at}
                           sessionId={message.sessionId}
+                          live={live}
+                          autoOpenFailed={autoOpenFailed}
                         />
                       ) : (
                         <BlockView
@@ -528,6 +540,8 @@ export const MessageRow = memo(function MessageRow({
                           }
                           startedAt={message.at}
                           sessionId={message.sessionId}
+                          live={live}
+                          autoOpenFailed={autoOpenFailed}
                         />
                       ),
                     )
@@ -535,8 +549,8 @@ export const MessageRow = memo(function MessageRow({
                 </div>
               )}
 
-              {!isUser && (plainText !== '' || timeText !== '' || detailsTooltip !== '') ? (
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+              {!isUser && plainText !== '' ? (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
                   {plainText !== '' ? (
                     <CopyButton
                       text={plainText}

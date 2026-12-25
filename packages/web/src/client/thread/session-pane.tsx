@@ -298,7 +298,13 @@ export function SessionPane({
             </AlertDescription>
           </Alert>
         </div>
-      ) : session.state === 'errored' || session.state === 'exited' ? (
+      ) : (session.state === 'errored' &&
+          !thread.messages
+            .at(-1)
+            ?.blocks.some(
+              (block) => block.type === 'error' || (block.type === 'tool_call' && block.status === 'failed'),
+            )) ||
+        session.state === 'exited' ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
             variant="destructive"

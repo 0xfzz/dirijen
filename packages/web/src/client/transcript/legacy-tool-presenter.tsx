@@ -138,19 +138,48 @@ function legacyOperation(block: ToolCallBlock): ToolOperation {
   return block.name.toLowerCase().startsWith('mcp') ? 'mcp' : 'other';
 }
 
+function unwrapLegacyErrorText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>;
+    if (typeof record['error'] === 'string') return record['error'].trim();
+    if (typeof record['stderr'] === 'string') return record['stderr'].trim();
+    if (typeof record['output'] === 'string') return record['output'].trim();
+  }
+  return stringifyUnknown(value).trim();
+}
+
 /** Labelled monospace JSON/text payload with copy (legacy raw fallback). */
-export function LegacyPayload({ label, value }: { label: string; value: unknown }) {
+export function LegacyPayload({
+  label,
+  value,
+  destructive = false,
+}: {
+  label: string;
+  value: unknown;
+  destructive?: boolean;
+}) {
   const text = stringifyUnknown(value);
   if (text === '') return null;
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-ui-xs font-medium text-muted-foreground">{label}</span>
+        <span
+          className={
+            destructive ? 'type-overline text-destructive' : 'text-ui-xs font-medium text-muted-foreground'
+          }
+        >
+          {label}
+        </span>
         <CopyButton text={text} label={`Copy ${label}`} />
       </div>
       <pre
         data-no-swipe="true"
-        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
+        className={
+          destructive
+            ? 'max-h-64 overflow-auto overscroll-x-contain rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive'
+            : 'max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere'
+        }
       >
         {text}
       </pre>
@@ -159,6 +188,7 @@ export function LegacyPayload({ label, value }: { label: string; value: unknown 
 }
 
 export function LegacyToolBody({ block, model }: { block: ToolCallBlock; model: LegacyToolModel }) {
+  const isFailed = block.status === 'failed';
   if (model.hasRenderableChanges) {
     return (
       <div className="space-y-2.5">
@@ -169,8 +199,8 @@ export function LegacyToolBody({ block, model }: { block: ToolCallBlock; model: 
             showHeader={model.fileChanges.length > 1}
           />
         ))}
-        {block.status === 'failed' && (model.displayResult ?? model.displayOutput) !== undefined ? (
-          <LegacyPayload label="error" value={model.displayResult ?? model.displayOutput} />
+        {isFailed && (model.displayResult ?? model.displayOutput) !== undefined ? (
+          <LegacyPayload label="Error" value={model.displayResult ?? model.displayOutput} destructive />
         ) : null}
       </div>
     );
@@ -179,19 +209,29 @@ export function LegacyToolBody({ block, model }: { block: ToolCallBlock; model: 
     return (
       <div className="space-y-2.5">
         <FileChangeBody changes={model.changes} />
-        {block.status === 'failed' && (model.displayResult ?? model.displayOutput) !== undefined ? (
-          <LegacyPayload label="error" value={model.displayResult ?? model.displayOutput} />
+        {isFailed && (model.displayResult ?? model.displayOutput) !== undefined ? (
+          <LegacyPayload label="Error" value={model.displayResult ?? model.displayOutput} destructive />
         ) : null}
       </div>
     );
   }
+  const outputText = model.displayOutput !== undefined ? unwrapLegacyErrorText(model.displayOutput) : '';
+  const resultText = model.displayResult !== undefined ? unwrapLegacyErrorText(model.displayResult) : '';
+  const hideDuplicateOutput = isFailed && outputText !== '' && resultText !== '' && outputText === resultText;
   return (
     <>
       <LegacyPayload label="input" value={model.displayInput} />
-      <LegacyPayload label="output" value={model.displayOutput} />
+      {!hideDuplicateOutput ? (
+        <LegacyPayload
+          label="output"
+          value={model.displayOutput}
+          destructive={isFailed && resultText === ''}
+        />
+      ) : null}
       <LegacyPayload
-        label={block.status === 'failed' && model.displayOutput === undefined ? 'error' : 'result'}
+        label={isFailed ? 'Error' : 'result'}
         value={model.displayResult}
+        destructive={isFailed}
       />
     </>
   );

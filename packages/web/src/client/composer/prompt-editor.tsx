@@ -327,7 +327,7 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
 
   const handleKeyDownEvent = (event: KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(event);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
 
     if (
       (event.key === 'Backspace' || event.key === 'Delete') &&

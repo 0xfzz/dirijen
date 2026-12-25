@@ -8,12 +8,16 @@ import {
   DialogHeader,
   DialogTitle,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -47,6 +51,8 @@ export function OverlaysSection() {
   const toast = useToast();
   const [dialogSize, setDialogSize] = useState<'default' | 'wide' | null>(null);
   const [sheetSide, setSheetSide] = useState<'left' | 'right' | 'bottom' | 'responsive' | null>(null);
+  const [wrapLines, setWrapLines] = useState(true);
+  const [density, setDensity] = useState('compact');
   return (
     <GallerySection
       id="overlays"
@@ -101,7 +107,15 @@ export function OverlaysSection() {
                 <DropdownMenuItem onSelect={() => toast.push('Selected Rename', 'info')}>
                   <FolderSimple size={14} aria-hidden="true" />
                   <span>Open folder</span>
+                  <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
                 </DropdownMenuItem>
+                <DropdownMenuCheckboxItem checked={wrapLines} onCheckedChange={setWrapLines}>
+                  Wrap lines
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuRadioGroup value={density} onValueChange={setDensity}>
+                  <DropdownMenuRadioItem value="compact">Compact</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="comfortable">Comfortable</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     <span>Export as…</span>

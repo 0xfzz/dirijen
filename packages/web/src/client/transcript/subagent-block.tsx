@@ -25,7 +25,7 @@ export function SubagentBlockView({ block }: { block: SubagentBlock }) {
         <div className="truncate text-ui-sm font-medium">{block.title ?? 'Helper agent'}</div>
         <div className="truncate type-identifier text-muted-foreground">{block.agentId}</div>
       </div>
-      <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
+      <StatusBadge tone={status.tone} size="sm" pulse={isRunning} showGlyph={false} className="shrink-0">
         {status.label}
       </StatusBadge>
     </TranscriptBlockCard>

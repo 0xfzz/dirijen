@@ -43,13 +43,15 @@ function useThinkingAppearKey(sessionId: string | undefined, text: string): stri
 export function ThinkingBlockView({
   block,
   sessionId,
+  live = true,
 }: {
   block: ThinkingBlock;
   sessionId?: string | undefined;
+  live?: boolean | undefined;
 }) {
   const appearKey = useThinkingAppearKey(sessionId, block.text);
   return (
-    <LiveAppear live appearKey={appearKey} className="min-w-0">
+    <LiveAppear live={live} appearKey={appearKey} className="min-w-0">
       <Collapsible data-block="thinking" className="min-w-0">
         <CollapsibleTrigger className="group/trig flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground touch-or-compact:min-h-11 focus-visible:ring-inset">
           <Sparkle size={13} className="shrink-0 opacity-75" aria-hidden="true" />

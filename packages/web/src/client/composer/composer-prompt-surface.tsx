@@ -82,7 +82,7 @@ export function ComposerPromptSurface({ controller }: { readonly controller: Com
       />
 
       {dragOver || sessionDragOver ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ring bg-background/85 backdrop-blur-xs">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ring bg-background/95">
           <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-ui-sm font-medium text-foreground shadow-elev-2">
             {sessionDragOver ? (
               <>

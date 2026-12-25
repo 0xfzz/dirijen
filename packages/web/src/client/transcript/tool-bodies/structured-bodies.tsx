@@ -1,5 +1,5 @@
 import type { ToolContent, ToolFact, ToolFileChange, ToolMediaRef, ToolSubject } from '@dirijen/web-sdk';
-import { Button } from '@dirijen/web-sdk/ui';
+import { Button, CopyButton } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
 import { splitTextLines } from '@/lib/text-lines.ts';
 import { FileChangeBody } from './file-change-body.tsx';
@@ -72,12 +72,18 @@ function SearchMatches({ text, label }: { text: string; label: string }) {
 function ErrorLine({ error }: { error: string }) {
   if (error.trim() === '') return null;
   return (
-    <pre
-      data-no-swipe="true"
-      className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
-    >
-      {error}
-    </pre>
+    <div className="min-w-0 space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="type-overline text-destructive">Error</span>
+        <CopyButton text={error} label="Copy error" />
+      </div>
+      <pre
+        data-no-swipe="true"
+        className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
+      >
+        {error}
+      </pre>
+    </div>
   );
 }
 

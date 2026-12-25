@@ -52,14 +52,14 @@ export const BLOCK_METADATA: {
   thinking: {
     type: 'thinking',
     activityGroup: true,
-    estimateHeight: (block) => textLikeHeight(block.text),
+    estimateHeight: () => 32,
   },
   tool_call: {
     type: 'tool_call',
     activityGroup: true,
     activeOrFailed: (block) =>
       block.status === 'pending' || block.status === 'in_progress' || block.status === 'failed',
-    estimateHeight: (block) => outputHeight(64, 480, block.output),
+    estimateHeight: (block) => (block.status === 'in_progress' ? outputHeight(48, 320, block.output) : 36),
   },
   diff: {
     type: 'diff',

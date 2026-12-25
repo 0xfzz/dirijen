@@ -84,7 +84,7 @@ export function ParticipantDetailHeader({
   readonly onRequestCancel: () => void;
 }) {
   return (
-    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-2 backdrop-blur-xs">
+    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <ConnectedAgentAvatar
@@ -491,7 +491,7 @@ export function ParticipantInstructionDock({
   return (
     <div
       data-ui="coordination-instruction-dock"
-      className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-border bg-sidebar/95 px-3 py-2 backdrop-blur-xs"
+      className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-border bg-sidebar px-3 py-2"
     >
       {sendError !== null ? (
         <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">

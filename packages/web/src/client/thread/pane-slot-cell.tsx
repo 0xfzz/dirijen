@@ -58,7 +58,7 @@ export function EmptyPaneSlot({
             <div
               aria-hidden="true"
               data-ui="pane-drop-overlay"
-              className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/85 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-xs"
+              className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
             >
               <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
                 <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
@@ -186,7 +186,7 @@ export function FilledDropCell({
         <div
           aria-hidden="true"
           data-ui="pane-drop-overlay"
-          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-brand-soft/80 p-4 text-center ring-2 ring-inset ring-brand backdrop-blur-xs"
+          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
         >
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
             <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />

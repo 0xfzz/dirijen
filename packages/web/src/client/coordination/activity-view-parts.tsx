@@ -116,7 +116,7 @@ export function groupEntriesByDay<T>(
 
 export function DayHeader({ day, ts }: { readonly day: string; readonly ts: number }) {
   return (
-    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar/95 px-3 py-1.5 text-ui-xs font-medium text-muted-foreground backdrop-blur-xs">
+    <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar px-3 py-1.5 text-ui-xs font-medium text-muted-foreground">
       {`${day} · ${relativeDayLabel(ts)}`}
     </div>
   );

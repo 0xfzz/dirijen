@@ -454,20 +454,21 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
       timeoutMs: 60_000,
     });
 
-    // 1. Verify top bar launcher uses direct icon buttons, and right Inspector owns its own tab strip
+    // 1. Verify top bar launcher uses a single stable Inspector toggle button, and right Inspector owns its vertical icon rail
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]').length === 3`,
+          `document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]').length === 1`,
         ),
-      { label: 'Three icon-only Inspector toggle buttons visible in top bar' },
+      { label: 'Single stable icon-only Inspector toggle button visible in top bar' },
     );
     const iconsAreLabelFree = await browser.evaluate<boolean>(`
       Array.from(document.querySelectorAll('[data-ui="panel-launcher-pin-btn"]')).every((el) => (el.textContent ?? '').trim() === '')
     `);
     assert.equal(iconsAreLabelFree, true);
 
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     const rightPanelTabbedView = await browser.evaluate<boolean>(`
       (() => {
         const aside = document.querySelector('aside[aria-label="Inspector"]');
@@ -616,13 +617,13 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
         ),
       { label: 'Inspector header tab switches directly to Logs' },
     );
-    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="tools"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="overview"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'tools'`,
+          `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'overview'`,
         ),
-      { label: 'Inspector header tab switches directly to Tools' },
+      { label: 'Inspector rail tab switches directly to merged Session panel' },
     );
 
     assert.deepEqual(browser.errors, []);
@@ -679,7 +680,8 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
       timeoutMs: 60_000,
     });
 
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('big.log')`), {
       label: 'Files browser lists big.log and minified.json',
     });
@@ -813,7 +815,8 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
       timeoutMs: 60_000,
     });
 
-    await browser.clickSelector('button[aria-label="Git changes"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="git"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
@@ -929,7 +932,8 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
       label: 'session creation routes to the new conversation',
       timeoutMs: 60_000,
     });
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('src')`));
     await browser.clickButtonByText('src', { rootSelector: '[data-ui="files-browser"]' });
     await browser.clickButtonByText('long.ts', { rootSelector: '[data-ui="files-browser"]' });
@@ -1051,7 +1055,8 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     });
 
     // Desktop maximized inspector -> FilesPanel & GitPanel render internal resizable pane-separator.
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(`document.querySelector('[data-ui="files-panel"]') !== null`),
     );
@@ -1108,18 +1113,20 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     });
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="git-panel"]') !== null || document.querySelector('button[aria-label="Workspace files"]') !== null`,
+        `document.querySelector('[data-ui="git-panel"]') !== null || document.querySelector('button[aria-label="Show inspector"]') !== null`,
       ),
     );
     if (
       await browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]') === null`,
+        `document.querySelector('[data-ui="inspector-switcher"]') === null && document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]') === null`,
       )
     ) {
-      await browser.clickSelector('button[aria-label="Workspace files"]');
-    } else {
-      await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
+      await browser.clickSelector('button[aria-label="Show inspector"]');
     }
+    if (await browser.evaluate<boolean>(`document.querySelector('[data-ui="inspector-switcher"]') !== null`)) {
+      await browser.clickSelector('[data-ui="inspector-switcher"]');
+    }
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(`document.querySelector('[data-ui="files-panel"]') !== null`),
     );
@@ -1184,7 +1191,8 @@ test('browser e2e: markdown highlights and source selections share the same ment
       timeoutMs: 60_000,
     });
 
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-browser"]'))`),
       { label: 'Files browser opens' },

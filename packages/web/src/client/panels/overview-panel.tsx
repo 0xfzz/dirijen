@@ -1,8 +1,15 @@
-import type { AdapterInfo, AttentionRequest, Session, SessionGitContext, Workspace } from '@dirijen/web-sdk';
+import type {
+  AdapterInfo,
+  AttentionRequest,
+  Message,
+  Session,
+  SessionGitContext,
+  Workspace,
+} from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { Button, type FactItem, FactList, InspectorSection, ScrollArea } from '@dirijen/web-sdk/ui';
+import { Button, type FactItem, FactList, InspectorSection, ScrollArea, Skeleton } from '@dirijen/web-sdk/ui';
 import { folderName } from '@dirijen/web-sdk/ui/format';
-import { ShieldCheck } from '@phosphor-icons/react';
+import { lazy, Suspense } from 'react';
 import { AttentionKindIcon, kindLabel } from '../attention/card-shell.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import {
@@ -15,14 +22,18 @@ import { declaredDefaultMode, displayModelName, liveModeLabel, liveModelLabel } 
 import { sessionStateLabel } from '../sidebar/session-title.ts';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { CommandsList } from '../thread/controls/commands-list.tsx';
-import { ExportControl } from '../thread/controls/export-control.tsx';
 import { McpServersList } from '../thread/controls/mcp-servers-list.tsx';
 import { focusAttentionRequestInDom } from './attention-focus.ts';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 
+const LazySessionControls = lazy(() =>
+  import('../thread/controls/session-controls.tsx').then((m) => ({ default: m.SessionControls })),
+);
+
 interface OverviewPanelProps {
   session: Session | undefined;
   workspace: Workspace | undefined;
+  messages?: readonly Message[] | undefined;
   waiting: readonly AttentionRequest[];
   onOpenPolicy?: (() => void) | undefined;
   /** Hides the mobile inspector drawer after a jump switches the transcript. */
@@ -36,14 +47,14 @@ interface OverviewPanelProps {
 }
 
 /**
- * Inspector Overview panel: displays active session facts, waiting attention
- * requests, adapter slash commands, export actions, and policy entry point.
+ * Inspector Session panel: unified home for active session facts, waiting
+ * attention requests, harness controls, adapter slash commands, and MCP servers.
  */
 export function OverviewPanel({
   session,
   workspace,
+  messages = [],
   waiting,
-  onOpenPolicy,
   onClose,
   client: injectedClient,
   adapter: injectedAdapter,
@@ -66,21 +77,7 @@ export function OverviewPanel({
     return (
       <InspectorNoSessionState
         panelId="overview"
-        hint="Select a chat or start a new one to see its details, commands, and policy."
-        action={
-          onOpenPolicy === undefined ? undefined : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenPolicy}
-              className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
-            >
-              <ShieldCheck size={14} aria-hidden="true" />
-              <span>Policy rules…</span>
-            </Button>
-          )
-        }
+        hint="Select a chat or start a new one to see its facts, controls, commands, and MCP servers."
       />
     );
   }
@@ -161,21 +158,29 @@ export function OverviewPanel({
           <FactList items={facts} />
         </InspectorSection>
 
+        {injectedClient === undefined ? (
+          <InspectorSection title="Controls">
+            <Suspense
+              fallback={
+                <div className="space-y-2">
+                  <Skeleton className="h-8 w-full rounded-lg" />
+                  <Skeleton className="h-8 w-full rounded-lg" />
+                </div>
+              }
+            >
+              <LazySessionControls
+                key={session.id}
+                client={liveClient}
+                session={session}
+                messages={messages}
+              />
+            </Suspense>
+          </InspectorSection>
+        ) : null}
+
         <CommandsList session={session} adapter={adapter} />
 
         <McpServersList client={client} session={session} adapter={adapter} variant="panel" />
-
-        <InspectorSection title="Export & Policy">
-          <div className="space-y-2">
-            <ExportControl client={client} session={session} adapter={adapter} />
-            {onOpenPolicy === undefined ? null : (
-              <Button type="button" variant="ghost" size="sm" onClick={onOpenPolicy} className="gap-1.5">
-                <ShieldCheck size={14} aria-hidden="true" />
-                <span>Policy rules…</span>
-              </Button>
-            )}
-          </div>
-        </InspectorSection>
       </div>
     </ScrollArea>
   );

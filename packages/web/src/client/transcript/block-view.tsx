@@ -34,6 +34,8 @@ export function BuiltInBlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  live,
+  autoOpenFailed,
 }: {
   block: Block;
   plain?: boolean;
@@ -42,6 +44,8 @@ export function BuiltInBlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   const descriptor = blockDescriptorForBlock(block);
   if (descriptor === undefined) {
@@ -57,6 +61,8 @@ export function BuiltInBlockView({
       sessionId={sessionId}
       sessionMentions={sessionMentions}
       promptReferences={promptReferences}
+      live={live}
+      autoOpenFailed={autoOpenFailed}
     />
   );
 }
@@ -74,6 +80,8 @@ export const BlockView = memo(function BlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  live,
+  autoOpenFailed,
 }: {
   block: Block;
   plain?: boolean;
@@ -82,6 +90,8 @@ export const BlockView = memo(function BlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down.
@@ -97,6 +107,8 @@ export const BlockView = memo(function BlockView({
       sessionId={sessionId}
       sessionMentions={sessionMentions}
       promptReferences={promptReferences}
+      live={live}
+      autoOpenFailed={autoOpenFailed}
     />
   );
 });
@@ -109,6 +121,8 @@ function TranslatedBlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  live,
+  autoOpenFailed,
 }: {
   block: Block;
   plain: boolean;
@@ -117,6 +131,8 @@ function TranslatedBlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  live?: boolean | undefined;
+  autoOpenFailed?: boolean | undefined;
 }) {
   const input = useMemo<DisplayInput>(
     () => ({
@@ -133,9 +149,21 @@ function TranslatedBlockView({
         ...(sessionMentions !== undefined ? { sessionMentions } : {}),
         ...(promptReferences !== undefined ? { promptReferences } : {}),
         ...(linkedDiffs !== undefined ? { linkedDiffs } : {}),
+        ...(live !== undefined ? { live } : {}),
+        ...(autoOpenFailed !== undefined ? { autoOpenFailed } : {}),
       },
     }),
-    [block, linkedDiffs, plain, promptReferences, sessionId, sessionMentions, startedAt],
+    [
+      autoOpenFailed,
+      block,
+      linkedDiffs,
+      live,
+      plain,
+      promptReferences,
+      sessionId,
+      sessionMentions,
+      startedAt,
+    ],
   );
   return (
     <DisplayTarget
@@ -149,6 +177,8 @@ function TranslatedBlockView({
           sessionId={sessionId}
           sessionMentions={sessionMentions}
           promptReferences={promptReferences}
+          live={live}
+          autoOpenFailed={autoOpenFailed}
         />
       }
     />
