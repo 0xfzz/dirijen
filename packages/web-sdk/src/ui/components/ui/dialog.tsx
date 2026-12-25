@@ -9,6 +9,7 @@ import * as React from "react";
 import { X } from "@phosphor-icons/react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { mergeRefs } from "../../lib/merge-refs.ts";
 import { useModalDialog } from "../../lib/modal-dialog.ts";
 import { BOTTOM_SHEET_SURFACE, DIALOG_SIZE_CLASSES, MODAL_SHEET_COMPACT } from "../../lib/ui-geometry.ts";
 import { cn } from "../../lib/utils.ts";
@@ -18,6 +19,8 @@ interface DialogContextValue {
   close: () => void;
   titleId: string;
   descriptionId: string;
+  registerTitle: (mounted: boolean) => void;
+  registerDescription: (mounted: boolean) => void;
 }
 
 const DialogContext = React.createContext<DialogContextValue | null>(null);
@@ -38,6 +41,9 @@ interface DialogProps
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dismissible?: boolean | undefined;
+  /** Whether clicking the backdrop closes the dialog (defaults to `dismissible`, or `false` for `alertdialog`). */
+  dismissOnBackdrop?: boolean | undefined;
+  role?: "dialog" | "alertdialog" | undefined;
 }
 
 function Dialog({
@@ -45,38 +51,50 @@ function Dialog({
   onOpenChange,
   size,
   dismissible = true,
+  dismissOnBackdrop,
+  role = "dialog",
   className,
   children,
   onCancel,
+  ref: forwardedRef,
   ...props
 }: DialogProps) {
   const {
-    dialogRef: ref,
+    dialogRef,
     titleId,
     descriptionId,
+    titleMounted,
+    descriptionMounted,
+    registerTitle,
+    registerDescription,
     close,
     handleCancel,
   } = useModalDialog({
     open,
     onOpenChange,
     dismissible,
+    dismissOnBackdrop: dismissOnBackdrop ?? (role === "alertdialog" ? false : dismissible),
     focusContainerSelector: '[data-slot="dialog-header"]',
   });
 
-  const context = React.useMemo(() => ({ close, titleId, descriptionId }), [close, titleId, descriptionId]);
+  const context = React.useMemo(
+    () => ({ close, titleId, descriptionId, registerTitle, registerDescription }),
+    [close, titleId, descriptionId, registerTitle, registerDescription],
+  );
 
   if (!open) return null;
 
   return (
     <dialog
-      ref={ref}
+      ref={mergeRefs(dialogRef, forwardedRef)}
       tabIndex={-1}
+      role={role}
       data-slot="dialog"
       data-modal-root
       data-state="open"
       aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
+      aria-labelledby={props["aria-labelledby"] ?? (titleMounted ? titleId : undefined)}
+      aria-describedby={props["aria-describedby"] ?? (descriptionMounted ? descriptionId : undefined)}
       className={cn(dialogVariants({ size }), className)}
       onCancel={(event) => handleCancel(event, onCancel)}
       {...props}
@@ -110,11 +128,16 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
+function DialogTitle({ className, id, ...props }: React.ComponentProps<"h2">) {
   const ctx = React.useContext(DialogContext);
+  const registerTitle = ctx?.registerTitle;
+  React.useLayoutEffect(() => {
+    registerTitle?.(true);
+    return () => registerTitle?.(false);
+  }, [registerTitle]);
   return (
     <h2
-      id={ctx?.titleId}
+      id={id ?? ctx?.titleId}
       data-slot="dialog-title"
       className={cn(
         "m-0 min-w-0 flex-1 select-none truncate text-foreground",
@@ -126,11 +149,16 @@ function DialogTitle({ className, ...props }: React.ComponentProps<"h2">) {
   );
 }
 
-function DialogDescription({ className, ...props }: React.ComponentProps<"p">) {
+function DialogDescription({ className, id, ...props }: React.ComponentProps<"p">) {
   const ctx = React.useContext(DialogContext);
+  const registerDescription = ctx?.registerDescription;
+  React.useLayoutEffect(() => {
+    registerDescription?.(true);
+    return () => registerDescription?.(false);
+  }, [registerDescription]);
   return (
     <p
-      id={ctx?.descriptionId}
+      id={id ?? ctx?.descriptionId}
       data-slot="dialog-description"
       className={cn("m-0 text-muted-foreground", "type-body-secondary", className)}
       {...props}

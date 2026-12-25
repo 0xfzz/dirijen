@@ -15,7 +15,12 @@ export function WorkbenchAlert({ message, action, tone = 'destructive', classNam
   if (message === null || message === undefined || message === '') return null;
   return (
     <div data-slot="workbench-alert" className={cn('shrink-0 px-2 pt-2', className)}>
-      <Alert variant={tone} size="compact" action={action}>
+      <Alert
+        variant={tone}
+        role={tone === 'destructive' ? 'alert' : 'status'}
+        size="compact"
+        action={action}
+      >
         <WarningCircle size={16} aria-hidden="true" />
         <AlertDescription className="break-words">{message}</AlertDescription>
       </Alert>

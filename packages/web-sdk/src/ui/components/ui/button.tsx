@@ -4,16 +4,17 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { SpinnerGap } from "@phosphor-icons/react";
 
 import { cn } from "../../lib/utils.ts";
 
 const buttonVariants = cva(
-  `relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive type-control`,
+  `relative inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg select-none transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-(--duration-fast) ease-(--ease-standard) disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none aria-disabled:opacity-45 aria-disabled:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 aria-invalid:border-destructive type-control`,
   {
     variants: {
       variant: {
         default:
-          "border border-transparent bg-button-primary text-button-primary-foreground shadow-elev-1 hover:bg-button-primary-hover active:bg-button-primary-active active:opacity-90 disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 coarse:active:scale-[0.97] active:shadow-none",
+          "border border-transparent bg-button-primary text-button-primary-foreground shadow-elev-1 hover:bg-button-primary-hover active:bg-button-primary-active active:opacity-90 disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 aria-disabled:border-border aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:opacity-100 coarse:active:scale-[0.97] active:shadow-none",
         destructive:
           "border border-transparent bg-button-destructive text-button-destructive-foreground shadow-elev-1 hover:bg-button-destructive-hover active:bg-button-destructive-active active:opacity-90 coarse:active:scale-[0.97] active:shadow-none focus-visible:ring-destructive/25 dark:focus-visible:ring-destructive/35",
         outline:
@@ -54,23 +55,65 @@ const buttonVariants = cva(
   },
 );
 
-function Button({
+type IconSize = 'icon' | 'icon-md' | 'icon-sm' | 'icon-xs';
+type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']>;
+type AccessibleName =
+  | { 'aria-label': string; 'aria-labelledby'?: string }
+  | { 'aria-labelledby': string; 'aria-label'?: string };
+
+export type ButtonProps<Size extends ButtonSize | undefined = ButtonSize | undefined> =
+  Omit<React.ComponentProps<'button'>, 'size'> &
+    Omit<VariantProps<typeof buttonVariants>, 'size'> & {
+      /** Shows a centered spinner, sets `aria-busy`, and disables interaction while preserving width. */
+      loading?: boolean | undefined;
+      asChild?: boolean | undefined;
+    } & ([Size] extends [IconSize]
+      ? { size: Size } & AccessibleName
+      : {
+          size?: Size | undefined;
+          'aria-label'?: string | undefined;
+          'aria-labelledby'?: string | undefined;
+        });
+
+function Button<Size extends ButtonSize | undefined = 'default'>({
   className,
   variant,
   size,
   shape,
   asChild = false,
+  loading = false,
+  type,
+  disabled,
+  'aria-busy': ariaBusy,
+  children,
   ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & { asChild?: boolean | undefined }) {
-  const Comp = asChild ? Slot : "button";
+}: ButtonProps<Size>) {
+  // Slot cannot accept a synthetic spinner wrapper, so `loading` renders a
+  // native button even when `asChild` was requested.
+  const Comp = asChild && !loading ? Slot : 'button';
 
   return (
     <Comp
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, shape, className }))}
+      data-loading={loading ? '' : undefined}
+      type={asChild ? type : (type ?? 'button')}
+      disabled={disabled || loading ? true : undefined}
+      aria-busy={loading || ariaBusy ? true : ariaBusy}
+      className={cn(buttonVariants({ variant, size, shape }), loading && 'cursor-wait', className)}
       {...props}
-    />
+    >
+      {loading ? (
+        <>
+          {/* Visibility hidden keeps the button width identical while busy. */}
+          <span className="invisible inline-flex items-center justify-center gap-2">{children}</span>
+          <span className="absolute inset-0 flex items-center justify-center" data-slot="button-spinner">
+            <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
 }
 

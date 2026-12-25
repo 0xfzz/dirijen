@@ -30,13 +30,22 @@ export function OptionListItem({
   className,
   ...props
 }: OptionListItemProps) {
+  const { role } = props;
+  const selectionAria =
+    role === 'option'
+      ? { 'aria-selected': selected }
+      : role === 'menuitemradio' || role === 'radio'
+        ? { 'aria-checked': selected }
+        : { 'aria-pressed': selected };
+
   return (
     <Button
       type="button"
       variant="ghost"
       size="sm"
+      data-slot="option-list-item"
       disabled={disabled}
-      aria-pressed={selected}
+      {...selectionAria}
       onClick={onClick}
       {...props}
       className={cn(
@@ -46,7 +55,7 @@ export function OptionListItem({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate touch-or-compact:text-ui-md">{label}</div>
+        <div title={label} className="truncate touch-or-compact:text-ui-md">{label}</div>
         {description === undefined ? null : (
           <div
             className={cn(

@@ -1,6 +1,7 @@
 // shadcn/ui collapsible (new-york), hand-vendored accessible disclosure replacing
 // raw <details>/<summary> elements across transcript and panels.
 import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { COLLAPSIBLE_UNMOUNT_MS } from "../../../client/runtime/client-config.ts";
@@ -11,6 +12,9 @@ interface CollapsibleContextValue {
   open: boolean;
   toggle: () => void;
   contentId: string;
+  contentMounted: boolean;
+  keepMounted: boolean;
+  registerContent: (mounted: boolean) => void;
 }
 
 const CollapsibleContext = React.createContext<CollapsibleContextValue | null>(null);
@@ -19,12 +23,15 @@ interface CollapsibleProps extends React.ComponentProps<"div"> {
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
+  /** Keep the disclosure body mounted with `hidden` while closed. */
+  keepMounted?: boolean | undefined;
 }
 
 function Collapsible({
   open: controlledOpen,
   defaultOpen = false,
   onOpenChange,
+  keepMounted = false,
   className,
   children,
   ...props
@@ -32,6 +39,11 @@ function Collapsible({
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const open = controlledOpen ?? uncontrolledOpen;
   const contentId = React.useId();
+  const [mountedContents, setMountedContents] = React.useState(0);
+
+  const registerContent = React.useCallback((mounted: boolean) => {
+    setMountedContents((count) => Math.max(0, count + (mounted ? 1 : -1)));
+  }, []);
 
   const toggle = React.useCallback(() => {
     const next = !open;
@@ -39,7 +51,17 @@ function Collapsible({
     onOpenChange?.(next);
   }, [controlledOpen, onOpenChange, open]);
 
-  const ctx = React.useMemo(() => ({ open, toggle, contentId }), [open, toggle, contentId]);
+  const ctx = React.useMemo<CollapsibleContextValue>(
+    () => ({
+      open,
+      toggle,
+      contentId,
+      contentMounted: mountedContents > 0,
+      keepMounted,
+      registerContent,
+    }),
+    [contentId, keepMounted, mountedContents, open, registerContent, toggle],
+  );
 
   return (
     <CollapsibleContext.Provider value={ctx}>
@@ -69,44 +91,53 @@ const collapsibleTriggerVariants = cva(
 );
 
 function CollapsibleTrigger({
+  asChild = false,
   variant,
   className,
   onClick,
   children,
   ...props
-}: React.ComponentProps<"button"> & VariantProps<typeof collapsibleTriggerVariants>) {
+}: React.ComponentProps<"button"> &
+  VariantProps<typeof collapsibleTriggerVariants> & { asChild?: boolean | undefined }) {
   const ctx = React.useContext(CollapsibleContext);
   if (ctx === null) throw new Error("CollapsibleTrigger must be rendered inside Collapsible");
 
+  const Comp = asChild ? Slot : "button";
   return (
-    <button
-      type="button"
+    <Comp
+      type={asChild ? undefined : "button"}
       aria-expanded={ctx.open}
-      aria-controls={ctx.contentId}
+      aria-controls={ctx.contentMounted ? ctx.contentId : undefined}
       data-slot="collapsible-trigger"
       data-state={ctx.open ? "open" : "closed"}
       className={cn(collapsibleTriggerVariants({ variant }), className)}
-      onClick={(event) => {
+      onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
         onClick?.(event);
         if (!event.defaultPrevented) ctx.toggle();
       }}
       {...props}
     >
       {children}
-    </button>
+    </Comp>
   );
 }
 
 function CollapsibleContent({ className, children, ...props }: React.ComponentProps<"div">) {
   const ctx = React.useContext(CollapsibleContext);
   if (ctx === null) throw new Error("CollapsibleContent must be rendered inside Collapsible");
-  if (!ctx.open) return null;
+  React.useLayoutEffect(() => {
+    if (!ctx.open && !ctx.keepMounted) return;
+    ctx.registerContent(true);
+    return () => ctx.registerContent(false);
+  }, [ctx.keepMounted, ctx.open, ctx.registerContent]);
+  if (!ctx.open && !ctx.keepMounted) return null;
 
   return (
     <div
       id={ctx.contentId}
+      hidden={!ctx.open || undefined}
       data-slot="collapsible-content"
-      data-state="open"
+      data-state={ctx.open ? "open" : "closed"}
       className={cn("min-w-0", className)}
       {...props}
     >
@@ -123,6 +154,7 @@ function CollapsibleContent({ className, children, ...props }: React.ComponentPr
  */
 function AnimatedCollapsibleContent({
   className,
+  onTransitionEnd,
   children,
   ...props
 }: React.ComponentProps<"div">) {
@@ -130,38 +162,58 @@ function AnimatedCollapsibleContent({
   if (ctx === null) throw new Error("AnimatedCollapsibleContent must be rendered inside Collapsible");
   const motion = useMotionEnabled();
   const [rendered, setRendered] = React.useState(ctx.open);
+  // Visual state lags `ctx.open` by one animation frame on closed -> open so the
+  // browser commits `0fr` before transitioning smoothly to `1fr` (no 1-frame flash).
+  const [visualOpen, setVisualOpen] = React.useState(ctx.open);
   const prevOpenRef = React.useRef(ctx.open);
-  const [entering, setEntering] = React.useState(false);
 
   React.useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = ctx.open;
     if (ctx.open) {
       setRendered(true);
-      if (!wasOpen && motion) setEntering(true);
-      else if (!motion) setEntering(false);
-      return;
+      if (!motion || wasOpen) {
+        setVisualOpen(true);
+        return;
+      }
+      if (typeof requestAnimationFrame !== "function") {
+        setVisualOpen(true);
+        return;
+      }
+      const frame = requestAnimationFrame(() => {
+        setVisualOpen(true);
+      });
+      return () => cancelAnimationFrame(frame);
     }
-    setEntering(false);
+    setVisualOpen(false);
     if (!rendered) return;
-    if (!motion) {
+    if (!motion || !wasOpen) {
       setRendered(false);
       return;
     }
-    if (!wasOpen) return;
     const timer = window.setTimeout(() => setRendered(false), COLLAPSIBLE_UNMOUNT_MS);
     return () => window.clearTimeout(timer);
   }, [ctx.open, motion, rendered]);
 
+  const handleTransitionEnd = React.useCallback(
+    (event: React.TransitionEvent<HTMLDivElement>) => {
+      onTransitionEnd?.(event);
+      if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && !ctx.open) {
+        setRendered(false);
+      }
+    },
+    [ctx.open, onTransitionEnd],
+  );
+
   if (!rendered && !ctx.open) return null;
-  const state = ctx.open ? "open" : "closed";
+  const state = visualOpen && ctx.open ? "open" : "closed";
   return (
     <div
       id={ctx.contentId}
       data-slot="collapsible-content"
       data-state={state}
-      data-entering={entering ? "true" : undefined}
       className="ui-collapsible-animated min-w-0"
+      onTransitionEnd={handleTransitionEnd}
       // Collapsed closing content is non-interactive while it animates away.
       inert={!ctx.open ? true : undefined}
       aria-hidden={!ctx.open ? true : undefined}

@@ -178,18 +178,24 @@ export function AttachmentStrip({
                 </Button>
 
                 {item.uploading ? (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80">
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80"
+                  >
                     <SpinnerGap size={18} className="animate-spin text-foreground" aria-hidden="true" />
+                    <span className="sr-only">{`Uploading ${item.name}`}</span>
                   </div>
                 ) : null}
 
                 {item.error ? (
                   <div
+                    role="status"
                     className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 rounded-b-xl bg-destructive/90 px-1.5 py-0.5 text-destructive-foreground type-label"
                     title={item.error}
                   >
                     <WarningCircle size={12} aria-hidden="true" />
                     <span className="truncate">Failed</span>
+                    <span className="sr-only">{` to upload ${item.name}: ${item.error}`}</span>
                   </div>
                 ) : (
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 rounded-b-xl bg-image-overlay-bg px-2 py-1 text-on-overlay opacity-0 transition-opacity duration-(--duration-fast) group-hover/att:opacity-100 group-focus-within/att:opacity-100 type-caption">
@@ -212,7 +218,7 @@ export function AttachmentStrip({
                     }}
                     aria-label={`Remove ${item.name}`}
                     title={`Remove ${item.name}`}
-                    className="absolute top-1 right-1 size-5 bg-image-overlay-bg p-0 text-on-overlay opacity-90 transition-opacity touch-or-compact:size-6 coarse:before:-inset-2.5 hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
+                    className="absolute top-1 right-1 size-6 bg-image-overlay-bg p-0 text-on-overlay opacity-90 transition-opacity coarse:before:-inset-2.5 hover:bg-image-overlay-bg hover:text-on-overlay hover:opacity-100"
                   >
                     <X size={11} aria-hidden="true" />
                   </Button>
@@ -285,12 +291,12 @@ export function AttachmentStrip({
                   variant="ghost"
                   size="icon-sm"
                   shape="pill"
+                  aria-label={`Download ${item.name}`}
                   className="size-6 shrink-0 text-muted-foreground touch-or-compact:size-7 coarse:before:-inset-2.5 hover:text-foreground"
                 >
                   <a
                     href={src}
                     download={item.name}
-                    aria-label={`Download ${item.name}`}
                     title={`Download ${item.name}`}
                   >
                     <DownloadSimple size={13} aria-hidden="true" />

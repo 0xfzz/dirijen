@@ -236,12 +236,16 @@ function SchemaFieldRow({
               required={required}
               value={rawValue === undefined ? '' : String(rawValue)}
               onChange={(e) => {
-                const val = isNumeric
-                  ? e.target.value === ''
-                    ? undefined
-                    : Number(e.target.value)
-                  : e.target.value;
-                onValueChange(entityId, settingKey, val);
+                if (!isNumeric) {
+                  onValueChange(entityId, settingKey, e.target.value);
+                  return;
+                }
+                if (e.target.value === '') {
+                  onValueChange(entityId, settingKey, undefined);
+                  return;
+                }
+                const parsed = Number(e.target.value);
+                if (Number.isFinite(parsed)) onValueChange(entityId, settingKey, parsed);
               }}
               onBlur={() => onBlurOrTouch(entityId, settingKey)}
             />

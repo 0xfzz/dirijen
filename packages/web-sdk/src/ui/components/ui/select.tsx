@@ -4,6 +4,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { CaretDown, Check, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { mergeRefs } from "../../lib/merge-refs.ts";
 
 import {
   SELECT_SEARCH_AUTO_THRESHOLD,
@@ -85,11 +86,15 @@ function collectItems(children: React.ReactNode, out: ParsedOption[]): void {
   });
 }
 
-export interface SelectProps {
+export interface SelectProps
+  extends Omit<React.ComponentProps<"button">, "value" | "defaultValue" | "onChange" | "children"> {
   id?: string | undefined;
   value?: string | undefined;
   defaultValue?: string | undefined;
   onValueChange?: ((value: string) => void) | undefined;
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
   /** Compatibility callback for native select callers. */
   onChange?: ((event: { target: { value: string } }) => void) | undefined;
   options?: readonly SelectOption[] | undefined;
@@ -120,6 +125,9 @@ function Select({
   value: controlledValue,
   defaultValue = "",
   onValueChange,
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
   onChange,
   options,
   placeholder,
@@ -131,6 +139,7 @@ function Select({
   wrapperClassName,
   contentClassName,
   title,
+  ref: forwardedRef,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
@@ -138,6 +147,9 @@ function Select({
   "aria-required": ariaRequired,
   required,
   children,
+  onClick: onTriggerClick,
+  onKeyDown: onTriggerKeyDown,
+  ...triggerProps
 }: SelectProps) {
   const [uncontrolledValue, setUncontrolledValue] = React.useState(defaultValue);
   const currentValue = controlledValue ?? uncontrolledValue;
@@ -160,7 +172,15 @@ function Select({
     return out;
   }, [children, options]);
 
-  const [open, setOpen] = React.useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(-1);
 
@@ -197,7 +217,7 @@ function Select({
     setOpen(false);
     setQuery("");
     if (returnFocus) requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
-  }, []);
+  }, [setOpen]);
 
   const commitValue = React.useCallback(
     (next: string) => {
@@ -252,7 +272,7 @@ function Select({
       setActiveIndex(startIdx);
       setOpen(true);
     },
-    [currentValue, disabled, items],
+    [currentValue, disabled, items, setOpen],
   );
 
   React.useEffect(() => {
@@ -413,20 +433,26 @@ function Select({
     "--select-max-h": `${geometry.maxHeight}px`,
   } as React.CSSProperties;
 
+  const activeOptionId =
+    open && activeIndex >= 0 && filteredItems[activeIndex] !== undefined
+      ? `${listboxId}-opt-${activeIndex}`
+      : undefined;
+
   return (
     <div
       data-slot="select"
       className={cn("relative flex min-w-0 items-center", wrapperClassName ?? "w-full")}
     >
       <button
-        ref={triggerRef}
+        {...triggerProps}
+        ref={mergeRefs(triggerRef, forwardedRef)}
         id={id}
         type="button"
         role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
-        aria-activedescendant={open && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined}
+        aria-activedescendant={open && !showSearch ? activeOptionId : undefined}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
@@ -437,9 +463,16 @@ function Select({
         data-slot="select-trigger"
         data-state={open ? "open" : "closed"}
         data-value={currentValue}
-        onClick={() => (open ? closeMenu(false) : openMenu())}
+        onClick={(event) => {
+          onTriggerClick?.(event);
+          if (!event.defaultPrevented) {
+            if (open) closeMenu(false);
+            else openMenu();
+          }
+        }}
         onKeyDown={(event) => {
-          if (open) return;
+          onTriggerKeyDown?.(event);
+          if (event.defaultPrevented || open) return;
           if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             openMenu();
@@ -495,12 +528,8 @@ function Select({
         ? createPortal(
             <div
               ref={menuRef}
-              id={listboxId}
-              role="listbox"
               popover="manual"
               tabIndex={-1}
-              aria-label={ariaLabel}
-              aria-labelledby={ariaLabelledBy}
               data-slot="select-content"
               data-state="open"
               style={menuStyle}
@@ -518,13 +547,18 @@ function Select({
                   <input
                     ref={searchInputRef}
                     type="search"
+                    role="combobox"
+                    aria-expanded="true"
+                    aria-controls={listboxId}
+                    aria-autocomplete="list"
+                    aria-activedescendant={activeOptionId}
                     value={query}
                     aria-label={searchPlaceholder}
                     placeholder={searchPlaceholder}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => setQuery(event.target.value)}
-                    className="min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground outline-none touch-or-compact:h-8 touch-or-compact:text-ui-md type-control-input-compact"
+                    className="min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground outline-none coarse:min-h-11 coarse:text-ui-xl touch-or-compact:h-9 touch-or-compact:text-ui-md type-control-input-compact"
                   />
                   {query !== "" ? (
                     <button
@@ -535,14 +569,21 @@ function Select({
                         setQuery("");
                         searchInputRef.current?.focus({ preventScroll: true });
                       }}
-                      className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+                      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 coarse:min-h-11 coarse:min-w-11"
                     >
                       <X size={11} aria-hidden="true" />
                     </button>
                   ) : null}
                 </div>
               ) : null}
-              <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+              <div
+                ref={listRef}
+                id={listboxId}
+                role="listbox"
+                aria-label={ariaLabel}
+                aria-labelledby={ariaLabelledBy}
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+              >
                 {filteredItems.length === 0 ? (
                   <div className="px-2 py-3 text-center text-muted-foreground type-caption">
                     No matching options.

@@ -24,7 +24,12 @@ function Tooltip(props: React.ComponentProps<typeof TooltipPrimitive.Root>) {
   );
 }
 
-function TooltipTrigger({ ref, ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+function TooltipTrigger({
+  ref,
+  onPointerDown,
+  onPointerEnter,
+  ...props
+}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
   const ctx = React.useContext(TooltipAnchorContext);
   const setAnchor = ctx?.setAnchor;
   const mergedRef = React.useCallback(
@@ -35,7 +40,21 @@ function TooltipTrigger({ ref, ...props }: React.ComponentProps<typeof TooltipPr
     },
     [ref, setAnchor],
   );
-  return <TooltipPrimitive.Trigger ref={mergedRef} {...props} />;
+  return (
+    <TooltipPrimitive.Trigger
+      ref={mergedRef}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        // Prevent Radix tooltip activation/aria-describedby on touch taps.
+        if (event.pointerType === "touch") event.preventDefault();
+      }}
+      onPointerEnter={(event) => {
+        onPointerEnter?.(event);
+        if (event.pointerType === "touch") event.preventDefault();
+      }}
+      {...props}
+    />
+  );
 }
 
 function TooltipContent({
@@ -43,7 +62,7 @@ function TooltipContent({
   sideOffset = 4,
   collisionPadding = 8,
   ...props
-}: React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>) {
+}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
   const ctx = React.useContext(TooltipAnchorContext);
   return (
     <TooltipPrimitive.Portal container={resolvePortalContainer(ctx?.anchor ?? null) ?? undefined}>

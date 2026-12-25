@@ -1,6 +1,7 @@
 import {
   cloneElement,
   createContext,
+  Fragment,
   isValidElement,
   type ReactElement,
   type ReactNode,
@@ -68,7 +69,12 @@ export function Field({
   children,
 }: FieldProps) {
   const generatedId = useId();
-  const controlId = htmlFor ?? generatedId;
+  const canInjectDirectChild =
+    isValidElement<FieldChildProps>(children) &&
+    children.type !== Fragment &&
+    (typeof children.type !== 'string' || NATIVE_CONTROL_TAGS.has(children.type));
+  const childProps = canInjectDirectChild ? (children.props as FieldChildProps) : undefined;
+  const controlId = htmlFor ?? childProps?.id ?? generatedId;
   const hasError = error !== undefined && error !== null && error !== '';
   const hasHint = hint !== undefined && hint !== '';
   const hintId = hasHint ? `${controlId}-hint` : undefined;
@@ -83,10 +89,6 @@ export function Field({
     ...(required ? { 'aria-required': true } : {}),
   };
 
-  const canInjectDirectChild =
-    isValidElement<FieldChildProps>(children) &&
-    (typeof children.type !== 'string' || NATIVE_CONTROL_TAGS.has(children.type));
-  const childProps = canInjectDirectChild ? (children.props as FieldChildProps) : undefined;
   const mergedDescribedBy =
     [childProps?.['aria-describedby'], describedBy]
       .filter((part): part is string => part !== undefined && part !== '')
@@ -94,7 +96,7 @@ export function Field({
 
   const content = canInjectDirectChild
     ? cloneElement(children as ReactElement<FieldChildProps>, {
-        id: childProps?.id ?? controlId,
+        id: controlId,
         ...(mergedDescribedBy === undefined ? {} : { 'aria-describedby': mergedDescribedBy }),
         ...(hasError ? { 'aria-invalid': true } : {}),
         ...(required ? { 'aria-required': true } : {}),
@@ -103,7 +105,7 @@ export function Field({
 
   return (
     <FieldControlContext.Provider value={fieldControlProps}>
-      <div className={cn('space-y-1.5', className)}>
+      <div data-slot="field" className={cn('space-y-1.5', className)}>
         {hideLabel ? null : (
           <Label
             htmlFor={controlId}

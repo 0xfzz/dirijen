@@ -1,5 +1,6 @@
 // shadcn/ui card (new-york), hand-vendored. Plain sections; no Radix package.
 import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../../lib/utils.ts";
@@ -22,7 +23,7 @@ const cardVariants = cva("group/card rounded-xl bg-card text-card-foreground", {
       xl: "rounded-xl",
     },
     interactive: {
-      true: "cursor-pointer transition-colors hover:border-border hover:bg-surface-subtle",
+      true: "cursor-pointer outline-none transition-colors hover:border-border hover:bg-surface-subtle focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-within:ring-[3px] focus-within:ring-ring/50",
       false: "",
     },
   },
@@ -45,12 +46,18 @@ function Card({
   radius,
   interactive,
   padding = "default",
+  asChild = false,
   ...props
 }: React.ComponentProps<"div"> &
-  VariantProps<typeof cardVariants> & { padding?: CardPadding | undefined }) {
+  VariantProps<typeof cardVariants> & {
+    padding?: CardPadding | undefined;
+    asChild?: boolean | undefined;
+  }) {
+  const ctx = React.useMemo(() => ({ padding }), [padding]);
+  const Comp = asChild ? Slot : "div";
   return (
-    <CardSurfaceContext.Provider value={{ padding }}>
-      <div
+    <CardSurfaceContext.Provider value={ctx}>
+      <Comp
         data-slot="card"
         className={cn(cardVariants({ variant, surface, radius, interactive }), className)}
         {...props}
@@ -74,10 +81,15 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
+function CardTitle({
+  className,
+  asChild = false,
+  ...props
+}: React.ComponentProps<"h3"> & { asChild?: boolean | undefined }) {
   const { padding } = React.useContext(CardSurfaceContext);
+  const Comp = asChild ? Slot : "h3";
   return (
-    <h3
+    <Comp
       data-slot="card-title"
       className={cn(
         padding === "compact" ? "type-section-title-compact" : "type-section-title",

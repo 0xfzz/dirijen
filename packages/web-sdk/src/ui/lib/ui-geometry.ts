@@ -6,17 +6,19 @@
  * tests against those literal class names.
  */
 
-export const DIALOG_SIZES = ['default', 'wide'] as const;
+export const DIALOG_SIZES = ['sm', 'default', 'wide'] as const;
 export type DialogSize = (typeof DIALOG_SIZES)[number];
 
 /** Dialog width and viewport height caps in px. */
 export const DIALOG_SIZE_GEOMETRY = {
+  sm: { width: 420, maxHeight: 560 },
   default: { width: 560, maxHeight: 640 },
   wide: { width: 780, maxHeight: 720 },
 } as const satisfies Record<DialogSize, { readonly width: number; readonly maxHeight: number }>;
 
 /** Literal Tailwind classes for each dialog size (kept in sync with `DIALOG_SIZE_GEOMETRY`). */
 export const DIALOG_SIZE_CLASSES = {
+  sm: 'w-[min(420px,calc(100vw-32px))] max-h-[min(560px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
   default:
     'w-[min(560px,calc(100vw-32px))] max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
   wide: 'w-[min(780px,calc(100vw-32px))] max-h-[min(720px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
@@ -81,7 +83,7 @@ export const MODAL_SHEET_COMPACT = `touch-or-compact:top-auto ${BOTTOM_SHEET_SUR
 export const SHEET_SIDE_CLASSES = {
   bottom: `top-auto ${BOTTOM_SHEET_SURFACE.bottom} left-0 right-0 m-0 w-full max-w-none rounded-t-xl rounded-b-none border-t border-border`,
   responsive:
-    'm-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0',
+    `m-auto w-full max-w-lg max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl border border-border touch-or-compact:top-auto ${BOTTOM_SHEET_SURFACE.compact} touch-or-compact:left-0 touch-or-compact:right-0 touch-or-compact:m-0 touch-or-compact:max-w-none touch-or-compact:rounded-t-xl touch-or-compact:rounded-b-none touch-or-compact:border-x-0 touch-or-compact:border-b-0`,
   right:
     'top-(--app-viewport-top,0px) bottom-auto right-0 left-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(640px,100vw)] touch-or-compact:w-full max-w-none rounded-none border-l border-border pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-elev-panel',
   left: 'top-(--app-viewport-top,0px) bottom-auto left-0 right-auto m-0 h-(--app-viewport-height,100dvh) max-h-none w-[min(320px,86vw)] max-w-none rounded-none border-r border-border pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] shadow-elev-3',

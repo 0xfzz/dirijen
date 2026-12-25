@@ -6,6 +6,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { computeFloatingGeometry, type FloatingGeometryInput } from "../../lib/floating-geometry.ts";
+import { mergeRefs } from "../../lib/merge-refs.ts";
 import { useAnchoredPosition } from "../../lib/use-anchored-position.ts";
 import {
   FLOATING_MARGIN_PX,
@@ -86,6 +87,7 @@ function PopoverTrigger({
   const shared = {
     ref: mergedRef,
     type: "button" as const,
+    "aria-haspopup": "dialog" as const,
     "aria-expanded": ctx.open,
     "aria-controls": ctx.open ? ctx.contentId : undefined,
     "data-slot": "popover-trigger",
@@ -141,6 +143,8 @@ function PopoverContent({
   variant,
   className,
   children,
+  ref: forwardedRef,
+  tabIndex = -1,
   ...props
 }: PopoverContentProps) {
   const ctx = React.useContext(PopoverContext);
@@ -173,6 +177,10 @@ function PopoverContent({
 
   React.useEffect(() => {
     if (!ctx.open) return;
+    const content = contentRef.current;
+    if (content !== null && !content.contains(document.activeElement)) {
+      content.focus({ preventScroll: true });
+    }
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -191,6 +199,9 @@ function PopoverContent({
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
+      if (content?.contains(document.activeElement) && anchorEl?.isConnected) {
+        requestAnimationFrame(() => anchorEl.focus({ preventScroll: true }));
+      }
     };
   }, [anchorEl, ctx]);
 
@@ -206,8 +217,9 @@ function PopoverContent({
   const { style, ...contentProps } = props;
   return createPortal(
     <div
-      ref={contentRef}
+      ref={mergeRefs(contentRef, forwardedRef)}
       id={ctx.contentId}
+      tabIndex={tabIndex}
       popover="manual"
       data-slot="popover-content"
       data-state="open"

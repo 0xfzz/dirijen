@@ -8,6 +8,7 @@ import * as React from "react";
 import { CheckCircle, Info, Warning, WarningCircle, X } from "@phosphor-icons/react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { mergeRefs } from "../../lib/merge-refs.ts";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -32,7 +33,7 @@ interface ToastViewportProps extends React.ComponentProps<"div"> {
   inline?: boolean | undefined;
 }
 
-function ToastViewport({ inline = false, className, ...props }: ToastViewportProps) {
+function ToastViewport({ inline = false, className, ref: forwardedRef, ...props }: ToastViewportProps) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     if (inline) return;
@@ -54,7 +55,7 @@ function ToastViewport({ inline = false, className, ...props }: ToastViewportPro
 
   return (
     <div
-      ref={ref}
+      ref={mergeRefs(ref, forwardedRef)}
       popover={inline ? undefined : "manual"}
       role="region"
       aria-label="Notifications"
@@ -62,9 +63,9 @@ function ToastViewport({ inline = false, className, ...props }: ToastViewportPro
       className={cn(
         inline
           ? "flex w-full flex-col gap-2"
-          : // Top-center beneath the header clears the sidebar footer (bottom-left),
-            // composer Send control (bottom-right), and right-hand inspector/message edges.
-            "pointer-events-none fixed top-[max(56px,calc(env(safe-area-inset-top)+56px))] left-1/2 z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
+          : // Bottom-right clears the transcript head and sidebar navigation while
+            // staying anchored inside safe-area insets.
+            "pointer-events-none fixed bottom-[max(16px,calc(env(safe-area-inset-bottom)+16px))] right-[max(16px,calc(env(safe-area-inset-right)+16px))] z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] flex-col items-end gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}

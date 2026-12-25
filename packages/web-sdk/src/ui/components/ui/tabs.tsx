@@ -3,6 +3,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { SEGMENTED_TRACK } from "../../lib/control-classes.ts";
+import { mergeRefs } from "../../lib/merge-refs.ts";
 import { cn } from "../../lib/utils.ts";
 import { Badge } from "./badge.tsx";
 
@@ -45,10 +46,14 @@ const tabsTriggerVariants = cva(
 type TabsVariant = NonNullable<VariantProps<typeof tabsListVariants>["variant"]>;
 type TabsSize = NonNullable<VariantProps<typeof tabsTriggerVariants>["size"]>;
 
+type TabsActivationMode = "automatic" | "manual";
+
 interface TabsContextValue {
   value: string;
   setValue: (next: string) => void;
   baseId: string;
+  activationMode: TabsActivationMode;
+  keepMounted: boolean;
 }
 
 interface TabsListContextValue {
@@ -63,9 +68,20 @@ interface TabsProps extends React.ComponentProps<"div"> {
   value?: string | undefined;
   defaultValue?: string | undefined;
   onValueChange?: ((value: string) => void) | undefined;
+  activationMode?: TabsActivationMode | undefined;
+  keepMounted?: boolean | undefined;
 }
 
-function Tabs({ value: controlledValue, defaultValue = "", onValueChange, className, children, ...props }: TabsProps) {
+function Tabs({
+  value: controlledValue,
+  defaultValue = "",
+  onValueChange,
+  activationMode = "automatic",
+  keepMounted = false,
+  className,
+  children,
+  ...props
+}: TabsProps) {
   const [uncontrolledValue, setUncontrolledValue] = React.useState(defaultValue);
   const value = controlledValue ?? uncontrolledValue;
   const baseId = React.useId();
@@ -78,7 +94,10 @@ function Tabs({ value: controlledValue, defaultValue = "", onValueChange, classN
     [controlledValue, onValueChange],
   );
 
-  const ctx = React.useMemo(() => ({ value, setValue, baseId }), [value, setValue, baseId]);
+  const ctx = React.useMemo(
+    () => ({ value, setValue, baseId, activationMode, keepMounted }),
+    [value, setValue, baseId, activationMode, keepMounted],
+  );
 
   return (
     <TabsContext.Provider value={ctx}>
@@ -93,8 +112,18 @@ type TabsListProps = React.ComponentProps<"div"> &
   VariantProps<typeof tabsListVariants> &
   VariantProps<typeof tabsTriggerVariants> & { size?: TabsSize | undefined };
 
-function TabsList({ className, onKeyDown, variant, size, ...props }: TabsListProps) {
+function TabsList({
+  className,
+  onKeyDown,
+  variant,
+  size,
+  ref: forwardedRef,
+  "aria-orientation": ariaOrientation,
+  ...props
+}: TabsListProps) {
+  const ctx = React.useContext(TabsContext);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const isVertical = ariaOrientation === "vertical";
   const listCtx = React.useMemo<TabsListContextValue>(
     () => ({ variant: variant ?? "solid", size: size ?? "default" }),
     [size, variant],
@@ -113,9 +142,11 @@ function TabsList({ className, onKeyDown, variant, size, ...props }: TabsListPro
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
+    const prevKey = isVertical ? "ArrowUp" : "ArrowLeft";
+    const nextKey = isVertical ? "ArrowDown" : "ArrowRight";
     if (
-      event.key !== "ArrowLeft" &&
-      event.key !== "ArrowRight" &&
+      event.key !== prevKey &&
+      event.key !== nextKey &&
       event.key !== "Home" &&
       event.key !== "End"
     ) {
@@ -127,13 +158,14 @@ function TabsList({ className, onKeyDown, variant, size, ...props }: TabsListPro
     const triggers = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])')];
     if (triggers.length === 0) return;
 
+    const isRtl = !isVertical && list.closest("[dir]")?.getAttribute("dir") === "rtl";
     const currentIndex = triggers.findIndex((el) => el === document.activeElement);
     let nextIndex = 0;
     if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
       nextIndex = triggers.length - 1;
-    } else if (event.key === "ArrowRight") {
+    } else if (event.key === (isRtl ? prevKey : nextKey)) {
       nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % triggers.length;
     } else {
       nextIndex = currentIndex === -1 ? triggers.length - 1 : (currentIndex - 1 + triggers.length) % triggers.length;
@@ -143,16 +175,17 @@ function TabsList({ className, onKeyDown, variant, size, ...props }: TabsListPro
     if (next !== undefined) {
       event.preventDefault();
       next.focus();
-      next.click();
+      if ((ctx?.activationMode ?? "automatic") === "automatic") next.click();
     }
   };
 
   return (
     <TabsListContext.Provider value={listCtx}>
       <div
-        ref={listRef}
+        ref={mergeRefs(listRef, forwardedRef)}
         data-slot="tabs-list"
         role="tablist"
+        aria-orientation={ariaOrientation}
         data-variant={listCtx.variant}
         className={cn(tabsListVariants({ variant }), className)}
         onKeyDown={handleKeyDown}
@@ -209,16 +242,21 @@ interface TabsContentProps extends React.ComponentProps<"div"> {
 function TabsContent({ value, className, children, ...props }: TabsContentProps) {
   const ctx = React.useContext(TabsContext);
   if (ctx === null) throw new Error("TabsContent must be rendered inside Tabs");
-  if (ctx.value !== value) return null;
+  const active = ctx.value === value;
+  if (!active && !ctx.keepMounted) return null;
 
   return (
     <div
       role="tabpanel"
       id={`${ctx.baseId}-panel-${value}`}
       aria-labelledby={`${ctx.baseId}-tab-${value}`}
-      tabIndex={0}
+      tabIndex={active ? 0 : undefined}
+      hidden={!active || undefined}
       data-slot="tabs-content"
-      className={cn("min-w-0 outline-none", className)}
+      className={cn(
+        "min-w-0 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        className,
+      )}
       {...props}
     >
       {children}

@@ -10,6 +10,8 @@ export interface UseModalDialogOptions {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly dismissible?: boolean | undefined;
+  /** Separate backdrop click dismissal from Escape cancellation (defaults to `dismissible`). */
+  readonly dismissOnBackdrop?: boolean | undefined;
   /**
    * When the element focused on open is inside this selector, move focus to the
    * dialog surface instead so touch pickers/headers do not steal initial focus.
@@ -21,6 +23,10 @@ export interface ModalDialogController {
   readonly dialogRef: React.RefObject<HTMLDialogElement | null>;
   readonly titleId: string;
   readonly descriptionId: string;
+  readonly titleMounted: boolean;
+  readonly descriptionMounted: boolean;
+  readonly registerTitle: (mounted: boolean) => void;
+  readonly registerDescription: (mounted: boolean) => void;
   readonly close: () => void;
   readonly handleCancel: (
     event: React.SyntheticEvent<HTMLDialogElement>,
@@ -31,17 +37,29 @@ export interface ModalDialogController {
 export function useModalDialog({
   open,
   onOpenChange,
-  dismissible,
+  dismissible = true,
+  dismissOnBackdrop = dismissible,
   focusContainerSelector,
 }: UseModalDialogOptions): ModalDialogController {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
   const titleId = React.useId();
   const descriptionId = React.useId();
+  const [titleCount, setTitleCount] = React.useState(0);
+  const [descriptionCount, setDescriptionCount] = React.useState(0);
   const onOpenChangeRef = React.useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const dismissibleRef = React.useRef(dismissible);
   dismissibleRef.current = dismissible;
+  const dismissOnBackdropRef = React.useRef(dismissOnBackdrop);
+  dismissOnBackdropRef.current = dismissOnBackdrop;
+
+  const registerTitle = React.useCallback((mounted: boolean) => {
+    setTitleCount((count) => Math.max(0, count + (mounted ? 1 : -1)));
+  }, []);
+  const registerDescription = React.useCallback((mounted: boolean) => {
+    setDescriptionCount((count) => Math.max(0, count + (mounted ? 1 : -1)));
+  }, []);
 
   const close = React.useCallback(() => {
     onOpenChangeRef.current(false);
@@ -66,7 +84,7 @@ export function useModalDialog({
     const handleBackdropClick = (event: MouseEvent): void => {
       const startedOnBackdrop = pointerDownTarget === node;
       pointerDownTarget = null;
-      if (dismissibleRef.current && event.target === node && startedOnBackdrop) {
+      if (dismissOnBackdropRef.current && event.target === node && startedOnBackdrop) {
         onOpenChangeRef.current(false);
       }
     };
@@ -97,5 +115,15 @@ export function useModalDialog({
     [],
   );
 
-  return { dialogRef, titleId, descriptionId, close, handleCancel };
+  return {
+    dialogRef,
+    titleId,
+    descriptionId,
+    titleMounted: titleCount > 0,
+    descriptionMounted: descriptionCount > 0,
+    registerTitle,
+    registerDescription,
+    close,
+    handleCancel,
+  };
 }

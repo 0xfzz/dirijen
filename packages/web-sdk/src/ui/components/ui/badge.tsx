@@ -36,7 +36,7 @@ const badgeVariants = cva(
         pill: "rounded-full",
       },
       mono: {
-        true: "font-mono",
+        true: "type-code",
         false: "",
       },
     },
@@ -59,13 +59,17 @@ function Badge({
     onRemove?: (() => void) | undefined;
     removeLabel?: string | undefined;
   }) {
+  const displayChildren =
+    size === "count" && typeof children === "number" && Number.isFinite(children) && children > 99
+      ? "99+"
+      : children;
   return (
     <span
       data-slot="badge"
       className={cn(badgeVariants({ variant, size, shape, mono }), className)}
       {...props}
     >
-      {children}
+      {displayChildren}
       {onRemove === undefined ? null : (
         <button
           type="button"
@@ -74,7 +78,7 @@ function Badge({
             event.stopPropagation();
             onRemove();
           }}
-          className="-mr-0.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded-full text-current opacity-65 transition-colors hover:bg-foreground/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="relative -mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-current opacity-65 transition-colors hover:bg-foreground/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 before:absolute before:-inset-1 before:content-[''] coarse:before:-inset-3.5"
         >
           <X size={9} aria-hidden="true" />
         </button>

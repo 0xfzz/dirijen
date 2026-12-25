@@ -4,7 +4,7 @@
  * hover, focus, invalid, and disabled polish.
  */
 export const FIELD_CONTROL_SURFACE =
-  'rounded-lg border border-control-border bg-control text-foreground transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover focus-visible:border-ring focus-visible:bg-control-hover focus-visible:ring-[3px] focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:opacity-55';
+  'rounded-lg border border-control-border bg-control text-foreground transition-[color,background-color,border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover hover:bg-control-hover focus-visible:border-ring focus-visible:bg-control-hover focus-visible:ring-[3px] focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:opacity-55 read-only:cursor-default read-only:bg-muted/40 read-only:text-muted-foreground read-only:hover:border-control-border';
 
 /** Shared segmented-track tokens for `TabsList variant="solid"` and `SegmentedControl`. */
 export const SEGMENTED_TRACK =

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { SEGMENTED_TRACK } from '../lib/control-classes.ts';
 import { cn } from '../lib/utils.ts';
 import { Button } from './ui/button.tsx';
@@ -7,12 +7,15 @@ export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   title?: string | undefined;
+  disabled?: boolean | undefined;
 }
 
 export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentedOption<T>[];
-  value: T;
+  value?: T | undefined;
+  defaultValue?: T | undefined;
   onValueChange: (value: T) => void;
+  disabled?: boolean | undefined;
   'aria-label'?: string | undefined;
   fullWidth?: boolean | undefined;
   size?: 'xs' | 'sm' | undefined;
@@ -28,15 +31,26 @@ export interface SegmentedControlProps<T extends string> {
  */
 export function SegmentedControl<T extends string>({
   options,
-  value,
+  value: controlledValue,
+  defaultValue,
   onValueChange,
+  disabled = false,
   'aria-label': ariaLabel,
   fullWidth = false,
   size = 'xs',
   className,
 }: SegmentedControlProps<T>) {
   const groupRef = useRef<HTMLDivElement>(null);
-  const hasMatch = options.some((option) => option.value === value);
+  const [uncontrolledValue, setUncontrolledValue] = useState<T | undefined>(
+    defaultValue ?? options[0]?.value,
+  );
+  const value = controlledValue ?? uncontrolledValue;
+  const hasMatch = options.some((option) => option.value === value && !option.disabled);
+
+  const selectValue = (next: T): void => {
+    if (controlledValue === undefined) setUncontrolledValue(next);
+    onValueChange(next);
+  };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (
@@ -65,9 +79,9 @@ export function SegmentedControl<T extends string>({
     }
 
     const nextOption = options[nextIndex];
-    if (nextOption === undefined) return;
+    if (nextOption === undefined || nextOption.disabled || disabled) return;
     event.preventDefault();
-    onValueChange(nextOption.value);
+    selectValue(nextOption.value);
     const radios = groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
     radios?.[nextIndex]?.focus();
   };
@@ -92,18 +106,20 @@ export function SegmentedControl<T extends string>({
     >
       {options.map((option, index) => {
         const active = option.value === value;
-        const tabStop = active || (!hasMatch && index === 0);
+        const itemDisabled = disabled || option.disabled === true;
+        const tabStop = active || (!hasMatch && index === 0 && !itemDisabled);
         return (
           <Button
             key={option.value}
             type="button"
             role="radio"
             aria-checked={active}
+            disabled={itemDisabled}
             tabIndex={tabStop ? 0 : -1}
             variant="ghost"
             size="xs"
-            title={option.title}
-            onClick={() => onValueChange(option.value)}
+            title={option.title ?? option.label}
+            onClick={() => selectValue(option.value)}
             className={cn(
               'min-h-0 min-w-0 rounded-md transition-[color,background-color,box-shadow]',
               size === 'xs' ? 'type-control-compact' : 'type-control',

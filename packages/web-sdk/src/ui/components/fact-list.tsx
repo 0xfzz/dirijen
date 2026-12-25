@@ -42,8 +42,8 @@ export function FactList({
           <dd
             title={item.hint ?? item.value}
             className={cn(
-              'flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground',
-              item.mono !== false ? 'type-identifier' : compact ? 'type-caption' : 'type-body-secondary',
+              'flex min-w-0 items-center justify-end gap-1.5 text-right tabular-nums text-foreground',
+              item.mono === true ? 'type-identifier' : compact ? 'type-caption' : 'type-body-secondary',
             )}
           >
             <span className="truncate">{item.value}</span>
@@ -55,7 +55,7 @@ export function FactList({
                 className={cn(
                   'shrink-0',
                   compact &&
-                    'h-5 min-h-0 px-1 text-muted-foreground touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
+                    'h-6 min-h-0 px-1 text-muted-foreground touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
                 )}
               />
             ) : null}

@@ -1,45 +1,56 @@
 // shadcn/ui switch (new-york) with a native button role. @radix-ui/react-switch
 // is not a web dependency; the ARIA switch contract and the visual variants
-// stay in this one vendored file, and callers only choose checked/disabled.
+// stay in this one vendored file, and callers choose checked or defaultChecked.
 import * as React from "react";
 import { cva } from "class-variance-authority";
 
 import { cn } from "../../lib/utils.ts";
 
 const switchVariants = cva(
-  "group/switch inline-flex shrink-0 cursor-pointer select-none items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-65",
+  "group/switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer select-none items-center rounded-full border transition-[background-color,border-color,filter,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-65 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-x-1 coarse:before:-inset-y-3",
   {
     variants: {
       checked: {
         true: "border-transparent bg-primary hover:brightness-105 dark:hover:brightness-95",
         false: "border-border bg-foreground/22 hover:bg-foreground/28 dark:border-border dark:bg-foreground/24 dark:hover:bg-foreground/30",
       },
-      size: {
-        default: "h-5 w-9",
-        // Keep the pill track visually 20x36 while expanding the coarse touch hit target to 44x44.
-        coarse: "relative h-5 w-9 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-x-1 coarse:before:-inset-y-3",
-      },
     },
-    defaultVariants: { checked: false, size: "default" },
+    defaultVariants: { checked: false },
   },
 );
 
 interface SwitchProps extends Omit<React.ComponentProps<"button">, "onChange"> {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
+  checked?: boolean | undefined;
+  defaultChecked?: boolean | undefined;
+  onCheckedChange?: ((checked: boolean) => void) | undefined;
 }
 
-function Switch({ checked, onCheckedChange, className, onClick, ...props }: SwitchProps) {
+function Switch({
+  checked,
+  defaultChecked = false,
+  onCheckedChange,
+  className,
+  onClick,
+  ...props
+}: SwitchProps) {
+  const isControlled = checked !== undefined;
+  const [internalChecked, setInternalChecked] = React.useState(defaultChecked);
+  const isChecked = isControlled ? checked : internalChecked;
+
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={checked}
+      aria-checked={isChecked}
       data-slot="switch"
-      className={cn(switchVariants({ checked, size: "coarse" }), className)}
+      className={cn(switchVariants({ checked: isChecked }), className)}
       onClick={(event) => {
         onClick?.(event);
-        if (!event.defaultPrevented) onCheckedChange(!checked);
+        if (!event.defaultPrevented) {
+          const next = !isChecked;
+          if (!isControlled) setInternalChecked(next);
+          onCheckedChange?.(next);
+        }
       }}
       {...props}
     >
@@ -47,9 +58,9 @@ function Switch({ checked, onCheckedChange, className, onClick, ...props }: Swit
         data-slot="switch-thumb"
         className={cn(
           "pointer-events-none block size-4 rounded-full shadow-elev-1 transition-[transform,width,background-color] duration-(--duration-fast) ease-(--ease-standard) group-active/switch:w-4.5",
-          checked
+          isChecked
             ? "translate-x-4 bg-primary-foreground group-active/switch:translate-x-3.5"
-            : "translate-x-0.5 bg-white dark:bg-foreground/95",
+            : "translate-x-0.5 bg-control",
         )}
       />
     </button>

@@ -406,10 +406,10 @@
 
   @keyframes ui-progress-sheen {
     0% {
-      background-position: 140% 0;
+      transform: translate3d(-100%, 0, 0);
     }
     100% {
-      background-position: -40% 0;
+      transform: translate3d(100%, 0, 0);
     }
   }
 }
@@ -417,26 +417,24 @@
 @utility ui-collapsible-animated {
   display: grid;
   grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
   &[data-state="closed"] {
     grid-template-rows: 0fr;
     opacity: 0;
-    animation: ui-disclosure-close var(--duration-normal) var(--ease-exit) both;
     pointer-events: none;
-  }
-  &[data-state="open"][data-entering="true"] {
-    animation: ui-disclosure-open var(--duration-normal) var(--ease-enter) both;
   }
   @media (prefers-reduced-motion: reduce) {
     &,
-    &[data-state="closed"],
-    &[data-state="open"][data-entering="true"] {
+    &[data-state="closed"] {
       animation: none;
       transition: none;
     }
   }
   html[data-animations="off"] &,
-  html[data-animations="off"] &[data-state="closed"],
-  html[data-animations="off"] &[data-state="open"][data-entering="true"] {
+  html[data-animations="off"] &[data-state="closed"] {
     animation: none;
     transition: none;
   }
@@ -477,19 +475,29 @@
 }
 
 @utility ui-progress-sheen {
-  background-image: linear-gradient(
-    100deg,
-    transparent 20%,
-    color-mix(in oklab, var(--info) 9%, transparent) 50%,
-    transparent 80%
-  );
-  background-size: 220% 100%;
-  animation: ui-progress-sheen calc(var(--duration-ambient) * 1.4) var(--ease-standard) infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-    background-image: none;
+  overflow: hidden;
+  contain: paint;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in oklab, var(--info) 11%, transparent) 50%,
+      transparent 80%
+    );
+    transform: translate3d(-100%, 0, 0);
+    will-change: transform;
+    animation: ui-progress-sheen calc(var(--duration-ambient) * 1.4) var(--ease-standard) infinite;
   }
-  html[data-animations="off"] & {
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+      background-image: none;
+    }
+  }
+  html[data-animations="off"] &::after {
     animation: none;
     background-image: none;
   }

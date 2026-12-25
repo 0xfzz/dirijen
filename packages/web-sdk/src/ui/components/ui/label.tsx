@@ -8,7 +8,10 @@ function Label({ className, ...props }: React.ComponentProps<"label">) {
   return (
     <label
       data-slot="label"
-      className={cn("select-none", 'type-label', className)}
+      className={cn(
+        "select-none type-label has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 peer-disabled:cursor-not-allowed peer-disabled:opacity-60",
+        className,
+      )}
       {...props}
     />
   );

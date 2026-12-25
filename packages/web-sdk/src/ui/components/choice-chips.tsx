@@ -78,14 +78,19 @@ export function ChoiceChipGroup({
             {showCheckWhenSelected && active ? (
               <Check size={12} className="shrink-0" aria-hidden="true" />
             ) : item.icon !== undefined ? (
-              <span className="shrink-0 opacity-75">{item.icon}</span>
+              <span aria-hidden="true" className="shrink-0 opacity-75">{item.icon}</span>
             ) : null}
             <span className="min-w-0 truncate">{item.label}</span>
             {item.badge === undefined ? null : (
               <Badge
                 variant={active ? 'outline' : 'secondary'}
                 size="sm"
-                className={cn(active && 'border-primary-foreground/30 text-primary-foreground')}
+                className={cn(
+                  active &&
+                    (tone === 'outline'
+                      ? 'border-brand/40 text-foreground'
+                      : 'border-primary-foreground/30 text-primary-foreground'),
+                )}
               >
                 {item.badge}
               </Badge>

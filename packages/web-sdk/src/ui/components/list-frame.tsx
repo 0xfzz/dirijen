@@ -14,9 +14,9 @@ export type ListFrameProps = React.HTMLAttributes<HTMLElement> & {
 };
 
 const MAX_HEIGHT_CLASS: Readonly<Record<NonNullable<ListFrameProps['maxHeight']>, string>> = {
-  sm: 'max-h-56 overflow-y-auto',
-  md: 'max-h-64 overflow-y-auto',
-  lg: 'max-h-72 overflow-y-auto',
+  sm: 'max-h-56 overflow-y-auto overscroll-y-contain',
+  md: 'max-h-64 overflow-y-auto overscroll-y-contain',
+  lg: 'max-h-72 overflow-y-auto overscroll-y-contain',
 };
 
 /** Flat hairline-framed list: one border, divider rows, never nested cards. */
@@ -25,6 +25,7 @@ function ListFrame({
   as = 'div',
   variant = 'framed',
   maxHeight,
+  tabIndex,
   ...props
 }: ListFrameProps): React.JSX.Element {
   const classes = cn(
@@ -34,14 +35,15 @@ function ListFrame({
     maxHeight === undefined ? '' : MAX_HEIGHT_CLASS[maxHeight],
     className,
   );
+  const resolvedTabIndex = tabIndex ?? (maxHeight !== undefined ? 0 : undefined);
 
   if (as === 'ul') {
-    return <ul data-slot="list-frame" className={classes} {...props} />;
+    return <ul data-slot="list-frame" tabIndex={resolvedTabIndex} className={classes} {...props} />;
   }
   if (as === 'dl') {
-    return <dl data-slot="list-frame" className={classes} {...props} />;
+    return <dl data-slot="list-frame" tabIndex={resolvedTabIndex} className={classes} {...props} />;
   }
-  return <div data-slot="list-frame" className={classes} {...props} />;
+  return <div data-slot="list-frame" tabIndex={resolvedTabIndex} className={classes} {...props} />;
 }
 
 export { ListFrame };

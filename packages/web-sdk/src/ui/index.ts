@@ -43,6 +43,7 @@ export * from './components/workbench-alert.tsx';
 export * from './components/workbench-meta-bar.tsx';
 export * from './components/workbench-toolbar.tsx';
 export * from './lib/format.ts';
+export * from './lib/merge-refs.ts';
 export * from './lib/schema-validation.ts';
 export * from './lib/typography.ts';
 export * from './lib/utils.ts';

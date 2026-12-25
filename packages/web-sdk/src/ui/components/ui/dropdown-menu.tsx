@@ -1,9 +1,11 @@
 // shadcn/ui dropdown-menu (new-york), hand-vendored on the installed Radix
 // package. The launcher owns the menu markup; the look lives only here.
 import * as React from "react";
+import { CaretRight, Check, Circle } from "@phosphor-icons/react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { assignRef } from "../../lib/merge-refs.ts";
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
 
 const PortalContainerContext = React.createContext<HTMLElement | null>(null);
@@ -11,11 +13,6 @@ const SetPortalContainerContext = React.createContext<
   React.Dispatch<React.SetStateAction<HTMLElement | null>> | null
 >(null);
 const InDropdownPortalContext = React.createContext(false);
-
-function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
-  if (typeof ref === "function") ref(value);
-  else if (ref !== null && ref !== undefined) ref.current = value;
-}
 
 const itemVariants = cva(
   `relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 touch-or-compact:min-h-10 touch-or-compact:py-2 touch-or-compact:text-ui-md coarse:min-h-11 type-control`,
@@ -80,7 +77,7 @@ function Content({
   collisionPadding = 8,
   collisionBoundary,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   const modalAwareContainer = React.useContext(PortalContainerContext);
   const inPortal = React.useContext(InDropdownPortalContext);
   const modalBoundary =
@@ -113,7 +110,7 @@ function Content({
 function Label({
   className,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Label>) {
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
@@ -127,7 +124,7 @@ function Item({
   className,
   variant,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & VariantProps<typeof itemVariants>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & VariantProps<typeof itemVariants>) {
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
@@ -137,10 +134,70 @@ function Item({
   );
 }
 
+function CheckboxItem({
+  className,
+  children,
+  checked,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-checkbox-item"
+      className={cn(itemVariants(), "pl-7", className)}
+      checked={checked}
+      {...props}
+    >
+      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+        <DropdownMenuPrimitive.ItemIndicator>
+          <Check size={13} aria-hidden="true" />
+        </DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.CheckboxItem>
+  );
+}
+
+const RadioGroup = DropdownMenuPrimitive.RadioGroup;
+
+function RadioItem({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
+  return (
+    <DropdownMenuPrimitive.RadioItem
+      data-slot="dropdown-menu-radio-item"
+      className={cn(itemVariants(), "pl-7", className)}
+      {...props}
+    >
+      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+        <DropdownMenuPrimitive.ItemIndicator>
+          <Circle size={8} weight="fill" aria-hidden="true" />
+        </DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.RadioItem>
+  );
+}
+
+function Shortcut({ className, ...props }: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="dropdown-menu-shortcut"
+      className={cn("ml-auto pl-4 text-muted-foreground type-kbd", className)}
+      {...props}
+    />
+  );
+}
+
 function SubTrigger({
   className,
+  children,
+  showChevron = true,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
+  showChevron?: boolean | undefined;
+}) {
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -150,7 +207,12 @@ function SubTrigger({
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {showChevron ? (
+        <CaretRight size={13} aria-hidden="true" className="ml-auto shrink-0 text-muted-foreground" />
+      ) : null}
+    </DropdownMenuPrimitive.SubTrigger>
   );
 }
 
@@ -160,7 +222,7 @@ function SubContent({
   collisionPadding = 8,
   collisionBoundary,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
   const modalAwareContainer = React.useContext(PortalContainerContext);
   const modalBoundary =
     modalAwareContainer !== null && modalAwareContainer.hasAttribute("data-modal-root")
@@ -184,7 +246,7 @@ function SubContent({
 function Separator({
   className,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Separator>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
@@ -202,6 +264,10 @@ export {
   Label as DropdownMenuLabel,
   Group as DropdownMenuGroup,
   Item as DropdownMenuItem,
+  CheckboxItem as DropdownMenuCheckboxItem,
+  RadioGroup as DropdownMenuRadioGroup,
+  RadioItem as DropdownMenuRadioItem,
+  Shortcut as DropdownMenuShortcut,
   Sub as DropdownMenuSub,
   SubTrigger as DropdownMenuSubTrigger,
   SubContent as DropdownMenuSubContent,

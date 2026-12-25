@@ -5,6 +5,7 @@ import * as React from "react";
 import { X } from "@phosphor-icons/react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { mergeRefs } from "../../lib/merge-refs.ts";
 import { useModalDialog } from "../../lib/modal-dialog.ts";
 import { BOTTOM_SHEET_SURFACE, SHEET_SIDE_CLASSES } from "../../lib/ui-geometry.ts";
 import { cn } from "../../lib/utils.ts";
@@ -14,6 +15,8 @@ interface SheetContextValue {
   close: () => void;
   titleId: string;
   descriptionId: string;
+  registerTitle: (mounted: boolean) => void;
+  registerDescription: (mounted: boolean) => void;
 }
 
 const SheetContext = React.createContext<SheetContextValue | null>(null);
@@ -39,32 +42,76 @@ interface SheetProps
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dismissible?: boolean | undefined;
+  dismissOnBackdrop?: boolean | undefined;
+  role?: "dialog" | "alertdialog" | undefined;
 }
+
+const SHEET_DISMISS_DRAG_PX = 84;
 
 function Sheet({
   open,
   onOpenChange,
   side,
   dismissible = true,
+  dismissOnBackdrop,
+  role = "dialog",
   className,
   children,
   onCancel,
+  ref: forwardedRef,
   ...props
 }: SheetProps) {
   const {
-    dialogRef: ref,
+    dialogRef,
     titleId,
     descriptionId,
+    titleMounted,
+    descriptionMounted,
+    registerTitle,
+    registerDescription,
     close,
     handleCancel,
   } = useModalDialog({
     open,
     onOpenChange,
     dismissible,
+    dismissOnBackdrop: dismissOnBackdrop ?? (role === "alertdialog" ? false : dismissible),
     focusContainerSelector: "[data-sheet-drag-handle]",
   });
 
-  const context = React.useMemo(() => ({ close, titleId, descriptionId }), [close, titleId, descriptionId]);
+  const dragStartYRef = React.useRef<number | null>(null);
+  const handleGrabberPointerDown = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!dismissible) return;
+      dragStartYRef.current = event.clientY;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    [dismissible],
+  );
+  const handleGrabberPointerMove = React.useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const startY = dragStartYRef.current;
+    const node = dialogRef.current;
+    if (startY === null || node === null) return;
+    const delta = Math.max(0, event.clientY - startY);
+    node.style.transform = delta > 0 ? `translateY(${delta}px)` : "";
+  }, [dialogRef]);
+  const handleGrabberPointerUp = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const startY = dragStartYRef.current;
+      dragStartYRef.current = null;
+      const node = dialogRef.current;
+      if (node !== null) node.style.transform = "";
+      if (startY !== null && event.clientY - startY >= SHEET_DISMISS_DRAG_PX) {
+        close();
+      }
+    },
+    [close, dialogRef],
+  );
+
+  const context = React.useMemo(
+    () => ({ close, titleId, descriptionId, registerTitle, registerDescription }),
+    [close, titleId, descriptionId, registerTitle, registerDescription],
+  );
 
   if (!open) return null;
 
@@ -73,15 +120,16 @@ function Sheet({
 
   return (
     <dialog
-      ref={ref}
+      ref={mergeRefs(dialogRef, forwardedRef)}
       tabIndex={-1}
+      role={role}
       data-slot="sheet"
       data-modal-root
       data-state="open"
       data-side={resolvedSide}
       aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
+      aria-labelledby={props["aria-labelledby"] ?? (titleMounted ? titleId : undefined)}
+      aria-describedby={props["aria-describedby"] ?? (descriptionMounted ? descriptionId : undefined)}
       className={cn(sheetVariants({ side }), className)}
       onCancel={(event) => handleCancel(event, onCancel)}
       {...props}
@@ -91,8 +139,13 @@ function Sheet({
           <div
             aria-hidden="true"
             data-slot="sheet-grabber"
+            data-sheet-drag-handle=""
+            onPointerDown={handleGrabberPointerDown}
+            onPointerMove={handleGrabberPointerMove}
+            onPointerUp={handleGrabberPointerUp}
+            onPointerCancel={handleGrabberPointerUp}
             className={cn(
-              "shrink-0 justify-center pt-2 pb-0.5",
+              "shrink-0 touch-none justify-center pt-2 pb-1",
               resolvedSide === "responsive" ? "hidden touch-or-compact:flex" : "flex",
             )}
           >
@@ -130,11 +183,16 @@ function SheetHeader({
   );
 }
 
-function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
+function SheetTitle({ className, id, ...props }: React.ComponentProps<"h2">) {
   const ctx = React.useContext(SheetContext);
+  const registerTitle = ctx?.registerTitle;
+  React.useLayoutEffect(() => {
+    registerTitle?.(true);
+    return () => registerTitle?.(false);
+  }, [registerTitle]);
   return (
     <h2
-      id={ctx?.titleId}
+      id={id ?? ctx?.titleId}
       data-slot="sheet-title"
       className={cn(
         "m-0 min-w-0 flex-1 select-none truncate text-foreground",
@@ -146,11 +204,16 @@ function SheetTitle({ className, ...props }: React.ComponentProps<"h2">) {
   );
 }
 
-function SheetDescription({ className, ...props }: React.ComponentProps<"p">) {
+function SheetDescription({ className, id, ...props }: React.ComponentProps<"p">) {
   const ctx = React.useContext(SheetContext);
+  const registerDescription = ctx?.registerDescription;
+  React.useLayoutEffect(() => {
+    registerDescription?.(true);
+    return () => registerDescription?.(false);
+  }, [registerDescription]);
   return (
     <p
-      id={ctx?.descriptionId}
+      id={id ?? ctx?.descriptionId}
       data-slot="sheet-description"
       className={cn("m-0 text-muted-foreground", "type-body-secondary", className)}
       {...props}

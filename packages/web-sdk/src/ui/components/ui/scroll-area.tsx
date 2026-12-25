@@ -8,10 +8,14 @@ function ScrollArea({
   className,
   children,
   viewportRef,
+  orientation = "vertical",
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
   viewportRef?: React.Ref<HTMLDivElement> | undefined;
+  orientation?: "vertical" | "horizontal" | "both" | undefined;
 }) {
+  const allowHorizontal = orientation === "horizontal" || orientation === "both";
+  const allowVertical = orientation === "vertical" || orientation === "both";
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
@@ -20,12 +24,17 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         ref={viewportRef}
+        tabIndex={0}
         data-slot="scroll-area-viewport"
-        className="size-full max-h-[inherit] overflow-x-hidden overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0"
+        className={cn(
+          "size-full max-h-[inherit] overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0",
+          !allowHorizontal && "overflow-x-hidden",
+        )}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
-      <ScrollBar />
+      {allowVertical ? <ScrollBar orientation="vertical" /> : null}
+      {allowHorizontal ? <ScrollBar orientation="horizontal" /> : null}
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   );

@@ -15,13 +15,18 @@ export type ToastVariant = 'default' | 'info' | 'success' | 'warning' | 'destruc
 
 interface ToastEntry {
   id: number;
+  key?: string | undefined;
   message: string;
   variant: ToastVariant;
   action?: ToastAction | undefined;
 }
 
+export interface ToastPushOptions {
+  key?: string | undefined;
+}
+
 interface ToastContextValue {
-  push: (message: string, variant?: ToastVariant, action?: ToastAction) => void;
+  push: (message: string, variant?: ToastVariant, action?: ToastAction, options?: ToastPushOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -48,8 +53,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const armTimer = useCallback(
-    (id: number) => {
+    (id: number, variant: ToastVariant) => {
       clearTimer(id);
+      // Destructive error toasts persist until the user explicitly dismisses them.
+      if (variant === 'destructive') return;
       timers.current.set(
         id,
         setTimeout(() => {
@@ -62,11 +69,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const push = useCallback(
-    (message: string, variant: ToastVariant = 'default', action?: ToastAction) => {
+    (message: string, variant: ToastVariant = 'default', action?: ToastAction, options?: ToastPushOptions) => {
       const id = nextId.current++;
+      const explicitKey = options?.key;
       setItems((current) => {
         const deduped = current.filter((item) => {
-          const isDuplicate = item.message === message && item.variant === variant;
+          const isDuplicate =
+            explicitKey !== undefined
+              ? item.key === explicitKey
+              : item.message === message && item.variant === variant;
           if (isDuplicate) {
             const oldTimer = timers.current.get(item.id);
             if (oldTimer !== undefined) {
@@ -84,9 +95,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             timers.current.delete(dropped.id);
           }
         }
-        return [...kept, { id, message, variant, action }];
+        return [...kept, { id, key: explicitKey, message, variant, action }];
       });
-      armTimer(id);
+      armTimer(id, variant);
     },
     [armTimer],
   );
@@ -112,10 +123,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             action={item.action}
             onDismiss={() => dismiss(item.id)}
             onMouseEnter={() => clearTimer(item.id)}
-            onMouseLeave={() => armTimer(item.id)}
+            onMouseLeave={() => armTimer(item.id, item.variant)}
             onFocus={() => clearTimer(item.id)}
             onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) armTimer(item.id);
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) armTimer(item.id, item.variant);
             }}
           >
             {item.message}

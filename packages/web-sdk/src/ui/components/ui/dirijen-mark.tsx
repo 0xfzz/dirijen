@@ -24,7 +24,8 @@ export interface DirijenMarkProps extends Omit<React.SVGProps<SVGSVGElement>, 'w
  * in dark mode) so the mark reads sharply at compact header sizes.
  */
 function DirijenMark({ size = 22, className, 'aria-label': ariaLabel, ...props }: DirijenMarkProps) {
-  const isDecorative = ariaLabel === undefined;
+  const isDecorative =
+    ariaLabel === undefined && props['aria-labelledby'] === undefined && props.role === undefined;
 
   return (
     <svg

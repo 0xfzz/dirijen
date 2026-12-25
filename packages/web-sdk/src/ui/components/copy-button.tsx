@@ -40,6 +40,7 @@ export function CopyButton({
 }: CopyButtonProps) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -51,13 +52,19 @@ export function CopyButton({
   const handleCopy = (): void => {
     void copyToClipboard(text).then((ok) => {
       if (!ok) {
-        toast.push('Clipboard unavailable — select text to copy.', 'warning');
+        const message = 'Clipboard unavailable — select text to copy.';
+        setStatusMessage(message);
+        toast.push(message, 'warning');
         return;
       }
       setCopied(true);
+      setStatusMessage(copiedText);
       if (toastMessage !== undefined) toast.push(toastMessage, 'info');
       if (timerRef.current !== null) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+      timerRef.current = setTimeout(() => {
+        setCopied(false);
+        setStatusMessage('');
+      }, COPY_FEEDBACK_MS);
     });
   };
 
@@ -67,33 +74,29 @@ export function CopyButton({
         type="button"
         variant="ghost"
         size="xs"
+        data-slot="copy-button"
         disabled={disabled}
         aria-label={copied ? `${label} (${copiedText})` : label}
         title={label}
         onClick={handleCopy}
         className={cn(
-          'h-7 min-h-0 gap-1 px-2 py-0.5 text-muted-foreground hover:text-foreground',
+          'inline-grid h-7 min-h-0 place-items-center px-2 py-0.5 text-muted-foreground hover:text-foreground [&>*]:col-start-1 [&>*]:row-start-1',
           'type-control-compact',
           className,
         )}
       >
-        {copied ? (
-          <>
-            <Check size={iconSize} className="text-positive" aria-hidden="true" />
-            <span>{copiedText}</span>
-          </>
-        ) : (
-          <>
-            <Copy size={iconSize} aria-hidden="true" />
-            <span>{idleText}</span>
-          </>
-        )}
-      </Button>
-      {toastMessage === undefined ? (
-        <span role="status" aria-live="polite" className="sr-only">
-          {copied ? copiedText : ''}
+        <span className={cn('inline-flex items-center gap-1', copied && 'invisible')}>
+          <Copy size={iconSize} aria-hidden="true" />
+          <span>{idleText}</span>
         </span>
-      ) : null}
+        <span className={cn('inline-flex items-center gap-1', !copied && 'invisible')}>
+          <Check size={iconSize} className="text-positive" aria-hidden="true" />
+          <span>{copiedText}</span>
+        </span>
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {statusMessage}
+      </span>
     </>
   );
 }
