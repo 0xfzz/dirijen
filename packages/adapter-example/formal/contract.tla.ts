@@ -1,6 +1,7 @@
 /**
  * DIRECT — exercises `packages/adapter-example/src/index.ts`
- * (`createExampleAdapter`).
+ * (`createExampleAdapter`) and its `src/descriptor.ts` identity/capability
+ * constants.
  *
  * State: `optionsCase` selects the default or custom adapter settings.
  * Bounds: 2 option presets.
