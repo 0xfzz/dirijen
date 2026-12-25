@@ -88,7 +88,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
               </SelectItem>
             ))}
           </Select>
-          <Button type="submit" disabled={busy || staged === option.current}>
+          <Button type="submit" loading={busy} disabled={staged === option.current}>
             Apply
           </Button>
         </form>
@@ -109,7 +109,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
             onChange={(event) => setText(event.target.value)}
             disabled={busy}
           />
-          <Button type="submit" disabled={busy || text === option.current}>
+          <Button type="submit" loading={busy} disabled={text === option.current}>
             Apply
           </Button>
         </form>

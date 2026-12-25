@@ -1,7 +1,6 @@
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button } from '@dirijen/web-sdk/ui';
+import { IconButton } from '@dirijen/web-sdk/ui';
 import { ArrowUp, Stop } from '@phosphor-icons/react';
-import { modKeyLabel } from '../../lib/platform.ts';
 import type { BusyBehaviour, ComposerToolbarSubmission } from './types.ts';
 
 export function ComposerSendControls({
@@ -31,28 +30,29 @@ export function ComposerSendControls({
 }) {
   const touchOrCompact = useTouchOrCompact();
   return busy ? (
-    <Button
+    <IconButton
       type="button"
       variant="destructive"
       size="icon-sm"
       shape="pill"
       onClick={onStop}
+      loading={stopping}
       disabled={stopping}
-      aria-label="Stop the running turn"
-      title={stopping ? 'Stopping…' : 'Stop the running turn'}
+      label={stopping ? 'Stopping…' : 'Stop the running turn'}
       className="size-8 shrink-0 touch-or-compact:size-9"
     >
       <Stop size={13} weight="fill" aria-hidden="true" />
-    </Button>
+    </IconButton>
   ) : (
-    <Button
+    <IconButton
       type="button"
       size="icon-sm"
       shape="pill"
       variant={hasContent ? 'default' : 'secondary'}
       onClick={() => onSend()}
+      loading={sending === 'send'}
       disabled={!canSubmit}
-      aria-label={
+      label={
         coordinationBlocked
           ? 'Fix handoff issues before sending'
           : delegationCount !== undefined && delegationCount > 0
@@ -70,13 +70,13 @@ export function ComposerSendControls({
               : sending === 'send'
                 ? 'Sending…'
                 : delegationCount !== undefined && delegationCount > 0
-                  ? `Send & delegate ${delegationCount}${touchOrCompact ? '' : ` (${modKeyLabel()}Enter)`}`
+                  ? `Send & delegate ${delegationCount}${touchOrCompact ? '' : ' (Enter)'}`
                   : touchOrCompact
                     ? 'Send message'
-                    : `Send message (${modKeyLabel()}Enter)`
+                    : 'Send message (Enter)'
       }
     >
       <ArrowUp size={15} aria-hidden="true" />
-    </Button>
+    </IconButton>
   );
 }

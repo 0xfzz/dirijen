@@ -512,6 +512,7 @@ export function TranscriptView({
         data-slot="transcript"
         role="region"
         aria-label="Conversation transcript"
+        tabIndex={0}
         className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
         style={{ overflowAnchor: 'none' }}
       >

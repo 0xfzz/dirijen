@@ -1,5 +1,5 @@
 import type { PromptReference } from '@dirijen/web-sdk';
-import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import { Badge, Button, IconButton, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowLeft, ArrowRight, At, X } from '@phosphor-icons/react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
@@ -161,30 +161,28 @@ export function ReferenceChipView({
             <div className="flex items-center gap-1">
               {onMoveStep !== undefined && totalCount > 1 ? (
                 <>
-                  <Button
+                  <IconButton
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    aria-label={`Move ${refItem.name} earlier`}
+                    label={`Move ${refItem.name} earlier`}
                     disabled={index === 0}
                     onClick={() => onMoveStep(refItem.id, -1)}
                     className="size-6 touch-or-compact:size-9"
-                    title="Move earlier"
                   >
                     <ArrowLeft size={12} aria-hidden="true" />
-                  </Button>
-                  <Button
+                  </IconButton>
+                  <IconButton
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    aria-label={`Move ${refItem.name} later`}
+                    label={`Move ${refItem.name} later`}
                     disabled={index === totalCount - 1}
                     onClick={() => onMoveStep(refItem.id, 1)}
                     className="size-6 touch-or-compact:size-9"
-                    title="Move later"
                   >
                     <ArrowRight size={12} aria-hidden="true" />
-                  </Button>
+                  </IconButton>
                 </>
               ) : null}
               {inlineInText && onRemoveFromText !== undefined ? (
@@ -223,11 +221,11 @@ export function ReferenceChipView({
           </div>
         </PopoverContent>
       </Popover>
-      <Button
+      <IconButton
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={`Remove ${refItem.name}`}
+        label={`Remove ${refItem.name}`}
         onMouseDown={stopInInline ? (event) => event.stopPropagation() : undefined}
         onClick={(event) => {
           if (stopInInline) event.stopPropagation();
@@ -239,7 +237,7 @@ export function ReferenceChipView({
         )}
       >
         <X size={10} aria-hidden="true" />
-      </Button>
+      </IconButton>
     </>
   );
 }

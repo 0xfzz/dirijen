@@ -266,7 +266,7 @@ export function CrewCreature({
             data-tone="success"
             aria-hidden="true"
           >
-            <Check size={7} weight="bold" aria-hidden="true" />
+            <Check size={7} aria-hidden="true" />
           </span>
         ) : null}
         {shownView.state === 'failed' ? (

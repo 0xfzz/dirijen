@@ -1,5 +1,5 @@
 import { matchesKeybinding } from '@dirijen/web-sdk/client';
-import { Button, Input } from '@dirijen/web-sdk/ui';
+import { IconButton, Input } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleFrame } from '../thread/frame-port.ts';
@@ -187,38 +187,38 @@ export function CodeFindBar({
             : `${safeMatchIdx + 1}/${matchCount.toLocaleString()}${matchCapped ? '+' : ''}`}
         </span>
       )}
-      <Button
+      <IconButton
         type="button"
         variant="ghost"
         size="icon-sm"
         disabled={matchCount === 0}
-        aria-label="Previous match"
+        label="Previous match"
         className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={() => onStepMatch(-1)}
       >
         <ArrowUp size={12} aria-hidden="true" />
-      </Button>
-      <Button
+      </IconButton>
+      <IconButton
         type="button"
         variant="ghost"
         size="icon-sm"
         disabled={matchCount === 0}
-        aria-label="Next match"
+        label="Next match"
         className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={() => onStepMatch(1)}
       >
         <ArrowDown size={12} aria-hidden="true" />
-      </Button>
-      <Button
+      </IconButton>
+      <IconButton
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Close find"
+        label="Close find"
         className="size-7 shrink-0 touch-or-compact:size-10"
         onClick={onClose}
       >
         <X size={12} aria-hidden="true" />
-      </Button>
+      </IconButton>
     </div>
   );
 }

@@ -234,7 +234,6 @@ export function usePaneManager({
         })
         .then((created) => {
           upsertPane(created);
-          toast.push(`Created pane “${created.name}”.`, 'success');
           commitPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), sessionId));
         })
         .catch((error: unknown) => {
@@ -282,7 +281,6 @@ export function usePaneManager({
           if (currentPaneState.workspacePaneId === pane.id) {
             commitPaneState(collapseToActivePane(currentPaneState));
           }
-          toast.push(`Removed pane “${pane.name}”.`, 'success');
         })
         .catch((error: unknown) => {
           toast.push(refusalOf(error).message, 'destructive');

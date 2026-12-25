@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  IconButton,
   Input,
   Label,
   ListFrame,
@@ -301,21 +302,21 @@ export function StateView({
                         iconSize={11}
                         className="h-6 min-h-0 px-1 touch-or-compact:min-h-9"
                       />
-                      <Button
+                      <IconButton
                         type="button"
                         size="icon-sm"
                         variant="ghost"
-                        aria-label={`Edit ${entry.key}`}
+                        label={`Edit ${entry.key}`}
                         onClick={() => openEdit(entry)}
                         className="size-6 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
                       >
                         <PencilSimple size={12} aria-hidden="true" />
-                      </Button>
-                      <Button
+                      </IconButton>
+                      <IconButton
                         type="button"
                         size="icon-sm"
                         variant="ghost"
-                        aria-label={`Delete ${entry.key}`}
+                        label={`Delete ${entry.key}`}
                         onClick={() => {
                           setDeleteError(null);
                           setDeleteTarget(entry);
@@ -323,7 +324,7 @@ export function StateView({
                         className="size-6 text-muted-foreground hover:text-destructive touch-or-compact:size-9"
                       >
                         <Trash size={12} aria-hidden="true" />
-                      </Button>
+                      </IconButton>
                     </div>
                   </div>
                   <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-ui-xs text-muted-foreground">
@@ -469,8 +470,8 @@ export function StateView({
               >
                 Cancel
               </Button>
-              <Button type="button" size="xs" disabled={saving} onClick={() => void submitSave()}>
-                {saving ? 'Saving…' : 'Save entry'}
+              <Button type="button" size="xs" loading={saving} onClick={() => void submitSave()}>
+                Save entry
               </Button>
             </DialogFooter>
           </>
@@ -512,10 +513,10 @@ export function StateView({
                 type="button"
                 size="xs"
                 variant="destructive"
-                disabled={deleting}
+                loading={deleting}
                 onClick={() => void confirmDelete()}
               >
-                {deleting ? 'Deleting…' : 'Delete key'}
+                Delete key
               </Button>
             </DialogFooter>
           </>

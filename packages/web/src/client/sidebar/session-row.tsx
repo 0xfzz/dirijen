@@ -19,7 +19,7 @@ import { SessionRowMenu } from './session-row-menu.tsx';
 import { buildSessionRowViewModel, sessionDragPayload } from './session-row-model.ts';
 import { sessionStateLabel } from './session-title.ts';
 import { useSidebarActions } from './sidebar-context.tsx';
-import { useRegisterSidebarRow } from './sidebar-row-focus.tsx';
+import { useRegisterSidebarRow, useSidebarRowFocus } from './sidebar-row-focus.tsx';
 
 interface SessionRowItemProps {
   readonly session: Session;
@@ -109,6 +109,7 @@ export function SessionRowItem({
   const compact = useCompactViewport();
   const harness = useHarnessMeta(session.adapterId);
   const registerRow = useRegisterSidebarRow();
+  const { focusEdge, focusStep } = useSidebarRowFocus();
   const model = buildSessionRowViewModel({
     session,
     workspace,
@@ -157,6 +158,17 @@ export function SessionRowItem({
               data-ui="sidebar-session-row"
               title={model.tooltipSummary}
               aria-current={selected ? 'true' : undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  if (focusStep(event.currentTarget, 1)) event.preventDefault();
+                } else if (event.key === 'ArrowUp') {
+                  if (focusStep(event.currentTarget, -1)) event.preventDefault();
+                } else if (event.key === 'Home') {
+                  if (focusEdge('first')) event.preventDefault();
+                } else if (event.key === 'End') {
+                  if (focusEdge('last')) event.preventDefault();
+                }
+              }}
               draggable={model.canDrag}
               onDragStart={
                 model.canDrag

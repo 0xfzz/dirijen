@@ -149,8 +149,9 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
     >
       <main
         id="main-content"
+        tabIndex={-1}
         data-slot="auth-login-screen"
-        className="flex flex-1 items-center justify-center overflow-y-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
+        className="flex flex-1 items-center justify-center overflow-y-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] outline-none"
       >
         <h1 className="sr-only">Sign in to {APP_NAME}</h1>
         <form noValidate onSubmit={(event) => void handleSubmit(event)} className="my-auto w-full max-w-sm">
@@ -191,7 +192,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
               </Field>
             </CardContent>
             <CardFooter className="pt-2">
-              <Button type="submit" disabled={submitting} className="w-full gap-2">
+              <Button type="submit" loading={submitting} disabled={submitting} className="w-full gap-2">
                 <SignIn size={15} aria-hidden="true" />
                 <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
               </Button>

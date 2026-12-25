@@ -12,7 +12,6 @@ import {
   PopoverContent,
   PopoverTrigger,
   Textarea,
-  useToast,
 } from '@dirijen/web-sdk/ui';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
 import { ArrowUp, PencilSimple, PlugsConnected, X } from '@phosphor-icons/react';
@@ -88,7 +87,6 @@ export function OnboardingState({
 }: OnboardingProps) {
   const adapterApi = useAdapterApi();
   const sessionApi = useSessionApi();
-  const toast = useToast();
   const touchOrCompact = useTouchOrCompact();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -257,7 +255,6 @@ export function OnboardingState({
       setShowTitleInput(false);
       target.resetValidationAndDraftName();
       onSessionCreated?.(opened);
-      toast.push(trimmedPrompt === '' ? 'Conversation created.' : 'Conversation started.', 'success');
     } catch (caught) {
       setSubmitRefusal(refusalOf(caught));
     } finally {
@@ -529,33 +526,29 @@ export function OnboardingState({
                     variant="outline"
                     size="xs"
                     shape="pill"
-                    disabled={submitting || target.adapterId === ''}
+                    loading={submitting}
+                    disabled={target.adapterId === ''}
                     aria-label="Start blank conversation"
                     title="Start a blank conversation"
                     className="hidden h-7 gap-1 px-2.5 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[480px]/thread:inline-flex"
                   >
-                    {submitting ? (
-                      <span>Starting…</span>
-                    ) : (
-                      <>
-                        <span className="@[420px]/thread:hidden">Blank</span>
-                        <span className="hidden @[420px]/thread:inline">Start blank</span>
-                      </>
-                    )}
+                    <span className="@[420px]/thread:hidden">Blank</span>
+                    <span className="hidden @[420px]/thread:inline">Start blank</span>
                   </Button>
                 ) : null}
-                <Button
+                <IconButton
                   type="submit"
                   variant={hasPromptText ? 'default' : 'secondary'}
                   size="icon-sm"
                   shape="pill"
-                  disabled={submitting || target.adapterId === ''}
-                  aria-label={hasPromptText ? 'Send and start conversation' : 'Create conversation'}
-                  title={hasPromptText ? 'Send and start conversation (⏎)' : 'Start a blank conversation'}
+                  loading={submitting}
+                  disabled={target.adapterId === ''}
+                  label={hasPromptText ? 'Send and start conversation' : 'Create conversation'}
+                  shortcut={hasPromptText ? '⏎' : undefined}
                   className="size-8 shrink-0 touch-or-compact:size-9"
                 >
                   <ArrowUp size={15} aria-hidden="true" />
-                </Button>
+                </IconButton>
               </div>
             </div>
           </ComposerShell>

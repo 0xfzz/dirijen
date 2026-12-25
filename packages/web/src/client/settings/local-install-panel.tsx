@@ -112,14 +112,15 @@ export function LocalInstallPanel({
               type="button"
               variant="outline"
               size="sm"
-              disabled={installing || previewing}
+              loading={previewing}
+              disabled={installing}
               onClick={() => void onRunInstall(true, focusInput)}
             >
-              {previewing ? 'Previewing…' : 'Preview'}
+              Preview
             </Button>
-            <Button type="submit" size="sm" disabled={installing || previewing} className="gap-1.5">
+            <Button type="submit" size="sm" loading={installing} disabled={previewing} className="gap-1.5">
               <Plus size={14} aria-hidden="true" />
-              <span>{installing ? 'Installing…' : 'Install'}</span>
+              <span>Install</span>
             </Button>
           </div>
         </div>

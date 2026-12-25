@@ -485,14 +485,12 @@ export function WorkspaceSection({
                 type="button"
                 variant={dialogStrategy === 'discard' ? 'destructive' : 'default'}
                 size="xs"
-                disabled={submitting}
+                loading={submitting}
                 onClick={() => void submit()}
               >
-                {submitting
-                  ? 'Applying…'
-                  : dialogStrategy === 'discard'
-                    ? 'Discard worktree'
-                    : `Integrate (${STRATEGY_LABEL[dialogStrategy]})`}
+                {dialogStrategy === 'discard'
+                  ? 'Discard worktree'
+                  : `Integrate (${STRATEGY_LABEL[dialogStrategy]})`}
               </Button>
             </DialogFooter>
           </>

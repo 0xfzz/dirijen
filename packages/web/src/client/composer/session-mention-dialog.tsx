@@ -191,6 +191,17 @@ function SessionMentionPanel({
   }, [activeIndex]);
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Home' && displayedHits.length > 0) {
+      event.preventDefault();
+      setActiveIndex(0);
+      return;
+    }
+    if (event.key === 'End' && displayedHits.length > 0) {
+      event.preventDefault();
+      setActiveIndex(displayedHits.length - 1);
+      return;
+    }
     if (event.key === 'ArrowDown' && displayedHits.length > 0) {
       event.preventDefault();
       setActiveIndex((prev) => Math.min(displayedHits.length - 1, prev + 1));
@@ -216,6 +227,9 @@ function SessionMentionPanel({
   return (
     <div className="space-y-2.5">
       <SearchInput
+        autoFocus
+        role="combobox"
+        aria-expanded={open}
         value={query}
         onValueChange={setQuery}
         onKeyDown={handleSearchKeyDown}

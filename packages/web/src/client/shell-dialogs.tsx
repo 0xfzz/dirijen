@@ -1,6 +1,5 @@
 import type { Pane, PaneTemplateId, Session, Subworkspace, Workspace } from '@dirijen/web-sdk';
 import type { WireClient } from '@dirijen/web-sdk/client';
-import { useToast } from '@dirijen/web-sdk/ui';
 import { SettingsDialog, type SettingsSectionId } from './settings/settings-dialog.tsx';
 import { PaneDialog } from './sidebar/pane-dialog.tsx';
 import { forgetSessionTitle } from './sidebar/session-title.ts';
@@ -80,8 +79,6 @@ export function ShellDialogs({
   commitPaneState,
   sessionsActions,
 }: ShellDialogsProps) {
-  const toast = useToast();
-
   return (
     <>
       <WorkspaceDialog
@@ -115,7 +112,6 @@ export function ShellDialogs({
         initialTemplate={paneDialog.initialTemplate}
         onSaved={(savedPane) => {
           sessionsActions.upsertPane(savedPane);
-          toast.push(`Saved pane “${savedPane.name}”.`, 'success');
           onOpenPane(savedPane, savedPane.sessionIds[0]);
         }}
       />
@@ -148,7 +144,6 @@ export function ShellDialogs({
           }}
           onRenamed={(updated) => {
             sessionsActions.upsertSession(updated);
-            toast.push(`Renamed to “${updated.title ?? ''}”.`, 'success');
           }}
         />
       )}
@@ -164,7 +159,6 @@ export function ShellDialogs({
           onDeleted={(deletedId) => {
             forgetSessionTitle(deletedId);
             sessionsActions.removeSession(deletedId);
-            toast.push('Conversation deleted.', 'success');
             commitPaneState(closePane(currentPaneState, deletedId));
           }}
         />

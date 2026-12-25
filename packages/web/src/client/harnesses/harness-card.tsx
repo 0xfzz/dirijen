@@ -126,10 +126,10 @@ export function HarnessCard({
                 size="icon-sm"
                 label={`Reload ${harness.displayName}`}
                 title="Re-load the harness from disk (no restart)"
-                disabled={busy}
+                loading={busy}
                 onClick={() => void onReload(harness)}
               >
-                <ArrowsClockwise size={14} className={busy ? 'animate-spin' : ''} aria-hidden="true" />
+                <ArrowsClockwise size={14} aria-hidden="true" />
               </IconButton>
               {confirmingUninstall ? (
                 <>

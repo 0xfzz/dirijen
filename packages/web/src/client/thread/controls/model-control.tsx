@@ -1,6 +1,6 @@
 import type { Model } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import { Button, Input, Popover, PopoverContent, PopoverTrigger, useToast } from '@dirijen/web-sdk/ui';
+import { Button, Input, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
@@ -82,7 +82,6 @@ export function ModelPickerBody({
   onRefresh,
   onApplied,
 }: ModelPickerBodyProps) {
-  const toast = useToast();
   const { upsertSession } = useSessionSync();
   const [searchQuery, setSearchQuery] = useState('');
   // A listed catalogue is a convenience, never the whole truth: some harnesses
@@ -115,7 +114,6 @@ export function ModelPickerBody({
             ? 'Model reset to harness default.'
             : `Model reset to harness default (${updated.activeModel}).`
           : `Model set to ${value}.`;
-      toast.push(msg, 'success');
       return msg;
     });
   };
@@ -130,12 +128,12 @@ export function ModelPickerBody({
             variant="ghost"
             size="xs"
             aria-label="Refresh models"
-            disabled={listing}
+            loading={listing}
             onClick={onRefresh}
             className="h-6 gap-1 px-2 text-ui-xs text-muted-foreground hover:text-foreground"
           >
-            <ArrowsClockwise size={12} className={listing ? 'animate-spin' : ''} aria-hidden="true" />
-            <span>{listing ? 'Refreshing…' : 'Refresh'}</span>
+            <ArrowsClockwise size={12} aria-hidden="true" />
+            <span>Refresh</span>
           </Button>
         ) : null}
       </div>
@@ -181,7 +179,7 @@ export function ModelPickerBody({
               disabled={busy || listing}
               className="h-8 compact:text-ui-sm touch-or-compact:text-ui-xl"
             />
-            <Button type="submit" size="sm" disabled={busy || !canApplyFreeText}>
+            <Button type="submit" size="sm" loading={busy} disabled={!canApplyFreeText}>
               Set
             </Button>
           </form>

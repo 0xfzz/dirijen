@@ -1,13 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import {
-  OptionListItem,
-  Overridable,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  useToast,
-} from '@dirijen/web-sdk/ui';
+import { OptionListItem, Overridable, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Brain, CaretDown } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -66,7 +59,6 @@ export interface EffortPickerBodyProps extends ControlProps<Pick<SessionApi, 'se
  * One row per level the current model offers, plus the harness default.
  */
 export function EffortPickerBody({ client, session, adapter, onApplied }: EffortPickerBodyProps) {
-  const toast = useToast();
   const { upsertSession } = useSessionSync();
   const gate = availability(adapter, 'effort');
   const blocked = !gate.available;
@@ -88,7 +80,6 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
       onApplied?.();
       const msg =
         value === null ? 'Thinking level reset to harness default.' : `Thinking level set to ${value}.`;
-      toast.push(msg, 'success');
       return msg;
     });
   };

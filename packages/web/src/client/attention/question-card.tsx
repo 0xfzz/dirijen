@@ -277,7 +277,8 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
               <Button
                 type="submit"
                 size="sm"
-                disabled={busy || questions.length === 0}
+                loading={busy}
+                disabled={questions.length === 0}
                 className="touch-or-compact:min-h-10"
               >
                 Send answer

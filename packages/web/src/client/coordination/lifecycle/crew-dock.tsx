@@ -2,7 +2,7 @@
  * Surface A — the living agent dock and its collapsed 2×2 mosaic pill.
  */
 
-import { Button, cn, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import { Button, cn, IconButton, Overridable, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowsIn, ArrowsOut, UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { CrewMosaic } from './crew-creature.tsx';
@@ -215,31 +215,29 @@ export function CrewDock({
           context={{ model, run: model.run, stateCount: model.stateCount }}
         />
         {onCollapsePill !== undefined ? (
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
             size="icon-sm"
             data-ui="crew-dock-collapse"
-            aria-label="Collapse agents to pill"
-            title="Collapse to pill"
+            label="Collapse agents to pill"
             onClick={onCollapsePill}
             className="shrink-0"
           >
             <ArrowsIn size={14} aria-hidden="true" />
-          </Button>
+          </IconButton>
         ) : null}
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
           size="icon-sm"
           data-ui="crew-dock-expand"
-          aria-label="Expand agent stage"
-          title="Expand stage"
+          label="Expand agent stage"
           onClick={onExpand}
           className="shrink-0"
         >
           <ArrowsOut size={14} aria-hidden="true" />
-        </Button>
+        </IconButton>
         <CrewHideButton className="hidden @[480px]/thread:inline-flex" />
         <CrewCustomizePopover targets={mascotTargets} />
       </div>

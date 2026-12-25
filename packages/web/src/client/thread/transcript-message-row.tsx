@@ -15,6 +15,7 @@ import {
   Collapsible,
   CollapsibleTrigger,
   CopyButton,
+  IconButton,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -568,7 +569,7 @@ export const MessageRow = memo(function MessageRow({
                           variant="ghost"
                           size="icon-sm"
                           aria-label="Turn usage metrics"
-                          className="size-5 text-subtle-foreground touch-or-compact:size-11 hover:text-foreground"
+                          className="size-6 text-subtle-foreground touch-or-compact:size-11 hover:text-foreground"
                         >
                           <Info size={12} aria-hidden="true" />
                         </PopoverTrigger>
@@ -584,7 +585,7 @@ export const MessageRow = memo(function MessageRow({
                             variant="ghost"
                             size="icon-sm"
                             aria-label="Turn usage metrics"
-                            className="size-5 text-subtle-foreground hover:text-foreground"
+                            className="size-6 text-subtle-foreground hover:text-foreground"
                           >
                             <Info size={12} aria-hidden="true" />
                           </Button>
@@ -597,17 +598,16 @@ export const MessageRow = memo(function MessageRow({
               ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
                 <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
                   {plainText !== '' && !hideSyntheticBody ? (
-                    <Button
+                    <IconButton
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="Reuse prompt in composer"
-                      title="Reuse in composer"
+                      label="Reuse prompt in composer"
                       onClick={() => loadPromptInComposer(plainText)}
                       className="size-6 text-subtle-foreground touch-or-compact:size-11 hover:text-foreground"
                     >
                       <ArrowBendUpLeft size={12} aria-hidden="true" />
-                    </Button>
+                    </IconButton>
                   ) : null}
                   {timeText !== '' ? <span>{timeText}</span> : null}
                 </div>

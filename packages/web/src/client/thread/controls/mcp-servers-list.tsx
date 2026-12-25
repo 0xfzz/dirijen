@@ -2,11 +2,11 @@ import type { AdapterInfo, McpServerConnectionState, McpServerStatus, Session } 
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
   Badge,
-  Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   EmptyState,
+  IconButton,
   ListFrame,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
@@ -355,22 +355,17 @@ export function McpServersList({
             )}
           </div>
           {showsUnsupportedHint ? null : (
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={refresh}
-              disabled={refreshing || loading}
-              aria-label="Refresh MCP servers"
-              title="Refresh MCP servers"
+              loading={refreshing || loading}
+              label="Refresh MCP servers"
               className="size-7 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
             >
-              <ArrowsClockwise
-                size={13}
-                aria-hidden="true"
-                className={cn((refreshing || loading) && 'animate-spin')}
-              />
-            </Button>
+              <ArrowsClockwise size={13} aria-hidden="true" />
+            </IconButton>
           )}
         </div>
 

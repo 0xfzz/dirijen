@@ -478,7 +478,7 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
         onDragLeave={() => setDropIndicator(null)}
         onDrop={handleDrop}
         className={cn(
-          'max-h-48 min-h-6 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none text-ui-md touch-or-compact:text-ui-xl short-landscape:max-h-24 @[520px]/thread:min-h-8',
+          'max-h-48 min-h-6 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none text-ui-md touch-or-compact:text-ui-xl coarse:min-h-11 short-landscape:max-h-24 @[520px]/thread:min-h-8',
           className,
         )}
       />

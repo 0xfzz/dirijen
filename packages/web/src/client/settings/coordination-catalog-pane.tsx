@@ -348,9 +348,9 @@ export function CoordinationCatalogPane() {
               disabled={saving}
               className="h-8 flex-1 text-ui-xs"
             />
-            <Button type="submit" size="xs" disabled={saving}>
+            <Button type="submit" size="xs" loading={saving}>
               <Plus size={13} aria-hidden="true" />
-              <span>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add'}</span>
+              <span>{editing ? 'Save changes' : 'Add'}</span>
             </Button>
             {editing ? (
               <Button
@@ -562,13 +562,14 @@ export function CoordinationCatalogPane() {
                           type="button"
                           size="xs"
                           variant="destructive"
+                          loading={removingId === entry.id}
                           disabled={removalBusy}
                           onClick={() => {
                             setConfirmRemoveId(null);
                             void handleRemove(entry);
                           }}
                         >
-                          {removingId === entry.id ? 'Removing…' : 'Confirm'}
+                          Confirm
                         </Button>
                         <Button
                           type="button"

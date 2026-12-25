@@ -277,12 +277,12 @@ export function ParticipantTree({
                 ))
               : null}
             {node.hasChildren ? (
-              <Button
+              <IconButton
                 type="button"
                 variant="ghost"
                 size="icon-sm"
                 tabIndex={-1}
-                aria-label={collapsed.has(participant.id) ? `Expand ${label}` : `Collapse ${label}`}
+                label={collapsed.has(participant.id) ? `Expand ${label}` : `Collapse ${label}`}
                 onClick={() => toggleCollapsed(participant.id)}
                 className="size-5 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent touch-or-compact:size-9"
               >
@@ -291,7 +291,7 @@ export function ParticipantTree({
                 ) : (
                   <CaretDown size={10} aria-hidden="true" />
                 )}
-              </Button>
+              </IconButton>
             ) : node.depth > 0 ? (
               <span className="size-5 shrink-0" aria-hidden="true" />
             ) : null}

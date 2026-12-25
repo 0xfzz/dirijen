@@ -129,6 +129,17 @@ function SpawnAgentPanel({
   };
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Home' && displayed.length > 0) {
+      event.preventDefault();
+      setActiveIndex(0);
+      return;
+    }
+    if (event.key === 'End' && displayed.length > 0) {
+      event.preventDefault();
+      setActiveIndex(displayed.length - 1);
+      return;
+    }
     if (event.key === 'ArrowDown' && displayed.length > 0) {
       event.preventDefault();
       setActiveIndex((prev) => Math.min(displayed.length - 1, prev + 1));
@@ -151,6 +162,9 @@ function SpawnAgentPanel({
   return (
     <div className="space-y-2.5">
       <SearchInput
+        autoFocus
+        role="combobox"
+        aria-expanded={open}
         value={query}
         onValueChange={setQuery}
         onKeyDown={handleSearchKeyDown}

@@ -1,5 +1,5 @@
 import type { CrewWorldSpec } from '@dirijen/web-sdk/client';
-import { Button, cn, Slot } from '@dirijen/web-sdk/ui';
+import { Button, cn, IconButton, Slot } from '@dirijen/web-sdk/ui';
 import { ArrowsIn, Palette, WarningCircle } from '@phosphor-icons/react';
 import { CrewCustomizePopover, CrewHideButton, type CrewMascotTarget } from '../crew-customizer.tsx';
 import type { CrewSurfaceCommonProps } from '../crew-shared.ts';
@@ -98,18 +98,17 @@ export function CrewWorldHeader({
           id="coordination.crew.world.actions"
           context={{ model, world, run: model.run, stateCount: model.stateCount }}
         />
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
           size="icon-sm"
           data-ui="crew-scene-cycle"
-          aria-label={`Change scene (current: ${world.shortLabel ?? world.label})`}
-          title={`Scene: ${world.shortLabel ?? world.label}`}
+          label={`Change scene (current: ${world.shortLabel ?? world.label})`}
           onClick={onCycleScene}
           className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
         >
           <Palette size={12} aria-hidden="true" />
-        </Button>
+        </IconButton>
         <CrewHideButton className="hidden @[520px]/thread:inline-flex" />
         <Button
           type="button"

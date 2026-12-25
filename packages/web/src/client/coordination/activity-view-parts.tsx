@@ -535,11 +535,11 @@ export function timestampRowOnDemand(
         type="button"
         size="xs"
         variant="outline"
-        disabled={loadingOlder}
+        loading={loadingOlder}
         className="touch-or-compact:min-h-11"
         onClick={() => void loadOlder()}
       >
-        {loadingOlder ? 'Loading…' : 'Load older events'}
+        Load older events
       </Button>
     </div>
   );

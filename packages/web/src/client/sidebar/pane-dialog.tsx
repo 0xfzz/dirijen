@@ -198,18 +198,24 @@ export function PaneDialog({
             {`${selectedSpec?.label ?? template} · ${selectedSpec?.slotCount ?? 2} slots`}
           </span>
         </div>
-        <div data-ui="pane-template-selector" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div
+          role="radiogroup"
+          aria-label="Grid template"
+          data-ui="pane-template-selector"
+          className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+        >
           {templates.map((item) => {
             const selected = item.id === template;
             return (
               <Button
                 key={item.id}
                 type="button"
+                role="radio"
                 size="xs"
                 variant={selected ? 'secondary' : 'outline'}
                 data-ui="pane-template-option"
                 data-template-option-id={item.id}
-                aria-pressed={selected}
+                aria-checked={selected}
                 onClick={() => setTemplate(item.id)}
                 className={cn(
                   'h-auto justify-start gap-2 px-2 py-2 font-normal',

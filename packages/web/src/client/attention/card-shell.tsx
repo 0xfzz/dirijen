@@ -257,6 +257,8 @@ function AttentionFrameBody({
   const copyText = request.meta?.command ?? request.meta?.path;
   return (
     <div
+      role="status"
+      aria-live="polite"
       data-block="attention"
       data-kind={request.kind}
       data-tone={tone}

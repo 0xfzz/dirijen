@@ -234,7 +234,9 @@ function FieldControl({
 }
 
 function BooleanField({ field, controlId, value, disabled, shownError, onChange, onBlur }: FieldRenderProps) {
-  const descId = field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
+  const hintId = field.description !== undefined ? `${controlId}-hint` : undefined;
+  const errorId = shownError !== null ? `${controlId}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
   return (
     <div className="space-y-1">
       <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
@@ -248,7 +250,7 @@ function BooleanField({ field, controlId, value, disabled, shownError, onChange,
             ) : null}
           </Label>
           {field.description === undefined ? null : (
-            <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs">
+            <SafeText id={hintId} className="text-ui-xs">
               {field.description}
             </SafeText>
           )}
@@ -258,7 +260,7 @@ function BooleanField({ field, controlId, value, disabled, shownError, onChange,
           checked={value === true}
           disabled={disabled}
           aria-invalid={shownError !== null ? true : undefined}
-          aria-describedby={descId}
+          aria-describedby={describedBy}
           aria-required={field.required || undefined}
           aria-label={field.label}
           className="mt-0.5 shrink-0"
@@ -269,7 +271,7 @@ function BooleanField({ field, controlId, value, disabled, shownError, onChange,
         />
       </div>
       {shownError === null ? null : (
-        <p id={descId} role="alert" className="text-ui-xs text-destructive">
+        <p id={errorId} role="alert" className="text-ui-xs text-destructive">
           {shownError}
         </p>
       )}

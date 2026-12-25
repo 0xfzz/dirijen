@@ -1123,7 +1123,9 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     ) {
       await browser.clickSelector('button[aria-label="Show inspector"]');
     }
-    if (await browser.evaluate<boolean>(`document.querySelector('[data-ui="inspector-switcher"]') !== null`)) {
+    if (
+      await browser.evaluate<boolean>(`document.querySelector('[data-ui="inspector-switcher"]') !== null`)
+    ) {
       await browser.clickSelector('[data-ui="inspector-switcher"]');
     }
     await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');

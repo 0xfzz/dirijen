@@ -79,11 +79,11 @@ export function DeleteSessionDialog({
               type="button"
               variant="destructive"
               onClick={remove}
-              disabled={action.pending}
+              loading={action.pending}
               className="gap-1.5"
             >
               <Trash size={14} aria-hidden="true" />
-              <span>{action.pending ? 'Deleting…' : 'Delete'}</span>
+              <span>Delete</span>
             </Button>
           </DialogFooter>
         </Dialog>

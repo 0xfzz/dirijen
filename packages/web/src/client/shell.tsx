@@ -4,6 +4,7 @@ import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/clie
 import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CommandPalette, type CommandPaletteItem } from './command-palette/command-palette.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -313,13 +314,45 @@ export function Shell({
     openSettings();
   }, []);
 
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const openPaletteShortcut = useCallback(() => {
+    setPaletteOpen((prev) => !prev);
+  }, []);
+
   useShellShortcuts({
     currentPaneState,
     commitPaneState,
     onOpenSearch: openSearchFromShortcut,
+    onOpenPalette: openPaletteShortcut,
     onToggleSidebar: toggleSidebarShortcut,
     onOpenSettings: openSettingsShortcut,
   });
+
+  const paletteItems = useMemo<readonly CommandPaletteItem[]>(() => {
+    if (!paletteOpen) return [];
+    const items: CommandPaletteItem[] = runtime.commands
+      .list()
+      .filter((cmd) => cmd.id !== 'palette.open' && cmd.id !== 'pane.focusSlot')
+      .map((cmd) => ({
+        id: `cmd:${cmd.id}`,
+        label: cmd.title,
+        category: cmd.category ?? 'Command',
+        onSelect: () => {
+          void runtime.commands.execute(cmd.id);
+        },
+      }));
+    for (const candidate of sessionsState.sessions) {
+      items.push({
+        id: `session:${candidate.id}`,
+        label: sessionTitle(candidate, []),
+        category: 'Session',
+        description: candidate.cwd,
+        onSelect: () => onSelect(candidate.id),
+      });
+    }
+    return items;
+  }, [onSelect, paletteOpen, runtime.commands, sessionsState.sessions]);
 
   const attentionSlot: AttentionSlot = {
     lookup: (requestId) => attention.byId(requestId),
@@ -585,6 +618,7 @@ export function Shell({
                   <Suspense fallback={null}>
                     <LazySelectionMentionAction />
                   </Suspense>
+                  <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
                 </>
               }
               layout={layout}

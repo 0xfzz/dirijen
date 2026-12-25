@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  IconButton,
   Separator,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -371,28 +372,27 @@ export function GitDiffHeader({
     <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 compact:gap-2">
         {showBack ? (
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Back to changed files"
+            label="Back to changed files"
             className="shrink-0 touch-or-compact:size-10"
             onClick={onBack}
           >
             <ArrowLeft size={15} aria-hidden="true" />
-          </Button>
+          </IconButton>
         ) : showRailToggle && onToggleRail ? (
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={railCollapsed ? 'Show changed files list' : 'Hide changed files list'}
-            title={railCollapsed ? 'Show changed files list' : 'Hide changed files list'}
+            label={railCollapsed ? 'Show changed files list' : 'Hide changed files list'}
             className="shrink-0 text-muted-foreground hover:text-foreground"
             onClick={onToggleRail}
           >
             <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
-          </Button>
+          </IconButton>
         ) : null}
         <Badge variant={gitToneBadgeVariant(badge.tone)} size="sm" className="inline-flex shrink-0">
           {badge.label}
@@ -465,30 +465,28 @@ export function GitDiffHeader({
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="hidden items-center gap-0.5 border-l border-border pl-1.5 compact:flex">
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
             size="icon-sm"
             disabled={!hasPrev}
-            aria-label="Previous changed file"
-            title="Previous changed file"
+            label="Previous changed file"
             className="touch-or-compact:size-10"
             onClick={onPrev}
           >
             <CaretUp size={13} aria-hidden="true" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             type="button"
             variant="ghost"
             size="icon-sm"
             disabled={!hasNext}
-            aria-label="Next changed file"
-            title="Next changed file"
+            label="Next changed file"
             className="touch-or-compact:size-10"
             onClick={onNext}
           >
             <CaretDown size={13} aria-hidden="true" />
-          </Button>
+          </IconButton>
         </div>
       </div>
     </div>

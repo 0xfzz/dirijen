@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   formatFileSize,
+  IconButton,
   ScrollArea,
   SearchInput,
   useToast,
@@ -305,9 +306,8 @@ export function FileBrowser({
               }
             />
           ) : (
-            <div
+            <section
               data-roving-list
-              role="listbox"
               aria-label="Search results"
               onKeyDown={handleRovingListKeyDown}
               className="space-y-0.5"
@@ -347,17 +347,16 @@ export function FileBrowser({
                         </span>
                       </span>
                     </Button>
-                    <Button
+                    <IconButton
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`Mention ${match.name}`}
-                      title={`Mention ${match.path}`}
+                      label={`Mention ${match.name}`}
                       onClick={() => quickMention(match.path, match.name)}
                       className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                     >
                       <At size={12} aria-hidden="true" />
-                    </Button>
+                    </IconButton>
                   </div>
                 );
               })}
@@ -366,13 +365,16 @@ export function FileBrowser({
                   Search limited to the first {matches.length} matches.
                 </div>
               ) : null}
-            </div>
+            </section>
           )}
         </ScrollArea>
       ) : (
         <ScrollArea className="min-h-0 flex-1 px-1.5 py-1.5">
           {loading ? (
-            <div className="flex items-center justify-center gap-2 px-3 py-8 text-ui-xs text-muted-foreground">
+            <div
+              role="status"
+              className="flex items-center justify-center gap-2 px-3 py-8 text-ui-xs text-muted-foreground"
+            >
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
               <span>Loading files…</span>
             </div>
@@ -402,9 +404,8 @@ export function FileBrowser({
               }
             />
           ) : listing !== null ? (
-            <div
+            <section
               data-roving-list
-              role="listbox"
               aria-label="Files"
               onKeyDown={handleRovingListKeyDown}
               className="space-y-0.5"
@@ -478,17 +479,16 @@ export function FileBrowser({
                           ) : null}
                         </span>
                       </Button>
-                      <Button
+                      <IconButton
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Mention ${entry.name}`}
-                        title={`Mention ${entry.path}`}
+                        label={`Mention ${entry.name}`}
                         onClick={() => quickMention(entry.path, entry.name)}
                         className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                       >
                         <At size={12} aria-hidden="true" />
-                      </Button>
+                      </IconButton>
                     </div>
                   );
                 }
@@ -513,7 +513,7 @@ export function FileBrowser({
                   Showing first {listing.entries.length} of {listing.total} entries.
                 </div>
               ) : null}
-            </div>
+            </section>
           ) : null}
         </ScrollArea>
       )}

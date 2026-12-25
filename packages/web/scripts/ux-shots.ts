@@ -12,8 +12,8 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { boot, createTestSession } from '../test/helpers.ts';
 import { BrowserPage, findChromiumBinary } from '../test/e2e-browser.ts';
+import { boot, createTestSession } from '../test/helpers.ts';
 
 type MatrixCase = {
   readonly name: string;
@@ -75,6 +75,7 @@ const PAGE_CHECK = `(() => {
   for (const el of document.querySelectorAll(selector)) {
     if (!isVisible(el)) continue;
     if (el.closest('[aria-hidden="true"], [inert], [hidden]')) continue;
+    if (el.matches('a[href^="#"]') && el.classList.contains('sr-only')) continue;
     const rect = el.getBoundingClientRect();
     if (rect.right < 0 || rect.bottom < 0 || rect.left > window.innerWidth || rect.top > window.innerHeight) continue;
     let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
@@ -145,7 +146,9 @@ async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
   const binary = findChromiumBinary();
   if (binary === null) {
-    throw new Error('No headless Chromium binary found; set CHROME_PATH or PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.');
+    throw new Error(
+      'No headless Chromium binary found; set CHROME_PATH or PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.',
+    );
   }
   const booted = await boot();
   if (!checkOnly) await mkdir(OUTPUT_DIR, { recursive: true });
@@ -153,7 +156,8 @@ async function main(): Promise<void> {
 
   try {
     const created = await createTestSession(booted, { title: 'UX verification' });
-    if (created.status !== 201) throw new Error(`Failed to create fixture session: ${JSON.stringify(created.body)}`);
+    if (created.status !== 201)
+      throw new Error(`Failed to create fixture session: ${JSON.stringify(created.body)}`);
     const url = `${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`;
 
     for (const view of MATRIX) {
@@ -163,6 +167,7 @@ async function main(): Promise<void> {
           features: [
             { name: 'prefers-color-scheme', value: view.dark ? 'dark' : 'light' },
             { name: 'pointer', value: view.coarse ? 'coarse' : 'fine' },
+            { name: 'hover', value: view.coarse ? 'none' : 'hover' },
           ],
         });
         if (view.coarse) {
@@ -183,7 +188,10 @@ async function main(): Promise<void> {
         for (const issue of issues) allIssues.push({ view: view.name, issue });
 
         if (!checkOnly) {
-          const shot = await browser.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+          const shot = await browser.send('Page.captureScreenshot', {
+            format: 'png',
+            captureBeyondViewport: false,
+          });
           const data = shot['data'];
           if (typeof data === 'string') {
             await writeFile(join(OUTPUT_DIR, `${view.name}.png`), Buffer.from(data, 'base64'));
@@ -200,13 +208,17 @@ async function main(): Promise<void> {
   if (allIssues.length > 0) {
     const grouped = new Map<string, number>();
     for (const { issue } of allIssues) grouped.set(issue.kind, (grouped.get(issue.kind) ?? 0) + 1);
-    process.stderr.write(`ux-shots --check failed (${allIssues.length} issue(s): ${[...grouped].map(([k, v]) => `${k}=${v}`).join(', ')})\n`);
+    process.stderr.write(
+      `ux-shots --check failed (${allIssues.length} issue(s): ${[...grouped].map(([k, v]) => `${k}=${v}`).join(', ')})\n`,
+    );
     for (const { view, issue } of allIssues.slice(0, 60)) {
       process.stderr.write(`  ${view} [${issue.kind}] ${issue.detail}\n`);
     }
     process.exit(1);
   }
-  process.stdout.write(`ux-shots passed (${MATRIX.length} viewports, 0 dangling ARIA, 0 undersized/overlapping/clipped targets, 0 signal-budget violations)\n`);
+  process.stdout.write(
+    `ux-shots passed (${MATRIX.length} viewports, 0 dangling ARIA, 0 undersized/overlapping/clipped targets, 0 signal-budget violations)\n`,
+  );
 }
 
 await main();

@@ -1,5 +1,4 @@
 import type { AdapterInfo, AdapterNativeResponse, Session } from '@dirijen/web-sdk';
-import { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdapterApi, useSessionApi } from '../../hooks/app-context.tsx';
 import { type Refusal, refusalOf } from '../controls/refusal.tsx';
@@ -30,7 +29,6 @@ export function useNativeResume({
 }) {
   const adapterApi = useAdapterApi();
   const sessionApi = useSessionApi();
-  const toast = useToast();
 
   const [resumeScope, setResumeScope] = useState<'all' | 'folder'>('all');
   const [resumeQuery, setResumeQuery] = useState('');
@@ -105,7 +103,6 @@ export function useNativeResume({
         .then((opened) => {
           saveLastTarget(opened.workspaceId, targetCwd);
           onSessionCreated?.(opened);
-          toast.push('Conversation resumed.', 'success');
         })
         .catch((error: unknown) => onRefusal(refusalOf(error)))
         .finally(() => setResumingId(null));
@@ -118,7 +115,6 @@ export function useNativeResume({
       resolveTargetWorkspaceId,
       resumingId,
       sessionApi,
-      toast,
       validateWorkspace,
     ],
   );

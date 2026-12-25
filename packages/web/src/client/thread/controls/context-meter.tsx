@@ -122,7 +122,7 @@ export function ContextMeter({
         className="w-80 popover-max-w-sm space-y-2.5 p-3"
       >
         {compacting ? (
-          <p data-ui="composer-compacting" className="text-ui-xs text-foreground">
+          <p role="status" data-ui="composer-compacting" className="text-ui-xs text-foreground">
             Compacting context — the harness is summarising this conversation.
           </p>
         ) : null}
@@ -135,10 +135,24 @@ export function ContextMeter({
               </span>
             </div>
             {view.hasPercent ? (
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <div
+                role="progressbar"
+                aria-label="Context window usage"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(view.fillPercent)}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+              >
                 <div
-                  className={cn('h-full w-(--meter-w) rounded-full transition-[width] duration-300', fill)}
-                  style={{ '--meter-w': `${view.fillPercent}%` } as React.CSSProperties}
+                  className={cn(
+                    'h-full w-full origin-left scale-x-(--meter-scale) rounded-full transition-transform duration-300',
+                    fill,
+                  )}
+                  style={
+                    {
+                      '--meter-scale': `${Math.max(0, Math.min(100, view.fillPercent)) / 100}`,
+                    } as React.CSSProperties
+                  }
                 />
               </div>
             ) : null}

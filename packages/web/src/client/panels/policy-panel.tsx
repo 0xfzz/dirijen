@@ -270,8 +270,8 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
             />
           </Field>
 
-          <Button type="submit" size="sm" disabled={addAction.pending}>
-            {addAction.pending ? 'Adding…' : 'Add rules'}
+          <Button type="submit" size="sm" loading={addAction.pending}>
+            Add rules
           </Button>
 
           <RefusalNotice refusal={addAction.refusal} />
@@ -296,8 +296,8 @@ export function PolicyPanel({ sessionId }: { sessionId?: string | undefined }) {
             />
           </Field>
 
-          <Button type="submit" size="sm" disabled={loadAction.pending}>
-            {loadAction.pending ? 'Loading…' : 'Load file'}
+          <Button type="submit" size="sm" loading={loadAction.pending}>
+            Load file
           </Button>
 
           <RefusalNotice refusal={loadAction.refusal} />

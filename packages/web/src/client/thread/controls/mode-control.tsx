@@ -10,7 +10,6 @@ import {
   Input,
   OptionListItem,
   Overridable,
-  useToast,
 } from '@dirijen/web-sdk/ui';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '../../lib/roving-focus.ts';
@@ -41,7 +40,6 @@ export function ModePickerBody({
   onApplied,
   compact = false,
 }: ModePickerBodyProps) {
-  const toast = useToast();
   const { upsertSession } = useSessionSync();
   const gate = availability(adapter, 'modes');
   const blocked = !gate.available;
@@ -69,7 +67,6 @@ export function ModePickerBody({
       onApplied?.();
       const msg =
         value === null ? 'Permission mode reset to harness default.' : `Permission mode set to ${value}.`;
-      toast.push(msg, 'success');
       return msg;
     });
   };
@@ -165,7 +162,7 @@ export function ModePickerBody({
               disabled={busy}
               className="h-8 compact:text-ui-sm touch-or-compact:text-ui-xl"
             />
-            <Button type="submit" size="sm" disabled={busy || !canApplyFreeText}>
+            <Button type="submit" size="sm" loading={busy} disabled={!canApplyFreeText}>
               Set
             </Button>
           </form>

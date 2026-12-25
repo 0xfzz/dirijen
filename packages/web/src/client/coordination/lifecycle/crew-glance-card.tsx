@@ -10,6 +10,7 @@ import {
   type AgentAvatarExpression,
   Button,
   cn,
+  IconButton,
   Input,
   Overridable,
   Slot,
@@ -227,29 +228,29 @@ export function CrewGlanceCard({
         </div>
         {pager !== undefined && pager.total > 1 ? (
           <div data-ui="crew-glance-pager" className="flex shrink-0 items-center gap-0.5">
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Previous agent"
+              label="Previous agent"
               onClick={pager.onPrev}
               className="size-7 text-muted-foreground hover:text-foreground"
             >
               <CaretLeft size={12} aria-hidden="true" />
-            </Button>
+            </IconButton>
             <span className="min-w-7 text-center text-ui-xs tabular-nums text-muted-foreground">
               {`${pager.index + 1} / ${pager.total}`}
             </span>
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Next agent"
+              label="Next agent"
               onClick={pager.onNext}
               className="size-7 text-muted-foreground hover:text-foreground"
             >
               <CaretRight size={12} aria-hidden="true" />
-            </Button>
+            </IconButton>
           </div>
         ) : null}
       </div>
@@ -266,7 +267,8 @@ export function CrewGlanceCard({
                   size="xs"
                   variant="default"
                   data-ui="crew-glance-allow"
-                  disabled={submitting || answered}
+                  loading={submitting}
+                  disabled={answered}
                   onClick={() => void submit(approvals.allow as CrewReplyPayload)}
                   onPointerEnter={() => setPreviewExpression('happy')}
                   onPointerLeave={() => setPreviewExpression(null)}
@@ -275,7 +277,7 @@ export function CrewGlanceCard({
                   className="touch-or-compact:min-h-11"
                 >
                   <Check size={12} aria-hidden="true" />
-                  <span>{submitting ? 'Sending…' : 'Allow'}</span>
+                  <span>Allow</span>
                 </Button>
               ) : null}
               {approvals.decline !== undefined ? (
@@ -366,11 +368,12 @@ export function CrewGlanceCard({
               <Button
                 type="submit"
                 size="xs"
-                disabled={submitting || answered || replyText.trim() === ''}
+                loading={submitting}
+                disabled={answered || replyText.trim() === ''}
                 className="touch-or-compact:min-h-11"
               >
                 <PaperPlaneRight size={12} aria-hidden="true" />
-                <span>{submitting ? 'Sending…' : 'Send'}</span>
+                <span>Send</span>
               </Button>
             </form>
           ) : null}

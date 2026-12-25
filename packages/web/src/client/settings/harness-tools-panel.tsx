@@ -201,11 +201,10 @@ export function HarnessToolsPanel() {
               )
             }
             className="h-7 gap-1.5 px-2 text-ui-xs"
+            loading={installing === 'all'}
           >
             <DownloadSimple size={12} aria-hidden="true" />
-            <span>
-              {installing === 'all' ? 'Installing…' : hasWork ? 'Install all globally' : 'Reapply globally'}
-            </span>
+            <span>{hasWork ? 'Install all globally' : 'Reapply globally'}</span>
           </Button>
         </div>
       }
@@ -280,15 +279,10 @@ export function HarnessToolsPanel() {
                       )
                     }
                     className="h-7 gap-1.5 px-2 text-ui-xs"
+                    loading={installing === toolKey}
                   >
                     <DownloadSimple size={12} aria-hidden="true" />
-                    <span>
-                      {installing === toolKey
-                        ? 'Installing…'
-                        : work
-                          ? 'Install globally'
-                          : 'Reapply globally'}
-                    </span>
+                    <span>{work ? 'Install globally' : 'Reapply globally'}</span>
                   </Button>
                 </div>
 
@@ -347,15 +341,10 @@ export function HarnessToolsPanel() {
                               )
                             }
                             className="h-7 gap-1 px-1.5 text-ui-xs touch-or-compact:h-9"
+                            loading={installing === rowKey}
                           >
                             <DownloadSimple size={11} aria-hidden="true" />
-                            <span>
-                              {installing === rowKey
-                                ? 'Installing…'
-                                : rowWork
-                                  ? 'Install / update'
-                                  : 'Reapply'}
-                            </span>
+                            <span>{rowWork ? 'Install / update' : 'Reapply'}</span>
                           </Button>
                         ) : null}
                       </div>

@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  IconButton,
   ScrollArea,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
@@ -38,16 +39,16 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar/40" data-ui="git-commits-list">
       <div className="flex shrink-0 items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Back to changed files"
+          label="Back to changed files"
           className="touch-or-compact:size-10"
           onClick={onBack}
         >
           <ArrowLeft size={14} aria-hidden="true" />
-        </Button>
+        </IconButton>
         <span className="text-ui-sm font-semibold text-foreground">Select commit</span>
       </div>
       <ScrollArea className="min-h-0 flex-1 p-2">
@@ -427,17 +428,16 @@ export function GitFileList({
                                 )}
                               </span>
                             </Button>
-                            <Button
+                            <IconButton
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={`Mention ${gitFileName(file.path)}`}
-                              title={`Mention ${file.path}`}
+                              label={`Mention ${gitFileName(file.path)}`}
                               onClick={() => onMentionFile(file)}
                               className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                             >
                               <At size={12} aria-hidden="true" />
-                            </Button>
+                            </IconButton>
                           </div>
                         );
                       })}

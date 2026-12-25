@@ -316,6 +316,15 @@ export function validateDesignContract(
           message: 'Arbitrary radius values are retired; use the rounded-sm/md/lg/xl scale.',
         });
       }
+      if (inUiPrimitive && /ref=\{[a-zA-Z0-9_.]+\}\s+[^>\n]*\{\.\.\.(?:props|rest|contentProps)/.test(line)) {
+        violations.push({
+          file: relPath,
+          line: index + 1,
+          rule: 'design/no-ref-before-spread',
+          message:
+            'In ui/ primitives, never place ref={internalRef} before {...props}; use mergeRefs(internalRef, propRef) so caller refs cannot clobber internal DOM effects.',
+        });
+      }
       if (inUiPrimitive && /\bhas-\[[^\]]*svg[^\]]*\]:px-/.test(line)) {
         violations.push({
           file: relPath,

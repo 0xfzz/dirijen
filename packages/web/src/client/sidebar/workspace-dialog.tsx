@@ -62,10 +62,6 @@ export function WorkspaceDialog({
       (saved) => {
         onSaved?.(saved);
         onOpenChange(false);
-        toast.push(
-          isEditing ? `Workspace “${saved.name}” renamed.` : `Workspace “${saved.name}” created.`,
-          'success',
-        );
       },
     );
   };

@@ -125,7 +125,17 @@ export function useProviderAutocomplete<TItem>(
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
-      if (!open) return false;
+      if (!open || event.nativeEvent.isComposing) return false;
+      if (items.length > 0 && event.key === 'Home') {
+        event.preventDefault();
+        setActiveIndex(0);
+        return true;
+      }
+      if (items.length > 0 && event.key === 'End') {
+        event.preventDefault();
+        setActiveIndex(items.length - 1);
+        return true;
+      }
       if (items.length > 0 && event.key === 'ArrowDown') {
         event.preventDefault();
         setActiveIndex((idx) => (idx + 1) % items.length);

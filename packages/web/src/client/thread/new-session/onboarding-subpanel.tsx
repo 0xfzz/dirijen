@@ -45,15 +45,11 @@ export function NoAssistantsEmptyState({
                   variant="outline"
                   size="sm"
                   onClick={onRefresh}
-                  disabled={refreshing}
+                  loading={refreshing}
                   className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                 >
-                  <ArrowsClockwise
-                    size={14}
-                    className={refreshing ? 'animate-spin' : ''}
-                    aria-hidden="true"
-                  />
-                  <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+                  <ArrowsClockwise size={14} aria-hidden="true" />
+                  <span>Refresh</span>
                 </Button>
               </div>
             }

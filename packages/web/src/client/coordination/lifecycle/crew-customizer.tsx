@@ -12,6 +12,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  IconButton,
   Label,
   ListFrame,
   Popover,
@@ -97,18 +98,17 @@ function useHideAgentStripHint(): () => void {
 export function CrewHideButton({ className }: { readonly className?: string | undefined }) {
   const hide = useHideAgentStripHint();
   return (
-    <Button
+    <IconButton
       type="button"
       variant="ghost"
       size="icon-sm"
       data-ui="crew-hide"
-      aria-label="Hide agent strip"
-      title="Hide agent strip"
+      label="Hide agent strip"
       onClick={hide}
       className={cn('shrink-0', className)}
     >
       <EyeSlash size={14} aria-hidden="true" />
-    </Button>
+    </IconButton>
   );
 }
 

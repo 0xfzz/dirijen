@@ -527,12 +527,13 @@ export function ParticipantInstructionDock({
             <Button
               type="button"
               size="xs"
-              disabled={sending || instruction.trim() === ''}
+              loading={sending}
+              disabled={instruction.trim() === ''}
               onClick={() => void sendInstruction()}
               className={compact ? 'self-end' : ''}
             >
               <PaperPlaneRight size={12} aria-hidden="true" />
-              <span>{sending ? 'Sending…' : 'Send'}</span>
+              <span>Send</span>
             </Button>
           ) : null}
         </div>

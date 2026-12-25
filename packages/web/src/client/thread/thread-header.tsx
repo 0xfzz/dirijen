@@ -175,34 +175,46 @@ export function ThreadHeaderView({
                   {paneNumber}
                 </span>
               ) : null}
-              <h1
-                className={cn(
-                  'm-0 flex min-w-0 flex-initial items-center overflow-hidden @[560px]/thread:max-w-3/5',
-                  isSplitCell ? 'type-control-compact' : 'type-control',
-                  isSplitCell ? null : 'touch-or-compact:text-ui-md',
-                )}
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => onRenameOpenChange(true)}
-                  title="Rename conversation"
+              {isSplitCell ? (
+                <h2
                   className={cn(
-                    'h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left hover:bg-muted/60',
-                    isSplitCell
-                      ? cn(
-                          'text-ui-xs',
-                          isFocusedPane
-                            ? 'font-semibold text-foreground'
-                            : 'font-medium text-muted-foreground',
-                        )
-                      : 'text-ui-sm touch-or-compact:text-ui-md font-semibold text-foreground',
+                    'm-0 flex min-w-0 flex-initial items-center overflow-hidden @[560px]/thread:max-w-3/5',
+                    'type-control-compact',
                   )}
                 >
-                  <span className="truncate">{title}</span>
-                </Button>
-              </h1>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => onRenameOpenChange(true)}
+                    title="Rename conversation"
+                    className={cn(
+                      'h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left hover:bg-muted/60 text-ui-xs',
+                      isFocusedPane ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground',
+                    )}
+                  >
+                    <span className="truncate">{title}</span>
+                  </Button>
+                </h2>
+              ) : (
+                <h1
+                  className={cn(
+                    'm-0 flex min-w-0 flex-initial items-center overflow-hidden @[560px]/thread:max-w-3/5',
+                    'type-control touch-or-compact:text-ui-md',
+                  )}
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => onRenameOpenChange(true)}
+                    title="Rename conversation"
+                    className="h-6 touch-or-compact:h-8 min-h-0 min-w-0 max-w-full shrink overflow-hidden justify-start rounded-md px-1.5 py-0 text-left hover:bg-muted/60 text-ui-sm touch-or-compact:text-ui-md font-semibold text-foreground"
+                  >
+                    <span className="truncate">{title}</span>
+                  </Button>
+                </h1>
+              )}
               {compactSplitCell ? null : (
                 <div
                   className={cn(

@@ -121,8 +121,8 @@ export function RenameDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={action.pending}>
-                {action.pending ? 'Saving…' : 'Save'}
+              <Button type="submit" loading={action.pending}>
+                Save
               </Button>
             </DialogFooter>
           </form>

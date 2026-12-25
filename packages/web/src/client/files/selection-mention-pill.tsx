@@ -1,5 +1,5 @@
 import type { PromptReference } from '@dirijen/web-sdk';
-import { Button, useToast } from '@dirijen/web-sdk/ui';
+import { Button, IconButton, useToast } from '@dirijen/web-sdk/ui';
 import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
 import { At, X } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
@@ -71,16 +71,16 @@ export function SelectionMentionPill({
         <At size={12} aria-hidden="true" />
         <span>Mention</span>
       </Button>
-      <Button
+      <IconButton
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={clearAriaLabel}
+        label={clearAriaLabel}
         onClick={onClear}
         className="rounded-lg text-muted-foreground hover:text-foreground"
       >
         <X size={14} aria-hidden="true" />
-      </Button>
+      </IconButton>
     </div>,
     resolvePortalContainer(portalTarget ?? null),
   );

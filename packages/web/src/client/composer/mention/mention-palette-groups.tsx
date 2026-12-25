@@ -1,4 +1,4 @@
-import { Button } from '@dirijen/web-sdk/ui';
+import { Button, IconButton } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
@@ -105,12 +105,11 @@ export function MentionPaletteGroups({
                   )}
                 >
                   {rowButton}
-                  <Button
+                  <IconButton
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Browse ${entry.item.kind === 'file' ? entry.item.file.name : 'folder'} folder`}
-                    title="Open folder in @ mentions"
+                    label={`Browse ${entry.item.kind === 'file' ? entry.item.file.name : 'folder'} folder`}
                     disabled={entry.disabled}
                     onPointerDown={(event) => {
                       event.preventDefault();
@@ -122,7 +121,7 @@ export function MentionPaletteGroups({
                     className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/dir:opacity-100 group-focus-within/dir:opacity-100 focus-visible:opacity-100 touch-or-compact:size-9 touch-or-compact:opacity-100 hover:text-foreground"
                   >
                     <CaretRight size={12} aria-hidden="true" />
-                  </Button>
+                  </IconButton>
                 </div>
               );
             })}

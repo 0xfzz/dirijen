@@ -12,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  IconButton,
   Overridable,
   Slot,
   useToast,
@@ -140,28 +141,27 @@ export function FilePreview({
         fallback={() => (
           <div className="flex shrink-0 items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
             {showBack ? (
-              <Button
+              <IconButton
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Back to files"
+                label="Back to files"
                 onClick={onBack}
                 className="shrink-0 touch-or-compact:size-10"
               >
                 <ArrowLeft size={15} aria-hidden="true" />
-              </Button>
+              </IconButton>
             ) : showRailToggle && onToggleRail ? (
-              <Button
+              <IconButton
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={railCollapsed ? 'Show file browser' : 'Hide file browser'}
-                title={railCollapsed ? 'Show file browser' : 'Hide file browser'}
+                label={railCollapsed ? 'Show file browser' : 'Hide file browser'}
                 onClick={onToggleRail}
                 className="shrink-0 text-muted-foreground hover:text-foreground"
               >
                 <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
-              </Button>
+              </IconButton>
             ) : null}
             <span className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-muted-foreground @[400px]/inspector:flex">
               {fileKindIcon(file.fileKind, 14)}

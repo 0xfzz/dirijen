@@ -174,7 +174,7 @@ export function RollbackControl({
             type="button"
             variant="outline"
             size="xs"
-            disabled={loading}
+            loading={loading}
             onClick={() => setNonce((value) => value + 1)}
           >
             Retry
@@ -205,7 +205,8 @@ export function RollbackControl({
         type="submit"
         variant="outline"
         size="sm"
-        disabled={busy || !confirmed || chosen === ''}
+        loading={busy}
+        disabled={!confirmed || chosen === ''}
         className="gap-1.5"
       >
         <ClockCounterClockwise size={14} aria-hidden="true" />

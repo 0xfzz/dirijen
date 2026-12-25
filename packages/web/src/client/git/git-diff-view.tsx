@@ -17,6 +17,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  IconButton,
   Sheet,
   SheetBody,
   SheetHeader,
@@ -376,7 +377,7 @@ export function GitDiffView({
                               size="xs"
                               data-ui="git-diff-expand-above"
                               onClick={() => expand('above', hunk.index, Math.min(20, remainingBefore))}
-                              className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                              className="h-6 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-11 touch-or-compact:px-2.5"
                             >
                               <ArrowUp size={11} aria-hidden="true" />
                               <span>
@@ -412,7 +413,7 @@ export function GitDiffView({
                                   size="xs"
                                   data-ui="git-diff-expand-below"
                                   onClick={() => expand('below', prevHunkIndex, 20)}
-                                  className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                                  className="h-6 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-11 touch-or-compact:px-2.5"
                                 >
                                   <ArrowDown size={11} aria-hidden="true" />
                                   <span>Show 20 below</span>
@@ -424,7 +425,7 @@ export function GitDiffView({
                                 size="xs"
                                 data-ui="git-diff-expand-above"
                                 onClick={() => expand('above', hunk.index, 20)}
-                                className="h-5 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:px-2.5"
+                                className="h-6 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-11 touch-or-compact:px-2.5"
                               >
                                 <ArrowUp size={11} aria-hidden="true" />
                                 <span>Show 20 above</span>
@@ -556,17 +557,17 @@ export function GitDiffView({
           className="flex shrink-0 items-center justify-between gap-1.5 border-t border-border bg-card px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
           <div className="flex items-center gap-1">
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
               size="icon-sm"
               disabled={!hasPrev}
-              aria-label="Previous changed file"
+              label="Previous changed file"
               onClick={onPrev}
               className="size-10"
             >
               <CaretLeft size={16} aria-hidden="true" />
-            </Button>
+            </IconButton>
             {files.length > 0 && selectedIndex >= 0 ? (
               <Button
                 type="button"
@@ -581,17 +582,17 @@ export function GitDiffView({
                 <CaretUp size={11} aria-hidden="true" />
               </Button>
             ) : null}
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
               size="icon-sm"
               disabled={!hasNext}
-              aria-label="Next changed file"
+              label="Next changed file"
               onClick={onNext}
               className="size-10"
             >
               <CaretRight size={16} aria-hidden="true" />
-            </Button>
+            </IconButton>
           </div>
           <div className="flex items-center gap-1">
             <Button

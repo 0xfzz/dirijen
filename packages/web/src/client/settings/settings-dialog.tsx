@@ -107,6 +107,8 @@ export function SettingsDialog({
                 if (
                   event.key !== 'ArrowDown' &&
                   event.key !== 'ArrowUp' &&
+                  event.key !== 'ArrowRight' &&
+                  event.key !== 'ArrowLeft' &&
                   event.key !== 'Home' &&
                   event.key !== 'End'
                 ) {
@@ -121,7 +123,7 @@ export function SettingsDialog({
                 let nextIndex = 0;
                 if (event.key === 'Home') nextIndex = 0;
                 else if (event.key === 'End') nextIndex = buttons.length - 1;
-                else if (event.key === 'ArrowDown')
+                else if (event.key === 'ArrowDown' || event.key === 'ArrowRight')
                   nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % buttons.length;
                 else nextIndex = currentIndex <= 0 ? buttons.length - 1 : currentIndex - 1;
                 const next = buttons[nextIndex];

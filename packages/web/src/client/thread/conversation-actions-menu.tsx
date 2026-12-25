@@ -389,7 +389,6 @@ export function ConversationActionsMenu({
         session={session}
         open={renameOpen}
         onOpenChange={onRenameOpenChange}
-        onRenamed={(updated) => toast.push(`Renamed to “${updated.title ?? ''}”.`, 'success')}
       />
       <ExportDialog
         session={session}

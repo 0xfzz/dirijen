@@ -19,10 +19,13 @@ export function ShellBody({ command, cwd, output, streaming, facts, error }: She
     <div className="min-w-0 space-y-2.5" data-block="tool-body-shell">
       {command !== undefined ? (
         <div className="space-y-1">
-          <span className="type-overline text-muted-foreground">Command</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="type-overline text-muted-foreground">Command</span>
+            <CopyButton text={command} label="Copy command" />
+          </div>
           <pre
             data-no-swipe="true"
-            className="overflow-auto rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
+            className="overflow-auto rounded-md border border-border bg-code p-2.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/40 type-code whitespace-pre-wrap wrap-anywhere"
           >
             {cwd !== undefined ? `# cwd: ${cwd}\n` : ''}
             {`$ ${command}`}

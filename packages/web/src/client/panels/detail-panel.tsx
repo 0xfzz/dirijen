@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  IconButton,
   Overridable,
   Separator,
   Slot,
@@ -279,31 +280,29 @@ export function DetailPanel({
           <span>Restore split</span>
         </Button>
       ) : (
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Expand panel"
-          title="Expand panel"
+          label="Expand panel"
           aria-pressed={maximized}
           onClick={onToggleMaximize}
           className="size-7 text-muted-foreground hover:text-foreground"
         >
           <ArrowsOut size={14} aria-hidden="true" />
-        </Button>
+        </IconButton>
       )}
       {onClose === undefined ? null : (
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Close inspector"
-          title="Close panel"
+          label="Close inspector"
           onClick={onClose}
           className="size-7 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
         >
           <X size={14} aria-hidden="true" />
-        </Button>
+        </IconButton>
       )}
     </>
   );

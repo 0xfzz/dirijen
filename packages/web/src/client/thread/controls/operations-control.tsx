@@ -99,7 +99,8 @@ export function OperationsControl({
           <Button
             type="submit"
             size="sm"
-            disabled={shellBlock !== null || shellAction.pending}
+            loading={shellAction.pending}
+            disabled={shellBlock !== null}
             title={shellBlock ?? undefined}
           >
             Run
@@ -140,7 +141,8 @@ export function OperationsControl({
             type="submit"
             size="sm"
             variant="outline"
-            disabled={tasksBlock !== null || taskAction.pending}
+            loading={taskAction.pending}
+            disabled={tasksBlock !== null}
             title={tasksBlock ?? undefined}
           >
             Stop

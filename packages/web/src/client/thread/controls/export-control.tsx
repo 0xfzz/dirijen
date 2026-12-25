@@ -127,18 +127,20 @@ export function ExportControl({ client, session }: ControlProps<ExportClient>) {
           variant="outline"
           size="sm"
           onClick={() => exp.load('json')}
+          loading={exp.pending === 'json'}
           disabled={exp.pending !== null}
         >
-          {exp.pending === 'json' ? 'Exporting…' : 'Export JSON'}
+          Export JSON
         </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => exp.load('markdown')}
+          loading={exp.pending === 'markdown'}
           disabled={exp.pending !== null}
         >
-          {exp.pending === 'markdown' ? 'Exporting…' : 'Export Markdown'}
+          Export Markdown
         </Button>
       </div>
 

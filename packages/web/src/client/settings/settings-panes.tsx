@@ -26,7 +26,7 @@ import {
   Switch,
 } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, SignOut, UserCircle } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import {
   CrewMascotDialog,
   CrewPreferencesForm,
@@ -60,14 +60,25 @@ export function SettingRow({
   readonly description: string;
   readonly control: ReactNode;
 }) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const descId = `${id}-desc`;
   return (
-    <div className="flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 compact:flex-row compact:items-center">
+    <fieldset
+      aria-labelledby={labelId}
+      aria-describedby={descId}
+      className="m-0 flex flex-col justify-between gap-3 border-0 p-0 py-3.5 first:pt-0 last:pb-0 compact:flex-row compact:items-center"
+    >
       <div className="min-w-0 flex-1">
-        <div className="text-ui-sm font-medium text-foreground">{title}</div>
-        <div className="mt-0.5 text-ui-xs text-muted-foreground">{description}</div>
+        <div id={labelId} className="text-ui-sm font-medium text-foreground">
+          {title}
+        </div>
+        <div id={descId} className="mt-0.5 text-ui-xs text-muted-foreground">
+          {description}
+        </div>
       </div>
       <div className="w-full shrink-0 compact:w-auto">{control}</div>
-    </div>
+    </fieldset>
   );
 }
 

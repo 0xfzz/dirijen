@@ -288,6 +288,9 @@ export function LogsPanel({ active, formatTimestamp = formatClock }: LogsPanelPr
 
       <div
         ref={listRef}
+        role="log"
+        aria-live="polite"
+        aria-label={sourceMode === 'runtime' ? 'Runtime logs' : 'Core events'}
         data-no-swipe="true"
         onScroll={(event) => {
           if (!following) return;
@@ -296,7 +299,7 @@ export function LogsPanel({ active, formatTimestamp = formatClock }: LogsPanelPr
             setFollowing(false);
           }
         }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60 p-1.5 type-code"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60 p-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/40 type-code"
       >
         {sourceMode === 'runtime' ? (
           filteredEntries.length === 0 ? (

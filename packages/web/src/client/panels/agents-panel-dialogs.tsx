@@ -38,7 +38,9 @@ export function AgentsCancelAllDialog({
 }: AgentsCancelAllDialogProps) {
   return (
     <Dialog
+      role="alertdialog"
       open={open}
+      dismissOnBackdrop={!cancelling}
       onOpenChange={(next) => {
         if (!next && !cancelling) onOpenChange(false);
       }}
@@ -96,6 +98,7 @@ export function AgentsCancelAllDialog({
               type="button"
               size="xs"
               variant="destructive"
+              loading={cancelling}
               disabled={cancelling}
               onClick={() => void onConfirm()}
             >
@@ -133,7 +136,9 @@ export function AgentsCloseRunDialog({
 }: AgentsCloseRunDialogProps) {
   return (
     <Dialog
+      role="alertdialog"
       open={open}
+      dismissOnBackdrop={!closing}
       onOpenChange={(next) => {
         if (!next && !closing) onOpenChange(false);
       }}

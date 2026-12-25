@@ -260,15 +260,12 @@ export function GitPanel({ session, active }: GitPanelProps) {
           variant="ghost"
           size="xs"
           onClick={refreshAll}
+          loading={snapshot.loading}
           aria-label="Refresh git status"
           title="Refresh git status and history"
           className="gap-1 text-muted-foreground hover:text-foreground"
         >
-          <ArrowCounterClockwise
-            size={13}
-            className={snapshot.loading ? 'animate-spin' : ''}
-            aria-hidden="true"
-          />
+          <ArrowCounterClockwise size={13} aria-hidden="true" />
           <span className="hidden compact:inline">Refresh</span>
         </Button>
       </div>

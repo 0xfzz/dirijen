@@ -63,12 +63,14 @@ export function useShellShortcuts({
   currentPaneState,
   commitPaneState,
   onOpenSearch,
+  onOpenPalette,
   onToggleSidebar,
   onOpenSettings,
 }: {
   currentPaneState: PaneLayoutState;
   commitPaneState: (next: PaneLayoutState) => void;
   onOpenSearch: () => void;
+  onOpenPalette?: () => void;
   onToggleSidebar: () => void;
   onOpenSettings?: () => void;
 }): void {
@@ -77,10 +79,18 @@ export function useShellShortcuts({
     currentPaneState,
     commitPaneState,
     onOpenSearch,
+    onOpenPalette,
     onToggleSidebar,
     onOpenSettings,
   });
-  latestRef.current = { currentPaneState, commitPaneState, onOpenSearch, onToggleSidebar, onOpenSettings };
+  latestRef.current = {
+    currentPaneState,
+    commitPaneState,
+    onOpenSearch,
+    onOpenPalette,
+    onToggleSidebar,
+    onOpenSettings,
+  };
 
   useEffect(() => {
     const disposers: Array<() => void> = [
@@ -122,10 +132,25 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin', order: 30 },
       ),
+      runtime.commands.register(
+        {
+          id: 'palette.open',
+          title: 'Open command palette',
+          category: 'Navigation',
+          handler: () => {
+            if (latestRef.current.onOpenPalette !== undefined) {
+              latestRef.current.onOpenPalette();
+              return;
+            }
+            latestRef.current.onOpenSearch();
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 5 },
+      ),
       runtime.commands.registerKeybinding(
         {
-          id: 'builtin:sidebar.focusSearch',
-          commandId: 'sidebar.focusSearch',
+          id: 'builtin:palette.open',
+          commandId: 'palette.open',
           key: 'mod+k',
           allowInInput: true,
         },

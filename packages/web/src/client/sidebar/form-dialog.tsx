@@ -80,7 +80,11 @@ export function FormDialog({
       fallback={() => (
         <Dialog
           open={open}
-          onOpenChange={onOpenChange}
+          dismissOnBackdrop={!pending}
+          onOpenChange={(next) => {
+            if (!next && pending) return;
+            onOpenChange(next);
+          }}
           {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
         >
           <DialogHeader>
@@ -89,8 +93,11 @@ export function FormDialog({
               <DialogDescription>{description}</DialogDescription>
             </div>
             <DialogClose
+              disabled={pending}
               {...(closeLabel === undefined ? {} : { label: closeLabel })}
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                if (!pending) onOpenChange(false);
+              }}
             />
           </DialogHeader>
 
@@ -111,7 +118,12 @@ export function FormDialog({
                 >
                   {cancelLabel}
                 </Button>
-                <Button type="submit" size={buttonSize} disabled={pending || submitDisabled}>
+                <Button
+                  type="submit"
+                  size={buttonSize}
+                  loading={pending}
+                  disabled={pending || submitDisabled}
+                >
                   {pending ? pendingLabel : submitLabel}
                 </Button>
               </div>
