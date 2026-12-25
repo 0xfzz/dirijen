@@ -23,9 +23,28 @@ import {
 
 export { obj as asRecord };
 
+/** Canonical model-switch request shape, shared by the spec and transport layers. */
+export interface AcpModelSetSpec {
+  method: string;
+  /** Params for the switch request. Re-sent every turn (a new process forgets). */
+  params: (vars: { session: string; model: string }) => unknown;
+}
+
+/** Canonical mode-switch request shape. */
+export interface AcpModeSetSpec {
+  method: string;
+  params: (vars: { session: string; mode: string }) => unknown;
+}
+
+/** Canonical fork request shape for an ACP extension method. */
+export interface AcpForkSpec {
+  method: string;
+  params: (vars: { session: string; cwd: string }) => unknown;
+}
+
 export interface AcpModels {
   fromHandshake?: (result: unknown) => { available: Model[]; current?: string };
-  set?: { method: string; params: (vars: { session: string; model: string }) => unknown };
+  set?: AcpModelSetSpec;
 }
 
 /**
@@ -37,7 +56,7 @@ export interface AcpModels {
  * in a new process is back on its default mode.
  */
 export interface AcpModes {
-  set?: { method: string; params: (vars: { session: string; mode: string }) => unknown };
+  set?: AcpModeSetSpec;
 }
 
 /** The normalized question hook: one raw update in, one draft (or null) out. */
@@ -54,6 +73,21 @@ export interface AcpPermissionFields {
 
 /** The protocol version we speak. `initialize` echoes it back. */
 export const ACP_PROTOCOL_VERSION = 1;
+
+/** Standard `initialize` request params for an ACP client. */
+export function acpInitializeParams(
+  clientCapabilities: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities };
+}
+
+/** Standard `session/list` request params, omitting unset filters/pagination. */
+export function acpSessionListParams(opts: { cwd?: string; cursor?: string } = {}): Record<string, unknown> {
+  return {
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(opts.cursor !== undefined ? { cursor: opts.cursor } : {}),
+  };
+}
 
 /**
  * ACP extension: the agent asks the CLIENT to fill a form, and waits for the
@@ -409,6 +443,29 @@ export function configOptionsFromAcp(source: unknown, filter: AcpConfigFilter = 
   return out;
 }
 
+/** The model config option in a `configOptions` reply, matched by id or category. */
+export function acpModelConfigOption(result: unknown): Record<string, unknown> | undefined {
+  const options = obj(result)?.['configOptions'];
+  if (!Array.isArray(options)) return undefined;
+  for (const option of options) {
+    const record = obj(option);
+    if (record !== undefined && (record['id'] === 'model' || record['category'] === 'model')) {
+      return record;
+    }
+  }
+  return undefined;
+}
+
+/** `session/set_mode` params, shared by ACP wrappers that use the standard method. */
+export function acpModeSetParams(vars: { session: string; mode: string }): Record<string, string> {
+  return { sessionId: vars.session, modeId: vars.mode };
+}
+
+/** `session/set_config_option` model params, shared by ACP wrappers. */
+export function acpModelConfigSetParams(vars: { session: string; model: string }): Record<string, string> {
+  return { sessionId: vars.session, configId: 'model', value: vars.model };
+}
+
 /** The thought option in a mapped list — the effort setting, when the harness advertises one. */
 export function thoughtConfigOption(options: readonly ConfigOption[]): ConfigOption | undefined {
   return options.find((option) => option.category === 'thought');
@@ -417,6 +474,68 @@ export function thoughtConfigOption(options: readonly ConfigOption[]): ConfigOpt
 /** The default source -> options mapper: no exclusions (direct transport users). */
 export function defaultMapConfigOptions(source: unknown): ConfigOption[] {
   return configOptionsFromAcp(source);
+}
+
+/**
+ * Human-readable message from a JSON-RPC `error` payload. The single formatter
+ * shared by handshake, turn, and session error paths.
+ */
+export function replyErrorMessage(error: unknown): string {
+  return String(obj(error)?.['message'] ?? JSON.stringify(error));
+}
+
+/** The mapped options a reply result carries, or `undefined` when it carries none. */
+export function adoptedConfigOptions(
+  source: unknown,
+  map: (source: unknown) => ConfigOption[],
+): ConfigOption[] | undefined {
+  return Array.isArray(obj(source)?.['configOptions']) ? map(source) : undefined;
+}
+
+/** True when `thoughtOption` accepts `effort` (absent/empty choices allow any level). */
+export function thoughtOptionOffers(thoughtOption: ConfigOption | undefined, effort: string): boolean {
+  if (thoughtOption === undefined) return false;
+  const choices = thoughtOption.choices;
+  return choices === undefined || choices.length === 0 || choices.some((choice) => choice.value === effort);
+}
+
+export interface ConfigAdoption {
+  /** Current replacement option list. */
+  readonly options: ConfigOption[];
+  /** Current thought/effort option derived from `options`. */
+  readonly thoughtOption: ConfigOption | undefined;
+  /** Adopt a reply/source that carries a replacement `configOptions` list. */
+  adopt(source: unknown): ConfigOption[] | undefined;
+  /** Drop a stale thought option after a model switch carried no refreshed options. */
+  dropThought(): void;
+}
+
+/** One owner for config-option adoption across handshake and long-lived session controls. */
+export function createConfigAdoption(
+  map: (source: unknown) => ConfigOption[],
+  initialOptions: readonly ConfigOption[] = [],
+): ConfigAdoption {
+  let options = [...initialOptions];
+  let thoughtOption = thoughtConfigOption(options);
+  return {
+    get options() {
+      return options;
+    },
+    get thoughtOption() {
+      return thoughtOption;
+    },
+    adopt(source) {
+      const adopted = adoptedConfigOptions(source, map);
+      if (adopted === undefined) return undefined;
+      options = adopted;
+      thoughtOption = thoughtConfigOption(adopted);
+      return adopted;
+    },
+    dropThought() {
+      thoughtOption = undefined;
+      options = options.filter((option) => option.category !== 'thought');
+    },
+  };
 }
 
 /** ACP `modes.availableModes` -> our `PermissionMode[]`, in the agent's vocabulary. */

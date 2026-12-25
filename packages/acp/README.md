@@ -25,8 +25,13 @@ export default defineAcpAdapter(mySpec);
 
 `AcpAdapterSpec` extends `@dirijen/harness-kit`'s `BaseSpec` with what only ACP needs:
 the command `argv`, in-band models (`models.session` / `models.set`), `modes`,
-`fork` (e.g., `session/fork` or an extension method), `cancel`, and the
-question/permission readers on `attention`. Session resume runs over JSON-RPC
+`fork` (e.g., `session/fork` or an extension method), `cancel`, the
+question/permission readers on `attention`, and `timeouts` (`setupMs`, `controlMs`,
+`cancelGraceMs`, `taskPollMs`, `compactTextMaxChars`, `holds`) plus inherited
+`limits.transport`. Defaults preserve prior behavior (setup 30 s, control 10 s,
+cancel grace from platform `DEFAULT_PROCESS_KILL_GRACE_MS` = 2 s, task poll 1 s,
+holds 10 min subagent / 30 min background task, tail 150 ms / 3 s, compact text 4 KiB).
+Session resume runs over JSON-RPC
 (`session/resume` or `session/load` per `initialize` capabilities), not a CLI
 `resumeArgv`.
 
@@ -54,11 +59,20 @@ Four more slots cover what a harness does **beyond** ACP v1, all as data:
   would have no way to know the client can show a form.
 
 The harness's own vocabulary (question tools, permission field paths, config
-options) stays in **its** wrapper's spec. `src/transport/` holds none.
+options, native tool normalizers) stays in **its** wrapper's spec. `src/transport/` holds none.
 `@dirijen/adapter-agy` and `@dirijen/adapter-opencode` (`opencodeAcpSpec`) are
 worked examples.
 
-Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`), `@dirijen/harness-kit`, and `@dirijen/platform`.
+Canonical tool activity is likewise plain spec data: `AcpAdapterSpec` inherits `tools?: ToolNormalizerSpec` from `BaseSpec` (`@dirijen/harness-kit`), and the ACP transport attaches `activity` to `tool.call`/`tool.result` via `normalizeToolEvent`. See [`@dirijen/harness-kit`](../harness-kit/README.md) and [`04 — Exec specs`](../protocol/docs/04-adapters.md#tool-normalization).
+
+Shared pure helpers keep wrapper code from re-implementing ACP framing vocabulary:
+`textsFromAcpUpdate` / `textFromAcpUpdate` extract `content` and `rawOutput` text for
+vendor markers, `acpModelConfigOption` finds the model config option by id or category,
+and `acpModeSetParams` / `acpModelConfigSetParams` / `acpInitializeParams` /
+`acpSessionListParams` build standard method params. They are covered by
+`test/update-text.test.ts`.
+
+Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`), `@dirijen/harness-kit`, and `@dirijen/platform` (plus `effect` and `valibot`). The ACP adapter builder uses harness-kit's shared adapter assembly factory, and `runAcp`/`openAcpSession` share one process-options mapper so one-shot and long-lived options cannot drift.
 
 ```bash
 bun run test     # tsc (strict) + bun test: negotiation, handshake models, RPC/inbound/handshake, native sessions, and long-lived sessions

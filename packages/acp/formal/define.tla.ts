@@ -7,9 +7,11 @@
  * model/mode config-option exclusions, markers/subagents/elicitations/liveness
  * passthrough, models.fromHandshake + optional set), and adapter construction
  * (validation, tier default, optional metadata/hooks, native session/history/
- * MCP/command/integration passthrough, stderr logging). The module imports
- * `@dirijen/harness-kit`/`@dirijen/platform` and sibling transports whose
- * Node/Effect dependencies TLA-ts cannot load, so the builder rules are
+ * MCP/command/integration passthrough, stderr logging). Common adapter
+ * assembly is delegated to `@dirijen/harness-kit`'s `assembleAdapter`, and
+ * `runAcp`/`openAcpSession` share `processOptionsFromHarness`; the module
+ * imports `@dirijen/harness-kit`/`@dirijen/platform` and sibling transports
+ * whose Node/Effect dependencies TLA-ts cannot load, so the builder rules are
  * replicated.
  *
  * State: `scenario` selects one representative capabilities/harness/adapter
@@ -27,9 +29,12 @@
  * declared; model/mode config exclusions are true exactly when the spec
  * declares model session/set or mode set; models.fromHandshake is always wired
  * with the optional model session spec; models.set is present only when
- * declared; ports/hooks are exposed iff declared; tier defaults to `T0`;
+ * declared; spec timeouts and transport limits are forwarded when declared;
+ * ports/hooks are exposed iff declared; tier defaults to `T0`;
  * createCtx/deps are forwarded; adapter validation surfaces invalid id errors.
- * Exclusions: `validateSpec` internals (harness-kit model), live ACP transport
+ * Exclusions: `validateSpec` internals (harness-kit model),
+ * `assembleAdapter`/`processOptionsFromHarness` wiring (covered by exec/acp
+ * tests and the shared assembly/process-options contract), live ACP transport
  * and run/openSession execution (`run.tla.ts`, `session.tla.ts`), exact
  * `modelsWith`/`loginWith`/`probeWith` behavior (harness-kit model), onStderr
  * logger formatting, Effect ctx implementation.
@@ -132,6 +137,8 @@ interface SpecLike {
   markers?: unknown[];
   markersFor?: () => unknown[];
   taskLiveness?: unknown;
+  timeouts?: Record<string, unknown>;
+  limits?: { transport?: { killGraceMs?: number; lineCleanupTimeoutMs?: number } };
   subagents?: { method: string };
   elicitations?: { capabilities: Record<string, unknown>; ask: (p: unknown) => unknown };
   clientMeta?: Record<string, unknown>;
@@ -185,6 +192,8 @@ interface HarnessOut {
   hasFromHandshake: boolean;
   passthrough: string[];
   hasOnStderr: boolean;
+  timeoutsForwarded: boolean;
+  transportLimitsForwarded: boolean;
 }
 
 const harnessForMirror = (spec: SpecLike): HarnessOut => {
@@ -198,6 +207,8 @@ const harnessForMirror = (spec: SpecLike): HarnessOut => {
   if (spec.markers !== undefined) keys.push('markers');
   if (spec.markersFor !== undefined) keys.push('markersFor');
   if (spec.taskLiveness !== undefined) keys.push('taskLiveness');
+  if (spec.timeouts !== undefined) keys.push('timeouts');
+  if (spec.limits?.transport !== undefined) keys.push('transportLimits');
   if (spec.subagents !== undefined) keys.push('subagents');
   if (spec.elicitations !== undefined) keys.push('elicitations');
   if (spec.clientMeta !== undefined) keys.push('clientMeta');
@@ -211,6 +222,8 @@ const harnessForMirror = (spec: SpecLike): HarnessOut => {
     hasFromHandshake: true,
     passthrough: keys,
     hasOnStderr: true,
+    timeoutsForwarded: spec.timeouts !== undefined,
+    transportLimitsForwarded: spec.limits?.transport !== undefined,
   };
 };
 
@@ -290,6 +303,8 @@ export const defineAdapterRulesHold = () => {
       spec.markers = [() => null, () => null];
       spec.markersFor = () => [];
       spec.taskLiveness = {};
+      spec.timeouts = { setupMs: 30_000, controlMs: 10_000, cancelGraceMs: 2_000 };
+      spec.limits = { transport: { killGraceMs: 2_000, lineCleanupTimeoutMs: 50 } };
       spec.subagents = { method: 'x/child' };
       spec.elicitations = { capabilities: { form: {} }, ask: () => null };
       spec.clientMeta = { ext: true };
@@ -324,7 +339,9 @@ export const defineAdapterRulesHold = () => {
     if (scenario === 'harness_passthrough_options') {
       return (
         h.passthrough.join(',') ===
-        'modes,modeLaunchArgs,forkMethod,compact,modeMap,markers,markersFor,taskLiveness,subagents,elicitations,clientMeta'
+          'modes,modeLaunchArgs,forkMethod,compact,modeMap,markers,markersFor,taskLiveness,timeouts,transportLimits,subagents,elicitations,clientMeta' &&
+        h.timeoutsForwarded &&
+        h.transportLimitsForwarded
       );
     }
     return h.hasFromHandshake && !h.hasSet;

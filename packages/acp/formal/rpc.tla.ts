@@ -1,11 +1,13 @@
 /**
  * MODELED — mirrors the pending-request registry rules in
  * `packages/acp/src/transport/rpc.ts` (`request`, `settle`, `rejectAll`,
- * `pendingCount`), including the terminal close latch: once `rejectAll` runs
- * on stdout EOF/child exit, later requests reject immediately instead of
- * entering a pending map nobody will drain. Direct import is blocked by
- * Effect: a temp `tla -frame` probe bundling `rpc.ts` produced a
- * >29.6M-character program (Effect + valibot/effect Schema) exceeding
+ * `pendingCount`), which delegates waiting/latching to the shared
+ * `@dirijen/harness-kit` JSON-RPC registry (modeled by
+ * `harness-kit/formal/json-rpc-stdio.tla.ts`), including the terminal close
+ * latch: once `rejectAll` runs on stdout EOF/child exit, later requests reject
+ * immediately instead of entering a pending map nobody will drain. Direct
+ * import is blocked by Effect + valibot/effect Schema: a temp `tla -frame`
+ * probe bundling `rpc.ts` produced a >29.6M-character program exceeding
  * TLA-ts's 28.1M-character check limit at the 2 GB heap the binary runs with,
  * so the registry lifecycle is abstracted here.
  *
@@ -15,6 +17,10 @@
  * Exclusions: wire I/O, timeout/abort Effect waits, error taxonomy.
  *
  * @covers packages/acp/src/transport/rpc.ts
+ *
+ * Error formatting from a JSON-RPC error payload now goes through the shared
+ * `replyErrorMessage` helper in `transport/protocol.ts` (modeled by
+ * `protocol.tla.ts`); error taxonomy tags remain unchanged here.
  */
 let pending = 0;
 let nextId = 0;

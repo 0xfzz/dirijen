@@ -4,10 +4,12 @@
  * `optionForOutcome`, `commandsFromAcp`, `planFromAcp`, `mcpServersToAcp`,
  * `promptContentFrom`, `negotiatedCapabilities`, `configOptionsFromAcp`,
  * `thoughtConfigOption`, `defaultMapConfigOptions`, `modesFromSession`,
- * `elicitationResult`, `ACP_PROTOCOL_VERSION`, `ELICITATION_METHOD`). Direct
- * import is blocked by `@dirijen/harness-kit` -> `@dirijen/platform` ->
- * `node:readline`, which TLA-ts cannot load, so the mapping rules are mirrored
- * here.
+ * `replyErrorMessage`, `thoughtOptionOffers`, `adoptedConfigOptions`,
+ * `createConfigAdoption`, `elicitationResult`, `acpModelConfigOption`,
+ * `acpModeSetParams`, `acpModelConfigSetParams`, `textsFromAcpUpdate`,
+ * `ACP_PROTOCOL_VERSION`, `ELICITATION_METHOD`). Direct import is blocked by
+ * `@dirijen/harness-kit` -> `@dirijen/platform` -> `node:readline`, which
+ * TLA-ts cannot load, so the mapping rules are mirrored here.
  *
  * State: `scenario` selects one representative input branch.
  * Bounds: literal scenario enum; one input per state.
@@ -18,7 +20,10 @@
  * commands drop non-invokable entries; plans filter invalid steps; MCP servers
  * and prompt blocks preserve transport/data-URL rules; capabilities require
  * declared values; config categories/options/filters map exactly; modes and
- * elicitation results preserve their contracts and constants.
+ * elicitation results preserve their contracts and constants; reply-error
+ * formatting, model config-option lookup, mode/model param builders, update-text
+ * extraction, effort-choice gating, and config-option adoption/drop rules match
+ * the shared handshake/session helpers.
  * Exclusions: JSON-RPC transport lifecycle, `obj` helper internals, actual
  * callback closures beyond their return-value semantics, regex engine details
  * outside representative data URLs.
@@ -111,7 +116,21 @@ type Scenario =
   | 'el_cancelled'
   | 'el_timed_out'
   | 'el_deferred'
-  | 'el_unknown';
+  | 'el_unknown'
+  // shared error/adoption helpers
+  | 'aux_err_message'
+  | 'aux_err_json_fallback'
+  | 'aux_offer_absent'
+  | 'aux_offer_any_no_choices'
+  | 'aux_offer_listed'
+  | 'aux_offer_unlisted'
+  | 'aux_adopt_replacement'
+  | 'aux_adopt_missing_keeps'
+  | 'aux_adopt_drop_thought'
+  | 'aux_model_option_id'
+  | 'aux_mode_params'
+  | 'aux_model_params'
+  | 'aux_update_texts';
 
 let scenario: Scenario = 'pd_basic_allow_reject';
 
@@ -422,7 +441,53 @@ function defaultMapConfigOptions(source: unknown): Array<Record<string, unknown>
   return configOptionsFromAcp(source);
 }
 
-function modesFromSession(raw: unknown): Array<Record<string, unknown>> {
+const replyErrorMessage = (error: unknown): string =>
+  String(obj(error)?.['message'] ?? JSON.stringify(error));
+
+const thoughtOptionOffers = (thought: Record<string, unknown> | undefined, effort: string): boolean => {
+  if (thought === undefined) return false;
+  const choices = thought['choices'];
+  return (
+    !Array.isArray(choices) ||
+    choices.length === 0 ||
+    choices.some((choice) => obj(choice)?.['value'] === effort)
+  );
+};
+
+const adoptedConfigOptions = (
+  source: unknown,
+  map: (source: unknown) => Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> | undefined =>
+  Array.isArray(obj(source)?.['configOptions']) ? map(source) : undefined;
+
+const createConfigAdoption = (
+  map: (source: unknown) => Array<Record<string, unknown>>,
+  initial: ReadonlyArray<Record<string, unknown>>,
+) => {
+  let options = [...initial];
+  let thought = thoughtConfigOption(options);
+  return {
+    get options() {
+      return options;
+    },
+    get thoughtOption() {
+      return thought;
+    },
+    adopt(source: unknown) {
+      const adopted = adoptedConfigOptions(source, map);
+      if (adopted === undefined) return undefined;
+      options = adopted;
+      thought = thoughtConfigOption(adopted);
+      return adopted;
+    },
+    dropThought() {
+      thought = undefined;
+      options = options.filter((option) => option['category'] !== 'thought');
+    },
+  };
+};
+
+const modesFromSession = (raw: unknown): Array<Record<string, unknown>> => {
   const list = obj(raw)?.['availableModes'];
   if (!Array.isArray(list)) return [];
   const out: Array<Record<string, unknown>> = [];
@@ -438,7 +503,7 @@ function modesFromSession(raw: unknown): Array<Record<string, unknown>> {
     });
   }
   return out;
-}
+};
 
 // --- scenario inputs and checks -----------------------------------------------
 
@@ -1269,4 +1334,149 @@ export const elicitationAndConstantsRulesHold = () => {
     return same(elicitationResult({ type: 'deferred' }), { action: 'cancel' });
   }
   return same(elicitationResult({ type: 'unknown' }), { action: 'cancel' });
+};
+
+const acpModelConfigOptionMirror = (result: unknown): Record<string, unknown> | undefined => {
+  const options = obj(result)?.['configOptions'];
+  if (!Array.isArray(options)) return undefined;
+  for (const option of options) {
+    const record = obj(option);
+    if (record !== undefined && (record['id'] === 'model' || record['category'] === 'model')) {
+      return record;
+    }
+  }
+  return undefined;
+};
+
+const acpModeSetParamsMirror = (vars: { session: string; mode: string }): Record<string, string> => ({
+  sessionId: vars.session,
+  modeId: vars.mode,
+});
+
+const acpModelConfigSetParamsMirror = (vars: { session: string; model: string }): Record<string, string> => ({
+  sessionId: vars.session,
+  configId: 'model',
+  value: vars.model,
+});
+
+const textsFromAcpUpdateMirror = (record: Record<string, unknown>): string[] => {
+  const texts: string[] = [];
+  const push = (value: unknown): void => {
+    if (typeof value === 'string' && value !== '') texts.push(value);
+    const rec = obj(value);
+    if (rec) {
+      const inner = obj(rec['content']);
+      const own =
+        (typeof rec['text'] === 'string' && rec['text'] !== '' ? rec['text'] : undefined) ??
+        (inner && typeof inner['text'] === 'string' && inner['text'] !== '' ? inner['text'] : undefined) ??
+        (typeof rec['output'] === 'string' && rec['output'] !== '' ? rec['output'] : undefined);
+      if (own) texts.push(own);
+    }
+  };
+  if (Array.isArray(record['content'])) {
+    for (const item of record['content']) {
+      push(item);
+      push(obj(item)?.['content']);
+    }
+  } else {
+    push(record['content']);
+  }
+  push(record['rawOutput']);
+  return texts;
+};
+
+export const adoptionRulesHold = () => {
+  if (!scenario.startsWith('aux_')) return true;
+  if (scenario === 'aux_err_message') {
+    return replyErrorMessage({ code: -32602, message: 'bad params' }) === 'bad params';
+  }
+  if (scenario === 'aux_err_json_fallback') {
+    return replyErrorMessage({ code: -32602 }) === '{"code":-32602}';
+  }
+  if (scenario === 'aux_model_option_id') {
+    const byId = acpModelConfigOptionMirror({
+      configOptions: [
+        { id: 'model', options: [] },
+        { id: 'other', category: 'model' },
+      ],
+    });
+    const byCategory = acpModelConfigOptionMirror({
+      configOptions: [
+        { id: 'other', category: 'mode' },
+        { id: 'x', category: 'model' },
+      ],
+    });
+    return (
+      byId?.['id'] === 'model' &&
+      byCategory?.['id'] === 'x' &&
+      acpModelConfigOptionMirror({ configOptions: 'bad' }) === undefined
+    );
+  }
+  if (scenario === 'aux_mode_params') {
+    return same(acpModeSetParamsMirror({ session: 's1', mode: 'plan' }), {
+      sessionId: 's1',
+      modeId: 'plan',
+    });
+  }
+  if (scenario === 'aux_model_params') {
+    return same(acpModelConfigSetParamsMirror({ session: 's1', model: 'm1' }), {
+      sessionId: 's1',
+      configId: 'model',
+      value: 'm1',
+    });
+  }
+  if (scenario === 'aux_update_texts') {
+    return same(
+      textsFromAcpUpdateMirror({
+        content: ['a', { text: 'b' }, { content: { text: 'c' } }, { output: 'd' }],
+        rawOutput: { text: 'e' },
+      }),
+      ['a', 'b', 'c', 'c', 'd', 'e'],
+    );
+  }
+  const effort = {
+    id: 'effort',
+    category: 'thought',
+    choices: [{ value: 'high', name: 'High' }],
+  };
+  if (scenario === 'aux_offer_absent') return !thoughtOptionOffers(undefined, 'high');
+  if (scenario === 'aux_offer_any_no_choices') {
+    return thoughtOptionOffers({ id: 'effort', category: 'thought' }, 'any');
+  }
+  if (scenario === 'aux_offer_listed') return thoughtOptionOffers(effort, 'high');
+  if (scenario === 'aux_offer_unlisted') return !thoughtOptionOffers(effort, 'low');
+
+  const map = (source: unknown) => configOptionsFromAcp(source, { excludeModel: true, excludeMode: true });
+  const initial = map(sourceWithModelMode);
+  if (scenario === 'aux_adopt_replacement') {
+    const adoption = createConfigAdoption(map, initial);
+    const adopted = adoption.adopt({
+      configOptions: [
+        {
+          id: 'effort',
+          category: 'thought_level',
+          type: 'select',
+          currentValue: 'high',
+          options: [{ value: 'high', name: 'High' }],
+        },
+      ],
+    });
+    return (
+      same(adoption.options, adopted) &&
+      adoption.thoughtOption?.['id'] === 'effort' &&
+      adoption.thoughtOption?.['current'] === 'high'
+    );
+  }
+  if (scenario === 'aux_adopt_missing_keeps') {
+    const adoption = createConfigAdoption(map, initial);
+    const adopted = adoption.adopt({});
+    return adopted === undefined && adoption.thoughtOption?.['id'] === 'effort';
+  }
+  const adoption = createConfigAdoption(map, initial);
+  adoption.dropThought();
+  return (
+    adoption.thoughtOption === undefined &&
+    adoption.options.length === 1 &&
+    adoption.options[0]?.['id'] === 'theme'
+  );
 };

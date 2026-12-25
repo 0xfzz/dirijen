@@ -2,8 +2,10 @@
  * MODELED — mirrors the ACP session setup rules in
  * `packages/acp/src/transport/handshake.ts` (`establishSessionEffect`,
  * `openSession`, `applyModel`, `applyEffort`, `applyMode`,
- * `assertMcpTransports`, `adoptedConfigOptions`, `launchArgsForMode`,
- * `negotiatedCapabilities`). The production module imports `@dirijen/harness-kit`
+ * `assertMcpTransports`, `launchArgsForMode`, `negotiatedCapabilities`) plus
+ * the shared protocol helpers it uses (`adoptedConfigOptions`,
+ * `thoughtOptionOffers`, `createConfigAdoption`, `replyErrorMessage`). The
+ * production module imports `@dirijen/harness-kit`
  * (and transitively `@dirijen/platform` -> `node:readline`) plus Effect, which
  * TLA-ts cannot load, so the fixed call order and gates are reproduced here.
  *

@@ -6,8 +6,14 @@
  * whether a harness is wrapped over ACP is that wrapper's decision.
  */
 
-import type { AttentionSpec, BaseSpec, ModelsSpec } from '@dirijen/harness-kit';
+import type { AttentionSpec, BaseSpec, ModelsSpec, ToolNormalizerSpec } from '@dirijen/harness-kit';
 import type { AgentEvent, AttentionRequestDraft, Usage } from '@dirijen/protocol/adapter';
+import type {
+  AcpForkSpec,
+  AcpModelSetSpec,
+  AcpModeSetSpec,
+  AcpPermissionFields,
+} from './transport/protocol.ts';
 import type { UpdateMarker } from './transport/updates.ts';
 
 /** How the handshake (`session/new`) reports models. */
@@ -20,12 +26,8 @@ export interface ModelSessionSpec {
   current?: (result: unknown) => string | undefined;
 }
 
-/** How to switch models in-band. */
-export interface ModelSetSpec {
-  method: string;
-  /** Params for the switch request. Re-sent every turn (a new process forgets). */
-  params: (vars: { session: string; model: string }) => unknown;
-}
+/** How to switch models in-band. Canonical shape lives in `transport/protocol.ts`. */
+export type ModelSetSpec = AcpModelSetSpec;
 
 export interface AcpModelsSpec extends ModelsSpec {
   session?: ModelSessionSpec;
@@ -48,7 +50,7 @@ export interface ModeLaunchSpec {
  * a fresh process per turn and a new process is back on its default.
  */
 export interface ModesSpec {
-  set: { method: string; params: (vars: { session: string; mode: string }) => unknown };
+  set: AcpModeSetSpec;
 }
 
 /**
@@ -58,10 +60,7 @@ export interface ModesSpec {
  * `session/resume` are the whole lifecycle. So fork is OFF unless a spec names
  * the extension method that implements it.
  */
-export interface ForkSpec {
-  method: string;
-  params: (vars: { session: string; cwd: string }) => unknown;
-}
+export type ForkSpec = AcpForkSpec;
 
 export interface AcpAttentionSpec extends AttentionSpec {
   /**
@@ -71,11 +70,7 @@ export interface AcpAttentionSpec extends AttentionSpec {
    */
   question?: (update: unknown) => AttentionRequestDraft | null;
   /** Where a permission request's human-facing fields live. */
-  permission?: {
-    detail?: (toolCall: Record<string, unknown>) => string | undefined;
-    command?: (toolCall: Record<string, unknown>) => string | undefined;
-    path?: (toolCall: Record<string, unknown>) => string | undefined;
-  };
+  permission?: AcpPermissionFields;
 }
 
 /** What a completed compaction prompt turn reported when ACP's own update was absent. */
@@ -174,12 +169,40 @@ export interface TaskLivenessSpec {
   pollMs?: number;
 }
 
-/** A harness that speaks ACP (JSON-RPC 2.0 over stdio). */
+/** Hold/tail durations for a settled turn that still has live children/tasks. */
+export interface AcpHoldTimeouts {
+  readonly subagentMs?: number;
+  readonly backgroundTaskMs?: number;
+  readonly tailQuietMs?: number;
+  readonly backgroundTailQuietMs?: number;
+}
+
+/** Optional spec-level ACP timeouts, holds, polls, and capture caps. */
+export interface AcpTimeoutsSpec {
+  /** Session setup handshake timeout (ms, default 30000). */
+  readonly setupMs?: number;
+  /** Per-control request reply timeout (ms, default 10000). */
+  readonly controlMs?: number;
+  /** Grace wait after `session/cancel` before stopping the tree (ms, default 2000). */
+  readonly cancelGraceMs?: number;
+  /** OS PID liveness poll interval for tracked background tasks (ms, default 1000). */
+  readonly taskPollMs?: number;
+  /** Max compaction text chars captured for `fromTurn` synthesis (default 4096). */
+  readonly compactTextMaxChars?: number;
+  /** Turn hold/tail durations. */
+  readonly holds?: AcpHoldTimeouts;
+}
+
+/**
+ * A harness that speaks ACP (JSON-RPC 2.0 over stdio).
+ */
 export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
   /** e.g. `['mytool', 'acp']`. */
   argv: string[];
   models?: AcpModelsSpec;
   attention?: AcpAttentionSpec;
+  /** Optional spec-level timeouts, hold durations, poll intervals, and caps. */
+  timeouts?: AcpTimeoutsSpec;
   /** How to change mode mid-session. */
   modes?: ModesSpec;
   /**
@@ -233,4 +256,6 @@ export interface AcpAdapterSpec extends Omit<BaseSpec, 'models' | 'attention'> {
    * instead of waiting out the grace period.
    */
   cancel?: boolean;
+  /** Optional harness-specific canonical tool activity mapper. */
+  tools?: ToolNormalizerSpec;
 }

@@ -1,7 +1,8 @@
 /**
  * MODELED — mirrors the `openAcpProcess` process/event/queue wiring in
- * `packages/acp/src/transport/turn.ts`: empty-argv refusal, child spawn env
- * `PWD` sync (without forwarding the caller abort signal), queue wiring,
+ * `packages/acp/src/transport/turn.ts`: empty-argv refusal, shared
+ * `spawnStdioProcess` child spawn env `PWD` sync (without forwarding the caller
+ * abort signal), shared line-reader wiring, queue wiring,
  * child-exit/stdout-close rejection+wake, event-driven subagent/task tracking,
  * id-less task.finish resolution to the oldest open task, task PID extraction
  * with safe-integer guards and error swallowing, `deadTasks` liveness checks

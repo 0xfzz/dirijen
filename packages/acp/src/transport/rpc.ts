@@ -6,12 +6,13 @@
  * nothing about ACP methods, so it is reusable and testable with any `write`
  * function.
  *
- * Pending requests are `Deferred`s resolved by `settle()`; each wait has an
- * explicit timeout and abort signal, and its finalizer removes the entry on
- * timeout, interruption, or completion so abandoned requests cannot leak.
+ * Pending request state, timeout/abort waits, and close latching delegate to the
+ * shared `@dirijen/harness-kit` JSON-RPC registry; this wrapper supplies ACP's
+ * monotonic ids, envelope validation, and error taxonomy.
  */
+import { createJsonRpcPendingRegistry } from '@dirijen/harness-kit';
 import { DirijenError } from '@dirijen/protocol/adapter';
-import { Cause, Deferred, Duration, Effect, Exit, Option } from 'effect';
+import type { Clock } from 'effect';
 import { AcpRpcAbortedError, AcpRpcClosedError, type AcpRpcError, AcpRpcTimeoutError } from '../errors.ts';
 import { decodeRpcResponse } from './envelope.ts';
 import type { RpcMessage } from './protocol.ts';
@@ -26,6 +27,8 @@ export interface RpcRequestOptions {
 export interface RpcClientOptions {
   /** Default timeout for every request; omit for no client-wide deadline. */
   readonly requestTimeoutMs?: number | undefined;
+  /** Optional Effect clock for deterministic timeout tests. */
+  readonly clock?: Clock.Clock | undefined;
 }
 
 export interface RpcClient {
@@ -43,11 +46,6 @@ export interface RpcClient {
   readonly pendingCount?: () => number;
 }
 
-interface PendingRequest {
-  readonly method: string;
-  readonly deferred: Deferred.Deferred<RpcMessage, AcpRpcError>;
-}
-
 function toDirijenError(method: string, error: AcpRpcError): Error {
   switch (error._tag) {
     case 'AcpRpcTimeoutError':
@@ -59,88 +57,84 @@ function toDirijenError(method: string, error: AcpRpcError): Error {
   }
 }
 
+function asAcpRpcError(error: unknown): AcpRpcError | undefined {
+  if (typeof error !== 'object' || error === null || !('_tag' in error)) return undefined;
+  const tag = (error as { _tag?: unknown })._tag;
+  if (tag === 'AcpRpcTimeoutError' || tag === 'AcpRpcClosedError' || tag === 'AcpRpcAbortedError') {
+    return error as AcpRpcError;
+  }
+  return undefined;
+}
+
+function mapRpcError(method: string, error: unknown): unknown {
+  const typed = asAcpRpcError(error);
+  return typed === undefined ? error : toDirijenError(method, typed);
+}
+
 export function createRpcClient(write: (frame: string) => void, options: RpcClientOptions = {}): RpcClient {
   let nextId = 0;
-  const pending = new Map<string, PendingRequest>();
-  let closedReason: string | undefined;
-  const send = (message: unknown): void => {
-    if (closedReason !== undefined) return;
-    write(`${JSON.stringify(message)}\n`);
-  };
-
-  const requestWait = (
-    id: string,
-    method: string,
-    deferred: Deferred.Deferred<RpcMessage, AcpRpcError>,
-    requestOptions: RpcRequestOptions | undefined,
-  ): Effect.Effect<RpcMessage, AcpRpcError> => {
-    const cleanup = Effect.sync(() => {
-      pending.delete(id);
-    });
-
-    let wait: Effect.Effect<RpcMessage, AcpRpcError> = Deferred.await(deferred);
-    const signal = requestOptions?.signal;
-    if (signal !== undefined) {
-      wait = Effect.raceFirst(
-        wait,
-        Effect.callback<never, AcpRpcError>((resume) => {
-          if (signal.aborted) {
-            resume(Effect.fail(new AcpRpcAbortedError({ method })));
-            return Effect.void;
-          }
-          const onAbort = (): void => {
-            resume(Effect.fail(new AcpRpcAbortedError({ method })));
-          };
-          signal.addEventListener('abort', onAbort, { once: true });
-          return Effect.sync(() => {
-            signal.removeEventListener('abort', onAbort);
+  const registry = createJsonRpcPendingRegistry({
+    write: (payload) => write(`${JSON.stringify(payload)}\n`),
+    makeError: (failure): AcpRpcError => {
+      switch (failure.kind) {
+        case 'timeout':
+          return new AcpRpcTimeoutError({
+            method: failure.label,
+            timeoutMs: failure.timeoutMs ?? options.requestTimeoutMs ?? 0,
           });
-        }),
-      );
-    }
+        case 'aborted':
+          return new AcpRpcAbortedError({ method: failure.label });
+        case 'closed':
+        case 'ended':
+          return new AcpRpcClosedError({ method: failure.label, reason: failure.reason ?? 'closed' });
+      }
+    },
+    ...(options.requestTimeoutMs !== undefined ? { defaultTimeoutMs: options.requestTimeoutMs } : {}),
+    ...(options.clock !== undefined ? { clock: options.clock } : {}),
+  });
 
-    wait = wait.pipe(
-      Effect.onInterrupt(() => cleanup),
-      Effect.ensuring(cleanup),
-    );
-
-    const timeoutMs = requestOptions?.timeoutMs ?? options.requestTimeoutMs;
-    if (timeoutMs !== undefined) {
-      wait = wait.pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () => Effect.fail(new AcpRpcTimeoutError({ method, timeoutMs })),
-        }),
-      );
-    }
-    return wait;
+  const send = (message: unknown): void => {
+    if (registry.closedReason !== undefined) return;
+    write(`${JSON.stringify(message)}\n`);
   };
 
   return {
     request(method, params, requestOptions) {
-      if (closedReason !== undefined) {
-        return Promise.reject(
-          toDirijenError(method, new AcpRpcClosedError({ method, reason: closedReason })),
+      if (registry.closedReason !== undefined) {
+        const rejected = Promise.reject(
+          toDirijenError(method, new AcpRpcClosedError({ method, reason: registry.closedReason })),
         );
+        void rejected.catch(() => undefined);
+        return rejected;
       }
       nextId += 1;
       const id = String(nextId);
-      const deferred = Deferred.makeUnsafe<RpcMessage, AcpRpcError>();
-      pending.set(id, { method, deferred });
+      let pending: Promise<RpcMessage>;
       try {
-        send({ jsonrpc: '2.0', id, method, params });
+        pending = registry.request<RpcMessage>(
+          id,
+          method,
+          { jsonrpc: '2.0', id, method, params },
+          {
+            ...(requestOptions?.timeoutMs !== undefined ? { timeoutMs: requestOptions.timeoutMs } : {}),
+            ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}),
+          },
+        );
       } catch (error) {
-        pending.delete(id);
-        return Promise.reject(error);
+        const rejected = Promise.reject(error);
+        void rejected.catch(() => undefined);
+        return rejected;
       }
-
-      const wait = requestWait(id, method, deferred, requestOptions);
-      return Effect.runPromiseExit(wait).then((exit) => {
-        if (Exit.isSuccess(exit)) return exit.value;
-        const expected = Cause.findErrorOption(exit.cause);
-        if (Option.isSome(expected)) throw toDirijenError(method, expected.value);
-        throw Cause.squash(exit.cause);
-      });
+      const mapped = pending.then(
+        (message) => message,
+        (error: unknown) => {
+          throw mapRpcError(method, error);
+        },
+      );
+      // Keep rejection observability with the caller while preventing an
+      // unhandled-rejection event if timeout/close settles before the caller awaits.
+      void mapped.catch(() => undefined);
+      return mapped;
     },
 
     notify: (method, params) => send({ jsonrpc: '2.0', method, params }),
@@ -150,25 +144,13 @@ export function createRpcClient(write: (frame: string) => void, options: RpcClie
     settle(input) {
       const message = decodeRpcResponse(input);
       if (!message || message.id === undefined) return false;
-      const key = String(message.id);
-      const entry = pending.get(key);
-      if (!entry) return false;
-      pending.delete(key);
-      Deferred.doneUnsafe(entry.deferred, Effect.succeed(message));
-      return true;
+      return registry.resolvePending(String(message.id), message);
     },
 
     rejectAll(reason) {
-      if (closedReason === undefined) closedReason = reason;
-      for (const [key, entry] of pending) {
-        pending.delete(key);
-        Deferred.doneUnsafe(
-          entry.deferred,
-          Effect.fail(new AcpRpcClosedError({ method: entry.method, reason })),
-        );
-      }
+      registry.latchClosed(reason);
     },
 
-    pendingCount: () => pending.size,
+    pendingCount: () => registry.pendingCount(),
   };
 }

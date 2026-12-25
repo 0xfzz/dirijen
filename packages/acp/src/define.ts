@@ -11,23 +11,9 @@
  * `AgentAdapter` it returns.
  */
 
-import {
-  attentionFor,
-  capabilitiesFor,
-  loginWith,
-  modelsWith,
-  permissionModesFrom,
-  probeWith,
-  validateSpec,
-} from '@dirijen/harness-kit';
+import { assembleAdapter, capabilitiesFor, validateSpec } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
-import {
-  type AdapterCtx,
-  type AgentAdapter,
-  type AgentEvent,
-  CONTRACT_VERSION,
-  type RunOptions,
-} from '@dirijen/protocol/adapter';
+import type { AdapterCtx, AgentAdapter, AgentEvent, RunOptions } from '@dirijen/protocol/adapter';
 import { modelsFromHandshakeSpec } from './models.ts';
 import { openAcpSession } from './session.ts';
 import type { AcpAdapterSpec } from './spec.ts';
@@ -78,6 +64,8 @@ export function acpCapabilities(spec: AcpAdapterSpec): AgentAdapter['capabilitie
 /** What the transport needs from a spec, built once per adapter. */
 function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: AdapterCtx): AcpHarnessOptions {
   const set = spec.models?.set;
+  const timeouts = spec.timeouts;
+  const transportLimits = spec.limits?.transport;
   return {
     argv: spec.argv,
     // Declared by the harness, so the transport never learns a vendor's shape.
@@ -85,6 +73,18 @@ function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: AdapterCtx): Acp
     ...(spec.attention?.permission !== undefined ? { permissionFields: spec.attention.permission } : {}),
     // From the DERIVED capability, so the flag and the behaviour cannot drift apart.
     cancel,
+    ...(timeouts?.setupMs !== undefined ? { setupTimeoutMs: timeouts.setupMs } : {}),
+    ...(timeouts?.controlMs !== undefined ? { controlTimeoutMs: timeouts.controlMs } : {}),
+    ...(timeouts?.cancelGraceMs !== undefined ? { cancelGraceMs: timeouts.cancelGraceMs } : {}),
+    ...(timeouts?.taskPollMs !== undefined ? { taskPollMs: timeouts.taskPollMs } : {}),
+    ...(timeouts?.compactTextMaxChars !== undefined
+      ? { compactTextMaxChars: timeouts.compactTextMaxChars }
+      : {}),
+    ...(timeouts?.holds !== undefined ? { holds: timeouts.holds } : {}),
+    ...(transportLimits?.killGraceMs !== undefined ? { killGraceMs: transportLimits.killGraceMs } : {}),
+    ...(transportLimits?.lineCleanupTimeoutMs !== undefined
+      ? { lineCleanupTimeoutMs: transportLimits.lineCleanupTimeoutMs }
+      : {}),
     ...(spec.modes ? { modes: spec.modes } : {}),
     ...(spec.modeLaunchArgs ? { modeLaunchArgs: spec.modeLaunchArgs } : {}),
     ...(spec.fork ? { forkMethod: spec.fork } : {}),
@@ -103,6 +103,7 @@ function harnessFor(spec: AcpAdapterSpec, cancel: boolean, ctx: AdapterCtx): Acp
     ...(spec.subagents ? { subagents: spec.subagents } : {}),
     ...(spec.elicitations ? { elicitations: spec.elicitations } : {}),
     ...(spec.clientMeta ? { clientMeta: spec.clientMeta } : {}),
+    ...(spec.tools ? { tools: spec.tools } : {}),
     models: {
       fromHandshake: (result) => modelsFromHandshakeSpec(spec.models?.session, result),
       ...(set
@@ -122,47 +123,17 @@ export function defineAcpAdapter(spec: AcpAdapterSpec, deps: { ctx?: AdapterCtx 
   validateSpec(spec);
   const ctx = deps.ctx ?? createCtx();
 
-  const models = modelsWith(ctx, spec.probe, spec.models);
-  const login = spec.login ? loginWith(ctx, spec.login) : undefined;
-  const cancel = acpCapabilities(spec).cancel === true;
-  const harness = harnessFor(spec, cancel, ctx);
+  const capabilities = acpCapabilities(spec);
+  const harness = harnessFor(spec, capabilities.cancel === true, ctx);
 
-  const adapter: AgentAdapter = {
-    contract: CONTRACT_VERSION,
-    id: spec.id,
-    name: spec.name,
-    ...(spec.description ? { description: spec.description } : {}),
-    ...(spec.homepage !== undefined ? { homepage: spec.homepage } : {}),
-    tier: spec.tier ?? 'T0',
-    capabilities: acpCapabilities(spec),
-    auth: spec.auth,
-    attention: attentionFor(spec.attention),
-    ...(spec.attention?.onNoAnswer !== undefined ? { onNoAnswer: spec.attention.onNoAnswer } : {}),
-    permissionModes: () => permissionModesFrom(spec.permissions?.modes),
-    effortLevels: () => spec.effortLevels ?? [],
-    probe: probeWith(ctx, spec.probe, spec.auth),
-    ...(models ? { models } : {}),
-    ...(login !== undefined ? { login } : {}),
-    // An ACP harness keeps its own sessions on disk like any other, and lists them
-    // itself: core cannot know where. Without this the spec's `nativeSessions` was
-    // silently dropped, so `session.importable` stayed false for EVERY ACP wrapper
-    // and the client disabled import with "does not list its existing sessions" —
-    // the one failure mode a declaration cannot be distinguished from.
-
+  return assembleAdapter(spec, {
+    ctx,
+    capabilities,
+    defaultTier: 'T0',
     async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
       yield* runAcp(ctx, { ...opts, ...harness });
     },
-
     // One agent process kept across turns: setup once, a prompt per turn, live switches.
     openSession: (launch) => openAcpSession(ctx, harness, spec.name, launch),
-
-    ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
-    ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
-    ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
-    ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
-    ...(spec.inspectIntegrations ? { inspectIntegrations: spec.inspectIntegrations } : {}),
-    ...(spec.installIntegration ? { installIntegration: spec.installIntegration } : {}),
-  };
-
-  return adapter;
+  });
 }

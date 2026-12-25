@@ -18,8 +18,9 @@
  * No constraints or symmetry reductions.
  * Properties: each handshake failure tag maps to its public error class/code;
  * unknown tags fail closed as unexpected; representative specs satisfy the
- * required/new optional ACP spec fields (compile-time `satisfies` checks);
- * error payloads preserve method/timeout/reason/cause fields.
+ * required/new optional ACP spec fields (including `timeouts` and transport
+ * `limits`, compile-time `satisfies` checks); error payloads preserve
+ * method/timeout/reason/cause fields.
  * Exclusions: Effect `Data.TaggedError` runtime internals, full adapter
  * execution, exact error message text.
  *
@@ -173,6 +174,15 @@ const fullSpec = {
   subagents: subagentSpec,
   elicitations: elicitationSpec,
   taskLiveness: livenessSpec,
+  timeouts: {
+    setupMs: 30_000,
+    controlMs: 10_000,
+    cancelGraceMs: 2_000,
+    taskPollMs: 1_000,
+    compactTextMaxChars: 4_096,
+    holds: { subagentMs: 600_000, backgroundTaskMs: 1_800_000, tailQuietMs: 150 },
+  },
+  limits: { transport: { killGraceMs: 2_000, lineCleanupTimeoutMs: 50 } },
   modeLaunchArgs: { bypass: { args: ['--skip'], name: 'Bypass', detail: 'Skip prompts' } },
   clientMeta: { ext: true },
   effortLevels: [{ id: 'low' }, { id: 'high' }],
@@ -239,6 +249,9 @@ export const acpContractHold = () => {
     fullSpec.subagents?.method === 'x/child' &&
     fullSpec.elicitations?.capabilities['form'] !== undefined &&
     fullSpec.taskLiveness?.pollMs === 1000 &&
-    fullSpec.effortLevels?.length === 2
+    fullSpec.effortLevels?.length === 2 &&
+    fullSpec.timeouts?.setupMs === 30_000 &&
+    fullSpec.timeouts?.holds?.subagentMs === 600_000 &&
+    fullSpec.limits?.transport?.killGraceMs === 2_000
   );
 };

@@ -3,7 +3,15 @@
  * turns (`transport.ts`) and long-lived sessions (`session.ts`).
  */
 
-import { createEventQueue, type EventQueue, isRecord, obj } from '@dirijen/harness-kit';
+import {
+  createEventQueue,
+  type EventQueue,
+  isRecord,
+  obj,
+  spawnStdioProcess,
+  startLineReader,
+  type ToolNormalizerSpec,
+} from '@dirijen/harness-kit';
 import type {
   AdapterCtx,
   AgentEvent,
@@ -13,6 +21,7 @@ import type {
   RunOptions,
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
+import type { Clock } from 'effect';
 import type { ElicitationSpec, SubagentChannelSpec, TaskLivenessSpec } from '../spec.ts';
 import { decodeRpcMessage } from './envelope.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';
@@ -23,6 +32,7 @@ import {
   commandsFromAcp,
   promptContentFrom,
   type RpcMessage,
+  replyErrorMessage,
 } from './protocol.ts';
 import { createRpcClient, type RpcClient } from './rpc.ts';
 import type { UpdateMarker } from './updates.ts';
@@ -50,7 +60,7 @@ const count = (value: unknown): number | undefined => (typeof value === 'number'
  */
 export function turnEndEvents(reply: RpcMessage): AgentEvent[] {
   if (reply.error !== undefined) {
-    const message = String(obj(reply.error)?.['message'] ?? JSON.stringify(reply.error));
+    const message = replyErrorMessage(reply.error);
     return [
       { type: 'error', message: `the harness failed the turn: ${message}`, fatal: true },
       { type: 'turn.completed', stopReason: 'error' },
@@ -149,12 +159,22 @@ export interface AcpProcessOptions {
   markers?: UpdateMarker[];
   /** Optional liveness probe for background tasks without structured finish frames. */
   taskLiveness?: TaskLivenessSpec;
+  /** Override liveness poll interval (ms); defaults to taskLiveness.pollMs or 1000. */
+  taskPollMs?: number;
   /** How the harness reports child (subagent) sessions, when it runs any. */
   subagents?: SubagentChannelSpec;
   /** How the harness asks for a filled form mid-turn, when it does. */
   elicitations?: Pick<ElicitationSpec, 'ask'>;
   /** The spec's config-option mapper, for `config_options_update` frames. */
   mapConfigOptions?: (source: unknown) => ConfigOption[];
+  /** Optional per-harness tool activity mapper. */
+  tools?: ToolNormalizerSpec;
+  /** Optional Effect clock for deterministic request timeouts. */
+  clock?: Clock.Clock;
+  /** Optional grace period forwarded to ctx.spawn tree termination. */
+  killGraceMs?: number;
+  /** Optional line-reader cleanup timeout (ms). */
+  lineCleanupTimeoutMs?: number;
 }
 
 export interface AcpProcess {
@@ -183,23 +203,29 @@ export interface AcpProcess {
  * inbound handler, and wake-based event queue.
  */
 export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpProcess {
-  const [command, ...args] = opts.argv;
-  if (!command) throw new DirijenError('ADAPTER_INVALID', 'acp argv is empty');
-
-  const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
-  // Deliberately NO `signal`: `ctx.spawn` would SIGTERM the whole tree the instant
-  // the caller aborts, racing `session/cancel`. Stopping the tree happens explicitly.
-  const child = ctx.spawn(command, args, {
+  const spawned = spawnStdioProcess(ctx, {
+    argv: opts.argv,
     ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
-    ...(env !== undefined ? { env } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
+    emptyArgvMessage: 'acp argv is empty',
+    onStderr: (line) => {
+      if (opts.onStderr) opts.onStderr(line);
+      else ctx.log.debug({ msg: 'acp stderr', line });
+    },
+    // Deliberately NO `signal`: `ctx.spawn` would SIGTERM the whole tree the instant
+    // the caller aborts, racing `session/cancel`. Stopping the tree happens explicitly.
   });
-  const rpc = createRpcClient((frame) => void child.write(frame));
+  const { child } = spawned;
+  const rpc = createRpcClient((frame) => void child.write(frame), {
+    ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
+  });
   const queue = createEventQueue<AgentEvent>();
   const openSubagents = new Set<string>();
   const openTasks = new Set<string>();
   const taskPids = new Map<string, number>();
   const taskLiveness = opts.taskLiveness;
-  const taskPollMs = taskLiveness?.pollMs ?? DEFAULT_TASK_POLL_MS;
+  const taskPollMs = opts.taskPollMs ?? taskLiveness?.pollMs ?? DEFAULT_TASK_POLL_MS;
   const onTaskUpdate = taskLiveness
     ? (update: Record<string, unknown>): void => {
         try {
@@ -233,6 +259,7 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       ...(opts.subagents !== undefined ? { subagents: opts.subagents } : {}),
       ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
       ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
+      ...(opts.tools ? { tools: opts.tools } : {}),
       ...(onTaskUpdate ? { onTaskUpdate } : {}),
       log: ctx.log,
     },
@@ -255,20 +282,25 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
   );
 
   closeBackground = () => handle.close();
-  void pump(ctx.lines(child.stdout), handle)
-    .catch(() => undefined)
-    .finally(() => {
+  startLineReader({
+    ctx,
+    stream: child.stdout,
+    label: 'acp',
+    name: 'stdout',
+    ...(opts.lineCleanupTimeoutMs !== undefined ? { cleanupTimeoutMs: opts.lineCleanupTimeoutMs } : {}),
+    onLine: async (line) => {
+      if (!line.trim()) return;
+      const message = decodeRpcMessage(line);
+      if (!message) return;
+      await handle(message);
+    },
+    onError: () => undefined,
+    onEnd: () => {
       rpc.rejectAll('the ACP agent stdout closed');
       queue.wake();
       void closeBackground();
-    });
-
-  void (async () => {
-    for await (const line of ctx.lines(child.stderr)) {
-      if (opts.onStderr) opts.onStderr(line);
-      else ctx.log.debug({ msg: 'acp stderr', line });
-    }
-  })().catch(() => undefined);
+    },
+  });
 
   return {
     child,
@@ -366,7 +398,38 @@ export interface StreamPromptOptions {
     tailQuietMs?: number;
     backgroundTailQuietMs?: number;
   };
+  /** Clock/timer seam for hold deadlines; defaults to the host clock and timers. */
+  timing?: TurnTiming;
 }
+
+/**
+ * Injectable time/timer seam for the turn hold loop.
+ *
+ * `now` anchors the hold deadline to the caller's clock (`AdapterCtx.clock` in
+ * production), and `schedule` arms one one-shot timer and returns the function
+ * that clears it. Tests drive both with a fake clock to exercise deadlines
+ * without waiting out the production ceilings.
+ */
+export interface TurnTiming {
+  now(): number;
+  schedule(callback: () => void, ms: number): () => void;
+}
+
+/** Build a turn timing seam from an optional injected clock plus the host timers. */
+export function turnTiming(clock?: Pick<AdapterCtx['clock'], 'now'>): TurnTiming {
+  return {
+    now: () => (clock !== undefined ? clock.now() : Date.now()),
+    schedule: (callback, ms) => {
+      const timer = setTimeout(callback, Math.max(0, ms));
+      return () => clearTimeout(timer);
+    },
+  };
+}
+
+const DEFAULT_TIMING = turnTiming();
+
+/** Default quiet period after a settled turn reply before ending the turn. */
+export const DEFAULT_TAIL_QUIET_MS = 150;
 
 /**
  * How long a settled turn keeps reading for the frames still in flight.
@@ -376,7 +439,7 @@ export interface StreamPromptOptions {
  * last frame or two from being handed to the NEXT turn, where they would land in
  * the wrong conversation step.
  */
-const TAIL_QUIET_MS = 150;
+const TAIL_QUIET_MS = DEFAULT_TAIL_QUIET_MS;
 
 /**
  * How long a live subagent may hold a turn open, at most.
@@ -388,7 +451,8 @@ const TAIL_QUIET_MS = 150;
  * in the queue, unrendered, and surfaced later out of context. The ceiling exists
  * only so a child that never reports done cannot pin a session at `working`.
  */
-const SUBAGENT_HOLD_MS = 10 * 60_000;
+export const SUBAGENT_HOLD_MS = 10 * 60_000;
+export const DEFAULT_SUBAGENT_HOLD_MS = SUBAGENT_HOLD_MS;
 
 /**
  * How long a background task may hold a turn open, at most.
@@ -402,7 +466,8 @@ const SUBAGENT_HOLD_MS = 10 * 60_000;
  * builds, resolves) runs longer than a subagent step, so the ceiling is
  * longer; an interrupt frees the turn immediately, ceiling or not.
  */
-const BACKGROUND_TASK_HOLD_MS = 30 * 60_000;
+export const BACKGROUND_TASK_HOLD_MS = 30 * 60_000;
+export const DEFAULT_BACKGROUND_TASK_HOLD_MS = BACKGROUND_TASK_HOLD_MS;
 
 /**
  * The final quiet after a background-held turn's tasks finish. The agent's
@@ -410,35 +475,60 @@ const BACKGROUND_TASK_HOLD_MS = 30 * 60_000;
  * pause between continuation frames is routine — the 150 ms tail that
  * suffices after a reply would cut that continuation in half.
  */
-const BACKGROUND_TAIL_QUIET_MS = 3_000;
+export const BACKGROUND_TAIL_QUIET_MS = 3_000;
+export const DEFAULT_BACKGROUND_TAIL_QUIET_MS = BACKGROUND_TAIL_QUIET_MS;
 
 /** Default interval between OS PID liveness checks for settled turns with tracked background tasks. */
-const DEFAULT_TASK_POLL_MS = 1_000;
+export const DEFAULT_TASK_POLL_MS = 1_000;
 
 /**
- * Wait for the next queued event, the caller's abort, or `ms` — whichever first.
+ * Wait for the next queued event, the caller's abort, or `deadline` — whichever
+ * first, using the injected timing seam.
  *
- * One hand-rolled signal, cleared on the way out: composing a fresh
- * `AbortSignal.timeout` per wait would leave a pending (up to 10-minute)
- * timer behind on every wake, one per child frame.
+ * One abort controller and one timer per wait: the timer is cleared on every
+ * exit path (event, abort, or timeout), and the deadline is absolute so
+ * re-entering a hold after a held event never restarts its timeout.
  */
 async function waitForEvent(
   queue: EventQueue<AgentEvent>,
   signal: AbortSignal | undefined,
-  ms: number,
+  deadline: number,
+  timing: TurnTiming,
 ): Promise<void> {
-  const timeout = AbortSignal.timeout(Math.max(0, ms));
-  const waitSignal = signal !== undefined ? AbortSignal.any([signal, timeout]) : timeout;
-  await queue.wait(waitSignal);
+  if (signal?.aborted) return;
+  const wait = new AbortController();
+  const onAbort = (): void => wait.abort(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let cancelTimer: (() => void) | undefined;
+  let resolveTimeout: (() => void) | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    resolveTimeout = resolve;
+    cancelTimer = timing.schedule(
+      () => {
+        wait.abort();
+        resolve();
+      },
+      Math.max(0, deadline - timing.now()),
+    );
+  });
+  try {
+    await Promise.race([queue.wait(wait.signal), timeout]);
+  } finally {
+    cancelTimer?.();
+    resolveTimeout?.();
+    signal?.removeEventListener('abort', onAbort);
+    wait.abort();
+  }
 }
 
 /** Send `session/prompt` and yield events via the wake-based queue until the turn completes. */
 export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterable<AgentEvent> {
   const { proc, sessionId, content, label, signal, onPromptPromise, onAbort } = opts;
-  const subagentHoldMs = opts.holds?.subagentMs ?? SUBAGENT_HOLD_MS;
-  const backgroundTaskHoldMs = opts.holds?.backgroundTaskMs ?? BACKGROUND_TASK_HOLD_MS;
+  const timing = opts.timing ?? DEFAULT_TIMING;
+  const subagentHoldMs = opts.holds?.subagentMs ?? DEFAULT_SUBAGENT_HOLD_MS;
+  const backgroundTaskHoldMs = opts.holds?.backgroundTaskMs ?? DEFAULT_BACKGROUND_TASK_HOLD_MS;
   const tailQuietMs = opts.holds?.tailQuietMs ?? TAIL_QUIET_MS;
-  const backgroundTailQuietMs = opts.holds?.backgroundTailQuietMs ?? BACKGROUND_TAIL_QUIET_MS;
+  const backgroundTailQuietMs = opts.holds?.backgroundTailQuietMs ?? DEFAULT_BACKGROUND_TAIL_QUIET_MS;
   const prompt = proc.rpc.request('session/prompt', { sessionId, prompt: content });
   onPromptPromise?.(prompt);
 
@@ -517,8 +607,9 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
     }
     if (promptSettled) {
       if (proc.exitCode() === undefined) {
-        settledAt ??= Date.now();
-        const held = Date.now() - settledAt;
+        const now = timing.now();
+        settledAt ??= now;
+        const held = now - settledAt;
         // Close any background task whose OS process has already exited
         // (some harnesses resume internally without emitting a structured
         // finish frame over ACP).
@@ -540,15 +631,16 @@ export async function* streamPromptTurn(opts: StreamPromptOptions): AsyncIterabl
         );
         if ((children.length > 0 || tasks.length > 0) && held < ceiling) {
           awaitingWake = true;
-          const remaining = ceiling - held;
+          const deadline = settledAt + ceiling;
           const pollMs = tasks.length > 0 ? proc.taskPollMs?.() : undefined;
-          const waitMs = pollMs !== undefined ? Math.min(remaining, pollMs) : remaining;
-          await waitForEvent(proc.queue, signal, waitMs);
+          const waitDeadline = pollMs !== undefined ? Math.min(deadline, timing.now() + pollMs) : deadline;
+          await waitForEvent(proc.queue, signal, waitDeadline, timing);
           continue;
         }
         if (children.length === 0 && tasks.length === 0) {
           awaitingWake = true;
-          await waitForEvent(proc.queue, signal, heldForBackground ? backgroundTailQuietMs : tailQuietMs);
+          const quietMs = heldForBackground ? backgroundTailQuietMs : tailQuietMs;
+          await waitForEvent(proc.queue, signal, timing.now() + quietMs, timing);
           if (proc.queue.size > 0) continue;
         } else {
           // Forgotten, not just reported: work that outlives this turn must

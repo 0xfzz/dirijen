@@ -19,45 +19,64 @@
  * (agent frames), `transport/turn.ts` (shared process & turn loop).
  */
 
-import type { AdapterCtx, AgentEvent, RunOptions } from '@dirijen/protocol/adapter';
+import type { ToolNormalizerSpec } from '@dirijen/harness-kit';
+import { DEFAULT_PROCESS_KILL_GRACE_MS } from '@dirijen/platform/timeouts';
+import type { AdapterCtx, AgentEvent, ConfigOption, RunOptions } from '@dirijen/protocol/adapter';
 import { Duration, Effect } from 'effect';
 import type {
+  AcpHoldTimeouts,
   CompactSpec,
   ElicitationSpec,
   ModeLaunchSpec,
   SubagentChannelSpec,
   TaskLivenessSpec,
 } from './spec.ts';
+import { establishSession, extraModesFromLaunchSpec, resolveAcpArgv } from './transport/handshake.ts';
+import type {
+  AcpForkSpec,
+  AcpModels,
+  AcpModes,
+  AcpPermissionFields,
+  AcpQuestion,
+  RpcMessage,
+} from './transport/protocol.ts';
 import {
-  establishSession,
-  extraModesFromLaunchSpec,
-  type HandshakeOptions,
-  resolveAcpArgv,
-} from './transport/handshake.ts';
-import type { AcpPermissionFields, AcpQuestion, RpcMessage } from './transport/protocol.ts';
-import {
+  type AcpProcessOptions,
   buildPromptContent,
   initialSessionEvents,
   openAcpProcess,
   streamPromptTurn,
+  turnTiming,
 } from './transport/turn.ts';
 import type { UpdateMarker } from './transport/updates.ts';
 
 // The wire vocabulary stays importable from here, so callers need not know the layout.
 export * from './transport/protocol.ts';
+export * from './transport/update-text.ts';
 export * from './transport/updates.ts';
 
 /** How long a cancelled turn may take to unwind before the tree is stopped. */
-const CANCEL_GRACE_MS = 2000;
+export const DEFAULT_CANCEL_GRACE_MS = DEFAULT_PROCESS_KILL_GRACE_MS;
 
-export interface AcpRunOptions
-  extends RunOptions,
-    Pick<
-      HandshakeOptions,
-      'models' | 'modes' | 'forkMethod' | 'modeMap' | 'clientMeta' | 'mapConfigOptions'
-    > {
+/**
+ * Everything a harness contributes to its ACP transport, shared by one-shot
+ * turns (`runAcp`) and long-lived sessions (`openAcpSession`).
+ */
+export interface AcpHarnessOptions {
   /** e.g. `['mytool', 'acp']`. */
   argv: string[];
+  /** In-band model listing/switch methods. */
+  models?: AcpModels;
+  /** In-band mode switch method. */
+  modes?: AcpModes;
+  /** ACP extension method that branches a session. */
+  forkMethod?: AcpForkSpec;
+  /** Our canonical mode id -> the agent's own mode id. */
+  modeMap?: Record<string, string>;
+  /** Extra `initialize.clientCapabilities._meta`, announced verbatim. */
+  clientMeta?: Record<string, unknown>;
+  /** The spec's filtered config-option mapper. */
+  mapConfigOptions?: (source: unknown) => ConfigOption[];
   /** Extra CLI launch flags appended per permission mode. */
   modeLaunchArgs?: Readonly<Record<string, ModeLaunchSpec>>;
   /** How this harness expresses a decision question; absent means it asks none. */
@@ -65,7 +84,7 @@ export interface AcpRunOptions
   /** Where permission fields live; absent means ACP-standard fields. */
   permissionFields?: AcpPermissionFields;
   /** Prompt/marker compaction spec supplied by `harnessFor()`. */
-  compact?: Pick<CompactSpec, 'marker'>;
+  compact?: CompactSpec;
   /** Vendor `session/update` vocabulary this harness uses beyond ACP's own. */
   markers?: UpdateMarker[];
   /** Per-process vendor `session/update` markers, built once for each ACP process. */
@@ -83,32 +102,57 @@ export interface AcpRunOptions
   cancel?: boolean;
   /** Receives each line the harness writes to stderr. */
   onStderr?: (line: string) => void;
+  /** Optional per-harness tool activity mapper. */
+  tools?: ToolNormalizerSpec;
+  /** Session setup/control/cancel timeouts, hold durations, poll interval, compact text cap. */
+  setupTimeoutMs?: number;
+  controlTimeoutMs?: number;
+  cancelGraceMs?: number;
+  taskPollMs?: number;
+  compactTextMaxChars?: number;
+  holds?: AcpHoldTimeouts;
+  /** Optional stdio transport limits (spawn kill grace, line cleanup timeout). */
+  killGraceMs?: number;
+  lineCleanupTimeoutMs?: number;
 }
 
-/** What a harness is, as the transport needs it: the same for a turn and for a session. */
-export type AcpHarnessOptions = Pick<
-  AcpRunOptions,
-  | 'argv'
-  | 'question'
-  | 'permissionFields'
-  | 'cancel'
-  | 'onStderr'
-  | 'models'
-  | 'modes'
-  | 'modeLaunchArgs'
-  | 'forkMethod'
-  | 'modeMap'
-  | 'clientMeta'
-  | 'markers'
-  | 'markersFor'
-  | 'taskLiveness'
-  | 'subagents'
-  | 'elicitations'
-  | 'mapConfigOptions'
-> & {
-  /** Prompt that asks the harness to compact; absent means no compaction. */
-  compact?: CompactSpec;
-};
+export interface AcpRunOptions extends RunOptions, AcpHarnessOptions {}
+
+/**
+ * Map one harness config plus per-turn/per-session overrides onto
+ * `openAcpProcess` options, so one-shot and long-lived ACP paths cannot drift.
+ */
+export function processOptionsFromHarness(
+  harness: AcpHarnessOptions,
+  opts: {
+    readonly argv: readonly string[];
+    readonly permissionMode?: string | undefined;
+    readonly cwd?: string | undefined;
+    readonly env?: Record<string, string> | undefined;
+    readonly attention: () => RunOptions['attention'] | undefined;
+  },
+): AcpProcessOptions {
+  return {
+    argv: resolveAcpArgv(opts.argv, harness.modeLaunchArgs, opts.permissionMode),
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(harness.onStderr !== undefined ? { onStderr: harness.onStderr } : {}),
+    attention: opts.attention,
+    ...(harness.question !== undefined ? { question: harness.question } : {}),
+    ...(harness.permissionFields !== undefined ? { permissionFields: harness.permissionFields } : {}),
+    markers: markersOf(harness),
+    ...(harness.taskLiveness ? { taskLiveness: harness.taskLiveness } : {}),
+    ...(harness.subagents ? { subagents: harness.subagents } : {}),
+    ...(harness.elicitations ? { elicitations: harness.elicitations } : {}),
+    ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),
+    ...(harness.tools ? { tools: harness.tools } : {}),
+    ...(harness.taskPollMs !== undefined ? { taskPollMs: harness.taskPollMs } : {}),
+    ...(harness.killGraceMs !== undefined ? { killGraceMs: harness.killGraceMs } : {}),
+    ...(harness.lineCleanupTimeoutMs !== undefined
+      ? { lineCleanupTimeoutMs: harness.lineCleanupTimeoutMs }
+      : {}),
+  };
+}
 
 /**
  * Every vendor update marker this harness declared, compaction's first.
@@ -162,20 +206,16 @@ export async function* runAcp(
   opts: AcpRunOptions,
 ): AsyncIterable<AgentEvent> & { nativeId?: string } {
   const extraModes = extraModesFromLaunchSpec(opts.modeLaunchArgs);
-  const proc = openAcpProcess(ctx, {
-    argv: resolveAcpArgv(opts.argv, opts.modeLaunchArgs, opts.permissionMode),
-    cwd: opts.cwd,
-    ...(opts.env !== undefined ? { env: opts.env } : {}),
-    ...(opts.onStderr !== undefined ? { onStderr: opts.onStderr } : {}),
-    attention: () => opts.attention,
-    ...(opts.question !== undefined ? { question: opts.question } : {}),
-    ...(opts.permissionFields !== undefined ? { permissionFields: opts.permissionFields } : {}),
-    markers: markersOf(opts),
-    ...(opts.taskLiveness ? { taskLiveness: opts.taskLiveness } : {}),
-    ...(opts.subagents ? { subagents: opts.subagents } : {}),
-    ...(opts.elicitations ? { elicitations: opts.elicitations } : {}),
-    ...(opts.mapConfigOptions ? { mapConfigOptions: opts.mapConfigOptions } : {}),
-  });
+  const proc = openAcpProcess(
+    ctx,
+    processOptionsFromHarness(opts, {
+      argv: opts.argv,
+      cwd: opts.cwd,
+      ...(opts.permissionMode !== undefined ? { permissionMode: opts.permissionMode } : {}),
+      ...(opts.env !== undefined ? { env: opts.env } : {}),
+      attention: () => opts.attention,
+    }),
+  );
 
   // Visible to the `finally`, the only place that can be sure an abort has
   // stopped mattering. Hoisted because the block that assigns them is not the one
@@ -190,7 +230,7 @@ export async function* runAcp(
   const politeCancel = async (): Promise<void> => {
     if (!opts.cancel) return;
     cancelRequested();
-    await waitForUnwind(promptPromise, CANCEL_GRACE_MS);
+    await waitForUnwind(promptPromise, opts.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS);
   };
 
   try {
@@ -218,10 +258,12 @@ export async function* runAcp(
       content,
       label: 'the ACP agent',
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      ...(opts.holds !== undefined ? { holds: opts.holds } : {}),
       onPromptPromise: (p) => {
         promptPromise = p;
       },
       onAbort: politeCancel,
+      timing: turnTiming(ctx.clock),
     });
 
     proc.child.end();

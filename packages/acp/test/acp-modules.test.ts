@@ -17,16 +17,24 @@ import {
   sessionStartedEvent,
 } from '../src/transport/handshake.ts';
 import { createInboundHandler, type InboundOptions } from '../src/transport/inbound.ts';
-import { configOptionsFromAcp, type RpcMessage, thoughtConfigOption } from '../src/transport/protocol.ts';
+import {
+  configOptionsFromAcp,
+  createConfigAdoption,
+  type RpcMessage,
+  replyErrorMessage,
+  thoughtConfigOption,
+  thoughtOptionOffers,
+} from '../src/transport/protocol.ts';
 import { createRpcClient } from '../src/transport/rpc.ts';
 import {
   type AcpProcess,
   initialSessionEvents,
   streamPromptTurn,
+  type TurnTiming,
   turnEndEvents,
 } from '../src/transport/turn.ts';
 import { eventsFromUpdate } from '../src/transport/updates.ts';
-import { markersOf } from '../src/transport.ts';
+import { markersOf, processOptionsFromHarness } from '../src/transport.ts';
 
 type Reply = (params: Record<string, unknown>) => Record<string, unknown> | { error: unknown };
 
@@ -468,6 +476,181 @@ function fakeTurnProc() {
 
 const SHORT_HOLDS = { subagentMs: 40, backgroundTaskMs: 40, tailQuietMs: 10, backgroundTailQuietMs: 10 };
 
+/** Deterministic clock + timer seam for hold-deadline tests. */
+function fakeTurnTiming(start = 0) {
+  let now = start;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; callback: () => void }>();
+  const scheduledDelays: number[] = [];
+  let cancelled = 0;
+  let maxLive = 0;
+  const timing: TurnTiming = {
+    now: () => now,
+    schedule(callback, ms) {
+      const delay = Math.max(0, ms);
+      const id = nextId++;
+      scheduledDelays.push(delay);
+      timers.set(id, { at: now + delay, callback });
+      maxLive = Math.max(maxLive, timers.size);
+      return () => {
+        if (timers.delete(id)) cancelled += 1;
+      };
+    },
+  };
+
+  const flushMicrotasks = async (): Promise<void> => {
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+  };
+
+  const advance = async (ms: number): Promise<void> => {
+    const target = now + ms;
+    for (;;) {
+      const due = [...timers.entries()]
+        .filter(([, timer]) => timer.at <= target)
+        .sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (!due) break;
+      const [id, timer] = due;
+      timers.delete(id);
+      now = timer.at;
+      timer.callback();
+      await flushMicrotasks();
+    }
+    now = target;
+    await flushMicrotasks();
+  };
+
+  const waitFor = async (predicate: () => boolean, label: string): Promise<void> => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (predicate()) return;
+      await flushMicrotasks();
+    }
+    assert.fail(`timed out waiting for ${label}`);
+  };
+
+  return {
+    timing,
+    advance,
+    waitFor,
+    flushMicrotasks,
+    pendingTimers: () => timers.size,
+    pendingAt: () => [...timers.values()].map((timer) => timer.at),
+    scheduledDelays,
+    get cancelled() {
+      return cancelled;
+    },
+    get maxLive() {
+      return maxLive;
+    },
+  };
+}
+
+test('turn hold — injected clock keeps one deadline across held waits and fires at it', async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'subagent.started', agentId: 'child-1' });
+  const fake = fakeTurnTiming(1_000);
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  const consuming = (async (): Promise<void> => {
+    for await (const event of streamPromptTurn({
+      proc,
+      sessionId: 's1',
+      content: [],
+      label: 'fake',
+      signal: controller.signal,
+      holds: { subagentMs: 100, backgroundTaskMs: 100, tailQuietMs: 10, backgroundTailQuietMs: 10 },
+      timing: fake.timing,
+    })) {
+      events.push(event);
+    }
+  })();
+  try {
+    await fake.waitFor(
+      () => fake.pendingTimers() === 1 && events.some((event) => event.type === 'subagent.started'),
+      'first hold wait',
+    );
+    assert.deepEqual(fake.pendingAt(), [1_100], 'first wait is due at settledAt + ceiling');
+    assert.deepEqual(fake.scheduledDelays, [100]);
+
+    // Advance 40ms, then deliver a child frame: the wait resolves early and its
+    // timer must be cleared instead of lingering for the full 100ms.
+    await fake.advance(40);
+    push({ type: 'text.delta', text: 'child progress' });
+    await fake.waitFor(
+      () =>
+        events.some((event) => event.type === 'text.delta') &&
+        fake.pendingTimers() === 1 &&
+        fake.scheduledDelays.length === 2,
+      're-entered hold wait',
+    );
+    assert.deepEqual(fake.pendingAt(), [1_100], 're-entry keeps the original deadline');
+    assert.deepEqual(fake.scheduledDelays, [100, 60], 'second wait only covers the remaining 60ms');
+    assert.ok(fake.cancelled >= 1, 'the resolved wait cleared its timer');
+    assert.equal(fake.maxLive, 1, 'at most one timer is ever live');
+
+    await fake.advance(59);
+    assert.equal(
+      events.some((event) => event.type === 'turn.completed'),
+      false,
+    );
+    await fake.advance(1);
+    await consuming;
+
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === 'subagent.finished' && event.agentId === 'child-1' && event.status === 'cancelled',
+      ),
+    );
+    assert.ok(events.some((event) => event.type === 'notice'));
+    assert.equal(events.findLast((event) => event.type === 'turn.completed')?.type, 'turn.completed');
+    assert.equal(fake.pendingTimers(), 0, 'no timer left behind after the deadline');
+  } finally {
+    controller.abort();
+    consuming.catch(() => undefined);
+  }
+});
+
+test('turn hold — aborting a held wait clears its timer immediately', async () => {
+  const { proc, push } = fakeTurnProc();
+  push({ type: 'task.started', taskId: 'sh-1' });
+  const fake = fakeTurnTiming(500);
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  const consuming = (async (): Promise<void> => {
+    for await (const event of streamPromptTurn({
+      proc,
+      sessionId: 's1',
+      content: [],
+      label: 'fake',
+      signal: controller.signal,
+      holds: { subagentMs: 400, backgroundTaskMs: 400, tailQuietMs: 10, backgroundTailQuietMs: 10 },
+      timing: fake.timing,
+    })) {
+      events.push(event);
+    }
+  })();
+  consuming.catch(() => undefined);
+
+  try {
+    await fake.waitFor(
+      () => fake.pendingTimers() === 1 && events.some((event) => event.type === 'task.started'),
+      'hold wait',
+    );
+    assert.deepEqual(fake.pendingAt(), [900]);
+    controller.abort(new Error('interrupt'));
+    await assert.rejects(consuming, /interrupt/);
+    assert.equal(fake.pendingTimers(), 0, 'the abort cleared the pending hold timer');
+    assert.ok(fake.cancelled >= 1);
+    assert.ok(
+      events.some(
+        (event) => event.type === 'task.finished' && event.taskId === 'sh-1' && event.status === 'cancelled',
+      ),
+    );
+  } finally {
+    controller.abort();
+  }
+});
+
 test('turn hold — ceiling expiry closes subagents and tasks as cancelled, never stranded running', async () => {
   const { proc, push } = fakeTurnProc();
   push({ type: 'subagent.started', agentId: 'child-9' });
@@ -842,6 +1025,7 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         name: 'read',
         title: 'read',
         kind: 'read',
+        activity: { operation: 'read', nativeName: 'read' },
       },
     ],
   );
@@ -865,6 +1049,11 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         title: 'read',
         kind: 'read',
         locations: [{ path: '/work/.env', line: 2 }],
+        activity: {
+          operation: 'read',
+          nativeName: 'read',
+          subject: { type: 'file', path: '/work/.env', line: 2 },
+        },
       },
     ],
   );
@@ -888,6 +1077,34 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
           output: 'updated',
           content: [{ type: 'diff', path: '/work/.env', oldText: 'a', newText: 'b' }],
         },
+        activity: {
+          operation: 'other',
+          nativeName: 'work/.env',
+          content: [
+            {
+              type: 'diff',
+              change: {
+                path: '/work/.env',
+                change: 'edit',
+                unified:
+                  'Index: /work/.env\n===================================================================\n--- /work/.env\n+++ /work/.env\n@@ -1,1 +1,1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n',
+                addedLines: 1,
+                removedLines: 1,
+              },
+            },
+            { type: 'text', text: 'updated' },
+          ],
+          changes: [
+            {
+              path: '/work/.env',
+              change: 'edit',
+              unified:
+                'Index: /work/.env\n===================================================================\n--- /work/.env\n+++ /work/.env\n@@ -1,1 +1,1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n',
+              addedLines: 1,
+              removedLines: 1,
+            },
+          ],
+        },
       },
     ],
   );
@@ -905,6 +1122,7 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         id: 'tc_2',
         status: 'declined',
         title: 'Cancelled by user',
+        activity: { operation: 'other', nativeName: 'Cancelled by user' },
       },
     ],
   );
@@ -933,6 +1151,11 @@ test('eventsFromUpdate — metadata-only rawOutput keeps its content text (OpenC
           metadata: { truncated: false },
           content: [{ type: 'content', content: { type: 'text', text: '1: hello-acp-probe-123' } }],
         },
+        activity: {
+          operation: 'other',
+          nativeName: 'read',
+          content: [{ type: 'text', text: '1: hello-acp-probe-123' }],
+        },
       },
     ],
   );
@@ -953,6 +1176,10 @@ test('eventsFromUpdate — metadata-only rawOutput keeps its content text (OpenC
         result: {
           metadata: { status: 'completed', truncated: false, exit: 0 },
           content: [{ type: 'content', content: { type: 'text', text: 'hello-acp-probe-123\n' } }],
+        },
+        activity: {
+          operation: 'other',
+          content: [{ type: 'text', text: 'hello-acp-probe-123\n' }],
         },
       },
     ],
@@ -976,6 +1203,10 @@ test('eventsFromUpdate — rawOutput that already carries its text wins over dup
         id: 'tc_dup',
         status: 'ok',
         result: { output: 'hi-acp', metadata: { output: 'hi-acp', exit: 0, truncated: false } },
+        activity: {
+          operation: 'other',
+          content: [{ type: 'text', text: 'hi-acp' }],
+        },
       },
     ],
   );
@@ -1143,6 +1374,11 @@ test('eventsFromUpdate — terminal tool_call frames (history replay) become too
         input: { command: 'ls' },
         kind: 'execute',
         result: [{ type: 'content', content: { type: 'text', text: 'ok' } }],
+        activity: {
+          operation: 'shell',
+          nativeName: 'Shell: ls',
+          content: [{ type: 'text', text: 'ok' }],
+        },
       },
     ],
   );
@@ -1160,7 +1396,15 @@ test('eventsFromUpdate — terminal tool_call frames (history replay) become too
   // Non-terminal tool_call frames still open a running block.
   assert.deepEqual(
     eventsFromUpdate({ sessionUpdate: 'tool_call', toolCallId: 'tc_live', title: 'read', status: 'pending' }),
-    [{ type: 'tool.call', id: 'tc_live', name: 'read', title: 'read' }],
+    [
+      {
+        type: 'tool.call',
+        id: 'tc_live',
+        name: 'read',
+        title: 'read',
+        activity: { operation: 'other', nativeName: 'read' },
+      },
+    ],
   );
 });
 
@@ -1189,7 +1433,13 @@ test('eventsFromUpdate — non-terminal tool_call_update content becomes tool.pr
       ],
     }),
     [
-      { type: 'tool.call', id: 'tc_progress', name: 'read', title: 'read' },
+      {
+        type: 'tool.call',
+        id: 'tc_progress',
+        name: 'read',
+        title: 'read',
+        activity: { operation: 'other', nativeName: 'read' },
+      },
       { type: 'tool.progress', id: 'tc_progress', output: 'one\ntwo' },
     ],
   );
@@ -1223,4 +1473,107 @@ test('markersOf — per-process marker factories run alongside static markers', 
   assert.equal(markers[0], compactMarker);
   assert.equal(markers[1], staticMarker);
   assert.deepEqual(markers[2]?.({}), [{ type: 'notice', level: 'info', message: 'process-1' }]);
+});
+
+test('replyErrorMessage and config adoption/effort helpers are shared across ACP paths', () => {
+  assert.equal(replyErrorMessage({ code: -1, message: 'nope' }), 'nope');
+  assert.equal(replyErrorMessage({ code: -1 }), '{"code":-1}');
+  assert.equal(replyErrorMessage(undefined), 'undefined');
+
+  const map = (source: unknown) => configOptionsFromAcp(source, { excludeModel: true, excludeMode: true });
+  const adoption = createConfigAdoption(map, map({ configOptions: opencodeConfigOptions() }));
+  assert.deepEqual(
+    adoption.options.map((option) => option.id),
+    ['effort'],
+  );
+  assert.equal(adoption.thoughtOption?.id, 'effort');
+
+  const adopted = adoption.adopt({ configOptions: opencodeConfigOptions('high') });
+  assert.deepEqual(
+    adopted?.map((option) => option.id),
+    ['effort'],
+  );
+  assert.equal(adoption.thoughtOption?.current, 'high');
+  assert.equal(adoption.adopt({}), undefined, 'no replacement list leaves current options intact');
+  assert.equal(adoption.thoughtOption?.current, 'high');
+
+  adoption.dropThought();
+  assert.equal(adoption.thoughtOption, undefined);
+  assert.deepEqual(adoption.options, []);
+
+  const thought = {
+    id: 'effort',
+    name: 'Effort',
+    category: 'thought' as const,
+    type: 'select' as const,
+    current: 'high',
+    choices: [{ value: 'high', name: 'High' }],
+  };
+  assert.equal(thoughtOptionOffers(undefined, 'high'), false);
+  assert.equal(thoughtOptionOffers(thought, 'high'), true);
+  assert.equal(thoughtOptionOffers(thought, 'low'), false);
+  const { choices: _choices, ...withoutChoices } = thought;
+  assert.equal(thoughtOptionOffers(withoutChoices, 'any'), true, 'no advertised choices allows any');
+  assert.equal(
+    thoughtOptionOffers({ ...thought, choices: [] }, 'any'),
+    true,
+    'empty choices are treated like no choices',
+  );
+});
+
+test('processOptionsFromHarness shares process-option mapping between runAcp and openAcpSession', () => {
+  const questionField = () => undefined;
+  const markersFor = () => [() => []];
+  const taskLiveness = { pidFromUpdate: () => null, isAlive: () => true, pollMs: 5 };
+  const subagents = { method: 'x/child', frame: () => null };
+  const elicitations = { capabilities: { form: {} }, ask: () => null };
+  const mapConfigOptions = () => [];
+  const tools = { classify: () => undefined };
+  const onStderr = () => {};
+  const attention = () => undefined;
+
+  const options = processOptionsFromHarness(
+    {
+      argv: ['tool', 'acp'],
+      modes: { set: { method: 'session/set_mode', params: () => ({}) } },
+      modeLaunchArgs: { bypass: { args: ['--bypass'] } },
+      forkMethod: { method: 'session/fork', params: () => ({}) },
+      modeMap: { bypass: 'bypass' },
+      clientMeta: { ext: true },
+      mapConfigOptions,
+      question: null,
+      permissionFields: { detail: questionField },
+      compact: { prompt: '/compact', marker: () => null },
+      markers: [() => null],
+      markersFor,
+      taskLiveness,
+      subagents,
+      elicitations,
+      cancel: true,
+      onStderr,
+      tools,
+    },
+    {
+      argv: ['tool', 'acp'],
+      permissionMode: 'bypass',
+      cwd: '/workspace',
+      env: { KEEP: '1' },
+      attention,
+    },
+  );
+
+  assert.deepEqual(options.argv, ['tool', 'acp', '--bypass']);
+  assert.equal(options.cwd, '/workspace');
+  assert.deepEqual(options.env, { KEEP: '1' });
+  assert.equal(options.onStderr, onStderr);
+  assert.equal(options.question, null);
+  assert.equal(options.permissionFields?.detail, questionField);
+  assert.equal(options.taskLiveness, taskLiveness);
+  assert.equal(options.subagents, subagents);
+  assert.equal(options.elicitations, elicitations);
+  assert.equal(options.mapConfigOptions, mapConfigOptions);
+  assert.equal(options.tools, tools);
+  assert.equal(options.attention, attention);
+  assert.equal(options.markers?.length, 3);
+  assert.equal(options.markers?.[0]?.({}), null);
 });

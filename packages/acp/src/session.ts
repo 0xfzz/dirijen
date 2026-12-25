@@ -10,6 +10,8 @@
  * inbound handler, and the reading of a turn's end. Nothing here names a harness:
  * the spec supplies the vocabulary, as it does for a turn.
  */
+
+import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import type {
   AdapterCtx,
   AgentEvent,
@@ -20,9 +22,8 @@ import type {
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
 import { Duration, Effect } from 'effect';
-import type { CompactSpec } from './spec.ts';
+import type { AcpHoldTimeouts, CompactSpec } from './spec.ts';
 import {
-  adoptedConfigOptions,
   applyEffort,
   applyMode,
   applyModel,
@@ -31,10 +32,14 @@ import {
   extraModesFromLaunchSpec,
   type HandshakeOptions,
   launchArgsForMode,
-  resolveAcpArgv,
   sameLaunchArgs,
 } from './transport/handshake.ts';
-import { defaultMapConfigOptions, thoughtConfigOption } from './transport/protocol.ts';
+import {
+  createConfigAdoption,
+  defaultMapConfigOptions,
+  replyErrorMessage,
+  thoughtOptionOffers,
+} from './transport/protocol.ts';
 import {
   type AcpProcess,
   buildPromptContent,
@@ -42,13 +47,17 @@ import {
   openAcpProcess,
   processEnded,
   streamPromptTurn,
+  type TurnTiming,
+  turnTiming,
 } from './transport/turn.ts';
-import { type AcpHarnessOptions, markersOf } from './transport.ts';
+import { type AcpHarnessOptions, processOptionsFromHarness } from './transport.ts';
 
 /** How long setup may take before the session fails to open. */
-const SETUP_REPLY_MS = 30_000;
+export const DEFAULT_SETUP_REPLY_MS = 30_000;
 /** How long a control request (model, mode) may take before it fails. */
-const CONTROL_REPLY_MS = 10_000;
+export const DEFAULT_CONTROL_REPLY_MS = 10_000;
+/** Max compaction reply text chars retained for fromTurn synthesis. */
+export const DEFAULT_COMPACT_TEXT_MAX_CHARS = 4_096;
 
 /**
  * `work`, but never longer than `ms`, and never past the process's exit.
@@ -110,8 +119,12 @@ async function* promptCompaction(opts: {
   asTurn?: boolean;
   signal?: AbortSignal;
   onAbort?: () => Promise<void>;
+  timing: TurnTiming;
+  holds?: AcpHoldTimeouts;
+  compactTextMaxChars?: number;
 }): AsyncIterable<AgentEvent> {
   const { proc, sessionId, compact, label } = opts;
+  const textMaxChars = Math.max(0, Math.floor(opts.compactTextMaxChars ?? DEFAULT_COMPACT_TEXT_MAX_CHARS));
   yield { type: 'compaction', status: 'started' };
   let reported = false;
   let failed = false;
@@ -127,6 +140,8 @@ async function* promptCompaction(opts: {
     label,
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     ...(opts.onAbort !== undefined ? { onAbort: opts.onAbort } : {}),
+    ...(opts.holds !== undefined ? { holds: opts.holds } : {}),
+    timing: opts.timing,
   })) {
     if (event.type === 'compaction') {
       if (event.status === 'started') continue; // already open
@@ -148,7 +163,9 @@ async function* promptCompaction(opts: {
       continue;
     }
     if (event.type === 'text.delta') {
-      if (!event.agentId && text.length < 4096) text += event.text;
+      if (!event.agentId && text.length < textMaxChars) {
+        text += event.text.slice(0, textMaxChars - text.length);
+      }
       continue;
     }
     if (event.type === 'turn.completed') {
@@ -210,22 +227,26 @@ export async function openAcpSession(
 ): Promise<AgentSession> {
   // The attention channel of the turn running now. Between turns nobody can answer.
   let attention: RunOptions['attention'] | undefined;
+  const timing = turnTiming(ctx.clock);
+  const setupTimeoutMs = resolveTimeoutMs(harness.setupTimeoutMs, DEFAULT_SETUP_REPLY_MS);
+  const controlTimeoutMs = resolveTimeoutMs(harness.controlTimeoutMs, DEFAULT_CONTROL_REPLY_MS);
+  const compactTextMaxChars = Math.max(
+    0,
+    Math.floor(harness.compactTextMaxChars ?? DEFAULT_COMPACT_TEXT_MAX_CHARS),
+  );
+  const holds = harness.holds;
   const launchArgs = launchArgsForMode(harness.modeLaunchArgs, launch.permissionMode);
   const extraModes = extraModesFromLaunchSpec(harness.modeLaunchArgs);
-  const proc = openAcpProcess(ctx, {
-    argv: resolveAcpArgv(harness.argv, harness.modeLaunchArgs, launch.permissionMode),
-    cwd: launch.cwd,
-    ...(launch.env !== undefined ? { env: launch.env } : {}),
-    ...(harness.onStderr !== undefined ? { onStderr: harness.onStderr } : {}),
-    attention: () => attention,
-    ...(harness.question !== undefined ? { question: harness.question } : {}),
-    ...(harness.permissionFields !== undefined ? { permissionFields: harness.permissionFields } : {}),
-    markers: markersOf(harness),
-    ...(harness.taskLiveness ? { taskLiveness: harness.taskLiveness } : {}),
-    ...(harness.subagents ? { subagents: harness.subagents } : {}),
-    ...(harness.elicitations ? { elicitations: harness.elicitations } : {}),
-    ...(harness.mapConfigOptions ? { mapConfigOptions: harness.mapConfigOptions } : {}),
-  });
+  const proc = openAcpProcess(
+    ctx,
+    processOptionsFromHarness(harness, {
+      argv: harness.argv,
+      ...(launch.permissionMode !== undefined ? { permissionMode: launch.permissionMode } : {}),
+      ...(launch.cwd !== undefined ? { cwd: launch.cwd } : {}),
+      ...(launch.env !== undefined ? { env: launch.env } : {}),
+      attention: () => attention,
+    }),
+  );
 
   const handshake: HandshakeOptions = {
     cwd: launch.cwd,
@@ -250,7 +271,7 @@ export async function openAcpSession(
   try {
     established = await answeredWithin(
       `${label} session setup`,
-      SETUP_REPLY_MS,
+      setupTimeoutMs,
       proc.child.exited,
       establishSession(proc.rpc, handshake),
     );
@@ -267,11 +288,10 @@ export async function openAcpSession(
   // per-model fact), so each adoption repoints the thought option and
   // queues a replacement `config` event for the next turn to fold in.
   const mapConfigOptions = handshake.mapConfigOptions ?? defaultMapConfigOptions;
-  let thoughtOption = thoughtConfigOption(established.configOptions ?? []);
+  const adoption = createConfigAdoption(mapConfigOptions, established.configOptions ?? []);
   const adoptConfigOptions = (source: unknown): boolean => {
-    const adopted = adoptedConfigOptions(source, mapConfigOptions);
+    const adopted = adoption.adopt(source);
     if (adopted === undefined) return false;
-    thoughtOption = thoughtConfigOption(adopted);
     proc.queue.push({ type: 'config', options: adopted });
     return true;
   };
@@ -280,14 +300,14 @@ export async function openAcpSession(
   const setConfigOption = async (configId: string, value: string | boolean): Promise<void> => {
     const reply = await answeredWithin(
       `config option '${configId}'`,
-      CONTROL_REPLY_MS,
+      controlTimeoutMs,
       proc.child.exited,
       proc.rpc.request('session/set_config_option', { sessionId, configId, value }),
     );
     if (reply.error !== undefined) {
       throw new DirijenError(
         'ADAPTER_FAILED',
-        `the harness rejected config option '${configId}': ${String(reply.error.message ?? JSON.stringify(reply.error))}`,
+        `the harness rejected config option '${configId}': ${replyErrorMessage(reply.error)}`,
       );
     }
     adoptConfigOptions(reply.result);
@@ -339,6 +359,9 @@ export async function openAcpSession(
             asTurn: true,
             ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
             onAbort,
+            timing,
+            ...(holds !== undefined ? { holds } : {}),
+            compactTextMaxChars,
           });
           return;
         }
@@ -351,6 +374,8 @@ export async function openAcpSession(
           label,
           ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
           onAbort,
+          ...(holds !== undefined ? { holds } : {}),
+          timing,
         });
       } finally {
         attention = undefined;
@@ -366,7 +391,7 @@ export async function openAcpSession(
     async setModel(model: string) {
       const reply = await answeredWithin(
         `the model '${model}'`,
-        CONTROL_REPLY_MS,
+        controlTimeoutMs,
         proc.child.exited,
         applyModel(proc.rpc, { ...handshake, model }, sessionId),
       );
@@ -375,7 +400,7 @@ export async function openAcpSession(
       // option before the next effort switch is addressed. A reply with no
       // refreshed options leaves the PREVIOUS model's thought option in
       // hand — drop it rather than address the next switch to it.
-      if (!adoptConfigOptions(reply)) thoughtOption = undefined;
+      if (!adoptConfigOptions(reply)) adoption.dropThought();
     },
 
     async setEffort(effort: string) {
@@ -385,13 +410,11 @@ export async function openAcpSession(
       // harness at its own default rather than failing the switch (or the
       // turn after it). A level the option does advertise but the harness
       // rejects still fails loudly, in `applyEffort`.
-      if (thoughtOption === undefined) return;
-      const offered = thoughtOption.choices;
-      if (offered !== undefined && offered.length > 0 && !offered.some((choice) => choice.value === effort))
-        return;
+      const thoughtOption = adoption.thoughtOption;
+      if (thoughtOption === undefined || !thoughtOptionOffers(thoughtOption, effort)) return;
       await answeredWithin(
         `the thinking/effort level '${effort}'`,
-        CONTROL_REPLY_MS,
+        controlTimeoutMs,
         proc.child.exited,
         applyEffort(proc.rpc, sessionId, effort, thoughtOption.id),
       ).then((reply) => adoptConfigOptions(reply));
@@ -406,13 +429,26 @@ export async function openAcpSession(
     async setMode(mode: string) {
       await answeredWithin(
         `the mode '${mode}'`,
-        CONTROL_REPLY_MS,
+        controlTimeoutMs,
         proc.child.exited,
         applyMode(proc.rpc, { ...handshake, permissionMode: mode }, sessionId, established.offeredModes),
       );
     },
 
-    ...(compact ? { compact: () => promptCompaction({ proc, sessionId, compact, label }) } : {}),
+    ...(compact
+      ? {
+          compact: () =>
+            promptCompaction({
+              proc,
+              sessionId,
+              compact,
+              label,
+              timing,
+              ...(holds !== undefined ? { holds } : {}),
+              compactTextMaxChars,
+            }),
+        }
+      : {}),
 
     async close() {
       // Keep child shutdown unconditional: a failing background-handler close must

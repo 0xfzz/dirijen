@@ -7,14 +7,15 @@
  *   - a notification    -> mapped onto events and queued for the turn loop
  */
 
-import { obj } from '@dirijen/harness-kit';
-import type {
-  AdapterCtx,
-  AgentEvent,
-  AttentionOutcome,
-  AttentionRequestDraft,
-  ConfigOption,
-  RunOptions,
+import { obj, type ToolNormalizerSpec } from '@dirijen/harness-kit';
+import {
+  type AdapterCtx,
+  type AgentEvent,
+  type AttentionOutcome,
+  type AttentionRequestDraft,
+  type ConfigOption,
+  carriesAgentId,
+  type RunOptions,
 } from '@dirijen/protocol/adapter';
 import { Cause, Effect, Fiber } from 'effect';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
@@ -48,6 +49,8 @@ export interface InboundOptions {
   mapConfigOptions?: (source: unknown) => ConfigOption[];
   /** Called with each `session/update` payload after its events have been emitted. */
   onTaskUpdate?: (update: Record<string, unknown>) => void;
+  /** Optional per-harness tool activity mapper. */
+  tools?: ToolNormalizerSpec;
   log?: AdapterCtx['log'];
 }
 
@@ -90,26 +93,11 @@ function composeMarkers(
 }
 
 /**
- * The event kinds whose contract carries an `agentId`.
- *
- * A child-session frame's `agentId` is stamped onto exactly these by the
- * transport, so a wrapper mapping a child frame never has to tag its own
- * events — the frame's owner is a transport fact, not a wrapper per-event one.
+ * The event kinds whose contract carries an `agentId` come from the protocol's
+ * canonical predicate, so a new agentId-capable event needs no ACP edit.
  */
-const AGENT_ID_EVENT_TYPES = new Set<string>([
-  'text.delta',
-  'thinking.delta',
-  'tool.call',
-  'tool.progress',
-  'tool.result',
-  'diff',
-  'task.started',
-  'subagent.started',
-  'subagent.finished',
-]);
-
 const withAgentId = (event: AgentEvent, agentId: string): AgentEvent =>
-  AGENT_ID_EVENT_TYPES.has(event.type) ? ({ ...event, agentId } as AgentEvent) : event;
+  carriesAgentId(event) ? ({ ...event, agentId } as AgentEvent) : event;
 
 export type InboundHandler = ((message: unknown) => Promise<void>) & {
   /** Cancel and await fire-and-forget question dispatches owned by this handler. */
@@ -189,7 +177,7 @@ export function createInboundHandler(
       }
       return;
     }
-    for (const event of eventsFromUpdate(update, marker, opts.mapConfigOptions)) emit(event);
+    for (const event of eventsFromUpdate(update, marker, opts.mapConfigOptions, opts.tools)) emit(event);
     if (update) opts.onTaskUpdate?.(update);
   };
 

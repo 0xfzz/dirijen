@@ -2,10 +2,12 @@
  * MODELED — mirrors the inbound ACP frame handler in
  * `packages/acp/src/transport/inbound.ts` (`createInboundHandler`,
  * `composeMarkers`, `refusalOption`, `withAgentId`, frame routing, permission
- * and elicitation answers, question-dispatch fibers, and `close`). Direct
- * import is blocked because `@dirijen/harness-kit` -> `@dirijen/platform` ->
- * `node:readline` cannot load in TLA-ts's Node realm and `effect` pushes the
- * generated program over the check-size limit, so the rules are mirrored here.
+ * and elicitation answers, question-dispatch fibers, and `close`; `withAgentId`
+ * delegates the contract event set to protocol's canonical `carriesAgentId` /
+ * `AGENT_ID_EVENT_TYPES`). Direct import is blocked because
+ * `@dirijen/harness-kit` -> `@dirijen/platform` -> `node:readline` cannot load
+ * in TLA-ts's Node realm and `effect` pushes the generated program over the
+ * check-size limit, so the rules are mirrored here.
  *
  * State: `observedMode`, `lastFrame`, `lastRoute`, `lastReplyKind`,
  * `lastOptionChoice`, `lastEventKind`, `lastTaskUpdateCalled`, `lastLogKind`,

@@ -13,6 +13,8 @@
  *   - control/config adoption (`setModel` drops stale thought option when reply
  *     has no refreshed options; `setEffort` no-op when no thought option or
  *     offered choices exclude the level; `setConfig` rejects on harness error;
+ *     all config adoption/effort checks/error formatting go through the shared
+ *     `createConfigAdoption`/`thoughtOptionOffers`/`replyErrorMessage` helpers;
  *     `canSetMode` compares launch-argument lists; `interrupt`/abort send
  *     `session/cancel` only when cancel declared);
  *   - close/session cleanup still stops the child even if background dispatch

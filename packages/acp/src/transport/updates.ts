@@ -2,7 +2,7 @@
  * ACP `session/update` translation via a declarative handler registry.
  */
 
-import { obj } from '@dirijen/harness-kit';
+import { normalizeToolEvent, obj, type ToolNormalizerSpec } from '@dirijen/harness-kit';
 import {
   type AgentEvent,
   type ConfigOption,
@@ -317,6 +317,7 @@ export function eventsFromUpdate(
   update: unknown,
   marker?: CompactionMarker,
   mapConfigOptions?: (source: unknown) => ConfigOption[],
+  tools?: ToolNormalizerSpec,
 ): AgentEvent[] {
   const record = obj(update);
   if (!record) return [];
@@ -331,6 +332,9 @@ export function eventsFromUpdate(
         ? handler(record)
         : undefined;
   const vendor = marker?.(record) ?? undefined;
-  if (vendor !== undefined) return [...(generic ?? []), ...vendor];
-  return generic ?? [{ type: 'raw', transport: 'acp', payload: record }];
+  const events =
+    vendor !== undefined
+      ? [...(generic ?? []), ...vendor]
+      : (generic ?? [{ type: 'raw', transport: 'acp', payload: record }]);
+  return events.map((event) => normalizeToolEvent(event, tools));
 }

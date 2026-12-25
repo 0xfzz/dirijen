@@ -11,14 +11,17 @@
  * export default defineAcpAdapter(mySpec);
  * ```
  *
- * Depends only on `@dirijen/protocol/adapter`, like any other wrapper.
+ * Built on `@dirijen/protocol/adapter`, `@dirijen/harness-kit` (shared stdio
+ * JSON-RPC transport), and `@dirijen/platform` (default AdapterCtx binding).
  */
 export { acpCapabilities, defineAcpAdapter } from './define.ts';
 export { modelsFromHandshakeSpec } from './models.ts';
 export type {
   AcpAdapterSpec,
   AcpAttentionSpec,
+  AcpHoldTimeouts,
   AcpModelsSpec,
+  AcpTimeoutsSpec,
   CompactSpec,
   CompactTurnResult,
   ElicitationSpec,

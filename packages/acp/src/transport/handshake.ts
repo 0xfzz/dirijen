@@ -28,18 +28,23 @@ import {
 import type { ModeLaunchSpec } from '../spec.ts';
 import {
   ACP_PROTOCOL_VERSION,
+  type AcpForkSpec,
   type AcpModels,
   type AcpModes,
   asRecord,
+  createConfigAdoption,
   defaultMapConfigOptions,
   mcpServersToAcp,
   modesFromSession,
   type NegotiatedCapabilities,
   negotiatedCapabilities,
   type RpcMessage,
-  thoughtConfigOption,
+  replyErrorMessage,
+  thoughtOptionOffers,
 } from './protocol.ts';
 import type { RpcClient } from './rpc.ts';
+
+export { adoptedConfigOptions } from './protocol.ts';
 
 export interface HandshakeOptions
   extends Pick<RunOptions, 'cwd' | 'resume' | 'fork' | 'model' | 'permissionMode' | 'mcpServers' | 'effort'> {
@@ -51,7 +56,7 @@ export interface HandshakeOptions
    */
   mapConfigOptions?: (source: unknown) => ConfigOption[];
   /** An ACP extension method that branches a session, when the spec declares one. */
-  forkMethod?: { method: string; params: (vars: { session: string; cwd: string }) => unknown };
+  forkMethod?: AcpForkSpec;
   /** Our canonical mode id -> the agent's own mode id. */
   modeMap?: Record<string, string>;
   /** Per-mode CLI launch flags; modes with launch args skip `session/set_mode`. */
@@ -87,9 +92,6 @@ export interface EstablishedSession {
   /** A level was requested but this model advertises no thought option to apply it to. */
   effortUnsupported?: boolean;
 }
-
-const replyErrorMessage = (reply: RpcMessage): string =>
-  String(asRecord(reply.error)?.['message'] ?? JSON.stringify(reply.error));
 
 /** A transport the agent did not advertise MUST NOT be sent: stdio is the baseline. */
 function assertMcpTransports(servers: McpServerSpec[] | undefined, negotiated: NegotiatedCapabilities): void {
@@ -148,7 +150,7 @@ async function openSession(
     }
     const reply = await rpc.request(method, { sessionId: opts.resume, cwd: opts.cwd, mcpServers });
     if (reply.error !== undefined) {
-      const classified = classifyResumeError(replyErrorMessage(reply), opts.resume);
+      const classified = classifyResumeError(replyErrorMessage(reply.error), opts.resume);
       if (classified) throw classified;
     }
     return reply;
@@ -184,7 +186,7 @@ export async function applyModel(
   if (reply.error !== undefined) {
     throw new ModelError(
       'MODEL_REJECTED',
-      `the harness rejected model '${opts.model}': ${replyErrorMessage(reply)}`,
+      `the harness rejected model '${opts.model}': ${replyErrorMessage(reply.error)}`,
     );
   }
   return reply.result;
@@ -212,18 +214,10 @@ export async function applyEffort(
   if (reply.error !== undefined) {
     throw new DirijenError(
       'ADAPTER_FAILED',
-      `the harness rejected thinking/effort level '${effort}': ${replyErrorMessage(reply)}`,
+      `the harness rejected thinking/effort level '${effort}': ${replyErrorMessage(reply.error)}`,
     );
   }
   return reply.result;
-}
-
-/** The mapped options a reply result carries, or `undefined` when it carries none. */
-export function adoptedConfigOptions(
-  source: unknown,
-  map: (source: unknown) => ConfigOption[],
-): ConfigOption[] | undefined {
-  return Array.isArray(asRecord(source)?.['configOptions']) ? map(source) : undefined;
 }
 
 /**
@@ -262,7 +256,7 @@ export async function applyMode(
   if (reply.error !== undefined) {
     throw new DirijenError(
       'ADAPTER_FAILED',
-      `the harness rejected mode '${modeId}': ${replyErrorMessage(reply)}`,
+      `the harness rejected mode '${modeId}': ${replyErrorMessage(reply.error)}`,
     );
   }
 }
@@ -410,15 +404,7 @@ export function establishSessionEffect(
     // option among them is this model's effort setting: its id is what every
     // later effort switch is addressed to, and a model switch may repoint it.
     const map = opts.mapConfigOptions ?? defaultMapConfigOptions;
-    let configOptions = map(reply.result);
-    let thoughtOption = thoughtConfigOption(configOptions);
-    const adopt = (source: unknown): void => {
-      const adopted = adoptedConfigOptions(source, map);
-      if (adopted !== undefined) {
-        configOptions = adopted;
-        thoughtOption = thoughtConfigOption(adopted);
-      }
-    };
+    const adoption = createConfigAdoption(map, map(reply.result));
 
     const modelReply = yield* Effect.tryPromise({
       try: () => applyModel(rpc, opts, sessionId),
@@ -429,15 +415,14 @@ export function establishSessionEffect(
           : new AcpModelRejectedError({ model, cause });
       },
     });
-    adopt(modelReply);
-    if (opts.model !== undefined && adoptedConfigOptions(modelReply, map) === undefined) {
+    const modelAdopted = adoption.adopt(modelReply);
+    if (opts.model !== undefined && modelAdopted === undefined) {
       // The switch answered with no refreshed options (some harnesses answer
       // `{}`): the thought option still in hand describes the PREVIOUS model —
       // its id and levels may not exist on this one. Drop it rather than
       // address the effort switch to a stale option; a later
       // `config_options_update` re-teaches it when the harness sends one.
-      thoughtOption = undefined;
-      configOptions = configOptions.filter((option) => option.category !== 'thought');
+      adoption.dropThought();
     }
 
     // Effort after model: which levels exist is a property of the model just
@@ -448,19 +433,14 @@ export function establishSessionEffect(
     // but the harness rejects still fails setup loudly, in `applyEffort`.
     let effortUnsupported = false;
     if (opts.effort !== undefined) {
-      const offeredLevels = thoughtOption?.choices;
-      const notOffered =
-        offeredLevels !== undefined &&
-        offeredLevels.length > 0 &&
-        !offeredLevels.some((choice) => choice.value === opts.effort);
-      const effortOptionId = thoughtOption?.id;
       const effort = opts.effort;
-      if (effortOptionId !== undefined && !notOffered) {
+      const thoughtOption = adoption.thoughtOption;
+      if (thoughtOption !== undefined && thoughtOptionOffers(thoughtOption, effort)) {
         const effortResult = yield* Effect.tryPromise({
-          try: () => applyEffort(rpc, sessionId, effort, effortOptionId),
+          try: () => applyEffort(rpc, sessionId, effort, thoughtOption.id),
           catch: (cause) => new AcpHandshakeError({ phase: 'effort', cause }),
         });
-        adopt(effortResult);
+        adoption.adopt(effortResult);
       } else {
         effortUnsupported = true;
       }
@@ -474,6 +454,7 @@ export function establishSessionEffect(
       catch: (cause) => new AcpHandshakeError({ phase: 'mode', cause }),
     });
     const rawCurrent = asRecord(result?.['modes'])?.['currentModeId'];
+    const thoughtOption = adoption.thoughtOption;
 
     return {
       sessionId,
@@ -484,7 +465,7 @@ export function establishSessionEffect(
       offeredModes,
       ...(opts.extraModes && opts.extraModes.length > 0 ? { extraModes: opts.extraModes } : {}),
       currentMode: typeof rawCurrent === 'string' ? rawCurrent : undefined,
-      configOptions,
+      configOptions: adoption.options,
       ...(thoughtOption?.id !== undefined ? { thoughtOptionId: thoughtOption.id } : {}),
       effortUnsupported,
     };
