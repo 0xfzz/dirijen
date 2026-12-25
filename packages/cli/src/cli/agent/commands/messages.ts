@@ -2,28 +2,27 @@
  * `dirijen agent send|ask|reply|inbox|channel` commands.
  */
 import { type CoordMessage, channelAddress } from '@dirijen/coordination';
+import { CLI_AGENT_DEFAULTS, CLI_DEFAULTS, CLI_ENV_KEYS } from '../../config.ts';
+import { parseCount, printJson, restPositionals } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
 import {
   clientFor,
   parseJsonObjectFlag,
   parseListFlag,
-  parseNonNegativeInt,
   parseTimeoutMs,
-  printJson,
   printMessageLine,
-  restPositionals,
 } from '../helpers.ts';
 
 export const send: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
   const toFlag = ctx.args.flag('to');
-  const words = restPositionals(ctx, 1);
+  const words = restPositionals(ctx.args, 1);
   const to = toFlag ?? words[0];
   const body = (toFlag !== undefined ? words : words.slice(1)).join(' ');
   if (to === undefined || body.trim() === '') {
     throw new Error('usage: dirijen agent send [<to>] "<text>"');
   }
-  const kind = ctx.args.flag('kind') ?? 'instruction';
+  const kind = ctx.args.flag('kind') ?? CLI_AGENT_DEFAULTS.messageKind;
   const threadId = ctx.args.flag('thread');
   const options = parseListFlag(ctx, 'options');
   const wake = !ctx.args.has('no-wake');
@@ -47,7 +46,7 @@ export const send: AgentCommand = async (ctx) => {
 
 export const ask: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
-  const question = restPositionals(ctx, 1).join(' ');
+  const question = restPositionals(ctx.args, 1).join(' ');
   if (question.trim() === '') throw new Error('usage: dirijen agent ask "<question>"');
   const to = ctx.args.flag('to') ?? 'parent';
   const options = parseListFlag(ctx, 'options');
@@ -63,7 +62,7 @@ export const ask: AgentCommand = async (ctx) => {
     if (ctx.args.has('json')) return printJson(ctx, message);
     return ctx.out(`asked ${message.id}`);
   }
-  const timeoutMs = parseTimeoutMs(ctx, 180);
+  const timeoutMs = parseTimeoutMs(ctx, CLI_DEFAULTS.askTimeoutSeconds, CLI_ENV_KEYS.askTimeoutSeconds);
   const answer = await client.call<CoordMessage | null>('messages.wait', {
     kind: ['answer'],
     replyToId: message.id,
@@ -71,7 +70,7 @@ export const ask: AgentCommand = async (ctx) => {
   });
   if (answer === null) {
     if (ctx.args.has('json')) printJson(ctx, null);
-    process.exitCode = 3;
+    ctx.setExitCode(3);
     return;
   }
   if (ctx.args.has('json')) return printJson(ctx, answer);
@@ -103,20 +102,20 @@ export const inbox: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
   const threadId = ctx.args.flag('thread');
   if (ctx.args.has('wait')) {
-    const timeoutMs = parseTimeoutMs(ctx, 180);
+    const timeoutMs = parseTimeoutMs(ctx, CLI_DEFAULTS.askTimeoutSeconds, CLI_ENV_KEYS.askTimeoutSeconds);
     const message = await client.call<CoordMessage | null>('messages.wait', {
       ...(threadId !== undefined ? { threadId } : {}),
       timeoutMs,
     });
     if (message === null) {
       if (ctx.args.has('json')) printJson(ctx, null);
-      process.exitCode = 3;
+      ctx.setExitCode(3);
       return;
     }
     if (ctx.args.has('json')) return printJson(ctx, message);
     return printMessageLine(ctx, message);
   }
-  const limit = parseNonNegativeInt(ctx.args.flag('limit'), 'limit');
+  const limit = parseCount('limit', ctx.args.flag('limit'));
   const unread = ctx.args.has('unread');
   const messages = await client.call<CoordMessage[]>('messages.inbox', {
     ...(unread ? { status: ['pending'], markDelivered: !ctx.args.has('no-ack') } : {}),
@@ -138,11 +137,11 @@ export const channel: AgentCommand = async (ctx) => {
   const threadId = ctx.args.flag('thread');
 
   if (sub === 'post') {
-    const body = restPositionals(ctx, 3).join(' ');
+    const body = restPositionals(ctx.args, 3).join(' ');
     if (body.trim() === '') {
       throw new Error('usage: dirijen agent channel post <name> "<text>"');
     }
-    const kind = ctx.args.flag('kind') ?? 'notice';
+    const kind = ctx.args.flag('kind') ?? CLI_AGENT_DEFAULTS.channelKind;
     const meta = parseJsonObjectFlag(ctx, 'meta');
     const msg = await client.call<CoordMessage>('messages.send', {
       to,
@@ -159,9 +158,9 @@ export const channel: AgentCommand = async (ctx) => {
   if (sub !== 'read') {
     throw new Error(`unknown channel subcommand '${sub}' (expected post|read)`);
   }
-  const afterSeq = parseNonNegativeInt(ctx.args.flag('after-seq'), 'after-seq');
+  const afterSeq = parseCount('after-seq', ctx.args.flag('after-seq'));
   if (ctx.args.has('wait')) {
-    const timeoutMs = parseTimeoutMs(ctx, 180);
+    const timeoutMs = parseTimeoutMs(ctx, CLI_DEFAULTS.askTimeoutSeconds, CLI_ENV_KEYS.askTimeoutSeconds);
     const msg = await client.call<CoordMessage | null>('messages.wait', {
       to,
       ...(afterSeq !== undefined ? { afterSeq } : {}),
@@ -170,14 +169,14 @@ export const channel: AgentCommand = async (ctx) => {
     });
     if (msg === null) {
       if (ctx.args.has('json')) printJson(ctx, null);
-      process.exitCode = 3;
+      ctx.setExitCode(3);
       return;
     }
     if (ctx.args.has('json')) return printJson(ctx, msg);
     return printMessageLine(ctx, msg);
   }
 
-  const limit = parseNonNegativeInt(ctx.args.flag('limit'), 'limit');
+  const limit = parseCount('limit', ctx.args.flag('limit'));
   const messages = await client.call<CoordMessage[]>('messages.inbox', {
     to,
     ...(afterSeq !== undefined ? { afterSeq } : {}),

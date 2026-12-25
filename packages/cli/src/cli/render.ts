@@ -1,17 +1,9 @@
 /**
- * Pure CLI rendering and input-parsing helpers (sourced by `cli/commands.ts`):
- * relative ages, transcript line rendering (`text`/`compact`/`markdown`), search
- * hits, view/line/attention flag validation. No runtime or host I/O.
+ * Pure CLI rendering helpers (sourced by `cli/commands.ts`): relative ages,
+ * transcript line rendering (`text`/`compact`/`markdown`), and search hits.
+ * Input parsing lives in `cli/parsing.ts`. No runtime or host I/O.
  */
-import {
-  ATTENTION_KINDS,
-  type AttentionKind,
-  type Message,
-  type SessionSearchHit,
-  type SessionViewKind,
-} from '@dirijen/protocol';
-
-export const VIEW_KINDS: readonly SessionViewKind[] = ['full', 'brief', 'adaptive', 'transposed'];
+import type { Message, SessionSearchHit } from '@dirijen/protocol';
 
 export type TruncateFn = (text: string, maxLen: number) => string;
 
@@ -26,40 +18,6 @@ export function relativeAge(updatedAt: number, now: number = Date.now()): string
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
   return `${Math.floor(days / 7)}w ago`;
-}
-
-/** A `--flag <n>` count, validated before any runtime is opened. */
-export function parseCount(flag: string, value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 0) {
-    throw new Error(`--${flag} must be a non-negative integer, got '${value}'`);
-  }
-  return count;
-}
-
-export function parseLineRange(raw: string | undefined): { start: number; end: number } | undefined {
-  if (raw === undefined) return undefined;
-  const match = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(raw);
-  if (!match) throw new Error(`--lines must be a line or range like 10-20 (got '${raw}')`);
-  const start = Number(match[1]);
-  const end = match[2] !== undefined ? Number(match[2]) : start;
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
-    throw new Error(`--lines must be a positive line range (got '${raw}')`);
-  }
-  return { start, end };
-}
-
-export function parseViewKind(raw: string | undefined, fallback: SessionViewKind): SessionViewKind {
-  if (raw === undefined) return fallback;
-  if ((VIEW_KINDS as readonly string[]).includes(raw)) return raw as SessionViewKind;
-  throw new Error(`--view must be one of: ${VIEW_KINDS.join(', ')} (got '${raw}')`);
-}
-
-export function parseAttentionKind(value: string | undefined): AttentionKind | undefined {
-  if (value === undefined) return undefined;
-  if ((ATTENTION_KINDS as readonly string[]).includes(value)) return value as AttentionKind;
-  throw new Error(`unknown attention kind '${value}' (expected: ${ATTENTION_KINDS.join(', ')})`);
 }
 
 type ToolCallBlock = Extract<Message['blocks'][number], { type: 'tool_call' }>;

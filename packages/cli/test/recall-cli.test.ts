@@ -17,6 +17,7 @@ import {
   skillsSourceDir,
 } from '../src/cli/commands.ts';
 import { loadReadOnlyAdapters } from '../src/cli/wrappers.ts';
+import { fakeCliPorts } from './fake-cli-ports.ts';
 
 interface FakeHit {
   sessionId: string;
@@ -125,10 +126,12 @@ function fakeCtx(argv: readonly string[], dirijen: Dirijen, opts: { forbidLoader
   const lines: string[] = [];
   const runtime = { readOnly: false, writable: false, loaders: 0 };
   const ctx: CliContext = {
+    ...fakeCliPorts({
+      out: (line) => {
+        lines.push(line);
+      },
+    }),
     args: parseArgs(argv),
-    out: (line) => {
-      lines.push(line);
-    },
     withRuntime: async (fn) => {
       runtime.writable = true;
       await fn(dirijen);
@@ -349,7 +352,8 @@ test('read — --format markdown and --max-chars on text output', async () => {
 test('skills install — copies the canonical skills to a temp dir and overwrites stale copies', async () => {
   const target = await mkdtemp(join(tmpdir(), 'dirijen-cli-skills-'));
   try {
-    assert.ok(skillsSourceDir().endsWith(join('.agents', 'skills')));
+    assert.ok(skillsSourceDir().endsWith(join('src', 'skills')));
+    assert.doesNotMatch(skillsSourceDir(), /[\\/]\.agents[\\/]skills$/);
     const installed = await installSkills({ targetDir: target });
     assert.deepEqual(installed, [
       join(target, 'dirijen-recall', 'SKILL.md'),

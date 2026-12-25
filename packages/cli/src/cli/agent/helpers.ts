@@ -1,26 +1,19 @@
 /**
  * Shared CLI helpers for the `dirijen agent` subcommands.
  */
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
 import type { CoordClient, CoordEvent, CoordMessage } from '@dirijen/coordination';
-import {
-  CoordError,
-  createCoordClient,
-  pingCoordHost,
-  readCoordHostDescriptor,
-  readCoordToken,
-} from '@dirijen/coordination';
+import { CoordError } from '@dirijen/coordination';
 import type { CliContext } from '../commands.ts';
+import { resolveCliConfig, resolveCliTimeoutMs } from '../config.ts';
+import { parseJsonObjectFlagValue } from '../parsing.ts';
 import {
   type CoordErrorCodeLike,
   exitCodeFor as exitCodeForRule,
-  inferTransport as inferTransportRule,
-  parseJsonObjectFlagValue,
-  parseTimeoutMsRaw,
   isParticipantEnv as participantEnv,
   pendingAskSummary,
-  resolveStateDir,
+  planDaemonBootstrap,
+  planEnvClient,
+  planLocalClient,
   splitListValues,
 } from './rules.ts';
 
@@ -29,18 +22,27 @@ export {
   COORD_EXIT_CODE,
   guideRole,
   messageOptionPairs,
-  parseNonNegativeInt,
   pendingAskForParticipant,
   pendingAskSummary,
   replyCommandFor,
 } from './rules.ts';
 
 export function stateDirFor(ctx: CliContext): string {
-  return resolveStateDir(ctx.args.flag('state-dir'), process.env['DIRIJEN_STATE_DIR'], homedir());
+  return resolveCliConfig({
+    args: ctx.args,
+    env: ctx.env,
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+  }).stateDir;
 }
 
-export function parseTimeoutMs(ctx: CliContext, fallbackSeconds: number): number {
-  return parseTimeoutMsRaw(ctx.args.flag('timeout'), fallbackSeconds);
+export function parseTimeoutMs(ctx: CliContext, fallbackSeconds: number, envKey?: string): number {
+  return resolveCliTimeoutMs({
+    flagRaw: ctx.args.flag('timeout'),
+    env: ctx.env,
+    fallbackSeconds,
+    ...(envKey !== undefined ? { envKey } : {}),
+  });
 }
 
 export function parseListFlag(ctx: CliContext, flag: string): string[] | undefined {
@@ -52,22 +54,6 @@ export function parseJsonObjectFlag(ctx: CliContext, flag: string): Record<strin
   if (result === undefined) return undefined;
   if (!result.ok) throw new CoordError('INVALID_STATE', result.error);
   return result.value;
-}
-
-export function restPositionals(ctx: CliContext, startIndex: number): string[] {
-  const words: string[] = [];
-  for (
-    let index = startIndex, value = ctx.args.positional(index);
-    value !== undefined;
-    index += 1, value = ctx.args.positional(index)
-  ) {
-    words.push(value);
-  }
-  return words;
-}
-
-export function printJson(ctx: CliContext, value: unknown): void {
-  ctx.out(JSON.stringify(value, null, 2));
 }
 
 export function printPendingAskHint(ctx: CliContext, message: CoordMessage): void {
@@ -97,25 +83,37 @@ export function printMessageLine(ctx: CliContext, message: CoordMessage): void {
 }
 
 export async function ensureCoordinatorHost(ctx: CliContext): Promise<void> {
-  const stateDir = stateDirFor(ctx);
-  if (await pingCoordHost(stateDir, 500)) return;
-  const entry = process.argv[1];
-  if (entry === undefined) {
+  const config = resolveCliConfig({
+    args: ctx.args,
+    env: ctx.env,
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+  });
+  const stateDir = config.stateDir;
+  const daemon = config.daemon;
+  const plan = planDaemonBootstrap({
+    pingOk: await ctx.coordHost.ping(stateDir, daemon.readyTimeoutMs),
+    entryPath: ctx.entryPath,
+    stateDir,
+    adapterSpecs: ctx.args.all('adapter'),
+    readyTimeoutMs: daemon.readyTimeoutMs,
+    pollTimeoutMs: daemon.pollTimeoutMs,
+    startAttempts: daemon.startAttempts,
+    pollIntervalMs: daemon.pollIntervalMs,
+  });
+  if (plan.kind === 'ready') return;
+  if (plan.kind === 'missing_entry') {
     throw new Error('cannot auto-start coordination broker: CLI entry path is unknown');
   }
-  const adapterArgs = ctx.args.all('adapter').flatMap((spec) => ['--adapter', spec]);
-  const child = spawn(process.execPath, [entry, 'agent', '--state-dir', stateDir, ...adapterArgs, 'daemon'], {
-    detached: true,
-    stdio: 'ignore',
-    cwd: process.cwd(),
-    env: process.env,
+  await ctx.spawnDaemon({
+    execPath: ctx.execPath,
+    argv: plan.argv,
+    cwd: ctx.cwd,
+    env: ctx.env,
   });
-  child.unref();
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    await new Promise<void>((done) => {
-      setTimeout(done, 30);
-    });
-    if (await pingCoordHost(stateDir, 300)) {
+  for (let attempt = 0; attempt < plan.attempts; attempt += 1) {
+    await ctx.sleep(plan.pollMs);
+    if (await ctx.coordHost.ping(stateDir, plan.pollTimeoutMs)) {
       return;
     }
   }
@@ -123,34 +121,27 @@ export async function ensureCoordinatorHost(ctx: CliContext): Promise<void> {
 }
 
 export async function clientFor(ctx: CliContext): Promise<CoordClient> {
-  const envEndpoint = process.env['DIRIJEN_AGENT_ENDPOINT']?.trim();
-  const envToken = process.env['DIRIJEN_AGENT_TOKEN']?.trim();
-  if (envEndpoint !== undefined && envEndpoint !== '') {
-    if (envToken === undefined || envToken === '') {
-      throw new CoordError('UNAUTHORISED', 'DIRIJEN_AGENT_ENDPOINT is set without DIRIJEN_AGENT_TOKEN');
-    }
-    return createCoordClient({
-      endpoint: envEndpoint,
-      transport: inferTransportRule(envEndpoint),
-      token: envToken,
-    });
+  const envPlan = planEnvClient(ctx.env);
+  if (envPlan.kind === 'invalid') {
+    throw new CoordError('UNAUTHORISED', envPlan.message);
+  }
+  if (envPlan.kind === 'configured') {
+    return ctx.coordClientFactory(envPlan.config);
   }
   await ensureCoordinatorHost(ctx);
   const stateDir = stateDirFor(ctx);
-  const descriptor = readCoordHostDescriptor(stateDir);
-  const token = readCoordToken(stateDir);
-  if (descriptor === null || token === null) {
+  const localPlan = planLocalClient(
+    ctx.coordHost.readDescriptor(stateDir),
+    ctx.coordHost.readToken(stateDir),
+  );
+  if (localPlan.kind === 'missing') {
     throw new CoordError(
       'UNAUTHORISED',
       'no coordination host is running',
       'Run `dirijen agent daemon` or start dirijen-web.',
     );
   }
-  return createCoordClient({
-    endpoint: descriptor.endpoint,
-    transport: descriptor.transport,
-    token,
-  });
+  return ctx.coordClientFactory(localPlan.config);
 }
 
 export function exitCodeFor(error: CoordError): number {
@@ -159,6 +150,6 @@ export function exitCodeFor(error: CoordError): number {
 
 export type AgentCommand = (ctx: CliContext) => Promise<void>;
 
-export function isParticipantEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isParticipantEnv(env: Record<string, string | undefined>): boolean {
   return participantEnv(env);
 }

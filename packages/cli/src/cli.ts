@@ -12,46 +12,109 @@
  * pays for it, so state-only commands (`recall`, `sessions`, `read`,
  * `attention`, `skills`) work with no wrapper configured
  * at all — and read-only ones work while another process holds the state lock.
+ *
+ * This file is also the single OS adapter for `CliContext`: process/env/cwd,
+ * clock/sleep, child-process daemon launch and signal handling are bound here
+ * once; commands only see the injected ports.
  */
-import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import {
+  createCoordClient,
+  isPidAlive,
+  pingCoordHost,
+  readCoordHostDescriptor,
+  readCoordToken,
+} from '@dirijen/coordination';
+import { resolveHomeDir } from '@dirijen/platform/env';
+import { nodeFileSystem, readFileSync } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
 import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
+import { startCoordDaemon } from './cli/agent/daemon-host.ts';
 import { parseArgs } from './cli/args.ts';
-import { type CliContext, COMMANDS, HELP } from './cli/commands.ts';
-import { lookupCommand } from './cli/registry.ts';
-import {
-  loadReadOnlyAdapters,
-  loadWrappers as loadWrapperModules,
-  type Wrappers,
-  wrapperSpecifiers,
-} from './cli/wrappers.ts';
+import { type CliContext, COMMAND_DESCRIPTOR_TABLE, HELP } from './cli/commands.ts';
+import { resolveCliConfig } from './cli/config.ts';
+import { lookupCommand, runtimePolicyFor } from './cli/registry.ts';
+import { loadReadOnlyAdapters, loadWrappers as loadWrapperModules, type Wrappers } from './cli/wrappers.ts';
 import { readPolicyRules } from './run-once.ts';
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  const stateDirArg = args.flag('state-dir');
-  const stateDir = stateDirArg !== undefined ? resolve(stateDirArg) : undefined;
+function createOsContext(args: ReturnType<typeof parseArgs>): CliContext {
+  const argv = process.argv;
+  const env = process.env;
+  const cwd = process.cwd();
+  const homeDir = resolveHomeDir(env);
+  const config = resolveCliConfig({ args, env, cwd, homeDir });
+  const stateDir = config.stateDir;
+  const readOnlyStateDir =
+    config.stateDirs.candidates.find((candidate) =>
+      nodeFileSystem.existsSync(join(candidate, 'dirijen.db')),
+    ) ?? stateDir;
 
   let wrappersPromise: Promise<Wrappers> | undefined;
   let loadedWrappers: Wrappers | undefined;
   const loadWrappersOnce = (): Promise<Wrappers> => {
-    wrappersPromise ??= loadWrapperModules(
-      wrapperSpecifiers(args.all('adapter'), process.env['DIRIJEN_ADAPTERS']),
-    ).then((wrappers) => {
+    wrappersPromise ??= loadWrapperModules(config.adapters, cwd).then((wrappers) => {
       loadedWrappers = wrappers;
       return wrappers;
     });
     return wrappersPromise;
   };
 
-  const ctx: CliContext = {
+  return {
     args,
+    cwd,
+    env,
+    homeDir,
+    execPath: process.execPath,
+    ...(argv[1] !== undefined ? { entryPath: argv[1] } : {}),
     out: (line) => console.log(line),
+    stderr: (text) => {
+      process.stderr.write(text);
+    },
+    setExitCode: (code) => {
+      process.exitCode = code;
+    },
+    readStdin: () => readFileSync(0, 'utf8'),
+    now: () => Date.now(),
+    sleep: (ms) =>
+      new Promise<void>((done) => {
+        setTimeout(done, ms);
+      }),
+    coordClientFactory: (options) => createCoordClient(options),
+    spawnDaemon: (request) => {
+      const child = spawn(request.execPath, [...request.argv], {
+        detached: true,
+        stdio: 'ignore',
+        cwd: request.cwd,
+        env: { ...request.env },
+      });
+      child.unref();
+    },
+    killProcess: (pid, signal = 'SIGTERM') => {
+      process.kill(pid, signal);
+    },
+    waitForShutdownSignal: () =>
+      new Promise<void>((done) => {
+        const finish = (): void => {
+          process.off('SIGTERM', finish);
+          process.off('SIGINT', finish);
+          done();
+        };
+        process.once('SIGTERM', finish);
+        process.once('SIGINT', finish);
+      }),
+    coordHost: {
+      readDescriptor: (dir) => readCoordHostDescriptor(dir),
+      readToken: (dir) => readCoordToken(dir),
+      ping: (dir, timeoutMs) => pingCoordHost(dir, timeoutMs),
+      isPidAlive: (pid) => isPidAlive(pid),
+    },
+    startCoordDaemon: (request) => startCoordDaemon(request),
     loadWrappers: loadWrappersOnce,
     async withRuntime(fn) {
       const dirijen = await createDirijen({
         ...(loadedWrappers ?? {}),
-        ...(stateDir !== undefined ? { stateDir } : {}),
+        stateDir,
       });
       try {
         const policyFile = args.flag('policy');
@@ -62,20 +125,23 @@ async function main(): Promise<void> {
       }
     },
     async withReadOnlyRuntime(fn) {
-      const needsAdapters =
-        args.command === 'read' ||
-        args.command === 'recall' ||
-        (args.command === 'sessions' && args.positional(0) === 'search');
-      const adapters = needsAdapters
-        ? await loadReadOnlyAdapters({
-            explicitSpecifiers: wrapperSpecifiers(args.all('adapter'), process.env['DIRIJEN_ADAPTERS']),
-            cwd: process.cwd(),
-            ...(process.argv[1] !== undefined ? { cliEntryPath: process.argv[1] } : {}),
-          })
-        : [];
+      const descriptor = lookupCommand(COMMAND_DESCRIPTOR_TABLE, args.command);
+      const policy =
+        descriptor !== undefined
+          ? runtimePolicyFor(descriptor, args)
+          : { readOnly: false, needsAdapters: false };
+      const adapters =
+        policy.readOnly && policy.needsAdapters
+          ? await loadReadOnlyAdapters({
+              explicitSpecifiers: config.adapters,
+              cwd,
+              home: homeDir,
+              ...(argv[1] !== undefined ? { cliEntryPath: argv[1] } : {}),
+            })
+          : [];
       const dirijen = await createDirijenReadOnly({
         ...(adapters.length > 0 ? { adapters } : {}),
-        ...(stateDir !== undefined ? { stateDir } : {}),
+        stateDir: readOnlyStateDir,
       });
       try {
         await fn(dirijen);
@@ -84,13 +150,29 @@ async function main(): Promise<void> {
       }
     },
   };
-  const command = lookupCommand(COMMANDS, args.command);
-  if (!command) return ctx.out(HELP);
-  await command(ctx);
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  const ctx = createOsContext(args);
+  try {
+    if (args.has('help') && args.command !== 'agent') {
+      ctx.out(HELP);
+      return;
+    }
+    const command = lookupCommand(COMMAND_DESCRIPTOR_TABLE, args.command);
+    if (!command) {
+      ctx.out(HELP);
+      return;
+    }
+    await command.run(ctx);
+  } catch (error) {
+    ctx.stderr(`dirijen: ${errorMessage(error)}\n`);
+    ctx.setExitCode(1);
+  }
 }
 
 main().catch((error: unknown) => {
-  const message = errorMessage(error);
-  process.stderr.write(`dirijen: ${message}\n`);
+  process.stderr.write(`dirijen: ${errorMessage(error)}\n`);
   process.exitCode = 1;
 });

@@ -3,17 +3,16 @@
  */
 
 import type { CoordMessage, Participant, WaitResult } from '@dirijen/coordination';
-import { readFileSync } from '@dirijen/platform/fs';
+import { CLI_AGENT_DEFAULTS, CLI_DEFAULTS, CLI_ENV_KEYS } from '../../config.ts';
+import { parseCount, printJson } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
 import {
   clientFor,
   isParticipantEnv,
   parseJsonObjectFlag,
   parseListFlag,
-  parseNonNegativeInt,
   parseTimeoutMs,
   pendingAskForParticipant,
-  printJson,
 } from '../helpers.ts';
 
 export const spawnCmd: AgentCommand = async (ctx) => {
@@ -29,22 +28,22 @@ export const spawnCmd: AgentCommand = async (ctx) => {
   const rootId = ctx.args.flag('root');
   const parentId = ctx.args.flag('parent');
   const parentSessionId =
-    parentId === undefined && !isParticipantEnv() ? process.env['DIRIJEN_SESSION_ID'] : undefined;
+    parentId === undefined && !isParticipantEnv(ctx.env) ? ctx.env['DIRIJEN_SESSION_ID'] : undefined;
   const effort = ctx.args.flag('effort');
   const permissionMode = ctx.args.flag('permission');
-  const workspaceMode = ctx.args.flag('workspace') ?? 'shared';
+  const workspaceMode = ctx.args.flag('workspace') ?? CLI_AGENT_DEFAULTS.workspaceMode;
   const includeDirty = ctx.args.has('include-dirty');
   const allowSpawn = ctx.args.has('allow-spawn');
   const explicitSettle = ctx.args.has('explicit-settle');
   const wakeParent = ctx.args.has('wake-parent');
-  const cwd = ctx.args.flag('cwd') ?? process.cwd();
+  const cwd = ctx.args.flag('cwd') ?? ctx.cwd;
   const excludeProfiles = parseListFlag(ctx, 'exclude');
   const idempotencyKey = ctx.args.flag('idempotency-key');
   const meta = parseJsonObjectFlag(ctx, 'meta');
-  const maxTurns = parseNonNegativeInt(ctx.args.flag('max-turns'), 'max-turns');
-  const maxConcurrent = parseNonNegativeInt(ctx.args.flag('max-concurrent'), 'max-concurrent');
-  const maxDepth = parseNonNegativeInt(ctx.args.flag('max-depth'), 'max-depth');
-  const turnTimeoutSeconds = parseNonNegativeInt(ctx.args.flag('turn-timeout'), 'turn-timeout');
+  const maxTurns = parseCount('max-turns', ctx.args.flag('max-turns'));
+  const maxConcurrent = parseCount('max-concurrent', ctx.args.flag('max-concurrent'));
+  const maxDepth = parseCount('max-depth', ctx.args.flag('max-depth'));
+  const turnTimeoutSeconds = parseCount('turn-timeout', ctx.args.flag('turn-timeout'));
   const baseRef = ctx.args.flag('base-ref');
   const fromParticipantId = ctx.args.flag('from-participant');
   const dependsOn = parseListFlag(ctx, 'depends-on');
@@ -54,7 +53,7 @@ export const spawnCmd: AgentCommand = async (ctx) => {
   const deferPrompt = ctx.args.has('defer');
   let brief = ctx.args.flag('task') ?? '';
   if (ctx.args.has('task-stdin')) {
-    brief = readFileSync(0, 'utf8');
+    brief = ctx.readStdin();
   }
   if (!role || (!deferPrompt && brief.trim() === '')) {
     throw new Error(
@@ -123,7 +122,7 @@ export const spawnCmd: AgentCommand = async (ctx) => {
   });
 
   if (ctx.args.has('wait')) {
-    const timeoutMs = parseTimeoutMs(ctx, 300);
+    const timeoutMs = parseTimeoutMs(ctx, CLI_DEFAULTS.waitTimeoutSeconds, CLI_ENV_KEYS.waitTimeoutSeconds);
     await client.call<WaitResult>('wait', {
       afterSeq: 0,
       rootId: participant.rootId,

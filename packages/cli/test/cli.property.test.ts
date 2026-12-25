@@ -31,6 +31,7 @@ import {
   runConformance as reExportedConformance,
   runOnce,
 } from '../src/index.ts';
+import { fakeCliPorts } from './fake-cli-ports.ts';
 import { fcParams } from './setup-fc.ts';
 
 function fakeAdapter(
@@ -173,8 +174,10 @@ function makeCtx(
 } {
   const out: string[] = [];
   const ctx: CliContext = {
+    ...fakeCliPorts({
+      out: (line) => out.push(line),
+    }),
     args: parseArgs(argv),
-    out: (line) => out.push(line),
     withRuntime: async (fn) => fn(dirijen),
     ...extra,
   };
@@ -431,7 +434,6 @@ test('loadWrappers handles package.json exports, fallbacks, escaping entries, fa
 
 test('CLI commands cover adapters, run, models, model, recall/sessions, read, attention, answer, conformance, skills, and policy', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-cmds-'));
-  const origExitCode = process.exitCode;
   try {
     // adapters: empty & detailed
     {
@@ -502,26 +504,22 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
         /usage: dirijen run/,
       );
       const adapter = fakeAdapter({ id: 'run-a' });
-      const origStateDirEnv = process.env['DIRIJEN_STATE_DIR'];
-      process.env['DIRIJEN_STATE_DIR'] = join(dir, 'run-cmd-state');
-      try {
-        const rText = makeCtx(['run', 'run-a', 'hi'], stub, {
-          loadWrappers: async () => ({ adapters: [adapter] }),
-        });
-        await COMMANDS['run']?.(rText.ctx);
-        assert.equal(rText.out[0], 'hello from fake');
+      const runEnv = { DIRIJEN_STATE_DIR: join(dir, 'run-cmd-state') };
+      const rText = makeCtx(['run', 'run-a', 'hi'], stub, {
+        env: runEnv,
+        loadWrappers: async () => ({ adapters: [adapter] }),
+      });
+      await COMMANDS['run']?.(rText.ctx);
+      assert.equal(rText.out[0], 'hello from fake');
 
-        const rJson = makeCtx(['run', 'run-a', 'hi', '--json', '--cwd', dir], stub, {
-          wrappers: { adapters: [adapter] },
-        });
-        await COMMANDS['run']?.(rJson.ctx);
-        const parsed = JSON.parse(rJson.out[0] ?? '{}');
-        assert.equal(parsed.text, 'hello from fake');
-        assert.equal(parsed.stopReason, 'end_turn');
-      } finally {
-        if (origStateDirEnv === undefined) delete process.env['DIRIJEN_STATE_DIR'];
-        else process.env['DIRIJEN_STATE_DIR'] = origStateDirEnv;
-      }
+      const rJson = makeCtx(['run', 'run-a', 'hi', '--json', '--cwd', dir], stub, {
+        env: runEnv,
+        wrappers: { adapters: [adapter] },
+      });
+      await COMMANDS['run']?.(rJson.ctx);
+      const parsed = JSON.parse(rJson.out[0] ?? '{}');
+      assert.equal(parsed.text, 'hello from fake');
+      assert.equal(parsed.stopReason, 'end_turn');
     }
 
     // models
@@ -779,14 +777,20 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
       const c3 = await runConformance(stubFail, 'bad3');
       assert.match(c3[0]?.detail ?? '', /not probed/);
 
-      const rFail = makeCtx(['conformance', 'bad1'], stubFail);
+      const exitCodes: number[] = [];
+      const rFail = makeCtx(['conformance', 'bad1'], stubFail, {
+        setExitCode: (code) => exitCodes.push(code),
+      });
       await COMMANDS['conformance']?.(rFail.ctx);
-      assert.equal(process.exitCode, 1);
-      process.exitCode = origExitCode ?? 0;
+      assert.deepEqual(exitCodes, [1]);
       assert.match(rFail.out.join('\n'), /FAIL C1/);
 
-      const rPass = makeCtx(['conformance', 'ok'], makeDirijenStub());
+      const passExitCodes: number[] = [];
+      const rPass = makeCtx(['conformance', 'ok'], makeDirijenStub(), {
+        setExitCode: (code) => passExitCodes.push(code),
+      });
       await COMMANDS['conformance']?.(rPass.ctx);
+      assert.deepEqual(passExitCodes, []);
       assert.match(rPass.out.join('\n'), /ok\s+C1/);
     }
 
@@ -802,21 +806,17 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
       assert.match(globalInstalled[0] ?? '', /home-skills\/\.agents\/skills\/dirijen-recall\/SKILL\.md$/);
       assert.match(globalInstalled[1] ?? '', /home-skills\/\.agents\/skills\/dirijen-agent\/SKILL\.md$/);
 
-      const origCwd = process.cwd();
       const localCwd = join(dir, 'local-skills-cwd');
       await mkdir(localCwd);
-      process.chdir(localCwd);
-      try {
-        const rInstallText = makeCtx(['skills', 'install'], stub);
-        await COMMANDS['skills']?.(rInstallText.ctx);
-        assert.match(rInstallText.out[0] ?? '', /dirijen-recall\/SKILL\.md$/);
+      const localPorts = { cwd: localCwd, homeDir: join(dir, 'local-home') };
+      const rInstallText = makeCtx(['skills', 'install'], stub, localPorts);
+      await COMMANDS['skills']?.(rInstallText.ctx);
+      assert.match(rInstallText.out[0] ?? '', /dirijen-recall\/SKILL\.md$/);
+      assert.equal(rInstallText.out[0], join(localCwd, '.agents', 'skills', 'dirijen-recall', 'SKILL.md'));
 
-        const rInstallJson = makeCtx(['skills', 'install', '--json'], stub);
-        await COMMANDS['skills']?.(rInstallJson.ctx);
-        assert.equal(JSON.parse(rInstallJson.out[0] ?? '{}').installed.length, 2);
-      } finally {
-        process.chdir(origCwd);
-      }
+      const rInstallJson = makeCtx(['skills', 'install', '--json'], stub, localPorts);
+      await COMMANDS['skills']?.(rInstallJson.ctx);
+      assert.equal(JSON.parse(rInstallJson.out[0] ?? '{}').installed.length, 2);
 
       await assert.rejects(
         () => installSkills({ sourceDir: join(dir, 'missing-skills'), targetDir: join(dir, 't') }),
@@ -844,7 +844,6 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
       assert.equal(rExplain.out[0], 'allow  (matched rule)');
     }
   } finally {
-    process.exitCode = origExitCode ?? 0;
     await rm(dir, { recursive: true, force: true });
   }
 });

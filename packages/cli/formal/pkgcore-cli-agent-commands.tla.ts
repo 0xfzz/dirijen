@@ -4,35 +4,43 @@
  * `@dirijen/coordination` (whose root imports `node:crypto`) and runtime
  * loading, so TLA-ts cannot import them directly:
  *   `cli/agent/commands/catalog.ts`, `daemon.ts`, `events.ts`, `messages.ts`,
- *   `participants.ts`, `runs.ts`, `spawn.ts`, `state.ts`.
- * The pure flag/validation helpers and channel address builder are NOT
- * mirrored: this model imports them directly from
- * `cli/agent/rules.ts` and `coordination/src/address.ts` (pure submodules
- * that TLA-ts can load; the coordination barrel is blocked by `node:crypto`).
+ *   `participants.ts`, `runs.ts`, `spawn.ts`, `state.ts`, plus the injected
+ *   client-resolution and daemon-bootstrap plans in `cli/agent/helpers.ts`.
+ * The pure flag/validation, endpoint-auth, local-descriptor, daemon-spawn and
+ * channel address helpers are NOT mirrored: this model imports them directly
+ * from `cli/parsing.ts`, `cli/agent/rules.ts` and `coordination/src/address.ts`
+ * (pure submodules that TLA-ts can load; the coordination barrel is blocked by
+ * `node:crypto`).
  *
  * State: `lastCase` selects a scenario; `caseHolds` records its evaluation.
  * Bounds: fixed literal arg/flag/env fixtures, representative subcommands and
  * one fake participant/message/run per branch; no live coordination host.
  * No constraints or symmetry reductions.
- * Exclusions: real socket/daemon/process/FS I/O (`clientFor`,
- * `ensureCoordinatorHost`, `daemon` service lifecycle, `loadReadOnlyAdapters`,
- * `readFileSync(0)`), `coord` service behavior, exact human output layout,
- * `--wait` timing/timers, dynamic `process.cwd()`/`process.env` host reads
- * (fixtures supply cwd/env inputs), and error-text wording beyond usage/error
- * class checks. Output formatting helpers are covered directly in
- * `pkgcore-cli-rules.tla.ts`.
+ * Exclusions: real socket/daemon/process/FS I/O (`clientFor` effects,
+ * `ensureCoordinatorHost` effects, `daemon` service lifecycle,
+ * `loadReadOnlyAdapters`, `readFileSync(0)`), `coord` service behavior, exact
+ * human output layout, `--wait` timing/timers, strict argv/per-command option
+ * parsing (modeled in `args.tla.ts`), and error-text wording beyond
+ * usage/error class checks. Injected cwd/env/clock/client/daemon ports are
+ * modeled through the pure plan helpers; output formatting helpers are covered
+ * directly in `pkgcore-cli-rules.tla.ts`.
  */
 
 import { channelAddress } from '../../coordination/src/address.ts';
 import {
+  daemonSpawnArgv,
   isParticipantEnv,
-  parseJsonObjectFlagValue,
-  parseNonNegativeInt,
-  parseTimeoutMsRaw,
+  planDaemonBootstrap,
+  planEnvClient,
+  planLocalClient,
   splitListValues,
 } from '../src/cli/agent/rules.ts';
+import { CLI_DEFAULTS, CLI_ENV_KEYS, resolveCliTimeoutMs } from '../src/cli/config.ts';
+import { parseCount, parseJsonObjectFlagValue } from '../src/cli/parsing.ts';
 
 type CaseId =
+  | 'agent_client_resolution'
+  | 'daemon_bootstrap_plan'
   | 'catalog_validation'
   | 'catalog_dispatch'
   | 'daemon_status_stop'
@@ -55,7 +63,7 @@ type FlagMap = Record<string, string | undefined>;
 
 const nonNegativeInt = (raw: string | undefined, flag: string): number | undefined | 'error' => {
   try {
-    return parseNonNegativeInt(raw, flag);
+    return parseCount(flag, raw);
   } catch {
     return 'error';
   }
@@ -72,9 +80,19 @@ const parseJsonObject = (
 
 const listFlag = (values: readonly string[]): string[] | undefined => splitListValues(values);
 
-const timeoutMs = (raw: string | undefined, fallbackSeconds: number): number | 'error' => {
+const timeoutMs = (
+  raw: string | undefined,
+  fallbackSeconds: number,
+  env: Record<string, string | undefined> = {},
+  envKey?: string,
+): number | 'error' => {
   try {
-    return parseTimeoutMsRaw(raw, fallbackSeconds);
+    return resolveCliTimeoutMs({
+      ...(raw !== undefined ? { flagRaw: raw } : {}),
+      env,
+      fallbackSeconds,
+      ...(envKey !== undefined ? { envKey } : {}),
+    });
   } catch {
     return 'error';
   }
@@ -378,6 +396,68 @@ const sendArgs = (
 };
 
 const evaluate = async (id: CaseId): Promise<boolean> => {
+  if (id === 'agent_client_resolution') {
+    if (planEnvClient({}).kind !== 'local') return false;
+    if (planEnvClient({ DIRIJEN_AGENT_ENDPOINT: '   ', DIRIJEN_AGENT_TOKEN: 'tok' }).kind !== 'local') {
+      return false;
+    }
+    const missingToken = planEnvClient({
+      DIRIJEN_AGENT_ENDPOINT: ' /tmp/sock ',
+      DIRIJEN_AGENT_TOKEN: '   ',
+    });
+    if (missingToken.kind !== 'invalid') return false;
+    if (!missingToken.message.includes('DIRIJEN_AGENT_TOKEN')) return false;
+    const tcp = planEnvClient({
+      DIRIJEN_AGENT_ENDPOINT: ' tcp://host:9000 ',
+      DIRIJEN_AGENT_TOKEN: ' scoped ',
+    });
+    if (tcp.kind !== 'configured') return false;
+    if (tcp.config.endpoint !== 'tcp://host:9000' || tcp.config.token !== 'scoped') return false;
+    if (tcp.config.transport !== 'tcp') return false;
+    const unix = planEnvClient({ DIRIJEN_AGENT_ENDPOINT: '/tmp/sock', DIRIJEN_AGENT_TOKEN: 't' });
+    if (unix.kind !== 'configured' || unix.config.transport !== 'unix') return false;
+    if (planLocalClient(null, 'tok').kind !== 'missing') return false;
+    if (planLocalClient({ endpoint: '/tmp/sock', transport: 'unix' }, null).kind !== 'missing') {
+      return false;
+    }
+    const local = planLocalClient({ endpoint: '/tmp/sock', transport: 'unix' }, 'tok');
+    if (local.kind !== 'configured') return false;
+    return (
+      local.config.endpoint === '/tmp/sock' &&
+      local.config.transport === 'unix' &&
+      local.config.token === 'tok'
+    );
+  }
+  if (id === 'daemon_bootstrap_plan') {
+    const ready = planDaemonBootstrap({
+      pingOk: true,
+      entryPath: undefined,
+      stateDir: '/state',
+      adapterSpecs: [],
+    });
+    if (ready.kind !== 'ready') return false;
+    const missing = planDaemonBootstrap({
+      pingOk: false,
+      entryPath: undefined,
+      stateDir: '/state',
+      adapterSpecs: [],
+    });
+    if (missing.kind !== 'missing_entry') return false;
+    const spawn = planDaemonBootstrap({
+      pingOk: false,
+      entryPath: '/cli.ts',
+      stateDir: '/state',
+      adapterSpecs: ['a', 'b'],
+    });
+    if (spawn.kind !== 'spawn') return false;
+    if (spawn.attempts !== 100 || spawn.pollMs !== 30) return false;
+    if (spawn.pollTimeoutMs !== 300 || spawn.readyTimeoutMs !== 500) return false;
+    if (spawn.argv.join('|') !== '/cli.ts|agent|--state-dir|/state|--adapter|a|--adapter|b|daemon') {
+      return false;
+    }
+    const direct = daemonSpawnArgv('/cli.ts', '/s', ['x']);
+    return direct.join('|') === '/cli.ts|agent|--state-dir|/s|--adapter|x|daemon';
+  }
   if (id === 'catalog_validation') {
     if (catalogSetRequest({}).ok) return false;
     if (catalogSetRequest({ profileId: 'p', adapterId: 'a', goodFor: 'g' }).ok) return false;
@@ -447,7 +527,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const idleMs = (raw: string | undefined): number => {
       const seconds = nonNegativeInt(raw, 'idle-ttl');
       if (seconds === 'error') return 0;
-      return (seconds ?? 300) * 1000;
+      return (seconds ?? CLI_DEFAULTS.daemonIdleTtlSeconds) * 1000;
     };
     if (idleMs(undefined) !== 300_000) return false;
     if (idleMs('0') !== 0) return false;
@@ -464,7 +544,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       if (afterSeq === 'error') return 'error';
       const envRoot = envRootRaw?.trim();
       const rootId = rootFlag ?? (envRoot !== undefined && envRoot !== '' ? envRoot : undefined);
-      const timeout = timeoutMs(timeoutRaw, 300);
+      const timeout = timeoutMs(timeoutRaw, CLI_DEFAULTS.waitTimeoutSeconds);
       if (timeout === 'error') return 'error';
       return {
         afterSeq: afterSeq ?? 0,
@@ -474,12 +554,36 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     };
     const defaults = waitDefaults(undefined, undefined, '  env-root  ', undefined);
     if (defaults === 'error') return false;
-    if (defaults.afterSeq !== 0 || defaults.rootId !== 'env-root' || defaults.timeoutMs !== 300_000) {
+    if (
+      defaults.afterSeq !== 0 ||
+      defaults.rootId !== 'env-root' ||
+      defaults.timeoutMs !== CLI_DEFAULTS.waitTimeoutSeconds * 1000
+    ) {
       return false;
     }
     const flagWins = waitDefaults('2', 'flag-root', 'env-root', '5');
     if (flagWins === 'error' || flagWins.rootId !== 'flag-root' || flagWins.timeoutMs !== 5000) return false;
     if (waitDefaults('-1', undefined, undefined, undefined) !== 'error') return false;
+    if (
+      timeoutMs(
+        undefined,
+        CLI_DEFAULTS.waitTimeoutSeconds,
+        { [CLI_ENV_KEYS.waitTimeoutSeconds]: '45' },
+        CLI_ENV_KEYS.waitTimeoutSeconds,
+      ) !== 45_000
+    ) {
+      return false;
+    }
+    if (
+      timeoutMs(
+        '5',
+        CLI_DEFAULTS.waitTimeoutSeconds,
+        { [CLI_ENV_KEYS.waitTimeoutSeconds]: '45' },
+        CLI_ENV_KEYS.waitTimeoutSeconds,
+      ) !== 5_000
+    ) {
+      return false;
+    }
     // `wait` exits 3 when no event settled; `event emit` requires `emit` and a type.
     const emitDecision = (sub: string | undefined, type: string | undefined): 'error' | 'append' => {
       if (sub !== 'emit' || type === undefined || type === '') return 'error';
@@ -534,12 +638,27 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       };
       // `--no-wait` still sends the question; it only skips messages.wait.
       if (flags['no-wait'] !== undefined) return { ok: true, request };
-      const timeout = timeoutMs(flags['timeout'], 180);
+      const timeout = timeoutMs(flags['timeout'], CLI_DEFAULTS.askTimeoutSeconds);
       if (timeout === 'error') return { ok: false };
       return { ok: true, timeoutMs: timeout, request };
     };
     const ask = askRequest('why?', {}, undefined);
-    if (!ask.ok || ask.timeoutMs !== 180_000 || ask.request?.['to'] !== 'parent') return false;
+    if (
+      !ask.ok ||
+      ask.timeoutMs !== CLI_DEFAULTS.askTimeoutSeconds * 1000 ||
+      ask.request?.['to'] !== 'parent'
+    )
+      return false;
+    if (
+      timeoutMs(
+        undefined,
+        CLI_DEFAULTS.askTimeoutSeconds,
+        { [CLI_ENV_KEYS.askTimeoutSeconds]: '12' },
+        CLI_ENV_KEYS.askTimeoutSeconds,
+      ) !== 12_000
+    ) {
+      return false;
+    }
     const askNoWait = askRequest('why?', { 'no-wait': '1' }, ['a,b']);
     if (!askNoWait.ok || askNoWait.timeoutMs !== undefined) return false;
     if (askNoWait.request === undefined) return false;

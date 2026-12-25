@@ -4,14 +4,11 @@
  * adapter-directory classification.
  */
 import { isAbsolute } from 'node:path';
+import { splitListEnv } from '@dirijen/platform/env';
 
 /** `--adapter` values first, then `DIRIJEN_ADAPTERS` (comma-separated). */
 export function wrapperSpecifiers(flags: readonly string[], env: string | undefined): string[] {
-  const fromEnv = (env ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return [...flags, ...fromEnv];
+  return [...flags, ...splitListEnv(env, { dedupe: false })];
 }
 
 /** True when a specifier is a path (relative or absolute) rather than a package name. */

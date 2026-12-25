@@ -1,11 +1,18 @@
 /**
  * Pure `dirijen agent` argument/formatting rules (sourced by
- * `cli/agent/helpers.ts` and `commands/guide.ts`): timeout/count/list flag
- * parsing, JSON-object flag validation, message option summaries, transport
- * inference, exit-code mapping, state-dir resolution, and role selection.
+ * `cli/agent/helpers.ts` and `commands/guide.ts`): timeout/list flag parsing,
+ * message option summaries, transport inference, exit-code mapping,
+ * state-dir resolution, and role selection. Shared count/JSON parsers live in
+ * `cli/parsing.ts`.
  */
-import { resolve } from 'node:path';
-import { errorMessage } from '@dirijen/protocol';
+import {
+  resolveStateDir as resolvePlatformStateDir,
+  STATE_DIR_ENV_KEY,
+  splitListValues as splitPlatformListValues,
+} from '@dirijen/platform/env';
+import { CLI_DEFAULTS } from '../config.ts';
+
+export { parseTimeoutMsRaw } from '../config.ts';
 
 export interface MessageLike {
   readonly id: string;
@@ -51,51 +58,9 @@ export type CoordErrorCodeLike =
   | 'MESSAGE_NOT_FOUND'
   | 'WORKTREE_UNAVAILABLE';
 
-export function parseTimeoutMsRaw(raw: string | undefined, fallbackSeconds: number): number {
-  if (raw === undefined) return fallbackSeconds * 1000;
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`--timeout must be a non-negative number of seconds (got '${raw}')`);
-  }
-  return Math.floor(seconds * 1000);
-}
-
-export function parseNonNegativeInt(raw: string | undefined, flag: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`--${flag} must be a non-negative integer (got '${raw}')`);
-  }
-  return value;
-}
-
 export function splitListValues(values: readonly string[]): string[] | undefined {
-  const parsed = values
-    .flatMap((item) => item.split(','))
-    .map((item) => item.trim())
-    .filter((item) => item !== '');
+  const parsed = splitPlatformListValues(values, { dedupe: false });
   return parsed.length > 0 ? parsed : undefined;
-}
-
-export type JsonObjectFlagParse =
-  | { readonly ok: true; readonly value: Record<string, unknown> }
-  | { readonly ok: false; readonly error: string };
-
-export function parseJsonObjectFlagValue(
-  raw: string | undefined,
-  flag: string,
-): JsonObjectFlagParse | undefined {
-  if (raw === undefined) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    return { ok: false, error: `--${flag} must be valid JSON object: ${errorMessage(error)}` };
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, error: `--${flag} must be a JSON object` };
-  }
-  return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 export function messageOptionPairs(message: MessageLike): { readonly id: string; readonly label: string }[] {
@@ -199,10 +164,115 @@ export function resolveStateDir(
   flagRaw: string | undefined,
   envDirRaw: string | undefined,
   homeDir: string,
+  baseDir?: string,
 ): string {
-  const flag = flagRaw?.trim();
-  if (flag !== undefined && flag !== '') return resolve(flag);
-  const env = envDirRaw?.trim();
-  if (env !== undefined && env !== '') return resolve(env);
-  return resolve(homeDir, '.dirijen');
+  return resolvePlatformStateDir({
+    flag: flagRaw,
+    env: envDirRaw === undefined ? {} : { [STATE_DIR_ENV_KEY]: envDirRaw },
+    homeDir,
+    ...(baseDir !== undefined ? { cwd: baseDir } : {}),
+  });
+}
+
+export interface EnvClientConfig {
+  readonly endpoint: string;
+  readonly transport: 'unix' | 'pipe' | 'tcp';
+  readonly token: string;
+}
+
+export type EnvClientPlan =
+  | { readonly kind: 'local' }
+  | { readonly kind: 'configured'; readonly config: EnvClientConfig }
+  | { readonly kind: 'invalid'; readonly message: string };
+
+/**
+ * Resolve explicit broker endpoint auth from the environment.
+ * `DIRIJEN_AGENT_ENDPOINT` requires `DIRIJEN_AGENT_TOKEN`; a blank/missing
+ * endpoint falls back to local descriptor/token discovery.
+ */
+export function planEnvClient(env: Record<string, string | undefined>): EnvClientPlan {
+  const endpoint = env['DIRIJEN_AGENT_ENDPOINT']?.trim();
+  const token = env['DIRIJEN_AGENT_TOKEN']?.trim();
+  if (endpoint === undefined || endpoint === '') return { kind: 'local' };
+  if (token === undefined || token === '') {
+    return {
+      kind: 'invalid',
+      message: 'DIRIJEN_AGENT_ENDPOINT is set without DIRIJEN_AGENT_TOKEN',
+    };
+  }
+  return {
+    kind: 'configured',
+    config: { endpoint, transport: inferTransport(endpoint), token },
+  };
+}
+
+export interface LocalHostDescriptorLike {
+  readonly endpoint: string;
+  readonly transport: 'unix' | 'pipe' | 'tcp';
+}
+
+export type LocalClientPlan =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'configured'; readonly config: EnvClientConfig };
+
+/** Resolve the local descriptor/token pair into a broker client config. */
+export function planLocalClient(
+  descriptor: LocalHostDescriptorLike | null,
+  token: string | null,
+): LocalClientPlan {
+  if (descriptor === null || token === null) return { kind: 'missing' };
+  return {
+    kind: 'configured',
+    config: { endpoint: descriptor.endpoint, transport: descriptor.transport, token },
+  };
+}
+
+/** Auto-start daemon readiness probe timeouts and polling bounds. */
+export const COORD_HOST_READY_TIMEOUT_MS = CLI_DEFAULTS.daemonReadyTimeoutMs;
+export const COORD_HOST_POLL_TIMEOUT_MS = CLI_DEFAULTS.daemonPollTimeoutMs;
+export const COORD_HOST_START_ATTEMPTS = CLI_DEFAULTS.daemonStartAttempts;
+export const COORD_HOST_POLL_INTERVAL_MS = CLI_DEFAULTS.daemonPollIntervalMs;
+
+export function daemonSpawnArgv(
+  entryPath: string,
+  stateDir: string,
+  adapterSpecs: readonly string[],
+): string[] {
+  const adapterArgs = adapterSpecs.flatMap((spec) => ['--adapter', spec]);
+  return [entryPath, 'agent', '--state-dir', stateDir, ...adapterArgs, 'daemon'];
+}
+
+export type DaemonBootstrapPlan =
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'missing_entry' }
+  | {
+      readonly kind: 'spawn';
+      readonly argv: readonly string[];
+      readonly attempts: number;
+      readonly pollMs: number;
+      readonly pollTimeoutMs: number;
+      readonly readyTimeoutMs: number;
+    };
+
+/** Plan whether the coordinator host needs auto-starting and how to spawn it. */
+export function planDaemonBootstrap(input: {
+  readonly pingOk: boolean;
+  readonly entryPath: string | undefined;
+  readonly stateDir: string;
+  readonly adapterSpecs: readonly string[];
+  readonly readyTimeoutMs?: number | undefined;
+  readonly pollTimeoutMs?: number | undefined;
+  readonly startAttempts?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
+}): DaemonBootstrapPlan {
+  if (input.pingOk) return { kind: 'ready' };
+  if (input.entryPath === undefined) return { kind: 'missing_entry' };
+  return {
+    kind: 'spawn',
+    argv: daemonSpawnArgv(input.entryPath, input.stateDir, input.adapterSpecs),
+    attempts: input.startAttempts ?? COORD_HOST_START_ATTEMPTS,
+    pollMs: input.pollIntervalMs ?? COORD_HOST_POLL_INTERVAL_MS,
+    pollTimeoutMs: input.pollTimeoutMs ?? COORD_HOST_POLL_TIMEOUT_MS,
+    readyTimeoutMs: input.readyTimeoutMs ?? COORD_HOST_READY_TIMEOUT_MS,
+  };
 }

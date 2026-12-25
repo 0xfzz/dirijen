@@ -1,9 +1,10 @@
 /**
  * MODELED — mirrors the JSON-RPC request/error/notification/tool-result
  * contract in `packages/cli/src/recall-mcp.ts` (`handleMcpMessage`, `callTool`,
- * `stringArg`/`numberArg` argument coercion, `parseLines` omitted). The
- * production module statically imports `node:readline`, which TLA-ts cannot
- * load, so the dispatch and result-shaping rules are reproduced here.
+ * `stringArg`/`numberArg` argument coercion; shared `parseJson`/`parseViewRequest`
+ * details covered in `pkgcore-cli-rules.tla.ts`). The production module
+ * statically imports `node:readline`, which TLA-ts cannot load, so the
+ * dispatch and result-shaping rules are reproduced here.
  *
  * State: `caseId` selects one representative raw message; `responseKind`,
  * `errorCode`, `idEcho`, `resultTag`, `isError`, `dirijenCalled`,
@@ -13,9 +14,10 @@
  * calls, unknown/missing method and a synthetic outer-handler fault.
  * No constraints or symmetry reductions.
  * Exclusions: `runRecallMcpServer` line loop/blank-line skip/output writes,
- * `parseLines` numeric grammar, `stringArg` trim details, `numberArg`,
- * `recall_sessions` filtering/mapping and `JSON.stringify` formatting,
- * Dirijen search/view result contents, and real tool-error messages.
+ * shared `parseLineRange`/`parseViewRequest` and `parseJson` details,
+ * `stringArg` trim details, `numberArg`, `recall_sessions` filtering/mapping
+ * and `JSON.stringify` formatting, Dirijen search/view result contents, and
+ * real tool-error messages.
  */
 type ResponseKind = 'unset' | 'none' | 'result' | 'error';
 type ErrorCode = 'none' | 'parse' | 'method_not_found' | 'internal';

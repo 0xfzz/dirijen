@@ -20,6 +20,7 @@
   "scripts": {
     "test": "bun run typecheck && bun test --timeout 30000 test/*.test.ts",
     "conformance": "bun src/conformance/run.ts",
+    "skills:sync": "bun scripts/sync-skills.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
@@ -30,7 +31,7 @@
     "@dirijen/runtime": "*"
   },
   "devDependencies": {
-    "fast-check": "^4.11.0",
+    "fast-check": "4.11.0",
     "typescript": "^7.1.2"
   }
 }

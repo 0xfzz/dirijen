@@ -14,33 +14,49 @@
  * context method is only ever called when a command actually needs it.
  */
 
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { truncateText } from '@dirijen/exec';
-import { copyFile, mkdir, stat } from '@dirijen/platform/fs';
-import type { Dirijen, DirijenOptions, Message } from '@dirijen/protocol';
+import { type Dirijen, type DirijenOptions, errorMessage, type Message } from '@dirijen/protocol';
 import { runConformance } from '../conformance/suite.ts';
 import { runRecallMcpServer } from '../recall-mcp.ts';
 import { runOnce } from '../run-once.ts';
 import { dispatchAgentCommand } from './agent.ts';
 import type { Args } from './args.ts';
+import { resolveCliConfig } from './config.ts';
 import { conformanceFailed, conformanceMark, summarizeConformance } from './conformance-format.ts';
 import { HELP_TEXT } from './help-text.ts';
-import type { CLI_COMMAND_NAMES } from './registry.ts';
+import { loadNativeHistory } from './native-history.ts';
 import {
-  formatSearchHit,
   parseAttentionKind,
   parseCount,
-  parseLineRange,
-  parseViewKind,
-  renderTranscriptCore,
-} from './render.ts';
+  parseViewRequest,
+  printJson,
+  requiredPositional,
+  restPositionals,
+} from './parsing.ts';
+import type { CliPorts } from './ports.ts';
+import {
+  buildCommandTable,
+  buildDescriptorTable,
+  CLI_COMMAND_SPECS,
+  type CliCommandName,
+  type CommandDescriptor,
+} from './registry.ts';
+import { formatSearchHit, renderTranscriptCore } from './render.ts';
+import { installSkills } from './skills.ts';
 
-export interface CliContext {
+export type {
+  CliEnv,
+  CliPorts,
+  CoordClientFactory,
+  CoordDaemonHandle,
+  CoordDaemonStartRequest,
+  CoordHostPort,
+  DaemonSpawnRequest,
+} from './ports.ts';
+
+export interface CliContext extends CliPorts {
   args: Args;
-  /** One line of output. */
-  out(line: string): void;
   /** Open a runtime for the duration of `fn`, and always close it. */
   withRuntime(fn: (dirijen: Dirijen) => Promise<void>): Promise<void>;
   /**
@@ -63,28 +79,6 @@ export type Command = (ctx: CliContext) => Promise<void>;
 
 export const HELP = HELP_TEXT;
 
-const printJson = (ctx: CliContext, value: unknown): void => ctx.out(JSON.stringify(value, null, 2));
-
-/** A required positional, or a usage error. */
-function required(ctx: CliContext, index: number, usage: string): string {
-  const value = ctx.args.positional(index);
-  if (!value) throw new Error(`usage: dirijen ${usage}`);
-  return value;
-}
-
-/** Every positional from `startIndex` on (a query may be several words). */
-function restPositionals(ctx: CliContext, startIndex: number): string[] {
-  const words: string[] = [];
-  for (
-    let index = startIndex, value = ctx.args.positional(index);
-    value !== undefined;
-    index += 1, value = ctx.args.positional(index)
-  ) {
-    words.push(value);
-  }
-  return words;
-}
-
 /** Open the read-only runtime when offered, else the regular one (for fake contexts). */
 function openReadOnly(ctx: CliContext, fn: (dirijen: Dirijen) => Promise<void>): Promise<void> {
   return ctx.withReadOnlyRuntime ? ctx.withReadOnlyRuntime(fn) : ctx.withRuntime(fn);
@@ -104,6 +98,12 @@ export function renderTranscript(
   return renderTranscriptCore(messages, opts, truncateText);
 }
 
+export {
+  loadNativeHistory,
+  NATIVE_HISTORY_MAX_PAGES,
+  NATIVE_HISTORY_PAGE_SIZE,
+  type NativeHistoryOptions,
+} from './native-history.ts';
 export { formatSearchHit, relativeAge } from './render.ts';
 
 const adapters: Command = (ctx) =>
@@ -134,14 +134,21 @@ const run: Command = async (ctx) => {
   const adapterId = ctx.args.positional(0);
   const prompt = ctx.args.positional(1);
   if (!adapterId || !prompt) throw new Error('usage: dirijen run <adapter> "<prompt>"');
+  const stateDir = resolveCliConfig({
+    args: ctx.args,
+    env: ctx.env,
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+  }).stateDir;
   const wrappers = (await ctx.loadWrappers?.()) ?? ctx.wrappers;
   const model = ctx.args.flag('model');
   const permissionMode = ctx.args.flag('permission');
   const policyFile = ctx.args.flag('policy');
   const result = await runOnce({
     ...wrappers,
+    stateDir,
     adapterId,
-    cwd: ctx.args.flag('cwd') ?? process.cwd(),
+    cwd: ctx.args.flag('cwd') ?? ctx.cwd,
     prompt,
     ...(model !== undefined ? { model } : {}),
     ...(permissionMode !== undefined ? { permissionMode } : {}),
@@ -158,7 +165,7 @@ const run: Command = async (ctx) => {
 };
 
 const models: Command = (ctx) => {
-  const id = required(ctx, 0, 'models <adapter>');
+  const id = requiredPositional(ctx.args, 0, 'models <adapter>');
   return withWrappers(ctx, async (dirijen) => {
     const info = await dirijen.adapters.get(id);
     const list = await dirijen.adapters.models(id, { refresh: ctx.args.has('refresh') });
@@ -177,7 +184,7 @@ const models: Command = (ctx) => {
 };
 
 const model: Command = (ctx) => {
-  const id = required(ctx, 0, 'model <session> [<model>|default]');
+  const id = requiredPositional(ctx.args, 0, 'model <session> [<model>|default]');
   const next = ctx.args.positional(1);
   return withWrappers(ctx, async (dirijen) => {
     const session =
@@ -203,19 +210,16 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
   const snippets = parseCount('snippets', ctx.args.flag('snippets'));
   const cwd = ctx.args.flag('cwd');
   const adapterId = ctx.args.flag('adapter');
-  const view = ctx.args.flag('view');
-  const lines = parseLineRange(ctx.args.flag('lines'));
-  const maxTokens = parseCount('max-tokens', ctx.args.flag('max-tokens'));
+  const viewRequest = parseViewRequest({
+    view: ctx.args.flag('view'),
+    grep,
+    query: query !== '' ? query : undefined,
+    lines: ctx.args.flag('lines'),
+    maxTokens: ctx.args.flag('max-tokens'),
+  });
   if (sessionId !== undefined) {
-    const kind = parseViewKind(view, grep !== undefined || query !== '' ? 'adaptive' : 'brief');
     return openReadOnly(ctx, async (dirijen) => {
-      const result = await dirijen.sessions.view(sessionId, {
-        view: kind,
-        ...(grep !== undefined ? { grep } : {}),
-        ...(query !== '' ? { query } : {}),
-        ...(lines !== undefined ? { lines } : {}),
-        ...(maxTokens !== undefined ? { maxTokens } : {}),
-      });
+      const result = await dirijen.sessions.view(sessionId, viewRequest.options);
       if (ctx.args.has('json')) return printJson(ctx, result);
       if (result.markdown.trim() === '') return ctx.out('no matching lines');
       ctx.out(result.markdown);
@@ -225,7 +229,7 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
     const searchQuery = {
       q: query,
       ...(adapterId !== undefined ? { adapterId } : {}),
-      ...(cwd !== undefined ? { cwd: resolve(cwd) } : {}),
+      ...(cwd !== undefined ? { cwd: resolve(ctx.cwd, cwd) } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(grep !== undefined ? { mode: 'regex' as const, pattern: grep } : {}),
     };
@@ -239,7 +243,12 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
     }
     if (hits.length === 0) return ctx.out('no matching sessions');
     for (const hit of hits) {
-      for (const line of formatSearchHit(hit, snippets !== undefined ? { snippets } : {})) ctx.out(line);
+      for (const line of formatSearchHit(hit, {
+        now: ctx.now(),
+        ...(snippets !== undefined ? { snippets } : {}),
+      })) {
+        ctx.out(line);
+      }
     }
   });
 }
@@ -268,11 +277,11 @@ const recall: Command = (ctx) => {
       ctx.out(`rebuilt recall index: ${stats.sessions} sessions, ${stats.chunks} chunks`);
     });
   }
-  return searchSessions(ctx, restPositionals(ctx, 0));
+  return searchSessions(ctx, restPositionals(ctx.args, 0));
 };
 
 const sessions: Command = (ctx) => {
-  if (ctx.args.positional(0) === 'search') return searchSessions(ctx, restPositionals(ctx, 1));
+  if (ctx.args.positional(0) === 'search') return searchSessions(ctx, restPositionals(ctx.args, 1));
   return openReadOnly(ctx, async (dirijen) => {
     const list = await dirijen.sessions.list();
     if (ctx.args.has('json')) return printJson(ctx, list);
@@ -289,7 +298,7 @@ const sessions: Command = (ctx) => {
 const READ_FORMATS = ['text', 'markdown', 'json', 'digest'] as const;
 
 const read: Command = (ctx) => {
-  const id = required(ctx, 0, 'read <session-id>');
+  const id = requiredPositional(ctx.args, 0, 'read <session-id>');
   const format = ctx.args.flag('format') ?? (ctx.args.has('json') ? 'json' : 'text');
   if (!(READ_FORMATS as readonly string[]).includes(format)) {
     throw new Error(`--format must be one of: ${READ_FORMATS.join(', ')} (got '${format}')`);
@@ -298,25 +307,16 @@ const read: Command = (ctx) => {
   const tail = parseCount('tail', ctx.args.flag('tail'));
   const maxChars = parseCount('max-chars', ctx.args.flag('max-chars'));
   const compact = ctx.args.has('compact');
-  const viewFlag = ctx.args.flag('view');
-  const grep = ctx.args.flag('grep');
-  const lines = parseLineRange(ctx.args.flag('lines'));
-  const maxTokens = parseCount('max-tokens', ctx.args.flag('max-tokens'));
-  const hasViewFlags =
-    viewFlag !== undefined || grep !== undefined || lines !== undefined || maxTokens !== undefined;
-  if (hasViewFlags) {
-    const viewKind = parseViewKind(
-      viewFlag,
-      grep !== undefined || query !== undefined ? 'adaptive' : 'brief',
-    );
+  const viewRequest = parseViewRequest({
+    view: ctx.args.flag('view'),
+    grep: ctx.args.flag('grep'),
+    query,
+    lines: ctx.args.flag('lines'),
+    maxTokens: ctx.args.flag('max-tokens'),
+  });
+  if (viewRequest.hasViewFlags) {
     return openReadOnly(ctx, async (dirijen) => {
-      const view = await dirijen.sessions.view(id, {
-        view: viewKind,
-        ...(query !== undefined ? { query } : {}),
-        ...(grep !== undefined ? { grep } : {}),
-        ...(lines !== undefined ? { lines } : {}),
-        ...(maxTokens !== undefined ? { maxTokens } : {}),
-      });
+      const view = await dirijen.sessions.view(id, viewRequest.options);
       if (format === 'json') return printJson(ctx, view);
       const output = maxChars !== undefined ? truncateText(view.markdown, maxChars) : view.markdown;
       if (output.trim() === '') return ctx.out('');
@@ -336,22 +336,12 @@ const read: Command = (ctx) => {
     }
     let messages = await dirijen.sessions.messages(id, tail !== undefined ? { limit: tail } : undefined);
     if (messages.length === 0 && typeof dirijen.sessions.nativeHistory === 'function') {
-      const all: Message[] = [];
-      let cursor: string | undefined;
-      try {
-        for (let page = 0; page < 20; page += 1) {
-          const result = await dirijen.sessions.nativeHistory(id, {
-            ...(cursor !== undefined ? { cursor } : {}),
-            limit: 200,
-          });
-          all.unshift(...result.messages);
-          if (result.nextCursor === undefined || result.nextCursor === cursor) break;
-          cursor = result.nextCursor;
-        }
-        messages = tail !== undefined ? all.slice(-tail) : all;
-      } catch {
-        // Adapter unavailable or native history unsupported: keep empty projected transcript.
-      }
+      messages = await loadNativeHistory(dirijen.sessions, id, {
+        ...(tail !== undefined ? { tail } : {}),
+        onError: (error) => {
+          ctx.stderr(`dirijen: native history unavailable for '${id}': ${errorMessage(error)}\n`);
+        },
+      });
     }
     if (format === 'json') return printJson(ctx, messages);
     const lines = renderTranscript(messages, { compact, markdown: format === 'markdown' });
@@ -393,7 +383,7 @@ const answer: Command = (ctx) => {
 };
 
 const conformance: Command = (ctx) => {
-  const id = required(ctx, 0, 'conformance <adapter>');
+  const id = requiredPositional(ctx.args, 0, 'conformance <adapter>');
   return withWrappers(ctx, async (dirijen) => {
     const results = await runConformance(dirijen, id);
     for (const result of results) {
@@ -402,70 +392,26 @@ const conformance: Command = (ctx) => {
     }
     const summary = summarizeConformance(results);
     ctx.out(`\n${summary.line}`);
-    if (results.some((result) => conformanceFailed(result))) process.exitCode = 1;
+    if (results.some((result) => conformanceFailed(result))) ctx.setExitCode(1);
   });
 };
 
-/** The built-in skills `skills install` copies, in install order. */
-export const SKILL_NAMES = ['dirijen-recall', 'dirijen-agent'] as const;
-
-/**
- * Where the canonical built-in skills live: `<repo>/.agents/skills`, resolved
- * from this file (`packages/cli/src/cli/commands.ts`). There is deliberately
- * no second copy to drift: if the checkout is missing, install says so.
- */
-export function skillsSourceDir(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  return resolve(here, '..', '..', '..', '..', '.agents', 'skills');
-}
-
-export interface InstallSkillsOptions {
-  /** Directory holding the skill folders. Default: `skillsSourceDir()`. */
-  sourceDir?: string;
-  /** Directory to install into (its `dirijen-recall/` etc. are created). */
-  targetDir?: string;
-  /** Install into `~/.agents/skills/` instead of `./.agents/skills/`. */
-  global?: boolean;
-  /** Override home directory when `global` is true (primarily for tests). Default: `homedir()`. */
-  homeDir?: string;
-  /** Base for a project install. Default: the process cwd. */
-  cwd?: string;
-}
-
-/**
- * Copy each built-in skill's `SKILL.md` into place, overwriting any existing
- * copy (update semantics). Returns the installed paths, in install order.
- */
-export async function installSkills(opts: InstallSkillsOptions = {}): Promise<string[]> {
-  const sourceRoot = opts.sourceDir ?? skillsSourceDir();
-  const targetRoot =
-    opts.targetDir ??
-    (opts.global
-      ? join(opts.homeDir ?? homedir(), '.agents', 'skills')
-      : join(opts.cwd ?? process.cwd(), '.agents', 'skills'));
-  const installed: string[] = [];
-  for (const name of SKILL_NAMES) {
-    const source = join(sourceRoot, name, 'SKILL.md');
-    const found = await stat(source).then(
-      (info) => info.isFile(),
-      () => false,
-    );
-    if (!found) {
-      throw new Error(
-        `built-in skill not found: ${source} — run from a Dirijen checkout (canonical skills live in .agents/skills/)`,
-      );
-    }
-    const destination = join(targetRoot, name, 'SKILL.md');
-    await mkdir(dirname(destination), { recursive: true });
-    await copyFile(source, destination);
-    installed.push(destination);
-  }
-  return installed;
-}
+export {
+  type InstallSkillsOptions,
+  installSkills,
+  SKILL_NAMES,
+  skillsSourceDir,
+} from './skills.ts';
 
 const skills: Command = async (ctx) => {
   if (ctx.args.positional(0) !== 'install') return ctx.out(HELP);
-  const installed = await installSkills({ global: ctx.args.has('global') });
+  const resourceDir = ctx.args.flag('resource-dir');
+  const installed = await installSkills({
+    global: ctx.args.has('global'),
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+    ...(resourceDir !== undefined ? { resourceDir } : {}),
+  });
   if (ctx.args.has('json')) return printJson(ctx, { installed });
   for (const path of installed) ctx.out(path);
 };
@@ -489,7 +435,7 @@ const policy: Command = (ctx) => {
 
 const agent: Command = (ctx) => dispatchAgentCommand(ctx);
 
-const COMMANDS_TABLE = {
+const CLI_HANDLERS: Readonly<Record<CliCommandName, Command>> = {
   adapters,
   run,
   models,
@@ -503,6 +449,17 @@ const COMMANDS_TABLE = {
   agent,
   conformance,
   policy,
-} satisfies Record<(typeof CLI_COMMAND_NAMES)[number], Command>;
+};
 
-export const COMMANDS: Readonly<Record<string, Command>> = COMMANDS_TABLE;
+/** Full per-command descriptors: metadata from the pure registry + bound run handler. */
+export const COMMAND_DESCRIPTORS: readonly CommandDescriptor<Command>[] = CLI_COMMAND_SPECS.map((spec) => ({
+  ...spec,
+  run: CLI_HANDLERS[spec.name],
+}));
+
+/** Descriptor lookup for dispatch and policy decisions. */
+export const COMMAND_DESCRIPTOR_TABLE: Readonly<Record<string, CommandDescriptor<Command>>> =
+  buildDescriptorTable(COMMAND_DESCRIPTORS);
+
+/** Backwards-compatible handler table derived from the descriptors. */
+export const COMMANDS: Readonly<Record<string, Command>> = buildCommandTable(COMMAND_DESCRIPTORS);

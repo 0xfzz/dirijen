@@ -1,24 +1,23 @@
 /**
  * `dirijen agent daemon` command.
  */
-import {
-  type CoordHostDescriptor,
-  type CoordService,
-  coordDbPath,
-  createCoordService,
-  isPidAlive,
-  readCoordHostDescriptor,
-  startCoordHost,
-} from '@dirijen/coordination';
-import { createDirijen } from '@dirijen/runtime';
-import { loadReadOnlyAdapters, wrapperSpecifiers } from '../../wrappers.ts';
+import type { CoordHostDescriptor } from '@dirijen/coordination';
+import { resolveCliConfig } from '../../config.ts';
+import { printJson } from '../../parsing.ts';
+import type { CoordDaemonHandle } from '../../ports.ts';
+import { createAdapterLoader, dedupeAdapters } from '../../wrappers.ts';
 import type { AgentCommand } from '../helpers.ts';
-import { parseNonNegativeInt, printJson, stateDirFor } from '../helpers.ts';
 
 export const daemon: AgentCommand = async (ctx) => {
-  const stateDir = stateDirFor(ctx);
+  const config = resolveCliConfig({
+    args: ctx.args,
+    env: ctx.env,
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+  });
+  const stateDir = config.stateDir;
   if (ctx.args.has('status')) {
-    const descriptor = readCoordHostDescriptor(stateDir);
+    const descriptor = ctx.coordHost.readDescriptor(stateDir);
     if (descriptor === null) {
       if (ctx.args.has('json')) return printJson(ctx, null);
       return ctx.out('no coordination host');
@@ -29,69 +28,67 @@ export const daemon: AgentCommand = async (ctx) => {
     );
   }
   if (ctx.args.has('stop')) {
-    const descriptor: CoordHostDescriptor | null = readCoordHostDescriptor(stateDir);
-    if (descriptor === null || !isPidAlive(descriptor.pid)) {
+    const descriptor: CoordHostDescriptor | null = ctx.coordHost.readDescriptor(stateDir);
+    if (descriptor === null || !ctx.coordHost.isPidAlive(descriptor.pid)) {
       if (ctx.args.has('json')) return printJson(ctx, { stopped: false });
       return ctx.out('no coordination host');
     }
-    process.kill(descriptor.pid, 'SIGTERM');
+    ctx.killProcess(descriptor.pid, 'SIGTERM');
     if (ctx.args.has('json')) return printJson(ctx, { stopped: true, pid: descriptor.pid });
     return ctx.out(`stopped ${descriptor.pid}`);
   }
 
-  const idleTtlSeconds = parseNonNegativeInt(ctx.args.flag('idle-ttl'), 'idle-ttl') ?? 300;
-  const loadedWrappers = (await ctx.loadWrappers?.()) ?? ctx.wrappers;
-  const discoveredAdapters =
-    ctx.wrappers !== undefined
-      ? []
-      : await loadReadOnlyAdapters({
-          explicitSpecifiers: wrapperSpecifiers(ctx.args.all('adapter'), process.env['DIRIJEN_ADAPTERS']),
-          cwd: process.cwd(),
-        });
-  const adapterMap = new Map((loadedWrappers?.adapters ?? []).map((a) => [a.id, a]));
-  for (const a of discoveredAdapters) {
-    if (!adapterMap.has(a.id)) adapterMap.set(a.id, a);
+  const idleTtlSeconds = config.daemon.idleTtlSeconds;
+  const explicitSpecifiers = config.adapters;
+  let adapters = dedupeAdapters(ctx.wrappers?.adapters ?? []);
+  if (ctx.wrappers === undefined) {
+    const loader = createAdapterLoader({
+      cwd: ctx.cwd,
+      home: ctx.homeDir,
+      ...(ctx.entryPath !== undefined ? { cliEntryPath: ctx.entryPath } : {}),
+      onFailure: (failure) => {
+        ctx.stderr(`dirijen: could not load adapter ${failure.source}: ${failure.message}\n`);
+      },
+    });
+    // Reuse the injected wrapper-loading port when present, then let one
+    // loader discover remaining dirs and dedupe everything by id.
+    const portWrappers = ctx.loadWrappers !== undefined ? await ctx.loadWrappers() : undefined;
+    if (portWrappers !== undefined) {
+      await loader.markLoadedSpecifiers(explicitSpecifiers);
+      const discovered = await loader.discover();
+      adapters = dedupeAdapters([...(portWrappers.adapters ?? []), ...discovered]);
+    } else {
+      const loaded =
+        explicitSpecifiers.length > 0
+          ? await loader.load({ explicitSpecifiers, discover: true })
+          : await loader.load({ discover: true });
+      adapters = dedupeAdapters(loaded.adapters);
+    }
   }
-  const adapters = [...adapterMap.values()];
 
-  let serviceRef: CoordService | null = null;
-  const dirijen = await createDirijen({
-    stateDir,
-    interactive: true,
-    ...(adapters.length > 0 ? { adapters } : {}),
-    launchOverrides: (sessionId) => serviceRef?.launchOverrideForSession(sessionId),
-  });
-  const service = createCoordService({ path: coordDbPath(stateDir), dirijen, stateDir });
-  serviceRef = service;
-  await service.reconcileOnBoot();
-
-  let host: Awaited<ReturnType<typeof startCoordHost>> | null = null;
   let shutdownResolve: (() => void) | null = null;
+  const shutdown = new Promise<void>((done) => {
+    shutdownResolve = done;
+  });
   const triggerShutdown = (): void => {
     shutdownResolve?.();
   };
-
+  let host: CoordDaemonHandle | null = null;
   try {
-    host = await startCoordHost({
-      service,
+    host = await ctx.startCoordDaemon({
       stateDir,
-      mode: 'daemon',
-      cwd: process.cwd(),
-      ...(idleTtlSeconds > 0 ? { idleTtlMs: idleTtlSeconds * 1000, onIdle: triggerShutdown } : {}),
+      idleTtlSeconds,
+      adapters,
+      cwd: ctx.cwd,
+      onIdle: triggerShutdown,
     });
     if (ctx.args.has('json')) {
       printJson(ctx, host.descriptor);
     } else {
       ctx.out(`listening ${host.descriptor.endpoint} pid=${host.descriptor.pid}`);
     }
-    await new Promise<void>((done) => {
-      shutdownResolve = done;
-      process.once('SIGTERM', done);
-      process.once('SIGINT', done);
-    });
+    await Promise.race([shutdown, ctx.waitForShutdownSignal()]);
   } finally {
     if (host !== null) await host.close();
-    await service.close();
-    await dirijen.close();
   }
 };

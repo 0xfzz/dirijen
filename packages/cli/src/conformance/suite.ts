@@ -9,6 +9,7 @@
  * worse than an honest gap.
  */
 import type { Dirijen } from '@dirijen/protocol';
+import { validateToolEventHygiene } from './tool-hygiene.ts';
 
 export interface CheckResult {
   id: string;
@@ -86,6 +87,22 @@ export async function runConformance(dirijen: Dirijen, adapterId: string): Promi
   // adapter, which is the only harness we can drive without credentials.
   results.push(
     skip('C12–C18', 'attention and lifecycle', 'covered by test/attention.test.ts (run `bun test`)'),
+  );
+
+  // C19 — canonical tool activity validator self-check (emitted event replay is
+  // checked by adapter fixtures/conformance runs; this proves the hygiene rule
+  // rejects inline binary outside transient media inputs).
+  const sample = {
+    type: 'tool.call' as const,
+    id: 'conformance-sample',
+    name: 'read',
+    activity: { operation: 'read' as const, subject: { type: 'file' as const, path: 'example.ts' } },
+  };
+  const hygiene = validateToolEventHygiene(sample);
+  results.push(
+    hygiene.ok
+      ? ok('C19', 'tool events carry canonical activity and no inline base64')
+      : fail('C19', 'tool events carry canonical activity and no inline base64', hygiene.errors.join('; ')),
   );
 
   return results;

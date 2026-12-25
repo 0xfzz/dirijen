@@ -2,19 +2,21 @@
  * `dirijen agent catalog` command.
  */
 import type { DiscoveredAdapterInfo, ResolvedCatalogEntry } from '@dirijen/coordination';
+import { CLI_AGENT_DEFAULTS } from '../../config.ts';
+import { parseCount, printJson } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
-import { clientFor, parseListFlag, parseNonNegativeInt, printJson } from '../helpers.ts';
+import { clientFor, parseListFlag } from '../helpers.ts';
 
 export const catalog: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
   const sub = ctx.args.positional(1);
-  const cwd = ctx.args.flag('cwd') ?? process.cwd();
+  const cwd = ctx.args.flag('cwd') ?? ctx.cwd;
 
   if (sub === 'set') {
     const profileId = ctx.args.positional(2);
     const adapterId = ctx.args.flag('adapter');
     const model = ctx.args.flag('model');
-    const costTier = ctx.args.flag('cost') ?? 'standard';
+    const costTier = ctx.args.flag('cost') ?? CLI_AGENT_DEFAULTS.costTier;
     const goodFor = ctx.args.flag('good-for');
     if (!profileId || !adapterId || model === undefined || !goodFor) {
       throw new Error(
@@ -26,9 +28,9 @@ export const catalog: AgentCommand = async (ctx) => {
     const avoidFor = ctx.args.flag('avoid-for');
     const effort = ctx.args.flag('effort');
     const permissionMode = ctx.args.flag('permission');
-    const priority = parseNonNegativeInt(ctx.args.flag('priority'), 'priority') ?? 0;
+    const priority = parseCount('priority', ctx.args.flag('priority')) ?? CLI_AGENT_DEFAULTS.priority;
     const enabled = !ctx.args.has('disable');
-    const scope = ctx.args.flag('scope') ?? 'db';
+    const scope = ctx.args.flag('scope') ?? CLI_AGENT_DEFAULTS.scope;
 
     const entry = await client.call('catalog.set', {
       id: profileId,
@@ -53,7 +55,7 @@ export const catalog: AgentCommand = async (ctx) => {
   if (sub === 'remove') {
     const profileId = ctx.args.positional(2);
     if (!profileId) throw new Error('usage: dirijen agent catalog remove <profileId>');
-    const scope = ctx.args.flag('scope') ?? 'db';
+    const scope = ctx.args.flag('scope') ?? CLI_AGENT_DEFAULTS.scope;
     const res = await client.call<{ removed: boolean }>('catalog.remove', { id: profileId, scope, cwd });
     if (ctx.args.has('json')) return printJson(ctx, res);
     return ctx.out(res.removed ? `removed ${profileId}` : `profile '${profileId}' not found in ${scope}`);

@@ -5,6 +5,7 @@ import type { Dirijen } from '@dirijen/protocol';
 import { parseArgs } from '../src/cli/args.ts';
 import { type CliContext, COMMANDS } from '../src/cli/commands.ts';
 import { handleMcpMessage } from '../src/recall-mcp.ts';
+import { fakeCliPorts } from './fake-cli-ports.ts';
 
 interface Call {
   method: string;
@@ -89,8 +90,8 @@ function fakeCtx(argv: readonly string[], dirijen: Dirijen) {
   const lines: string[] = [];
   const runtime = { readOnly: false, writable: false };
   const ctx: CliContext = {
+    ...fakeCliPorts({ out: (line) => lines.push(line) }),
     args: parseArgs(argv),
-    out: (line) => lines.push(line),
     withRuntime: async (fn) => {
       runtime.writable = true;
       await fn(dirijen);

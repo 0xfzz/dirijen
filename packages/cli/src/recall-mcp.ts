@@ -4,8 +4,10 @@
  */
 
 import { createInterface } from 'node:readline';
-import type { Dirijen, RecallScope, SessionSearchQuery, SessionViewKind } from '@dirijen/protocol';
+import { APP_VERSION } from '@dirijen/platform/config';
+import type { Dirijen, RecallScope, SessionSearchQuery } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
+import { parseCount, parseJson, parseViewRequest, VIEW_KINDS } from './cli/parsing.ts';
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -41,7 +43,7 @@ const TOOLS = [
       required: ['sessionId'],
       properties: {
         sessionId: { type: 'string' },
-        view: { type: 'string', enum: ['full', 'brief', 'adaptive', 'transposed'] },
+        view: { type: 'string', enum: [...VIEW_KINDS] },
         grep: { type: 'string' },
         query: { type: 'string' },
         lines: { type: 'string' },
@@ -63,16 +65,6 @@ const TOOLS = [
   },
 ] as const;
 
-function parseLines(raw: unknown): { start: number; end: number } | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const match = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(raw);
-  if (!match) return undefined;
-  const start = Number(match[1]);
-  const end = match[2] !== undefined ? Number(match[2]) : start;
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
-  return { start: Math.max(1, start), end: Math.max(start, end) };
-}
-
 function stringArg(args: Record<string, unknown>, key: string): string | undefined {
   const value = args[key];
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
@@ -91,7 +83,7 @@ async function callTool(dirijen: Dirijen, name: string, args: Record<string, unk
     const scope = args['scope'];
     const cwdArg = stringArg(args, 'cwd');
     const adapterArg = stringArg(args, 'adapterId');
-    const limitArg = numberArg(args, 'limit');
+    const limitArg = parseCount('limit', numberArg(args, 'limit'));
     const searchQuery: SessionSearchQuery = {
       q: query || pattern || '',
       ...(pattern !== undefined ? { pattern } : {}),
@@ -109,23 +101,19 @@ async function callTool(dirijen: Dirijen, name: string, args: Record<string, unk
   if (name === 'recall_view') {
     const sessionId = stringArg(args, 'sessionId');
     if (!sessionId) throw new Error("recall_view requires 'sessionId'");
-    const viewName = args['view'];
-    const view: SessionViewKind =
-      viewName === 'full' || viewName === 'brief' || viewName === 'adaptive' || viewName === 'transposed'
-        ? viewName
-        : 'full';
-    const lines = parseLines(args['lines']);
-    const grepArg = stringArg(args, 'grep');
-    const queryArg = stringArg(args, 'query');
-    const maxTokensArg = numberArg(args, 'maxTokens');
-    const result = await dirijen.sessions.view(sessionId, {
-      view,
-      ...(grepArg !== undefined ? { grep: grepArg } : {}),
-      ...(queryArg !== undefined ? { query: queryArg } : {}),
-      ...(lines !== undefined ? { lines } : {}),
-      ...(maxTokensArg !== undefined ? { maxTokens: maxTokensArg } : {}),
-    });
-    return result;
+    const viewArg = args['view'];
+    const linesArg = args['lines'];
+    const viewRequest = parseViewRequest(
+      {
+        view: typeof viewArg === 'string' ? viewArg : undefined,
+        grep: stringArg(args, 'grep'),
+        query: stringArg(args, 'query'),
+        lines: typeof linesArg === 'string' ? linesArg : undefined,
+        maxTokens: numberArg(args, 'maxTokens'),
+      },
+      { fallbackView: 'full' },
+    );
+    return dirijen.sessions.view(sessionId, viewRequest.options);
   }
   if (name === 'recall_sessions') {
     const query = stringArg(args, 'query');
@@ -161,17 +149,15 @@ export async function handleMcpMessage(
   raw: string,
 ): Promise<Record<string, unknown> | null> {
   let request: JsonRpcRequest;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) throw new Error('invalid request');
-    request = parsed as JsonRpcRequest;
-  } catch {
+  const parsed = parseJson(raw);
+  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) {
     return {
       jsonrpc: '2.0',
       id: null,
       error: { code: -32700, message: 'parse error' },
     };
   }
+  request = parsed.value as JsonRpcRequest;
   if (request.id === undefined) return null;
   const reply = (result: unknown): Record<string, unknown> => ({
     jsonrpc: '2.0',
@@ -191,7 +177,7 @@ export async function handleMcpMessage(
             ? request.params['protocolVersion']
             : '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'dirijen-recall', version: '0.1.0' },
+        serverInfo: { name: 'dirijen-recall', version: APP_VERSION },
       });
     }
     if (request.method === 'ping') return reply({});

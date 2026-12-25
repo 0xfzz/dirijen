@@ -1,38 +1,14 @@
-export const AGENT_HELP = `dirijen agent — coordination primitives
+/** Descriptor-generated `dirijen agent` help and delegation guide. */
+import { renderCommandLines } from '../help-format.ts';
+import { AGENT_COMMAND_SPECS, type CommandSpec } from '../registry.ts';
 
-  dirijen agent guide [--role coordinator|participant]
-  dirijen agent run create [--cwd <dir>] [--run-kind <kind>] [--title "<t>"] [--meta '<json>'] [--json]
-  dirijen agent run get [<rootId>] [--json]
-  dirijen agent run list [--cwd <dir>] [--run-kind <kind>] [--state <state>] [--limit <n>] [--json]
-  dirijen agent run close [<rootId>] [--state completed|failed|cancelled] [--json]
-  dirijen agent catalog [--for <caps>] [--exclude <profile>] [--max-cost <tier>] [--all] [--discover] [--json]
-  dirijen agent catalog set <profileId> --adapter <id> --model <id|none> --cost <tier> --capabilities <a,b> --good-for "<text>" [--scope db|user|workspace] [--json]
-  dirijen agent catalog remove <profileId> [--scope db|user|workspace] [--json]
-  dirijen agent spawn (--profile <id> | --for <caps> | --adapter <id> --model <id>) --role <label> [--task "<brief>"] [--defer] [--name <slug>] [--exclude <profiles>] [--max-cost <tier>] [--workspace shared|isolated|readonly] [--from-participant <id|name>] [--base-ref <ref>] [--inspect <ids>] [--depends-on <ids>] [--on-dep-failure fail|cancel|run_anyway] [--max-turns <n>] [--turn-timeout <s>] [--max-concurrent <n>] [--max-depth <n>] [--idempotency-key <key>] [--meta '<json>'] [--json]
-  dirijen agent attach [<sessionId>] --role <label> [--name <slug>] [--root <id>] [--parent <id>] [--json]
-  dirijen agent send <address|name> "<text>" [--kind <kind>] [--thread <id>] [--steer|--queue] [--no-wake] [--idempotency-key <key>] [--meta '<json>'] [--json]
-  dirijen agent ask "<question>" [--to <address|name|parent>] [--options <a,b>] [--thread <id>] [--timeout <s>] [--no-wait] [--json]
-  dirijen agent reply <messageId> (--answer "<text>" | --option <id>) [--detail "<text>"] [--json]
-  dirijen agent inbox [--unread] [--no-ack] [--thread <id>] [--limit <n>] [--wait] [--timeout <s>] [--json]
-  dirijen agent channel post <name> "<text>" [--kind <kind>] [--thread <id>] [--meta '<json>'] [--json]
-  dirijen agent channel read <name> [--after-seq <n>] [--thread <id>] [--limit <n>] [--wait] [--timeout <s>] [--json]
-  dirijen agent state get <key> [--root <id>] [--json]
-  dirijen agent state put <key> --value '<json>' [--root <id>] [--json]
-  dirijen agent state cas <key> --value '<json>' (--create | --expected-version <n>) [--root <id>] [--json]
-  dirijen agent state list [--prefix <p>] [--limit <n>] [--root <id>] [--json]
-  dirijen agent state delete <key> [--expected-version <n>] [--root <id>] [--json]
-  dirijen agent progress "<one-line>" [--json]
-  dirijen agent report --outcome succeeded|failed|blocked --summary "<result>" [--artifact name=path] [--json]
-  dirijen agent event emit <recipe.name> [--data '<json>'] [--root <id>] [--subject <id>] [--json]
-  dirijen agent wait [--after-seq <n>] [--root <id>] [--types <a,b>] [--subject <id>] [--subjects <a,b>] [--mode all|any|quorum:N] [--timeout <s>] [--json]
-                 (always interrupts on any question/escalation in the run)
-  dirijen agent events [--after-seq <n>] [--root <id>] [--types <a,b>] [--subject <id>] [--limit <n>] [--json]
-  dirijen agent status [<participantId|name>] [--root <id>] [--role <role>] [--state <state>] [--json]
-  dirijen agent cancel <participantId|name> [--reason <text>] [--cascade] [--json]
-  dirijen agent diff <participantId|name> [--stat] [--json]
-  dirijen agent integrate <participantId|name> --strategy merge|patch|cherry-pick|discard [--dry-run] [--keep-conflict] [--keep-worktree] [--json]
-  dirijen agent daemon [--status|--stop] [--idle-ttl <s>] [--json]
-`;
+export function renderAgentHelp(specs: readonly CommandSpec[] = AGENT_COMMAND_SPECS): string {
+  const lines = ['dirijen agent — coordination primitives', ''];
+  for (const spec of specs) lines.push(...renderCommandLines(spec));
+  return `${lines.join('\n')}\n`;
+}
+
+export const AGENT_HELP = renderAgentHelp(AGENT_COMMAND_SPECS);
 
 export const COORDINATION_MENTIONS_GUIDE = `Delegation mention block (<dirijen_coordination_mentions>):
 

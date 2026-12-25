@@ -2,8 +2,9 @@
  * `dirijen agent attach|cancel|progress|report|status|diff|integrate` commands.
  */
 import type { CoordMessage, Participant, ParticipantArtifact } from '@dirijen/coordination';
+import { printJson, restPositionals } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
-import { clientFor, isParticipantEnv, printJson, printPendingAskHint, restPositionals } from '../helpers.ts';
+import { clientFor, isParticipantEnv, printPendingAskHint } from '../helpers.ts';
 
 export const attach: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
@@ -13,8 +14,8 @@ export const attach: AgentCommand = async (ctx) => {
   const rootId = ctx.args.flag('root');
   const parentId = ctx.args.flag('parent');
   const parentSessionId =
-    parentId === undefined && !isParticipantEnv() ? process.env['DIRIJEN_SESSION_ID'] : undefined;
-  const cwd = ctx.args.flag('cwd') ?? process.cwd();
+    parentId === undefined && !isParticipantEnv(ctx.env) ? ctx.env['DIRIJEN_SESSION_ID'] : undefined;
+  const cwd = ctx.args.flag('cwd') ?? ctx.cwd;
   const explicitSettle = ctx.args.has('explicit-settle');
 
   const participant = await client.call<Participant>('participants.attach', {
@@ -48,7 +49,7 @@ export const cancel: AgentCommand = async (ctx) => {
 
 export const progress: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
-  const body = restPositionals(ctx, 1).join(' ');
+  const body = restPositionals(ctx.args, 1).join(' ');
   if (body.trim() === '') throw new Error('usage: dirijen agent progress "<one-line>"');
   const msg = await client.call<CoordMessage>('participants.progress', { body });
   if (ctx.args.has('json')) return printJson(ctx, msg);

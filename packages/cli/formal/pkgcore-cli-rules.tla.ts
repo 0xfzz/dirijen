@@ -1,20 +1,25 @@
 /**
  * DIRECT — exercises the pure CLI seams and conformance suite:
  * `conformance/suite.ts` (`runConformance` against a fake `Dirijen`),
- * `cli/conformance-format.ts`, `cli/render.ts` (age/transcript/search/flag
+ * `cli/conformance-format.ts`, `cli/render.ts` (age/transcript/search
+ * rendering), `cli/parsing.ts` (shared count/line-range/JSON/view/attention
  * parsing), `cli/wrapper-spec.ts` (specifier/package/adapter-dir rules),
- * `cli/registry.ts` (command tables, own-key dispatch, agent-help routing),
- * `cli/help-text.ts` + `cli/agent/help.ts` (help contracts), and
- * `cli/agent/rules.ts` (agent parse/message/transport/exit/env/state-dir rules).
+ * `cli/registry.ts` (descriptor-derived command names, own-key dispatch,
+ * agent-help routing, descriptor option/help metadata),
+ * `cli/help-format.ts` + `cli/help-text.ts` + `cli/agent/help.ts`
+ * (descriptor-generated help contracts), and
+ * `cli/agent/rules.ts` (agent timeout/list/message/transport/exit/env/state-dir rules).
  *
  * @covers packages/cli/src/cli.ts
  * @covers packages/cli/src/index.ts
  * @covers packages/cli/src/cli/agent.ts
  * @covers packages/cli/src/cli/commands.ts
  * @covers packages/cli/src/cli/wrappers.ts
+ * @covers packages/cli/src/cli/help-format.ts
  * @covers packages/cli/src/cli/help-text.ts
  * @covers packages/cli/src/cli/registry.ts
  * @covers packages/cli/src/cli/render.ts
+ * @covers packages/cli/src/cli/parsing.ts
  * @covers packages/cli/src/cli/wrapper-spec.ts
  * @covers packages/cli/src/cli/conformance-format.ts
  * @covers packages/cli/src/cli/agent/helpers.ts
@@ -28,13 +33,16 @@
  * Bounds: fixed fixtures for conformance reports, messages/hits, manifests,
  * command tables and env maps; no unbounded inputs.
  * No constraints or symmetry reductions.
- * Exclusions: `cli.ts` runtime/state-dir wiring and process exit handling,
- * `commands.ts` command implementations (`withRuntime`, recall/read/skills/
- * policy bodies), `wrappers.ts` dynamic imports and filesystem discovery,
- * `conformance/run.ts` top-level adapter loading/process output, `index.ts`
- * barrel re-exports, `agent/helpers.ts` coordinator host/process/network client
- * calls and `print*` output formatting; `cli/agent/commands/*` except
- * `guide.ts` are modeled separately in `pkgcore-cli-agent-commands.tla.ts`.
+ * Exclusions: `cli.ts` OS adapter wiring (process/env/cwd/clock/daemon
+ * bindings) and process exit handling, `commands.ts` command implementations
+ * (`withRuntime`, recall/read/policy bodies; skills resource resolution is
+ * modeled in `skills-resolution.tla.ts`), `wrappers.ts` dynamic imports and
+ * filesystem discovery, `conformance/run.ts` top-level adapter loading/process
+ * output, `index.ts` barrel re-exports, `agent/helpers.ts` coordinator
+ * host/process/network client calls (pure client/daemon plans are modeled in
+ * `pkgcore-cli-agent-commands.tla.ts`) and `print*` output formatting;
+ * `cli/agent/commands/*` except `guide.ts` are modeled separately in
+ * `pkgcore-cli-agent-commands.tla.ts`.
  */
 
 import type { Dirijen, Message } from '@dirijen/protocol';
@@ -46,8 +54,6 @@ import {
   inferTransport,
   isParticipantEnv,
   messageOptionPairs,
-  parseJsonObjectFlagValue,
-  parseNonNegativeInt,
   parseTimeoutMsRaw,
   pendingAskForParticipant,
   pendingAskSummary,
@@ -55,6 +61,7 @@ import {
   resolveStateDir,
   splitListValues,
 } from '../src/cli/agent/rules.ts';
+import { CLI_DEFAULTS, CLI_ENV_KEYS, resolveCliConfig } from '../src/cli/config.ts';
 import {
   conformanceFailed,
   conformanceMark,
@@ -63,20 +70,26 @@ import {
 } from '../src/cli/conformance-format.ts';
 import { HELP_TEXT } from '../src/cli/help-text.ts';
 import {
-  AGENT_COMMAND_NAMES,
-  agentDispatchDecision,
-  CLI_COMMAND_NAMES,
-  lookupCommand,
-} from '../src/cli/registry.ts';
-import {
-  formatSearchHit,
   parseAttentionKind,
   parseCount,
+  parseJson,
+  parseJsonObjectFlagValue,
   parseLineRange,
   parseViewKind,
-  relativeAge,
-  renderTranscriptCore,
-} from '../src/cli/render.ts';
+  parseViewRequest,
+} from '../src/cli/parsing.ts';
+import {
+  AGENT_COMMAND_NAMES,
+  AGENT_COMMAND_SPECS,
+  agentDispatchDecision,
+  CLI_COMMAND_NAMES,
+  CLI_COMMAND_SPECS,
+  commandSpecFor,
+  lookupCommand,
+  needsAdaptersFor,
+  runtimePolicyFor,
+} from '../src/cli/registry.ts';
+import { formatSearchHit, relativeAge, renderTranscriptCore } from '../src/cli/render.ts';
 import {
   isAdapterDirectory,
   isPathSpecifier,
@@ -95,7 +108,8 @@ type CaseId =
   | 'render_hits_and_flags'
   | 'agent_parse_rules'
   | 'agent_message_rules'
-  | 'agent_env_transport';
+  | 'agent_env_transport'
+  | 'cli_config';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -139,10 +153,10 @@ const localTruncate = (text: string, maxLen: number): string => {
 const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'conformance_suite') {
     const passing = await runConformance(fakeDirijen(baseInfo()), 'x');
-    if (passing.map((r) => r.id).join('|') !== 'C1|C8|C11|C2–C5, C9|C12–C18') return false;
+    if (passing.map((r) => r.id).join('|') !== 'C1|C8|C11|C2–C5, C9|C12–C18|C19') return false;
     if (passing.some((r) => !r.pass)) return false;
     if (passing[0]?.skipped || passing[1]?.skipped || passing[2]?.skipped) return false;
-    if (!passing[3]?.skipped || !passing[4]?.skipped) return false;
+    if (!passing[3]?.skipped || !passing[4]?.skipped || passing[5]?.skipped) return false;
     if (passing[3]?.detail?.includes('needs a live run') !== true) return false;
 
     const structured = await runConformance(
@@ -227,9 +241,37 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       'policy',
     ];
     if (CLI_COMMAND_NAMES.join('|') !== cliNames.join('|')) return false;
+    if (CLI_COMMAND_NAMES.join('|') !== CLI_COMMAND_SPECS.map((spec) => spec.name).join('|')) {
+      return false;
+    }
     for (const name of CLI_COMMAND_NAMES) {
       if (!HELP_TEXT.includes(`dirijen ${name}`)) return false;
+      const spec = commandSpecFor(name);
+      if (spec === undefined) return false;
+      if (spec.help.showOptions !== false) {
+        for (const option of spec.options) {
+          if (!HELP_TEXT.includes(`--${option.name}`)) return false;
+        }
+      }
     }
+    const sessionsSpec = commandSpecFor('sessions');
+    if (sessionsSpec === undefined) return false;
+    if (needsAdaptersFor(sessionsSpec, { command: 'sessions', positional: () => undefined }) !== false) {
+      return false;
+    }
+    if (
+      needsAdaptersFor(sessionsSpec, {
+        command: 'sessions',
+        positional: (index) => (index === 0 ? 'search' : undefined),
+      }) !== true
+    ) {
+      return false;
+    }
+    const searchPolicy = runtimePolicyFor(sessionsSpec, {
+      command: 'sessions',
+      positional: (index) => (index === 0 ? 'search' : undefined),
+    });
+    if (!searchPolicy.readOnly || !searchPolicy.needsAdapters) return false;
     const agentNames = [
       'guide',
       'run',
@@ -254,6 +296,9 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       'daemon',
     ];
     if (AGENT_COMMAND_NAMES.join('|') !== agentNames.join('|')) return false;
+    if (AGENT_COMMAND_NAMES.join('|') !== AGENT_COMMAND_SPECS.map((spec) => spec.name).join('|')) {
+      return false;
+    }
     for (const name of AGENT_COMMAND_NAMES) {
       if (!AGENT_HELP.includes(`dirijen agent ${name}`)) return false;
     }
@@ -462,6 +507,44 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     }
     if (!attentionThrew) return false;
 
+    const bareView = parseViewRequest({});
+    if (bareView.hasViewFlags || bareView.view !== 'brief') return false;
+    if (bareView.options.view !== 'brief' || 'query' in bareView.options) return false;
+    const queryView = parseViewRequest({ query: 'auth' });
+    if (queryView.hasViewFlags || queryView.view !== 'adaptive') return false;
+    if (queryView.options.query !== 'auth') return false;
+    const grepView = parseViewRequest({ grep: 'token' });
+    if (!grepView.hasViewFlags || grepView.view !== 'adaptive' || grepView.options.grep !== 'token') {
+      return false;
+    }
+    const fullView = parseViewRequest(
+      { view: 'full', lines: '3-5', maxTokens: '120' },
+      { fallbackView: 'brief' },
+    );
+    if (!fullView.hasViewFlags || fullView.view !== 'full') return false;
+    if (fullView.options.lines?.start !== 3 || fullView.options.lines?.end !== 5) return false;
+    if (fullView.options.maxTokens !== 120) return false;
+    const mcpDefaultView = parseViewRequest({}, { fallbackView: 'full' });
+    if (mcpDefaultView.view !== 'full') return false;
+    for (const bad of [
+      () => parseViewRequest({ view: 'xml' }),
+      () => parseViewRequest({ lines: '0' }),
+      () => parseViewRequest({ maxTokens: '-1' }),
+    ]) {
+      let threw = false;
+      try {
+        bad();
+      } catch {
+        threw = true;
+      }
+      if (!threw) return false;
+    }
+    const parsedJson = parseJson('{"a":1}');
+    if (!parsedJson.ok || (parsedJson.value as Record<string, unknown>)['a'] !== 1) return false;
+    const badJson = parseJson('{bad');
+    if (badJson.ok) return false;
+    if (typeof badJson.error !== 'string' || badJson.error === '') return false;
+
     const hit = {
       sessionId: 's1',
       adapterId: 'a1',
@@ -503,12 +586,22 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       }
       if (!threw) return false;
     }
-    if (parseNonNegativeInt(undefined, 'limit') !== undefined) return false;
-    if (parseNonNegativeInt('0', 'limit') !== 0 || parseNonNegativeInt('7', 'limit') !== 7) return false;
-    for (const bad of ['-1', '1.5', 'x']) {
+    if (parseCount('limit', undefined) !== undefined) return false;
+    if (parseCount('limit', '0') !== 0 || parseCount('limit', '7') !== 7) return false;
+    if (parseCount('limit', ' 12 ') !== 12 || parseCount('limit', 3) !== 3) return false;
+    for (const bad of ['-1', '1.5', 'x', '', ' ', '0x10', '1e2']) {
       let threw = false;
       try {
-        parseNonNegativeInt(bad, 'limit');
+        parseCount('limit', bad);
+      } catch {
+        threw = true;
+      }
+      if (!threw) return false;
+    }
+    for (const bad of [-1, 1.5]) {
+      let threw = false;
+      try {
+        parseCount('limit', bad);
       } catch {
         threw = true;
       }
@@ -606,7 +699,84 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (resolveStateDir('  ', '/env', '/home/u') !== '/env') return false;
     if (resolveStateDir(undefined, '  ', '/home/u') !== '/home/u/.dirijen') return false;
     if (resolveStateDir(undefined, '/env', '/home/u') !== '/env') return false;
-    return resolveStateDir(undefined, undefined, '/home/u') === '/home/u/.dirijen';
+    if (resolveStateDir(undefined, undefined, '/home/u') !== '/home/u/.dirijen') return false;
+    // Injected cwd base resolves relative flag/env/home values without process.cwd.
+    if (resolveStateDir(' rel ', '/env', '/home/u', '/work') !== '/work/rel') return false;
+    if (resolveStateDir('  ', 'env', '/home/u', '/work') !== '/work/env') return false;
+    if (resolveStateDir(undefined, undefined, 'home', '/work') !== '/work/home/.dirijen') {
+      return false;
+    }
+    return resolveStateDir(undefined, '/env', '/home/u', '/work') === '/env';
+  }
+  if (id === 'cli_config') {
+    const defaults = resolveCliConfig({ env: {}, cwd: '/workspace', homeDir: '/home/user' });
+    if (defaults.stateDir !== '/home/user/.dirijen') return false;
+    if (defaults.legacyStateDirs.join('|') !== '/home/user/.ansambel') return false;
+    if (defaults.adapters.length !== 0) return false;
+    if (defaults.timeouts.waitMs !== CLI_DEFAULTS.waitTimeoutSeconds * 1000) return false;
+    if (defaults.timeouts.askMs !== CLI_DEFAULTS.askTimeoutSeconds * 1000) return false;
+    if (defaults.daemon.idleTtlSeconds !== CLI_DEFAULTS.daemonIdleTtlSeconds) return false;
+    if (defaults.daemon.readyTimeoutMs !== CLI_DEFAULTS.daemonReadyTimeoutMs) return false;
+    if (defaults.daemon.pollTimeoutMs !== CLI_DEFAULTS.daemonPollTimeoutMs) return false;
+    if (defaults.daemon.startAttempts !== CLI_DEFAULTS.daemonStartAttempts) return false;
+    if (defaults.daemon.pollIntervalMs !== CLI_DEFAULTS.daemonPollIntervalMs) return false;
+
+    const fromEnv = resolveCliConfig({
+      env: {
+        [CLI_ENV_KEYS.stateDir]: 'env-state',
+        [CLI_ENV_KEYS.adapters]: ' a, b , , c ',
+        [CLI_ENV_KEYS.waitTimeoutSeconds]: '45',
+        [CLI_ENV_KEYS.askTimeoutSeconds]: '12',
+        [CLI_ENV_KEYS.daemonIdleTtlSeconds]: '9',
+        [CLI_ENV_KEYS.daemonStartAttempts]: '3',
+      },
+      cwd: '/workspace',
+      homeDir: '/home/user',
+    });
+    if (fromEnv.stateDir !== '/workspace/env-state') return false;
+    if (fromEnv.adapters.join('|') !== 'a|b|c') return false;
+    if (fromEnv.timeouts.waitMs !== 45_000 || fromEnv.timeouts.askMs !== 12_000) return false;
+    if (fromEnv.daemon.idleTtlSeconds !== 9 || fromEnv.daemon.startAttempts !== 3) return false;
+
+    const flagArgs = {
+      flag: (name: string): string | undefined =>
+        name === 'state-dir'
+          ? 'flag-state'
+          : name === 'timeout'
+            ? '5'
+            : name === 'idle-ttl'
+              ? '4'
+              : undefined,
+      all: (name: string): readonly string[] => (name === 'adapter' ? ['flag-adapter'] : []),
+      command: 'agent',
+      positional: (index: number): string | undefined => (index === 0 ? 'wait' : undefined),
+    };
+    const flagWins = resolveCliConfig({
+      args: flagArgs,
+      env: {
+        [CLI_ENV_KEYS.stateDir]: 'env-state',
+        [CLI_ENV_KEYS.adapters]: 'env-adapter',
+        [CLI_ENV_KEYS.waitTimeoutSeconds]: '45',
+      },
+      cwd: '/workspace',
+      homeDir: '/home/user',
+    });
+    if (flagWins.stateDir !== '/workspace/flag-state') return false;
+    if (flagWins.adapters.join('|') !== 'flag-adapter|env-adapter') return false;
+    if (flagWins.timeouts.waitMs !== 5_000) return false;
+    if (flagWins.daemon.idleTtlSeconds !== 4) return false;
+
+    let invalidRejected = false;
+    try {
+      resolveCliConfig({
+        env: { [CLI_ENV_KEYS.waitTimeoutSeconds]: 'not-a-number' },
+        cwd: '/workspace',
+        homeDir: '/home/user',
+      });
+    } catch {
+      invalidRejected = true;
+    }
+    return invalidRejected;
   }
   return false;
 };

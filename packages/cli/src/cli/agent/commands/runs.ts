@@ -2,14 +2,15 @@
  * `dirijen agent run` command.
  */
 import type { CoordRun } from '@dirijen/coordination';
+import { parseCount, printJson } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
-import { clientFor, parseJsonObjectFlag, parseNonNegativeInt, printJson } from '../helpers.ts';
+import { clientFor, parseJsonObjectFlag } from '../helpers.ts';
 
 export const run: AgentCommand = async (ctx) => {
   const client = await clientFor(ctx);
   const sub = ctx.args.positional(1) ?? 'list';
   if (sub === 'create') {
-    const cwd = ctx.args.flag('cwd') ?? process.cwd();
+    const cwd = ctx.args.flag('cwd') ?? ctx.cwd;
     const kind = ctx.args.flag('run-kind') ?? ctx.args.flag('kind');
     const title = ctx.args.flag('title');
     const meta = parseJsonObjectFlag(ctx, 'meta');
@@ -45,7 +46,7 @@ export const run: AgentCommand = async (ctx) => {
   const cwd = ctx.args.flag('cwd');
   const kind = ctx.args.flag('run-kind') ?? ctx.args.flag('kind');
   const state = ctx.args.flag('state');
-  const limit = parseNonNegativeInt(ctx.args.flag('limit'), 'limit');
+  const limit = parseCount('limit', ctx.args.flag('limit'));
   const runs = await client.call<CoordRun[]>('runs.list', {
     ...(cwd !== undefined ? { cwd } : {}),
     ...(kind !== undefined ? { kind } : {}),

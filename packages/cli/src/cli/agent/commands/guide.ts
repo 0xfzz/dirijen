@@ -8,7 +8,7 @@ import { guideRole } from '../rules.ts';
 
 export const guide: AgentCommand = async (ctx) => {
   const requestedRole = ctx.args.flag('role');
-  const role = guideRole(requestedRole, process.env);
+  const role = guideRole(requestedRole, ctx.env);
   ctx.out(`role: ${role}`);
   ctx.out(AGENT_HELP);
   if (role === 'coordinator') {
