@@ -5,6 +5,8 @@
 
 import { join } from 'node:path';
 import { nodeFileSystem } from '@dirijen/platform/fs';
+import * as v from 'valibot';
+import { decodeRow, parseJsonValue } from '../state/row-decode.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
 import { randomBase64Url } from './crypto.ts';
 
@@ -26,6 +28,21 @@ export interface PersistedAuthState {
   jwtSecret: string;
   families: RefreshFamilyRecord[];
 }
+
+const AuthConfigRowSchema = v.object({
+  jwt_secret: v.string(),
+});
+
+const AuthFamilyRowSchema = v.object({
+  id: v.string(),
+  transport: v.picklist(['cookie', 'json']),
+  current_token_hash: v.string(),
+  previous_token_hashes_json: v.string(),
+  created_at: v.number(),
+  absolute_expires_at: v.number(),
+  expires_at: v.number(),
+  last_used_at: v.number(),
+});
 
 export function isValidFamilyRecord(item: unknown): item is RefreshFamilyRecord {
   if (typeof item !== 'object' || item === null) return false;
@@ -70,29 +87,23 @@ export class AuthStatePersistence {
     }
 
     const { db } = await this.ensureDb();
-    const cfg = db.prepare('SELECT jwt_secret FROM auth_config WHERE id = 1').get() as
-      | { jwt_secret: string }
-      | undefined;
+    const rawCfg = db.prepare('SELECT jwt_secret FROM auth_config WHERE id = 1').get();
+    const cfg = rawCfg === undefined ? null : decodeRow(AuthConfigRowSchema, rawCfg);
 
-    if (cfg && typeof cfg.jwt_secret === 'string' && cfg.jwt_secret.length >= 32) {
-      const rows = db.prepare('SELECT * FROM auth_families').all() as Array<{
-        id: string;
-        transport: TokenDelivery;
-        current_token_hash: string;
-        previous_token_hashes_json: string;
-        created_at: number;
-        absolute_expires_at: number;
-        expires_at: number;
-        last_used_at: number;
-      }>;
+    if (cfg?.ok === true && cfg.value.jwt_secret.length >= 32) {
+      const rows = db.prepare('SELECT * FROM auth_families').all();
       const families: RefreshFamilyRecord[] = [];
-      for (const row of rows) {
+      for (const rawRow of rows) {
+        const decodedRow = decodeRow(AuthFamilyRowSchema, rawRow);
+        if (!decodedRow.ok) {
+          console.warn(`[auth-store] skipping malformed auth_families row: ${decodedRow.error}`);
+          continue;
+        }
+        const row = decodedRow.value;
         let prevHashes: string[] = [];
-        try {
-          const parsed = JSON.parse(row.previous_token_hashes_json) as unknown;
-          if (Array.isArray(parsed)) prevHashes = parsed.filter((x): x is string => typeof x === 'string');
-        } catch {
-          prevHashes = [];
+        const parsed = parseJsonValue(row.previous_token_hashes_json);
+        if (parsed.ok && Array.isArray(parsed.value)) {
+          prevHashes = parsed.value.filter((x): x is string => typeof x === 'string');
         }
         const record: RefreshFamilyRecord = {
           id: row.id,
@@ -108,7 +119,7 @@ export class AuthStatePersistence {
       }
       return {
         version: 1,
-        jwtSecret: cfg.jwt_secret,
+        jwtSecret: cfg.value.jwt_secret,
         families,
       };
     }

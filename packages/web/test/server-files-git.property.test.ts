@@ -17,7 +17,6 @@ import {
   listWorkspaceFiles,
 } from '../src/server/files/workspace-fs.ts';
 import {
-  clearGitPanelCache,
   parseNameStatusZ,
   parseNumstatZ,
   parsePorcelainV2,
@@ -435,7 +434,6 @@ test('server/git/*: git-runner, git-panel, and git-worktree cover all branches',
   try {
     const nonGit = join(dir, 'plain');
     await mkdir(nonGit, { recursive: true });
-    clearGitPanelCache();
     assert.equal((await readGitStatus(nonGit, { sessionId: 's', mode: 'uncommitted' })).state, 'error');
     assert.equal((await readGitHistory(nonGit)).state, 'error');
 
@@ -447,7 +445,6 @@ test('server/git/*: git-runner, git-panel, and git-worktree cover all branches',
     execFileSync('git', ['config', 'user.name', 'Test'], { cwd: unborn });
     await writeFile(join(unborn, 'init.txt'), 'initial');
     execFileSync('git', ['add', 'init.txt'], { cwd: unborn });
-    clearGitPanelCache();
     const unbornPatches = await readGitPatches(unborn, { sessionId: 's', mode: 'uncommitted' }, ['init.txt']);
     assert.equal(unbornPatches.state, 'ok');
     assert.equal(
@@ -469,7 +466,6 @@ test('server/git/*: git-runner, git-panel, and git-worktree cover all branches',
     execFileSync('git', ['commit', '-m', 'c2'], { cwd: repo });
     const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
 
-    clearGitPanelCache();
     // Invalid commit SHA branches across status, patch, blob
     const badShaStatus = await readGitStatus(repo, { sessionId: 's', mode: 'commit', commit: 'bad sha!' });
     assert.equal(badShaStatus.state === 'error' ? badShaStatus.code : undefined, 'invalid_commit');

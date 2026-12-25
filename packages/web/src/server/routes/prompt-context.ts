@@ -6,11 +6,12 @@
 
 import { basename } from 'node:path';
 import { CoordError, type CoordService } from '@dirijen/coordination';
-import { nodeFileSystem } from '@dirijen/platform/fs';
-import type { Dirijen, PromptContextReference, PromptOpts, RecallConfig, Session } from '@dirijen/protocol';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
+import type { Dirijen, PromptContextReference, PromptOpts, Session } from '@dirijen/protocol';
 import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/runtime';
 import {
   formatPromptReferencesContext,
+  isRecord,
   type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
@@ -25,8 +26,10 @@ import * as v from 'valibot';
 import type { ClientState } from '../client-state.ts';
 import { attachmentDiskPath } from '../files/attachments.ts';
 import { HttpError } from '../http.ts';
+import { recallTuningFromUnknown } from '../state/recall-config.ts';
 import { toHttpError } from './coordination.ts';
 import { compileCoordinationMentions, splitPromptReferences } from './coordination-mentions.ts';
+import { runBeforeHook } from './hook-seams.ts';
 
 /**
  * Default new or imported sessions to `'bypass'` when the adapter declares it,
@@ -153,9 +156,13 @@ function parseNativeSessionRef(
   return { adapterId, nativeId: fallbackNativeId, ...(cwd !== undefined ? { cwd } : {}) };
 }
 
-async function resolveImportCwd(candidate: string | undefined, fallback: string): Promise<string> {
+async function resolveImportCwd(
+  candidate: string | undefined,
+  fallback: string,
+  fs: FileSystem = nodeFileSystem,
+): Promise<string> {
   if (candidate !== undefined && candidate !== '') {
-    const isDir = await nodeFileSystem.stat(candidate).then(
+    const isDir = await fs.stat(candidate).then(
       (info) => info.isDirectory(),
       () => false,
     );
@@ -228,6 +235,7 @@ export async function materializeSessionContextReferences(
   currentSession: Session,
   rawText: string,
   references: readonly Record<string, unknown>[] | undefined,
+  fs: FileSystem = nodeFileSystem,
 ): Promise<{
   text: string;
   contextRefs: PromptContextReference[];
@@ -316,7 +324,7 @@ export async function materializeSessionContextReferences(
     let target = existingByNative.get(`${parsed.adapterId}\0${parsed.nativeId}`);
     if (target === undefined && typeof dirijen.sessions?.importNative === 'function') {
       try {
-        const importCwd = await resolveImportCwd(parsed.cwd, currentSession.cwd);
+        const importCwd = await resolveImportCwd(parsed.cwd, currentSession.cwd, fs);
         const permissionMode = await resolveDefaultPermissionMode(dirijen, parsed.adapterId);
         const imported = await dirijen.sessions.importNative(parsed.adapterId, parsed.nativeId, {
           cwd: importCwd,
@@ -424,24 +432,7 @@ export function formatAttachmentContext(
 /** Map a validated request recall override into a protocol `PromptRecallOption`. */
 export function recallOptionFromBody(handleRecall: unknown): PromptOpts['recall'] {
   if (handleRecall === undefined) return undefined;
-  if (typeof handleRecall !== 'object' || handleRecall === null) return undefined;
-  const record = handleRecall as Record<string, unknown>;
-  const option: RecallConfig = {};
-  const scope = record['scope'];
-  if (scope === 'cwd' || scope === 'workspace' || scope === 'repo' || scope === 'all') {
-    option.scope = scope;
-  }
-  const maxSessions = record['maxSessions'];
-  if (typeof maxSessions === 'number' && Number.isFinite(maxSessions) && maxSessions > 0) {
-    option.maxSessions = maxSessions;
-  }
-  const maxTokens = record['maxTokens'];
-  if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
-    option.maxTokens = maxTokens;
-  }
-  const redact = record['redact'];
-  if (typeof redact === 'boolean') option.redact = redact;
-  return option;
+  return recallTuningFromUnknown(handleRecall);
 }
 
 export interface PrepareInboundPromptContextInput {
@@ -460,6 +451,7 @@ export interface PrepareInboundPromptContextInput {
   readonly recallBody?: unknown;
   readonly hooks?: ServerHookPipeline;
   readonly coordination?: CoordService;
+  readonly fs?: FileSystem;
   readonly mode: 'prompt' | 'steer';
 }
 
@@ -491,6 +483,7 @@ export async function prepareInboundPromptContext(
     recallBody,
     hooks,
     coordination,
+    fs,
     mode,
   } = input;
 
@@ -533,6 +526,7 @@ export async function prepareInboundPromptContext(
     session,
     text,
     splitReferences.contextReferences,
+    fs,
   );
   text = resolvedContext.text;
   const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
@@ -555,59 +549,53 @@ export async function prepareInboundPromptContext(
     }
 
     if (hooks !== undefined) {
-      try {
-        const hooked = (await hooks.run('recall.beforeInject', {
+      const before = await runBeforeHook(
+        hooks,
+        'recall.beforeInject',
+        {
           sessionId: session.id,
           text,
           references: [...contextRefs],
           ...(recallOption !== undefined ? { recall: recallOption } : {}),
-        })) as
-          | {
-              cancel?: boolean;
-              references?: unknown[];
-              recall?: PromptOpts['recall'];
-            }
-          | undefined;
-        if (hooked?.cancel === true) {
-          contextRefs.length = 0;
-        } else {
-          if (Array.isArray(hooked?.references)) {
-            const seenRefs = new Set<string>();
-            const nextRefs: PromptContextReference[] = [];
-            for (const raw of hooked.references) {
-              if (typeof raw !== 'object' || raw === null) continue;
-              const record = raw as Record<string, unknown>;
-              const refSessionId = typeof record['sessionId'] === 'string' ? record['sessionId'].trim() : '';
-              if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
-              seenRefs.add(refSessionId);
-              const refView = record['view'];
-              const refQuery = record['query'];
-              const refGrep = record['grep'];
-              const refMaxTokens = record['maxTokens'];
-              nextRefs.push({
-                sessionId: refSessionId,
-                ...(refView === 'full' ||
-                refView === 'brief' ||
-                refView === 'adaptive' ||
-                refView === 'transposed'
-                  ? { view: refView }
-                  : {}),
-                ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
-                ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
-                ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
-                  ? { maxTokens: refMaxTokens }
-                  : {}),
-              });
-            }
-            contextRefs.length = 0;
-            contextRefs.push(...nextRefs);
-          }
-          if (hooked?.recall !== undefined) recallOption = hooked.recall;
+        },
+        { status: 409, code: 'INVALID_STATE', reason: 'recall injection blocked by plugin hook' },
+      );
+      if (typeof before.text === 'string') text = before.text;
+      if (Array.isArray(before.references)) {
+        const seenRefs = new Set<string>();
+        const nextRefs: PromptContextReference[] = [];
+        for (const raw of before.references) {
+          if (!isRecord(raw)) continue;
+          const refSessionId = typeof raw['sessionId'] === 'string' ? raw['sessionId'].trim() : '';
+          if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
+          seenRefs.add(refSessionId);
+          const refView = raw['view'];
+          const refQuery = raw['query'];
+          const refGrep = raw['grep'];
+          const refMaxTokens = raw['maxTokens'];
+          const refTitle = raw['title'];
+          const refAdapterId = raw['adapterId'];
+          nextRefs.push({
+            sessionId: refSessionId,
+            ...(refView === 'full' ||
+            refView === 'brief' ||
+            refView === 'adaptive' ||
+            refView === 'transposed'
+              ? { view: refView }
+              : {}),
+            ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
+            ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
+            ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
+              ? { maxTokens: refMaxTokens }
+              : {}),
+            ...(typeof refTitle === 'string' && refTitle !== '' ? { title: refTitle } : {}),
+            ...(typeof refAdapterId === 'string' && refAdapterId !== '' ? { adapterId: refAdapterId } : {}),
+          });
         }
-      } catch {
-        // Hook failure fails open: the prompt still proceeds without recall.
         contextRefs.length = 0;
+        contextRefs.push(...nextRefs);
       }
+      if (before.recall !== undefined) recallOption = before.recall;
     }
   }
 

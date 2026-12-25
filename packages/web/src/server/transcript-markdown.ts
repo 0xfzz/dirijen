@@ -2,7 +2,7 @@
  * Markdown rendering for projected transcripts (`GET /api/sessions/:id/export?format=markdown`).
  */
 
-import type { Message } from '@dirijen/protocol';
+import type { Message, ToolContent } from '@dirijen/protocol';
 import { createExtensionPoint, type PluginLayer } from '@dirijen/web-sdk';
 
 type Block = Message['blocks'][number];
@@ -56,14 +56,75 @@ registerBlockFormatter('thinking', (lines, block) => {
   lines.push('', '<details><summary>thinking</summary>', '', block.text, '', '</details>');
 });
 
+function markdownSafeValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    if (/^data:([^;,]+)?(?:;base64)?,/i.test(value)) return '[inline media omitted]';
+    if (value.length >= 512 && /^[A-Za-z0-9+/=\r\n]{512,}$/.test(value)) return '[base64 omitted]';
+    if (value.includes('data:image/')) {
+      return value.replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]{16,}/gi, '[inline media omitted]');
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(markdownSafeValue);
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(record)) {
+    out[key] = markdownSafeValue(item);
+  }
+  return out;
+}
+
+function mediaLines(lines: string[], content: readonly ToolContent[]): void {
+  for (const item of content) {
+    if (item.type === 'media') {
+      const label = item.name ?? item.mediaId.slice(0, 12);
+      const dims =
+        item.width !== undefined && item.height !== undefined ? ` ${item.width}×${item.height}` : '';
+      const size = item.bytes !== undefined ? ` ${Math.ceil(item.bytes / 1024)} KiB` : '';
+      lines.push('', `![${label}](/api/media/${item.mediaId})`);
+      lines.push('', `_media: ${label} — ${item.mediaType}${dims}${size} · /api/media/${item.mediaId}_`);
+      continue;
+    }
+    if (item.type === 'text') lines.push('', '```', item.text, '```');
+    if (item.type === 'diff' && item.change.unified !== undefined) {
+      lines.push('', `\`\`\`diff`, item.change.unified, '```');
+    }
+  }
+}
+
 registerBlockFormatter('tool_call', (lines, block) => {
+  if (block.activity !== undefined) {
+    const label = block.activity.label ?? block.activity.operation;
+    lines.push('', `**tool** \`${label}\` — ${block.status}`);
+    if (block.activity.subject !== undefined) {
+      const subject = block.activity.subject;
+      if (subject.type === 'file') lines.push('', `- file: \`${subject.path}\``);
+      else if (subject.type === 'files')
+        lines.push('', `- files: ${subject.paths.map((p) => `\`${p}\``).join(', ')}`);
+      else if (subject.type === 'command') lines.push('', `- command: \`${subject.command}\``);
+      else if (subject.type === 'search') lines.push('', `- search: \`${subject.query}\``);
+      else if (subject.type === 'url') lines.push('', `- url: ${subject.url}`);
+      else if (subject.type === 'question') lines.push('', `- question: ${subject.question}`);
+      else if (subject.type === 'agent') lines.push('', `- agent: ${subject.title ?? subject.agentId ?? ''}`);
+      else if (subject.type === 'text') lines.push('', `- ${subject.text}`);
+    }
+    for (const fact of block.activity.facts ?? []) lines.push(`- ${fact.label}: ${fact.value}`);
+    for (const change of block.activity.changes ?? []) {
+      lines.push('', `**diff** ${change.change} \`${change.path}\``);
+      if (change.unified !== undefined) lines.push('', '```diff', change.unified, '```');
+    }
+    if (block.activity.content !== undefined) mediaLines(lines, block.activity.content);
+    if (block.activity.error !== undefined) lines.push('', '```', block.activity.error, '```');
+    return;
+  }
   lines.push('', `**tool** \`${block.name}\` — ${block.status}`);
   if (block.input !== undefined) {
-    lines.push('', '```json', JSON.stringify(block.input, null, 2), '```');
+    lines.push('', '```json', JSON.stringify(markdownSafeValue(block.input), null, 2), '```');
   }
-  if (block.output) lines.push('', '```', block.output, '```');
+  if (block.output) lines.push('', '```', markdownSafeValue(block.output) as string, '```');
   if (block.result !== undefined) {
-    lines.push('', '```json', JSON.stringify(block.result, null, 2), '```');
+    lines.push('', '```json', JSON.stringify(markdownSafeValue(block.result), null, 2), '```');
   }
 });
 

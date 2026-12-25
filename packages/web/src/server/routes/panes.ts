@@ -5,52 +5,22 @@
 
 import { MAX_WORKSPACE_PANE_SESSIONS } from '@dirijen/web-sdk';
 import * as v from 'valibot';
-import { HttpError } from '../http.ts';
 import { parseJsonBody, type WireModule } from '../router.ts';
+import { paneSettingsInputSchema, trimmedNonEmptyString } from '../schema-primitives.ts';
 import { toWorkspacePaneSettings } from '../state/pane-service.ts';
-import { runAfterHook } from './hook-seams.ts';
-
-const paneSettingsSchema = v.object({
-  // Open string IDs allow plugin-registered layout templates to round-trip without schema edits.
-  template: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((val) => val.trim()),
-      v.minLength(1),
-    ),
-  ),
-  slots: v.optional(v.pipe(v.array(v.nullable(v.string())), v.maxLength(MAX_WORKSPACE_PANE_SESSIONS))),
-  sizes: v.optional(v.record(v.string(), v.number())),
-  maximizedSessionId: v.optional(v.string()),
-});
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const createPaneSchema = v.object({
-  id: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((val) => val.trim()),
-      v.minLength(1),
-    ),
-  ),
-  name: v.pipe(
-    v.string(),
-    v.transform((val) => val.trim()),
-    v.minLength(1),
-  ),
+  id: v.optional(trimmedNonEmptyString),
+  name: trimmedNonEmptyString,
   sessionIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(MAX_WORKSPACE_PANE_SESSIONS))),
-  settings: v.optional(paneSettingsSchema),
+  settings: v.optional(paneSettingsInputSchema),
 });
 
 const updatePaneSchema = v.object({
-  name: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((val) => val.trim()),
-      v.minLength(1),
-    ),
-  ),
+  name: v.optional(trimmedNonEmptyString),
   sessionIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(MAX_WORKSPACE_PANE_SESSIONS))),
-  settings: v.optional(paneSettingsSchema),
+  settings: v.optional(paneSettingsInputSchema),
 });
 
 export const paneRoutes: WireModule = {
@@ -63,75 +33,51 @@ export const paneRoutes: WireModule = {
     app.post('/api/panes', async (c) => {
       const body = await parseJsonBody(c, createPaneSchema);
       const createSettings = toWorkspacePaneSettings(body.settings);
-      let createBody = {
+      const createBody = {
         ...(body.id !== undefined ? { id: body.id } : {}),
         name: body.name,
         ...(body.sessionIds !== undefined ? { sessionIds: body.sessionIds } : {}),
         ...(createSettings !== undefined ? { settings: createSettings } : {}),
       };
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('pane.beforeCreate', { body: createBody })) as {
-          body?: typeof createBody;
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(400, 'INVALID_BODY', hooked.reason ?? 'pane creation rejected by plugin hook');
-        }
-        if (hooked?.body !== undefined) {
-          createBody = hooked.body;
-        }
-      }
-      let created = await clientState.createPane(createBody);
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('pane.afterCreate', { pane: created })) as {
-          pane?: typeof created;
-        };
-        if (hooked?.pane !== undefined) {
-          created = hooked.pane;
-        }
-      }
-      return c.json(created, 201);
+      const beforeCreate = await runBeforeHook(
+        hooks,
+        'pane.beforeCreate',
+        { body: createBody },
+        { status: 400, code: 'INVALID_BODY', reason: 'pane creation rejected by plugin hook' },
+      );
+      const created = await clientState.createPane(beforeCreate.body);
+      const { pane } = await runAfterHook(hooks, 'pane.afterCreate', { pane: created });
+      return c.json(pane, 201);
     });
 
     app.patch('/api/panes/:id', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, updatePaneSchema);
       const patchSettings = toWorkspacePaneSettings(body.settings);
-      let patchBody = {
+      const patchBody = {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.sessionIds !== undefined ? { sessionIds: body.sessionIds } : {}),
         ...(patchSettings !== undefined ? { settings: patchSettings } : {}),
       };
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('pane.beforeUpdate', { paneId: id, body: patchBody })) as {
-          body?: typeof patchBody;
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(400, 'INVALID_BODY', hooked.reason ?? 'pane update rejected by plugin hook');
-        }
-        if (hooked?.body !== undefined) {
-          patchBody = hooked.body;
-        }
-      }
-      const updated = await clientState.updatePane(id, patchBody);
+      const beforeUpdate = await runBeforeHook(
+        hooks,
+        'pane.beforeUpdate',
+        { paneId: id, body: patchBody },
+        { status: 400, code: 'INVALID_BODY', reason: 'pane update rejected by plugin hook' },
+      );
+      const updated = await clientState.updatePane(id, beforeUpdate.body);
       const { pane } = await runAfterHook(hooks, 'pane.afterUpdate', { pane: updated });
       return c.json(pane, 200);
     });
 
     app.delete('/api/panes/:id', async (c) => {
       const id = c.req.param('id');
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('pane.beforeDelete', { paneId: id })) as {
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'pane deletion blocked by plugin hook');
-        }
-      }
+      await runBeforeHook(
+        hooks,
+        'pane.beforeDelete',
+        { paneId: id },
+        { status: 409, code: 'INVALID_STATE', reason: 'pane deletion blocked by plugin hook' },
+      );
       await clientState.deletePane(id);
       await runAfterHook(hooks, 'pane.afterDelete', { paneId: id });
       return c.body(null, 204);

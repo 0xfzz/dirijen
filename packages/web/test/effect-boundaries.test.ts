@@ -34,7 +34,7 @@ test('runEffectHttp maps unexpected defects to 500 and logs the full Cause', asy
       logBuffer: log,
       label: 'defect probe',
     }),
-    (error: unknown) => error instanceof HttpError && error.status === 500 && error.code === 'INTERNAL_ERROR',
+    (error: unknown) => error instanceof HttpError && error.status === 500 && error.code === 'INTERNAL',
   );
   const entries = log.list();
   const defect = entries.find((entry) => entry.message.includes('unexpected defect in defect probe'));

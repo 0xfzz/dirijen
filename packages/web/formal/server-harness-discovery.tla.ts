@@ -1,22 +1,22 @@
 /**
- * DIRECT + MODELED — exercises `packages/web/src/server/harnesses/installer.ts`
- * (`classifyInstallSource`) directly with fake FileSystem stat ports for
- * explicit/auto path vs package classification.
+ * DIRECT + MODELED — exercises
+ * `packages/web/src/server/harnesses/installer.ts` (`classifyInstallSource`
+ * and `packageRootOf`) directly with fake FileSystem stat ports and an injected
+ * module-resolver port: explicit/auto path vs package classification plus
+ * resolver-driven package entry -> nearest `package.json` upward walk with no
+ * fixed depth cap or synthetic anchor file.
  *
  * MODELED — mirrors the remaining harness discovery/install-source/assets
  * rules: `packages/web/src/server/harnesses/discovery.ts` (`toAdapterId`,
  * `versionOf`, `resolvePackageEntry`, `readAdapterManifest`,
  * `describeHarnessPath`, `discoverInSource` order/filter, `defaultHarnessSources`
- * precedence, `discoverHarnesses` rank dedupe/sort, `findBuiltinRoot` ancestor
- * scan, `resolveHarnessIcon` containment, `isModuleFile`/wrapper manifest
- * rules), `packages/web/src/server/harnesses/installer.ts` (`packageRootOf`
- * resolution/upward 12-level package.json walk) and
+ * precedence, `discoverHarnesses` rank dedupe/sort and builtin root selection
+ * from explicit/package-relative resources, `resolveHarnessIcon` containment,
+ * `isModuleFile`/wrapper manifest rules), and
  * `packages/web/src/server/harnesses/assets.ts` (`computeIconUrls` URL/rev
  * derivation, `readContainedIcon` extension/subpath/realpath containment/size
  * bound/etag, MAX_ICON_BYTES). `discovery.ts`/`assets.ts` import
- * `@dirijen/platform` (`node:readline`); `installer.ts` `packageRootOf` calls
- * unmodeled `node:module` createRequire/`node:url` resolution, which TLA-ts
- * cannot run at import/fixture time.
+ * `@dirijen/platform` (`node:readline`), so they remain modeled.
  *
  * State: `lastCase` selects one of 27 discovery/install/asset scenarios;
  * `caseHolds` records the evaluated result; clock pinned to 0 (missing pkg
@@ -36,35 +36,40 @@
  * exports['.'] string or import/default/bun object, main, then documented
  * DEFAULT_ENTRIES in order and returns the first existing file; manifests take
  * `dirijen.adapter.json` (accepting a `{manifest}` wrapper) over
- * `package.json#dirijenAdapter`, validate schema, and report read/parse/schema
- * diagnostics with ENOENT package reads ignored; describeHarnessPath returns
+ * `package.json#dirijenAdapter`, then an adapter-shaped `package.json#dirijen`,
+ * validate schema, and report read/parse/schema diagnostics with ENOENT package
+ * reads ignored; describeHarnessPath returns
  * module file candidates with basename-derived id/root directory, directory
  * candidates with manifest/pkg-name/path id precedence, emits EntryMissing
  * only when a manifest exists but no entry resolves, and returns null for
  * missing/non-module/missing-entry paths; discovery takes a direct candidate
  * first, then non-dot/non-node_modules children; default sources emit CLI
  * specs then CLI dirs (resolved relative to cwd), workspace `adapters` and
- * `.ansambel/adapters`, then user `home/.dirijen/adapters` in that order;
- * discoverHarnesses keeps lower ADAPTER_SOURCE_RANK (cli 0, workspace 1,
- * user/npm 2, builtin 4) on duplicate id, skips builtins when
- * noDefaultAdapters, and sorts by rank then id; findBuiltinRoot scans start
- * then host root ancestors up to 4 levels; resolveHarnessIcon requires a
- * declared light/dark icon resolving inside the harness root; installer
+ * the legacy `.ansambel/adapters` alias (shared constant), then user
+ * `home/.dirijen/adapters` in that order; discoverHarnesses keeps lower
+ * ADAPTER_SOURCE_RANK (cli 0, workspace 1, user/npm 2, builtin 4) on duplicate
+ * id, skips builtins when noDefaultAdapters, resolves builtin roots from
+ * explicit injected dirs or package-relative resources (no monorepo ancestor
+ * scan), keeps only packages declaring an adapter manifest and not opting out
+ * via `dirijenExample`, and sorts by rank then id; resolveHarnessIcon requires
+ * a declared light/dark icon resolving inside the harness root; installer
  * classify rejects blank/NUL, honors explicit kind=package without stat,
  * explicit kind=path requiring an existing stat, and auto-detects existing
- * path else package specifier; packageRootOf returns null when both resolves
- * fail and walks up at most 12 parent directories for the nearest
+ * path else package specifier; packageRootOf returns null when the injected
+ * resolver cannot resolve the entry, otherwise walks up from the entry
+ * directory through injected fs stats (no fixed depth cap) for the nearest
  * package.json; computeIconUrls requires both icon files inside root and
  * emits `/api/adapters/<encoded-id>/assets/<rel>?rev=<trunc mtime>`; icon
  * reads reject missing discovery, unsafe subpaths, disallowed extensions
  * (only svg/png/webp/jpg/jpeg), realpath escapes, failed/oversized bounded
  * reads (>512KiB), and return `etag="trunc(mtime)-size"` with derived MIME.
  * Exclusions: real filesystem stat/readdir/realpath/readFile, actual JSON
- * read/parse/stat fixtures, URL encodeURIComponent implementation details
+ * read/parse/stat fixtures, Node/Bun module resolution internals (injected
+ * resolver is faked), URL encodeURIComponent implementation details
  * beyond ids without reserved chars, error formatting
  * (`server-harness-errors.tla.ts`).
  */
-import { classifyInstallSource } from '../src/server/harnesses/installer.ts';
+import { classifyInstallSource, packageRootOf } from '../src/server/harnesses/installer.ts';
 
 type CaseId =
   | 'adapter_id_slug'
@@ -86,7 +91,7 @@ type CaseId =
   | 'discover_rank_dedupe_and_sort'
   | 'discover_skips_builtin_when_disabled'
   | 'builtin_candidates_manifest_and_example_optout'
-  | 'find_builtin_root_ancestors'
+  | 'builtin_roots_from_injected_and_resource_options'
   | 'resolve_icon_containment'
   | 'classify_install_source'
   | 'classify_install_explicit_kind'
@@ -190,21 +195,6 @@ const resolvePackageEntryModel = (
 
 const isModuleFile = (path: string): boolean => MODULE_EXTS.has(extOf(path));
 
-const packageRootWalk = (entryDir: string, packageJsonDirs: readonly string[]): string | null => {
-  let dir = entryDir;
-  const depthLimit = 12;
-  for (let depth = 0; depth < depthLimit; depth += 1) {
-    if (packageJsonDirs.includes(dir)) return dir;
-    const parentParts = dir.split('/').filter((p) => p !== '');
-    if (parentParts.length === 0) break;
-    parentParts.pop();
-    const parent = `/${parentParts.join('/')}`;
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return null;
-};
-
 const evaluate = async (id: CaseId): Promise<boolean> => {
   Date.now = () => 0;
   if (id === 'adapter_id_slug') {
@@ -262,9 +252,35 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'manifest_package_declared_valid') {
-    const pkg = { version: '2.0.0', dirijenAdapter: { id: 'pkg-adapter', entry: 'src/index.ts' } };
-    const declared = pkg.dirijenAdapter;
-    return typeof declared === 'object' && declared.id === 'pkg-adapter' && declared.entry === 'src/index.ts';
+    const readPkgManifest = (pkg: Record<string, unknown>): { id: string; entry: string } | null => {
+      for (const key of ['dirijenAdapter', 'dirijen']) {
+        const candidate = pkg[key];
+        if (typeof candidate !== 'object' || candidate === null) continue;
+        const record = candidate as { id?: unknown; entry?: unknown; contractVersion?: unknown };
+        const adapterish = key === 'dirijenAdapter' || 'contractVersion' in record || 'entry' in record;
+        if (!adapterish) continue;
+        if (typeof record.id === 'string' && typeof record.entry === 'string') {
+          return { id: record.id, entry: record.entry };
+        }
+      }
+      return null;
+    };
+    const legacy = readPkgManifest({
+      version: '2.0.0',
+      dirijenAdapter: { id: 'pkg-adapter', entry: 'src/index.ts' },
+    });
+    const shared = readPkgManifest({
+      dirijen: { id: 'shared-adapter', entry: 'src/index.ts', contractVersion: 2 },
+    });
+    const pluginOnly = readPkgManifest({
+      dirijen: { id: 'plugin', displayName: 'Plugin', apiVersion: '*' },
+    });
+    return (
+      legacy?.id === 'pkg-adapter' &&
+      legacy.entry === 'src/index.ts' &&
+      shared?.id === 'shared-adapter' &&
+      pluginOnly === null
+    );
   }
   if (id === 'manifest_schema_invalid_diagnostic') {
     const reason = (candidate: unknown, valid: boolean): string => {
@@ -394,32 +410,32 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     return include(true).join(',') === 'user-a' && include(false).join(',') === 'user-a,builtin-b';
   }
   if (id === 'builtin_candidates_manifest_and_example_optout') {
-    const candidate = (name: string, hasManifest: boolean, exampleOptOut: boolean): boolean =>
-      name.startsWith('adapter-') && !exampleOptOut && hasManifest;
-    return (
-      candidate('adapter-one', true, false) &&
-      candidate('adapter-two', true, true) === false &&
-      candidate('helper', true, false) === false
-    );
+    const candidate = (hasManifest: boolean, exampleOptOut: boolean): boolean =>
+      hasManifest && !exampleOptOut;
+    return candidate(true, false) && candidate(true, true) === false && candidate(false, false) === false;
   }
-  if (id === 'find_builtin_root_ancestors') {
-    const scan = (start: string, candidatesAt: Record<string, boolean>, maxDepth: number): string => {
-      let dir = start;
-      for (let depth = 0; depth < maxDepth; depth += 1) {
-        if (candidatesAt[dir] === true) return dir;
-        const parts = dir.split('/').filter((p) => p !== '');
-        if (parts.length === 0) break;
-        parts.pop();
-        const parent = `/${parts.join('/')}`;
-        if (parent === dir) break;
-        dir = parent;
-      }
-      return start;
+  if (id === 'builtin_roots_from_injected_and_resource_options') {
+    const resolveRoots = (input: {
+      noDefault: boolean;
+      injected?: readonly string[];
+      resourceAdapters?: readonly string[];
+    }): readonly string[] => {
+      if (input.noDefault) return [];
+      return input.injected ?? input.resourceAdapters ?? [];
     };
     return (
-      scan('/a/b/c', { '/a': true }, 4) === '/a' &&
-      scan('/a/b/c', { '/a/b/c': true }, 4) === '/a/b/c' &&
-      scan('/a/b/c', {}, 4) === '/a/b/c'
+      resolveRoots({
+        noDefault: false,
+        injected: ['/injected/adapters'],
+        resourceAdapters: ['/packaged/adapters'],
+      }).join(',') === '/injected/adapters' &&
+      resolveRoots({ noDefault: false, resourceAdapters: ['/packaged/adapters'] }).join(',') ===
+        '/packaged/adapters' &&
+      resolveRoots({
+        noDefault: true,
+        injected: ['/injected/adapters'],
+        resourceAdapters: ['/packaged/adapters'],
+      }).join(',') === ''
     );
   }
   if (id === 'resolve_icon_containment') {
@@ -495,14 +511,46 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'package_root_of_walk') {
+    const makeFs = (packageJsonDirs: readonly string[]) =>
+      ({
+        stat: async (path: string) => {
+          if (packageJsonDirs.includes(path)) return { isFile: () => true };
+          throw new Error('ENOENT');
+        },
+      }) as never;
+    const makeResolver = (entry: string | null) =>
+      ({
+        resolveEntry: async (_specifier: string, fromDir: string) => {
+          void fromDir;
+          return entry;
+        },
+      }) as never;
+    const deepRoot = '/pkg';
+    const deepEntry = `${deepRoot}/${Array.from({ length: 16 }, (_, i) => `n${i}`).join('/')}/dist/index.js`;
+    const resolvedDeep = await packageRootOf(
+      'pkg',
+      '/cwd',
+      makeFs([`${deepRoot}/package.json`]),
+      makeResolver(deepEntry),
+    );
+    const resolvedSimple = await packageRootOf(
+      'pkg',
+      '/cwd',
+      makeFs(['/repo/node_modules/pkg/package.json']),
+      makeResolver('/repo/node_modules/pkg/dist/index.js'),
+    );
+    const unresolved = await packageRootOf('missing', '/cwd', makeFs([]), makeResolver(null));
+    const noPackageJson = await packageRootOf(
+      'solo',
+      '/cwd',
+      makeFs([]),
+      makeResolver('/repo/solo/index.js'),
+    );
     return (
-      packageRootWalk('/repo/node_modules/pkg/dist', ['/repo/node_modules/pkg']) ===
-        '/repo/node_modules/pkg' &&
-      packageRootWalk('/repo/node_modules/pkg/dist', []) === null &&
-      packageRootWalk('/', ['/']) === '/' &&
-      packageRootWalk('/a/b', ['/b']) === null &&
-      packageRootWalk('/a/b/c/d/e/f/g/h/i/j/k/l/m/n', ['/a/b/c/d/e/f/g/h/i/j/k/l/m/n']) ===
-        '/a/b/c/d/e/f/g/h/i/j/k/l/m/n'
+      resolvedDeep === deepRoot &&
+      resolvedSimple === '/repo/node_modules/pkg' &&
+      unresolved === null &&
+      noPackageJson === null
     );
   }
   if (id === 'compute_icon_urls') {

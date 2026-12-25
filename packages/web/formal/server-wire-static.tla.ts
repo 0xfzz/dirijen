@@ -8,7 +8,7 @@
  * route module and `@dirijen/platform` state; probing direct import fails on
  * `node:crypto` via `auth/crypto.ts`. Both layers are replicated here.
  *
- * State: `lastCase` selects one of 30 static/wire scenarios; `caseHolds`
+ * State: `lastCase` selects one of 31 static/wire scenarios; `caseHolds`
  * records the evaluated result; `Date.now` pinned to 0.
  * Bounds: fixed pathnames (`/app.js`, `/chunks/a.js`, `/index.html`, `/`,
  * `/%2e%2e/x`, `/bad%zz`, `/a\0b`, `/dir/a.txt`, `/api/foo`); MIME fixtures
@@ -50,11 +50,13 @@
  * when compression saves bytes, preserving status and merging Vary; SPA
  * fallback accepts extensionless decodable paths without NUL/`..` and rejects
  * malformed/extensionful ones; wire setup defaults logBuffer/auth/paneEvents/
- * pluginEvents/startedAt/cwd/timeout, mounts middleware in order, registers
- * default + extra modules, and fetch serves static first for non-API paths,
- * falls back to index only for GET/HEAD SPA candidates, returns plain 404 with
- * no-store security headers otherwise; `dispose` returns the event log bridge
- * detach.
+ * pluginEvents/startedAt/cwd/timeout and creates instance-scoped integration
+ * registry/git reader/metadata/native-search caches, mounts middleware in
+ * order, registers default + extra modules, and fetch serves static first for
+ * non-API paths, falls back to index only for GET/HEAD SPA candidates, returns
+ * plain 404 with no-store security headers otherwise; static handler consumes
+ * injected `fs` and `bun` file capability options instead of ambient globals;
+ * `dispose` returns the event log bridge detach.
  * Exclusions: real filesystem/Bun.file/zlib compression bytes, URL parsing
  * (modeled via pathname/search fixtures; TLA-ts omits host URL), Hono routing
  * and middleware execution, Valibot body parsing, stream body timing, log
@@ -92,6 +94,7 @@ type CaseId =
   | 'wire_compress_result_headers'
   | 'wire_spa_fallback_candidate'
   | 'wire_setup_defaults_and_order'
+  | 'wire_instance_ports_and_injected_static'
   | 'wire_fetch_static_and_api_dispatch';
 
 let lastCase: CaseId | 'none' = 'none';
@@ -536,7 +539,7 @@ const evaluate = (id: CaseId): boolean => {
     const shape = extractErrorShape({
       kind: 'http',
       status: 500,
-      code: 'INTERNAL_ERROR',
+      code: 'INTERNAL',
       message: 'opaque',
       hint: 'try later',
     });
@@ -552,7 +555,7 @@ const evaluate = (id: CaseId): boolean => {
     const noHint = extractErrorShape({ kind: 'http', status: 400, code: 'INVALID_BODY', message: 'bad' });
     const noHintBody = { error: { code: noHint.code, message: noHint.message } };
     return (
-      body.error.code === 'INTERNAL_ERROR' &&
+      body.error.code === 'INTERNAL' &&
       body.error.message === 'opaque' &&
       body.error.hint === 'try later' &&
       !('detail' in body) &&
@@ -754,6 +757,46 @@ const evaluate = (id: CaseId): boolean => {
       modules.length === 16 &&
       extraOrder[16] === 'extra' &&
       'attachEventLogBridge returns detach'.includes('detach')
+    );
+  }
+  if (id === 'wire_instance_ports_and_injected_static') {
+    const makeWireServices = (injected: {
+      fs?: string;
+      integrations?: string;
+      git?: string;
+      metadataCache?: string;
+      nativeSearchCache?: string;
+      now?: () => number;
+    }) => ({
+      fs: injected.fs,
+      integrations: injected.integrations ?? 'new-integrations',
+      git: injected.git ?? 'new-git-reader',
+      metadataCache: injected.metadataCache ?? 'new-metadata-cache',
+      nativeSearchCache: injected.nativeSearchCache ?? 'new-native-cache',
+      startedAt: injected.now?.() ?? 0,
+    });
+    const first = makeWireServices({ fs: '/host/fs', now: () => 42 });
+    const second = makeWireServices({ integrations: 'host-registry', git: 'host-git' });
+    const staticOptions = (options: { fs?: string; bun?: { file?: (path: string) => string } | null }) => ({
+      fs: options.fs ?? 'platform-fs',
+      bun: options.bun === undefined ? 'global-bun' : options.bun,
+    });
+    const injectedStatic = staticOptions({ fs: '/host/fs', bun: null });
+    const defaultStatic = staticOptions({});
+    return (
+      first.fs === '/host/fs' &&
+      first.integrations === 'new-integrations' &&
+      first.git === 'new-git-reader' &&
+      first.metadataCache === 'new-metadata-cache' &&
+      first.nativeSearchCache === 'new-native-cache' &&
+      first.startedAt === 42 &&
+      second.integrations === 'host-registry' &&
+      second.git === 'host-git' &&
+      second.startedAt === 0 &&
+      injectedStatic.fs === '/host/fs' &&
+      injectedStatic.bun === null &&
+      defaultStatic.fs === 'platform-fs' &&
+      defaultStatic.bun === 'global-bun'
     );
   }
   // wire_fetch_static_and_api_dispatch

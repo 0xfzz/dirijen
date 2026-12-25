@@ -13,12 +13,15 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
-import type { AdapterInstallRequest } from '@dirijen/web-sdk';
+import type { AdapterInstallRequest, AdapterIntegrationInstallResult } from '@dirijen/web-sdk';
 import * as v from 'valibot';
-import { builtinIntegrationTargets } from '../builtin-tools.ts';
+import { createIntegrationRegistry } from '../builtin-tools.ts';
 import { decorateAdapterInfo } from '../client-state.ts';
 import { HttpError } from '../http.ts';
+import { binaryResponseHeaders } from '../http-response.ts';
+import { parseBoolQuery } from '../query.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
+import { trimmedNonEmptyString } from '../schema-primitives.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const modelsQuerySchema = v.object({
@@ -29,19 +32,15 @@ const nativeQuerySchema = v.object({
   cwd: v.optional(v.string()),
 });
 
-const installSchema = v.object({
-  source: v.pipe(
-    v.string(),
-    v.transform((value) => value.trim()),
-    v.minLength(1),
-  ),
+const adapterInstallSchema = v.object({
+  source: trimmedNonEmptyString,
   kind: v.optional(v.picklist(['path', 'package'])),
   preview: v.optional(v.boolean()),
   overwrite: v.optional(v.boolean()),
   settings: v.optional(v.record(v.string(), v.unknown())),
 });
 
-const settingsSchema = v.object({
+const adapterSettingsBodySchema = v.object({
   settings: v.record(v.string(), v.unknown()),
 });
 
@@ -54,20 +53,8 @@ const integrationsQuerySchema = v.object({
 });
 
 const integrationInstallSchema = v.object({
-  adapterId: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((value) => value.trim()),
-      v.minLength(1),
-    ),
-  ),
-  integrationId: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((value) => value.trim()),
-      v.minLength(1),
-    ),
-  ),
+  adapterId: v.optional(trimmedNonEmptyString),
+  integrationId: v.optional(trimmedNonEmptyString),
   cwd: v.optional(v.string()),
 });
 
@@ -85,6 +72,7 @@ export const adapterRoutes: WireModule = {
   name: 'adapters',
   register(app, services) {
     const { dirijen, hooks } = services;
+    const integrations = services.integrations ?? createIntegrationRegistry();
 
     /** Attach icon URLs so one call gives a UI everything it needs to render. */
     const decorate = (info: Parameters<typeof decorateAdapterInfo>[0]) => {
@@ -105,7 +93,7 @@ export const adapterRoutes: WireModule = {
 
     app.post('/api/adapters/install', async (c) => {
       const manager = requireManager(services);
-      const body = (await parseJsonBody(c, installSchema)) as AdapterInstallRequest;
+      const body = (await parseJsonBody(c, adapterInstallSchema)) as AdapterInstallRequest;
       if (body.preview === true) return c.json(await manager.preview(body));
       return c.json(await manager.install(body));
     });
@@ -113,7 +101,7 @@ export const adapterRoutes: WireModule = {
     app.get('/api/adapters/integrations', async (c) => {
       const q = parseQuery(c, integrationsQuerySchema);
       const cwd = q.cwd?.trim() || services.cwd;
-      const targets = await builtinIntegrationTargets();
+      const targets = await integrations.targets();
       const adapters = await dirijen.adapters.list();
       const rows = await Promise.all(
         adapters.map(async (adapter) => ({
@@ -144,7 +132,7 @@ export const adapterRoutes: WireModule = {
 
     app.post('/api/adapters/integrations/install', async (c) => {
       const body = await parseJsonBody(c, integrationInstallSchema, { optional: true });
-      const targets = await builtinIntegrationTargets();
+      const targets = await integrations.targets();
       const allAdapters = await dirijen.adapters.list();
       const selectedAdapters = body?.adapterId
         ? allAdapters.filter((adapter) => adapter.id === body.adapterId)
@@ -173,13 +161,7 @@ export const adapterRoutes: WireModule = {
       const integrationIds = new Set(before.integrationIds);
       const adaptersToInstall = allAdapters.filter((adapter) => adapterIds.has(adapter.id));
       const targetsToInstall = targets.filter((target) => integrationIds.has(target.id));
-      const results: Array<{
-        adapterId: string;
-        integrationId: string;
-        ok: boolean;
-        status?: unknown;
-        error?: string;
-      }> = [];
+      const results: AdapterIntegrationInstallResult[] = [];
       for (const adapter of adaptersToInstall) {
         for (const target of targetsToInstall) {
           try {
@@ -206,7 +188,7 @@ export const adapterRoutes: WireModule = {
 
     app.get('/api/adapters/:id/models', async (c) => {
       const q = parseQuery(c, modelsQuerySchema);
-      const refresh = q.refresh === '1' || q.refresh === 'true';
+      const refresh = parseBoolQuery(q.refresh, 'refresh');
       return c.json(await dirijen.adapters.models(c.req.param('id'), { refresh }));
     });
 
@@ -253,7 +235,7 @@ export const adapterRoutes: WireModule = {
     app.post('/api/adapters/:id/disable', async (c) => {
       const manager = requireManager(services);
       const q = parseQuery(c, disableQuerySchema);
-      const force = q.force === '1' || q.force === 'true';
+      const force = parseBoolQuery(q.force, 'force');
       return c.json(await manager.disable(c.req.param('id'), { force }));
     });
 
@@ -269,7 +251,7 @@ export const adapterRoutes: WireModule = {
 
     app.patch('/api/adapters/:id/settings', async (c) => {
       const manager = requireManager(services);
-      const body = await parseJsonBody(c, settingsSchema);
+      const body = await parseJsonBody(c, adapterSettingsBodySchema);
       return c.json(await manager.updateSettings(c.req.param('id'), body.settings));
     });
 
@@ -293,13 +275,16 @@ export const adapterRoutes: WireModule = {
       if (ifNoneMatch !== undefined && ifNoneMatch === icon.etag) {
         return c.body(null, 304, { etag: icon.etag, 'cache-control': 'no-cache' });
       }
-      return c.body(new Uint8Array(icon.body), 200, {
-        'content-type': icon.mime,
-        'content-length': String(icon.body.byteLength),
-        'cache-control': 'no-cache',
-        etag: icon.etag,
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(
+        new Uint8Array(icon.body),
+        200,
+        binaryResponseHeaders({
+          contentType: icon.mime,
+          contentLength: icon.body.byteLength,
+          cacheControl: 'no-cache',
+          etag: icon.etag,
+        }),
+      );
     });
   },
 };

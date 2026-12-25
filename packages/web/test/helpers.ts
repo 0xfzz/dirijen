@@ -50,6 +50,8 @@ export interface BootOptions {
   historyLimit?: number;
   pluginSources?: StartOptions['pluginSources'];
   safeMode?: boolean;
+  /** Opt in to the process stderr tap (used by log-buffer HTTP test). */
+  tapStderr?: boolean;
 }
 
 export async function boot(options: BootOptions = {}): Promise<Booted> {
@@ -73,6 +75,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     ...(noAuth ? { noAuth: true } : {}),
     pluginSources: options.pluginSources ?? [],
     ...(options.safeMode !== undefined ? { safeMode: options.safeMode } : {}),
+    ...(options.tapStderr === true ? { tapStderr: true } : {}),
   });
 
   let accessToken: string | undefined;

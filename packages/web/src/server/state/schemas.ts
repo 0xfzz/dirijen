@@ -10,8 +10,10 @@ import type {
   MessageSessionMention,
   Pane,
   PromptReference,
+  SessionAuthSnapshot,
 } from '@dirijen/web-sdk';
 import * as v from 'valibot';
+import { autoSettleSchema, costTierSchema, workspaceModeSchema } from '../schema-primitives.ts';
 import type { StoredTurnAttachmentRecord } from './attachment-correlator.ts';
 
 const finiteNumber = v.pipe(v.number(), v.finite());
@@ -40,15 +42,15 @@ const messageSessionMentionSchema = v.looseObject({
 const agentOptionsSchema = v.looseObject({
   role: v.exactOptional(v.string()),
   name: v.exactOptional(v.string()),
-  workspaceMode: v.exactOptional(v.picklist(['shared', 'isolated', 'readonly'])),
+  workspaceMode: v.exactOptional(workspaceModeSchema),
   baseRef: v.exactOptional(v.string()),
   fromParticipantId: v.exactOptional(v.string()),
   dependsOn: v.exactOptional(stringArray),
   includeDirty: v.exactOptional(v.boolean()),
   effort: v.exactOptional(v.string()),
   permissionMode: v.exactOptional(v.string()),
-  maxCostTier: v.exactOptional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  autoSettle: v.exactOptional(v.picklist(['on_turn_end', 'explicit_only'])),
+  maxCostTier: v.exactOptional(costTierSchema),
+  autoSettle: v.exactOptional(autoSettleSchema),
 });
 
 const messagePromptReferenceSchema = v.looseObject({
@@ -75,8 +77,8 @@ const messageCoordinationTargetSchema = v.looseObject({
   profileId: v.exactOptional(v.string()),
   adapterId: v.exactOptional(v.string()),
   model: v.exactOptional(v.nullable(v.string())),
-  costTier: v.exactOptional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  workspaceMode: v.exactOptional(v.picklist(['shared', 'isolated', 'readonly'])),
+  costTier: v.exactOptional(costTierSchema),
+  workspaceMode: v.exactOptional(workspaceModeSchema),
   agentOptions: v.exactOptional(agentOptionsSchema),
 });
 
@@ -114,7 +116,7 @@ export const promptReferenceSchema = v.looseObject({
   excerpt: v.exactOptional(v.string()),
   profileId: v.exactOptional(v.string()),
   model: v.exactOptional(v.nullable(v.string())),
-  costTier: v.exactOptional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
+  costTier: v.exactOptional(costTierSchema),
   agentOptions: v.exactOptional(agentOptionsSchema),
   data: v.exactOptional(v.record(v.string(), v.unknown())),
 });
@@ -173,6 +175,7 @@ export const sessionMetaRowSchema = v.looseObject({
   archived: finiteNumber,
   custom_title: v.nullable(v.string()),
   title_source: v.nullable(v.string()),
+  auth_snapshot_json: v.nullable(v.string()),
   prompt_attachments_json: v.nullable(v.string()),
 });
 
@@ -198,8 +201,10 @@ export type StoredSessionMeta = {
   archived?: boolean;
   customTitle?: string;
   titleSource?: 'user' | 'harness';
-  authSnapshot?: { mode: string; account?: string; provider?: string };
+  authSnapshot?: SessionAuthSnapshot;
+  /** Keyed by monotonic event `seq` (`String(seq)`) so attachments never collide when `turnId` resets across restarts. */
   promptAttachments?: Record<string, StoredTurnAttachmentRecord>;
+  /** Legacy turnId-keyed map from earlier state files; ignored whenever a `turnId` appears more than once. */
   turnAttachments?: Record<string, StoredTurnAttachmentRecord>;
 };
 
@@ -265,6 +270,11 @@ export function decodeLegacyWorkspace(value: unknown): Partial<StoredWorkspace> 
     ...(parsed.output.name !== undefined ? { name: parsed.output.name } : {}),
     ...(parsed.output.createdAt !== undefined ? { createdAt: parsed.output.createdAt } : {}),
   };
+}
+
+export function decodeAuthSnapshot(value: unknown): SessionAuthSnapshot | undefined {
+  const parsed = v.safeParse(authSnapshotSchema, value);
+  return parsed.success ? parsed.output : undefined;
 }
 
 export function decodeStoredSessionMeta(value: unknown): StoredSessionMeta | undefined {

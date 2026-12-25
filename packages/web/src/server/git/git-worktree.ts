@@ -8,13 +8,67 @@
  */
 
 import { basename, dirname, join, resolve } from 'node:path';
-import { nodeFileSystem } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
 import type { Subworkspace } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
+import {
+  COORD_BRANCH_PREFIX,
+  COORD_WORKTREE_DIR_NAME,
+  WORKSPACE_DIR_NAME,
+} from '../plugins/host-resources.ts';
 import { defaultGitRunner, type GitRunner } from './git-runner.ts';
 
 const GIT_TIMEOUT_MS = 2500;
+
+/** Policy for hiding ephemeral coordination worktrees from subworkspace lists. */
+export interface WorktreeFilterPolicy {
+  /** Directory segments under a repo root holding ephemeral worktrees. */
+  readonly worktreeDirSegments?: readonly string[];
+  /** Branch prefixes owned by coordination and hidden by default. */
+  readonly ignoredBranchPrefixes?: readonly string[];
+}
+
+const DEFAULT_WORKTREE_FILTER: {
+  readonly worktreeDirSegments: readonly string[];
+  readonly ignoredBranchPrefixes: readonly string[];
+} = {
+  worktreeDirSegments: [WORKSPACE_DIR_NAME, COORD_WORKTREE_DIR_NAME],
+  ignoredBranchPrefixes: [COORD_BRANCH_PREFIX],
+};
+
+function pathSegments(path: string): string[] {
+  return path.split(/[\\/]+/).filter((segment) => segment !== '');
+}
+
+function isInsideWorktreeDir(cwd: string, segments: readonly string[]): boolean {
+  if (segments.length === 0) return false;
+  const parts = pathSegments(cwd).map((part) => part.toLowerCase());
+  const target = segments.map((part) => part.toLowerCase());
+  for (let i = 0; i <= parts.length - target.length - 1; i += 1) {
+    let matches = true;
+    for (let j = 0; j < target.length; j += 1) {
+      if (parts[i + j] !== target[j]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return i + target.length < parts.length;
+  }
+  return false;
+}
+
+/** True when a linked worktree is ephemeral coordination state. */
+export function isEphemeralWorktree(
+  worktree: { readonly cwd: string; readonly branch?: string },
+  policy: WorktreeFilterPolicy = {},
+): boolean {
+  const dirSegments = policy.worktreeDirSegments ?? DEFAULT_WORKTREE_FILTER.worktreeDirSegments;
+  const branchPrefixes = policy.ignoredBranchPrefixes ?? DEFAULT_WORKTREE_FILTER.ignoredBranchPrefixes;
+  if (isInsideWorktreeDir(worktree.cwd, dirSegments)) return true;
+  if (worktree.branch === undefined) return false;
+  return branchPrefixes.some((prefix) => worktree.branch?.startsWith(prefix) ?? false);
+}
 
 export async function execGitStdout(
   cwd: string | undefined,
@@ -131,13 +185,22 @@ export async function inspectGitWorktrees(
 
 export type WorktreeMemo = Map<string, Promise<DiscoveredWorktree[]>>;
 
-export function inspectGitWorktreesMemoized(dir: string, memo: WorktreeMemo): Promise<DiscoveredWorktree[]> {
+export function inspectGitWorktreesMemoized(
+  dir: string,
+  memo: WorktreeMemo,
+  runner: GitRunner = defaultGitRunner,
+): Promise<DiscoveredWorktree[]> {
   const normalized = resolve(dir);
   const existing = memo.get(normalized);
   if (existing !== undefined) return existing;
-  const pending = inspectGitWorktrees(normalized);
+  const pending = inspectGitWorktrees(normalized, runner);
   memo.set(normalized, pending);
   return pending;
+}
+
+export interface WorktreeDeps {
+  readonly fs?: FileSystem;
+  readonly runner?: GitRunner;
 }
 
 /**
@@ -147,10 +210,14 @@ export function inspectGitWorktreesMemoized(dir: string, memo: WorktreeMemo): Pr
 export async function resolveWorkspaceSubworkspaces(
   folders: readonly string[],
   memo: WorktreeMemo = new Map(),
+  filter: WorktreeFilterPolicy = {},
+  deps: { readonly runner?: GitRunner } = {},
 ): Promise<Subworkspace[]> {
   const normalizedFolders = folders.map((folder) => resolve(folder));
   const discoveredPerFolder = await Promise.all(
-    normalizedFolders.map((folder) => inspectGitWorktreesMemoized(folder, memo)),
+    normalizedFolders.map((folder) =>
+      inspectGitWorktreesMemoized(folder, memo, deps.runner ?? defaultGitRunner),
+    ),
   );
 
   const worktreesByCwd = new Map<string, DiscoveredWorktree>();
@@ -185,12 +252,7 @@ export async function resolveWorkspaceSubworkspaces(
     const repoWorktrees = discoveredPerFolder[i] ?? [];
     for (const wt of repoWorktrees) {
       if (seen.has(wt.cwd)) continue;
-      if (wt.cwd.includes('/.dirijen/worktrees/') || wt.cwd.includes('\\.dirijen\\worktrees\\')) {
-        continue;
-      }
-      if (wt.branch?.startsWith('dirijen/coord/')) {
-        continue;
-      }
+      if (isEphemeralWorktree(wt, filter)) continue;
       seen.add(wt.cwd);
       out.push({
         cwd: wt.cwd,
@@ -223,21 +285,24 @@ export async function createGitWorktree(
   repoDir: string,
   opts: { branch: string; baseBranch?: string },
   inspectFn: typeof inspectGitWorktrees = inspectGitWorktrees,
+  deps: WorktreeDeps = {},
 ): Promise<DiscoveredWorktree> {
+  const fs = deps.fs ?? nodeFileSystem;
+  const runner = deps.runner ?? defaultGitRunner;
   const branch = opts.branch.trim();
   if (!branch) {
     throw new HttpError(400, 'INVALID_BODY', 'branch name cannot be empty');
   }
 
   const normalizedRepo = resolve(repoDir);
-  const existing = await inspectGitWorktrees(normalizedRepo);
+  const existing = await inspectGitWorktrees(normalizedRepo, runner);
   const [mainEntry] = existing;
   if (!mainEntry) {
     throw new HttpError(400, 'INVALID_BODY', `'${repoDir}' is not inside a git repository`);
   }
 
   try {
-    await execGitStdout(undefined, ['check-ref-format', '--branch', branch]);
+    await execGitStdout(undefined, ['check-ref-format', '--branch', branch], { runner });
   } catch {
     throw new HttpError(400, 'INVALID_BODY', `invalid git branch name: '${branch}'`);
   }
@@ -247,7 +312,7 @@ export async function createGitWorktree(
   const parentDir = dirname(mainEntry.repoRoot);
   let targetPath = join(parentDir, `${baseName}--${slug}`);
   let suffix = 2;
-  while (nodeFileSystem.existsSync(targetPath)) {
+  while ((await fs.stat(targetPath).catch(() => null)) !== null) {
     targetPath = join(parentDir, `${baseName}--${slug}-${suffix}`);
     suffix += 1;
   }
@@ -256,14 +321,14 @@ export async function createGitWorktree(
   if (opts.baseBranch?.trim()) args.push(opts.baseBranch.trim());
 
   try {
-    await execGitStdout(mainEntry.repoRoot, args, { timeoutMs: 10_000 });
+    await execGitStdout(mainEntry.repoRoot, args, { timeoutMs: 10_000, runner });
   } catch (error) {
     const detail = errorMessage(error);
     throw new HttpError(409, 'INVALID_STATE', `could not create git worktree '${branch}': ${detail}`);
   }
 
   const resolvedTarget = resolve(targetPath);
-  const refreshed = await inspectFn(resolvedTarget);
+  const refreshed = await inspectFn(resolvedTarget, runner);
   const created = refreshed.find((entry) => entry.cwd === resolvedTarget);
   if (created) return created;
 
@@ -279,9 +344,14 @@ export async function createGitWorktree(
 /**
  * Remove a linked git worktree cleanly (refuses removing the main working tree).
  */
-export async function removeGitWorktree(worktreeDir: string, force = false): Promise<string> {
+export async function removeGitWorktree(
+  worktreeDir: string,
+  force = false,
+  deps: WorktreeDeps = {},
+): Promise<string> {
+  const runner = deps.runner ?? defaultGitRunner;
   const target = resolve(worktreeDir);
-  const entries = await inspectGitWorktrees(target);
+  const entries = await inspectGitWorktrees(target, runner);
   const entry = entries.find((item) => item.cwd === target);
   if (!entry) {
     throw new HttpError(404, 'INVALID_BODY', `'${worktreeDir}' is not a registered git worktree`);
@@ -295,7 +365,7 @@ export async function removeGitWorktree(worktreeDir: string, force = false): Pro
   args.push(target);
 
   try {
-    await execGitStdout(entry.repoRoot, args, { timeoutMs: 10_000 });
+    await execGitStdout(entry.repoRoot, args, { timeoutMs: 10_000, runner });
   } catch (error) {
     const detail = errorMessage(error);
     throw new HttpError(

@@ -5,6 +5,7 @@
 import { MAX_ATTACHMENT_BYTES } from '../files/attachments.ts';
 import { contentDispositionFilename, isInlineSafeMediaType } from '../files/content-disposition.ts';
 import { HttpError } from '../http.ts';
+import { binaryResponseHeaders } from '../http-response.ts';
 import { readBoundedRequestBytes, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
@@ -46,13 +47,15 @@ export const attachmentRoutes: WireModule = {
       // safe allow-list may render inline, everything else downloads so an
       // upload labelled `text/html` cannot run at the app's origin.
       const disposition = isInlineSafeMediaType(record.mediaType) ? 'inline' : 'attachment';
-      const headers: Record<string, string> = {
-        'content-type': record.mediaType,
-        'content-length': String(bytes.byteLength),
-        'content-disposition': `${disposition}; filename="${contentDispositionFilename(record.name, 'attachment')}"`,
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'private, max-age=31536000, immutable',
-      };
+      const headers = binaryResponseHeaders({
+        contentType: record.mediaType,
+        contentLength: bytes.byteLength,
+        disposition: {
+          type: disposition,
+          filename: contentDispositionFilename(record.name, 'attachment'),
+        },
+        cacheControl: 'private, max-age=31536000, immutable',
+      });
       return new Response(new Uint8Array(bytes), { status: 200, headers });
     });
 

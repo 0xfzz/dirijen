@@ -36,7 +36,7 @@
  * `{source:'file', file, rules}` to hooks. Effect bridge returns success values,
  * maps typed Fail via mapError without logging, logs defect/interrupt with
  * `Cause.pretty` and the optional label and converts them to 500
- * INTERNAL_ERROR (or custom defectMessage), never misclassifying them as
+ * INTERNAL (or custom defectMessage), never misclassifying them as
  * expected failures; absent logBuffer is tolerated.
  * Exclusions: actual JSON.parse exceptions, filesystem reads, Hono/Valibot
  * request parsing and status serialization, Effect scheduler/fiber semantics

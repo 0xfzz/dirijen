@@ -21,6 +21,7 @@ import {
   mimeTypeFor,
   TEXT_PREVIEW_MAX_BYTES,
 } from '@dirijen/web-sdk';
+import { binaryResponseHeaders } from '../http-response.ts';
 import { contentDispositionFilename, isInlineSafeMediaType } from './content-disposition.ts';
 import { DOWNLOAD_MAX_BYTES, resolveWithinRoot, sanitizeRelPath } from './files-policy.ts';
 import { isPathInside, openSafeRegularFile, readBoundedFile } from './fs-safety.ts';
@@ -342,19 +343,17 @@ export async function openFileDownload(
   const range = parseSingleByteRange(options.range, size);
   const mime = mimeTypeFor(options.path);
   const disposition = options.attachment || forcesAttachment(mime) ? 'attachment' : 'inline';
-  const headers: Record<string, string> = {
-    'content-type': mime ?? 'application/octet-stream',
-    'accept-ranges': 'bytes',
-    'content-disposition': `${disposition}; filename="${attachmentName(options.path)}"`,
-    'x-content-type-options': 'nosniff',
-    'cache-control': 'private, no-store',
-  };
-  if (range === null) {
-    headers['content-length'] = String(size);
-  } else {
-    headers['content-range'] = `bytes ${range.start}-${range.end}/${size}`;
-    headers['content-length'] = String(range.end - range.start + 1);
-  }
+  const contentLength = range === null ? size : range.end - range.start + 1;
+  const headers = binaryResponseHeaders({
+    contentType: mime ?? 'application/octet-stream',
+    contentLength,
+    disposition: { type: disposition, filename: attachmentName(options.path) },
+    cacheControl: 'private, no-store',
+    headers: {
+      'accept-ranges': 'bytes',
+      ...(range === null ? {} : { 'content-range': `bytes ${range.start}-${range.end}/${size}` }),
+    },
+  });
 
   let closing: Promise<void> | undefined;
   let resolveDone!: () => void;

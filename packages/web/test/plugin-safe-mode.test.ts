@@ -79,3 +79,109 @@ test('a workspace plugin declaring layer=builtin is still skipped under safe mod
     await safe.close();
   }
 });
+
+async function writePlugin(
+  root: string,
+  manifest: Record<string, unknown>,
+  serverModule?: string,
+): Promise<void> {
+  await mkdir(join(root, 'dist'), { recursive: true });
+  await writeFile(join(root, 'dirijen.plugin.json'), JSON.stringify(manifest));
+  if (serverModule !== undefined) {
+    await writeFile(join(root, 'dist', 'server.mjs'), serverModule);
+  }
+}
+
+test('safe mode boots bundled builtin plugins and skips workspace/user plugins', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-safe-mode-bundled-'));
+  const projectCwd = join(root, 'project');
+  const homeDir = join(root, 'home');
+  const bundledDir = join(root, 'bundled');
+  await mkdir(join(projectCwd, 'plugins'), { recursive: true });
+  await mkdir(join(homeDir, '.dirijen', 'plugins'), { recursive: true });
+  await mkdir(bundledDir, { recursive: true });
+  const stateDir = join(root, 'state');
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await writePlugin(
+    join(bundledDir, 'bundled-a'),
+    {
+      id: 'bundled-a',
+      displayName: 'Bundled A',
+      apiVersion: '*',
+      layer: 'user',
+      server: './dist/server.mjs',
+      client: './dist/client.js',
+    },
+    SERVER_MODULE,
+  );
+  await writePlugin(join(bundledDir, 'bundled-b'), {
+    id: 'bundled-b',
+    displayName: 'Bundled B',
+    apiVersion: '*',
+    layer: 'user',
+    client: './dist/client.js',
+  });
+  await writePlugin(
+    join(projectCwd, 'plugins', 'workspace-pretender'),
+    {
+      id: 'workspace-pretender',
+      displayName: 'Workspace Pretender',
+      apiVersion: '*',
+      layer: 'builtin',
+      server: './dist/server.mjs',
+      client: './dist/client.js',
+    },
+    SERVER_MODULE,
+  );
+  await writePlugin(
+    join(homeDir, '.dirijen', 'plugins', 'user-plugin'),
+    {
+      id: 'user-plugin',
+      displayName: 'User Plugin',
+      apiVersion: '*',
+      layer: 'builtin',
+      server: './dist/server.mjs',
+      client: './dist/client.js',
+    },
+    SERVER_MODULE,
+  );
+
+  const server = await startServer({
+    port: 0,
+    stateDir,
+    quiet: true,
+    noAuth: true,
+    cwd: projectCwd,
+    homeDir,
+    builtinPluginsDir: bundledDir,
+    wrappers: { adapters: [], adapterSpecs: [] },
+    safeMode: true,
+  });
+  try {
+    const body = (await (await fetch(`${server.url}/api/plugins`)).json()) as {
+      plugins: Array<{ id: string; layer: string; sourceType: string; status: string }>;
+    };
+    const rows = body.plugins
+      .map(({ id, layer, sourceType, status }) => ({ id, layer, sourceType, status }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(rows, [
+      { id: 'bundled-a', layer: 'builtin', sourceType: 'builtin', status: 'active' },
+      { id: 'bundled-b', layer: 'builtin', sourceType: 'builtin', status: 'active' },
+      { id: 'user-plugin', layer: 'user', sourceType: 'user', status: 'disabled' },
+      { id: 'workspace-pretender', layer: 'user', sourceType: 'workspace', status: 'disabled' },
+    ]);
+
+    const bootstrap = (await (await fetch(`${server.url}/api/plugins/bootstrap`)).json()) as {
+      plugins: Array<{ id: string; layer: string }>;
+      safeMode: boolean;
+    };
+    assert.equal(bootstrap.safeMode, true);
+    assert.deepEqual(bootstrap.plugins.map((plugin) => [plugin.id, plugin.layer]).sort(), [
+      ['bundled-a', 'builtin'],
+      ['bundled-b', 'builtin'],
+    ]);
+  } finally {
+    await server.close();
+  }
+});

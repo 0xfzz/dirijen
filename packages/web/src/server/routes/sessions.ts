@@ -2,8 +2,10 @@
  * Session lifecycle CRUD routes (`list`, `create`, `resume`, `fork`, `delete`, `close`).
  */
 
+import * as v from 'valibot';
 import { MetadataCache } from '../caches.ts';
 import { HttpError } from '../http.ts';
+import { parseBoolQuery, parseBoolQueryDefault } from '../query.ts';
 import {
   parseJsonBody,
   parseOptionalIntQuery,
@@ -27,15 +29,16 @@ import {
 
 export const sessionRoutes: WireModule = {
   name: 'sessions',
-  register(app, { dirijen, clientState, hooks }) {
+  register(app, services) {
+    const { dirijen, clientState, hooks } = services;
     // Offline adapter metadata (commands/MCP) learned per adapter+cwd for 30s
     // with in-flight coalescing, so rapid session creates do not re-scan the
     // adapter config on the awaited path. No adapter register/unregister seam
     // is reachable from this module, so invalidation is TTL-only here
     // (`MetadataCache.invalidateAdapter` is ready for such a seam); caching
     // inside core `prepare` remains the better long-term home.
-    const metadataCache = new MetadataCache();
-    const nativeSearchCache = createNativeSearchCache();
+    const metadataCache = services.metadataCache ?? new MetadataCache();
+    const nativeSearchCache = services.nativeSearchCache ?? createNativeSearchCache();
 
     const hydrateSession = async (sessionId: string, warmup = true) => {
       const fireWarmup = (): void => {
@@ -99,26 +102,19 @@ export const sessionRoutes: WireModule = {
 
     app.post('/api/sessions', async (c) => {
       const body = await parseJsonBody(c, createSessionSchema);
-      await requireDirectory(body.cwd);
+      await requireDirectory(body.cwd, services.fs);
       const workspace = clientState.getWorkspace(body.workspaceId);
-      let createBody = body;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.beforeCreate', { body: createBody, workspace })) as {
-          body?: typeof createBody;
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(
-            400,
-            'INVALID_BODY',
-            hooked.reason ?? 'session creation rejected by plugin hook',
-          );
-        }
-        if (hooked?.body !== undefined) {
-          createBody = hooked.body;
-        }
+      const beforeCreate = await runBeforeHook(
+        hooks,
+        'session.beforeCreate',
+        { body, workspace },
+        { status: 400, code: 'INVALID_BODY', reason: 'session creation rejected by plugin hook' },
+      );
+      const parsedCreate = v.safeParse(createSessionSchema, beforeCreate.body);
+      if (!parsedCreate.success) {
+        throw new HttpError(400, 'INVALID_BODY', 'plugin hook produced an invalid session body');
       }
+      const createBody = parsedCreate.output;
 
       const permissionMode =
         createBody.permissionMode ?? (await resolveDefaultPermissionMode(dirijen, createBody.adapterId));
@@ -132,14 +128,8 @@ export const sessionRoutes: WireModule = {
         ...(createBody.onNoAnswer !== undefined ? { onNoAnswer: createBody.onNoAnswer } : {}),
       });
 
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.afterCreate', { session, workspace })) as {
-          session?: typeof session;
-        };
-        if (hooked?.session !== undefined) {
-          session = hooked.session;
-        }
-      }
+      const afterCreate = await runAfterHook(hooks, 'session.afterCreate', { session, workspace });
+      session = afterCreate.session;
       const decorated = await clientState.onSessionCreated(session, workspace.id);
       const hydrated = (await hydrateSession(decorated.id)) ?? session;
       return c.json(clientState.decorateSession(hydrated), 201);
@@ -177,7 +167,7 @@ export const sessionRoutes: WireModule = {
 
     app.post('/api/sessions/resume-native', async (c) => {
       const body = await parseJsonBody(c, resumeNativeSchema);
-      await requireDirectory(body.cwd);
+      await requireDirectory(body.cwd, services.fs);
       const workspace = clientState.getWorkspace(body.workspaceId);
 
       await runBeforeHook(
@@ -286,7 +276,7 @@ export const sessionRoutes: WireModule = {
       let hits = await dirijen.sessions.search(effectiveQuery);
       if (workspaceSessionIds !== undefined) {
         hits = hits.filter((hit: { readonly sessionId: string }) => workspaceSessionIds.has(hit.sessionId));
-      } else if (q.includeNative !== '0' && q.includeNative !== 'false') {
+      } else if (parseBoolQueryDefault(q.includeNative, 'includeNative', true)) {
         const nativeHits = await searchNativeSessions({
           dirijen,
           cache: nativeSearchCache,
@@ -357,19 +347,12 @@ export const sessionRoutes: WireModule = {
 
     app.delete('/api/sessions/:id', async (c) => {
       const id = c.req.param('id');
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.beforeDelete', { sessionId: id })) as {
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(
-            409,
-            'INVALID_STATE',
-            hooked.reason ?? 'session deletion blocked by plugin hook',
-          );
-        }
-      }
+      await runBeforeHook(
+        hooks,
+        'session.beforeDelete',
+        { sessionId: id },
+        { status: 409, code: 'INVALID_STATE', reason: 'session deletion blocked by plugin hook' },
+      );
       await dirijen.sessions.delete(id);
       await clientState.onDeleted(id);
       await runAfterHook(hooks, 'session.afterDelete', { sessionId: id });
@@ -421,8 +404,7 @@ export const sessionRoutes: WireModule = {
 
     app.post('/api/sessions/:id/prepare', async (c) => {
       const id = c.req.param('id');
-      const warmupParam = c.req.query('warmup');
-      const warmup = warmupParam === '1' || warmupParam === 'true';
+      const warmup = parseBoolQuery(c.req.query('warmup'), 'warmup');
       const prepared = await dirijen.sessions.prepare(id, { warmup });
       return c.json(clientState.decorateSession(prepared), 200);
     });

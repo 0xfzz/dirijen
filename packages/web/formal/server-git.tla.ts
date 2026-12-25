@@ -11,7 +11,7 @@
  * them; `git-runner.ts` re-export behavior is covered in
  * `server-reexports.tla.ts`.
  *
- * State: `lastCase` selects one of 35 parser/worktree/route scenarios;
+ * State: `lastCase` selects one of 36 parser/worktree/route scenarios;
  * `caseHolds` records the evaluated result; clock pinned to 0.
  * Bounds: fixed SHA fixtures `abcdef123456`, `abcdef1`, invalid `xyz`; file
  * paths `src/a.ts`, old/new rename, unsafe `../x`, `/abs`, `a\\b`, `C:/x`;
@@ -30,10 +30,12 @@
  * UTF-8 characters within the byte cap and reports omitted bytes; branch
  * headers derive unborn from `(initial)`, detached/null branch, short 7-char
  * SHA, upstream, and ahead/behind from `+a -b`; `isNotGitRepo`/`isUnbornHead`
- * recognize their git diagnostics; cache keys distinguish operation/root/
- * commit-scope/paths, cache only `state:'ok'` outages (errors retried) and
- * always cache context, expire at 1s and bound 256 entries with runner-scoped
- * caches and clear-all; patch reading rejects invalid commit/unsafe path,
+ * recognize their git diagnostics; instance-scoped `GitPanelReader` cache keys
+ * are root-prefixed and distinguish operation/root/commit-scope/paths, cache
+ * only `state:'ok'` outages (errors retried) and always cache context, expire
+ * at 1s and bound 256 entries, expose `invalidateRoot` (prefix removal) and
+ * `clear`, and isolate separate reader instances; patch reading rejects
+ * invalid commit/unsafe path,
  * returns binary before diffing, uses --no-index for untracked paths, show for
  * commits, diff HEAD (with cached fallback for unborn) otherwise, maps empty
  * to empty, binary markers to binary, and over-cap to over-cap; blob reading
@@ -42,19 +44,25 @@
  * git-failed; context reports non-repo on status failure, repoRoot/relative
  * subdir/linked-worktree comparison and changedCount; worktree porcelain
  * skips bare blocks, first entry is main/repoRoot, linked names use branch else
- * folder label, detached preserved; repo worktrees filter `.dirijen/worktrees`
- * paths and `dirijen/coord/` branches; slug sanitizes and falls back;
+ * folder label, detached preserved; repo worktrees filter the shared
+ * `.ansambel/worktrees` path segments and `dirijen/coord/` branch prefix by
+ * default (both POSIX and Windows separators), while an injected
+ * `WorktreeFilterPolicy` can override segments/prefixes for custom hosts;
+ * slug sanitizes and falls back;
  * createWorktree enforces nonempty valid branch, repo registration, unique
- * sibling target with numeric suffix, baseBranch passthrough, and maps git
- * failure to 409; removeWorktree rejects unregistered/main trees, adds
- * --force, returns repoRoot and hint on failure; session-git routes filter
- * slices to 40 repo paths (400 when empty), require path+side old|new for
- * blob, and pass parsed scope to all readers.
+ * sibling target with numeric suffix chosen through the injected async
+ * FileSystem stat port and runner (no sync existsSync), baseBranch
+ * passthrough, and maps git failure to 409; removeWorktree rejects
+ * unregistered/main trees, adds --force, returns repoRoot and hint on failure;
+ * session-git routes use the injected reader and filter slices to 40 repo
+ * paths (400 when empty), require path+side old|new for blob, and pass parsed
+ * scope to all readers.
  * Exclusions: real git process execution/timeout/chunking (runner reexport
- * model), filesystem realpath/stat/read, `URL`-free route framework/Hono
- * wiring, actual cache WeakMap identity beyond modeled runner partition,
- * multi-worker concurrency ordering (workers process indices atomically),
- * git output localization beyond canonical English diagnostics.
+ * model), real filesystem realpath/stat/read (injected ports are faked),
+ * `URL`-free route framework/Hono wiring, cache WeakMap identity beyond the
+ * modeled reader partition, multi-worker concurrency ordering (workers
+ * process indices atomically), git output localization beyond canonical
+ * English diagnostics.
  */
 type CaseId =
   | 'constants'
@@ -75,6 +83,7 @@ type CaseId =
   | 'scope_key_commit_vs_uncommitted'
   | 'cache_only_ok_outcomes'
   | 'cache_ttl_and_clear'
+  | 'cache_reader_isolation_and_root_invalidation'
   | 'patch_single_invalid_commit'
   | 'patch_single_unsafe_path'
   | 'patch_single_binary_shortcircuit'
@@ -585,6 +594,48 @@ const evaluate = (id: CaseId): boolean => {
     settled.clear();
     return settled.size === 0 && LOCAL.CACHE_MAX === 256;
   }
+  if (id === 'cache_reader_isolation_and_root_invalidation') {
+    const makeReader = () => {
+      const settled = new Map<string, string>();
+      const loads = { count: 0 };
+      return {
+        settled,
+        loads,
+        get(key: string): string {
+          const hit = settled.get(key);
+          if (hit !== undefined) return hit;
+          loads.count += 1;
+          const value = `${key}#${loads.count}`;
+          settled.set(key, value);
+          return value;
+        },
+        invalidateRoot(root: string): void {
+          for (const key of [...settled.keys()]) {
+            if (key.startsWith(`${root}\0`)) settled.delete(key);
+          }
+        },
+        clear(): void {
+          settled.clear();
+        },
+      };
+    };
+    const countOf = (reader: { readonly loads: { readonly count: number } }): number => reader.loads.count;
+    const a = makeReader();
+    const b = makeReader();
+    a.get('/repo-a\0history');
+    b.get('/repo-a\0history');
+    if (countOf(a) !== 1 || countOf(b) !== 1) return false;
+    a.get('/repo-b\0history');
+    a.invalidateRoot('/repo-a');
+    a.get('/repo-a\0history');
+    a.get('/repo-b\0history');
+    b.get('/repo-a\0history');
+    if (countOf(a) !== 3 || countOf(b) !== 1) return false;
+    a.clear();
+    a.get('/repo-b\0history');
+    b.get('/repo-b\0history');
+    return countOf(a) === 4 && countOf(b) === 2;
+  }
   if (id === 'patch_single_invalid_commit') {
     const guard = (scope: { mode: string; commit?: string }): string | null =>
       scope.mode === 'commit' && (!scope.commit || !isCommitSha(scope.commit)) ? 'invalid_commit' : null;
@@ -751,15 +802,43 @@ const evaluate = (id: CaseId): boolean => {
     );
   }
   if (id === 'worktree_subworkspace_filter') {
-    const filters = (cwd: string, branch?: string): boolean =>
-      !cwd.includes('/.dirijen/worktrees/') &&
-      !cwd.includes('\\.dirijen\\worktrees\\') &&
-      !(branch?.startsWith('dirijen/coord/') ?? false);
+    const policy = (
+      dirs: readonly string[],
+      prefixes: readonly string[],
+      cwd: string,
+      branch?: string,
+    ): boolean => {
+      const parts = cwd
+        .split(/[\\/]+/)
+        .filter((segment) => segment !== '')
+        .map((segment) => segment.toLowerCase());
+      const target = dirs.map((segment) => segment.toLowerCase());
+      let inDir = false;
+      for (let i = 0; i <= parts.length - target.length - 1; i += 1) {
+        let matches = true;
+        for (let j = 0; j < target.length; j += 1) {
+          if (parts[i + j] !== target[j]) {
+            matches = false;
+            break;
+          }
+        }
+        if (matches && i + target.length < parts.length) inDir = true;
+      }
+      return !inDir && !(branch !== undefined && prefixes.some((prefix) => branch.startsWith(prefix)));
+    };
+    const defaultDirs = ['.ansambel', 'worktrees'];
+    const defaultPrefixes = ['dirijen/coord/'];
+    const customDirs = ['.alt-state', 'trees'];
+    const customPrefixes = ['team/coord/'];
     return (
-      filters('/repo/.dirijen/worktrees/wt') === false &&
-      filters('/repo/wt', 'dirijen/coord/abc') === false &&
-      filters('/repo/wt', 'feature/x') === true &&
-      filters('/repo/wt') === true
+      policy(defaultDirs, defaultPrefixes, '/repo/.ansambel/worktrees/wt') === false &&
+      policy(defaultDirs, defaultPrefixes, 'C:\\repo\\.ansambel\\worktrees\\wt') === false &&
+      policy(defaultDirs, defaultPrefixes, '/repo/wt', 'dirijen/coord/abc') === false &&
+      policy(defaultDirs, defaultPrefixes, '/repo/wt', 'feature/x') === true &&
+      policy(defaultDirs, defaultPrefixes, '/repo/wt') === true &&
+      policy(customDirs, customPrefixes, '/repo/.alt-state/trees/alt') === false &&
+      policy(customDirs, customPrefixes, '/repo/wt', 'team/coord/abc') === false &&
+      policy(customDirs, customPrefixes, '/repo/.ansambel/worktrees/wt', 'feature/x') === true
     );
   }
   if (id === 'worktree_create_guards') {

@@ -1,9 +1,6 @@
 /**
  * Shared harness-manager entry types and small mappers.
  */
-/**
- * Shared harness-manager entry types and small mappers.
- */
 import type { FileSystem } from '@dirijen/platform/fs';
 import type { AdapterSource, AgentAdapter, ProbeResult } from '@dirijen/protocol';
 import type {
@@ -18,27 +15,36 @@ import { formatHarnessLoadFailure, type HarnessLoadFailure } from '../errors.ts'
 import { classifyInstallSource } from '../installer.ts';
 import type { HarnessStateRecord } from '../store.ts';
 
+/** Metadata owned by a plugin-contributed entry (no discovered package root). */
+export interface HarnessPluginMeta {
+  readonly manifest: DirijenAdapterManifest | null;
+  readonly version: string;
+  readonly sourcePath: string;
+}
+
 /** One harness the manager is tracking, whether or not it loaded. */
 export interface HarnessEntry {
   readonly id: string;
   source: AdapterSource;
-  sourcePath: string;
   readonly origin: 'discovered' | 'plugin';
   readonly pluginId?: string;
   discovered?: DiscoveredHarness;
   iconUrls: AdapterIconUrls | null;
-  manifest: DirijenAdapterManifest | null;
-  version: string;
+  /** Plugin-contributed metadata; discovered entries derive metadata from `discovered`. */
+  pluginMeta?: HarnessPluginMeta | null;
   record: HarnessStateRecord;
   /** The live adapter, once it is registered with core. */
   adapter: AgentAdapter | null;
   /** A plugin-contributed adapter that needs no module load. */
   provided?: AgentAdapter;
   probe: ProbeResult | null;
-  error: string | null;
 }
 
-export function defaultRecord(id: string, settings: Record<string, unknown> = {}): HarnessStateRecord {
+export function defaultRecord(
+  id: string,
+  settings: Record<string, unknown> = {},
+  now: () => number = Date.now,
+): HarnessStateRecord {
   return {
     id,
     enabled: true,
@@ -46,7 +52,7 @@ export function defaultRecord(id: string, settings: Record<string, unknown> = {}
     settings,
     packageSpec: null,
     lastError: null,
-    updatedAt: Date.now(),
+    updatedAt: now(),
   };
 }
 
@@ -66,13 +72,10 @@ export function harnessLoadFailureToHttp(failure: HarnessLoadFailure): HttpError
 export interface EntrySnapshot {
   readonly discovered: DiscoveredHarness | undefined;
   readonly iconUrls: AdapterIconUrls | null;
-  readonly manifest: DirijenAdapterManifest | null;
-  readonly version: string;
-  readonly sourcePath: string;
+  readonly pluginMeta: HarnessPluginMeta | null | undefined;
   readonly source: AdapterSource;
   readonly record: HarnessStateRecord;
   readonly probe: ProbeResult | null;
-  readonly error: string | null;
   readonly provided: AgentAdapter | undefined;
 }
 
@@ -100,8 +103,15 @@ export async function resolveLocalHarness(
   return discovered;
 }
 
+export {
+  adapterToggleResponse,
+  type HarnessToggleAfterPayload,
+  toggleResult,
+  validateHarnessSettings,
+} from './envelope.ts';
+
 export function managedStatusOf(entry: HarnessEntry): ManagedAdapterStatus {
-  if (entry.error !== null) return 'error';
+  if (entry.record.lastError !== null) return 'error';
   if (!entry.record.enabled) return 'disabled';
   return entry.adapter !== null ? 'active' : 'disabled';
 }

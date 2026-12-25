@@ -7,66 +7,33 @@ import { MAX_WORKSPACE_PANE_SESSIONS } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { createGitWorktree, inspectGitWorktrees, removeGitWorktree } from '../git/git-worktree.ts';
 import { HttpError } from '../http.ts';
+import { parseBoolQuery } from '../query.ts';
 import { parseJsonBody, requireDirectory, type WireModule } from '../router.ts';
+import { paneSettingsInputSchema, trimmedNonEmptyString } from '../schema-primitives.ts';
 import { toWorkspacePaneSettings } from '../state/pane-service.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const createWorkspaceSchema = v.object({
-  name: v.pipe(
-    v.string(),
-    v.transform((val) => val.trim()),
-    v.minLength(1),
-  ),
+  name: trimmedNonEmptyString,
 });
 
 /** @deprecated Legacy workspace-nested pane schema preserved only for older clients; prefer `/api/panes`. */
-const workspacePaneSettingsSchema = v.object({
-  template: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((val) => val.trim()),
-      v.minLength(1),
-    ),
-  ),
-  slots: v.optional(v.pipe(v.array(v.nullable(v.string())), v.maxLength(MAX_WORKSPACE_PANE_SESSIONS))),
-  sizes: v.optional(v.record(v.string(), v.number())),
-  maximizedSessionId: v.optional(v.string()),
-});
-
 const workspacePaneSchema = v.object({
-  id: v.pipe(
-    v.string(),
-    v.transform((val) => val.trim()),
-    v.minLength(1),
-  ),
-  name: v.pipe(
-    v.string(),
-    v.transform((val) => val.trim()),
-    v.minLength(1),
-  ),
+  id: trimmedNonEmptyString,
+  name: trimmedNonEmptyString,
   sessionIds: v.pipe(v.array(v.string()), v.maxLength(MAX_WORKSPACE_PANE_SESSIONS)),
   createdAt: v.number(),
-  settings: v.optional(workspacePaneSettingsSchema),
+  settings: v.optional(paneSettingsInputSchema),
 });
 
 const updateWorkspaceSchema = v.object({
-  name: v.optional(
-    v.pipe(
-      v.string(),
-      v.transform((val) => val.trim()),
-      v.minLength(1),
-    ),
-  ),
+  name: v.optional(trimmedNonEmptyString),
   panes: v.optional(v.array(workspacePaneSchema)),
 });
 
 const createWorktreeSchema = v.object({
   repoCwd: v.optional(v.string()),
-  branch: v.pipe(
-    v.string(),
-    v.transform((val) => val.trim()),
-    v.minLength(1),
-  ),
+  branch: trimmedNonEmptyString,
   baseBranch: v.optional(v.string()),
 });
 
@@ -77,7 +44,8 @@ const deleteWorktreeSchema = v.object({
 
 export const workspaceRoutes: WireModule = {
   name: 'workspaces',
-  register(app, { dirijen, clientState, hooks }) {
+  register(app, services) {
+    const { dirijen, clientState, hooks } = services;
     app.get('/api/workspaces', (c) => c.json(clientState.listWorkspaces()));
 
     app.get('/api/workspaces/:id', (c) => c.json(clientState.getWorkspace(c.req.param('id'))));
@@ -180,7 +148,7 @@ export const workspaceRoutes: WireModule = {
 
       let repoCwd = hooked.repoCwd?.trim() ? resolve(hooked.repoCwd.trim()) : undefined;
       if (repoCwd !== undefined) {
-        await requireDirectory(repoCwd);
+        await requireDirectory(repoCwd, services.fs);
       } else {
         const wsSessionIds = new Set(clientState.sessionIdsInWorkspace(ws.id));
         const allSessions = await dirijen.sessions.list();
@@ -203,10 +171,15 @@ export const workspaceRoutes: WireModule = {
         );
       }
 
-      const created = await createGitWorktree(repoCwd, {
-        branch: hooked.branch,
-        ...(hooked.baseBranch ? { baseBranch: hooked.baseBranch } : {}),
-      });
+      const created = await createGitWorktree(
+        repoCwd,
+        {
+          branch: hooked.branch,
+          ...(hooked.baseBranch ? { baseBranch: hooked.baseBranch } : {}),
+        },
+        inspectGitWorktrees,
+        services.fs !== undefined ? { fs: services.fs } : {},
+      );
       const subworkspace = {
         cwd: created.cwd,
         name: created.name,
@@ -237,14 +210,18 @@ export const workspaceRoutes: WireModule = {
         throw new HttpError(400, 'INVALID_BODY', "'worktreeCwd' is required");
       }
       const forceParam = c.req.query('force');
-      const force = body.force ?? (forceParam === '1' || forceParam === 'true');
+      const force = body.force ?? parseBoolQuery(forceParam, 'force');
       const hooked = await runBeforeHook(
         hooks,
         'worktree.beforeDelete',
         { workspaceId: ws.id, worktreeCwd: resolve(worktreeCwd), force },
         { status: 409, code: 'INVALID_STATE', reason: 'worktree deletion blocked by plugin hook' },
       );
-      await removeGitWorktree(hooked.worktreeCwd, hooked.force);
+      await removeGitWorktree(
+        hooked.worktreeCwd,
+        hooked.force,
+        services.fs !== undefined ? { fs: services.fs } : {},
+      );
       await runAfterHook(hooks, 'worktree.afterDelete', {
         workspaceId: ws.id,
         worktreeCwd: hooked.worktreeCwd,

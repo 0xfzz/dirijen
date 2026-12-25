@@ -8,7 +8,6 @@
 import {
   type Address,
   CoordError,
-  type CoordErrorCode,
   type CoordRunState,
   type CoordService,
   type CostTier,
@@ -19,212 +18,33 @@ import {
 } from '@dirijen/coordination';
 import { isChannelAddress, RECIPE_EVENT_PREFIX } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import * as v from 'valibot';
+import { runCoordRoute, toHttpError } from '../coordination/http-errors.ts';
+import {
+  appendRecipeEventSchema,
+  cancelBodySchema,
+  catalogQuerySchema,
+  closeRunSchema,
+  coordinationMessagesQuerySchema,
+  createRunSchema,
+  integrateBodySchema,
+  journalQuerySchema,
+  participantsQuerySchema,
+  putStateSchema,
+  recommendCatalogSchema,
+  replyBodySchema,
+  runsQuerySchema,
+  sendBodySchema,
+  updateRunSchema,
+  upsertCatalogSchema,
+} from '../coordination/schemas.ts';
+import { buildRunSnapshot } from '../coordination/snapshot.ts';
 import { HttpError } from '../http.ts';
+import { parseBoolQuery, parseBoolQueryDefault } from '../query.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
-const COORD_ERROR_HTTP_STATUS: Readonly<Record<CoordErrorCode, ContentfulStatusCode>> = {
-  PARTICIPANT_NOT_FOUND: 404,
-  MESSAGE_NOT_FOUND: 404,
-  MODEL_NOT_FOUND: 404,
-  CATALOG_NO_MATCH: 404,
-  UNAUTHORISED: 403,
-  LEASE_REVOKED: 403,
-  COST_TIER_EXCEEDED: 403,
-  MODEL_NOT_CATALOGED: 403,
-  CAP_EXCEEDED: 403,
-  MAX_DEPTH_EXCEEDED: 403,
-  WORKTREE_CONFLICT: 409,
-  TARGET_IN_OTHER_RUN: 409,
-  VERSION_CONFLICT: 409,
-  WORKTREE_UNAVAILABLE: 503,
-  INVALID_STATE: 400,
-  MODEL_REQUIRED: 400,
-};
-
-export function toHttpError(error: unknown): never {
-  if (error instanceof CoordError) {
-    throw new HttpError(COORD_ERROR_HTTP_STATUS[error.code] ?? 400, error.code, error.message);
-  }
-  throw error;
-}
-
-/** Run one coordination route body, mapping `CoordError` to its HTTP status. */
-export async function runCoordRoute<T>(body: () => Promise<T>): Promise<T> {
-  try {
-    return await body();
-  } catch (error) {
-    return toHttpError(error);
-  }
-}
-
-const catalogQuerySchema = v.object({
-  cwd: v.optional(v.string()),
-  onlyReady: v.optional(v.string()),
-  capability: v.optional(v.string()),
-  maxCostTier: v.optional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  discover: v.optional(v.string()),
-});
-
-const upsertCatalogSchema = v.object({
-  title: v.optional(v.string()),
-  adapterId: v.pipe(v.string(), v.minLength(1)),
-  model: v.nullable(v.string()),
-  costTier: v.optional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  capabilities: v.optional(v.array(v.string())),
-  goodFor: v.pipe(v.string(), v.minLength(1)),
-  avoidFor: v.optional(v.string()),
-  effort: v.optional(v.string()),
-  permissionMode: v.optional(v.string()),
-  priority: v.optional(v.number()),
-  enabled: v.optional(v.boolean()),
-  scope: v.optional(v.picklist(['db', 'user', 'workspace'])),
-  cwd: v.optional(v.string()),
-});
-
-const participantsQuerySchema = v.object({
-  rootId: v.optional(v.string()),
-  parentId: v.optional(v.string()),
-  role: v.optional(v.string()),
-  state: v.optional(
-    v.picklist(['queued', 'running', 'waiting', 'blocked', 'completed', 'failed', 'cancelled']),
-  ),
-});
-
-const recommendCatalogSchema = v.object({
-  capabilities: v.array(v.string()),
-  maxCostTier: v.optional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  preferredCostTier: v.optional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
-  adapterId: v.optional(v.string()),
-  excludeProfiles: v.optional(v.array(v.string())),
-  cwd: v.optional(v.string()),
-});
-
-const runsQuerySchema = v.object({
-  cwd: v.optional(v.string()),
-  kind: v.optional(v.string()),
-  state: v.optional(v.picklist(['active', 'completed', 'failed', 'cancelled'])),
-  limit: v.optional(v.string()),
-});
-
-const createRunSchema = v.object({
-  id: v.optional(v.string()),
-  originSessionId: v.optional(v.nullable(v.string())),
-  cwd: v.pipe(v.string(), v.minLength(1)),
-  kind: v.optional(v.string()),
-  title: v.optional(v.string()),
-  deadlineAt: v.optional(v.nullable(v.number())),
-  meta: v.optional(v.record(v.string(), v.unknown())),
-});
-
-const updateRunSchema = v.object({
-  kind: v.optional(v.string()),
-  title: v.optional(v.string()),
-  state: v.optional(v.picklist(['active', 'completed', 'failed', 'cancelled'])),
-  deadlineAt: v.optional(v.nullable(v.number())),
-  meta: v.optional(v.record(v.string(), v.unknown())),
-});
-
-const closeRunSchema = v.object({
-  state: v.optional(v.picklist(['completed', 'failed', 'cancelled'])),
-  cancelActive: v.optional(v.boolean()),
-  reason: v.optional(v.string()),
-});
-
-const putStateSchema = v.object({
-  value: v.unknown(),
-  expectedVersion: v.optional(v.number()),
-  updatedBy: v.optional(v.string()),
-});
-
-const appendRecipeEventSchema = v.object({
-  type: v.pipe(v.string(), v.minLength(1)),
-  subjectId: v.optional(v.string()),
-  data: v.optional(v.record(v.string(), v.unknown())),
-});
-
-const journalQuerySchema = v.object({
-  afterSeq: v.optional(v.string()),
-  beforeSeq: v.optional(v.string()),
-  rootId: v.optional(v.string()),
-  types: v.optional(v.string()),
-  subjectId: v.optional(v.string()),
-  limit: v.optional(v.string()),
-});
-
-const messagesQuerySchema = v.object({
-  to: v.optional(v.string()),
-  rootId: v.optional(v.string()),
-  threadId: v.optional(v.string()),
-  status: v.optional(v.string()),
-  limit: v.optional(v.string()),
-});
-
-const replyBodySchema = v.object({
-  answer: v.optional(v.string()),
-  option: v.optional(v.string()),
-  detail: v.optional(v.string()),
-});
-
-const cancelBodySchema = v.object({
-  reason: v.optional(v.string()),
-  cascade: v.optional(v.boolean()),
-});
-
-const integrateBodySchema = v.object({
-  strategy: v.picklist(['merge', 'patch', 'cherry-pick', 'discard']),
-  keepConflict: v.optional(v.boolean()),
-  keepWorktree: v.optional(v.boolean()),
-  dryRun: v.optional(v.boolean()),
-});
-
-const sendBodySchema = v.object({
-  to: v.pipe(v.string(), v.minLength(1)),
-  from: v.optional(v.string()),
-  fromSessionId: v.optional(v.string()),
-  rootId: v.optional(v.string()),
-  kind: v.optional(v.picklist(['instruction', 'question', 'notice', 'progress'])),
-  body: v.pipe(v.string(), v.minLength(1)),
-  threadId: v.optional(v.string()),
-  replyToId: v.optional(v.string()),
-  options: v.optional(v.array(v.string())),
-  meta: v.optional(v.record(v.string(), v.unknown())),
-  idempotencyKey: v.optional(v.string()),
-  wake: v.optional(v.boolean()),
-  onBusy: v.optional(v.picklist(['queue', 'steer'])),
-});
-
-async function buildRunSnapshot(service: CoordService, rootId: ParticipantId, sessionId: string | null) {
-  const run = service.store.getRun(rootId);
-  const participants = service.store.listParticipants({ rootId });
-  const rootParticipant = participants.find((p) => p.id === rootId) ?? null;
-  const selfParticipant =
-    (sessionId !== null ? service.store.getParticipantBySessionId(sessionId) : null) ?? rootParticipant;
-  const messages = service.store.listMessages({ rootId, limit: 200 });
-  const stateEntries = await service.state.list(rootId, { limit: 100 });
-  const journal = await service.journal.read({ rootId, tail: true, limit: 200 });
-  const pendingAnswerCount = service.store.listMessages({
-    rootId,
-    status: ['pending', 'delivered'],
-    kind: ['question', 'escalation'],
-  }).length;
-  return {
-    sessionId,
-    rootId,
-    ...(run !== null ? { run } : {}),
-    selfParticipant,
-    ...(selfParticipant?.caps !== undefined ? { caps: selfParticipant.caps } : {}),
-    participants,
-    messages,
-    stateEntries,
-    events: journal.events,
-    headSeq: journal.headSeq,
-    truncated: journal.truncated,
-    pendingAnswerCount,
-  };
-}
+export { runCoordRoute, toHttpError } from '../coordination/http-errors.ts';
 
 export function createCoordinationRoutesModule(
   service: CoordService,
@@ -236,14 +56,12 @@ export function createCoordinationRoutesModule(
       app.get('/api/coordination/catalog', async (c) => {
         const q = parseQuery(c, catalogQuerySchema);
         return runCoordRoute(async () => {
-          if (q.discover === 'true' || q.discover === '1') {
+          if (parseBoolQuery(q.discover, 'discover')) {
             return c.json({ adapters: await service.catalog.discoverAdapterModels() });
           }
           const entries = await service.catalog.list({
             ...(q.cwd !== undefined ? { cwd: q.cwd } : {}),
-            ...(q.onlyReady !== undefined
-              ? { onlyReady: q.onlyReady === 'true' || q.onlyReady === '1' }
-              : {}),
+            ...(q.onlyReady !== undefined ? { onlyReady: parseBoolQuery(q.onlyReady, 'onlyReady') } : {}),
             ...(q.capability !== undefined ? { capability: q.capability } : {}),
             ...(q.maxCostTier !== undefined ? { maxCostTier: q.maxCostTier as CostTier } : {}),
           });
@@ -290,7 +108,7 @@ export function createCoordinationRoutesModule(
         const before = await runBeforeHook(
           hooks,
           'coord.beforeCatalogUpsert',
-          { id, body: rawBody as Record<string, unknown> },
+          { id, body: rawBody },
           { status: 403, code: 'UNAUTHORISED', reason: 'catalog upsert rejected by hook' },
         );
         const reparsed = v.safeParse(upsertCatalogSchema, before.body);
@@ -340,7 +158,7 @@ export function createCoordinationRoutesModule(
         );
         return runCoordRoute(async () => {
           const removed = await service.catalog.remove(id, {
-            ...(scope === 'user' || scope === 'workspace' || scope === 'db' ? { scope } : {}),
+            ...(scope !== undefined ? { scope } : {}),
             ...(cwd !== undefined ? { cwd } : {}),
           });
           const after = await runAfterHook(hooks, 'coord.afterCatalogRemove', { id, removed });
@@ -381,8 +199,7 @@ export function createCoordinationRoutesModule(
 
       app.get('/api/coordination/participants/:id/diff', async (c) => {
         const id = c.req.param('id') as ParticipantId;
-        const statParam = c.req.query('stat');
-        const stat = statParam === undefined ? true : statParam === '1' || statParam === 'true';
+        const stat = parseBoolQueryDefault(c.req.query('stat'), 'stat', true);
         return runCoordRoute(async () => {
           const participant = await service.participants.get(id);
           if (!participant) {
@@ -585,7 +402,7 @@ export function createCoordinationRoutesModule(
       });
 
       app.get('/api/coordination/messages', async (c) => {
-        const q = parseQuery(c, messagesQuerySchema);
+        const q = parseQuery(c, coordinationMessagesQuerySchema);
         const limit = q.limit !== undefined ? Number(q.limit) : undefined;
         const status = q.status !== undefined ? q.status.split(',').filter((s) => s !== '') : undefined;
         const messages = service.store.listMessages({

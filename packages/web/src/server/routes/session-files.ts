@@ -3,8 +3,9 @@
  * range-capable download routes.
  */
 
-import { listDirectory, openFileDownload, readText, searchPaths, statusForFileCode } from '../files/files.ts';
-import { HttpError } from '../http.ts';
+import { throwFileFailure } from '../files/file-errors.ts';
+import { listDirectory, openFileDownload, readText, searchPaths } from '../files/files.ts';
+import { parseBoolQuery } from '../query.ts';
 import type { WireModule } from '../router.ts';
 
 export const sessionFileRoutes: WireModule = {
@@ -21,10 +22,10 @@ export const sessionFileRoutes: WireModule = {
     app.get('/api/sessions/:id/files', async (c) => {
       const session = await dirijen.sessions.get(c.req.param('id'));
       const path = c.req.query('path') ?? '';
-      const hidden = c.req.query('hidden') === '1' || c.req.query('hidden') === 'true';
+      const hidden = parseBoolQuery(c.req.query('hidden'), 'hidden');
       const result = await listDirectory(session.cwd, path, hidden);
       if (!result.ok) {
-        throw new HttpError(statusForFileCode(result.code), result.code.toUpperCase(), result.message);
+        throwFileFailure(result);
       }
       return c.json(result, 200);
     });
@@ -33,7 +34,7 @@ export const sessionFileRoutes: WireModule = {
       const session = await dirijen.sessions.get(c.req.param('id'));
       const result = await readText(session.cwd, c.req.query('path') ?? '');
       if (!result.ok) {
-        throw new HttpError(statusForFileCode(result.code), result.code.toUpperCase(), result.message);
+        throwFileFailure(result);
       }
       return c.json(result, 200);
     });
@@ -42,7 +43,7 @@ export const sessionFileRoutes: WireModule = {
       const session = await dirijen.sessions.get(c.req.param('id'));
       const result = await searchPaths(session.cwd, c.req.query('q') ?? '');
       if (!result.ok) {
-        throw new HttpError(statusForFileCode(result.code), result.code.toUpperCase(), result.message);
+        throwFileFailure(result);
       }
       return c.json(result, 200);
     });
@@ -53,12 +54,12 @@ export const sessionFileRoutes: WireModule = {
       const result = await openFileDownload({
         root: session.cwd,
         path: c.req.query('path') ?? '',
-        attachment: c.req.query('download') === '1',
+        attachment: parseBoolQuery(c.req.query('download'), 'download'),
         ...(rangeHeader !== undefined ? { range: rangeHeader } : {}),
         onCleanupError: (error) => logCleanupError('file download handle cleanup failed', error),
       });
       if (!result.ok) {
-        throw new HttpError(statusForFileCode(result.code), result.code.toUpperCase(), result.message);
+        throwFileFailure(result);
       }
       const { download } = result;
       if (c.req.method === 'HEAD') {

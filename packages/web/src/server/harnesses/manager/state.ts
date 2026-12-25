@@ -8,7 +8,7 @@ import { CONTRACT_VERSION, errorMessage } from '@dirijen/protocol';
 import type { DecoratedAdapterInfo, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
 import { formatIdentifierLabel } from '@dirijen/web-sdk';
 import { HttpError } from '@dirijen/web-sdk/server';
-import { Cause, Effect, Exit, type Layer, Option } from 'effect';
+import { Cause, Effect, Exit, Option } from 'effect';
 import { computeIconUrls } from '../assets.ts';
 import { type DiscoveredHarness, discoverHarnesses } from '../discovery.ts';
 import {
@@ -18,9 +18,9 @@ import {
   HarnessRegisterError,
 } from '../errors.ts';
 import { loadHarnessEffect } from '../loader.ts';
-import { AdapterRegistryService, type HarnessControlServices } from '../services.ts';
 import type { HarnessLifecycleStore, HarnessStateRecord } from '../store.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
+import { entryManifest, entrySourcePath, entryVersion } from './entry.ts';
 import { defaultRecord, type HarnessEntry, managedStatusOf } from './shared.ts';
 
 export type ManagerLog = (
@@ -34,8 +34,8 @@ export interface ManagerStateInput {
   readonly fs: FileSystem;
   readonly store: HarnessLifecycleStore;
   readonly adapters: Dirijen['adapters'];
-  readonly servicesLayer: Layer.Layer<HarnessControlServices>;
   readonly log: ManagerLog;
+  readonly now: () => number;
 }
 
 export interface ManagerState {
@@ -55,18 +55,27 @@ export interface ManagerState {
 }
 
 export function createManagerState(input: ManagerStateInput): ManagerState {
-  const { options, fs, store, adapters, servicesLayer, log } = input;
+  const { options, fs, store, adapters, log, now } = input;
   const { cwd } = options;
   const entries = new Map<string, HarnessEntry>();
 
   const persist = (record: HarnessStateRecord): void => {
-    store.save({ ...record, updatedAt: Date.now() });
+    store.save({ ...record, updatedAt: now() });
+  };
+
+  /** Refresh the live view from SQLite when a stored record exists (authoritative store). */
+  const refreshRecord = (entry: HarnessEntry): void => {
+    if (entry.origin !== 'discovered') return;
+    const stored = store.load(entry.id);
+    if (stored !== undefined) entry.record = stored;
   };
 
   const cancelHookError = (reason: string): HttpError => new HttpError(400, 'INVALID_BODY', reason);
   const stateCancelError = (reason: string): HttpError => new HttpError(409, 'INVALID_STATE', reason);
 
   const snapshotOf = async (entry: HarnessEntry): Promise<ManagedAdapterSnapshot> => {
+    refreshRecord(entry);
+    const manifest = entryManifest(entry);
     const adapterInfo: DecoratedAdapterInfo | null =
       entry.adapter === null
         ? null
@@ -74,21 +83,21 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
             .get(entry.id)
             .then((info) => ({ ...info, iconUrls: entry.iconUrls }))
             .catch(() => null);
-    const description = entry.manifest?.description ?? entry.adapter?.description;
+    const description = manifest?.description ?? entry.adapter?.description;
     return {
       id: entry.id,
-      displayName: entry.manifest?.displayName ?? entry.adapter?.name ?? formatIdentifierLabel(entry.id),
+      displayName: manifest?.displayName ?? entry.adapter?.name ?? formatIdentifierLabel(entry.id),
       ...(description === undefined ? {} : { description }),
-      version: entry.version,
-      contractVersion: entry.manifest?.contractVersion ?? CONTRACT_VERSION,
+      version: entryVersion(entry),
+      contractVersion: manifest?.contractVersion ?? CONTRACT_VERSION,
       source: entry.source,
-      sourcePath: entry.sourcePath,
+      sourcePath: entrySourcePath(entry),
       enabled: entry.record.enabled,
       status: managedStatusOf(entry),
-      error: entry.error,
+      error: entry.record.lastError,
       iconUrls: entry.iconUrls,
       settings: entry.record.settings,
-      settingsSchema: entry.manifest?.settingsSchema ?? null,
+      settingsSchema: manifest?.settingsSchema ?? null,
       adapterInfo,
       probe: adapterInfo?.probe ?? entry.probe,
     };
@@ -99,6 +108,7 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
     if (entry === undefined) {
       throw new HttpError(404, 'ADAPTER_NOT_FOUND', `no managed harness '${id}'`);
     }
+    refreshRecord(entry);
     return entry;
   };
 
@@ -111,7 +121,6 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
     candidateDiscovered: DiscoveredHarness | undefined = entry.discovered,
   ): Promise<boolean> => {
     const program = Effect.gen(function* () {
-      const registry = yield* AdapterRegistryService;
       const adapter =
         entry.provided ??
         (candidateDiscovered === undefined
@@ -121,26 +130,26 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
         return yield* Effect.fail(new HarnessExportMissingError({ harnessId: entry.id }));
       }
       yield* Effect.tryPromise({
-        try: () => registry.register(adapter, { source: entry.source }),
+        try: () => adapters.register(adapter, { source: entry.source }),
         catch: (cause) => new HarnessRegisterError({ harnessId: entry.id, cause }),
       });
       return adapter;
     });
-    const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(servicesLayer)));
+    const exit = await Effect.runPromiseExit(program);
     if (Exit.isSuccess(exit)) {
       entry.adapter = exit.value;
-      entry.error = null;
-      if (entry.record.lastError !== null) {
+      if (entry.record.lastError !== null || store.load(entry.id) === undefined) {
         entry.record = { ...entry.record, lastError: null };
         persist(entry.record);
       }
+      options.onAdaptersChanged?.(entry.id);
       return true;
     }
     const expected = Cause.findErrorOption(exit.cause);
     if (Option.isSome(expected)) {
-      entry.error = formatHarnessActivationFailure(expected.value);
-      log('warn', `harness '${entry.id}' failed to load`, { error: entry.error });
-      entry.record = { ...entry.record, lastError: entry.error };
+      const message = formatHarnessActivationFailure(expected.value);
+      log('warn', `harness '${entry.id}' failed to load`, { error: message });
+      entry.record = { ...entry.record, lastError: message };
       persist(entry.record);
       return false;
     }
@@ -165,6 +174,7 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
       );
     }
     entry.adapter = null;
+    options.onAdaptersChanged?.(entry.id);
   };
 
   const upsertDiscovered = async (discovered: DiscoveredHarness): Promise<HarnessEntry> => {
@@ -173,25 +183,20 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
     if (existing !== undefined && existing.origin === 'discovered') {
       existing.discovered = discovered;
       existing.iconUrls = iconUrls;
-      existing.manifest = discovered.manifest;
-      existing.version = discovered.version;
-      existing.sourcePath = discovered.root;
       return existing;
     }
-    const record = store.load(discovered.id) ?? defaultRecord(discovered.id);
+    const stored = store.load(discovered.id);
+    const record = stored ?? defaultRecord(discovered.id, {}, now);
     const entry: HarnessEntry = {
       id: discovered.id,
       source: discovered.source,
-      sourcePath: discovered.root,
       origin: 'discovered',
       discovered,
       iconUrls,
-      manifest: discovered.manifest,
-      version: discovered.version,
+      pluginMeta: null,
       record,
       adapter: null,
       probe: null,
-      error: record.lastError,
     };
     entries.set(discovered.id, entry);
     return entry;
@@ -203,6 +208,8 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
       cwd,
       fs,
       noDefaultAdapters: options.noDefaultAdapters ?? false,
+      ...(options.builtinAdapterDirs !== undefined ? { builtinAdapterDirs: options.builtinAdapterDirs } : {}),
+      ...(options.hostResources !== undefined ? { hostResources: options.hostResources } : {}),
       onDiagnostic: (failure) =>
         log('warn', 'harness candidate skipped', {
           reason: failure._tag,

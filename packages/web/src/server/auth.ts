@@ -15,6 +15,15 @@
  *   - Same-origin / `Sec-Fetch-Site` CSRF guard for cookie-authenticated mutations
  */
 
+import {
+  DEFAULT_WEB_AUTH_ACCESS_TTL_SECONDS,
+  DEFAULT_WEB_AUTH_LOCKOUT_MS,
+  DEFAULT_WEB_AUTH_MAX_FAILED_ATTEMPTS_GLOBAL,
+  DEFAULT_WEB_AUTH_MAX_FAILED_ATTEMPTS_PER_IP,
+  DEFAULT_WEB_AUTH_MAX_SESSION_SECONDS,
+  DEFAULT_WEB_AUTH_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_WEB_AUTH_REFRESH_TTL_SECONDS,
+} from '@dirijen/platform/timeouts';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
@@ -178,11 +187,17 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
   }
 
   const trustProxy = Boolean(options.trustProxy);
-  const accessTtlSeconds = Math.max(1, Math.floor(options.accessTtlSeconds ?? 15 * 60));
-  const refreshTtlSeconds = Math.max(1, Math.floor(options.refreshTtlSeconds ?? 7 * 24 * 60 * 60));
+  const accessTtlSeconds = Math.max(
+    1,
+    Math.floor(options.accessTtlSeconds ?? DEFAULT_WEB_AUTH_ACCESS_TTL_SECONDS),
+  );
+  const refreshTtlSeconds = Math.max(
+    1,
+    Math.floor(options.refreshTtlSeconds ?? DEFAULT_WEB_AUTH_REFRESH_TTL_SECONDS),
+  );
   const maxSessionSeconds = Math.max(
     refreshTtlSeconds,
-    Math.floor(options.maxSessionSeconds ?? 30 * 24 * 60 * 60),
+    Math.floor(options.maxSessionSeconds ?? DEFAULT_WEB_AUTH_MAX_SESSION_SECONDS),
   );
 
   const passwordHasher = options.passwordHasher ?? createScryptPasswordHasher();
@@ -202,10 +217,10 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
   }
 
   const rateLimiter = new LoginRateLimiter({
-    maxPerIp: Math.max(1, options.maxFailedAttemptsPerIp ?? 10),
-    maxGlobal: Math.max(1, options.maxFailedAttemptsGlobal ?? 30),
-    windowMs: Math.max(1000, options.rateLimitWindowMs ?? 60_000),
-    lockoutMs: Math.max(1000, options.lockoutMs ?? 60_000),
+    maxPerIp: Math.max(1, options.maxFailedAttemptsPerIp ?? DEFAULT_WEB_AUTH_MAX_FAILED_ATTEMPTS_PER_IP),
+    maxGlobal: Math.max(1, options.maxFailedAttemptsGlobal ?? DEFAULT_WEB_AUTH_MAX_FAILED_ATTEMPTS_GLOBAL),
+    windowMs: Math.max(1000, options.rateLimitWindowMs ?? DEFAULT_WEB_AUTH_RATE_LIMIT_WINDOW_MS),
+    lockoutMs: Math.max(1000, options.lockoutMs ?? DEFAULT_WEB_AUTH_LOCKOUT_MS),
   });
 
   const { clientIpOf, isSecureRequest, enforceSameOrigin, setAuthCookies, clearAuthCookies } =

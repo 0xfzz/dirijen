@@ -8,12 +8,40 @@
 
 import { isRecord } from '@dirijen/protocol';
 import type { LogEntry, LogLevel, LogSource } from '@dirijen/web-sdk';
+import { createEventBus } from '@dirijen/web-sdk';
 
 export interface LogQuery {
   afterId?: number | undefined;
   level?: LogLevel | undefined;
   source?: LogSource | undefined;
   limit?: number | undefined;
+}
+
+/** Narrow logger port consumed by server services/routes (implemented by `LogBuffer`). */
+export interface LogSink {
+  push(input: Omit<LogEntry, 'id' | 'ts'> & { ts?: number }): LogEntry;
+}
+
+/** Minimal writable stderr shape for the opt-in process/core log tap adapter. */
+export interface StderrWritePort {
+  write: (
+    chunk: Uint8Array | string,
+    encodingOrCb?: BufferEncoding | ((err?: Error | null) => void),
+    cb?: (err?: Error | null) => void,
+  ) => boolean;
+}
+
+export interface LogBufferOptions {
+  readonly maxEntries?: number;
+  /** Clock, injectable for tests/embedded hosts. Defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+export interface StderrLogTapOptions {
+  /** Stream to tap; defaults to `process.stderr`. The tap restores it on detach. */
+  readonly stderr?: StderrWritePort;
+  /** Clock for parsed log timestamps; defaults to `Date.now`. */
+  readonly now?: () => number;
 }
 
 const LOG_PREFIX_RE = /^\[dirijen:(debug|info|warn|error)\]\s+(.*)$/;
@@ -44,22 +72,26 @@ export function parseCoreLogLine(
   return { level, message: raw };
 }
 
-export class LogBuffer {
+export class LogBuffer implements LogSink {
   private readonly ring: Array<LogEntry | undefined>;
   private head = 0;
   private count = 0;
-  private readonly listeners = new Set<(entry: LogEntry) => void>();
+  private readonly entryBus = createEventBus<LogEntry>({ dedupe: true });
   private readonly maxEntries: number;
+  private readonly now: () => number;
   private nextId = 1;
 
-  constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
-    this.maxEntries = Math.max(1, maxEntries);
+  constructor(maxEntriesOrOptions: number | LogBufferOptions = DEFAULT_MAX_ENTRIES) {
+    const options =
+      typeof maxEntriesOrOptions === 'number' ? { maxEntries: maxEntriesOrOptions } : maxEntriesOrOptions;
+    this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_ENTRIES);
+    this.now = options.now ?? Date.now;
     this.ring = new Array<LogEntry | undefined>(this.maxEntries);
   }
 
   push(input: Omit<LogEntry, 'id' | 'ts'> & { ts?: number }): LogEntry {
     const id = this.nextId++;
-    const ts = input.ts ?? Date.now();
+    const ts = input.ts ?? this.now();
     const entry: LogEntry =
       input.data === undefined
         ? { id, ts, level: input.level, source: input.source, message: input.message }
@@ -76,10 +108,8 @@ export class LogBuffer {
       this.head = nextHead >= this.maxEntries ? 0 : nextHead;
     }
 
-    if (this.listeners.size > 0) {
-      for (const listener of this.listeners) {
-        listener(entry);
-      }
+    if (this.entryBus.listenerCount() > 0) {
+      this.entryBus.publish(entry);
     }
     return entry;
   }
@@ -153,17 +183,24 @@ export class LogBuffer {
   }
 
   subscribe(listener: (entry: LogEntry) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return this.entryBus.subscribe(listener);
   }
 }
 
 /**
- * Tap `process.stderr.write` in pass-through mode so `@dirijen/protocol` log lines
- * feed `buffer` in real time while still reaching stderr normally.
+ * Opt-in adapter that taps a stderr-like write port in pass-through mode so
+ * `@dirijen/protocol` log lines feed `buffer` in real time while still reaching
+ * stderr normally.
+ *
+ * Server services never install this implicitly: the CLI entrypoint opts in for
+ * the process stream, while embedded hosts/tests can inject a fake `stderr`
+ * port or skip the tap entirely.
  */
-export function tapStderrLogs(buffer: LogBuffer): () => void {
-  const originalWrite = process.stderr.write.bind(process.stderr);
+export function tapStderrLogs(buffer: LogSink, options: StderrLogTapOptions = {}): () => void {
+  const stream = options.stderr ?? process.stderr;
+  const now = options.now ?? Date.now;
+  const originalWrite = stream.write;
+  const writeOriginal = originalWrite.bind(stream);
   let remainder = '';
   let detached = false;
 
@@ -171,7 +208,7 @@ export function tapStderrLogs(buffer: LogBuffer): () => void {
     const combined = remainder + text;
     const lines = combined.split(/\r?\n/);
     remainder = lines.pop() ?? '';
-    const batchTs = Date.now();
+    const batchTs = now();
     for (const line of lines) {
       const parsed = parseCoreLogLine(line);
       if (parsed !== null) {
@@ -180,7 +217,7 @@ export function tapStderrLogs(buffer: LogBuffer): () => void {
     }
   };
 
-  process.stderr.write = ((
+  stream.write = ((
     chunk: Uint8Array | string,
     encodingOrCb?: BufferEncoding | ((err?: Error | null) => void),
     cb?: (err?: Error | null) => void,
@@ -189,14 +226,14 @@ export function tapStderrLogs(buffer: LogBuffer): () => void {
     const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(encoding);
     consumeChunk(text);
     if (typeof encodingOrCb === 'function') {
-      return originalWrite(chunk, encodingOrCb);
+      return writeOriginal(chunk, encodingOrCb);
     }
-    return originalWrite(chunk, encoding, cb);
-  }) as typeof process.stderr.write;
+    return writeOriginal(chunk, encoding, cb);
+  }) as StderrWritePort['write'];
 
   return () => {
     if (detached) return;
     detached = true;
-    process.stderr.write = originalWrite;
+    stream.write = originalWrite;
   };
 }

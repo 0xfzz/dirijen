@@ -8,27 +8,31 @@
  */
 
 import { extname } from 'node:path';
-import { promisify } from 'node:util';
-import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
 import type { CoordService } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { type AuthService, createDisabledAuthService } from './auth.ts';
+import { createIntegrationRegistry, type IntegrationRegistry } from './builtin-tools.ts';
+import { MetadataCache } from './caches.ts';
 import type { ClientState } from './client-state.ts';
-import { HttpError } from './http.ts';
+import { createGitPanelReader, type GitPanelReader } from './git/git-panel.ts';
+import { HttpError, toWireErrorResponse } from './http.ts';
+import { compressBytes } from './http-compression.ts';
+import { API_COMPRESS_MIN_BYTES, selectAcceptedEncoding, withVaryToken } from './http-response.ts';
 import { LogBuffer } from './log-buffer.ts';
 import type { PluginEventBus } from './plugins/events.ts';
 import type { PluginManager } from './plugins/manager.ts';
-import { DEFAULT_TURN_TIMEOUT_MS, statusForErrorCode, type WireModule, type WireServices } from './router.ts';
+import { DEFAULT_TURN_TIMEOUT_MS, type WireModule, type WireServices } from './router.ts';
 import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
 import { attentionRoutes } from './routes/attention.ts';
 import { authRoutes } from './routes/auth.ts';
 import { bootstrapRoutes } from './routes/bootstrap.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
+import { mediaRoutes } from './routes/media.ts';
+import { createNativeSearchCache, type NativeSearchCache } from './routes/native-session-search.ts';
 import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
 import { recallRoutes } from './routes/recall.ts';
@@ -41,7 +45,7 @@ import { systemRoutes } from './routes/system.ts';
 import { workspaceRoutes } from './routes/workspaces.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 import type { PaneEventBus } from './state/pane-events.ts';
-import { createStaticFetch } from './static.ts';
+import { createStaticFetch, type StaticFetchOptions } from './static.ts';
 
 export type { WireModule, WireServices } from './router.ts';
 
@@ -69,6 +73,15 @@ export interface WireDeps {
   readonly coordination?: CoordService;
   /** The harness control plane, when the host runs one. */
   readonly harnesses?: WireServices['harnesses'];
+  /** Injectable host ports/caches/services (defaults are instance-scoped per wire). */
+  readonly fs?: WireServices['fs'];
+  readonly integrations?: IntegrationRegistry;
+  readonly git?: GitPanelReader;
+  readonly metadataCache?: MetadataCache;
+  readonly nativeSearchCache?: NativeSearchCache;
+  readonly staticOptions?: StaticFetchOptions;
+  /** Injectable clock for startedAt/cache defaults. */
+  readonly now?: () => number;
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -79,6 +92,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   workspaceRoutes,
   paneRoutes,
   attachmentRoutes,
+  mediaRoutes,
   recallRoutes,
   sessionRoutes,
   sessionControlsRoutes,
@@ -90,14 +104,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   eventRoutes,
 ];
 
-/** Opaque body for any error whose details must never reach a client. */
-const INTERNAL_ERROR_MESSAGE = 'internal server error';
 const SECURITY_HEADER_ENTRIES = Object.entries(SECURITY_RESPONSE_HEADERS);
-
-const brotliCompressAsync = promisify(brotliCompress);
-const gzipAsync = promisify(gzip);
-/** JSON smaller than this is cheaper uncompressed (wire + CPU). */
-const API_COMPRESS_MIN_BYTES = 1024;
 
 /**
  * Remote-wire compression for JSON API responses: session lists, message
@@ -115,9 +122,8 @@ async function compressApiJsonResponse(c: Context): Promise<void> {
   const contentType = res.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) return;
   if (res.headers.get('content-encoding') !== null) return;
-  const accept = (c.req.header('accept-encoding') ?? '').toLowerCase();
-  const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : null;
-  if (encoding === null) return;
+  const encoding = selectAcceptedEncoding(c.req.header('accept-encoding'));
+  if (encoding === 'identity') return;
   const declaredLength = res.headers.get('content-length');
   if (declaredLength !== null) {
     const parsedLength = Number(declaredLength);
@@ -128,10 +134,7 @@ async function compressApiJsonResponse(c: Context): Promise<void> {
   // body turns out too small (or incompressible) to ship compressed.
   const raw = Buffer.from(await res.clone().arrayBuffer());
   if (raw.byteLength < API_COMPRESS_MIN_BYTES) return;
-  const compressed =
-    encoding === 'br'
-      ? await brotliCompressAsync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
-      : await gzipAsync(raw, { level: 6 });
+  const compressed = await compressBytes(raw, encoding);
   // Only ship the compressed form when it actually saves wire bytes.
   if (compressed.byteLength >= raw.byteLength) return;
 
@@ -139,74 +142,21 @@ async function compressApiJsonResponse(c: Context): Promise<void> {
   headers.delete('content-length');
   headers.set('content-encoding', encoding);
   headers.set('content-length', String(compressed.byteLength));
-  const vary = headers.get('vary');
-  headers.set(
-    'vary',
-    vary === null || vary.includes('*') ? (vary ?? 'Accept-Encoding') : `${vary}, Accept-Encoding`,
-  );
-  const bytes: Uint8Array<ArrayBuffer> =
-    compressed.buffer instanceof ArrayBuffer
-      ? new Uint8Array(compressed.buffer, compressed.byteOffset, compressed.byteLength)
-      : Uint8Array.from(compressed);
-  c.res = new Response(bytes, { status: res.status, statusText: res.statusText, headers });
-}
-
-interface ErrorShape {
-  status: ContentfulStatusCode;
-  code: string;
-  message: string;
-  /**
-   * Full server-side detail (raw message, absolute paths, identifiers). Logged
-   * to `logBuffer` by `onError`, never serialized into the response body.
-   */
-  detail: string;
-  hint?: string;
-  headers?: Record<string, string>;
-}
-
-function rawErrorMessage(err: unknown): string {
-  return errorMessage(err);
+  headers.set('vary', withVaryToken(headers.get('vary'), 'Accept-Encoding'));
+  c.res = new Response(compressed, { status: res.status, statusText: res.statusText, headers });
 }
 
 /**
- * Serialize any thrown value into a client-safe shape.
- *
- * Deliberate `HttpError`s carry their own status and caller-facing message.
- * Anything else is an internal failure: only failures with a code that maps to
- * a real (non-500) status keep their message, so a Node filesystem/`spawn`/
- * SQLite error can never echo a raw message or absolute path to a client.
+ * Full server-side detail for logs: the shared serializer intentionally emits
+ * only client-safe envelopes, while the log buffer keeps the raw cause.
  */
-function extractErrorShape(err: unknown): ErrorShape {
-  if (err instanceof HttpError) {
-    return {
-      status: err.status as ContentfulStatusCode,
-      code: err.code,
-      message: err.message,
-      detail: err.message,
-      ...(err.hint !== undefined ? { hint: err.hint } : {}),
-      ...(err.headers !== undefined ? { headers: err.headers } : {}),
-    };
-  }
+function errorLogDetail(err: unknown, response: ReturnType<typeof toWireErrorResponse>): string {
+  if (err instanceof HttpError) return response.body.error.message;
   if (err !== null && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
     const raw = 'message' in err && typeof err.message === 'string' ? err.message : 'request failed';
-    const hint = 'hint' in err && typeof err.hint === 'string' ? err.hint : undefined;
-    const status = statusForErrorCode(err.code);
-    if (status >= 500) {
-      return {
-        status: 500,
-        code: 'INTERNAL',
-        message: INTERNAL_ERROR_MESSAGE,
-        detail: `${err.code}: ${raw}`,
-      };
-    }
-    return { status, code: err.code, message: raw, detail: raw, ...(hint !== undefined ? { hint } : {}) };
+    return response.status >= 500 ? `${err.code}: ${raw}` : raw;
   }
-  return {
-    status: 500,
-    code: 'INTERNAL',
-    message: INTERNAL_ERROR_MESSAGE,
-    detail: rawErrorMessage(err),
-  };
+  return errorMessage(err);
 }
 
 function isSpaFallbackCandidate(pathname: string): boolean {
@@ -226,13 +176,26 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
   const auth = deps.auth ?? createDisabledAuthService();
   const paneEvents = deps.paneEvents ?? deps.clientState.paneEvents;
   const pluginEvents = deps.pluginEvents ?? deps.pluginManager?.events;
+  const fs = deps.fs;
+  const integrations =
+    deps.integrations ?? createIntegrationRegistry({ ...(fs !== undefined ? { fs } : {}) });
+  const metadataCache = deps.metadataCache ?? new MetadataCache();
+  const nativeSearchCache =
+    deps.nativeSearchCache ??
+    createNativeSearchCache(undefined, deps.now !== undefined ? { now: deps.now } : {});
+  const git =
+    deps.git ??
+    createGitPanelReader({
+      ...(fs !== undefined ? { fs } : {}),
+      ...(deps.now !== undefined ? { now: deps.now } : {}),
+    });
   const services: WireServices = {
     dirijen: deps.dirijen,
     clientState: deps.clientState,
     logBuffer,
     auth,
     version: deps.version,
-    startedAt: deps.startedAt ?? Date.now(),
+    startedAt: deps.startedAt ?? deps.now?.() ?? Date.now(),
     cwd: deps.cwd ?? process.cwd(),
     defaultTurnTimeoutMs: deps.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
     ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
@@ -240,6 +203,11 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     ...(pluginEvents !== undefined ? { pluginEvents } : {}),
     ...(deps.coordination !== undefined ? { coordination: deps.coordination } : {}),
     ...(deps.harnesses !== undefined ? { harnesses: deps.harnesses } : {}),
+    ...(fs !== undefined ? { fs } : {}),
+    integrations,
+    git,
+    metadataCache,
+    nativeSearchCache,
   };
 
   const app = new Hono();
@@ -263,7 +231,8 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
   deps.pluginManager?.mountOverrideRoutes?.(app);
 
   app.onError((err, c) => {
-    const shaped = extractErrorShape(err);
+    const shaped = toWireErrorResponse(err);
+    const error = shaped.body.error;
     for (const [name, value] of SECURITY_HEADER_ENTRIES) {
       c.header(name, value);
     }
@@ -277,20 +246,11 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
       logBuffer.push({
         level: shaped.status >= 500 ? 'error' : 'warn',
         source: 'web',
-        message: `${c.req.method} ${c.req.path} -> ${shaped.status} ${shaped.code}: ${shaped.detail}`,
-        data: { code: shaped.code, status: shaped.status },
+        message: `${c.req.method} ${c.req.path} -> ${shaped.status} ${error.code}: ${errorLogDetail(err, shaped)}`,
+        data: { code: error.code, status: shaped.status },
       });
     }
-    return c.json(
-      {
-        error: {
-          code: shaped.code,
-          message: shaped.message,
-          ...(shaped.hint !== undefined ? { hint: shaped.hint } : {}),
-        },
-      },
-      shaped.status,
-    );
+    return c.json(shaped.body, shaped.status);
   });
 
   app.notFound((c) => {
@@ -320,7 +280,12 @@ export interface FetchWire {
 /** Create a runtime-neutral Web Fetch handler backed by the modular Hono router + optional static asset root. */
 export function createFetchWire(deps: WireDeps): FetchWire {
   const { app, dispose } = createWireApp(deps);
-  const staticFetch = deps.webRoot ? createStaticFetch(deps.webRoot) : null;
+  const staticFetch = deps.webRoot
+    ? createStaticFetch(deps.webRoot, {
+        ...(deps.fs !== undefined ? { fs: deps.fs } : {}),
+        ...(deps.staticOptions !== undefined ? deps.staticOptions : {}),
+      })
+    : null;
 
   return {
     async fetch(req: Request, env?: Record<string, unknown>): Promise<Response> {

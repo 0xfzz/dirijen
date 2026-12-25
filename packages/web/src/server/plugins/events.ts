@@ -1,3 +1,5 @@
+import { createEventBus } from '@dirijen/web-sdk';
+
 export interface PluginStreamEvent {
   readonly type: string;
   readonly pluginId: string;
@@ -26,7 +28,7 @@ export interface PluginEventBus {
 
 /** Create an isolated plugin-event bus scoped to one `PluginManager` / `WireServices` instance. */
 export function createPluginEventBus(): PluginEventBus {
-  const listeners = new Set<(event: PluginStreamEvent) => void>();
+  const bus = createEventBus<PluginStreamEvent>({ dedupe: true });
 
   const publish: PluginEventBus['publish'] = (pluginId, type, data, options) => {
     const event: PluginStreamEvent = {
@@ -36,19 +38,12 @@ export function createPluginEventBus(): PluginEventBus {
       ...(options?.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
       at: Date.now(),
     };
-    for (const listener of listeners) {
-      try {
-        listener(event);
-      } catch {
-        // A failing subscriber must not block plugin event broadcast.
-      }
-    }
+    bus.publish(event);
   };
 
   return {
     subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      return bus.subscribe(listener);
     },
     publish,
     publishSettingsUpdated(pluginId, settings) {

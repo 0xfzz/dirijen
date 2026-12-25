@@ -25,7 +25,7 @@
  * prompt formatting, and native search term/regex scoring, caching/coalescing,
  * imported/cwd filtering, sorting and limit clamp.
  *
- * State: `lastCase` selects one of 44 scenarios; `caseHolds` records the
+ * State: `lastCase` selects one of 45 scenarios; `caseHolds` records the
  * async-evaluated result; `Date.now` pinned to 0 (advanced locally for TTL).
  * Bounds: session ids s1/s2/native:a1:n1; targets agent-session/agent-profile
  * with valid/invalid fields, tokens `@agent:Peer`, `@spawn:prof`, labels;
@@ -106,9 +106,10 @@
  * cwd, dedupes/slices query terms to 12, rejects regex mode with invalid or
  * >200-char pattern, scores regex title matches 2/other 1 and keyword matches
  * term-count + 0.75*title-hits + full-match bonus, emits native:<adapter>:<id>
- * ids with snippet excerpt, caches per adapter|cwd for 30s with in-flight
- * coalescing and 2500ms timeout returning [], and sorts score/updatedAt then
- * clamps limit to 1..50 (default 10).
+ * ids with snippet excerpt, caches per `adapterId\0cwd` through an injected
+ * clock/30s TTL with in-flight coalescing, supports per-adapter prefix
+ * invalidation and clear, and 2500ms timeout returning [], and sorts
+ * score/updatedAt then clamps limit to 1..50 (default 10).
  * Exclusions: Hono route registration/body parsing and Valibot issue details,
  * actual prompt-reference parser grammar (`recoverPromptReferencesFromText`,
  * `parsePromptReferenceWire`/ordering are web-sdk fixtures), coordination
@@ -168,6 +169,7 @@ type CaseId =
   | 'native_search_scoring_regex_and_keyword'
   | 'native_search_sort_limit_and_cwd_filter'
   | 'native_cache_ttl_and_inflight_coalesce'
+  | 'native_cache_adapter_invalidation'
   | 'native_search_error_guards';
 
 let lastCase: CaseId | 'none' = 'none';
@@ -1746,6 +1748,36 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     now = 30_000;
     await listNativeCached('a1|/c');
     return a.join(',') === 'item' && b.join(',') === 'item' && beforeExpiry === 1 && calls === 2;
+  }
+  if (id === 'native_cache_adapter_invalidation') {
+    const entries = new Map<string, string>();
+    let loads = 0;
+    const get = (key: string): string => {
+      const hit = entries.get(key);
+      if (hit !== undefined) return hit;
+      loads += 1;
+      const value = `${key}#${loads}`;
+      entries.set(key, value);
+      return value;
+    };
+    const invalidateAdapter = (adapterId: string): void => {
+      for (const key of [...entries.keys()]) {
+        if (key.startsWith(`${adapterId}\0`)) entries.delete(key);
+      }
+    };
+    const firstA = get('a1\0/ws');
+    const firstAOther = get('a1\0/other');
+    const firstB = get('b1\0/ws');
+    get('a1\0/ws');
+    invalidateAdapter('a1');
+    if (entries.has('a1\0/ws') || entries.has('a1\0/other')) return false;
+    if (entries.get('b1\0/ws') !== firstB) return false;
+    const reloadedA = get('a1\0/ws');
+    const reloadedAOther = get('a1\0/other');
+    if (reloadedA === firstA || reloadedAOther === firstAOther) return false;
+    if (loads !== 5) return false;
+    entries.clear();
+    return entries.size === 0 && get('b1\0/ws') !== firstB;
   }
   // native_search_error_guards
   // Mirrors the route guard: bail when any of the three host APIs is missing.

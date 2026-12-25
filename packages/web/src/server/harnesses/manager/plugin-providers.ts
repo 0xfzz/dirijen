@@ -15,10 +15,12 @@ export interface PluginProviderRegistrarDeps {
   readonly adapters: { unregister(id: string, opts?: { force?: boolean }): Promise<unknown> };
   readonly log: (level: 'info' | 'warn' | 'error', message: string, data?: Record<string, unknown>) => void;
   readonly scheduleDisposal: (pluginId: string, task: () => Promise<void>) => void;
+  readonly now?: () => number;
 }
 
 export function createPluginProviderRegistrar(deps: PluginProviderRegistrarDeps) {
   const { entries, instantiateAndSwap, adapters, log, scheduleDisposal } = deps;
+  const now = deps.now ?? Date.now;
   return (pluginId: string, provider: PluginHarnessProvider): (() => void) => {
     const placed = new Map<string, { entry: HarnessEntry; displaced?: HarnessEntry }>();
     let disposed = false;
@@ -38,17 +40,14 @@ export function createPluginProviderRegistrar(deps: PluginProviderRegistrarDeps)
       const entry: HarnessEntry = {
         id,
         source: 'plugin',
-        sourcePath: '',
         origin: 'plugin',
         pluginId,
         iconUrls: null,
-        manifest: null,
-        version: `${CONTRACT_VERSION}.0.0`,
-        record: defaultRecord(id),
+        pluginMeta: { manifest: null, version: `${CONTRACT_VERSION}.0.0`, sourcePath: '' },
+        record: defaultRecord(id, {}, now),
         adapter: null,
         provided: adapter,
         probe: null,
-        error: null,
       };
       entries.set(id, entry);
       placed.set(id, displaced !== undefined ? { entry, displaced } : { entry });
@@ -75,8 +74,17 @@ export function createPluginProviderRegistrar(deps: PluginProviderRegistrarDeps)
       if (provider.createAdapterSpecs !== undefined) {
         const specs = await provider.createAdapterSpecs();
         if (disposed) return;
-        const { defineExecAdapter } = await import('@dirijen/exec');
-        for (const spec of specs) await place(defineExecAdapter(spec as never));
+        const { defineExecAdapter, isExecSpec } = await import('@dirijen/exec');
+        for (const spec of specs) {
+          if (!isExecSpec(spec)) {
+            log(
+              'warn',
+              `plugin '${pluginId}' harness provider '${provider.id}' returned an invalid adapter spec`,
+            );
+            continue;
+          }
+          await place(defineExecAdapter(spec));
+        }
         return;
       }
       if (disposed) return;
@@ -90,25 +98,26 @@ export function createPluginProviderRegistrar(deps: PluginProviderRegistrarDeps)
       const entry: HarnessEntry = {
         id: provider.id,
         source: 'plugin',
-        sourcePath: '',
         origin: 'plugin',
         pluginId,
         iconUrls: null,
-        manifest:
-          provider.displayName === undefined && provider.description === undefined
-            ? null
-            : {
-                id: provider.id,
-                displayName: provider.displayName ?? formatIdentifierLabel(provider.id),
-                ...(provider.description === undefined ? {} : { description: provider.description }),
-                contractVersion: CONTRACT_VERSION,
-                entry: '',
-              },
-        version: `${CONTRACT_VERSION}.0.0`,
-        record: { ...defaultRecord(provider.id), enabled: true },
+        pluginMeta: {
+          manifest:
+            provider.displayName === undefined && provider.description === undefined
+              ? null
+              : {
+                  id: provider.id,
+                  displayName: provider.displayName ?? formatIdentifierLabel(provider.id),
+                  ...(provider.description === undefined ? {} : { description: provider.description }),
+                  contractVersion: CONTRACT_VERSION,
+                  entry: '',
+                },
+          version: `${CONTRACT_VERSION}.0.0`,
+          sourcePath: '',
+        },
+        record: { ...defaultRecord(provider.id, {}, now), enabled: true },
         adapter: null,
         probe: null,
-        error: null,
       };
       entries.set(provider.id, entry);
       placed.set(provider.id, displaced !== undefined ? { entry, displaced } : { entry });

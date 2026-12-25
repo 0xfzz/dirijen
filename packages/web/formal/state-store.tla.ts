@@ -11,11 +11,13 @@
  * (barrel pulls `node:readline`) and SQLite bindings, so statements and
  * transaction boundaries are abstracted into atomic set/cascade transitions.
  *
- * State: `workspaces`, `meta`, `drafts`, `history`, `panes`, `nextHistoryId`,
- * `lastOp`, `lastSaveScenario`, `steps`.
+ * State: `workspaces`, `meta` (incl. `authSnapshot`), `drafts`, `history`,
+ * `panes`, `nextHistoryId`, `lastOp`, `lastSaveScenario`, `steps`.
  * Bounds: workspace ids `w1|w2`, session ids `s1|s2`, pane ids `p1|p2`; max 2
- * rows per table except history (max 3, ids assigned 1..3); snapshot scenarios 5;
- * draft/history action presets finite; at most 3 state-changing store actions.
+ * rows per table except history (max 3, ids assigned 1..3); snapshot scenarios 6
+ * (incl. `auth_snapshot`); auth snapshot mode `oauth|token`, account `a|b`,
+ * provider `p|q`; draft/history action presets finite; at most 3 state-changing
+ * store actions.
  * No constraints or symmetry reductions.
  * Assumption: SQLite `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` is atomic (no
  * interleaving inside one statement/transaction); a failing write rolls back
@@ -31,6 +33,11 @@ type WorkspaceId = 'w1' | 'w2';
 type SessionId = 's1' | 's2';
 type PaneId = 'p1' | 'p2';
 type TitleSource = 'none' | 'user' | 'harness';
+type AuthSnapshot = {
+  mode: 'oauth' | 'token';
+  account: 'a' | 'b';
+  provider: 'p' | 'q';
+};
 
 interface WorkspaceRow {
   id: WorkspaceId;
@@ -46,6 +53,7 @@ interface MetaRow {
   archived: boolean;
   customTitle: string;
   titleSource: TitleSource;
+  authSnapshot: AuthSnapshot | null;
 }
 
 interface DraftRow {
@@ -70,7 +78,13 @@ interface PaneRow {
 }
 
 type SeedPreset = 'seed_full' | 'seed_w1' | 'seed_no_history';
-type SnapshotScenario = 'empty' | 'w1_only' | 'w1_empty_panes' | 'both_meta' | 'orphan_meta';
+type SnapshotScenario =
+  | 'empty'
+  | 'w1_only'
+  | 'w1_empty_panes'
+  | 'both_meta'
+  | 'orphan_meta'
+  | 'auth_snapshot';
 type SaveOutcome = 'commit' | 'rollback';
 type DraftPreset = 's1_a_ref' | 's1_empty' | 's1_b_text' | 's2_b_ref' | 's2_empty' | 's2_c_text';
 type HistoryPreset = 's1_w1_a' | 's1_w1_b' | 's1_w1_blank' | 's2_w2_b' | 's1_w2_a' | 's2_w1_a';
@@ -105,6 +119,8 @@ const workspaceRow = (id: WorkspaceId, name: string, createdAt: number): Workspa
   createdAt,
 });
 
+const authSnapshotOf = (): AuthSnapshot => ({ mode: 'oauth', account: 'a', provider: 'p' });
+
 const metaRow = (
   sessionId: SessionId,
   workspaceId: WorkspaceId,
@@ -113,7 +129,17 @@ const metaRow = (
   archived: boolean,
   customTitle: string,
   titleSource: TitleSource,
-): MetaRow => ({ sessionId, workspaceId, seen, unread, archived, customTitle, titleSource });
+  authSnapshot: AuthSnapshot | null,
+): MetaRow => ({
+  sessionId,
+  workspaceId,
+  seen,
+  unread,
+  archived,
+  customTitle,
+  titleSource,
+  authSnapshot,
+});
 
 const draftRow = (sessionId: SessionId, text: string, references: number): DraftRow => ({
   sessionId,
@@ -161,8 +187,8 @@ export const seed = (preset: SeedPreset) => {
   if (preset === 'seed_full') {
     workspaces = [workspaceRow('w1', 'W1', 1), workspaceRow('w2', 'W2', 2)];
     meta = [
-      metaRow('s1', 'w1', true, false, false, 'title1', 'user'),
-      metaRow('s2', 'w2', false, true, true, '', 'none'),
+      metaRow('s1', 'w1', true, false, false, 'title1', 'user', authSnapshotOf()),
+      metaRow('s2', 'w2', false, true, true, '', 'none', null),
     ];
     drafts = [draftRow('s1', 'draft1', 1), draftRow('s2', 'draft2', 0)];
     history = [historyRow(1, 's1', 'w1', 'a', 1), historyRow(2, 's2', 'w2', 'b', 2)];
@@ -170,14 +196,14 @@ export const seed = (preset: SeedPreset) => {
     nextHistoryId = 3;
   } else if (preset === 'seed_w1') {
     workspaces = [workspaceRow('w1', 'W1', 1)];
-    meta = [metaRow('s1', 'w1', false, false, false, '', 'none')];
+    meta = [metaRow('s1', 'w1', false, false, false, '', 'none', authSnapshotOf())];
     drafts = [draftRow('s1', 'draft1', 0)];
     history = [historyRow(1, 's1', 'w1', 'a', 1)];
     panes = [paneRow('p1', 'Pane1', ['s1'], 1)];
     nextHistoryId = 2;
   } else {
     workspaces = [workspaceRow('w1', 'W1', 1)];
-    meta = [metaRow('s1', 'w1', false, false, false, '', 'none')];
+    meta = [metaRow('s1', 'w1', false, false, false, '', 'none', null)];
     drafts = [];
     history = [];
     panes = [];
@@ -196,17 +222,20 @@ const snapshotMeta = (scenario: SnapshotScenario): MetaRow[] => {
   if (scenario === 'empty') return [];
   if (scenario === 'both_meta') {
     return [
-      metaRow('s1', 'w1', true, false, false, 'title1', 'user'),
-      metaRow('s2', 'w2', false, true, true, 'title2', 'harness'),
+      metaRow('s1', 'w1', true, false, false, 'title1', 'user', null),
+      metaRow('s2', 'w2', false, true, true, 'title2', 'harness', null),
     ];
   }
   if (scenario === 'orphan_meta') {
     return [
-      metaRow('s1', 'w2', true, false, false, 'orphan', 'user'),
-      metaRow('s2', 'w1', false, false, false, 'ok', 'none'),
+      metaRow('s1', 'w2', true, false, false, 'orphan', 'user', null),
+      metaRow('s2', 'w1', false, false, false, 'ok', 'none', null),
     ];
   }
-  return [metaRow('s1', 'w1', true, false, false, 'title1', 'user')];
+  if (scenario === 'auth_snapshot') {
+    return [metaRow('s1', 'w1', true, false, false, 'title1', 'user', authSnapshotOf())];
+  }
+  return [metaRow('s1', 'w1', true, false, false, 'title1', 'user', null)];
 };
 
 const snapshotPanes = (scenario: SnapshotScenario): PaneRow[] | undefined => {
@@ -442,6 +471,11 @@ const sameWorkspaceRows = (a: WorkspaceRow[], b: WorkspaceRow[]): boolean => {
   return true;
 };
 
+const sameAuthSnapshot = (a: AuthSnapshot | null, b: AuthSnapshot | null): boolean => {
+  if (a === null || b === null) return a === null && b === null;
+  return a.mode === b.mode && a.account === b.account && a.provider === b.provider;
+};
+
 const sameMetaRows = (a: MetaRow[], b: MetaRow[]): boolean => {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -456,7 +490,8 @@ const sameMetaRows = (a: MetaRow[], b: MetaRow[]): boolean => {
       left.unread !== right.unread ||
       left.archived !== right.archived ||
       left.customTitle !== right.customTitle ||
-      left.titleSource !== right.titleSource
+      left.titleSource !== right.titleSource ||
+      !sameAuthSnapshot(left.authSnapshot, right.authSnapshot)
     ) {
       return false;
     }
@@ -625,6 +660,20 @@ export const historyHasNoConsecutiveDuplicate = () => {
   return true;
 };
 
+export const authSnapshotPersistsOnCommit = () => {
+  if (lastOp !== 'save_commit' || lastSaveScenario !== 'auth_snapshot') return true;
+  for (const row of meta) {
+    if (row.sessionId !== 's1') continue;
+    return (
+      row.authSnapshot !== null &&
+      row.authSnapshot.mode === 'oauth' &&
+      row.authSnapshot.account === 'a' &&
+      row.authSnapshot.provider === 'p'
+    );
+  }
+  return false;
+};
+
 export const snapshotCommitMatchesScenario = () => {
   if (lastOp !== 'save_commit' || lastSaveScenario === 'none') return true;
   const snapWs = snapshotWorkspaces(lastSaveScenario);
@@ -645,7 +694,8 @@ export const snapshotCommitMatchesScenario = () => {
           row.unread !== entry.unread ||
           row.archived !== entry.archived ||
           row.customTitle !== entry.customTitle ||
-          row.titleSource !== entry.titleSource
+          row.titleSource !== entry.titleSource ||
+          !sameAuthSnapshot(row.authSnapshot, entry.authSnapshot)
         ) {
           return false;
         }

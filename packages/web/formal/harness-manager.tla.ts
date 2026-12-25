@@ -9,9 +9,9 @@
  * harness loader), so the entry state machine is replicated here with the same
  * branch order.
  *
- * State: `adapterPresent`, `error` (in-memory `entry.error`), `lastError`
- * (persisted `record.lastError`), `enabled`, `status`, `lastOp`,
- * `prevAdapter`, `prevError`.
+ * State: `adapterPresent`, `lastError` (single derived/persisted
+ * `record.lastError`), `enabled`, `status`, `lastOp`, `prevAdapter`,
+ * `prevError`.
  * Bounds: swap outcomes `ok|missing_export|load_fail|register_fail|defect`,
  * unload outcomes `ok|active_error`, enabled toggle; error reasons are a 3-way
  * literal union. No counters.
@@ -35,7 +35,6 @@ type Op =
   | 'disabled';
 
 let adapterPresent = false;
-let error: ErrorReason | null = null;
 let lastError: ErrorReason | null = null;
 let enabled = true;
 let status: Status = 'disabled';
@@ -44,17 +43,16 @@ let prevAdapter = false;
 let prevError: ErrorReason | null = null;
 
 const deriveStatus = (): Status => {
-  if (error !== null) return 'error';
+  if (lastError !== null) return 'error';
   if (!enabled) return 'disabled';
   return adapterPresent ? 'active' : 'disabled';
 };
 
 export const swap = (outcome: SwapOutcome) => {
   prevAdapter = adapterPresent;
-  prevError = error;
+  prevError = lastError;
   if (outcome === 'ok') {
     adapterPresent = true;
-    error = null;
     lastError = null;
     lastOp = 'swap_ok';
     status = deriveStatus();
@@ -65,7 +63,6 @@ export const swap = (outcome: SwapOutcome) => {
     status = deriveStatus();
     return;
   }
-  error = outcome;
   lastError = outcome;
   lastOp = 'swap_expected_fail';
   status = deriveStatus();
@@ -74,7 +71,7 @@ export const swap = (outcome: SwapOutcome) => {
 export const unload = (outcome: UnloadOutcome) => {
   if (!adapterPresent) return;
   prevAdapter = adapterPresent;
-  prevError = error;
+  prevError = lastError;
   if (outcome === 'active_error') {
     lastOp = 'unload_blocked';
     status = deriveStatus();
@@ -88,7 +85,7 @@ export const unload = (outcome: UnloadOutcome) => {
 export const setEnabled = (next: boolean) => {
   if (enabled === next) return;
   prevAdapter = adapterPresent;
-  prevError = error;
+  prevError = lastError;
   enabled = next;
   lastOp = next ? 'enabled' : 'disabled';
   status = deriveStatus();
@@ -96,30 +93,26 @@ export const setEnabled = (next: boolean) => {
 
 export const statusMatchesManagedStatusOf = () => status === deriveStatus();
 
-export const persistedLastErrorMirrorsEntryError = () => lastError === error;
+export const statusErrorDerivesFromPersistedRecord = () =>
+  lastError !== null ? status === 'error' : status !== 'error';
 
 export const successActivatesAndClearsErrors = () =>
   lastOp !== 'swap_ok' ||
-  (adapterPresent &&
-    error === null &&
-    lastError === null &&
-    (enabled ? status === 'active' : status === 'disabled'));
+  (adapterPresent && lastError === null && (enabled ? status === 'active' : status === 'disabled'));
 
 export const expectedFailureKeepsAdapterAndRecordsError = () =>
   lastOp !== 'swap_expected_fail' ||
-  (adapterPresent === prevAdapter && error !== null && lastError === error && status === 'error');
+  (adapterPresent === prevAdapter && lastError !== null && status === 'error');
 
 export const defectLeavesEntryUntouched = () =>
-  lastOp !== 'swap_defect' ||
-  (adapterPresent === prevAdapter && error === prevError && lastError === prevError);
+  lastOp !== 'swap_defect' || (adapterPresent === prevAdapter && lastError === prevError);
 
 export const blockedUnloadKeepsAdapterAndError = () =>
-  lastOp !== 'unload_blocked' ||
-  (adapterPresent === true && prevAdapter === true && error === prevError && lastError === error);
+  lastOp !== 'unload_blocked' || (adapterPresent === true && prevAdapter === true && lastError === prevError);
 
 export const successUnloadKeepsEntryError = () =>
-  lastOp !== 'unload_ok' || (adapterPresent === false && error === prevError && lastError === error);
+  lastOp !== 'unload_ok' || (adapterPresent === false && lastError === prevError);
 
 export const enabledToggleDoesNotTouchAdapterOrError = () =>
   (lastOp !== 'enabled' && lastOp !== 'disabled') ||
-  (adapterPresent === prevAdapter && error === prevError && lastError === error);
+  (adapterPresent === prevAdapter && lastError === prevError);

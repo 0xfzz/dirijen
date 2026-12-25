@@ -5,6 +5,7 @@
 import * as v from 'valibot';
 import { createDirectory, listDirectoryFolders, listWorkspaceFiles } from '../files/workspace-fs.ts';
 import { HttpError } from '../http.ts';
+import { parseOptionalBoolQuery } from '../query.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 import { buildServerInfo } from './server-info.ts';
@@ -77,8 +78,7 @@ export const systemRoutes: WireModule = {
     app.get('/api/fs/files', async (c) => {
       const q = parseQuery(c, fsFilesQuerySchema);
       const limit = parseOptionalIntQuery(q.limit, 'limit');
-      const includeDirs =
-        q.includeDirs === undefined ? undefined : q.includeDirs !== 'false' && q.includeDirs !== '0';
+      const includeDirs = parseOptionalBoolQuery(q.includeDirs, 'includeDirs');
       const targetCwd = q.cwd?.trim();
       if (!targetCwd) {
         throw new HttpError(400, 'INVALID_QUERY', "'cwd' is required");

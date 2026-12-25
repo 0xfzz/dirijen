@@ -2,9 +2,23 @@
  * Path and request policy for the session-scoped Files server.
  */
 
-import { isAbsolute, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 export type RelPathResult = { ok: true; rel: string } | { ok: false; error: string };
+
+/**
+ * Platform path primitives used for containment checks. Production defaults to
+ * the host platform (`node:path`); tests can inject `path.win32` / `path.posix`
+ * to exercise both separator shapes on any host.
+ */
+export interface PathApi {
+  readonly sep: string;
+  isAbsolute(path: string): boolean;
+  relative(from: string, to: string): string;
+  resolve(...paths: string[]): string;
+}
+
+const platformPath: PathApi = { sep, isAbsolute, relative, resolve };
 
 /**
  * Validate and normalise a root-relative request path. Rejects absolute paths,
@@ -27,20 +41,44 @@ export function sanitizeRelPath(raw: string): RelPathResult {
   return { ok: true, rel: kept.join('/') };
 }
 
+function relativeInsideRoot(root: string, candidate: string, pathApi: PathApi): boolean {
+  const rel = pathApi.relative(root, candidate);
+  if (rel === '') return true;
+  if (pathApi.isAbsolute(rel)) return false;
+  return rel !== '..' && !rel.startsWith(`..${pathApi.sep}`);
+}
+
 /** Resolve a validated relative path into a canonical absolute path under `root`. */
-export function resolveWithinRoot(root: string, rel: string): string | null {
-  const joined = resolve(root, rel === '' ? '.' : rel);
-  if (joined !== root && !(root.endsWith('/') ? joined.startsWith(root) : joined.startsWith(`${root}/`))) {
-    return null;
-  }
-  return joined;
+export function resolveWithinRoot(root: string, rel: string, pathApi: PathApi = platformPath): string | null {
+  const normalizedRoot = pathApi.resolve(root);
+  const joined = pathApi.resolve(normalizedRoot, rel === '' ? '.' : rel);
+  return relativeInsideRoot(normalizedRoot, joined, pathApi) ? joined : null;
 }
 
 /** Check whether `candidateReal` is equal to or strictly inside `rootReal`. */
-export function isPathInside(rootReal: string, candidateReal: string): boolean {
-  if (candidateReal === rootReal) return true;
-  const prefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
-  return candidateReal.startsWith(prefix);
+export function isPathInside(
+  rootReal: string,
+  candidateReal: string,
+  pathApi: PathApi = platformPath,
+): boolean {
+  return relativeInsideRoot(rootReal, candidateReal, pathApi);
+}
+
+/**
+ * Resolve `candidate` and return it only when it is inside one of the explicit
+ * `roots`. Sibling prefixes, traversal, and cross-drive paths are rejected.
+ */
+export function resolveWithinAnyRoot(
+  roots: readonly string[],
+  candidate: string,
+  pathApi: PathApi = platformPath,
+): string | null {
+  const resolvedCandidate = pathApi.resolve(candidate);
+  for (const root of roots) {
+    const resolvedRoot = pathApi.resolve(root);
+    if (relativeInsideRoot(resolvedRoot, resolvedCandidate, pathApi)) return resolvedCandidate;
+  }
+  return null;
 }
 
 /**

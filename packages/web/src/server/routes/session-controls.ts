@@ -22,7 +22,8 @@ import {
 
 export const sessionControlsRoutes: WireModule = {
   name: 'session-controls',
-  register(app, { dirijen, clientState, hooks, coordination }) {
+  register(app, services) {
+    const { dirijen, clientState, hooks, coordination } = services;
     app.post('/api/sessions/:id/model', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, setModelSchema);
@@ -32,7 +33,8 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'model' as const, model: body.model },
         { status: 400, code: 'INVALID_BODY', reason: 'model change rejected by plugin hook' },
       );
-      const updated = await dirijen.sessions.setModel(id, hooked.model);
+      const resolvedModel = hooked.model !== undefined ? hooked.model : body.model;
+      const updated = await dirijen.sessions.setModel(id, resolvedModel);
       const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'model' as const,
@@ -50,7 +52,8 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'mode' as const, permissionMode: body.permissionMode },
         { status: 400, code: 'INVALID_BODY', reason: 'mode change rejected by plugin hook' },
       );
-      const updated = await dirijen.sessions.setMode(id, hooked.permissionMode);
+      const resolvedMode = hooked.permissionMode !== undefined ? hooked.permissionMode : body.permissionMode;
+      const updated = await dirijen.sessions.setMode(id, resolvedMode);
       const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'mode' as const,
@@ -68,7 +71,8 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'effort' as const, effort: body.effort },
         { status: 400, code: 'INVALID_BODY', reason: 'effort change rejected by plugin hook' },
       );
-      const updated = await dirijen.sessions.setEffort(id, hooked.effort);
+      const resolvedEffort = hooked.effort !== undefined ? hooked.effort : body.effort;
+      const updated = await dirijen.sessions.setEffort(id, resolvedEffort);
       const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'effort' as const,
@@ -86,7 +90,9 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'config' as const, optionId: body.optionId, value: body.value },
         { status: 400, code: 'INVALID_BODY', reason: 'config change rejected by plugin hook' },
       );
-      const updated = await dirijen.sessions.setConfig(id, hooked.optionId, hooked.value);
+      const resolvedOptionId = hooked.optionId ?? body.optionId;
+      const resolvedValue = hooked.value ?? body.value;
+      const updated = await dirijen.sessions.setConfig(id, resolvedOptionId, resolvedValue);
       const { session } = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'config' as const,
@@ -136,11 +142,12 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'rollback' as const, turnId: body.turnId },
         { status: 409, code: 'INVALID_STATE', reason: 'session rollback blocked by plugin hook' },
       );
-      await dirijen.sessions.rollback(id, hooked.turnId);
+      const resolvedTurnId = hooked.turnId ?? body.turnId;
+      await dirijen.sessions.rollback(id, resolvedTurnId);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,
         action: 'rollback' as const,
-        turnId: hooked.turnId,
+        turnId: resolvedTurnId,
       });
       return c.body(null, 204);
     });
@@ -154,8 +161,9 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'rename' as const, title: body.title },
         { status: 400, code: 'INVALID_BODY', reason: 'session rename rejected by plugin hook' },
       );
+      const resolvedTitle = hooked.title ?? body.title;
       const session = await dirijen.sessions.get(id);
-      const renamed = await clientState.rename(session, hooked.title);
+      const renamed = await clientState.rename(session, resolvedTitle);
       const after = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'rename' as const,
@@ -173,8 +181,9 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'archive' as const, archived: body.archived ?? true },
         { status: 409, code: 'INVALID_STATE', reason: 'session archive blocked by plugin hook' },
       );
+      const resolvedArchived = hooked.archived ?? body.archived ?? true;
       const session = await dirijen.sessions.get(id);
-      const archived = await clientState.archive(session, hooked.archived);
+      const archived = await clientState.archive(session, resolvedArchived);
       const after = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'archive' as const,
@@ -192,8 +201,9 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'workspace' as const, workspaceId: body.workspaceId },
         { status: 400, code: 'INVALID_BODY', reason: 'session workspace move rejected by plugin hook' },
       );
+      const resolvedWorkspaceId = hooked.workspaceId ?? body.workspaceId;
       const session = await dirijen.sessions.get(id);
-      const moved = await clientState.setWorkspace(session, hooked.workspaceId);
+      const moved = await clientState.setWorkspace(session, resolvedWorkspaceId);
       const after = await runAfterHook(hooks, 'session.afterUpdate', {
         sessionId: id,
         action: 'workspace' as const,
@@ -211,11 +221,12 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'shell' as const, command: body.command },
         { status: 403, code: 'FORBIDDEN', reason: 'shell execution blocked by plugin hook' },
       );
-      await dirijen.sessions.shell(id, hooked.command);
+      const resolvedCommand = hooked.command ?? body.command;
+      await dirijen.sessions.shell(id, resolvedCommand);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,
         action: 'shell' as const,
-        command: hooked.command,
+        command: resolvedCommand,
       });
       return c.body(null, 202);
     });
@@ -229,11 +240,12 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'stopTask' as const, taskId },
         { status: 409, code: 'INVALID_STATE', reason: 'task stop blocked by plugin hook' },
       );
-      await dirijen.sessions.stopTask(id, hooked.taskId);
+      const resolvedTaskId = hooked.taskId ?? taskId;
+      await dirijen.sessions.stopTask(id, resolvedTaskId);
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,
         action: 'stopTask' as const,
-        taskId: hooked.taskId,
+        taskId: resolvedTaskId,
       });
       return c.body(null, 202);
     });
@@ -268,16 +280,18 @@ export const sessionControlsRoutes: WireModule = {
         { sessionId: id, action: 'steer' as const, text: body.text },
         { status: 409, code: 'INVALID_STATE', reason: 'session steer blocked by plugin hook' },
       );
+      const resolvedText = hooked.text ?? body.text;
       const currentSession = await dirijen.sessions.get(id);
       const prepared = await prepareInboundPromptContext({
         dirijen,
         clientState,
         ...(hooks !== undefined ? { hooks } : {}),
         session: currentSession,
-        text: hooked.text,
+        text: resolvedText,
         references: body.references,
         recallBody: body.recall,
         ...(coordination !== undefined ? { coordination } : {}),
+        ...(services.fs !== undefined ? { fs: services.fs } : {}),
         mode: 'steer',
       });
       const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
@@ -307,7 +321,7 @@ export const sessionControlsRoutes: WireModule = {
       await runAfterHook(hooks, 'session.afterAction', {
         sessionId: id,
         action: 'steer' as const,
-        text: hooked.text,
+        text: resolvedText,
       });
       return c.body(null, 202);
     });

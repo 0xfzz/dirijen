@@ -12,6 +12,8 @@ import type {
 import type { PluginHarnessProvider, ServerHookPipeline, SqlDatabase } from '@dirijen/web-sdk/server';
 import type { Layer } from 'effect';
 import type { LogBuffer } from '../../log-buffer.ts';
+import type { ModuleResolver } from '../../module-resolver.ts';
+import type { HostResourceOptions } from '../../plugins/host-resources.ts';
 import type { ContainedIconAsset } from '../assets.ts';
 import type { HarnessSource } from '../discovery.ts';
 import type { HarnessControlServices } from '../services.ts';
@@ -28,6 +30,10 @@ export interface AdapterHarnessManagerOptions {
   readonly cwd: string;
   /** `--no-default-adapters`: discovery already skipped builtins; kept for reporting. */
   readonly noDefaultAdapters?: boolean;
+  /** Host-shipped adapter roots/packages (trusted `builtin` tier). */
+  readonly builtinAdapterDirs?: readonly string[];
+  /** Package-relative/manifest host resource overrides for builtin discovery. */
+  readonly hostResources?: HostResourceOptions;
   readonly hooks?: ServerHookPipeline;
   readonly logBuffer?: LogBuffer;
   /** Install/uninstall storage; defaults to the user-tier directory. */
@@ -36,6 +42,15 @@ export interface AdapterHarnessManagerOptions {
   readonly store?: HarnessLifecycleStore;
   /** Injectable filesystem port; defaults to the platform Node/Bun binding. */
   readonly fs?: FileSystem;
+  /** Injectable package entry resolver; defaults to the Node/Bun binding. */
+  readonly moduleResolver?: ModuleResolver;
+  /** Clock for record timestamps and staging/backup names; defaults to `Date.now`. */
+  readonly now?: () => number;
+  /**
+   * Invalidation seam fired after a harness adapter is registered/unregistered
+   * so host caches (metadata/native search/etc.) can drop stale entries.
+   */
+  readonly onAdaptersChanged?: (adapterId?: string) => void;
   /**
    * Complete override for the control-plane ports. When omitted, a Layer is
    * built from `store`/`storage`/`adapters` (or their defaults).

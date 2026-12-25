@@ -1,21 +1,30 @@
 /**
  * MODELED — mirrors source precedence and layer derivation in
  * `packages/web/src/server/plugins/discovery.ts` (`layerForSource`,
- * `discoverInSource`, `discoverPlugins`) against the real
- * `PLUGIN_SOURCE_RANK` table from `@dirijen/web-sdk` (`plugins/manifest.ts`).
- * `discovery.ts` transitively imports `platform/ctx/fs` -> `node:readline`,
- * which TLA-ts cannot load, so the scan order is replicated over bounded
- * source/candidate fixtures.
+ * `discoverInSource`, `discoverPlugins`, `defaultPluginSources`) against the
+ * real `PLUGIN_SOURCE_RANK` table from `@dirijen/web-sdk`
+ * (`plugins/manifest.ts`). `discovery.ts` transitively imports
+ * `platform/ctx/fs` -> `node:readline`, which TLA-ts cannot load, so the scan
+ * order is replicated over bounded source/candidate fixtures.
  *
- * State: `scenario`, `emitted` (source-ordered discovered plugin list).
- * Bounds: 5 scenarios over at most 5 sources and 4 candidates per source;
- * source types `builtin|cli|workspace|user|npm`; layers
+ * Also models the web host's safe-mode boot policy built on top of those source
+ * tiers: only plugins discovered from the trusted `builtin` source tier carry
+ * `layer === 'builtin'` and boot under `--safe-mode`; bundled plugins (even
+ * with a manifest `layer: 'user'`) are builtin, while workspace/user plugins
+ * (even declaring `layer: 'builtin'`) stay user and are skipped.
+ *
+ * State: `scenario`, `emitted` (source-ordered discovered plugin list),
+ * `safetyMode` (`normal|safe`), `bootedIds`, `hasBooted` (ids activated in
+ * that mode).
+ * Bounds: scenarios over at most 5 sources and 4 candidates per source; source
+ * types `builtin|cli|workspace|user|npm`; layers
  * `kernel|builtin|harness|user|override`.
  * No constraints or symmetry reductions.
  * Exclusions: filesystem stat/readdir, `readJsonFile` real FS reads,
- * manifest validation/diagnostics, `defaultPluginSources`, builtin/npm package
- * roots, `packageVersion` fallback, `resolvePluginOrder` (which receives the
- * emitted list and keeps its first occurrence).
+ * manifest validation/diagnostics, package-relative host resource resolution
+ * (`server-host-resources.tla.ts`), builtin/npm package roots,
+ * `packageVersion` fallback, `resolvePluginOrder` (which receives the emitted
+ * list and keeps its first occurrence), plugin module loading/hooks.
  */
 import type { PluginLayer, PluginSourceType } from '@dirijen/web-sdk';
 import { PLUGIN_SOURCE_RANK } from '@dirijen/web-sdk';
@@ -26,7 +35,11 @@ type Scenario =
   | 'same_rank_input_order'
   | 'within_source_sort_and_invalid'
   | 'cli_workspace_user_duplicate'
-  | 'builtin_overrides_manifest_layer';
+  | 'builtin_overrides_manifest_layer'
+  | 'default_bundled_tiers'
+  | 'default_sources_deduped';
+
+type SafetyMode = 'normal' | 'safe';
 
 interface Candidate {
   id: string;
@@ -52,8 +65,31 @@ interface EmittedPlugin {
 
 let scenario: Scenario = 'none';
 let emitted: EmittedPlugin[] = [];
+let safetyMode: SafetyMode = 'normal';
+let bootedIds: string[] = [];
+let hasBooted = false;
 
 const SOURCE_TYPES: PluginSourceType[] = ['builtin', 'cli', 'workspace', 'user', 'npm'];
+
+/** Mirrors `defaultPluginSources` tier tagging/dedupe without filesystem checks. */
+const defaultSourcesModel = (bundledIsWorkspacePlugins: boolean, includeCli: boolean): SourceFixture[] => {
+  const sources: SourceFixture[] = [];
+  let index = 0;
+  sources.push(sourceFixture('builtin', index, [candidate('bundled', 0, true, 'user')]));
+  index += 1;
+  if (includeCli) {
+    sources.push(sourceFixture('cli', index, [candidate('cli-only', 0, true, 'user')]));
+    index += 1;
+  }
+  if (!bundledIsWorkspacePlugins) {
+    sources.push(sourceFixture('workspace', index, [candidate('workspace', 0, true, 'builtin')]));
+    index += 1;
+  }
+  sources.push(sourceFixture('workspace', index, [candidate('legacy', 0, true, 'builtin')]));
+  index += 1;
+  sources.push(sourceFixture('user', index, [candidate('user', 0, true, 'builtin')]));
+  return sources;
+};
 
 const layerForSourceModel = (source: PluginSourceType): PluginLayer => {
   if (source === 'builtin') return 'builtin';
@@ -121,6 +157,12 @@ const sourcesFor = (which: Scenario): SourceFixture[] => {
       sourceFixture('user', 1, [candidate('host', 0, true, 'builtin')]),
     ];
   }
+  if (which === 'default_bundled_tiers') {
+    return defaultSourcesModel(false, false);
+  }
+  if (which === 'default_sources_deduped') {
+    return defaultSourcesModel(true, false);
+  }
   return [];
 };
 
@@ -150,6 +192,26 @@ const discoverModel = (which: Scenario): EmittedPlugin[] => {
 export const discover = (which: Scenario) => {
   scenario = which;
   emitted = discoverModel(which);
+  safetyMode = 'normal';
+  bootedIds = [];
+  hasBooted = false;
+};
+
+const firstById = (entries: EmittedPlugin[]): EmittedPlugin[] => {
+  const out: EmittedPlugin[] = [];
+  for (const entry of entries) {
+    if (!out.some((item) => item.id === entry.id)) out.push(entry);
+  }
+  return out;
+};
+
+/** Boot the deduped discovered list under normal or `--safe-mode` policy. */
+export const boot = (mode: SafetyMode) => {
+  safetyMode = mode;
+  bootedIds = firstById(emitted)
+    .filter((entry) => mode === 'normal' || entry.layer === 'builtin')
+    .map((entry) => entry.id);
+  hasBooted = true;
 };
 
 export const layerTableIsExact = () => {
@@ -258,5 +320,64 @@ export const scenarioExpectations = () => {
       second.layer === 'user'
     );
   }
+  if (scenario === 'default_bundled_tiers') {
+    if (emitted.length !== 4) return false;
+    const sources = emitted.map((entry) => entry.source).join(',');
+    const layers = emitted.map((entry) => entry.layer).join(',');
+    const ids = emitted.map((entry) => entry.id).join(',');
+    return (
+      sources === 'builtin,workspace,workspace,user' &&
+      layers === 'builtin,user,user,user' &&
+      ids === 'bundled,workspace,legacy,user'
+    );
+  }
+  if (scenario === 'default_sources_deduped') {
+    if (emitted.length !== 3) return false;
+    const sources = emitted.map((entry) => entry.source).join(',');
+    const ids = emitted.map((entry) => entry.id).join(',');
+    return sources === 'builtin,workspace,user' && ids === 'bundled,legacy,user';
+  }
   return true;
+};
+
+export const bootedPluginsAreDiscoveredAndUnique = () => {
+  for (let i = 0; i < bootedIds.length; i += 1) {
+    const id = bootedIds[i];
+    if (id === undefined) return false;
+    for (let j = i + 1; j < bootedIds.length; j += 1) {
+      if (bootedIds[j] === id) return false;
+    }
+    if (!emitted.some((entry) => entry.id === id)) return false;
+  }
+  return true;
+};
+
+export const safeModeBootsEveryAndOnlyBuiltinLayer = () => {
+  if (!hasBooted || safetyMode !== 'safe') return true;
+  for (const entry of firstById(emitted)) {
+    const booted = bootedIds.includes(entry.id);
+    if (entry.layer === 'builtin' && !booted) return false;
+    if (entry.layer !== 'builtin' && booted) return false;
+  }
+  return true;
+};
+
+export const normalModeBootsEveryDiscoveredPlugin = () => {
+  if (!hasBooted || safetyMode !== 'normal') return true;
+  const deduped = firstById(emitted);
+  if (bootedIds.length !== deduped.length) return false;
+  for (const entry of deduped) {
+    if (!bootedIds.includes(entry.id)) return false;
+  }
+  return true;
+};
+
+export const safeModeBundledBootList = () => {
+  if (!hasBooted || scenario !== 'default_bundled_tiers' || safetyMode !== 'safe') return true;
+  return bootedIds.join(',') === 'bundled';
+};
+
+export const normalModeBundledBootList = () => {
+  if (!hasBooted || scenario !== 'default_bundled_tiers' || safetyMode !== 'normal') return true;
+  return bootedIds.join(',') === 'bundled,workspace,legacy,user';
 };

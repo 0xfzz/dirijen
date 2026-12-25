@@ -17,7 +17,6 @@ import {
   defaultHarnessSources,
   describeHarnessPath,
   discoverHarnesses,
-  findBuiltinRoot,
   readAdapterManifest,
 } from '../src/server/harnesses/discovery.ts';
 import { classifyInstallSource, packageRootOf } from '../src/server/harnesses/installer.ts';
@@ -27,6 +26,7 @@ import { createFsHarnessStorage, isModuleFile } from '../src/server/harnesses/st
 import { createSqliteHarnessStore } from '../src/server/harnesses/store.ts';
 import { LogBuffer } from '../src/server/log-buffer.ts';
 import { discoverPlugins, readPluginManifest } from '../src/server/plugins/discovery.ts';
+import { resolveHostResources } from '../src/server/plugins/host-resources.ts';
 import { createPluginManager, discoverPluginHarnessProviders } from '../src/server/plugins/manager.ts';
 import { createPluginAuthService, createPluginClientState } from '../src/server/plugins/readonly-ports.ts';
 import { createPluginScopedDb } from '../src/server/plugins/scoped-db.ts';
@@ -128,7 +128,8 @@ test('server/harnesses/*: discovery, assets, installer, loader, storage, store, 
     assert.ok((await packageRootOf('hono', process.cwd())) !== null);
     assert.equal(await packageRootOf(soloMod, root), null);
     assert.equal(await packageRootOf('no-such-pkg-xyz-123', root), null);
-    assert.equal(await findBuiltinRoot(badManDir, badManDir), badManDir);
+    const emptyResources = await resolveHostResources({ root: badManDir, env: {} });
+    assert.deepEqual(emptyResources.adapterDirs, []);
 
     // loader: multi-adapter array matching & non-matching
     const loadedA2 = await loadHarness({
@@ -487,16 +488,14 @@ test('server/harnesses/*: discovery, assets, installer, loader, storage, store, 
     dSpecRace();
     const d2 = mgr.registerPluginProvider('plug-2', {
       id: 'p-exec',
-      createAdapterSpecs: async () => [
-        { id: 'p-exec', name: 'Exec', command: 'echo', args: ['hi'], format: 'text' },
-      ],
+      createAdapterSpecs: async () => [{ id: 'p-exec', name: 'Exec', launch: { argv: ['echo'] }, rules: [] }],
     });
     await new Promise((r) => setTimeout(r, 15));
     d2();
     const d2Race = mgr.registerPluginProvider('plug-2r', {
       id: 'p-exec-race',
       createAdapterSpecs: async () => [
-        { id: 'p-exec-race', name: 'ExecR', command: 'echo', args: ['hi'], format: 'text' },
+        { id: 'p-exec-race', name: 'ExecR', launch: { argv: ['echo'] }, rules: [] },
       ],
     });
     d2Race();

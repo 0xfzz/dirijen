@@ -112,8 +112,12 @@ test('hook seams: before cancels/merges, after merges, both no-op without a pipe
   );
   const out = await runBeforeHook(hooks, 'workspace.beforeCreate', { body: { name: 'a' } }, denial);
   assert.equal(out.body.name, 'a!');
-  assert.deepEqual(await runBeforeHook(undefined, 'workspace.beforeCreate', { x: 1 }, denial), { x: 1 });
-  assert.deepEqual(await runAfterHook(undefined, 'workspace.afterCreate', { x: 1 }), { x: 1 });
+  assert.deepEqual(
+    await runBeforeHook(undefined, 'workspace.beforeCreate', { body: { name: 'ok' } }, denial),
+    { body: { name: 'ok' } },
+  );
+  const workspace = { id: 'ws_1', name: 'ok', createdAt: 0 };
+  assert.deepEqual(await runAfterHook(undefined, 'workspace.afterCreate', { workspace }), { workspace });
 });
 
 test('plugin storage is rooted at the configured user dir and never removes the root', async (t) => {

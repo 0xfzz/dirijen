@@ -12,6 +12,7 @@ import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
 import type { DiscoveredHarness } from '../discovery.ts';
 import { loadHarness } from '../loader.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
+import { adapterToggleResponse, toggleResult } from './envelope.ts';
 import type { HarnessEntry } from './shared.ts';
 
 export interface ManagerProbeDeps {
@@ -62,13 +63,10 @@ export function createManagerProbe(deps: ManagerProbeDeps) {
         }
         target.probe = await adapters.refresh(target.id).then((info) => info.probe);
         const snapshot = await snapshotOf(target);
-        return {
-          result: snapshot,
-          afterPayload: { adapter: snapshot, restartRequired: false as const },
-        };
+        return toggleResult(snapshot);
       },
     });
-    return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
+    return adapterToggleResponse(after);
   };
 
   return { preview, probe };

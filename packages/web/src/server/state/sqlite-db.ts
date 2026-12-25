@@ -1,10 +1,10 @@
 /**
  * Shared SQLite connection & schema bootstrap for `@dirijen/web`.
  *
- * Uses `@dirijen/platform`'s portable `SqlDriver` (`bun:sqlite`) with WAL
- * mode, `foreign_keys = ON`, and `0o600` permissions so
- * workspace, session-ownership, draft, history, attachment, and auth state
- * stay fast, atomic, and relational inside `<stateDir>/dirijen.db`.
+ * Uses `@dirijen/platform`'s portable `SqlDriver` (`bun:sqlite`) and shared
+ * `openStateDatabase` bootstrap (WAL mode, `foreign_keys = ON`, additive
+ * migrations, and `0o600` owner-only permissions) so web state stays fast,
+ * atomic, and relational inside `<stateDir>/dirijen.db`.
  *
  * Core opens that same file for the `core_*` tables; this schema owns the web
  * tables below. The filename is shared by convention, not a cross-package API.
@@ -13,12 +13,13 @@
 import { join } from 'node:path';
 import {
   createDefaultSqlDriver,
-  ensureColumn,
+  DEFAULT_STATE_DATABASE_PRAGMAS,
+  openStateDatabase,
   type SqlDatabase,
   type SqlDriver,
   type SqlStatement,
+  secureStateDatabasePermissions,
 } from '@dirijen/platform';
-import { nodeFileSystem } from '@dirijen/platform/fs';
 
 export interface WebDatabase {
   readonly db: SqlDatabase;
@@ -27,20 +28,9 @@ export interface WebDatabase {
   close(): Promise<void>;
 }
 
-async function chmodIfExists(path: string, mode: number): Promise<void> {
-  try {
-    await nodeFileSystem.stat(path);
-    await nodeFileSystem.chmod(path, mode);
-  } catch {
-    /* file absent */
-  }
-}
-
+/** Tighten db/`-wal`/`-shm` permissions via the shared platform helper. */
 export async function secureSqlitePermissions(dbPath: string | null): Promise<void> {
-  if (!dbPath || process.platform === 'win32') return;
-  await chmodIfExists(dbPath, 0o600);
-  await chmodIfExists(`${dbPath}-wal`, 0o600);
-  await chmodIfExists(`${dbPath}-shm`, 0o600);
+  await secureStateDatabasePermissions(dbPath);
 }
 
 const WEB_SCHEMA = `
@@ -67,9 +57,16 @@ const WEB_SCHEMA = `
     archived INTEGER NOT NULL DEFAULT 0,
     custom_title TEXT,
     title_source TEXT,
+    auth_snapshot_json TEXT,
     prompt_attachments_json TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_session_meta_workspace ON session_meta(workspace_id);
+
+  CREATE TABLE IF NOT EXISTS web_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 
   CREATE TABLE IF NOT EXISTS prompt_drafts (
     session_id TEXT PRIMARY KEY REFERENCES session_meta(session_id) ON DELETE CASCADE,
@@ -113,7 +110,8 @@ const WEB_SCHEMA = `
     media_type TEXT NOT NULL,
     size INTEGER NOT NULL,
     file_path TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    workspace_root TEXT
   );
 
   -- Plugin management (PRD section 8.1). Discovery/resolution/lifecycle write
@@ -181,23 +179,34 @@ const WEB_SCHEMA = `
  * sequential calls is safe (each call binds and steps to completion).
  * Bounded: the cache is simply cleared when it grows past the cap.
  */
-function withStatementCache(db: SqlDatabase, maxCachedStatements = 256): SqlDatabase {
+function withStatementCache(
+  db: SqlDatabase,
+  maxCachedStatements = 256,
+): {
+  readonly db: SqlDatabase;
+  clear(): void;
+} {
   const cache = new Map<string, SqlStatement>();
   return {
-    prepare(sql: string): SqlStatement {
-      const hit = cache.get(sql);
-      if (hit !== undefined) return hit;
-      const stmt = db.prepare(sql);
-      if (cache.size >= maxCachedStatements) cache.clear();
-      cache.set(sql, stmt);
-      return stmt;
+    db: {
+      prepare(sql: string): SqlStatement {
+        const hit = cache.get(sql);
+        if (hit !== undefined) return hit;
+        const stmt = db.prepare(sql);
+        if (cache.size >= maxCachedStatements) cache.clear();
+        cache.set(sql, stmt);
+        return stmt;
+      },
+      exec(sql: string): void {
+        db.exec(sql);
+      },
+      close(): void {
+        cache.clear();
+        db.close();
+      },
     },
-    exec(sql: string): void {
-      db.exec(sql);
-    },
-    close(): void {
+    clear(): void {
       cache.clear();
-      db.close();
     },
   };
 }
@@ -207,55 +216,34 @@ export async function openWebDatabase(
   owned = true,
   sqlDriver: SqlDriver = createDefaultSqlDriver(),
 ): Promise<WebDatabase> {
-  const dbPath = stateDir ? join(stateDir, 'dirijen.db') : null;
-  if (stateDir) {
-    await nodeFileSystem.mkdir(stateDir, { recursive: true, mode: 0o700 });
-  }
-  const db = sqlDriver.open(dbPath ?? ':memory:');
-  db.exec(`
-    -- 8KB pages (fresh databases only; existing files keep their page size)
-    -- measured ~15-20% faster bulk inserts into indexed tables.
-    PRAGMA page_size = 8192;
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-    PRAGMA temp_store = MEMORY;
-    -- Bounded memory/disk: cap WAL at 64MB, page cache at 8MB, mmap at 64MB.
-    PRAGMA journal_size_limit = 67108864;
-    PRAGMA cache_size = -8192;
-    PRAGMA mmap_size = 67108864;
-    ${WEB_SCHEMA}
-    DROP INDEX IF EXISTS idx_plugin_kv_scope;
-  `);
-  ensureColumn(db, 'workspaces', 'panes_json', 'TEXT');
-  // Refresh planner statistics once at open, after schema/migration above.
-  try {
-    db.exec('PRAGMA optimize;');
-  } catch {
-    /* best-effort: never fail the open over statistics */
-  }
-  await secureSqlitePermissions(dbPath);
+  const dbPath = stateDir ? join(stateDir, 'dirijen.db') : undefined;
+  const handle = openStateDatabase({
+    ...(dbPath !== undefined ? { path: dbPath } : {}),
+    driver: sqlDriver,
+    pragmas: {
+      ...DEFAULT_STATE_DATABASE_PRAGMAS,
+      pageSize: 8192,
+      cacheSize: -8192,
+    },
+    schemaSql: `${WEB_SCHEMA}
+DROP INDEX IF EXISTS idx_plugin_kv_scope;`,
+    steps: [
+      { kind: 'column', table: 'workspaces', column: 'panes_json', definition: 'TEXT' },
+      { kind: 'column', table: 'session_meta', column: 'auth_snapshot_json', definition: 'TEXT' },
+      { kind: 'column', table: 'attachments', column: 'workspace_root', definition: 'TEXT' },
+    ],
+    optimize: true,
+  });
+  const cached = withStatementCache(handle.db);
 
-  const cachedDb = withStatementCache(db);
-
-  let closed = false;
   return {
-    db: cachedDb,
-    dbPath,
+    db: cached.db,
+    dbPath: handle.path,
     owned,
     async close() {
-      if (closed) return;
-      closed = true;
-      if (dbPath) {
-        try {
-          db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-        } catch {
-          /* another connection may still be closing */
-        }
-      }
-      db.close();
-      await secureSqlitePermissions(dbPath);
+      if (handle.closed) return;
+      cached.clear();
+      await handle.closeAsync();
     },
   };
 }

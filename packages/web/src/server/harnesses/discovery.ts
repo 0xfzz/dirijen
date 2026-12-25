@@ -7,10 +7,10 @@
  * function in:
  *
  *   cli       — `--adapter <specifier>` / `--adapter-dir <dir>` / `DIRIJEN_ADAPTERS`
- *   workspace — `<cwd>/adapters`, `<cwd>/.dirijen/adapters`
+ *   workspace — `<cwd>/adapters`, `<cwd>/.ansambel/adapters`
  *   user      — `~/.dirijen/adapters` (also where UI installs land)
- *   npm       — `node_modules/@dirijen/adapter-*` (treated as a user install)
- *   builtin   — installed/workspace wrapper packages discovered by convention (unless disabled)
+ *   npm       — package installs resolved to their own root
+ *   builtin   — host-shipped adapter packages from injected/package-relative resources (unless disabled)
  *
  * A package declares itself with `dirijen.adapter.json` or
  * `package.json#dirijenAdapter`; a bare `.ts`/`.mjs` file is a legal
@@ -18,17 +18,17 @@
  */
 
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseJsonText } from '@dirijen/platform';
 import { type FileEntry, type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { type AdapterSource, isRecord } from '@dirijen/protocol';
-import {
-  ADAPTER_SOURCE_RANK,
-  type DirijenAdapterManifest,
-  isAdapterManifest,
-  validateAdapterManifest,
-} from '@dirijen/web-sdk/adapters';
+import { ADAPTER_SOURCE_RANK, type DirijenAdapterManifest } from '@dirijen/web-sdk/adapters';
+import { readAdapterManifestResult } from '@dirijen/web-sdk/server';
 import { isPathInside } from '../files/fs-safety.ts';
+import {
+  DIRIJEN_STATE_DIR_NAME,
+  type HostResourceOptions,
+  resolveHostResources,
+  WORKSPACE_DIR_NAME,
+} from '../plugins/host-resources.ts';
 import {
   EntryMissingError,
   type HarnessDiscoveryFailure,
@@ -60,8 +60,6 @@ export interface DiscoveredHarness {
   readonly version: string;
 }
 
-const MANIFEST_FILE = 'dirijen.adapter.json';
-const PACKAGE_MANIFEST_KEY = 'dirijenAdapter';
 const DEFAULT_ENTRIES = [
   'src/index.ts',
   'src/index.mjs',
@@ -72,41 +70,6 @@ const DEFAULT_ENTRIES = [
 ];
 
 type DiscoveryDiagnosticSink = (error: HarnessDiscoveryFailure) => void;
-
-type JsonReadResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: ManifestReadError | ManifestParseError };
-
-async function readJsonDetailed(path: string, fs: FileSystem): Promise<JsonReadResult> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(path, 'utf8');
-  } catch (cause) {
-    return { ok: false, error: new ManifestReadError({ path, cause }) };
-  }
-  try {
-    return { ok: true, value: parseJsonText(raw) };
-  } catch (cause) {
-    return { ok: false, error: new ManifestParseError({ path, cause }) };
-  }
-}
-
-function isNotFoundError(cause: unknown): boolean {
-  return (
-    typeof cause === 'object' &&
-    cause !== null &&
-    'code' in cause &&
-    (cause as { code?: unknown }).code === 'ENOENT'
-  );
-}
-
-function manifestSchemaReason(candidate: unknown): string {
-  if (!isRecord(candidate)) return 'expected a JSON object';
-  const problems = validateAdapterManifest(candidate);
-  return problems.length > 0
-    ? `missing or invalid fields: ${problems.join('; ')}`
-    : 'manifest failed validation';
-}
 
 async function isDirectory(path: string, fs: FileSystem): Promise<boolean> {
   try {
@@ -167,54 +130,31 @@ async function resolvePackageEntry(
   return null;
 }
 
-/** Read a manifest from `dirijen.adapter.json`, else `package.json#dirijenAdapter`. */
+/**
+ * Read a manifest from `dirijen.adapter.json`, else `package.json#dirijenAdapter`,
+ * else `package.json#dirijen` through the shared SDK manifest reader.
+ */
 export async function readAdapterManifest(
   root: string,
   onDiagnostic?: DiscoveryDiagnosticSink,
   fs: FileSystem = nodeFileSystem,
 ): Promise<{ manifest: DirijenAdapterManifest | null; pkg: Record<string, unknown> | null }> {
-  const pkgPath = join(root, 'package.json');
-  const pkgResult = await readJsonDetailed(pkgPath, fs);
-  let pkg: Record<string, unknown> | null = null;
-  if (pkgResult.ok) {
-    pkg = isRecord(pkgResult.value) ? pkgResult.value : null;
-  } else if (pkgResult.error._tag === 'ManifestParseError' || !isNotFoundError(pkgResult.error.cause)) {
-    onDiagnostic?.(pkgResult.error);
-  }
-
-  const manifestPath = join(root, MANIFEST_FILE);
-  const hasManifestFile = await fs
-    .stat(manifestPath)
-    .then((info) => info.isFile())
-    .catch(() => false);
-  if (hasManifestFile) {
-    const parsedResult = await readJsonDetailed(manifestPath, fs);
-    if (!parsedResult.ok) {
-      onDiagnostic?.(parsedResult.error);
-      return { manifest: null, pkg };
+  const result = await readAdapterManifestResult(root, fs);
+  for (const diagnostic of result.diagnostics) {
+    if (diagnostic.kind === 'read') {
+      onDiagnostic?.(new ManifestReadError({ path: diagnostic.path, cause: diagnostic.cause }));
+    } else if (diagnostic.kind === 'parse') {
+      onDiagnostic?.(new ManifestParseError({ path: diagnostic.path, cause: diagnostic.cause }));
+    } else {
+      onDiagnostic?.(
+        new ManifestSchemaError({
+          path: diagnostic.path,
+          reason: diagnostic.reason ?? 'manifest failed validation',
+        }),
+      );
     }
-    const parsed = parsedResult.value;
-    const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
-    if (isRecord(candidate) && isAdapterManifest(candidate)) {
-      return { manifest: candidate, pkg };
-    }
-    onDiagnostic?.(new ManifestSchemaError({ path: manifestPath, reason: manifestSchemaReason(candidate) }));
-    return { manifest: null, pkg };
   }
-
-  const declared = pkg?.[PACKAGE_MANIFEST_KEY];
-  if (declared !== undefined) {
-    if (isRecord(declared) && isAdapterManifest(declared)) {
-      return { manifest: declared, pkg };
-    }
-    onDiagnostic?.(
-      new ManifestSchemaError({
-        path: `${pkgPath}#${PACKAGE_MANIFEST_KEY}`,
-        reason: manifestSchemaReason(declared),
-      }),
-    );
-  }
-  return { manifest: null, pkg };
+  return { manifest: result.manifest, pkg: result.pkg };
 }
 
 /**
@@ -281,23 +221,14 @@ async function discoverInSource(
 }
 
 /**
- * Directory names a scanner should treat as wrapper packages.
+ * A discovered builtin adapter package is a registerable wrapper only when it
+ * declares a valid adapter manifest (`dirijen.adapter.json` or
+ * `package.json#dirijenAdapter`) and does not opt out via
+ * `"dirijenExample": true`.
  *
- * `adapter-example` used to be excluded by name, which meant a second sample could
- * not be added without editing this function. A package now opts out by declaring
- * `"dirijenExample": true` in its own `package.json`.
- */
-function isWrapperPackageName(name: string): boolean {
-  return name.startsWith('adapter-');
-}
-
-/**
- * A discovered `adapter-*` package is a registerable wrapper only when it declares
- * a valid adapter manifest (`dirijen.adapter.json` or `package.json#dirijenAdapter`)
- * and does not opt out via `"dirijenExample": true`.
- *
- * Checking for a manifest keeps shared library packages (e.g. helper toolkits
- * under `packages/adapter-*`) from being discovered as broken harnesses.
+ * Checking for a manifest keeps shared library packages (for example helper
+ * toolkits alongside wrappers) from being discovered as broken harnesses, and
+ * avoids assuming a package-name prefix for the directory.
  */
 async function isBuiltinAdapterPackage(
   dir: string,
@@ -309,64 +240,23 @@ async function isBuiltinAdapterPackage(
   return manifest !== null;
 }
 
-/**
- * Wrapper packages discovered alongside the host.
- *
- * In a monorepo checkout they are sibling workspaces (`packages/adapter-*`); in
- * an installed app they are `node_modules/@dirijen/adapter-*`. Both are scanned
- * because both layouts are real, and neither is assumed.
- */
-async function builtinCandidates(
+/** Expand one injected/discovered root into builtin adapter package directories. */
+async function collectBuiltinAdapterDirs(
   root: string,
   onDiagnostic: DiscoveryDiagnosticSink | undefined,
   fs: FileSystem,
 ): Promise<string[]> {
-  const dirs: string[] = [];
-  const packages = join(root, 'packages');
-  for (const entry of await fs.readdir(packages, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isDirectory() || !isWrapperPackageName(entry.name)) continue;
-    const dir = join(packages, entry.name);
-    if (!(await isBuiltinAdapterPackage(dir, onDiagnostic, fs))) continue;
-    dirs.push(dir);
-  }
-  const scoped = join(root, 'node_modules', '@dirijen');
-  for (const entry of await fs.readdir(scoped, { withFileTypes: true }).catch(() => [])) {
-    if (!isWrapperPackageName(entry.name)) continue;
-    const dir = join(scoped, entry.name);
-    if (!(await isBuiltinAdapterPackage(dir, onDiagnostic, fs))) continue;
-    dirs.push(dir);
-  }
-  return dirs;
-}
+  if (!(await isDirectory(root, fs))) return [];
+  if (await isBuiltinAdapterPackage(root, onDiagnostic, fs)) return [root];
 
-/**
- * The directory installed/workspace wrappers are scanned from.
- *
- * `cwd` is the user's project, which is frequently BELOW the host root (a
- * monorepo package, an app subdirectory). Walking up finds the layout the host
- * actually shipped in without hardcoding either convention, and stops as soon as
- * a scan would yield something.
- */
-const HOST_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-
-export async function findBuiltinRoot(
-  start: string,
-  hostRoot = HOST_PACKAGE_ROOT,
-  onDiagnostic?: DiscoveryDiagnosticSink,
-  fs: FileSystem = nodeFileSystem,
-): Promise<string> {
-  // Check caller `cwd` ancestors first so an embedded/local workspace overrides,
-  // then fall back to where `@dirijen/web` itself is installed.
-  for (const seed of [start, hostRoot]) {
-    let dir = resolve(seed);
-    for (let depth = 0; depth < 4; depth += 1) {
-      if ((await builtinCandidates(dir, onDiagnostic, fs)).length > 0) return dir;
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
+  const out: string[] = [];
+  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => [] as FileEntry[]);
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const dir = join(root, entry.name);
+    if (await isBuiltinAdapterPackage(dir, onDiagnostic, fs)) out.push(dir);
   }
-  return start;
+  return out;
 }
 
 export interface HarnessDiscoveryOptions {
@@ -380,6 +270,10 @@ export interface HarnessDiscoveryOptions {
   readonly cliDirs?: readonly string[];
   /** `--no-default-adapters`: skip the builtin discovery scope. */
   readonly noDefaultAdapters?: boolean;
+  /** Host-shipped adapter package roots/modules (trusted `builtin` tier). */
+  readonly builtinAdapterDirs?: readonly string[];
+  /** Package-relative/manifest host resource overrides for builtin discovery. */
+  readonly hostResources?: HostResourceOptions;
 }
 
 /**
@@ -398,8 +292,8 @@ export function defaultHarnessSources(options: HarnessDiscoveryOptions): Harness
   }
   sources.push(
     { type: 'workspace', dir: join(options.cwd, 'adapters') },
-    { type: 'workspace', dir: join(options.cwd, '.ansambel', 'adapters') },
-    { type: 'user', dir: join(options.home, '.dirijen', 'adapters') },
+    { type: 'workspace', dir: join(options.cwd, WORKSPACE_DIR_NAME, 'adapters') },
+    { type: 'user', dir: join(options.home, DIRIJEN_STATE_DIR_NAME, 'adapters') },
   );
   return sources;
 }
@@ -414,6 +308,8 @@ export async function discoverHarnesses(
   options: {
     readonly cwd?: string;
     readonly noDefaultAdapters?: boolean;
+    readonly builtinAdapterDirs?: readonly string[];
+    readonly hostResources?: HostResourceOptions;
     readonly onDiagnostic?: DiscoveryDiagnosticSink;
     readonly fs?: FileSystem;
   } = {},
@@ -437,15 +333,29 @@ export async function discoverHarnesses(
   }
 
   if (options.noDefaultAdapters !== true) {
-    const builtinRoot = await findBuiltinRoot(
-      options.cwd ?? process.cwd(),
-      HOST_PACKAGE_ROOT,
-      options.onDiagnostic,
-      fs,
-    );
-    for (const dir of await builtinCandidates(builtinRoot, options.onDiagnostic, fs)) {
-      const candidate = await describeHarnessPath(dir, 'builtin', options.onDiagnostic, fs);
-      if (candidate !== null) keep(candidate);
+    let builtinRoots = options.builtinAdapterDirs;
+    if (builtinRoots === undefined) {
+      const explicit = options.hostResources;
+      const explicitAnchor =
+        explicit?.root !== undefined ||
+        explicit?.packageRoot !== undefined ||
+        explicit?.adapterDirs !== undefined;
+      if (explicitAnchor) {
+        builtinRoots = (await resolveHostResources(explicit ?? {}, fs)).adapterDirs;
+      } else {
+        const fromCwd =
+          options.cwd !== undefined
+            ? (await resolveHostResources({ ...(explicit ?? {}), packageRoot: options.cwd }, fs)).adapterDirs
+            : [];
+        builtinRoots =
+          fromCwd.length > 0 ? fromCwd : (await resolveHostResources(explicit ?? {}, fs)).adapterDirs;
+      }
+    }
+    for (const root of builtinRoots) {
+      for (const dir of await collectBuiltinAdapterDirs(root, options.onDiagnostic, fs)) {
+        const candidate = await describeHarnessPath(dir, 'builtin', options.onDiagnostic, fs);
+        if (candidate !== null) keep(candidate);
+      }
     }
   }
 

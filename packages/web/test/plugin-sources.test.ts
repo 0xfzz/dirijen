@@ -60,7 +60,7 @@ test('every Tailwind source resolves inside this package or a tracked sibling pa
   }
 });
 
-test('defaultPluginSources puts caller cwd workspace dirs before host plugins fallback', async (t) => {
+test('defaultPluginSources tags bundled host plugins as builtin and keeps workspace roots lower', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'dirijen-plugin-sources-'));
   const hostPlugins = join(root, 'host-plugins');
   await mkdir(hostPlugins, { recursive: true });
@@ -69,9 +69,24 @@ test('defaultPluginSources puts caller cwd workspace dirs before host plugins fa
   const callerCwd = join(root, 'caller-project');
   const sources = defaultPluginSources(callerCwd, FAKE_HOME, [], hostPlugins);
   assert.deepEqual(sources, [
+    { type: 'builtin', dir: hostPlugins },
     { type: 'workspace', dir: join(callerCwd, 'plugins') },
     { type: 'workspace', dir: join(callerCwd, '.ansambel', 'plugins') },
-    { type: 'workspace', dir: hostPlugins },
+    { type: 'user', dir: join(FAKE_HOME, '.dirijen', 'plugins') },
+  ]);
+});
+
+test('defaultPluginSources does not duplicate a bundled dir that is already the cwd workspace tier', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-plugin-sources-same-'));
+  const cwd = join(root, 'project');
+  const workspacePlugins = join(cwd, 'plugins');
+  await mkdir(workspacePlugins, { recursive: true });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const sources = defaultPluginSources(cwd, FAKE_HOME, [], workspacePlugins);
+  assert.deepEqual(sources, [
+    { type: 'builtin', dir: workspacePlugins },
+    { type: 'workspace', dir: join(cwd, '.ansambel', 'plugins') },
     { type: 'user', dir: join(FAKE_HOME, '.dirijen', 'plugins') },
   ]);
 });

@@ -542,7 +542,7 @@ test('GET /api/fs/files lists and ranks files while skipping ignored directories
   assert.ok(filesOnly.every((f) => f.kind !== 'directory'));
 });
 
-test('attachments stay bound to original prompt seq and never leak onto turn_1 after restart', async (t) => {
+test('attachments stay bound to original prompt seq and never leak onto the next turn after restart', async (t) => {
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-attach-restart-'));
   t.after(() => rm(stateDir, { recursive: true, force: true }));
 
@@ -584,7 +584,8 @@ test('attachments stay bound to original prompt seq and never leak onto turn_1 a
   await waitForState(b1, sessionId, ['idle', 'done']);
   await b1.dispose();
 
-  // Run 2 (restarted server): core resets `turnId` back to `turn_1`; `/compact` must NOT inherit `bug.png`.
+  // Run 2 (restarted server): durable turn ids continue past restored `turn_1`, so the
+  // next prompt is `turn_2`; `/compact` must NOT inherit `bug.png`.
   const b2 = await boot({ specs: [attachSpec], stateDir });
   t.after(() => b2.dispose());
 
@@ -593,7 +594,7 @@ test('attachments stay bound to original prompt seq and never leak onto turn_1 a
 
   const compactPrompt = await b2.call(`/api/sessions/${sessionId}/prompt`, post({ text: '/compact' }));
   assert.equal(compactPrompt.status, 202);
-  assert.equal(compactPrompt.body.turnId, 'turn_1');
+  assert.equal(compactPrompt.body.turnId, 'turn_2');
 
   const submittedBug = await events.waitFor(
     (item) =>

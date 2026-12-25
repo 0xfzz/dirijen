@@ -21,7 +21,13 @@
  * `builtin-tools` (`node:url.fileURLToPath`). These white-box modules are
  * modeled from their rules. Existing `harness-manager.tla.ts` covers
  * `manager/state.ts` and `manager/shared.ts`; this model covers the operations
- * around them.
+ * around them. The control plane now derives entry error/manifest/version/
+ * sourcePath from the single persisted record + discovered package, refreshes
+ * snapshots from the injected store, fires `onAdaptersChanged` after adapter
+ * registration/unregistration (metadata/native cache invalidation seam), and
+ * resolves package roots through injected fs/module-resolver ports without a
+ * fixed-depth walk; routes read integration targets from the injected
+ * `IntegrationRegistry`.
  *
  * State: `lastCase` selects one of 34 loader/manager/install/provider/route
  * scenarios; `caseHolds` records the evaluated result.
@@ -168,7 +174,6 @@ interface Entry {
   settings: Record<string, unknown>;
   packageSpec: string | null;
   probe: string | null;
-  error: string | null;
 }
 
 const makeEntry = (overrides: Partial<Entry> & { id: string }): Entry => ({
@@ -182,7 +187,6 @@ const makeEntry = (overrides: Partial<Entry> & { id: string }): Entry => ({
   settings: {},
   packageSpec: null,
   probe: null,
-  error: null,
   ...overrides,
 });
 
@@ -212,15 +216,13 @@ const makeManagerModel = (initial: readonly Entry[]) => {
   };
   const instantiate = (entry: Entry, canActivate: boolean): boolean => {
     if (!canActivate) {
-      entry.error = 'load failed';
       log.push('warn');
-      entry.lastError = entry.error;
+      entry.lastError = 'load failed';
       persist(entry);
       return false;
     }
     entry.adapter = entry.provided ?? `adapter-${entry.id}`;
     registered.add(entry.id);
-    entry.error = null;
     if (entry.lastError !== null) {
       entry.lastError = null;
       persist(entry);
@@ -476,19 +478,30 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       priority: 0,
       settings: { old: true },
       packageSpec: null,
-      lastError: null,
+      lastError: 'load failed',
       updatedAt: 0,
     };
     const entry = {
       record,
-      manifest: {
-        settingsSchema: {
-          type: 'object',
-          required: ['a'],
-          properties: { a: { type: 'number' } },
+      discovered: {
+        id: 'h1',
+        root: '/managed/h1',
+        source: 'user',
+        version: '1.0.0',
+        entryPath: '/managed/h1/index.mjs',
+        manifest: {
+          id: 'h1',
+          displayName: 'H1',
+          contractVersion: CONTRACT_VERSION,
+          entry: './index.mjs',
+          settingsSchema: {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'number' } },
+          },
         },
       },
-      error: 'load failed',
+      pluginMeta: null,
     };
     const options = { hooks: undefined };
     const settings = createManagerSettings({
@@ -536,7 +549,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       lastError: null,
       updatedAt: 0,
     };
-    const entry = { record, manifest: null, error: null };
+    const entry = { record, discovered: undefined, pluginMeta: null };
     let swapCalls = 0;
     const make = (hooks: unknown) =>
       createManagerSettings({
@@ -675,7 +688,6 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       entry.adapter = snapshot.adapter;
       entry.enabled = snapshot.enabled;
       entry.settings = snapshot.settings;
-      entry.error = null;
       if (entry.enabled) mgr.instantiate(entry, true);
     }
     return (

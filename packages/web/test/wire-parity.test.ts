@@ -46,6 +46,7 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
   'POST /api/attachments',
   'GET /api/attachments/:id',
   'DELETE /api/attachments/:id',
+  'GET /api/media/:id',
   'GET /api/logs',
   'GET /api/logs/stream',
   'GET /api/sessions/:id/draft',
@@ -143,15 +144,16 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 89 built-in interface-C routes (incl. session search/recall/view,
-  // preview, pointer, recall settings/rebuild, and the single-request boot
-  // snapshot `GET /api/bootstrap`) + 13 platform plugin-control routes
-  // (`routes/plugins.ts`) + 14 adapter routes (`routes/adapters.ts`, including
-  // built-in integration status/install) + 25 coordination routes (`routes/coordination.ts`) = 141.
+  // 85 built-in interface-C routes (incl. session search/recall/view,
+  // preview, pointer, recall settings/rebuild, tool-media reads, and the
+  // single-request boot snapshot `GET /api/bootstrap`) + 13 platform
+  // plugin-control routes (`routes/plugins.ts`) + 19 adapter routes
+  // (`routes/adapters.ts`, including built-in integration status/install) + 25
+  // coordination routes (`routes/coordination.ts`) = 142.
   assert.equal(
     routes.length,
-    141,
-    `expected 141 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    142,
+    `expected 142 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

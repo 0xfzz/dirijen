@@ -4,11 +4,10 @@
 
 import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
 import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
-import { Effect } from 'effect';
 import { HttpError } from '../http.ts';
 import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
-import { runAfterHook } from './hook-seams.ts';
+import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 import { bindSubmittedPromptSeq, prepareInboundPromptContext } from './prompt-context.ts';
 import {
   messagesQuerySchema,
@@ -18,6 +17,37 @@ import {
   promptSchema,
   updateDraftSchema,
 } from './session-schemas.ts';
+
+type EarlyPromptResult =
+  | { readonly kind: 'queued' }
+  | { readonly kind: 'turn'; readonly turn: Turn }
+  | { readonly kind: 'error'; readonly error: unknown };
+
+/**
+ * Resolve a `prompt()` call that may have been queued behind a running turn.
+ *
+ * The runtime `sessions.prompt` contract returns `Promise<Turn>`, which
+ * settles in the current microtask turn when it starts immediately (or fails
+ * validation/state checks), and stays pending when enqueued in the FIFO queue
+ * until the running turn drains. Waiting one microtask checkpoint avoids a
+ * `setImmediate` timer race while still handling late queue rejections so
+ * they cancel the optimistic prompt instead of leaking unhandled rejections.
+ */
+function settlePromptOrQueued(call: Promise<Turn>, onLateError: () => void): Promise<EarlyPromptResult> {
+  let reported = false;
+  const observed = call.then(
+    (turn): EarlyPromptResult => ({ kind: 'turn', turn }),
+    (error: unknown): EarlyPromptResult => {
+      if (reported) onLateError();
+      return { kind: 'error', error };
+    },
+  );
+  const queued = Promise.resolve().then((): EarlyPromptResult => {
+    reported = true;
+    return { kind: 'queued' };
+  });
+  return Promise.race([observed, queued]);
+}
 
 async function resolveSessionAuthSnapshot(
   dirijen: Dirijen,
@@ -35,7 +65,8 @@ async function resolveSessionAuthSnapshot(
 
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
-  register(app, { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination }) {
+  register(app, services) {
+    const { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination } = services;
     app.post('/api/sessions/:id/prompt', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, promptSchema);
@@ -63,17 +94,13 @@ export const sessionMessageRoutes: WireModule = {
           : { coreAttachments: [], displayAttachments: [] };
       const syntheticAttachmentText = rawText.trim() === '' && coreAttachments.length > 0;
       let promptText = syntheticAttachmentText ? 'See attached.' : rawText;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.beforePrompt', { sessionId: id, text: promptText })) as {
-          text?: string;
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'prompt rejected by plugin hook');
-        }
-        if (typeof hooked?.text === 'string') promptText = hooked.text;
-      }
+      const beforePrompt = await runBeforeHook(
+        hooks,
+        'session.beforePrompt',
+        { sessionId: id, text: promptText },
+        { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
+      );
+      promptText = beforePrompt.text;
 
       const prepared = await prepareInboundPromptContext({
         dirijen,
@@ -87,6 +114,7 @@ export const sessionMessageRoutes: WireModule = {
         recallBody: body.recall,
         ...(hooks !== undefined ? { hooks } : {}),
         ...(coordination !== undefined ? { coordination } : {}),
+        ...(services.fs !== undefined ? { fs: services.fs } : {}),
         mode: 'prompt',
       });
       promptText = prepared.text;
@@ -112,51 +140,23 @@ export const sessionMessageRoutes: WireModule = {
 
       const { hasAttachmentPayload, afterSeq, pendingPrompt } = prepared;
 
-      let turn: Turn;
+      let result: { readonly kind: 'queued' } | { readonly kind: 'turn'; readonly turn: Turn };
       try {
         if (body.onBusy === 'queue' && before.state === 'working') {
-          const call = dirijen.sessions.prompt(id, promptText, options);
-          // Observe the detached call through a resolving wrapper so a later
-          // queue rejection is consumed (and cancels the optimistic prompt)
-          // instead of surfacing as an unhandled promise rejection.
-          const observedCall = call.then(
-            (turned) => ({ turn: turned }) as const,
-            (error: unknown) => {
-              pendingPrompt.cancel();
-              return { error } as const;
-            },
+          const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () =>
+            pendingPrompt.cancel(),
           );
-          const early = await Effect.runPromise(
-            Effect.raceFirst(
-              Effect.promise(() => observedCall),
-              Effect.callback<'queued'>((resume) => {
-                const handle = setImmediate(() => resume(Effect.succeed('queued')));
-                return Effect.sync(() => {
-                  clearImmediate(handle);
-                });
-              }),
-            ),
-          );
-          if (early === 'queued') {
-            const existingSnap = clientState.decorateSession(before).authSnapshot;
-            const authSnapshot = existingSnap
-              ? undefined
-              : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
-            await clientState.onPromptSubmitted(id, rawText, authSnapshot);
-            await runAfterHook(hooks, 'session.afterPrompt', { sessionId: id, queued: true });
-            return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
-          }
-          if ('error' in early) throw early.error;
-          turn = early.turn;
+          if (early.kind === 'error') throw early.error;
+          result = early;
         } else {
-          turn = await dirijen.sessions.prompt(id, promptText, options);
+          result = { kind: 'turn', turn: await dirijen.sessions.prompt(id, promptText, options) };
         }
       } catch (error) {
         pendingPrompt.cancel();
         throw error;
       }
 
-      if (hasAttachmentPayload) {
+      if (result.kind === 'turn' && hasAttachmentPayload) {
         await bindSubmittedPromptSeq(dirijen, pendingPrompt, {
           sessionId: id,
           afterSeq,
@@ -171,13 +171,17 @@ export const sessionMessageRoutes: WireModule = {
         ? undefined
         : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
       await clientState.onPromptSubmitted(id, rawText, authSnapshot);
-      let finalTurn = turn;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.afterPrompt', { sessionId: id, turn: finalTurn })) as {
-          turn?: typeof finalTurn;
-        };
-        if (hooked?.turn !== undefined) finalTurn = hooked.turn;
+      const afterPrompt = await runAfterHook(
+        hooks,
+        'session.afterPrompt',
+        result.kind === 'queued' ? { sessionId: id, queued: true } : { sessionId: id, turn: result.turn },
+      );
+
+      if (result.kind === 'queued') {
+        return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
       }
+
+      const finalTurn = afterPrompt.turn ?? result.turn;
       const session = clientState.decorateSession(await dirijen.sessions.get(id));
       return c.json(
         {
@@ -211,17 +215,13 @@ export const sessionMessageRoutes: WireModule = {
       });
       c.header('x-dirijen-seq', String(headSeq));
       if (truncated === true) c.header('x-dirijen-truncated', '1');
-      let finalMessages = messages;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('messages.beforeRespond', {
-          sessionId: id,
-          messages: finalMessages,
-        })) as { messages?: typeof finalMessages };
-        if (Array.isArray(hooked?.messages)) {
-          finalMessages = hooked.messages;
-        }
-      }
-      return c.json(clientState.decorateMessages(id, finalMessages), 200);
+      const { messages: hookedMessages } = await runBeforeHook(
+        hooks,
+        'messages.beforeRespond',
+        { sessionId: id, messages },
+        { status: 409, code: 'INVALID_STATE', reason: 'message response blocked by plugin hook' },
+      );
+      return c.json(clientState.decorateMessages(id, hookedMessages), 200);
     });
 
     app.get('/api/sessions/:id/history', async (c) => {
@@ -237,11 +237,16 @@ export const sessionMessageRoutes: WireModule = {
     app.get('/api/sessions/:id/export', async (c) => {
       const format = c.req.query('format') === 'markdown' ? 'markdown' : 'json';
       const exportId = c.req.param('id');
-      const { messages } = await runAfterHook(hooks, 'messages.beforeRespond', {
-        sessionId: exportId,
-        messages: await dirijen.sessions.messages(exportId),
-        export: true,
-      });
+      const { messages } = await runBeforeHook(
+        hooks,
+        'messages.beforeRespond',
+        {
+          sessionId: exportId,
+          messages: await dirijen.sessions.messages(exportId),
+          export: true,
+        },
+        { status: 409, code: 'INVALID_STATE', reason: 'message response blocked by plugin hook' },
+      );
       const text = format === 'markdown' ? toMarkdown(messages) : JSON.stringify(messages, null, 2);
       const contentType =
         format === 'markdown' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8';
@@ -260,21 +265,13 @@ export const sessionMessageRoutes: WireModule = {
       await dirijen.sessions.get(id);
       const body = await parseJsonBody(c, updateDraftSchema);
       const refs = parseDraftReferences(body.references ?? []);
-      let saveText = body.text;
-      let saveRefs = refs;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.beforeDraftSave', {
-          sessionId: id,
-          text: saveText,
-          references: saveRefs,
-        })) as { text?: string; references?: typeof saveRefs; cancel?: boolean; reason?: string };
-        if (hooked?.cancel === true) {
-          throw new HttpError(400, 'INVALID_BODY', hooked.reason ?? 'draft save rejected by plugin hook');
-        }
-        if (typeof hooked?.text === 'string') saveText = hooked.text;
-        if (Array.isArray(hooked?.references)) saveRefs = hooked.references;
-      }
-      const saved = clientState.saveDraft(id, saveText, saveRefs);
+      const beforeDraftSave = await runBeforeHook(
+        hooks,
+        'session.beforeDraftSave',
+        { sessionId: id, text: body.text, references: refs },
+        { status: 400, code: 'INVALID_BODY', reason: 'draft save rejected by plugin hook' },
+      );
+      const saved = clientState.saveDraft(id, beforeDraftSave.text, beforeDraftSave.references);
       const { draft } = await runAfterHook(hooks, 'session.afterDraftSave', {
         sessionId: id,
         draft: saved ?? { sessionId: id, text: '', references: [], updatedAt: 0 },
@@ -285,15 +282,12 @@ export const sessionMessageRoutes: WireModule = {
     app.delete('/api/sessions/:id/draft', async (c) => {
       const id = c.req.param('id');
       await dirijen.sessions.get(id);
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('session.beforeDraftDelete', { sessionId: id })) as {
-          cancel?: boolean;
-          reason?: string;
-        };
-        if (hooked?.cancel === true) {
-          throw new HttpError(409, 'INVALID_STATE', hooked.reason ?? 'draft clear blocked by plugin hook');
-        }
-      }
+      await runBeforeHook(
+        hooks,
+        'session.beforeDraftDelete',
+        { sessionId: id },
+        { status: 409, code: 'INVALID_STATE', reason: 'draft clear blocked by plugin hook' },
+      );
       clientState.clearDraft(id);
       await runAfterHook(hooks, 'session.afterDraftDelete', { sessionId: id });
       return c.body(null, 204);

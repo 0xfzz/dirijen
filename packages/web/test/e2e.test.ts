@@ -621,6 +621,7 @@ test('browser e2e: inspector right panel Logs tab streams live core runtime logs
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
     spec: e2eSpec({ noPermission: false }),
+    tapStderr: true,
   });
   const browser = await BrowserPage.launch(binary);
 

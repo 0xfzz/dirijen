@@ -9,17 +9,15 @@
 
 import type { AdapterSpec } from '@dirijen/exec';
 import type { AgentAdapter } from '@dirijen/protocol';
+import type { PluginHarnessAdapterSpec, PluginHarnessProvider } from '@dirijen/web-sdk/server';
 
 export interface HarnessBundle {
   readonly adapters: AgentAdapter[];
   readonly adapterSpecs: AdapterSpec[];
 }
 
-export interface HarnessProvider {
-  readonly id: string;
-  createAdapters?(): Promise<readonly AgentAdapter[]> | readonly AgentAdapter[];
-  createAdapterSpecs?(): Promise<readonly AdapterSpec[]> | readonly AdapterSpec[];
-}
+/** Host providers share one structural contract with plugin providers. */
+export type HarnessProvider = PluginHarnessProvider;
 
 /**
  * NOTE: there is deliberately no `createDefaultHarnessProviders()` here any more.
@@ -32,6 +30,15 @@ export interface HarnessProvider {
  * (`StartOptions.providers`).
  */
 
+function hasExecShape(spec: PluginHarnessAdapterSpec): spec is PluginHarnessAdapterSpec & AdapterSpec {
+  return (
+    typeof spec.id === 'string' &&
+    typeof spec.launch === 'object' &&
+    spec.launch !== null &&
+    Array.isArray(spec.rules)
+  );
+}
+
 export async function resolveHarnessProviders(providers: readonly HarnessProvider[]): Promise<HarnessBundle> {
   const adapters: AgentAdapter[] = [];
   const adapterSpecs: AdapterSpec[] = [];
@@ -41,7 +48,12 @@ export async function resolveHarnessProviders(providers: readonly HarnessProvide
       adapters.push(...(await provider.createAdapters()));
     }
     if (provider.createAdapterSpecs) {
-      adapterSpecs.push(...(await provider.createAdapterSpecs()));
+      for (const spec of await provider.createAdapterSpecs()) {
+        if (!hasExecShape(spec)) {
+          throw new Error(`harness provider '${provider.id}' returned an invalid adapter spec`);
+        }
+        adapterSpecs.push(spec);
+      }
     }
   }
 

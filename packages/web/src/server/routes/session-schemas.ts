@@ -1,26 +1,27 @@
 import type { PromptReference } from '@dirijen/web-sdk';
 import * as v from 'valibot';
-import { HttpError } from '../http.ts';
-
-export const nonNulString = v.pipe(
-  v.string(),
-  v.check((val) => !val.includes('\0'), 'must not contain NUL bytes'),
-);
-
-export const onNoAnswerSchema = v.picklist(['deny', 'cancel', 'defer', 'allow_once']);
-
-export const nonBlankString = v.pipe(
+import {
+  nonBlankString,
   nonNulString,
-  v.transform((s) => s.trim()),
-  v.minLength(1),
-);
+  onNoAnswerSchema,
+  positiveFiniteNumber,
+  recallScopeSchema,
+  recallTuningSchema,
+  recallViewSchema,
+  trimmedNonEmptyString,
+} from '../schema-primitives.ts';
+import { recallConfigSchema } from '../state/recall-config.ts';
+
+export {
+  parseBoolQuery,
+  parseBoolQueryDefault,
+  parseOptionalBoolQuery,
+} from '../query.ts';
+export { nonBlankString, nonNulString, onNoAnswerSchema } from '../schema-primitives.ts';
+export { recallConfigSchema };
 
 export const createSessionSchema = v.object({
-  adapterId: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  adapterId: trimmedNonEmptyString,
   cwd: nonBlankString,
   model: v.optional(v.string()),
   permissionMode: v.optional(v.string()),
@@ -36,16 +37,8 @@ export const resumeLatestSchema = v.object({
 });
 
 export const resumeNativeSchema = v.object({
-  adapterId: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
-  nativeId: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  adapterId: trimmedNonEmptyString,
+  nativeId: trimmedNonEmptyString,
   cwd: nonBlankString,
   title: v.optional(v.string()),
   workspaceId: nonBlankString,
@@ -64,11 +57,7 @@ export const setEffortSchema = v.object({
 });
 
 export const setConfigSchema = v.object({
-  optionId: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  optionId: trimmedNonEmptyString,
   value: v.union([v.string(), v.boolean()]),
 });
 
@@ -85,11 +74,7 @@ export const rollbackSchema = v.object({
 });
 
 export const renameSchema = v.object({
-  title: v.pipe(
-    nonNulString,
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+  title: nonBlankString,
 });
 
 export const archiveSchema = v.object({
@@ -152,14 +137,7 @@ export const steerSchema = v.object({
   ),
   clientRequestId: v.optional(v.pipe(nonNulString, v.maxLength(128))),
   references: v.optional(v.array(v.record(v.string(), v.unknown()))),
-  recall: v.optional(
-    v.object({
-      scope: v.optional(v.picklist(['cwd', 'workspace', 'repo', 'all'])),
-      maxSessions: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-      maxTokens: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-      redact: v.optional(v.boolean()),
-    }),
-  ),
+  recall: v.optional(recallTuningSchema),
 });
 
 const attachmentInputSchema = v.object({
@@ -183,14 +161,7 @@ export const promptSchema = v.object({
   // a closed schema: plugin-registered reference kinds must keep flowing.
   references: v.optional(v.array(v.record(v.string(), v.unknown()))),
   // Optional per-prompt recall tuning.
-  recall: v.optional(
-    v.object({
-      scope: v.optional(v.picklist(['cwd', 'workspace', 'repo', 'all'])),
-      maxSessions: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-      maxTokens: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-      redact: v.optional(v.boolean()),
-    }),
-  ),
+  recall: v.optional(recallTuningSchema),
 });
 
 export const listSessionsQuerySchema = v.object({
@@ -221,7 +192,7 @@ export const sessionSearchQuerySchema = v.object({
   limit: v.optional(v.string()),
   mode: v.optional(v.picklist(['keyword', 'regex'])),
   pattern: v.optional(v.string()),
-  scope: v.optional(v.picklist(['cwd', 'workspace', 'repo', 'all'])),
+  scope: v.optional(recallScopeSchema),
   includeNative: v.optional(v.string()),
 });
 
@@ -230,14 +201,14 @@ export const sessionRecallQuerySchema = v.object({
   aroundSeq: v.optional(v.string()),
   maxChars: v.optional(v.string()),
   lastTurns: v.optional(v.string()),
-  view: v.optional(v.picklist(['full', 'brief', 'adaptive', 'transposed'])),
+  view: v.optional(recallViewSchema),
   grep: v.optional(v.string()),
   lines: v.optional(v.string()),
   maxTokens: v.optional(v.string()),
 });
 
 export const sessionViewQuerySchema = v.object({
-  view: v.optional(v.picklist(['full', 'brief', 'adaptive', 'transposed'])),
+  view: v.optional(recallViewSchema),
   grep: v.optional(v.string()),
   query: v.optional(v.string()),
   q: v.optional(v.string()),
@@ -246,12 +217,12 @@ export const sessionViewQuerySchema = v.object({
   maxTokens: v.optional(v.string()),
 });
 
-export const recallPreviewSchema = v.object({
+export const recallPreviewInputSchema = v.object({
   text: v.optional(v.string()),
   query: v.optional(v.string()),
-  scope: v.optional(v.picklist(['cwd', 'workspace', 'repo', 'all'])),
-  maxSessions: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-  maxTokens: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
+  scope: v.optional(recallScopeSchema),
+  maxSessions: v.optional(positiveFiniteNumber),
+  maxTokens: v.optional(positiveFiniteNumber),
 });
 
 export const pointerResolveSchema = v.object({
@@ -259,33 +230,10 @@ export const pointerResolveSchema = v.object({
   endLine: v.pipe(v.number(), v.finite(), v.gtValue(0)),
   projectionHeadSeq: v.optional(v.number()),
   source: v.optional(v.string()),
-  maxTokens: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
+  maxTokens: v.optional(positiveFiniteNumber),
   contextLines: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
-});
-
-export const recallConfigSchema = v.object({
-  scope: v.optional(v.picklist(['cwd', 'workspace', 'repo', 'all'])),
-  maxSessions: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-  maxTokens: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-  minScore: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
-  timeoutMs: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
-  redact: v.optional(v.boolean()),
-  include: v.optional(
-    v.object({
-      adapterIds: v.optional(v.array(v.string())),
-      sessionIds: v.optional(v.array(v.string())),
-    }),
-  ),
-  exclude: v.optional(v.object({ sessionIds: v.optional(v.array(v.string())) })),
 });
 
 export const mcpQuerySchema = v.object({
   refresh: v.optional(v.string()),
 });
-
-export function parseOptionalBoolQuery(raw: string | undefined, field: string): boolean | undefined {
-  if (raw === undefined || raw === '') return undefined;
-  if (raw === '1' || raw === 'true') return true;
-  if (raw === '0' || raw === 'false') return false;
-  throw new HttpError(400, 'INVALID_QUERY', `'${field}' must be boolean (0/1/true/false)`);
-}

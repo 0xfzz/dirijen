@@ -1,11 +1,12 @@
 /**
  * Plugin discovery (PRD §7.2 stage 1).
  *
- * Scans the four precedence tiers — builtin, CLI/config, project-local
- * (`./plugins`, `./.dirijen/plugins`), and global user (`~/.dirijen/plugins`) —
- * reading each candidate's manifest from `dirijen.plugin.json` or the `dirijen`
- * key of its `package.json`. Nothing is executed: this module only stats and
- * reads JSON, so a hostile manifest cannot run during discovery.
+ * Scans the four precedence tiers — builtin (host-shipped bundled plugins),
+ * CLI/config, project-local (`./plugins` and `./.ansambel/plugins`), and
+ * global user (`~/.dirijen/plugins`) — reading each candidate's
+ * manifest from `dirijen.plugin.json` or the `dirijen` key of its
+ * `package.json`. Nothing is executed: this module only stats and reads JSON,
+ * so a hostile manifest cannot run during discovery.
  *
  * Precedence is computed from the shared `PLUGIN_SOURCE_RANK` table both here
  * (emission order) and in the resolver's dedupe, so callers cannot flip it by
@@ -13,17 +14,16 @@
  */
 
 import { join, resolve } from 'node:path';
-import { readJsonFile } from '@dirijen/platform';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import {
   type DirijenPluginManifest,
   type DiscoveredPlugin,
-  isPluginManifest,
-  isRecord,
   PLUGIN_SOURCE_RANK,
   type PluginLayer,
   type PluginSourceType,
 } from '@dirijen/web-sdk';
+import { readPluginManifestResult } from '@dirijen/web-sdk/server';
+import { DIRIJEN_STATE_DIR_NAME, WORKSPACE_DIR_NAME } from './host-resources.ts';
 
 export type { PluginSourceType };
 
@@ -49,54 +49,15 @@ export function layerForSource(source: PluginSourceType): PluginLayer {
   return DEFAULT_LAYER[source];
 }
 
-const MANIFEST_FILE = 'dirijen.plugin.json';
-
-/** Read `package.json#version` when a manifest does not declare its own version. */
-async function packageVersion(dir: string, fs: FileSystem): Promise<string | undefined> {
-  const pkgPath = join(dir, 'package.json');
-  if (!fs.existsSync(pkgPath)) return undefined;
-  try {
-    const pkg = await readJsonFile(pkgPath);
-    return isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Parse `dirijen.plugin.json`, else the `dirijen` key of `package.json`. */
+/**
+ * Parse `dirijen.plugin.json`, else `package.json#dirijen` through the shared
+ * SDK manifest reader so host discovery, dev tooling, and scaffolding agree.
+ */
 export async function readPluginManifest(
   dir: string,
   fs: FileSystem = nodeFileSystem,
 ): Promise<DirijenPluginManifest | null> {
-  const manifestPath = join(dir, MANIFEST_FILE);
-  if (fs.existsSync(manifestPath)) {
-    try {
-      const parsed = await readJsonFile(manifestPath);
-      const candidate = isRecord(parsed) && isRecord(parsed['manifest']) ? parsed['manifest'] : parsed;
-      if (isRecord(candidate) && isPluginManifest(candidate)) {
-        const manifest: DirijenPluginManifest = candidate;
-        const version = manifest.version ?? (await packageVersion(dir, fs));
-        return version === undefined ? manifest : { ...manifest, version };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
-
-  const pkgPath = join(dir, 'package.json');
-  if (!fs.existsSync(pkgPath)) return null;
-  try {
-    const pkg = await readJsonFile(pkgPath);
-    if (!isRecord(pkg) || !isRecord(pkg['dirijen'])) return null;
-    const candidate = pkg['dirijen'];
-    if (!isPluginManifest(candidate)) return null;
-    const manifest: DirijenPluginManifest = candidate;
-    const version = manifest.version ?? (typeof pkg['version'] === 'string' ? pkg['version'] : undefined);
-    return version === undefined ? manifest : { ...manifest, version };
-  } catch {
-    return null;
-  }
+  return (await readPluginManifestResult(dir, fs)).manifest;
 }
 
 async function isDirectory(path: string, fs: FileSystem): Promise<boolean> {
@@ -158,27 +119,35 @@ export async function discoverPlugins(
   return results;
 }
 
-/** Default sources rooted at `cwd` + `home` (with optional host fallback plugins dir). */
+/**
+ * Default sources rooted at `cwd` + `home`, plus the host-shipped bundled
+ * plugins dir (trusted `builtin` tier) when present.
+ *
+ * The bundled dir is never conflated with a project-local workspace source: a
+ * workspace plugin declaring `layer: 'builtin'` stays `user` tier, while the
+ * host-controlled bundle boots under `--safe-mode`.
+ */
 export function defaultPluginSources(
   cwd: string,
   home: string,
   cliDirs: readonly string[] = [],
-  hostPluginsDir?: string,
+  builtinPluginsDir?: string,
   fs: FileSystem = nodeFileSystem,
 ): PluginSource[] {
-  const sources: PluginSource[] = [
-    ...cliDirs.map((dir) => ({ type: 'cli' as const, dir })),
-    { type: 'workspace', dir: join(cwd, 'plugins') },
-    { type: 'workspace', dir: join(cwd, '.ansambel', 'plugins') },
-  ];
-  if (
-    hostPluginsDir !== undefined &&
-    resolve(hostPluginsDir) !== resolve(cwd, 'plugins') &&
-    resolve(hostPluginsDir) !== resolve(cwd, '.ansambel', 'plugins') &&
-    fs.existsSync(hostPluginsDir)
-  ) {
-    sources.push({ type: 'workspace', dir: hostPluginsDir });
+  const sources: PluginSource[] = [];
+  const builtinDir =
+    builtinPluginsDir !== undefined && fs.existsSync(builtinPluginsDir) ? resolve(builtinPluginsDir) : null;
+  if (builtinDir !== null) {
+    sources.push({ type: 'builtin', dir: builtinDir });
   }
-  sources.push({ type: 'user', dir: join(home, '.dirijen', 'plugins') });
+  for (const dir of cliDirs) {
+    sources.push({ type: 'cli', dir });
+  }
+  const workspaceDirs = [join(cwd, 'plugins'), join(cwd, WORKSPACE_DIR_NAME, 'plugins')];
+  for (const dir of workspaceDirs) {
+    if (builtinDir !== null && resolve(dir) === builtinDir) continue;
+    sources.push({ type: 'workspace', dir });
+  }
+  sources.push({ type: 'user', dir: join(home, DIRIJEN_STATE_DIR_NAME, 'plugins') });
   return sources;
 }

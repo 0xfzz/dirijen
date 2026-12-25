@@ -22,9 +22,9 @@
  * `caseHolds` records the evaluated result.
  * Bounds: plugin ids `p1`/`p2`/`host`, layers builtin/user; hooks
  * load/onLoad/onStart outcomes ok/throw/timeout; hook timeout 15000 default;
- * capabilities subsets of the 15 known caps; route prefixes `/`, ``,
+ * capabilities subsets of the 18 known caps; route prefixes `/`, ``,
  * `/api/plugins/p1`, `/api/plugins/p1/x`, `/api/plugins/p2`, `/api/plugins`,
- * `/api/auth/x`, `/api/adapters/x`, `/api/foo`; KV scopes global,
+ * `/api/auth/x`, `/api/adapters/x`, `/api/coordination/x`, `/api/foo`; KV scopes global,
  * `session:s1`, `workspace:w-1`, invalid `bad scope`; keys `k1`, 257 chars,
  * blank; query flags `1`, `true`, false/absent; statuses active/error/
  * disabled; install overwrite/preview/existing/source flags; event hook
@@ -42,10 +42,12 @@
  * capability assertions deny missing `db:own-tables` (raw db + migrate),
  * `hooks:core` for non-plugin.`<id>.` hooks, `harness:provider` provider
  * registration, `events:publish`, `display:translate` formatter
- * registration, `composer:providers` reference registration, and
+ * registration, `composer:providers` reference registration,
+ * `host:process`/`host:fs`/`host:net` host-port access, and
  * `wire:override`/`wire:routes` for overrides vs own routes; route mount
  * refuses `/` catch-all and protected `/api/auth*`, `/api/plugins*`,
- * `/api/adapters*` prefixes (except a plugin's own `/api/plugins/<id>`),
+ * `/api/adapters*`, `/api/coordination*` prefixes (except a plugin's own
+ * `/api/plugins/<id>`),
  * normalizes prefixes with single leading slash and no trailing slashes, and
  * classifies own-prefix routes non-override; middleware allows `/` but denies
  * protected paths and applies the same override/own capability choice;
@@ -63,8 +65,9 @@
  * isolates import failures with a warn log; routes list filters by status and
  * echoes safeMode; bootstrap treats `safeMode=1|true` as effective safe mode
  * and hides non-builtin active client plugins, computing asset rev from
- * loadOrder plus existing dist/client.js and dist/styles.css
- * `mtime-size` entries; install trims path, requires existing directory and
+ * loadOrder plus manifest-derived `client`/`styles` entries inside `dist/`
+ * `mtime-size` entries; install trims path and resolves relative paths against
+ * host `cwd`, requires existing directory and
  * valid manifest (400 otherwise), preview returns manifest preview with
  * version fallback 0.0.0 before hooks/storage, before hook denial 409
  * INVALID_STATE, missing user target 409 CONFLICT, existing target without
@@ -75,7 +78,8 @@
  * documented denial statuses/codes, reload only disables/re-enables active
  * plugins and includes rev, settings updates plugin snapshot, uninstall
  * removes storage and publishes `uninstalled`; KV routes require `storage:kv`
- * or `wire:routes` (403 CAPABILITY_DENIED), parse scope regex (default/empty
+ * explicitly (403 CAPABILITY_DENIED; `wire:routes` is not a substitute), parse
+ * scope regex (default/empty
  * global, invalid 400 INVALID_QUERY), trim key and enforce 1..256, read single
  * key vs all, publish `plugin.kv.updated` on put and only on deleted=true
  * delete, delete missing key 400 INVALID_QUERY; asset route 404s unknown
@@ -145,6 +149,9 @@ const CAPABILITIES = [
   'harness:provider',
   'db:own-tables',
   'events:publish',
+  'host:process',
+  'host:fs',
+  'host:net',
 ];
 
 const hasCap = (granted: readonly string[], cap: string): boolean => granted.includes(cap);
@@ -177,7 +184,9 @@ const isProtectedControlPlanePath = (path: string, pluginId: string): boolean =>
     path === '/api/plugins' ||
     path.startsWith('/api/plugins/') ||
     path === '/api/adapters' ||
-    path.startsWith('/api/adapters/')
+    path.startsWith('/api/adapters/') ||
+    path === '/api/coordination' ||
+    path.startsWith('/api/coordination/')
   );
 };
 
@@ -331,8 +340,11 @@ const evaluate = (id: CaseId): boolean => {
       denied('display:translate') &&
       denied('composer:providers') &&
       denied('wire:override') &&
+      denied('host:process') &&
+      denied('host:fs') &&
+      denied('host:net') &&
       !denied('wire:routes') &&
-      CAPABILITIES.length === 15
+      CAPABILITIES.length === 18
     );
   }
   if (id === 'route_prefix_normalization') {
@@ -363,6 +375,7 @@ const evaluate = (id: CaseId): boolean => {
       mount('/api/plugins', 'p1', all)?.status === 403 &&
       mount('/api/plugins/p2/x', 'p1', all)?.status === 403 &&
       mount('/api/adapters/x', 'p1', all)?.status === 403 &&
+      mount('/api/coordination', 'p1', all)?.status === 403 &&
       mount('/api/plugins/p1/x', 'p1', all) === null &&
       mount('/api/plugins/p1/x', 'p1', ['wire:routes']) === null &&
       mount('/api/foo', 'p1', ['wire:routes'])?.code === 'CAPABILITY_DENIED'
@@ -388,6 +401,7 @@ const evaluate = (id: CaseId): boolean => {
       !allowed('/', '/api/auth/login', 'p1') &&
       !allowed('/', '/api/plugins', 'p1') &&
       !allowed('/', '/api/adapters', 'p1') &&
+      !allowed('/', '/api/coordination/runs', 'p1') &&
       allowed('/', '/api/sessions', 'p1') &&
       allowed('/api/plugins/p1', '/api/plugins/p1/x', 'p1') &&
       !allowed('/api/plugins/p1', '/api/plugins', 'p1') &&
@@ -666,25 +680,33 @@ const evaluate = (id: CaseId): boolean => {
   if (id === 'route_bootstrap_asset_rev') {
     const computeRev = (
       loadOrder: number,
-      hasClient: boolean,
-      hasStyles: boolean,
+      clientEntry: string | undefined,
+      stylesEntry: string | undefined,
       files: Record<string, { mtimeMs: number; size: number }>,
     ): string | undefined => {
-      if (!hasClient && !hasStyles) return undefined;
+      if (clientEntry === undefined && stylesEntry === undefined) return undefined;
       const parts: string[] = [String(loadOrder)];
-      for (const rel of ['dist/client.js', 'dist/styles.css']) {
-        const info = files[rel];
+      for (const entry of [clientEntry, stylesEntry]) {
+        if (entry === undefined) continue;
+        const normalized = entry.replace(/^\.\//, '');
+        if (!normalized.startsWith('dist/') || normalized.includes('..')) continue;
+        const info = files[normalized];
         if (info !== undefined) parts.push(`${Math.trunc(info.mtimeMs)}-${info.size}`);
       }
       return parts.join('.');
     };
     return (
-      computeRev(3, false, false, {}) === undefined &&
-      computeRev(3, true, false, { 'dist/client.js': { mtimeMs: 10.9, size: 5 } }) === '3.10-5' &&
-      computeRev(3, true, true, {
-        'dist/client.js': { mtimeMs: 10, size: 5 },
-        'dist/styles.css': { mtimeMs: 20, size: 7 },
-      }) === '3.10-5.20-7'
+      computeRev(3, undefined, undefined, {}) === undefined &&
+      computeRev(3, './dist/custom-client.js', undefined, {
+        'dist/custom-client.js': { mtimeMs: 10.9, size: 5 },
+      }) === '3.10-5' &&
+      computeRev(3, './dist/custom-client.js', './dist/custom.css', {
+        'dist/custom-client.js': { mtimeMs: 10, size: 5 },
+        'dist/custom.css': { mtimeMs: 20, size: 7 },
+      }) === '3.10-5.20-7' &&
+      computeRev(3, './build/outside.js', undefined, {
+        'build/outside.js': { mtimeMs: 99, size: 9 },
+      }) === '3'
     );
   }
   if (id === 'route_install_validation_and_preview') {
@@ -844,9 +866,7 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'route_kv_capability_and_scope') {
     const requireKv = (caps: readonly string[]): { status: number; code: string } | null =>
-      hasCap(caps, 'storage:kv') || hasCap(caps, 'wire:routes')
-        ? null
-        : { status: 403, code: 'CAPABILITY_DENIED' };
+      hasCap(caps, 'storage:kv') ? null : { status: 403, code: 'CAPABILITY_DENIED' };
     const global = parseKvScope(undefined);
     const empty = parseKvScope('');
     const session = parseKvScope('session:s1.a');
@@ -855,7 +875,7 @@ const evaluate = (id: CaseId): boolean => {
     const slash = parseKvScope('session:a/b');
     return (
       requireKv(['storage:kv']) === null &&
-      requireKv(['wire:routes']) === null &&
+      requireKv(['wire:routes'])?.status === 403 &&
       requireKv(['events:publish'])?.status === 403 &&
       requireKv([])?.code === 'CAPABILITY_DENIED' &&
       global.ok &&

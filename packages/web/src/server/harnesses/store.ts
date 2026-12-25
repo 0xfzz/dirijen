@@ -9,6 +9,7 @@
 
 import type { SqlDatabase } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
+import { decodeJsonRow, decodeRow } from '../state/row-decode.ts';
 
 export interface HarnessStateRecord {
   readonly id: string;
@@ -29,28 +30,24 @@ export interface HarnessLifecycleStore {
   remove(id: string): void;
 }
 
-interface HarnessRow {
-  id: string;
-  enabled: number;
-  priority: number;
-  settings_json: string;
-  package_spec: string | null;
-  last_error: string | null;
-  updated_at: number;
-}
+const HarnessRowSchema = v.object({
+  id: v.string(),
+  enabled: v.picklist([0, 1]),
+  priority: v.number(),
+  settings_json: v.string(),
+  package_spec: v.nullable(v.string()),
+  last_error: v.nullable(v.string()),
+  updated_at: v.number(),
+});
 
 const SettingsSchema = v.record(v.string(), v.unknown());
 
 function parseSettings(json: string): Record<string, unknown> {
-  try {
-    const parsed = v.safeParse(SettingsSchema, JSON.parse(json) as unknown);
-    return parsed.success ? parsed.output : {};
-  } catch {
-    return {};
-  }
+  const parsed = decodeJsonRow(SettingsSchema, json);
+  return parsed.ok ? parsed.value : {};
 }
 
-function toRecord(row: HarnessRow): HarnessStateRecord {
+function toRecord(row: v.InferOutput<typeof HarnessRowSchema>): HarnessStateRecord {
   return {
     id: row.id,
     enabled: row.enabled === 1,
@@ -67,17 +64,28 @@ const COLUMNS = 'id, enabled, priority, settings_json, package_spec, last_error,
 export function createSqliteHarnessStore(db: SqlDatabase): HarnessLifecycleStore {
   return {
     load(id) {
-      const row = db.prepare(`SELECT ${COLUMNS} FROM adapter_harnesses WHERE id = ?`).get(id) as
-        | HarnessRow
-        | undefined;
-      return row ? toRecord(row) : undefined;
+      const raw = db.prepare(`SELECT ${COLUMNS} FROM adapter_harnesses WHERE id = ?`).get(id);
+      if (raw === undefined) return undefined;
+      const decoded = decodeRow(HarnessRowSchema, raw);
+      if (!decoded.ok) {
+        console.warn(`[harness-store] skipping malformed row for '${id}': ${decoded.error}`);
+        return undefined;
+      }
+      return toRecord(decoded.value);
     },
 
     all() {
-      const rows = db.prepare(`SELECT ${COLUMNS} FROM adapter_harnesses ORDER BY priority DESC, id`).all() as
-        | HarnessRow[]
-        | undefined;
-      return (rows ?? []).map(toRecord);
+      const rows = db.prepare(`SELECT ${COLUMNS} FROM adapter_harnesses ORDER BY priority DESC, id`).all();
+      const out: HarnessStateRecord[] = [];
+      for (const raw of rows) {
+        const decoded = decodeRow(HarnessRowSchema, raw);
+        if (!decoded.ok) {
+          console.warn(`[harness-store] skipping malformed adapter_harnesses row: ${decoded.error}`);
+          continue;
+        }
+        out.push(toRecord(decoded.value));
+      }
+      return out;
     },
 
     save(record) {

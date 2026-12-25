@@ -228,9 +228,13 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   }
   if (id === 'providers_concat_order') {
     const bundle = await resolveHarnessProviders([
-      { id: 'p1', createAdapters: () => [{ id: 'a1' }], createAdapterSpecs: () => [{ id: 's1' }] },
+      {
+        id: 'p1',
+        createAdapters: () => [{ id: 'a1' }],
+        createAdapterSpecs: () => [{ id: 's1', launch: { argv: ['x'] }, rules: [] }],
+      },
       { id: 'p2', createAdapters: () => [{ id: 'a2' }] },
-      { id: 'p3', createAdapterSpecs: () => [{ id: 's2' }] },
+      { id: 'p3', createAdapterSpecs: () => [{ id: 's2', launch: { argv: ['x'] }, rules: [] }] },
     ] as never);
     return (
       bundle.adapters.map((item) => item.id).join(',') === 'a1,a2' &&
@@ -248,7 +252,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         },
         async createAdapterSpecs() {
           observed.push('specs-1');
-          return [{ id: 's1' }];
+          return [{ id: 's1', launch: { argv: ['x'] }, rules: [] }];
         },
       },
       {

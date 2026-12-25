@@ -10,6 +10,7 @@ import {
 } from '@dirijen/protocol';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
+import { parseBoolQueryDefault } from '../query.ts';
 import { parseJsonBody, parseQuery, statusForErrorCode, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
@@ -119,7 +120,7 @@ export const attentionRoutes: WireModule = {
   register(app, { dirijen, clientState, hooks }) {
     app.get('/api/attention', async (c) => {
       const q = parseQuery(c, attentionQuerySchema);
-      const pending = !(q.pending === 'false' || q.pending === '0');
+      const pending = parseBoolQueryDefault(q.pending, 'pending', true);
       let kind: AttentionKind | undefined;
       if (q.kind !== undefined && q.kind !== '') {
         if (!ATTENTION_KINDS.includes(q.kind as AttentionKind)) {
@@ -157,26 +158,20 @@ export const attentionRoutes: WireModule = {
         generation ??= found.generation;
       }
 
-      let finalOutcome = outcome;
-      if (hooks !== undefined) {
-        const hooked = (await hooks.run('attention.beforeAnswer', {
-          requestId,
-          sessionId,
-          outcome: finalOutcome,
-        })) as { outcome?: typeof finalOutcome; cancel?: boolean; reason?: string };
-        if (hooked?.cancel === true) {
-          throw new HttpError(
-            409,
-            'INVALID_STATE',
-            hooked.reason ?? 'attention answer blocked by plugin hook',
-          );
-        }
-        if (hooked?.outcome !== undefined) finalOutcome = hooked.outcome;
-      }
+      const beforeAnswer = await runBeforeHook(
+        hooks,
+        'attention.beforeAnswer',
+        { requestId, sessionId, outcome },
+        { status: 409, code: 'INVALID_STATE', reason: 'attention answer blocked by plugin hook' },
+      );
+      const finalOutcome = beforeAnswer.outcome;
       const acceptance = await dirijen.attention.answer(sessionId, requestId, generation, finalOutcome);
-      if (hooks !== undefined) {
-        await hooks.run('attention.afterAnswer', { requestId, sessionId, outcome: finalOutcome, acceptance });
-      }
+      await runAfterHook(hooks, 'attention.afterAnswer', {
+        requestId,
+        sessionId,
+        outcome: finalOutcome,
+        acceptance,
+      });
       if (acceptance === 'accepted' && found?.behaviour === 'turn-ending') {
         const nextPrompt = formatTurnEndingAnswerPrompt(found, finalOutcome);
         if (nextPrompt !== null) {

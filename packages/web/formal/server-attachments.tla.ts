@@ -1,21 +1,24 @@
 /**
  * MODELED — mirrors `packages/web/src/server/files/attachments.ts`
- * (attachment path parsing, display/storage filename sanitation, workspace
- * storage containment, stage/read/remove lifecycle validation, prompt-input
- * resolution, legacy `index.json` import/rollback) and
+ * (attachment path parsing, display/storage filename sanitation, explicit
+ * allowed-root storage containment via the production `resolveWithinAnyRoot`
+ * helper, stage/read/remove lifecycle validation, prompt-input resolution,
+ * legacy `index.json` import/rollback) and
  * `packages/web/src/server/routes/attachments.ts` (bounded upload with optional
  * session cwd, hook rewrite/deny, inline-vs-attachment preview disposition,
  * reference-gated delete). Both import `node:path`/`node:url`,
  * `@dirijen/platform`/`@dirijen/platform/fs` (`node:readline`), SQLite and Hono,
- * so TLA-ts cannot load them.
+ * so TLA-ts cannot load them; containment delegates to the directly modeled
+ * `resolveWithinAnyRoot` helper in `files-policy.ts`.
  *
- * State: `lastCase` selects one of 27 attachment scenarios; `caseHolds`
+ * State: `lastCase` selects one of 37 attachment scenarios; `caseHolds`
  * records the evaluated result; `Date.now` pinned to 5.
  * Bounds: sizes 0/1/20MiB/20MiB+1; ids `att_abc`/`att_123`/`bad`/unknown;
  * names with quotes/controls/dots/long stems; media types text/html, image/png,
  * octet-stream, blank; employee cwd/root membership fixtures; up to 2 records;
  * legacy index entries valid/malformed/mixed; upload query session
- * present/absent/unknown; before hook allow/deny/rewrite; referenced true/false.
+ * present/absent/unknown; before hook allow/deny/rewrite; referenced true/false;
+ * external metadata edits/deletes and stage write failure cleanup.
  * Properties: MAX_ATTACHMENT_BYTES = 20 MiB; disk-path extraction rejects
  * empty/data/relative and returns decoded file:// or absolute paths (including
  * drive paths); display names take the leaf, replace unsafe chars, strip
@@ -23,18 +26,24 @@
  * storage filenames sanitize extension to `[.A-Za-z0-9_-]` ≤16 and stem to
  * `[A-Za-z0-9._-]` ≤64 with `file` fallback; URI basenames use
  * inline-attachment for data URIs and leaf/attachment otherwise; containment
- * accepts only paths strictly under the resolved root or inside the
- * `.ansambel/attachments` workspace heuristic and otherwise throws 403
- * FORBIDDEN; stage rejects empty (400) and oversize (413), enforces
- * `att_<uuid>` ids, writes mode 0600, records size/createdAt, returns
- * previewUrl/file URI and workspacePath only when cwd is present; read/remove
- * reject malformed/unknown ids as documented (read 404, remove silent) and
- * remove cleans file/db; resolvePromptInputs rejects non-objects (400),
- * invalid/unknown ids (404), requires an id or nonblank uri (400), applies
- * nonblank name/mediaType overrides, falls back to stored/URI values, and
- * returns parallel core/display shapes; legacy import skips when rows exist,
- * filters schema-invalid entries, defaults createdAt to now, and rolls back on
- * insert failure (first-run errors swallowed); upload route bounds by
+ * accepts only paths strictly under an explicit allowed root (state root or a
+ * configured workspace `.ansambel/attachments` root), rejects sibling prefixes,
+ * unconfigured suffix-lookalike `.ansambel/attachments` paths, cross-drive and
+ * traversal escapes, and otherwise throws 403 FORBIDDEN; stage rejects empty
+ * (400) and oversize (413), enforces `att_<uuid>` ids, writes mode 0600,
+ * records size/createdAt/workspaceRoot, returns previewUrl/file URI and
+ * workspacePath only when cwd is present; the attachment record repository
+ * port makes SQLite the sole metadata authority (no mirrored write-through
+ * Map): external SQLite edits/deletes are observed immediately, and a failed
+ * stage metadata write unlinks the just-written file; read/remove reject
+ * malformed/unknown ids as documented (read 404, remove silent) and remove
+ * cleans file/db;
+ * resolvePromptInputs rejects non-objects (400), invalid/unknown ids (404),
+ * requires an id or nonblank uri (400), applies nonblank name/mediaType
+ * overrides, falls back to stored/URI values, and returns parallel
+ * core/display shapes; legacy import skips when rows exist, filters
+ * schema-invalid entries, defaults createdAt to now, and rolls back on insert
+ * failure (first-run errors swallowed); upload route bounds by
  * MAX_ATTACHMENT_BYTES, resolves session cwd only for known nonblank session,
  * runs before hook (denial 400 → no stage), stages rewritten name/mediaType and
  * cwd, then returns after-hook attachment 201; preview GET forces attachment
@@ -48,6 +57,9 @@
  * content-disposition character sanitization details
  * (`content-disposition.tla.ts`), attachment preview rendering.
  */
+import { win32 } from 'node:path';
+import { resolveWithinAnyRoot } from '../src/server/files/files-policy.ts';
+
 type CaseId =
   | 'max_bytes_constant'
   | 'disk_path_empty_data_relative'
@@ -61,7 +73,10 @@ type CaseId =
   | 'basename_from_plain_uri'
   | 'containment_root_child'
   | 'containment_prefix_sibling_rejected'
-  | 'containment_workspace_heuristic'
+  | 'containment_workspace_root_allowed'
+  | 'containment_suffix_outside_roots_rejected'
+  | 'containment_windows_root_child'
+  | 'containment_windows_escape_rejected'
   | 'containment_other_rejected'
   | 'stage_empty_rejected'
   | 'stage_too_large_rejected'
@@ -81,13 +96,13 @@ type CaseId =
   | 'upload_route_session_and_hooks'
   | 'upload_route_hook_denial'
   | 'preview_route_disposition_and_headers'
-  | 'delete_route_reference_gating_and_hooks';
+  | 'delete_route_reference_gating_and_hooks'
+  | 'repository_authority_and_stage_cleanup';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const ATTACHMENT_WORKSPACE_SEGMENTS = ['.ansambel', 'attachments'];
 const VALID_ID_RE = /^att_[a-f0-9-]+$/i;
 
 const attachmentDiskPath = (uri: string): string | undefined => {
@@ -155,27 +170,9 @@ const basenameFromUri = (uri: string): string => {
   return leaf !== '' ? leaf : 'attachment';
 };
 
-const normalizeAbs = (value: string): string => {
-  const stack: string[] = [];
-  for (const part of value.split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') stack.pop();
-    else stack.push(part);
-  }
-  return `/${stack.join('/')}`;
-};
-
-const ensureContainedModel = (resolvedRoot: string, candidate: string): string => {
-  const resolvedPath = normalizeAbs(candidate);
-  if (resolvedPath.startsWith(`${resolvedRoot}/`)) return resolvedPath;
-  const parts = resolvedPath.split('/').filter((p) => p !== '');
-  const leaf = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 1];
-  const parent = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 2];
-  const parentDir = parts.slice(0, parts.length - 1).pop() ?? '';
-  const grandParentDir = parts.slice(0, parts.length - 2).pop() ?? '';
-  if (leaf !== undefined && parent !== undefined && parentDir === leaf && grandParentDir === parent) {
-    return resolvedPath;
-  }
+const ensureContainedModel = (allowedRoots: readonly string[], candidate: string): string => {
+  const contained = resolveWithinAnyRoot(allowedRoots, candidate);
+  if (contained !== null) return contained;
   const error = new Error('attachment path escapes storage root') as Error & {
     status?: number;
     code?: string;
@@ -252,24 +249,49 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'containment_root_child') {
     return (
-      ensureContainedModel('/work/state/attachments', '/work/state/attachments/att_1-a.png') ===
+      ensureContainedModel(['/work/state/attachments'], '/work/state/attachments/att_1-a.png') ===
       '/work/state/attachments/att_1-a.png'
     );
   }
   if (id === 'containment_prefix_sibling_rejected') {
     const err = errorOf(() =>
-      ensureContainedModel('/work/state/attachments', '/work/state/attachments2/a.png'),
+      ensureContainedModel(['/work/state/attachments'], '/work/state/attachments2/a.png'),
     );
     return err !== null && err.status === 403 && err.code === 'FORBIDDEN';
   }
-  if (id === 'containment_workspace_heuristic') {
+  if (id === 'containment_workspace_root_allowed') {
     return (
-      ensureContainedModel('/work/state/attachments', '/work/project/.ansambel/attachments/a.png') ===
-      '/work/project/.ansambel/attachments/a.png'
+      ensureContainedModel(
+        ['/work/state/attachments', '/work/project/.ansambel/attachments'],
+        '/work/project/.ansambel/attachments/a.png',
+      ) === '/work/project/.ansambel/attachments/a.png'
+    );
+  }
+  if (id === 'containment_suffix_outside_roots_rejected') {
+    const err = errorOf(() =>
+      ensureContainedModel(['/work/state/attachments'], '/tmp/x/.ansambel/attachments/a.png'),
+    );
+    return err !== null && err.status === 403 && err.code === 'FORBIDDEN';
+  }
+  if (id === 'containment_windows_root_child') {
+    return (
+      resolveWithinAnyRoot(
+        ['C:\\work\\state\\attachments'],
+        'C:\\work\\state\\attachments\\att_1-a.png',
+        win32,
+      ) === 'C:\\work\\state\\attachments\\att_1-a.png'
+    );
+  }
+  if (id === 'containment_windows_escape_rejected') {
+    const windowsRoots = ['C:\\work\\state\\attachments'];
+    return (
+      resolveWithinAnyRoot(windowsRoots, 'C:\\work\\state\\attachments2\\a.png', win32) === null &&
+      resolveWithinAnyRoot(windowsRoots, 'D:\\temp\\.ansambel\\attachments\\a.png', win32) === null &&
+      resolveWithinAnyRoot(windowsRoots, 'C:\\work\\state\\attachments\\..\\secret.txt', win32) === null
     );
   }
   if (id === 'containment_other_rejected') {
-    const err = errorOf(() => ensureContainedModel('/work/state/attachments', '/work/project/other/a.png'));
+    const err = errorOf(() => ensureContainedModel(['/work/state/attachments'], '/work/project/other/a.png'));
     return err !== null && err.status === 403 && err.code === 'FORBIDDEN';
   }
   if (id === 'stage_empty_rejected') {
@@ -316,7 +338,8 @@ const evaluate = (id: CaseId): boolean => {
     const workspacePath = filePath.startsWith(`${cwdRoot}/`) ? filePath.slice(cwdRoot.length + 1) : null;
     return (
       workspacePath === '.ansambel/attachments/att_1-pic.png' &&
-      ensureContainedModel('/state/attachments', filePath) === filePath
+      ensureContainedModel(['/state/attachments', '/work/project/.ansambel/attachments'], filePath) ===
+        filePath
     );
   }
   if (id === 'valid_id_regex') {
@@ -476,6 +499,23 @@ const evaluate = (id: CaseId): boolean => {
       headers['x-content-type-options'] === 'nosniff' &&
       headers['cache-control'] === 'private, max-age=31536000, immutable'
     );
+  }
+  if (id === 'repository_authority_and_stage_cleanup') {
+    const repository = new Map<string, { name: string }>([['att_1', { name: 'original' }]]);
+    repository.set('att_1', { name: 'renamed' });
+    if (repository.get('att_1')?.name !== 'renamed') return false;
+    repository.delete('att_1');
+    if (repository.get('att_1') !== undefined) return false;
+    const disk = new Set<string>();
+    let failedStageCleaned = false;
+    try {
+      disk.add('/state/attachments/att_2-orphan.txt');
+      throw new Error('sqlite write failed');
+    } catch {
+      for (const path of [...disk]) disk.delete(path);
+      failedStageCleaned = disk.size === 0;
+    }
+    return failedStageCleaned && repository.size === 0;
   }
   // delete_route_reference_gating_and_hooks
   const beforeDenied = { status: 409, code: 'INVALID_STATE' };

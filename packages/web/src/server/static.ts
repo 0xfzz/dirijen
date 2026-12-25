@@ -7,11 +7,16 @@
  */
 
 import { relative, resolve } from 'node:path';
-import { promisify } from 'node:util';
-import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
-import { type FileStat, nodeFileSystem } from '@dirijen/platform/fs';
+import { type FileStat, type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { assetMimeTypeFor } from '@dirijen/web-sdk';
 import { isPathInside } from './files/fs-safety.ts';
+import { compressBytes } from './http-compression.ts';
+import {
+  bodyBytes,
+  isCompressibleMime,
+  negotiateEncoding as negotiateHttpEncoding,
+  STATIC_COMPRESS_MIN_BYTES,
+} from './http-response.ts';
 import { SECURITY_RESPONSE_HEADERS } from './security-headers.ts';
 
 type AcceptedEncoding = 'br' | 'gzip' | 'identity';
@@ -21,7 +26,6 @@ interface CachedAsset {
   readonly encoding: AcceptedEncoding;
 }
 
-const COMPRESS_MIN_BYTES = 512;
 const CACHE_MAX_ASSET_BYTES = 2 * 1024 * 1024;
 const CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 const CACHE_MAX_ENTRIES = 64;
@@ -36,25 +40,13 @@ const PRECOMPRESSED_SUFFIX: Record<Exclude<AcceptedEncoding, 'identity'>, string
   gzip: '.gz',
 };
 
-function isCompressibleMime(mime: string): boolean {
-  return (
-    mime.startsWith('text/') ||
-    mime.startsWith('application/javascript') ||
-    mime.startsWith('application/json') ||
-    mime.startsWith('application/wasm') ||
-    mime.startsWith('application/manifest+json') ||
-    mime.startsWith('image/svg+xml')
-  );
-}
-
 function negotiateEncoding(req: Request, mime: string, size: number): AcceptedEncoding {
-  if (size < COMPRESS_MIN_BYTES || !isCompressibleMime(mime)) {
-    return 'identity';
-  }
-  const accept = req.headers.get('accept-encoding')?.toLowerCase() ?? '';
-  if (accept.includes('br')) return 'br';
-  if (accept.includes('gzip')) return 'gzip';
-  return 'identity';
+  return negotiateHttpEncoding(req.headers.get('accept-encoding'), {
+    size,
+    minBytes: STATIC_COMPRESS_MIN_BYTES,
+    mime,
+    requireCompressibleMime: true,
+  });
 }
 
 /**
@@ -99,35 +91,18 @@ function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   return false;
 }
 
-/**
- * View `bytes` over a plain `ArrayBuffer` (what `Response` bodies require)
- * without copying: `Buffer` results from zlib/`readFile` already have one,
- * this only re-types the view. Falls back to a copy for exotic backings.
- */
-function bodyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  if (bytes.buffer instanceof ArrayBuffer) {
-    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-  return Uint8Array.from(bytes);
-}
-
-const brotliCompressAsync = promisify(brotliCompress);
-const gzipAsync = promisify(gzip);
-
 async function compressAsset(raw: Buffer, encoding: AcceptedEncoding): Promise<Uint8Array> {
-  if (encoding === 'br') {
-    return brotliCompressAsync(raw, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
-    });
-  }
-  if (encoding === 'gzip') {
-    return gzipAsync(raw, { level: 6 });
-  }
-  return raw;
+  return compressBytes(raw, encoding);
 }
 
-interface BunFileGlobal {
+export interface BunFileGlobal {
   file(path: string): Blob;
+}
+
+export interface StaticFetchOptions {
+  readonly bun?: BunFileGlobal | null;
+  /** Injectable filesystem port; defaults to the platform Node/Bun binding. */
+  readonly fs?: FileSystem;
 }
 
 /**
@@ -136,8 +111,9 @@ interface BunFileGlobal {
  * @param root absolute path of the directory to serve
  * @returns a handler returning `Response` when matched, or `null` otherwise
  */
-export function createStaticFetch(root: string, options: { readonly bun?: BunFileGlobal | null } = {}) {
+export function createStaticFetch(root: string, options: StaticFetchOptions = {}) {
   const base = resolve(root);
+  const fs = options.fs ?? nodeFileSystem;
   const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
   const hasBunFile = Boolean(bun && typeof bun.file === 'function');
   const cache = new Map<string, CachedAsset>();
@@ -152,7 +128,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
       siblingCache.set(key, hit);
       return hit;
     }
-    const result = await nodeFileSystem.stat(siblingPath).catch(() => null);
+    const result = await fs.stat(siblingPath).catch(() => null);
     if (siblingCache.size >= 256) {
       const oldest = siblingCache.keys().next().value;
       if (oldest !== undefined) siblingCache.delete(oldest);
@@ -199,10 +175,10 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
     let filePath = target;
     let info: FileStat;
     try {
-      info = await nodeFileSystem.stat(filePath);
+      info = await fs.stat(filePath);
       if (info.isDirectory()) {
         filePath = resolve(filePath, 'index.html');
-        info = await nodeFileSystem.stat(filePath);
+        info = await fs.stat(filePath);
       }
     } catch {
       return null;
@@ -257,7 +233,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
         return new Response(bun.file(siblingPath), { status: 200, headers });
       }
       try {
-        const data = await nodeFileSystem.readFile(siblingPath);
+        const data = await fs.readFile(siblingPath);
         return new Response(bodyBytes(data), { status: 200, headers });
       } catch {
         return null;
@@ -273,7 +249,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
       } else {
         let raw: Buffer;
         try {
-          raw = await nodeFileSystem.readFile(filePath);
+          raw = Buffer.from(await fs.readFile(filePath));
         } catch {
           return null;
         }
@@ -317,7 +293,7 @@ export function createStaticFetch(root: string, options: { readonly bun?: BunFil
     }
 
     try {
-      const data = await nodeFileSystem.readFile(filePath);
+      const data = await fs.readFile(filePath);
       return new Response(bodyBytes(data), { status: 200, headers });
     } catch {
       return null;

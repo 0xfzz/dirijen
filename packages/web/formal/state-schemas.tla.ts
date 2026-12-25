@@ -1,11 +1,11 @@
 /**
  * DIRECT — exercises the untrusted-row decoding boundary in
  * `packages/web/src/server/state/schemas.ts` (`decodeLegacyWorkspace`,
- * `decodeStoredSessionMeta`, `decodePane`, `decodePaneSettings`,
- * `decodePromptReferences`, `decodeStoredAttachments`).
+ * `decodeStoredSessionMeta`, `decodeAuthSnapshot`, `decodePane`,
+ * `decodePaneSettings`, `decodePromptReferences`, `decodeStoredAttachments`).
  *
  * State: `rawCase` selects one representative raw JSON value.
- * Bounds: 34 representative valid/malformed payloads; no numeric ranges beyond
+ * Bounds: 40 representative valid/malformed payloads; no numeric ranges beyond
  * literals. 1 distinct state per case.
  * No constraints or symmetry reductions.
  * Exclusions: SQLite row extraction and JSON.parse error branches in
@@ -15,6 +15,7 @@
  */
 import * as v from 'valibot';
 import {
+  decodeAuthSnapshot,
   decodeLegacyWorkspace,
   decodePane,
   decodePaneSettings,
@@ -39,6 +40,10 @@ type RawCase =
   | 'meta_blank'
   | 'meta_bad_seen'
   | 'meta_bad_title'
+  | 'meta_auth_snapshot'
+  | 'meta_bad_auth_snapshot'
+  | 'auth_snapshot_valid'
+  | 'auth_snapshot_invalid'
   | 'pane_valid'
   | 'pane_bad_ids'
   | 'pane_missing_created'
@@ -59,6 +64,8 @@ type RawCase =
   | 'workspace_row_bad'
   | 'session_meta_row_valid'
   | 'session_meta_row_bad'
+  | 'session_meta_row_auth_snapshot_valid'
+  | 'session_meta_row_auth_snapshot_bad'
   | 'pane_row_valid'
   | 'pane_row_bad';
 
@@ -120,6 +127,49 @@ export const sessionMetaDecoding = () => {
   }
   if (rawCase === 'meta_bad_title') {
     return decodeStoredSessionMeta({ workspaceId: 'w1', titleSource: 'other' }) === undefined;
+  }
+  if (rawCase === 'meta_auth_snapshot') {
+    const result = decodeStoredSessionMeta({
+      workspaceId: 'w1',
+      authSnapshot: { mode: 'oauth', account: 'user@example.com', provider: 'demo' },
+    });
+    return (
+      result !== undefined &&
+      result.authSnapshot !== undefined &&
+      result.authSnapshot.mode === 'oauth' &&
+      result.authSnapshot.account === 'user@example.com' &&
+      result.authSnapshot.provider === 'demo'
+    );
+  }
+  if (rawCase === 'meta_bad_auth_snapshot') {
+    return (
+      decodeStoredSessionMeta({ workspaceId: 'w1', authSnapshot: { account: 'missing-mode' } }) === undefined
+    );
+  }
+  return true;
+};
+
+export const authSnapshotDecoding = () => {
+  if (rawCase === 'auth_snapshot_valid') {
+    const result = decodeAuthSnapshot({
+      mode: 'api-key',
+      account: 'user@example.com',
+      provider: 'demo',
+      extra: true,
+    });
+    return (
+      result !== undefined &&
+      result.mode === 'api-key' &&
+      result.account === 'user@example.com' &&
+      result.provider === 'demo'
+    );
+  }
+  if (rawCase === 'auth_snapshot_invalid') {
+    return (
+      decodeAuthSnapshot({ mode: 1 }) === undefined &&
+      decodeAuthSnapshot('oauth') === undefined &&
+      decodeAuthSnapshot(null) === undefined
+    );
   }
   return true;
 };
@@ -261,6 +311,7 @@ export const rowSchemasDecoding = () => {
       archived: 0,
       custom_title: null,
       title_source: 'user',
+      auth_snapshot_json: null,
       prompt_attachments_json: null,
     });
     return parsed.success && parsed.output.session_id === 's1' && parsed.output.seen === 1;
@@ -273,6 +324,35 @@ export const rowSchemasDecoding = () => {
       archived: 0,
       custom_title: null,
       title_source: null,
+      auth_snapshot_json: null,
+      prompt_attachments_json: null,
+    });
+    return !parsed.success;
+  }
+  if (rawCase === 'session_meta_row_auth_snapshot_valid') {
+    const parsed = v.safeParse(sessionMetaRowSchema, {
+      session_id: 's1',
+      workspace_id: 'w1',
+      seen: 1,
+      unread_turn: 0,
+      archived: 0,
+      custom_title: null,
+      title_source: null,
+      auth_snapshot_json: '{"mode":"oauth"}',
+      prompt_attachments_json: null,
+    });
+    return parsed.success && parsed.output.auth_snapshot_json === '{"mode":"oauth"}';
+  }
+  if (rawCase === 'session_meta_row_auth_snapshot_bad') {
+    const parsed = v.safeParse(sessionMetaRowSchema, {
+      session_id: 's1',
+      workspace_id: 'w1',
+      seen: 1,
+      unread_turn: 0,
+      archived: 0,
+      custom_title: null,
+      title_source: null,
+      auth_snapshot_json: 1,
       prompt_attachments_json: null,
     });
     return !parsed.success;
@@ -314,6 +394,10 @@ export const everyRawCaseIsCovered = () => {
     'meta_blank',
     'meta_bad_seen',
     'meta_bad_title',
+    'meta_auth_snapshot',
+    'meta_bad_auth_snapshot',
+    'auth_snapshot_valid',
+    'auth_snapshot_invalid',
     'pane_valid',
     'pane_bad_ids',
     'pane_missing_created',
@@ -334,6 +418,8 @@ export const everyRawCaseIsCovered = () => {
     'workspace_row_bad',
     'session_meta_row_valid',
     'session_meta_row_bad',
+    'session_meta_row_auth_snapshot_valid',
+    'session_meta_row_auth_snapshot_bad',
     'pane_row_valid',
     'pane_row_bad',
   ];

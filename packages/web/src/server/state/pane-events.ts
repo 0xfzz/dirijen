@@ -9,6 +9,7 @@
  */
 
 import type { Pane } from '@dirijen/web-sdk';
+import { createEventBus } from '@dirijen/web-sdk';
 
 export type PaneStreamEvent =
   | { readonly type: 'pane.created'; readonly pane: Pane }
@@ -28,28 +29,20 @@ export interface PaneEventBus {
 
 /** Create an isolated pane-event bus scoped to one server/client-state instance. */
 export function createPaneEventBus(): PaneEventBus {
-  const listeners = new Set<(event: DeliveredPaneEvent) => void>();
+  const bus = createEventBus<DeliveredPaneEvent>({ dedupe: true });
 
   return {
     subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      return bus.subscribe(listener);
     },
 
     publish(event) {
-      if (listeners.size === 0) return;
-      const delivered: DeliveredPaneEvent = {
+      if (bus.listenerCount() === 0) return;
+      bus.publish({
         event,
         paneId: event.type === 'pane.deleted' ? event.paneId : event.pane.id,
         at: Date.now(),
-      };
-      for (const listener of listeners) {
-        try {
-          listener(delivered);
-        } catch {
-          // Isolate subscriber failures: the SSE route must stay healthy.
-        }
-      }
+      });
     },
   };
 }

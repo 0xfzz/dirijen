@@ -11,15 +11,19 @@
  */
 
 import type { CoordService } from '@dirijen/coordination';
-import { nodeFileSystem } from '@dirijen/platform/fs';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import type { GitPanelScope } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
 import type { AuthService } from './auth.ts';
+import type { IntegrationRegistry } from './builtin-tools.ts';
+import type { MetadataCache } from './caches.ts';
 import type { ClientState } from './client-state.ts';
+import type { GitPanelReader } from './git/git-panel.ts';
 import { HttpError } from './http.ts';
 import type { LogBuffer } from './log-buffer.ts';
 import type { PluginEventBus } from './plugins/events.ts';
+import type { NativeSearchCache } from './routes/native-session-search.ts';
 import type { PaneEventBus } from './state/pane-events.ts';
 
 export {
@@ -50,6 +54,16 @@ export interface WireServices {
   readonly coordination?: CoordService;
   /** The harness control plane, when the host runs one. */
   readonly harnesses?: import('./harnesses/manager.ts').AdapterHarnessManager;
+  /** Injectable filesystem port; defaults to the platform binding in routes that need one. */
+  readonly fs?: FileSystem;
+  /** Host-scoped built-in/plugin integration registry. */
+  readonly integrations?: IntegrationRegistry;
+  /** Host-scoped git-panel reader/cache (coalescing + invalidation seam). */
+  readonly git?: GitPanelReader;
+  /** Host-scoped adapter metadata cache (invalidated on adapter lifecycle changes). */
+  readonly metadataCache?: MetadataCache;
+  /** Host-scoped native-session search cache (invalidated on adapter lifecycle changes). */
+  readonly nativeSearchCache?: NativeSearchCache;
 }
 
 export interface WireModule {
@@ -58,12 +72,12 @@ export interface WireModule {
 }
 
 /** Assert `dirPath` exists on disk and is a directory (`400 INVALID_BODY` otherwise). */
-export async function requireDirectory(dirPath: string): Promise<void> {
+export async function requireDirectory(dirPath: string, fs: FileSystem = nodeFileSystem): Promise<void> {
   const trimmed = dirPath.trim();
   if (trimmed === '' || trimmed.includes('\0')) {
     throw new HttpError(400, 'INVALID_BODY', 'directory path must be a non-empty string');
   }
-  const info = await nodeFileSystem.stat(trimmed).catch(() => null);
+  const info = await fs.stat(trimmed).catch(() => null);
   if (!info?.isDirectory()) {
     throw new HttpError(400, 'INVALID_BODY', `directory does not exist: ${trimmed}`);
   }

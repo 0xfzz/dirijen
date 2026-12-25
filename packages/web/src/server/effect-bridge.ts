@@ -3,7 +3,7 @@
  *
  * Expected failures (`Fail`) are mapped exhaustively by the caller to domain
  * `HttpError` instances. Unexpected defects (`Die`) and interruptions are
- * logged with full `Cause.pretty` output and surfaced as `500 INTERNAL_ERROR`
+ * logged with full `Cause.pretty` output and surfaced as `500 INTERNAL`
  * rather than being swallowed or misclassified as `400 INVALID_BODY`.
  */
 
@@ -42,5 +42,5 @@ export async function runEffectHttp<A, E>(
     message: options.label ? `unexpected defect in ${options.label}` : 'unexpected server defect',
     data: { cause: pretty },
   });
-  throw new HttpError(500, 'INTERNAL_ERROR', options.defectMessage ?? 'internal server error');
+  throw new HttpError(500, 'INTERNAL', options.defectMessage ?? 'internal server error');
 }

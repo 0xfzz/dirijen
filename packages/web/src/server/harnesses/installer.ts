@@ -2,11 +2,10 @@
  * Harness install-source classification and package-root resolution.
  */
 
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { HttpError } from '@dirijen/web-sdk/server';
+import { type ModuleResolver, nodeModuleResolver } from '../module-resolver.ts';
 
 export type InstallTarget =
   | { readonly kind: 'path'; readonly path: string }
@@ -40,30 +39,27 @@ export async function classifyInstallSource(
   return { kind: 'package', specifier: trimmed };
 }
 
-/** Where a package specifier actually lives on disk, for manifest + icon reads. */
+/**
+ * Where a package specifier actually lives on disk, for manifest + icon reads.
+ *
+ * Both module resolution and the upward `package.json` walk go through
+ * injected ports/FileSystem; there is no fixed depth cap and no synthetic
+ * `noop.js` anchor file.
+ */
 export async function packageRootOf(
   specifier: string,
   cwd: string,
   fs: FileSystem = nodeFileSystem,
+  resolver: ModuleResolver = nodeModuleResolver,
 ): Promise<string | null> {
-  const require = createRequire(join(cwd, 'noop.js'));
-  let entry: string;
-  try {
-    entry = require.resolve(specifier);
-  } catch {
-    try {
-      entry = fileURLToPath(import.meta.resolve(specifier, pathToFileURL(join(cwd, 'noop.js')).href));
-    } catch {
-      return null;
-    }
-  }
+  const entry = await resolver.resolveEntry(specifier, cwd);
+  if (entry === null) return null;
   let dir = dirname(entry);
-  for (let depth = 0; depth < 12; depth += 1) {
+  for (;;) {
     const info = await fs.stat(join(dir, 'package.json')).catch(() => null);
     if (info?.isFile()) return dir;
     const parent = dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir) return null;
     dir = parent;
   }
-  return null;
 }

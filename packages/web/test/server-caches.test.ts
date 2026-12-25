@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { MetadataCache, TtlCoalescingCache } from '../src/server/caches.ts';
 import { listWorkspaceFiles } from '../src/server/files/workspace-fs.ts';
-import { clearGitPanelCache, readGitHistory } from '../src/server/git/git-panel.ts';
+import { createGitPanelReader } from '../src/server/git/git-panel.ts';
 import type { GitExecResult, GitRunner } from '../src/server/git/git-runner.ts';
 
 test('MetadataCache coalesces concurrent loads and expires after its TTL', async () => {
@@ -141,30 +141,41 @@ const OK_HISTORY: GitExecResult = {
   truncated: false,
 };
 
-test('git history coalesces concurrent calls and caches within the TTL', async () => {
-  clearGitPanelCache();
+test('git history reader coalesces concurrent calls, caches within the TTL, and invalidates explicitly', async () => {
   const { runner, calls } = historyRunner(OK_HISTORY);
+  let now = 0;
+  const reader = createGitPanelReader({ runner, now: () => now });
   const [one, two] = await Promise.all([
-    readGitHistory('/workspace/repo-a', runner),
-    readGitHistory('/workspace/repo-a', runner),
+    reader.history('/workspace/repo-a'),
+    reader.history('/workspace/repo-a'),
   ]);
   assert.equal(one.state, 'ok');
   assert.deepEqual(two, one);
   assert.equal(calls(), 1, 'concurrent identical reads share one git spawn');
 
-  await readGitHistory('/workspace/repo-a', runner);
+  await reader.history('/workspace/repo-a');
   assert.equal(calls(), 1, 'repeat read within 1s is served from cache');
 
-  await readGitHistory('/workspace/repo-b', runner);
+  await reader.history('/workspace/repo-b');
   assert.equal(calls(), 2, 'a different root is a different key');
 
-  clearGitPanelCache();
-  await readGitHistory('/workspace/repo-a', runner);
-  assert.equal(calls(), 3, 'clearing the cache forces a fresh spawn');
+  reader.invalidateRoot('/workspace/repo-a');
+  await reader.history('/workspace/repo-a');
+  assert.equal(calls(), 3, 'root invalidation forces a fresh spawn for that root');
+
+  await reader.history('/workspace/repo-b');
+  assert.equal(calls(), 3, 'invalidating one root keeps other roots cached');
+
+  reader.clear();
+  await reader.history('/workspace/repo-a');
+  assert.equal(calls(), 4, 'clearing the cache forces a fresh spawn');
+
+  now = 1_000;
+  await reader.history('/workspace/repo-a');
+  assert.equal(calls(), 5, 'expired entries reload after the TTL');
 });
 
 test('git history does not cache error outcomes', async () => {
-  clearGitPanelCache();
   const failure: GitExecResult = {
     ok: true,
     exitCode: 128,
@@ -173,9 +184,25 @@ test('git history does not cache error outcomes', async () => {
     truncated: false,
   };
   const { runner, calls } = historyRunner(failure);
-  const first = await readGitHistory('/workspace/not-a-repo', runner);
-  const second = await readGitHistory('/workspace/not-a-repo', runner);
+  const reader = createGitPanelReader({ runner, now: () => 0 });
+  const first = await reader.history('/workspace/not-a-repo');
+  const second = await reader.history('/workspace/not-a-repo');
   assert.equal(first.state, 'error');
   assert.equal(second.state, 'error');
   assert.equal(calls(), 2, 'errors retry instead of sticking for the TTL');
+});
+
+test('git history readers are isolated per instance (no module-global cache)', async () => {
+  const a = historyRunner(OK_HISTORY);
+  const b = historyRunner(OK_HISTORY);
+  const readerA = createGitPanelReader({ runner: a.runner, now: () => 0 });
+  const readerB = createGitPanelReader({ runner: b.runner, now: () => 0 });
+  await Promise.all([readerA.history('/workspace/repo-a'), readerB.history('/workspace/repo-a')]);
+  assert.equal(a.calls(), 1);
+  assert.equal(b.calls(), 1);
+  readerA.clear();
+  await readerA.history('/workspace/repo-a');
+  assert.equal(a.calls(), 2);
+  await readerB.history('/workspace/repo-a');
+  assert.equal(b.calls(), 1, 'clearing one host reader does not affect another');
 });

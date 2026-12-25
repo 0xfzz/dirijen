@@ -12,10 +12,18 @@
 
 import { join } from 'node:path';
 import { readJsonFile } from '@dirijen/platform';
+import type { RecallConfig } from '@dirijen/protocol';
 import { errorMessage, isRecord } from '@dirijen/protocol';
 import type { Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import {
+  decodeRecallConfigRow,
+  decodeStoredRecallConfigJson,
+  normalizeRecallConfig,
+  RECALL_CONFIG_SETTING_KEY,
+} from './recall-config.ts';
+import {
+  decodeAuthSnapshot,
   decodePane,
   decodePaneSettings,
   decodePromptReferences,
@@ -53,6 +61,8 @@ export interface StateStore {
     q?: string;
     limit?: number;
   }): PromptHistoryEntry[];
+  loadRecallConfig?(): Promise<RecallConfig | null>;
+  saveRecallConfig?(config: RecallConfig): Promise<void>;
   close?(): Promise<void>;
 }
 
@@ -72,7 +82,12 @@ async function readLegacyJsonValue(filePath: string): Promise<unknown> {
   }
 }
 
-export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDatabase): StateStore {
+export function createSqliteStateStore(
+  stateDir?: string,
+  injectedDb?: WebDatabase,
+  clock?: () => number,
+): StateStore {
+  const now = clock ?? Date.now;
   let webDb: WebDatabase | null = injectedDb ?? null;
 
   const ensureDb = async (): Promise<WebDatabase> => {
@@ -138,7 +153,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
               const createdAt =
                 typeof rawWs['createdAt'] === 'number' && Number.isFinite(rawWs['createdAt'])
                   ? rawWs['createdAt']
-                  : Date.now();
+                  : now();
               insertWs.run(id, name, createdAt);
               knownIds.add(id);
             }
@@ -146,8 +161,8 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
             let fallbackId: string | null = null;
             const ensureFallbackWorkspace = (): string => {
               if (fallbackId) return fallbackId;
-              fallbackId = knownIds.has('ws_imported') ? `ws_imported_${Date.now()}` : 'ws_imported';
-              insertWs.run(fallbackId, 'Imported', Date.now());
+              fallbackId = knownIds.has('ws_imported') ? `ws_imported_${now()}` : 'ws_imported';
+              insertWs.run(fallbackId, 'Imported', now());
               knownIds.add(fallbackId);
               return fallbackId;
             };
@@ -155,12 +170,14 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
             const insertMeta = db.prepare(
               `INSERT OR REPLACE INTO session_meta (
                 session_id, workspace_id, seen, unread_turn, archived,
-                custom_title, title_source, prompt_attachments_json
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                custom_title, title_source, auth_snapshot_json, prompt_attachments_json
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             );
             for (const [sessionId, entry] of legacyMetaEntries) {
               const rawWsId = entry.workspaceId.trim();
               const wsId = rawWsId !== '' && knownIds.has(rawWsId) ? rawWsId : ensureFallbackWorkspace();
+              const authPayload =
+                entry.authSnapshot !== undefined ? JSON.stringify(entry.authSnapshot) : null;
               const attPayload =
                 entry.promptAttachments !== undefined || entry.turnAttachments !== undefined
                   ? JSON.stringify({
@@ -180,6 +197,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
                 entry.archived ? 1 : 0,
                 entry.customTitle ?? null,
                 entry.titleSource ?? null,
+                authPayload,
                 attPayload,
               );
             }
@@ -266,6 +284,21 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
             );
           }
         }
+        let authSnapshot: StoredSessionMeta['authSnapshot'];
+        if (row.auth_snapshot_json !== null && row.auth_snapshot_json !== '') {
+          try {
+            const raw: unknown = JSON.parse(row.auth_snapshot_json);
+            authSnapshot = decodeAuthSnapshot(raw);
+            if (authSnapshot === undefined) {
+              console.warn(`[state-store] malformed session_meta.auth_snapshot_json for '${row.session_id}'`);
+            }
+          } catch (error) {
+            console.warn(
+              `[state-store] malformed session_meta.auth_snapshot_json for '${row.session_id}':`,
+              errorMessage(error),
+            );
+          }
+        }
         meta[row.session_id] = {
           workspaceId: row.workspace_id,
           seen: row.seen === 1,
@@ -275,6 +308,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
           ...(row.title_source === 'user' || row.title_source === 'harness'
             ? { titleSource: row.title_source }
             : {}),
+          ...(authSnapshot !== undefined ? { authSnapshot } : {}),
           ...attachments,
         };
       }
@@ -369,8 +403,8 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
         const upsertMeta = db.prepare(
           `INSERT INTO session_meta (
             session_id, workspace_id, seen, unread_turn, archived,
-            custom_title, title_source, prompt_attachments_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            custom_title, title_source, auth_snapshot_json, prompt_attachments_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(session_id) DO UPDATE SET
             workspace_id = excluded.workspace_id,
             seen = excluded.seen,
@@ -378,10 +412,12 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
             archived = excluded.archived,
             custom_title = excluded.custom_title,
             title_source = excluded.title_source,
+            auth_snapshot_json = excluded.auth_snapshot_json,
             prompt_attachments_json = excluded.prompt_attachments_json`,
         );
         for (const [sessionId, entry] of metaEntries) {
           if (!wsIds.has(entry.workspaceId)) continue;
+          const authPayload = entry.authSnapshot !== undefined ? JSON.stringify(entry.authSnapshot) : null;
           const attPayload =
             entry.promptAttachments !== undefined || entry.turnAttachments !== undefined
               ? JSON.stringify({
@@ -399,6 +435,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
             entry.archived ? 1 : 0,
             entry.customTitle ?? null,
             entry.titleSource ?? null,
+            authPayload,
             attPayload,
           );
         }
@@ -480,7 +517,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
         webDb.db.prepare('DELETE FROM prompt_drafts WHERE session_id = ?').run(sessionId);
         return null;
       }
-      const updatedAt = Date.now();
+      const updatedAt = now();
       webDb.db
         .prepare(
           `INSERT INTO prompt_drafts (session_id, text, references_json, updated_at)
@@ -504,7 +541,7 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
       webDb.db.prepare('DELETE FROM prompt_drafts WHERE session_id = ?').run(sessionId);
     },
 
-    recordPromptHistory(sessionId, workspaceId, text, createdAt = Date.now()) {
+    recordPromptHistory(sessionId, workspaceId, text, createdAt = now()) {
       if (!webDb) return;
       const trimmed = text.trim();
       if (trimmed === '') return;
@@ -567,6 +604,37 @@ export function createSqliteStateStore(stateDir?: string, injectedDb?: WebDataba
         });
       }
       return out;
+    },
+
+    async loadRecallConfig() {
+      const { db } = await ensureDb();
+      const rawRow = db
+        .prepare('SELECT value_json FROM web_settings WHERE key = ?')
+        .get(RECALL_CONFIG_SETTING_KEY);
+      if (rawRow === undefined) return null;
+      const decodedRow = decodeRecallConfigRow(rawRow);
+      if (!decodedRow.ok) {
+        console.warn(`[state-store] skipping malformed web_settings row: ${decodedRow.error}`);
+        return null;
+      }
+      const decoded = decodeStoredRecallConfigJson(decodedRow.value);
+      if (!decoded.ok) {
+        console.warn(`[state-store] malformed recall_config JSON: ${decoded.error}`);
+        return null;
+      }
+      return decoded.value;
+    },
+
+    async saveRecallConfig(config) {
+      const { db } = await ensureDb();
+      const normalized = normalizeRecallConfig(config);
+      db.prepare(
+        `INSERT INTO web_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`,
+      ).run(RECALL_CONFIG_SETTING_KEY, JSON.stringify(normalized), now());
     },
 
     async close() {

@@ -10,12 +10,15 @@
  */
 
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
-import type { AdapterInstallRequest, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
+import type { AdapterInstallRequest } from '@dirijen/web-sdk';
 import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
 import { Cause, Effect, Exit, FiberSet, Scope } from 'effect';
+import { createNodeModuleResolver } from '../module-resolver.ts';
 import { computeIconUrls, readContainedIcon } from './assets.ts';
 import { type DiscoveredHarness, describeHarnessPath } from './discovery.ts';
 import { classifyInstallSource, packageRootOf } from './installer.ts';
+import { entrySourcePath } from './manager/entry.ts';
+import { adapterToggleResponse, toggleResult } from './manager/envelope.ts';
 import { createManagerInstall } from './manager/install.ts';
 import { createPluginProviderRegistrar } from './manager/plugin-providers.ts';
 import { createManagerProbe } from './manager/probe.ts';
@@ -42,6 +45,8 @@ export async function createAdapterHarnessManager(
 ): Promise<AdapterHarnessManager> {
   const { cwd } = options;
   const fs: FileSystem = options.fs ?? nodeFileSystem;
+  const moduleResolver = options.moduleResolver ?? createNodeModuleResolver();
+  const now = options.now ?? Date.now;
   const defaultStore =
     options.store ?? (options.db !== undefined ? createSqliteHarnessStore(options.db) : undefined);
   const defaultStorage =
@@ -96,8 +101,8 @@ export async function createAdapterHarnessManager(
     fs,
     store,
     adapters,
-    servicesLayer,
     log,
+    now,
   });
 
   const { installDiscovered } = createManagerInstall({
@@ -155,6 +160,7 @@ export async function createAdapterHarnessManager(
     adapters,
     log,
     scheduleDisposal,
+    now,
   });
 
   return {
@@ -167,7 +173,7 @@ export async function createAdapterHarnessManager(
       // Package installs have no directory under a discovery root; re-resolve them.
       for (const record of store.all()) {
         if (record.packageSpec === null || entries.has(record.id)) continue;
-        const root = await packageRootOf(record.packageSpec, cwd, fs);
+        const root = await packageRootOf(record.packageSpec, cwd, fs, moduleResolver);
         if (root === null) {
           log('warn', `harness '${record.id}' package is no longer installed`, {
             packageSpec: record.packageSpec,
@@ -215,7 +221,7 @@ export async function createAdapterHarnessManager(
     async install(request) {
       const target = await classifyInstallSource(request.source, cwd, request.kind, fs);
       if (target.kind === 'package') {
-        const root = await packageRootOf(target.specifier, cwd, fs);
+        const root = await packageRootOf(target.specifier, cwd, fs, moduleResolver);
         if (root === null) {
           throw new HttpError(404, 'ADAPTER_NOT_FOUND', `package '${target.specifier}' is not installed`);
         }
@@ -254,13 +260,10 @@ export async function createAdapterHarnessManager(
           persist(target.record);
           await instantiateAndSwap(target);
           const snapshot = await snapshotOf(target);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
+          return toggleResult(snapshot);
         },
       });
-      return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
+      return adapterToggleResponse(after);
     },
 
     async disable(id, disableOpts = {}) {
@@ -277,13 +280,10 @@ export async function createAdapterHarnessManager(
           target.record = { ...target.record, enabled: false };
           persist(target.record);
           const snapshot = await snapshotOf(target);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
+          return toggleResult(snapshot);
         },
       });
-      return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
+      return adapterToggleResponse(after);
     },
 
     async reload(id) {
@@ -312,26 +312,18 @@ export async function createAdapterHarnessManager(
             const swapped = await instantiateAndSwap(target, nextDiscovered);
             if (!swapped) {
               const snapshot = await snapshotOf(target);
-              return {
-                result: snapshot,
-                afterPayload: { adapter: snapshot, restartRequired: false as const },
-              };
+              return toggleResult(snapshot);
             }
           }
           if (nextDiscovered !== undefined) {
             target.discovered = nextDiscovered;
             target.iconUrls = await computeIconUrls(target.id, nextDiscovered, fs);
-            target.manifest = nextDiscovered.manifest;
-            target.version = nextDiscovered.version;
           }
           const snapshot = await snapshotOf(target);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
+          return toggleResult(snapshot);
         },
       });
-      return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
+      return adapterToggleResponse(after);
     },
 
     probe,
@@ -357,10 +349,11 @@ export async function createAdapterHarnessManager(
           await unload(current, { force: true });
           let removed = false;
           if (current.origin === 'discovered' && current.source === 'user') {
-            removed = await storage.uninstall(current.sourcePath);
+            removed = await storage.uninstall(entrySourcePath(current));
           }
           store.remove(resolved.adapterId);
           entries.delete(resolved.adapterId);
+          options.onAdaptersChanged?.(resolved.adapterId);
           return {
             result: removed,
             afterPayload: { adapterId: resolved.adapterId, removed },

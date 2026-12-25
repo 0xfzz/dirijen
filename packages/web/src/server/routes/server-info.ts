@@ -3,7 +3,7 @@
  * cannot drift in their server facts.
  */
 
-import { CONTRACT_VERSION } from '@dirijen/protocol';
+import { CONTRACT_VERSION } from '@dirijen/platform/config';
 import { decorateAdapterInfo } from '../client-state.ts';
 import type { WireServices } from '../router.ts';
 

@@ -14,10 +14,13 @@ import {
   type AgentAttachOptions,
   type AgentCostTier,
   type AgentSpawnOptions,
+  AUTO_SETTLE_MODES,
+  COST_TIERS,
   type CoordinationMentionTemplateEntry,
   coordinationMentionTemplateEntryOfReference,
   type MessageCoordinationTarget,
   renderCoordinationMentionBlock,
+  WORKSPACE_MODES,
 } from '@dirijen/web-sdk';
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
@@ -75,8 +78,6 @@ export interface CompileCoordinationMentionsInput {
   readonly proseText: string;
 }
 
-const COST_TIER_VALUES = ['free', 'economy', 'standard', 'frontier'] as const;
-
 function invalid(message: string): never {
   throw new HttpError(400, 'INVALID_BODY', message);
 }
@@ -104,21 +105,21 @@ const optionalUniqueStrings = v.optional(
 const attachOptionsSchema = v.strictObject({
   role: optionalTrimmedString,
   name: optionalTrimmedString,
-  autoSettle: v.optional(v.picklist(['on_turn_end', 'explicit_only'])),
+  autoSettle: v.optional(v.picklist(AUTO_SETTLE_MODES)),
 });
 
 const spawnOptionsSchema = v.strictObject({
   role: optionalTrimmedString,
   name: optionalTrimmedString,
-  autoSettle: v.optional(v.picklist(['on_turn_end', 'explicit_only'])),
-  workspaceMode: v.optional(v.picklist(['shared', 'isolated', 'readonly'])),
+  autoSettle: v.optional(v.picklist(AUTO_SETTLE_MODES)),
+  workspaceMode: v.optional(v.picklist(WORKSPACE_MODES)),
   baseRef: optionalTrimmedString,
   fromParticipantId: optionalTrimmedString,
   dependsOn: optionalUniqueStrings,
   includeDirty: v.optional(v.boolean()),
   effort: optionalTrimmedString,
   permissionMode: optionalTrimmedString,
-  maxCostTier: v.optional(v.picklist(COST_TIER_VALUES)),
+  maxCostTier: v.optional(v.picklist(COST_TIERS)),
 });
 
 const trimmedField = v.pipe(
@@ -159,7 +160,7 @@ const agentProfileTargetSchema = v.object({
     v.union([v.string(), v.null()], "agent-profile reference 'model' must be a string or null"),
   ),
   costTier: v.optional(
-    v.picklist(COST_TIER_VALUES, "agent-profile reference 'costTier' must be free|economy|standard|frontier"),
+    v.picklist(COST_TIERS, "agent-profile reference 'costTier' must be free|economy|standard|frontier"),
   ),
 });
 
@@ -187,12 +188,8 @@ function optionsIssueMessage(label: string, issue: v.BaseIssue<unknown>): string
   }
 }
 
-function compactOptions<T extends Record<string, unknown>>(value: T): T {
+function withoutUndefinedValues<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
-}
-
-function withoutUndefinedValues(record: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 }
 
 function parseAttachOptions(raw: unknown, label: string): AgentAttachOptionsInput {
@@ -200,7 +197,7 @@ function parseAttachOptions(raw: unknown, label: string): AgentAttachOptionsInpu
   if (!isRecord(raw)) invalid(`${label}.agentOptions must be an object`);
   const parsed = v.safeParse(attachOptionsSchema, withoutUndefinedValues(raw));
   if (!parsed.success) invalid(optionsIssueMessage(label, parsed.issues[0]));
-  return compactOptions(parsed.output) as AgentAttachOptionsInput;
+  return withoutUndefinedValues(parsed.output) as AgentAttachOptionsInput;
 }
 
 function parseSpawnOptions(raw: unknown, label: string): AgentSpawnOptionsInput {
@@ -208,7 +205,7 @@ function parseSpawnOptions(raw: unknown, label: string): AgentSpawnOptionsInput 
   if (!isRecord(raw)) invalid(`${label}.agentOptions must be an object`);
   const parsed = v.safeParse(spawnOptionsSchema, withoutUndefinedValues(raw));
   if (!parsed.success) invalid(optionsIssueMessage(label, parsed.issues[0]));
-  return compactOptions(parsed.output) as AgentSpawnOptionsInput;
+  return withoutUndefinedValues(parsed.output) as AgentSpawnOptionsInput;
 }
 
 function parseTargetReference(raw: Record<string, unknown>): ParsedCoordinationTarget | null {

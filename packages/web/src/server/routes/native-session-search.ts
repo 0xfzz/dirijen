@@ -5,27 +5,51 @@
  */
 import type { Dirijen, NativeSessionInfo, SessionSearchHit } from '@dirijen/protocol';
 import { Duration, Effect } from 'effect';
+import { TtlCoalescingCache } from '../caches.ts';
 
 const NATIVE_LIST_CACHE_TTL_MS = 30_000;
 const NATIVE_LIST_TIMEOUT_MS = 2_500;
 
-interface CacheEntry {
-  readonly expiresAt: number;
-  readonly items: readonly NativeSessionInfo[];
+export interface NativeSearchCacheOptions {
+  /** Clock, injectable for tests. Default `Date.now`. */
+  readonly now?: () => number;
+  /** Cache TTL; default 30s. */
+  readonly ttlMs?: number;
 }
 
 export interface NativeSearchCache {
-  readonly entries: Map<string, CacheEntry>;
-  readonly inflight: Map<string, Promise<readonly NativeSessionInfo[]>>;
   /** Test/embedding override for the per-adapter list timeout. */
   readonly listTimeoutMs?: number;
+  readonly ttlMs: number;
+  getOrLoad(
+    key: string,
+    loader: () => Promise<readonly NativeSessionInfo[]>,
+  ): Promise<readonly NativeSessionInfo[]>;
+  invalidate(key: string): void;
+  invalidateAdapter(adapterId: string): void;
+  clear(): void;
 }
 
-export function createNativeSearchCache(listTimeoutMs?: number): NativeSearchCache {
+export function createNativeSearchCache(
+  listTimeoutOrOptions?: number | NativeSearchCacheOptions,
+  extraOptions: NativeSearchCacheOptions = {},
+): NativeSearchCache {
+  const options = typeof listTimeoutOrOptions === 'object' ? listTimeoutOrOptions : extraOptions;
+  const listTimeoutMs = typeof listTimeoutOrOptions === 'number' ? listTimeoutOrOptions : undefined;
+  const ttlMs = options.ttlMs ?? NATIVE_LIST_CACHE_TTL_MS;
+  const cache = new TtlCoalescingCache<readonly NativeSessionInfo[]>({
+    ttlMs,
+    maxEntries: 64,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  });
+
   return {
-    entries: new Map(),
-    inflight: new Map(),
     ...(listTimeoutMs !== undefined ? { listTimeoutMs } : {}),
+    ttlMs,
+    getOrLoad: (key, loader) => cache.getOrLoad(key, loader),
+    invalidate: (key) => cache.invalidate(key),
+    invalidateAdapter: (adapterId) => cache.invalidatePrefix(`${adapterId}\0`),
+    clear: () => cache.clear(),
   };
 }
 
@@ -53,40 +77,21 @@ async function listNativeCached(
   adapterId: string,
   cwd: string | undefined,
 ): Promise<readonly NativeSessionInfo[]> {
-  const key = `${adapterId}|${cwd ?? ''}`;
-  const now = Date.now();
-  const cached = cache.entries.get(key);
-  if (cached !== undefined && cached.expiresAt > now) return cached.items;
-
-  const existing = cache.inflight.get(key);
-  if (existing !== undefined) return existing;
-
-  const promise = (async (): Promise<readonly NativeSessionInfo[]> => {
-    try {
-      const listed = await Effect.runPromise(
-        Effect.tryPromise({
-          try: () => dirijen.adapters.listNative(adapterId, cwd !== undefined ? { cwd } : undefined),
-          catch: (error) => error,
-        }).pipe(
-          Effect.catchCause(() => Effect.succeed([] as readonly NativeSessionInfo[])),
-          Effect.timeoutOrElse({
-            duration: Duration.millis(cache.listTimeoutMs ?? NATIVE_LIST_TIMEOUT_MS),
-            orElse: () => Effect.succeed([] as readonly NativeSessionInfo[]),
-          }),
-        ),
-      );
-      cache.entries.set(key, {
-        expiresAt: Date.now() + NATIVE_LIST_CACHE_TTL_MS,
-        items: listed,
-      });
-      return listed;
-    } finally {
-      cache.inflight.delete(key);
-    }
-  })();
-
-  cache.inflight.set(key, promise);
-  return promise;
+  const key = `${adapterId}\0${cwd ?? ''}`;
+  return cache.getOrLoad(key, () =>
+    Effect.runPromise(
+      Effect.tryPromise({
+        try: () => dirijen.adapters.listNative(adapterId, cwd !== undefined ? { cwd } : undefined),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catchCause(() => Effect.succeed([] as readonly NativeSessionInfo[])),
+        Effect.timeoutOrElse({
+          duration: Duration.millis(cache.listTimeoutMs ?? NATIVE_LIST_TIMEOUT_MS),
+          orElse: () => Effect.succeed([] as readonly NativeSessionInfo[]),
+        }),
+      ),
+    ),
+  );
 }
 
 /**

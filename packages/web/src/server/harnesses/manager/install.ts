@@ -2,14 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import type {
-  AdapterInstallRequest,
-  AdapterInstallResponse,
-  DirijenAdapterManifest,
-  ManagedAdapterSnapshot,
-  PluginSettingsSchema,
-} from '@dirijen/web-sdk';
-import { executeHookedOperation, HttpError, validatePluginSettings } from '@dirijen/web-sdk/server';
+import type { AdapterInstallRequest, AdapterInstallResponse, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
+import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
 import { Effect, Exit, Scope } from 'effect';
 import { runEffectHttp } from '../../effect-bridge.ts';
 import { type DiscoveredHarness, describeHarnessPath } from '../discovery.ts';
@@ -17,6 +11,7 @@ import { loadHarnessEffect } from '../loader.ts';
 import { type HarnessStoragePort, isModuleFile } from '../storage.ts';
 import type { HarnessLifecycleStore, HarnessStateRecord } from '../store.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
+import { adapterToggleResponse, toggleResult, validateHarnessSettings } from './envelope.ts';
 import { type EntrySnapshot, type HarnessEntry, harnessLoadFailureToHttp } from './shared.ts';
 
 export interface ManagerInstallDeps {
@@ -54,26 +49,15 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     upsertDiscovered,
   } = deps;
   const fs = deps.fs ?? nodeFileSystem;
-  const validateSettings = (
-    manifest: DirijenAdapterManifest | null,
-    raw: Record<string, unknown> | undefined,
-  ): Record<string, unknown> => {
-    const schema: PluginSettingsSchema | null = manifest?.settingsSchema ?? null;
-    const validated = validatePluginSettings(schema ?? undefined, raw ?? {});
-    if (!validated.ok) throw new HttpError(400, 'INVALID_BODY', validated.problems.join('; '));
-    return validated.value;
-  };
+  const now = options.now ?? Date.now;
 
   const snapshotEntry = (entry: HarnessEntry): EntrySnapshot => ({
     discovered: entry.discovered,
     iconUrls: entry.iconUrls,
-    manifest: entry.manifest,
-    version: entry.version,
-    sourcePath: entry.sourcePath,
+    pluginMeta: entry.pluginMeta,
     source: entry.source,
     record: entry.record,
     probe: entry.probe,
-    error: entry.error,
     provided: entry.provided,
   });
 
@@ -81,13 +65,11 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     if (snapshot.discovered === undefined) delete entry.discovered;
     else entry.discovered = snapshot.discovered;
     entry.iconUrls = snapshot.iconUrls;
-    entry.manifest = snapshot.manifest;
-    entry.version = snapshot.version;
-    entry.sourcePath = snapshot.sourcePath;
+    if (snapshot.pluginMeta === undefined) delete entry.pluginMeta;
+    else entry.pluginMeta = snapshot.pluginMeta;
     entry.source = snapshot.source;
     entry.record = snapshot.record;
     entry.probe = snapshot.probe;
-    entry.error = snapshot.error;
     if (snapshot.provided === undefined) delete entry.provided;
     else entry.provided = snapshot.provided;
   };
@@ -128,7 +110,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
         const effectiveId = resolved.adapterId || sourceDiscovered.id;
         const effectiveDiscovered =
           effectiveId === sourceDiscovered.id ? sourceDiscovered : { ...sourceDiscovered, id: effectiveId };
-        const settings = validateSettings(
+        const settings = validateHarnessSettings(
           effectiveDiscovered.manifest,
           resolved.settings ?? request.settings,
         );
@@ -199,7 +181,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
               throw new HttpError(400, 'INVALID_BODY', 'no managed adapter directory is configured');
             }
             managedPath = managed;
-            const staging = `${managed}.staging-${Date.now()}-${randomBytes(4).toString('hex')}`;
+            const staging = `${managed}.staging-${now()}-${randomBytes(4).toString('hex')}`;
             try {
               const info = await fs.stat(copyFrom);
               if (info.isDirectory()) await storage.installDirectory(copyFrom, staging);
@@ -319,7 +301,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
             });
             const hadManaged = (await fs.stat(targetPath).catch(() => null)) !== null;
             if (hadManaged) {
-              swap.backupPath = `${targetPath}.rollback-${Date.now()}-${randomBytes(4).toString('hex')}`;
+              swap.backupPath = `${targetPath}.rollback-${now()}-${randomBytes(4).toString('hex')}`;
               await fs.rename(targetPath, swap.backupPath);
             }
             await fs.rename(stagedPath, targetPath);
@@ -367,7 +349,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
             throw new HttpError(
               400,
               'INVALID_BODY',
-              entry.error ?? `failed to load harness '${effectiveId}'`,
+              entry.record.lastError ?? `failed to load harness '${effectiveId}'`,
             );
           }
           persist(entry.record);
@@ -378,10 +360,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
 
           const snapshot = await snapshotOf(entry);
           await closeScope(Exit.void);
-          return {
-            result: snapshot,
-            afterPayload: { adapter: snapshot, restartRequired: false as const },
-          };
+          return toggleResult(snapshot);
         } catch (error) {
           await closeScope(Exit.fail(error));
           throw error;
@@ -390,11 +369,11 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     });
 
     return {
-      adapter: after.adapter as ManagedAdapterSnapshot,
+      adapter: adapterToggleResponse(after).adapter,
       preview: null,
       restartRequired: after.restartRequired,
     };
   };
 
-  return { validateSettings, snapshotEntry, restoreEntry, installDiscovered };
+  return { validateSettings: validateHarnessSettings, snapshotEntry, restoreEntry, installDiscovered };
 }

@@ -1,14 +1,11 @@
 /**
  * Harness-manager settings update transaction.
  */
-import type {
-  AdapterToggleResponse,
-  DirijenAdapterManifest,
-  ManagedAdapterSnapshot,
-  PluginSettingsSchema,
-} from '@dirijen/web-sdk';
-import { executeHookedOperation, HttpError, validatePluginSettings } from '@dirijen/web-sdk/server';
+import type { AdapterToggleResponse, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
+import { executeHookedOperation, type HttpError } from '@dirijen/web-sdk/server';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
+import { entryManifest } from './entry.ts';
+import { adapterToggleResponse, toggleResult, validateHarnessSettings } from './envelope.ts';
 import type { HarnessEntry } from './shared.ts';
 
 export interface ManagerSettingsDeps {
@@ -23,15 +20,7 @@ export interface ManagerSettingsDeps {
 export function createManagerSettings(deps: ManagerSettingsDeps) {
   const { options, entryFor, persist, snapshotOf, instantiateAndSwap, cancelHookError } = deps;
 
-  const validateSettings = (
-    manifest: DirijenAdapterManifest | null,
-    raw: Record<string, unknown> | undefined,
-  ): Record<string, unknown> => {
-    const schema: PluginSettingsSchema | null = manifest?.settingsSchema ?? null;
-    const validated = validatePluginSettings(schema ?? undefined, raw ?? {});
-    if (!validated.ok) throw new HttpError(400, 'INVALID_BODY', validated.problems.join('; '));
-    return validated.value;
-  };
+  const validateSettings = validateHarnessSettings;
 
   const updateSettings = async (
     id: string,
@@ -46,31 +35,25 @@ export function createManagerSettings(deps: ManagerSettingsDeps) {
       input: { adapterId: id, settings },
       async run(resolved) {
         const target = entryFor(resolved.adapterId);
-        const validated = validateSettings(target.manifest, resolved.settings);
+        const validated = validateSettings(entryManifest(target), resolved.settings);
         const previousRecord = target.record;
         target.record = { ...target.record, settings: validated };
         if (target.record.enabled) {
           const swapped = await instantiateAndSwap(target);
           if (!swapped) {
             // Keep the running adapter and last known-good settings intact if reload fails.
-            target.record = { ...previousRecord, lastError: target.error };
+            target.record = { ...previousRecord, lastError: target.record.lastError };
             persist(target.record);
             const snapshot = await snapshotOf(target);
-            return {
-              result: snapshot,
-              afterPayload: { adapter: snapshot, restartRequired: false as const },
-            };
+            return toggleResult(snapshot);
           }
         }
         persist(target.record);
         const snapshot = await snapshotOf(target);
-        return {
-          result: snapshot,
-          afterPayload: { adapter: snapshot, restartRequired: false as const },
-        };
+        return toggleResult(snapshot);
       },
     });
-    return { adapter: after.adapter as ManagedAdapterSnapshot, restartRequired: after.restartRequired };
+    return adapterToggleResponse(after);
   };
 
   return { validateSettings, updateSettings };

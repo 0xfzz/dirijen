@@ -332,11 +332,13 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'hi busy', onBusy: 'queue' })),
     );
     assert.equal(pQueued.status, 202);
+    assert.equal(((await pQueued.json()) as { queued?: boolean }).queued, true);
     promptDelayMs = 0;
     const pImmediate = await wireNoHarn(
       new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'hi fast', onBusy: 'queue' })),
     );
     assert.equal(pImmediate.status, 202);
+    assert.equal(((await pImmediate.json()) as { queued?: boolean }).queued, undefined);
     promptDelayMs = 20;
     // Empty search query error branch (session-files line 37)
     assert.equal(

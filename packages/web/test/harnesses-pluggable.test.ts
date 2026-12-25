@@ -655,7 +655,10 @@ test('discoverHarnesses skips builtin adapter-* packages without a manifest', as
   );
   await writeFile(join(validDir, 'src', 'index.ts'), 'export const createAdapter = () => null;\n');
 
-  const discovered = await discoverHarnesses([], { cwd: fakeRoot });
+  const discovered = await discoverHarnesses([], {
+    cwd: fakeRoot,
+    builtinAdapterDirs: [join(fakeRoot, 'packages')],
+  });
   const builtins = discovered.filter((entry) => entry.source === 'builtin');
   assert.deepEqual(
     builtins.map((entry) => entry.id),

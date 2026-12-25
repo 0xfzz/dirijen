@@ -2,7 +2,7 @@
  * DIRECT + MODELED — exercises `packages/web/src/server/routes/session-schemas.ts`
  * directly (`nonBlankString`, `createSessionSchema`, `setModelSchema`,
  * `promptSchema`, `steerSchema`, `sessionViewQuerySchema`,
- * `recallPreviewSchema`, `parseDraftReferences`, `parseOptionalBoolQuery`).
+ * `recallPreviewInputSchema`, `parseDraftReferences`, `parseOptionalBoolQuery`).
  *
  * MODELED — mirrors the session, control, recall, pane and workspace HTTP
  * routes:
@@ -97,7 +97,7 @@ import {
   parseDraftReferences,
   parseOptionalBoolQuery,
   promptSchema,
-  recallPreviewSchema,
+  recallPreviewInputSchema,
   sessionViewQuerySchema,
   setModelSchema,
   steerSchema,
@@ -234,11 +234,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const busyBad = v.safeParse(promptSchema, { text: 'hi', onBusy: 'bogus' });
     const viewOk = v.safeParse(sessionViewQuerySchema, { view: 'adaptive' });
     const viewBad = v.safeParse(sessionViewQuerySchema, { view: 'raw' });
-    const scopeOk = v.safeParse(recallPreviewSchema, { scope: 'repo' });
-    const scopeBad = v.safeParse(recallPreviewSchema, { scope: 'global' });
-    const posOk = v.safeParse(recallPreviewSchema, { maxTokens: 0.1 });
-    const zero = v.safeParse(recallPreviewSchema, { maxTokens: 0 });
-    const inf = v.safeParse(recallPreviewSchema, { maxSessions: Infinity });
+    const scopeOk = v.safeParse(recallPreviewInputSchema, { scope: 'repo' });
+    const scopeBad = v.safeParse(recallPreviewInputSchema, { scope: 'global' });
+    const posOk = v.safeParse(recallPreviewInputSchema, { maxTokens: 0.1 });
+    const zero = v.safeParse(recallPreviewInputSchema, { maxTokens: 0 });
+    const inf = v.safeParse(recallPreviewInputSchema, { maxSessions: Infinity });
     return (
       busyOk.success &&
       !busyBad.success &&

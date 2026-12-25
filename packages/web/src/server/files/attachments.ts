@@ -1,5 +1,5 @@
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readJsonFile } from '@dirijen/platform';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
@@ -18,6 +18,7 @@ import {
 import * as v from 'valibot';
 import { HttpError } from '../http.ts';
 import { openWebDatabase, type WebDatabase } from '../state/sqlite-db.ts';
+import { resolveWithinAnyRoot } from './files-policy.ts';
 
 /** 20 MiB per uploaded file — ample for screenshots, PDFs, and code files without unbounded RAM. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -47,6 +48,8 @@ export interface StoredAttachment {
   size: number;
   filePath: string;
   createdAt: number;
+  /** Explicit workspace storage root when staged outside the default stateDir/attachments root. */
+  workspaceRoot?: string;
 }
 
 const LegacyStoredAttachmentSchema = v.object({
@@ -56,7 +59,27 @@ const LegacyStoredAttachmentSchema = v.object({
   size: v.number(),
   filePath: v.string(),
   createdAt: v.exactOptional(v.number()),
+  workspaceRoot: v.exactOptional(v.string()),
 });
+
+/**
+ * Attachment metadata repository port. SQLite is the authoritative
+ * implementation whenever a database exists; the in-memory variant is only a
+ * fallback for ephemeral attachment stores without a state directory.
+ */
+export interface AttachmentRecordRepository {
+  get(id: string): StoredAttachment | undefined;
+  list(): StoredAttachment[];
+  put(record: StoredAttachment): void;
+  delete(id: string): void;
+}
+
+export interface AttachmentStoreOptions {
+  readonly now?: () => number;
+  readonly randomUUID?: () => string;
+  /** Override persistence (tests); defaults to SQLite when a DB exists. */
+  readonly repository?: AttachmentRecordRepository;
+}
 
 export interface AttachmentStore {
   stage(input: {
@@ -107,43 +130,122 @@ function basenameFromUri(uri: string): string {
   }
 }
 
+interface AttachmentRow {
+  id: string;
+  name: string;
+  media_type: string;
+  size: number;
+  file_path: string;
+  created_at: number;
+  workspace_root?: string | null;
+}
+
+const AttachmentRowSchema = v.object({
+  id: v.string(),
+  name: v.string(),
+  media_type: v.string(),
+  size: v.number(),
+  file_path: v.string(),
+  created_at: v.number(),
+  workspace_root: v.optional(v.nullable(v.string())),
+});
+
+function decodeAttachmentRow(row: unknown): StoredAttachment | undefined {
+  const parsed = v.safeParse(AttachmentRowSchema, row);
+  if (!parsed.success) return undefined;
+  const value = parsed.output;
+  return {
+    id: value.id,
+    name: value.name,
+    mediaType: value.media_type,
+    size: value.size,
+    filePath: value.file_path,
+    createdAt: value.created_at,
+    ...(typeof value.workspace_root === 'string' && value.workspace_root !== ''
+      ? { workspaceRoot: value.workspace_root }
+      : {}),
+  };
+}
+
+function createSqliteAttachmentRepository(db: WebDatabase['db']): AttachmentRecordRepository {
+  const listStmt = db.prepare('SELECT * FROM attachments');
+  const getStmt = db.prepare('SELECT * FROM attachments WHERE id = ?');
+  const putStmt = db.prepare(
+    `INSERT OR REPLACE INTO attachments
+       (id, name, media_type, size, file_path, created_at, workspace_root)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const deleteStmt = db.prepare('DELETE FROM attachments WHERE id = ?');
+
+  return {
+    get(id) {
+      const row = getStmt.get(id) as AttachmentRow | undefined;
+      return row === undefined ? undefined : decodeAttachmentRow(row);
+    },
+    list() {
+      const rows = listStmt.all() as AttachmentRow[] | undefined;
+      const out: StoredAttachment[] = [];
+      for (const row of rows ?? []) {
+        const decoded = decodeAttachmentRow(row);
+        if (decoded !== undefined) out.push(decoded);
+      }
+      return out;
+    },
+    put(record) {
+      putStmt.run(
+        record.id,
+        record.name,
+        record.mediaType,
+        record.size,
+        record.filePath,
+        record.createdAt,
+        record.workspaceRoot ?? null,
+      );
+    },
+    delete(id) {
+      deleteStmt.run(id);
+    },
+  };
+}
+
+function createMemoryAttachmentRepository(): AttachmentRecordRepository {
+  const records = new Map<string, StoredAttachment>();
+  return {
+    get: (id) => records.get(id),
+    list: () => [...records.values()],
+    put: (record) => {
+      records.set(record.id, record);
+    },
+    delete: (id) => {
+      records.delete(id);
+    },
+  };
+}
+
 export async function createAttachmentStore(
   stateDir?: string,
   injectedDb?: WebDatabase,
   fs: FileSystem = nodeFileSystem,
+  options: AttachmentStoreOptions = {},
 ): Promise<AttachmentStore> {
+  const now = options.now ?? Date.now;
+  const generateId = options.randomUUID ?? (() => crypto.randomUUID());
   const ownedTmp = stateDir === undefined;
   const dir = stateDir
     ? join(stateDir, 'attachments')
     : await fs.mkdtemp(join(tmpdir(), 'dirijen-web-attachments-'));
   const resolvedRoot = resolve(dir);
   const legacyIndexFile = join(resolvedRoot, 'index.json');
-  const records = new Map<string, StoredAttachment>();
 
   await fs.mkdir(resolvedRoot, { recursive: true, mode: 0o700 });
   const webDb = injectedDb ?? (stateDir ? await openWebDatabase(stateDir, true) : null);
+  const repository =
+    options.repository ??
+    (webDb ? createSqliteAttachmentRepository(webDb.db) : createMemoryAttachmentRepository());
 
   if (webDb) {
-    const rows = webDb.db.prepare('SELECT * FROM attachments').all() as Array<{
-      id: string;
-      name: string;
-      media_type: string;
-      size: number;
-      file_path: string;
-      created_at: number;
-    }>;
-    if (rows.length > 0) {
-      for (const row of rows) {
-        records.set(row.id, {
-          id: row.id,
-          name: row.name,
-          mediaType: row.media_type,
-          size: row.size,
-          filePath: row.file_path,
-          createdAt: row.created_at,
-        });
-      }
-    } else if (stateDir) {
+    const rows = repository.list();
+    if (rows.length === 0 && stateDir) {
       // One-time import from legacy `attachments/index.json`
       try {
         const saved = await readJsonFile(legacyIndexFile, (value) => {
@@ -155,16 +257,11 @@ export async function createAttachmentStore(
           }
           return decoded;
         });
-        const insertStmt = webDb.db.prepare(
-          `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        );
         webDb.db.exec('BEGIN IMMEDIATE;');
         try {
           for (const item of saved) {
-            const createdAt = item.createdAt ?? Date.now();
-            records.set(item.id, { ...item, createdAt });
-            insertStmt.run(item.id, item.name, item.mediaType, item.size, item.filePath, createdAt);
+            const createdAt = item.createdAt ?? now();
+            repository.put({ ...item, createdAt });
           }
           webDb.db.exec('COMMIT;');
         } catch (err) {
@@ -177,40 +274,16 @@ export async function createAttachmentStore(
     }
   }
 
-  const persistRecord = (record: StoredAttachment): void => {
-    if (!webDb) return;
-    webDb.db
-      .prepare(
-        `INSERT OR REPLACE INTO attachments (id, name, media_type, size, file_path, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(record.id, record.name, record.mediaType, record.size, record.filePath, record.createdAt);
+  const ensureContained = (filePath: string, allowedRoots: readonly string[]): string => {
+    const contained = resolveWithinAnyRoot(allowedRoots, filePath);
+    if (contained === null) {
+      throw new HttpError(403, 'FORBIDDEN', 'attachment path escapes storage root');
+    }
+    return contained;
   };
 
-  const deleteRecord = (id: string): void => {
-    if (!webDb) return;
-    webDb.db.prepare('DELETE FROM attachments WHERE id = ?').run(id);
-  };
-
-  const ensureContained = (filePath: string): string => {
-    const resolvedPath = resolve(filePath);
-    if (resolvedPath.startsWith(`${resolvedRoot}${sep}`)) {
-      return resolvedPath;
-    }
-    const parentDir = dirname(resolvedPath);
-    const grandParentDir = dirname(parentDir);
-    const leaf = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 1];
-    const parent = ATTACHMENT_WORKSPACE_SEGMENTS[ATTACHMENT_WORKSPACE_SEGMENTS.length - 2];
-    if (
-      leaf !== undefined &&
-      parent !== undefined &&
-      basename(parentDir) === leaf &&
-      basename(grandParentDir) === parent
-    ) {
-      return resolvedPath;
-    }
-    throw new HttpError(403, 'FORBIDDEN', 'attachment path escapes storage root');
-  };
+  const rootsForRecord = (record: StoredAttachment): readonly string[] =>
+    record.workspaceRoot !== undefined ? [resolvedRoot, record.workspaceRoot] : [resolvedRoot];
 
   return {
     async stage(input) {
@@ -223,14 +296,15 @@ export async function createAttachmentStore(
       const mediaType = resolveAttachmentMediaType(input.mediaType, input.name);
       const name = sanitizeDisplayName(input.name, mediaType);
       const storageName = sanitizeStorageFileName(name, mediaType);
-      const id = `att_${crypto.randomUUID()}`;
+      const id = `att_${generateId()}`;
       const cwdRoot = input.cwd && input.cwd.trim() !== '' ? resolve(input.cwd) : undefined;
       const targetRoot =
         cwdRoot !== undefined ? resolve(cwdRoot, ...ATTACHMENT_WORKSPACE_SEGMENTS) : resolvedRoot;
       if (targetRoot !== resolvedRoot) {
         await fs.mkdir(targetRoot, { recursive: true, mode: 0o700 });
       }
-      const filePath = ensureContained(join(targetRoot, `${id}-${storageName}`));
+      const allowedRoots = targetRoot === resolvedRoot ? [resolvedRoot] : [resolvedRoot, targetRoot];
+      const filePath = ensureContained(join(targetRoot, `${id}-${storageName}`), allowedRoots);
       const workspacePath =
         cwdRoot !== undefined ? normalizeWorkspaceAttachmentPath(relative(cwdRoot, filePath)) : null;
 
@@ -241,10 +315,17 @@ export async function createAttachmentStore(
         mediaType,
         size: input.data.length,
         filePath,
-        createdAt: Date.now(),
+        createdAt: now(),
+        ...(targetRoot !== resolvedRoot ? { workspaceRoot: targetRoot } : {}),
       };
-      records.set(id, record);
-      persistRecord(record);
+      try {
+        repository.put(record);
+      } catch (error) {
+        // Keep disk and metadata consistent: never leave an untracked file
+        // behind when the authoritative record write fails.
+        await fs.unlink(filePath).catch(() => {});
+        throw error;
+      }
 
       return {
         id,
@@ -261,11 +342,11 @@ export async function createAttachmentStore(
       if (!VALID_ID_RE.test(id)) {
         throw new HttpError(404, 'NOT_FOUND', `no attachment '${id}'`);
       }
-      const record = records.get(id);
+      const record = repository.get(id);
       if (!record) {
         throw new HttpError(404, 'NOT_FOUND', `no attachment '${id}'`);
       }
-      const safePath = ensureContained(record.filePath);
+      const safePath = ensureContained(record.filePath, rootsForRecord(record));
       try {
         const bytes = await fs.readFile(safePath);
         return { record, bytes };
@@ -276,12 +357,11 @@ export async function createAttachmentStore(
 
     async remove(id) {
       if (!VALID_ID_RE.test(id)) return;
-      const record = records.get(id);
+      const record = repository.get(id);
       if (!record) return;
-      records.delete(id);
-      const safePath = ensureContained(record.filePath);
+      const safePath = ensureContained(record.filePath, rootsForRecord(record));
+      repository.delete(id);
       await fs.unlink(safePath).catch(() => {});
-      deleteRecord(id);
     },
 
     async resolvePromptInputs(inputs) {
@@ -297,11 +377,11 @@ export async function createAttachmentStore(
           if (!VALID_ID_RE.test(id)) {
             throw new HttpError(404, 'NOT_FOUND', `unknown attachment '${id}'`);
           }
-          const rec = records.get(id);
+          const rec = repository.get(id);
           if (!rec) {
             throw new HttpError(404, 'NOT_FOUND', `unknown attachment '${id}'`);
           }
-          const safePath = ensureContained(rec.filePath);
+          const safePath = ensureContained(rec.filePath, rootsForRecord(rec));
           const name = typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : rec.name;
           const mediaType =
             typeof raw.mediaType === 'string' && raw.mediaType.trim() !== ''

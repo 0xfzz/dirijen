@@ -12,12 +12,18 @@
  */
 
 import { join, resolve } from 'node:path';
-import { nodeFileSystem } from '@dirijen/platform/fs';
-import { assetMimeTypeFor, type DirijenPluginManifest, hasGrantedCapability } from '@dirijen/web-sdk';
-import { type PluginKvScope, resolvePluginOrder } from '@dirijen/web-sdk/server';
+import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
+import { assetMimeTypeFor, hasGrantedCapability } from '@dirijen/web-sdk';
+import {
+  PLUGIN_DIST_DIR,
+  type PluginKvScope,
+  pluginDistAssetPathFromUrl,
+  resolvePluginOrder,
+} from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 import { readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
 import { HttpError } from '../http.ts';
+import { binaryResponseHeaders } from '../http-response.ts';
 import { layerForSource, readPluginManifest } from '../plugins/discovery.ts';
 import type { PluginManager } from '../plugins/manager.ts';
 import {
@@ -25,18 +31,16 @@ import {
   type PluginStoragePort,
   userPluginsDirFromSources,
 } from '../plugins/storage.ts';
+import { parseBoolQuery } from '../query.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
+import { trimmedNonEmptyString } from '../schema-primitives.ts';
 import { SECURITY_RESPONSE_HEADERS } from '../security-headers.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 
 const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 
-const installSchema = v.object({
-  path: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-  ),
+const pluginInstallSchema = v.object({
+  path: trimmedNonEmptyString,
   overwrite: v.optional(v.boolean()),
   preview: v.optional(v.boolean()),
 });
@@ -45,7 +49,7 @@ const reorderSchema = v.object({
   order: v.array(v.string()),
 });
 
-const settingsSchema = v.object({
+const pluginSettingsBodySchema = v.object({
   settings: v.record(v.string(), v.unknown()),
 });
 
@@ -66,12 +70,7 @@ function parseKvScope(raw: string | undefined): PluginKvScope {
 
 const kvPutSchema = v.object({
   scope: v.optional(v.string()),
-  key: v.pipe(
-    v.string(),
-    v.transform((s) => s.trim()),
-    v.minLength(1),
-    v.maxLength(KV_MAX_KEY_LEN),
-  ),
+  key: v.pipe(trimmedNonEmptyString, v.maxLength(KV_MAX_KEY_LEN)),
   value: v.unknown(),
 });
 
@@ -84,16 +83,23 @@ function contentSecurityForPlugin(): Record<string, string> {
   return { ...SECURITY_RESPONSE_HEADERS, 'cache-control': 'no-store' };
 }
 
-async function computePluginAssetRev(plugin: {
-  readonly sourcePath: string;
-  readonly loadOrder: number;
-  readonly clientUrl?: string;
-  readonly stylesUrl?: string;
-}): Promise<string | undefined> {
+async function computePluginAssetRev(
+  plugin: {
+    readonly id: string;
+    readonly sourcePath: string;
+    readonly loadOrder: number;
+    readonly clientUrl?: string;
+    readonly stylesUrl?: string;
+  },
+  fs: FileSystem,
+): Promise<string | undefined> {
   if (plugin.clientUrl === undefined && plugin.stylesUrl === undefined) return undefined;
   const parts: string[] = [String(plugin.loadOrder)];
-  for (const rel of ['dist/client.js', 'dist/styles.css']) {
-    const info = await nodeFileSystem.stat(join(plugin.sourcePath, rel)).catch(() => null);
+  for (const url of [plugin.clientUrl, plugin.stylesUrl]) {
+    const rel = pluginDistAssetPathFromUrl(plugin.id, url);
+    if (rel === null) continue;
+    const target = join(plugin.sourcePath, PLUGIN_DIST_DIR, ...rel.split('/'));
+    const info = await fs.stat(target).catch(() => null);
     if (info !== null) {
       parts.push(`${Math.trunc(info.mtimeMs)}-${info.size}`);
     }
@@ -104,6 +110,8 @@ async function computePluginAssetRev(plugin: {
 export interface PluginRoutesOptions {
   /** Install/uninstall storage; defaults to the user-tier source directory. */
   readonly storage?: PluginStoragePort;
+  /** Injectable filesystem port; defaults to the platform binding / wire fs. */
+  readonly fs?: FileSystem;
 }
 
 export function createPluginRoutesModule(
@@ -113,7 +121,8 @@ export function createPluginRoutesModule(
   const storage = options.storage ?? createFsPluginStorage(userPluginsDirFromSources(manager.sources));
   return {
     name: 'plugins',
-    register(app) {
+    register(app, services) {
+      const fs = options.fs ?? services.fs ?? nodeFileSystem;
       app.get('/api/plugins', (c) => {
         const q = parseQuery(c, listQuerySchema);
         const plugins = manager.list();
@@ -122,13 +131,13 @@ export function createPluginRoutesModule(
       });
 
       app.get('/api/plugins/bootstrap', async (c) => {
-        const querySafe = c.req.query('safeMode') === '1' || c.req.query('safeMode') === 'true';
+        const querySafe = parseBoolQuery(c.req.query('safeMode'), 'safeMode');
         const effectiveSafeMode = manager.safeMode || querySafe;
         const active = manager.manager.activeClientPlugins();
         const visible = effectiveSafeMode ? active.filter((p) => p.layer === 'builtin') : active;
         const plugins = await Promise.all(
           visible.map(async (p) => {
-            const rev = await computePluginAssetRev(p);
+            const rev = await computePluginAssetRev(p, fs);
             return {
               id: p.id,
               layer: p.layer,
@@ -145,9 +154,9 @@ export function createPluginRoutesModule(
       });
 
       app.post('/api/plugins/install', async (c) => {
-        const body = await parseJsonBody(c, installSchema);
-        const source = resolve(body.path);
-        const info = await nodeFileSystem.stat(source).catch(() => null);
+        const body = await parseJsonBody(c, pluginInstallSchema);
+        const source = resolve(manager.cwd, body.path);
+        const info = await fs.stat(source).catch(() => null);
         if (!info?.isDirectory()) {
           throw new HttpError(400, 'INVALID_BODY', `plugin path is not a directory: ${source}`);
         }
@@ -159,7 +168,7 @@ export function createPluginRoutesModule(
         const manifestPreview = {
           id: manifest.id,
           displayName: manifest.displayName,
-          version: (manifest as DirijenPluginManifest & { version?: string }).version ?? '0.0.0',
+          version: manifest.version ?? '0.0.0',
           capabilities: manifest.capabilities ?? [],
           requires: manifest.requires ?? [],
           settingsSchema: manifest.settingsSchema ?? null,
@@ -289,7 +298,7 @@ export function createPluginRoutesModule(
           await manager.manager.disable(id);
           snapshot = await manager.manager.enable(id);
         }
-        const rev = await computePluginAssetRev(snapshot);
+        const rev = await computePluginAssetRev(snapshot, fs);
         const after = await runAfterHook(manager.hooks, 'plugin.afterReload', {
           plugin: snapshot,
           ...(rev !== undefined ? { rev } : {}),
@@ -304,7 +313,7 @@ export function createPluginRoutesModule(
       });
 
       app.patch('/api/plugins/:id/settings', async (c) => {
-        const body = await parseJsonBody(c, settingsSchema);
+        const body = await parseJsonBody(c, pluginSettingsBodySchema);
         const id = c.req.param('id');
         manager.manager.get(id);
         const before = await runBeforeHook(
@@ -345,8 +354,7 @@ export function createPluginRoutesModule(
 
       const requireKvCap = (id: string): void => {
         const plugin = manager.manager.get(id);
-        const granted = plugin.grantedCaps;
-        if (!hasGrantedCapability(granted, 'storage:kv') && !hasGrantedCapability(granted, 'wire:routes')) {
+        if (!hasGrantedCapability(plugin.grantedCaps, 'storage:kv')) {
           throw new HttpError(
             403,
             'CAPABILITY_DENIED',
@@ -417,18 +425,22 @@ export function createPluginRoutesModule(
           throw new HttpError(404, 'NOT_FOUND', 'asset path is not allowed');
         }
 
-        const distRoot = resolve(plugin.sourcePath, 'dist');
+        const distRoot = resolve(plugin.sourcePath, PLUGIN_DIST_DIR);
         const target = join(distRoot, ...segments);
 
-        const read = await readBoundedFile(target, MAX_ASSET_BYTES);
+        const read = await readBoundedFile(target, MAX_ASSET_BYTES, undefined, fs);
         if (!read.ok) throw new HttpError(404, 'NOT_FOUND', 'asset not found');
 
         const type = assetMimeTypeFor(target);
-        return c.body(new Uint8Array(read.buffer), 200, {
-          ...contentSecurityForPlugin(),
-          'content-type': type,
-          'content-length': String(read.buffer.length),
-        });
+        return c.body(
+          new Uint8Array(read.buffer),
+          200,
+          binaryResponseHeaders({
+            contentType: type,
+            contentLength: read.buffer.length,
+            headers: contentSecurityForPlugin(),
+          }),
+        );
       });
 
       // Mounted after host control-plane routes so `/api/plugins/*` control
