@@ -26,9 +26,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PACKAGES = [
@@ -114,9 +113,12 @@ function runPackage(name, thresholds) {
 
   const failures = [];
   for (const row of srcRows) {
-    if (row.lines !== null && row.lines < thresholds.lines) failures.push(`${row.file}: lines ${row.lines}% < ${thresholds.lines}%`);
-    if (row.funcs !== null && row.funcs < thresholds.funcs) failures.push(`${row.file}: funcs ${row.funcs}% < ${thresholds.funcs}%`);
-    if (row.branches !== null && row.branches < thresholds.branches) failures.push(`${row.file}: branches ${row.branches}% < ${thresholds.branches}%`);
+    if (row.lines !== null && row.lines < thresholds.lines)
+      failures.push(`${row.file}: lines ${row.lines}% < ${thresholds.lines}%`);
+    if (row.funcs !== null && row.funcs < thresholds.funcs)
+      failures.push(`${row.file}: funcs ${row.funcs}% < ${thresholds.funcs}%`);
+    if (row.branches !== null && row.branches < thresholds.branches)
+      failures.push(`${row.file}: branches ${row.branches}% < ${thresholds.branches}%`);
   }
   if (result.status !== 0) failures.push(`bun test exited ${result.status ?? 'signal'} for ${name}`);
 
@@ -126,7 +128,10 @@ function runPackage(name, thresholds) {
     `All files: funcs=${fmt(allRow?.funcs)} lines=${fmt(allRow?.lines)} branches=${fmt(allRow?.branches)} (src files: ${srcRows.length})`,
   );
   const worst = [...srcRows].sort((a, b) => (a.lines ?? 101) - (b.lines ?? 101)).slice(0, 5);
-  for (const row of worst) console.log(`  worst ${row.file}: lines=${fmt(row.lines)} funcs=${fmt(row.funcs)} branches=${fmt(row.branches)}`);
+  for (const row of worst)
+    console.log(
+      `  worst ${row.file}: lines=${fmt(row.lines)} funcs=${fmt(row.funcs)} branches=${fmt(row.branches)}`,
+    );
   if (failures.length > 0) {
     console.log(`  BELOW THRESHOLD (${failures.length}):`);
     for (const failure of failures.slice(0, 20)) console.log(`    ${failure}`);
@@ -138,7 +143,9 @@ function runPackage(name, thresholds) {
 }
 
 const { packages, thresholds } = parseArgs(process.argv.slice(2));
-console.log(`coverage-strict: packages=${packages.join(', ')} lines>=${thresholds.lines} funcs>=${thresholds.funcs} branches>=${thresholds.branches}`);
+console.log(
+  `coverage-strict: packages=${packages.join(', ')} lines>=${thresholds.lines} funcs>=${thresholds.funcs} branches>=${thresholds.branches}`,
+);
 let ok = true;
 for (const name of packages) {
   if (!runPackage(name, thresholds)) ok = false;

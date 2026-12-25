@@ -14,6 +14,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lineNumberAt, stripSourceComments } from './lib/source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGES_ROOT = join(ROOT, 'packages');
@@ -139,89 +140,6 @@ async function walkFiles(
   return nested.flat();
 }
 
-/**
- * Remove comments while preserving newlines and string/template contents so
- * line numbers stay accurate and URL/regex literals are not mistaken for
- * comments. CSS only needs block comments stripped.
- */
-function stripComments(source: string, css = false): string {
-  if (css) {
-    return source.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, ' '));
-  }
-
-  let out = '';
-  let i = 0;
-  let state: 'normal' | 'single' | 'double' | 'template' | 'line' | 'block' = 'normal';
-  while (i < source.length) {
-    const ch = source[i] ?? '';
-    const next = source[i + 1] ?? '';
-    if (state === 'normal') {
-      if (ch === '/' && next === '/') {
-        state = 'line';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      if (ch === '/' && next === '*') {
-        state = 'block';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      if (ch === "'") state = 'single';
-      else if (ch === '"') state = 'double';
-      else if (ch === '`') state = 'template';
-      out += ch;
-      i += 1;
-      continue;
-    }
-    if (state === 'line') {
-      if (ch === '\n') {
-        state = 'normal';
-        out += '\n';
-      } else {
-        out += ' ';
-      }
-      i += 1;
-      continue;
-    }
-    if (state === 'block') {
-      if (ch === '*' && next === '/') {
-        state = 'normal';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      out += ch === '\n' ? '\n' : ' ';
-      i += 1;
-      continue;
-    }
-    // String or template literal: preserve contents, respect escapes.
-    out += ch;
-    if (ch === '\\') {
-      const escaped = source[i + 1];
-      if (escaped !== undefined) {
-        out += escaped;
-        i += 2;
-        continue;
-      }
-    }
-    if (
-      (state === 'single' && ch === "'") ||
-      (state === 'double' && ch === '"') ||
-      (state === 'template' && ch === '`')
-    ) {
-      state = 'normal';
-    }
-    i += 1;
-  }
-  return out;
-}
-
-function lineAt(source: string, index: number): number {
-  return source.slice(0, index).split('\n').length;
-}
-
 async function loadWorkspace() {
   const packageEntries = await readDirectory(PACKAGES_ROOT);
   const isolatedPackages: IsolatedPackage[] = [];
@@ -240,14 +158,12 @@ async function loadWorkspace() {
     if (isConcreteAdapter) {
       const adapterManifest = await readJson<AdapterManifest>(
         join(PACKAGES_ROOT, entry.name, 'dirijen.adapter.json'),
-      ).catch(() => ({} as AdapterManifest));
+      ).catch(() => ({}) as AdapterManifest);
       concreteAdapters.push({
         dir: entry.name,
         name: manifest.name,
         adapterId: entry.name.slice(CONCRETE_ADAPTER_DIR_PREFIX.length),
-        ...(adapterManifest.displayName === undefined
-          ? {}
-          : { displayName: adapterManifest.displayName }),
+        ...(adapterManifest.displayName === undefined ? {} : { displayName: adapterManifest.displayName }),
       });
       continue;
     }
@@ -258,7 +174,9 @@ async function loadWorkspace() {
   const plugins: { dir: string; id: string; name: string; displayName?: string }[] = [];
   for (const entry of pluginEntries) {
     if (!entry.isDirectory()) continue;
-    const pluginManifest = await readJson<PluginManifest>(join(PLUGINS_ROOT, entry.name, 'dirijen.plugin.json'));
+    const pluginManifest = await readJson<PluginManifest>(
+      join(PLUGINS_ROOT, entry.name, 'dirijen.plugin.json'),
+    );
     const packageManifest = await readJson<Manifest>(join(PLUGINS_ROOT, entry.name, 'package.json'));
     if (!pluginManifest.id || !packageManifest.name) continue;
     plugins.push({
@@ -276,9 +194,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function scanManifests(
-  workspace: Awaited<ReturnType<typeof loadWorkspace>>,
-): Promise<string[]> {
+async function scanManifests(workspace: Awaited<ReturnType<typeof loadWorkspace>>): Promise<string[]> {
   const offenders: string[] = [];
   const concretePackageNames = new Map<string, string>();
   for (const adapter of workspace.concreteAdapters) {
@@ -328,9 +244,7 @@ async function scanManifests(
   return offenders;
 }
 
-async function scanSource(
-  workspace: Awaited<ReturnType<typeof loadWorkspace>>,
-): Promise<string[]> {
+async function scanSource(workspace: Awaited<ReturnType<typeof loadWorkspace>>): Promise<string[]> {
   const offenders: string[] = [];
   const adapterPackageNames = workspace.concreteAdapters.map((adapter) => adapter.name);
   const adapterDirs = workspace.concreteAdapters.map((adapter) => adapter.dir);
@@ -338,19 +252,14 @@ async function scanSource(
   const pluginIds = workspace.plugins.map((plugin) => plugin.id);
   const pluginPackageNames = workspace.plugins.map((plugin) => plugin.name);
 
-  const importPattern =
-    /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)['"]([^'"]+)['"]/g;
+  const importPattern = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)['"]([^'"]+)['"]/g;
   const adapterBranchPatterns = adapterIds.map(
     (id) => new RegExp(`\\badapter\\.id\\s*(?:===?|!==?)\\s*['"\`]${escapeRegExp(id)}['"\`]`),
   );
-  const pluginLiteralPatterns = pluginIds.map(
-    (id) => new RegExp(`['"\`]${escapeRegExp(id)}['"\`]`),
-  );
+  const pluginLiteralPatterns = pluginIds.map((id) => new RegExp(`['"\`]${escapeRegExp(id)}['"\`]`));
   const pluginPathPatterns = workspace.plugins.map((plugin) => ({
     label: plugin.id,
-    pattern: new RegExp(
-      `(?:^|[/\\\\])plugins[/\\\\]${escapeRegExp(plugin.dir)}(?=[/\\\\'"\u0060]|$)`,
-    ),
+    pattern: new RegExp(`(?:^|[/\\\\])plugins[/\\\\]${escapeRegExp(plugin.dir)}(?=[/\\\\'"\u0060]|$)`),
   }));
   const pluginDisplayPatterns = workspace.plugins
     .filter((plugin) => plugin.displayName !== undefined)
@@ -362,9 +271,7 @@ async function scanSource(
     .filter((adapter) => adapter.displayName !== undefined)
     .map((adapter) => ({
       id: adapter.adapterId,
-      pattern: new RegExp(
-        `(?:^|[^A-Za-z0-9])${escapeRegExp(adapter.displayName ?? '')}(?:[^A-Za-z0-9]|$)`,
-      ),
+      pattern: new RegExp(`(?:^|[^A-Za-z0-9])${escapeRegExp(adapter.displayName ?? '')}(?:[^A-Za-z0-9]|$)`),
     }));
 
   for (const pkg of workspace.isolatedPackages) {
@@ -378,12 +285,12 @@ async function scanSource(
     for (const filePath of files) {
       const isCss = STYLE_EXTENSIONS.test(filePath);
       const raw = await readFile(filePath, 'utf8');
-      const source = stripComments(raw, isCss);
+      const source = stripSourceComments(raw, { css: isCss });
       const rel = relative(ROOT, filePath);
 
       for (const match of source.matchAll(importPattern)) {
         const spec = match[1] ?? '';
-        const line = lineAt(source, match.index ?? 0);
+        const line = lineNumberAt(source, match.index ?? 0);
         if (spec.startsWith('@dirijen/adapter-')) {
           const known = adapterPackageNames.find((name) => spec === name || spec.startsWith(`${name}/`));
           if (known || spec.startsWith('@dirijen/adapter-')) {
@@ -411,9 +318,7 @@ async function scanSource(
         const pattern = new RegExp(`['"\`]${escapeRegExp(name)}['"\`]`);
         const match = pattern.exec(source);
         if (match) {
-          offenders.push(
-            `${rel}:${lineAt(source, match.index)} references concrete package '${name}'`,
-          );
+          offenders.push(`${rel}:${lineNumberAt(source, match.index)} references concrete package '${name}'`);
         }
       }
 
@@ -421,7 +326,7 @@ async function scanSource(
         const match = pattern.exec(source);
         if (match) {
           offenders.push(
-            `${rel}:${lineAt(source, match.index)} branches on adapter id '${adapterIds[index]}'`,
+            `${rel}:${lineNumberAt(source, match.index)} branches on adapter id '${adapterIds[index]}'`,
           );
         }
       }
@@ -430,33 +335,35 @@ async function scanSource(
         const match = pattern.exec(source);
         if (match) {
           offenders.push(
-            `${rel}:${lineAt(source, match.index)} hardcodes plugin id '${pluginIds[index]}'`,
+            `${rel}:${lineNumberAt(source, match.index)} hardcodes plugin id '${pluginIds[index]}'`,
           );
         }
       }
 
       for (const plugin of workspace.plugins) {
         if (!isCss) continue;
-        const tokenPattern = new RegExp(
-          `(?:^|[^A-Za-z0-9_-])${escapeRegExp(plugin.id)}(?:[^A-Za-z0-9_-]|$)`,
-        );
+        const tokenPattern = new RegExp(`(?:^|[^A-Za-z0-9_-])${escapeRegExp(plugin.id)}(?:[^A-Za-z0-9_-]|$)`);
         const match = tokenPattern.exec(source);
         if (match) {
-          offenders.push(`${rel}:${lineAt(source, match.index)} styles plugin '${plugin.id}' in built-in CSS`);
+          offenders.push(
+            `${rel}:${lineNumberAt(source, match.index)} styles plugin '${plugin.id}' in built-in CSS`,
+          );
         }
       }
 
       for (const { id, pattern } of pluginPathPatterns) {
         const match = pattern.exec(source);
         if (match) {
-          offenders.push(`${rel}:${lineAt(source, match.index)} references plugin path 'plugins/${id}'`);
+          offenders.push(
+            `${rel}:${lineNumberAt(source, match.index)} references plugin path 'plugins/${id}'`,
+          );
         }
       }
 
       for (const { id, pattern } of pluginDisplayPatterns) {
         const match = pattern.exec(source);
         if (match) {
-          offenders.push(`${rel}:${lineAt(source, match.index)} hardcodes plugin display name '${id}'`);
+          offenders.push(`${rel}:${lineNumberAt(source, match.index)} hardcodes plugin display name '${id}'`);
         }
       }
 
@@ -464,7 +371,7 @@ async function scanSource(
         const match = pattern.exec(raw);
         if (match) {
           offenders.push(
-            `${rel}:${lineAt(raw, match.index)} names concrete harness display name for '${id}'`,
+            `${rel}:${lineNumberAt(raw, match.index)} names concrete harness display name for '${id}'`,
           );
         }
       }
@@ -476,50 +383,54 @@ async function scanSource(
 async function scanTests(workspace: Awaited<ReturnType<typeof loadWorkspace>>): Promise<string[]> {
   const offenders: string[] = [];
   const concretePackageNames = [
-    ...workspace.concreteAdapters.map((adapter) => ({ name: adapter.name, label: `adapter '${adapter.adapterId}'` })),
+    ...workspace.concreteAdapters.map((adapter) => ({
+      name: adapter.name,
+      label: `adapter '${adapter.adapterId}'`,
+    })),
     ...workspace.plugins.map((plugin) => ({ name: plugin.name, label: `plugin '${plugin.id}'` })),
   ];
   const concreteDirs = [
-    ...workspace.concreteAdapters.map((adapter) => ({ dir: adapter.dir, label: `adapter '${adapter.adapterId}'` })),
+    ...workspace.concreteAdapters.map((adapter) => ({
+      dir: adapter.dir,
+      label: `adapter '${adapter.adapterId}'`,
+    })),
     ...workspace.plugins.map((plugin) => ({ dir: plugin.dir, label: `plugin '${plugin.id}'` })),
   ];
 
   for (const pkg of workspace.isolatedPackages) {
     const testRoot = join(PACKAGES_ROOT, pkg.dir, 'test');
-    const files = await walkFiles(
-      testRoot,
-      (path) => SOURCE_EXTENSIONS.test(path),
-      { skipTests: false },
-    );
+    const files = await walkFiles(testRoot, (path) => SOURCE_EXTENSIONS.test(path), { skipTests: false });
     for (const filePath of files) {
       if (!TEST_EXTENSIONS.test(filePath)) continue;
       const raw = await readFile(filePath, 'utf8');
-      const source = stripComments(raw);
+      const source = stripSourceComments(raw);
       const rel = relative(ROOT, filePath);
 
       for (const entry of concretePackageNames) {
         const pattern = new RegExp(`['"\`]${escapeRegExp(entry.name)}(?:/[^'"\`]*)?['"\`]`);
         const match = pattern.exec(source);
         if (match) {
-          offenders.push(`${rel}:${lineAt(source, match.index)} depends on concrete ${entry.label} package '${entry.name}'`);
+          offenders.push(
+            `${rel}:${lineNumberAt(source, match.index)} depends on concrete ${entry.label} package '${entry.name}'`,
+          );
         }
       }
 
       for (const entry of concreteDirs) {
-        const pattern = new RegExp(
-          `(?:[/\\\\]|\\.\\.)${escapeRegExp(entry.dir)}(?=[/\\\\'"\u0060]|$)`,
-        );
+        const pattern = new RegExp(`(?:[/\\\\]|\\.\\.)${escapeRegExp(entry.dir)}(?=[/\\\\'"\u0060]|$)`);
         const match = pattern.exec(source);
         if (match) {
-          offenders.push(`${rel}:${lineAt(source, match.index)} reads concrete ${entry.label} directory '${entry.dir}'`);
+          offenders.push(
+            `${rel}:${lineNumberAt(source, match.index)} reads concrete ${entry.label} directory '${entry.dir}'`,
+          );
         }
-        const pluginPathPattern = new RegExp(
-          `plugins[/\\\\]${escapeRegExp(entry.dir)}(?=[/\\\\'"\u0060]|$)`,
-        );
+        const pluginPathPattern = new RegExp(`plugins[/\\\\]${escapeRegExp(entry.dir)}(?=[/\\\\'"\u0060]|$)`);
         if (entry.label.startsWith('plugin')) {
           const pluginMatch = pluginPathPattern.exec(source);
           if (pluginMatch) {
-            offenders.push(`${rel}:${lineAt(source, pluginMatch.index)} reads concrete ${entry.label} fixture path`);
+            offenders.push(
+              `${rel}:${lineNumberAt(source, pluginMatch.index)} reads concrete ${entry.label} fixture path`,
+            );
           }
         }
       }

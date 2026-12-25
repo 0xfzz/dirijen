@@ -112,11 +112,7 @@ const handleSignal = (code: number): void => {
 process.once('SIGINT', () => handleSignal(130));
 process.once('SIGTERM', () => handleSignal(143));
 
-const runTla = async (
-  file: string,
-  extraArgs: readonly string[],
-  heapMb?: number,
-): Promise<TlaResult> => {
+const runTla = async (file: string, extraArgs: readonly string[], heapMb?: number): Promise<TlaResult> => {
   // Fresh unit dir per attempt: concurrent/interrupted runs must not share cache.
   const unitDir = await mkdtemp(join(unitRoot, 'run-'));
   try {

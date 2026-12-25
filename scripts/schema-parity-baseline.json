@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "note": "Ratchet baseline of schema parity drift and duplicate schema names/fields. New parity drift, duplicate names, copies, fields, or divergences fail; removals are tolerated.",
+  "allowed": [],
+  "duplicateSchemas": {
+    "attentionOptionSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "detail",
+        "id",
+        "kind",
+        "label",
+        "severity"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "detail",
+        "id",
+        "kind",
+        "label",
+        "severity"
+      ]
+    },
+    "attentionRequestSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "behaviour",
+        "canDefer",
+        "createdAt",
+        "detail",
+        "expiresAt",
+        "generation",
+        "id",
+        "kind",
+        "meta",
+        "native",
+        "options",
+        "questions",
+        "schema",
+        "sessionId",
+        "title",
+        "url"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "behaviour",
+        "canDefer",
+        "createdAt",
+        "detail",
+        "expiresAt",
+        "generation",
+        "id",
+        "kind",
+        "meta",
+        "native",
+        "options",
+        "questions",
+        "schema",
+        "sessionId",
+        "title",
+        "url"
+      ]
+    },
+    "commandSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "description",
+        "input",
+        "name"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "description",
+        "input",
+        "name"
+      ]
+    },
+    "configOptionSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "category",
+        "choices",
+        "current",
+        "id",
+        "name",
+        "type"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "category",
+        "choices",
+        "current",
+        "id",
+        "name",
+        "type"
+      ]
+    },
+    "effortLevelSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "id",
+        "name"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-primitives.ts": [
+        "id",
+        "name"
+      ]
+    },
+    "mcpServerSpecSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "args",
+        "command",
+        "env",
+        "name",
+        "transport",
+        "url"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "args",
+        "command",
+        "env",
+        "name",
+        "transport",
+        "url"
+      ]
+    },
+    "mcpServerStatusSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "error",
+        "name",
+        "scope",
+        "source",
+        "status",
+        "target",
+        "tools",
+        "transport"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "error",
+        "name",
+        "scope",
+        "source",
+        "status",
+        "target",
+        "tools",
+        "transport"
+      ]
+    },
+    "messagePromptReferenceSchema": {
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "context",
+        "data",
+        "detail",
+        "id",
+        "kind",
+        "name",
+        "path",
+        "range",
+        "relPath",
+        "snippet",
+        "token"
+      ],
+      "packages/web/src/server/state/schemas.ts": [
+        "context",
+        "data",
+        "detail",
+        "id",
+        "kind",
+        "name",
+        "path",
+        "range",
+        "relPath",
+        "snippet",
+        "token"
+      ]
+    },
+    "modelSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "contextWindow",
+        "default",
+        "id",
+        "name"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "contextWindow",
+        "default",
+        "id",
+        "name"
+      ]
+    },
+    "paneSchema": {
+      "packages/web-sdk/src/client/runtime/wire-ui-schemas.ts": [
+        "createdAt",
+        "id",
+        "name",
+        "sessionIds",
+        "settings"
+      ],
+      "packages/web/src/server/state/schemas.ts": [
+        "createdAt",
+        "id",
+        "name",
+        "sessionIds",
+        "settings"
+      ]
+    },
+    "permissionModeSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "detail",
+        "id",
+        "name"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-primitives.ts": [
+        "detail",
+        "id",
+        "name"
+      ]
+    },
+    "promptReferenceSchema": {
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "adapterId",
+        "agentOptions",
+        "context",
+        "costTier",
+        "data",
+        "detail",
+        "excerpt",
+        "id",
+        "kind",
+        "model",
+        "name",
+        "path",
+        "profileId",
+        "range",
+        "serialized",
+        "sessionId",
+        "snippet",
+        "token"
+      ],
+      "packages/web/src/server/state/schemas.ts": [
+        "adapterId",
+        "agentOptions",
+        "context",
+        "costTier",
+        "data",
+        "detail",
+        "excerpt",
+        "id",
+        "kind",
+        "model",
+        "name",
+        "path",
+        "profileId",
+        "range",
+        "serialized",
+        "sessionId",
+        "snippet",
+        "token"
+      ]
+    },
+    "questionSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "header",
+        "id",
+        "multi",
+        "options",
+        "prompt"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "header",
+        "id",
+        "multi",
+        "options",
+        "prompt"
+      ]
+    },
+    "recallConfigSchema": {
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "exclude",
+        "include",
+        "maxSessions",
+        "maxTokens",
+        "minScore",
+        "redact",
+        "scope",
+        "timeoutMs"
+      ],
+      "packages/web/src/server/state/recall-config.ts": [
+        "exclude",
+        "include",
+        "maxSessions",
+        "maxTokens",
+        "minScore",
+        "redact",
+        "scope",
+        "timeoutMs"
+      ]
+    },
+    "recallReferenceSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "adapterId",
+        "digestHash",
+        "pointers",
+        "sessionId",
+        "source",
+        "title",
+        "tokens",
+        "truncated",
+        "updatedAt",
+        "view"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "adapterId",
+        "digestHash",
+        "pointers",
+        "sessionId",
+        "source",
+        "title",
+        "tokens",
+        "truncated",
+        "updatedAt",
+        "view"
+      ]
+    },
+    "toolFactSchema": {
+      "packages/runtime/src/store-activity-schemas.ts": [
+        "label",
+        "mono",
+        "value"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "label",
+        "mono",
+        "value"
+      ]
+    },
+    "toolFileChangeSchema": {
+      "packages/runtime/src/store-activity-schemas.ts": [
+        "addedLines",
+        "change",
+        "path",
+        "previousPath",
+        "removedLines",
+        "unified"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "addedLines",
+        "change",
+        "path",
+        "previousPath",
+        "removedLines",
+        "unified"
+      ]
+    },
+    "viewPointerSchema": {
+      "packages/runtime/src/store-validators-schemas.ts": [
+        "blockIds",
+        "endLine",
+        "projectionHeadSeq",
+        "seqRange",
+        "sessionId",
+        "source",
+        "startLine",
+        "view"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "blockIds",
+        "endLine",
+        "projectionHeadSeq",
+        "seqRange",
+        "sessionId",
+        "source",
+        "startLine",
+        "view"
+      ]
+    }
+  }
+}

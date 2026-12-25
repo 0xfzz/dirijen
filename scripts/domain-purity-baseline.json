@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "note": "Ratchet baseline of pre-existing top-level mutable let declarations in non-UI modules. Ambient-time legacy entries are shared with scripts/platform-boundary-baseline.json; new files/details/counts fail and removals are tolerated.",
+  "allowed": [
+    {
+      "rule": "top-level-let",
+      "file": "packages/coordination/src/broker/client.ts",
+      "detail": "let:requestCounter",
+      "count": 1
+    },
+    {
+      "rule": "top-level-let",
+      "file": "packages/platform/src/media.ts",
+      "detail": "let:canvasModulePromise",
+      "count": 1
+    },
+    {
+      "rule": "top-level-let",
+      "file": "packages/web/src/server/plugins/sdk-resolver.ts",
+      "detail": "let:registered",
+      "count": 1
+    }
+  ]
+}

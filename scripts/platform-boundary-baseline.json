@@ -1,0 +1,377 @@
+{
+  "version": 1,
+  "note": "Ratchet baseline of pre-existing platform-boundary violations. New files/rules/details/counts fail; removals are tolerated.",
+  "allowed": {
+    "ambient-time": {
+      "packages/acp/src/transport/turn.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/attention.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/authority.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/broker/server.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/catalog.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/host.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/journal.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/mailbox.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/participant.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/recipes/run-context.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/runs.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/service.ts": {
+        "Date.now": 2
+      },
+      "packages/coordination/src/state-store.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/watch.ts": {
+        "Date.now": 1
+      },
+      "packages/coordination/src/workspace.ts": {
+        "Date.now": 1
+      },
+      "packages/runtime/src/recall.ts": {
+        "new Date": 1
+      },
+      "packages/runtime/src/recall/context.ts": {
+        "new Date": 1
+      },
+      "packages/runtime/src/recall/pointers.ts": {
+        "new Date": 1
+      },
+      "packages/web-sdk/src/plugins/lifecycle.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/auth.ts": {
+        "Date.now": 5
+      },
+      "packages/web/src/server/auth/rate-limiter.ts": {
+        "Date.now": 2
+      },
+      "packages/web/src/server/auth/store.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/plugins/events.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/plugins/host-ports.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/plugins/scoped-db.ts": {
+        "Date.now": 3
+      },
+      "packages/web/src/server/routes/events.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/routes/system.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/state/pane-events.ts": {
+        "Date.now": 1
+      },
+      "packages/web/src/server/state/pane-service.ts": {
+        "Date.now": 2
+      },
+      "packages/web/src/server/state/workspace-service.ts": {
+        "Date.now": 2
+      },
+      "packages/web/src/server/wire.ts": {
+        "Date.now": 1
+      }
+    },
+    "bun-api": {
+      "packages/web/server.ts": {
+        "Bun": 2
+      },
+      "packages/web/src/server/plugins/sdk-resolver.ts": {
+        "Bun": 1,
+        "Bun.plugin": 2
+      },
+      "packages/web/src/server/static.ts": {
+        "Bun": 5
+      }
+    },
+    "global-access": {
+      "packages/web/server.ts": {
+        "globalThis": 1
+      },
+      "packages/web/src/server/static.ts": {
+        "globalThis": 1
+      }
+    },
+    "node-import": {
+      "packages/adapter-agy/src/agy-history.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-agy/src/agy-mcp.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-agy/src/agy-sessions.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-agy/src/agy.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-agy/src/integration-methods.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/claude-history.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/claude-mcp.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/claude-quota.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/claude-sessions.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/claude.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-claude/src/integration-methods.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-codex/src/codex-mcp.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-codex/src/codex.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-codex/src/integration-methods.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-commandcode/src/commandcode-commands.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-commandcode/src/commandcode-models.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-commandcode/src/commandcode-sessions.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-opencode/src/integration-methods.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-opencode/src/opencode-history.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-opencode/src/opencode-mcp.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-opencode/src/opencode.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-pi/src/integration-methods.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-pi/src/pi-attachments.ts": {
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/adapter-pi/src/pi-mcp.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-pi/src/pi-sessions.ts": {
+        "node:path": 1
+      },
+      "packages/adapter-pi/src/pi.ts": {
+        "node:path": 1
+      },
+      "packages/cli/src/cli.ts": {
+        "node:child_process": 1,
+        "node:path": 1
+      },
+      "packages/cli/src/cli/commands.ts": {
+        "node:path": 1
+      },
+      "packages/cli/src/cli/skills-resource.ts": {
+        "node:path": 1
+      },
+      "packages/cli/src/cli/skills.ts": {
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/cli/src/cli/wrapper-spec.ts": {
+        "node:path": 1
+      },
+      "packages/cli/src/cli/wrappers.ts": {
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/cli/src/recall-mcp.ts": {
+        "node:readline": 1
+      },
+      "packages/coordination/src/authority.ts": {
+        "node:crypto": 1
+      },
+      "packages/coordination/src/broker/client.ts": {
+        "node:net": 1,
+        "node:string_decoder": 1
+      },
+      "packages/coordination/src/broker/server.ts": {
+        "node:net": 1,
+        "node:string_decoder": 1
+      },
+      "packages/coordination/src/catalog.ts": {
+        "node:path": 1
+      },
+      "packages/coordination/src/host.ts": {
+        "node:crypto": 1,
+        "node:path": 1
+      },
+      "packages/coordination/src/ids.ts": {
+        "node:crypto": 1
+      },
+      "packages/coordination/src/io-ports.ts": {
+        "node:crypto": 1,
+        "node:os": 1
+      },
+      "packages/coordination/src/service.ts": {
+        "node:path": 1
+      },
+      "packages/coordination/src/workspace.ts": {
+        "node:crypto": 1,
+        "node:path": 1
+      },
+      "packages/exec/src/adapters/common/launch.ts": {
+        "node:path": 1
+      },
+      "packages/harness-kit/src/common/probe.ts": {
+        "node:path": 1
+      },
+      "packages/harness-kit/src/data/helpers.ts": {
+        "node:path": 1
+      },
+      "packages/harness-kit/src/data/integrations.ts": {
+        "node:path": 1
+      },
+      "packages/runtime/src/sessions/session/native-loader.ts": {
+        "node:path": 1
+      },
+      "packages/web/server.ts": {
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/web/src/server/auth/crypto.ts": {
+        "node:crypto": 1,
+        "node:util": 1
+      },
+      "packages/web/src/server/auth/store.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/builtin-tools.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/client-state.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/files/attachments.ts": {
+        "node:os": 1,
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/web/src/server/files/files-policy.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/files/files.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/git/git-panel.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/git/git-worktree.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/harnesses/assets.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/harnesses/discovery.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/harnesses/installer.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/harnesses/manager/install.ts": {
+        "node:crypto": 1
+      },
+      "packages/web/src/server/harnesses/storage.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/http-compression.ts": {
+        "node:util": 1,
+        "node:zlib": 1
+      },
+      "packages/web/src/server/module-resolver.ts": {
+        "node:module": 1,
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/web/src/server/plugins/discovery.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/plugins/host-ports.ts": {
+        "node:child_process": 1,
+        "node:crypto": 1,
+        "node:net": 1,
+        "node:os": 1,
+        "node:path": 1
+      },
+      "packages/web/src/server/plugins/host-resources.ts": {
+        "node:path": 1,
+        "node:url": 1
+      },
+      "packages/web/src/server/plugins/sdk-resolver.ts": {
+        "node:url": 1
+      },
+      "packages/web/src/server/routes/plugins.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/routes/prompt-context.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/routes/workspaces.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/shared/managed-dir-storage.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/state/sqlite-db.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/state/store.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/static.ts": {
+        "node:path": 1
+      },
+      "packages/web/src/server/wire.ts": {
+        "node:path": 1
+      }
+    },
+    "raw-fetch": {
+      "packages/platform/src/ctx.ts": {
+        "fetch": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "note": "Ratchet baseline of pre-existing import-layering violations and allowed workspace cycles. New entries fail; removals are tolerated.",
+  "allowedForbidden": {},
+  "allowedCycles": []
+}

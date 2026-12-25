@@ -26,7 +26,7 @@
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
         "typescript": "^7.1.2",
       },
     },
@@ -41,7 +41,7 @@
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
         "typescript": "^7.1.2",
       },
     },
@@ -50,12 +50,13 @@
       "version": "0.1.0",
       "dependencies": {
         "@dirijen/exec": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
         "typescript": "^7.1.2",
       },
     },
@@ -64,12 +65,13 @@
       "version": "0.1.0",
       "dependencies": {
         "@dirijen/exec": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
         "typescript": "^7.1.2",
       },
     },
@@ -84,7 +86,7 @@
       },
       "devDependencies": {
         "@dirijen/runtime": "*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
         "typescript": "^7.1.2",
       },
     },
@@ -105,6 +107,7 @@
       "dependencies": {
         "@dirijen/acp": "*",
         "@dirijen/exec": "*",
+        "@dirijen/harness-kit": "*",
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
       },
@@ -154,7 +157,7 @@
         "@dirijen/protocol": "*",
         "@dirijen/runtime": "*",
         "effect": "4.2.1",
-        "valibot": "^1.5.0",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "fast-check": "^4.11.0",
@@ -182,8 +185,9 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
+        "diff": "^9.0.0",
         "effect": "4.2.1",
-        "valibot": "^1.5.0",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "fast-check": "^4.11.0",
@@ -195,6 +199,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@dirijen/protocol": "*",
+        "@napi-rs/canvas": "^1.2.1",
       },
       "devDependencies": {
         "fast-check": "^4.11.0",
@@ -231,7 +236,7 @@
         "@dirijen/platform": "*",
         "@dirijen/protocol": "*",
         "effect": "4.2.1",
-        "valibot": "^1.5.0",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "fast-check": "^4.11.0",
@@ -263,7 +268,7 @@
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
         "react-resizable-panels": "^4.21.0",
-        "valibot": "^1.5.0",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "@tailwindcss/cli": "^4.3.5",
@@ -290,7 +295,7 @@
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "tailwind-merge": "^3.7.0",
-        "valibot": "^1.5.0",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "fast-check": "^4.11.0",
@@ -340,7 +345,6 @@
       "version": "0.1.0",
       "devDependencies": {
         "@dirijen/web-sdk": "^0.1.0",
-        "@phosphor-icons/react": "^2.1.10",
         "typescript": "^7.1.2",
       },
       "peerDependencies": {
@@ -367,9 +371,7 @@
       "name": "@dirijen-plugins/virtual-android",
       "version": "0.1.0",
       "dependencies": {
-        "@dirijen/platform": "*",
         "@dirijen/plugin-annotation": "*",
-        "hono": "^4.13.23",
       },
       "devDependencies": {
         "@dirijen/web-sdk": "^0.1.0",
@@ -388,7 +390,6 @@
       "dependencies": {
         "@dirijen/platform": "*",
         "@dirijen/plugin-annotation": "*",
-        "hono": "^4.13.23",
       },
       "devDependencies": {
         "@dirijen/web-sdk": "^0.1.0",

@@ -13,6 +13,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lineNumberAt, stripSourceComments } from './lib/source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/;
@@ -44,79 +45,19 @@ async function walkSource(dir: string, skip: ReadonlySet<string>): Promise<strin
   return nested.flat();
 }
 
-function stripComments(source: string): string {
-  let out = '';
-  let i = 0;
-  let state: 'normal' | 'single' | 'double' | 'template' | 'line' | 'block' = 'normal';
-  while (i < source.length) {
-    const ch = source[i] ?? '';
-    const next = source[i + 1] ?? '';
-    if (state === 'normal') {
-      if (ch === '/' && next === '/') {
-        state = 'line';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      if (ch === '/' && next === '*') {
-        state = 'block';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      if (ch === "'") state = 'single';
-      else if (ch === '"') state = 'double';
-      else if (ch === '`') state = 'template';
-      out += ch;
-      i += 1;
-      continue;
-    }
-    if (state === 'line') {
-      if (ch === '\n') {
-        state = 'normal';
-        out += '\n';
-      } else out += ' ';
-      i += 1;
-      continue;
-    }
-    if (state === 'block') {
-      if (ch === '*' && next === '/') {
-        state = 'normal';
-        out += '  ';
-        i += 2;
-        continue;
-      }
-      out += ch === '\n' ? '\n' : ' ';
-      i += 1;
-      continue;
-    }
-    out += ch;
-    if (ch === '\\') {
-      const escaped = source[i + 1];
-      if (escaped !== undefined) {
-        out += escaped;
-        i += 2;
-        continue;
-      }
-    }
-    if (
-      (state === 'single' && ch === "'") ||
-      (state === 'double' && ch === '"') ||
-      (state === 'template' && ch === '`')
-    ) {
-      state = 'normal';
-    }
-    i += 1;
-  }
-  return out;
-}
-
-function lineAt(source: string, index: number): number {
-  return source.slice(0, index).split('\n').length;
-}
-
 async function main(): Promise<void> {
-  const skip = new Set(['node_modules', 'dist', 'coverage', 'test', 'tests', 'bench', 'scripts', 'docs', 'examples', '.state']);
+  const skip = new Set([
+    'node_modules',
+    'dist',
+    'coverage',
+    'test',
+    'tests',
+    'bench',
+    'scripts',
+    'docs',
+    'examples',
+    '.state',
+  ]);
   const files: string[] = [];
   for (const root of ['packages', 'plugins']) {
     const entries = await readdir(join(ROOT, root), { withFileTypes: true }).catch(() => []);
@@ -132,13 +73,13 @@ async function main(): Promise<void> {
   const pattern = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)['"]([^'"]+)['"]/g;
   const findings: Finding[] = [];
   for (const file of files) {
-    const source = stripComments(await readFile(file, 'utf8'));
+    const source = stripSourceComments(await readFile(file, 'utf8'));
     for (const match of source.matchAll(pattern)) {
       const specifier = match[1] ?? '';
       if (!FS_SPECIFIERS.has(specifier)) continue;
       findings.push({
         file: relative(ROOT, file),
-        line: lineAt(source, match.index ?? 0),
+        line: lineNumberAt(source, match.index ?? 0),
         specifier,
       });
     }

@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "note": "Ratchet baseline of pre-existing hardcoded literals. New files/rules/details/counts fail; removals are tolerated.",
+  "allowed": [
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-agy/src/agy-tools.ts",
+      "detail": "adapter:agy",
+      "count": 1
+    },
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-claude/src/claude-tools.ts",
+      "detail": "adapter:claude",
+      "count": 1
+    },
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-codex/src/codex-tools.ts",
+      "detail": "adapter:codex",
+      "count": 1
+    },
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-commandcode/src/commandcode-tools.ts",
+      "detail": "adapter:commandcode",
+      "count": 1
+    },
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-opencode/src/opencode-tools.ts",
+      "detail": "adapter:opencode",
+      "count": 1
+    },
+    {
+      "rule": "concrete-id",
+      "file": "packages/adapter-pi/src/pi-events.ts",
+      "detail": "adapter:pi",
+      "count": 1
+    },
+    {
+      "rule": "literal-port",
+      "file": "plugins/virtual-browser/src/browser-stage.tsx",
+      "detail": "localhost:5173",
+      "count": 1
+    },
+    {
+      "rule": "literal-port",
+      "file": "plugins/virtual-browser/src/browser-stage.tsx",
+      "detail": "localhost:8080",
+      "count": 1
+    },
+    {
+      "rule": "literal-port",
+      "file": "plugins/virtual-browser/src/shared.ts",
+      "detail": "localhost:3000",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/adapter-agy/src/descriptor.ts",
+      "detail": "0.1.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/adapter-claude/src/descriptor.ts",
+      "detail": "0.1.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/adapter-codex/src/descriptor.ts",
+      "detail": "0.1.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/adapter-example/src/descriptor.ts",
+      "detail": "0.0.1",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/adapter-opencode/src/descriptor.ts",
+      "detail": "0.1.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/web-sdk/src/plugins/lifecycle-types.ts",
+      "detail": "0.0.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/web/src/client/gallery/gallery-workspace-shared.tsx",
+      "detail": "1.0.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/web/src/server/harnesses/discovery.ts",
+      "detail": "0.0.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/web/src/server/harnesses/manager/entry.ts",
+      "detail": "0.0.0",
+      "count": 1
+    },
+    {
+      "rule": "semver-literal",
+      "file": "packages/web/src/server/routes/plugins.ts",
+      "detail": "0.0.0",
+      "count": 1
+    }
+  ]
+}
