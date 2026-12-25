@@ -1,9 +1,10 @@
 /**
  * MODELED — mirrors `packages/platform/src/module-loader.ts`
  * (`resolveContainedEntry`). The module imports under TLA-ts, but
- * `resolveContainedEntry` calls host-reading `node:fs` `realpathSync`, which
- * TLA-ts rejects at call time; the realpath + separator-boundary containment
- * rules are therefore reproduced over a finite virtual filesystem.
+ * `resolveContainedEntry` calls host-reading `nodeFileSystem.realpathSync`
+ * (backed by `node:fs`), which TLA-ts rejects at call time; the realpath +
+ * separator-boundary containment rules are therefore reproduced over a finite
+ * virtual filesystem.
  *
  * State: `caseId` selects one root/entry/virtual-filesystem case.
  * Bounds: 14 root/entry cases over a fixed POSIX virtual filesystem.

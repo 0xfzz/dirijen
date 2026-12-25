@@ -1,6 +1,7 @@
 /**
  * DIRECT — exercises `packages/platform/src/ctx/build.ts` (pure `createCtx`
- * wiring, sourced from `ctx.ts`), `ctx/env.ts` logger routing via
+ * wiring, sourced from `ctx.ts`, including injected-env propagation to spawn
+ * and which plus injectable fetch wiring), `ctx/env.ts` logger routing via
  * `createLogger`, `ctx/line-splitter.ts` line framing (used by `lines`),
  * `sleep.ts` cancellation, and the pure process helpers in `process.ts`.
  *
@@ -63,26 +64,31 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       cwd: 0,
       hostEnv: 0,
       spawn: 0,
+      fetch: 0,
+      which: 0,
+      lastWhichEnv: undefined as Record<string, string | undefined> | undefined,
+      lastFetchUrl: '',
       lastSpawnCmd: '',
       lastSpawnArgs: [] as string[],
       lastSpawnOpts: undefined as SpawnOpts | undefined,
       lastSpawnLog: undefined as AdapterCtx['log'] | undefined,
+      lastSpawnBaseEnv: undefined as Record<string, string | undefined> | undefined,
       logOpts: undefined as CtxOptions | undefined,
     };
     const lineFn = async function* () {} as AdapterCtx['lines'];
-    const whichFn = (async () => null) as AdapterCtx['which'];
     const sleepFn = (async () => {}) as AdapterCtx['sleep'];
     const logSink = {} as AdapterCtx['log'];
     const fsInstance = {} as AdapterCtx['fs'];
     const procInstance = {} as AdapterCtx['process'];
     const hostEnv = { HOST: 'h' };
     const deps: CtxHostDeps = {
-      spawnChild: (cmd, args, opts, log) => {
+      spawnChild: (cmd, args, opts, log, baseEnv) => {
         calls.spawn += 1;
         calls.lastSpawnCmd = cmd;
         calls.lastSpawnArgs = [...args];
         calls.lastSpawnOpts = opts;
         calls.lastSpawnLog = log;
+        calls.lastSpawnBaseEnv = baseEnv;
         return fakeChild();
       },
       lines: lineFn,
@@ -118,8 +124,24 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         calls.cwd += 1;
         return '/work';
       },
-      which: whichFn,
+      which: async (_cmd, env) => {
+        calls.which += 1;
+        calls.lastWhichEnv = env;
+        return null;
+      },
       sleep: sleepFn,
+      fetch: async (url) => {
+        calls.fetch += 1;
+        calls.lastFetchUrl = String(url);
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          text: async () => '',
+          json: async () => ({}),
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
+      },
     };
     const opts: CtxOptions = injected ? { env: { INJECTED: '1' }, quiet: true } : { quiet: true };
     const createLog = (o: CtxOptions): AdapterCtx['log'] => {
@@ -130,7 +152,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (calls.fs !== 1 || calls.process !== 1) return false;
     if (calls.logOpts !== opts) return false;
     if (ctx.log !== logSink) return false;
-    if (ctx.lines !== lineFn || ctx.which !== whichFn || ctx.sleep !== sleepFn) return false;
+    if (ctx.lines !== lineFn || ctx.sleep !== sleepFn) return false;
     if (ctx.fs !== fsInstance || ctx.process !== procInstance) return false;
     if (ctx.homeDir() !== '/home/fake' || ctx.tmpDir() !== '/tmp/fake') return false;
     if (ctx.randomId() !== 'id-1' || ctx.randomId() !== 'id-2') return false;
@@ -139,6 +161,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (calls.home !== 1 || calls.tmp !== 1 || calls.random !== 2 || calls.now !== 2 || calls.cwd !== 1) {
       return false;
     }
+    const expectedEnv = injected ? opts.env : hostEnv;
     if (injected) {
       const env = ctx.env();
       if (env !== opts.env) return false;
@@ -154,7 +177,15 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (calls.spawn !== 1 || calls.lastSpawnCmd !== 'tool') return false;
     if (calls.lastSpawnArgs.join(',') !== '--flag,v') return false;
     if (calls.lastSpawnOpts !== spawnOpts) return false;
-    return calls.lastSpawnLog === logSink;
+    if (calls.lastSpawnLog !== logSink) return false;
+    if (calls.lastSpawnBaseEnv !== expectedEnv) return false;
+    if (ctx.which === undefined || ctx.fetch === undefined) return false;
+    await ctx.which('tool');
+    if (calls.which !== 1 || calls.lastWhichEnv !== expectedEnv) return false;
+    const response = await ctx.fetch('https://example.com/usage');
+    if (calls.fetch !== 1 || calls.lastFetchUrl !== 'https://example.com/usage') return false;
+    if (!response.ok || response.status !== 200) return false;
+    return true;
   }
   if (id === 'logger_routing') {
     const seen: string[] = [];

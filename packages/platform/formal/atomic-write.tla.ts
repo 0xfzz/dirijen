@@ -2,9 +2,9 @@
  * MODELED — mirrors `packages/platform/src/atomic-write.ts` (`writeFileAtomic`)
  * sequencing: mkdir(parent) -> unique sibling temp -> open(mode) -> write ->
  * sync -> close (in finally) -> rename -> rm(temp) + rethrow on rename failure.
- * Production statically imports `node:crypto` (rejected by TLA-ts at load) and
- * `node:fs/promises` (host I/O), so the steps are reproduced as guarded actions
- * over abstract file state.
+ * Production uses global `crypto.randomUUID()` and delegates filesystem I/O to
+ * the injected `FileSystem` port (host I/O), so the steps are reproduced as
+ * guarded actions over abstract file state.
  *
  * State: `phase`, `target` (old/new), `temp` (none/empty/partial/full),
  * `handleOpen`, `synced`, `failure`, `renameSucceeded`.

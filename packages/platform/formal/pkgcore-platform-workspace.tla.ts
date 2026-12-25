@@ -179,7 +179,10 @@ const baseListing = (
 });
 
 const isBadBody = (error: unknown): boolean =>
-  error instanceof WorkspaceFsError && error.status === 400 && error.code === 'INVALID_BODY';
+  error instanceof WorkspaceFsError &&
+  error.kind === 'invalid-input' &&
+  error.status === 400 &&
+  error.code === 'INVALID_BODY';
 
 const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'list_dirs_basic') {
@@ -294,7 +297,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     } catch (error) {
       existsErr = error;
     }
-    if (!(existsErr instanceof WorkspaceFsError) || existsErr.status !== 409) return false;
+    if (!(existsErr instanceof WorkspaceFsError) || existsErr.kind !== 'conflict' || existsErr.status !== 409)
+      return false;
     if (existsErr.code !== 'INVALID_STATE') return false;
 
     let mkdirFail: unknown;

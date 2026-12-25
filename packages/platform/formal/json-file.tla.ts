@@ -1,8 +1,10 @@
 /**
  * MODELED — mirrors `packages/platform/src/json-file.ts` (`parseJsonText`).
- * `json-file.ts` statically imports `node:fs` and `./atomic-write.ts`, whose
- * `node:crypto` import TLA-ts rejects at load, so `parseJsonText` cannot be
- * reached directly; the single JSON parse/decode rule is reproduced here. Filesystem reads/writes and lock/atomicity rules are excluded.
+ * `json-file.ts` imports the `nodeFileSystem` binding (which imports `node:fs`
+ * host I/O) and `./atomic-write.ts`, whose `node:crypto` import TLA-ts rejects
+ * at load, so `parseJsonText` cannot be reached directly; the single JSON
+ * parse/decode rule is reproduced here. Filesystem reads/writes and
+ * lock/atomicity rules are excluded.
  *
  * State: `textCase` selects representative JSON text.
  * Bounds: 4 text cases (object, array, malformed, decoder).

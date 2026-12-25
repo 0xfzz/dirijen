@@ -7,13 +7,22 @@
  */
 
 import { spawn } from 'node:child_process';
+import { signalProcessTree } from './process.ts';
+import { DEFAULT_GIT_STDERR_MAX_BYTES, GIT_DEFAULT_MAX_BYTES, GIT_DEFAULT_TIMEOUT_MS } from './timeouts.ts';
 
-export const GIT_DEFAULT_TIMEOUT_MS = 4000;
-export const GIT_DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+export {
+  DEFAULT_GIT_MAX_BYTES,
+  DEFAULT_GIT_STDERR_MAX_BYTES,
+  DEFAULT_GIT_TIMEOUT_MS,
+  GIT_DEFAULT_MAX_BYTES,
+  GIT_DEFAULT_TIMEOUT_MS,
+} from './timeouts.ts';
 
 export interface GitExecOptions {
   readonly timeoutMs?: number | undefined;
   readonly maxBytes?: number | undefined;
+  /** Max stderr diagnostic bytes retained (default {@link DEFAULT_GIT_STDERR_MAX_BYTES}). */
+  readonly stderrMaxBytes?: number | undefined;
   /**
    * Prefix arguments injected before `-C <cwd>` (e.g. repository config
    * overrides such as `['-c', 'core.fsmonitor=false']`).
@@ -93,9 +102,13 @@ export function stepStdoutCap(
   return { appendBytes: chunkBytes, nextBytes, outcome: 'continue' };
 }
 
-/** Stderr keeps at most 64 KiB of diagnostic text; later bytes are drained and dropped. */
-export function stderrAppendBytes(currentBytes: number, chunkBytes: number): number {
-  const remaining = 64 * 1024 - currentBytes;
+/** Stderr keeps at most 64 KiB of diagnostic text by default; later bytes are drained and dropped. */
+export function stderrAppendBytes(
+  currentBytes: number,
+  chunkBytes: number,
+  maxBytes: number = DEFAULT_GIT_STDERR_MAX_BYTES,
+): number {
+  const remaining = maxBytes - currentBytes;
   if (remaining <= 0) return 0;
   return Math.min(chunkBytes, remaining);
 }
@@ -106,28 +119,38 @@ export function stderrAppendBytes(currentBytes: number, chunkBytes: number): num
 export function createCliGitRunner(defaults?: {
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
+  /** Max stderr diagnostic bytes retained per command. */
+  readonly stderrMaxBytes?: number;
   readonly spawnFn?: typeof spawn;
+  /** Injectable host environment source; defaults to `process.env`. */
+  readonly env?: () => Record<string, string | undefined>;
 }): GitRunner {
   const defaultTimeoutMs = defaults?.timeoutMs ?? GIT_DEFAULT_TIMEOUT_MS;
   const defaultMaxBytes = defaults?.maxBytes ?? GIT_DEFAULT_MAX_BYTES;
+  const defaultStderrMaxBytes = defaults?.stderrMaxBytes ?? DEFAULT_GIT_STDERR_MAX_BYTES;
   const spawnImpl = defaults?.spawnFn ?? spawn;
+  const readEnv = defaults?.env ?? (() => process.env);
 
   return {
     exec(cwd: string | undefined, args: readonly string[], opts?: GitExecOptions): Promise<GitExecResult> {
       const timeoutMs = opts?.timeoutMs ?? defaultTimeoutMs;
       const maxBytes = opts?.maxBytes ?? defaultMaxBytes;
+      const stderrMaxBytes = opts?.stderrMaxBytes ?? defaultStderrMaxBytes;
       const overflow = opts?.overflow ?? 'error';
       const fullArgs = buildGitArgs(cwd, args, opts?.prefixArgs);
 
       return new Promise((resolvePromise) => {
         const abort = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+        // Own process group on POSIX so git hooks/helpers are signalled together.
+        // Node's `signal:` option only SIGTERMs the direct child and would orphan grandchildren.
+        const useGroup = process.platform !== 'win32';
         let child: ReturnType<typeof spawn>;
         try {
           child = spawnImpl('git', fullArgs, {
             cwd: cwd !== undefined && cwd !== '' ? cwd : undefined,
-            env: buildGitEnv(process.env),
+            env: buildGitEnv(readEnv()),
             stdio: ['pipe', 'pipe', 'pipe'],
-            ...(abort !== undefined ? { signal: abort } : {}),
+            detached: useGroup,
           });
         } catch {
           resolvePromise({ ok: false, code: 'spawn-error', message: 'git could not be started' });
@@ -149,11 +172,7 @@ export function createCliGitRunner(defaults?: {
         };
 
         const killChild = (): void => {
-          try {
-            child.kill('SIGTERM');
-          } catch {
-            // Child already exited.
-          }
+          signalProcessTree(child, 'SIGTERM', useGroup);
         };
 
         const onTimeout = (): void => {
@@ -191,7 +210,7 @@ export function createCliGitRunner(defaults?: {
 
         child.stderr?.on('data', (chunk: Buffer) => {
           if (settled) return;
-          const appendBytes = stderrAppendBytes(stderrBytes, chunk.length);
+          const appendBytes = stderrAppendBytes(stderrBytes, chunk.length, stderrMaxBytes);
           if (appendBytes > 0) {
             const slice = appendBytes === chunk.length ? chunk : chunk.subarray(0, appendBytes);
             stderrChunks.push(slice);

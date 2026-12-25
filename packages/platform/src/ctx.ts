@@ -7,18 +7,33 @@
  */
 import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
-import type { AdapterCtx, CtxOptions } from '@dirijen/protocol';
+import type { AdapterCtx, CtxOptions, FetchLike } from '@dirijen/protocol';
 import { buildCtx, type CtxHostDeps } from './ctx/build.ts';
 import { createLogger, lines, sleep, which } from './ctx/env.ts';
 import { createFs } from './ctx/fs.ts';
 import { spawnChild } from './ctx/process.ts';
 import { createProcessInfo } from './ctx/process-info.ts';
 
+const hostFetch: FetchLike = (url, init) => {
+  const requestInit: RequestInit = {};
+  if (init?.method !== undefined) requestInit.method = init.method;
+  if (init?.headers !== undefined) {
+    requestInit.headers = init.headers as NonNullable<RequestInit['headers']>;
+  }
+  if (init?.body !== undefined) {
+    requestInit.body =
+      typeof init.body === 'string' ? init.body : (init.body as NonNullable<RequestInit['body']>);
+  }
+  if (init?.signal !== undefined) requestInit.signal = init.signal;
+  if (init?.redirect !== undefined) requestInit.redirect = init.redirect;
+  return fetch(url, requestInit);
+};
+
 const hostDeps: CtxHostDeps = {
-  spawnChild,
+  spawnChild: (cmd, args, opts, log, baseEnv) => spawnChild(cmd, args, opts, log, process, baseEnv),
   lines,
-  createFs,
-  createProcessInfo,
+  createFs: () => createFs(),
+  createProcessInfo: () => createProcessInfo(),
   homedir,
   tmpdir,
   randomUUID,
@@ -27,6 +42,7 @@ const hostDeps: CtxHostDeps = {
   cwd: () => process.cwd(),
   which,
   sleep,
+  fetch: hostFetch,
 };
 
 export function createCtx(opts: CtxOptions = {}): AdapterCtx {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLogger, sleep, which } from '../src/ctx/env.ts';
 import { createFs } from '../src/ctx/fs.ts';
+import { createGlobMatcher, globToRegExp, randomHex, randomId, randomToken } from '../src/index.ts';
 
 async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-ctx-'));
@@ -86,4 +87,16 @@ test('logger — an injected sink wins, and quiet silences the default', () => {
   createLogger({ onLog: (level, event) => seen.push([level, event]) }).warn({ a: 1 });
   assert.deepEqual(seen, [['warn', { a: 1 }]]);
   createLogger({ quiet: true }).error('nothing is written');
+});
+
+test('glob and random helpers are portable and collision-free', () => {
+  assert.equal(globToRegExp('a*b?c').test('a123bXc'), true);
+  assert.equal(globToRegExp('a*b?c').test('a123bc'), false);
+  const matcher = createGlobMatcher('src-*.ts');
+  assert.equal(matcher.test('src-index.ts'), true);
+  assert.equal(matcher.test('src-index.js'), false);
+  assert.notEqual(randomId(), randomId());
+  assert.equal(randomId().length, 36);
+  assert.match(randomHex(4), /^[a-f0-9]{8}$/);
+  assert.match(randomToken(6), /^[A-Za-z0-9_-]{8}$/);
 });

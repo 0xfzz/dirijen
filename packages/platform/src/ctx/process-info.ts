@@ -7,21 +7,11 @@
  * `AdapterCtx.process`, so tests can substitute a fake.
  */
 import type { AdapterCtx } from '@dirijen/protocol';
+import { isProcessAlive } from '../process.ts';
 
 const HELD = new Set<string>();
 
-const isAlive = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: it exists, it is just not ours to signal.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
-
-export function createProcessInfo(): AdapterCtx['process'] {
+export function createProcessInfo(isAlive: (pid: number) => boolean = isProcessAlive): AdapterCtx['process'] {
   return {
     pid: process.pid,
     platform: process.platform,

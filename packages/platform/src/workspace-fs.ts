@@ -39,25 +39,101 @@ export interface WorkspaceFsFilesResponse {
   truncated: boolean;
 }
 
+/** Transport-agnostic failure kinds for workspace filesystem operations. */
+export type WorkspaceFsErrorKind = 'invalid-input' | 'conflict';
+
 export class WorkspaceFsError extends Error {
+  readonly kind: WorkspaceFsErrorKind;
+  /** @deprecated Legacy error-code transport mapping; branch on `kind` instead. */
   readonly code: 'INVALID_BODY' | 'INVALID_STATE';
+  /** @deprecated Legacy HTTP status mapping kept for existing adapters; branch on `kind` instead. */
   readonly status: 400 | 409;
 
-  constructor(status: 400 | 409, code: 'INVALID_BODY' | 'INVALID_STATE', message: string) {
+  constructor(kind: WorkspaceFsErrorKind, message: string);
+  /** @deprecated Legacy constructor retained for compatibility; prefer `(kind, message)`. */
+  constructor(status: 400 | 409, code: 'INVALID_BODY' | 'INVALID_STATE', message: string);
+  constructor(a: WorkspaceFsErrorKind | 400 | 409, b: string, c?: string) {
+    const legacy = typeof a === 'number';
+    const kind: WorkspaceFsErrorKind = legacy ? (a === 409 ? 'conflict' : 'invalid-input') : a;
+    const message = legacy ? (c ?? b) : b;
     super(message);
     this.name = 'WorkspaceFsError';
-    this.status = status;
-    this.code = code;
+    this.kind = kind;
+    this.code = kind === 'conflict' ? 'INVALID_STATE' : 'INVALID_BODY';
+    this.status = kind === 'conflict' ? 409 : 400;
   }
 }
 
-export interface WorkspaceFsServiceOptions {
+/** Directory names skipped by the workspace file indexer and fallback walker. */
+export const DEFAULT_WORKSPACE_SKIP_DIRS = [
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  '.next',
+  '.turbo',
+  '.cache',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'target',
+] as const;
+
+/** Default workspace browse/search limits; every field is overridable per service. */
+export const DEFAULT_WORKSPACE_FS_LIMITS = {
+  /** Max directory entries returned by `listDirectoryFolders`. */
+  folderListLimit: 200,
+  /** Default `limit` for `listWorkspaceFiles`. */
+  defaultFileLimit: 15,
+  /** Maximum accepted `limit` for `listWorkspaceFiles`. */
+  maxFileLimit: 50,
+  /** Max roots (primary + extra) indexed per query. */
+  maxRoots: 6,
+  /** Max root indexes retained in the LRU cache. */
+  cacheMaxRoots: 24,
+  /** File-index cache TTL in milliseconds. */
+  cacheTtlMs: 5000,
+  /** Git `ls-files` timeout in milliseconds. */
+  gitTimeoutMs: 2500,
+  /** Git `ls-files` max stdout bytes (4 MiB). */
+  gitMaxBytes: 4 * 1024 * 1024,
+  /** Max files consumed from `git ls-files` output. */
+  gitMaxFiles: 6000,
+  /** Max files collected by the filesystem-walk fallback. */
+  walkMaxFiles: 3000,
+  /** Max directories collected by the filesystem-walk fallback. */
+  walkMaxDirs: 3000,
+  /** Max directory depth traversed by the filesystem-walk fallback. */
+  walkMaxDepth: 7,
+} as const;
+
+export interface WorkspaceFsLimits {
+  /** Directory names skipped during indexing/walking. Replaces defaults when set. */
+  readonly skipDirs?: readonly string[] | undefined;
+  readonly folderListLimit?: number | undefined;
+  readonly defaultFileLimit?: number | undefined;
+  readonly maxFileLimit?: number | undefined;
+  readonly maxRoots?: number | undefined;
+  readonly cacheMaxRoots?: number | undefined;
+  readonly cacheTtlMs?: number | undefined;
+  readonly gitTimeoutMs?: number | undefined;
+  readonly gitMaxBytes?: number | undefined;
+  readonly gitMaxFiles?: number | undefined;
+  readonly walkMaxFiles?: number | undefined;
+  readonly walkMaxDirs?: number | undefined;
+  readonly walkMaxDepth?: number | undefined;
+}
+
+export interface WorkspaceFsServiceOptions extends WorkspaceFsLimits {
   readonly fs?: FileSystem;
   readonly git?: GitRunner;
   readonly homeDir?: () => string;
   readonly cwd?: () => string;
   readonly now?: () => number;
 }
+
+/** Alias for {@link WorkspaceFsServiceOptions} emphasizing limit overrides. */
+export type WorkspaceFsOptions = WorkspaceFsServiceOptions;
 
 export interface WorkspaceFsService {
   listDirectoryFolders(rawPath?: string, fallbackPath?: string): Promise<WorkspaceFsDirsResponse>;
@@ -85,48 +161,36 @@ interface FileIndexEntry extends RootFileIndex {
   readonly mtimeSig: number | null;
 }
 
-const SKIP_WALK_DIRS = new Set([
-  '.git',
-  'node_modules',
-  'dist',
-  'build',
-  '.next',
-  '.turbo',
-  '.cache',
-  'coverage',
-  '__pycache__',
-  '.venv',
-  'target',
-]);
-
-const FILE_INDEX_TTL_MS = 5000;
-const FILE_INDEX_MAX_ROOTS = 24;
+function normalizeLimit(value: number | undefined, fallback: number, min = 1): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.floor(value));
+}
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function isModuleDir(segment: string): boolean {
+function isModuleDir(segment: string, skipDirs: ReadonlySet<string>): boolean {
   return (
     segment !== '' &&
     segment !== '.' &&
     segment !== '..' &&
     !segment.startsWith('.') &&
-    !SKIP_WALK_DIRS.has(segment)
+    !skipDirs.has(segment)
   );
 }
 
-function isIndexableDirRel(rel: string): boolean {
-  return rel.split('/').every(isModuleDir);
+function isIndexableDirRel(rel: string, skipDirs: ReadonlySet<string>): boolean {
+  return rel.split('/').every((segment) => isModuleDir(segment, skipDirs));
 }
 
-function deriveDirectoriesFromFiles(files: readonly string[]): string[] {
+function deriveDirectoriesFromFiles(files: readonly string[], skipDirs: ReadonlySet<string>): string[] {
   const dirs = new Set<string>();
   for (const rel of files) {
     const parts = rel.replace(/\\/g, '/').split('/');
     for (let index = 1; index < parts.length; index += 1) {
       const candidate = parts.slice(0, index).join('/');
-      if (isIndexableDirRel(candidate)) dirs.add(candidate);
+      if (isIndexableDirRel(candidate, skipDirs)) dirs.add(candidate);
     }
   }
   return [...dirs].sort(compareText);
@@ -168,12 +232,27 @@ async function gitStdout(
   return result.stdout;
 }
 
-export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}): WorkspaceFsService {
+export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): WorkspaceFsService {
   const fs = options.fs ?? nodeFileSystem;
   const git = options.git ?? defaultGitRunner;
   const homeDir = options.homeDir ?? homedir;
   const cwd = options.cwd ?? (() => process.cwd());
   const now = options.now ?? (() => Date.now());
+  const limits = {
+    skipDirs: new Set(options.skipDirs ?? DEFAULT_WORKSPACE_SKIP_DIRS),
+    folderListLimit: normalizeLimit(options.folderListLimit, DEFAULT_WORKSPACE_FS_LIMITS.folderListLimit),
+    defaultFileLimit: normalizeLimit(options.defaultFileLimit, DEFAULT_WORKSPACE_FS_LIMITS.defaultFileLimit),
+    maxFileLimit: normalizeLimit(options.maxFileLimit, DEFAULT_WORKSPACE_FS_LIMITS.maxFileLimit),
+    maxRoots: normalizeLimit(options.maxRoots, DEFAULT_WORKSPACE_FS_LIMITS.maxRoots),
+    cacheMaxRoots: normalizeLimit(options.cacheMaxRoots, DEFAULT_WORKSPACE_FS_LIMITS.cacheMaxRoots, 0),
+    cacheTtlMs: normalizeLimit(options.cacheTtlMs, DEFAULT_WORKSPACE_FS_LIMITS.cacheTtlMs, 0),
+    gitTimeoutMs: normalizeLimit(options.gitTimeoutMs, DEFAULT_WORKSPACE_FS_LIMITS.gitTimeoutMs, 0),
+    gitMaxBytes: normalizeLimit(options.gitMaxBytes, DEFAULT_WORKSPACE_FS_LIMITS.gitMaxBytes),
+    gitMaxFiles: normalizeLimit(options.gitMaxFiles, DEFAULT_WORKSPACE_FS_LIMITS.gitMaxFiles, 0),
+    walkMaxFiles: normalizeLimit(options.walkMaxFiles, DEFAULT_WORKSPACE_FS_LIMITS.walkMaxFiles, 0),
+    walkMaxDirs: normalizeLimit(options.walkMaxDirs, DEFAULT_WORKSPACE_FS_LIMITS.walkMaxDirs, 0),
+    walkMaxDepth: normalizeLimit(options.walkMaxDepth, DEFAULT_WORKSPACE_FS_LIMITS.walkMaxDepth, 0),
+  };
   const fileIndexCache = new Map<string, FileIndexEntry>();
   const fileIndexInflight = new Map<string, Promise<RootFileIndex>>();
 
@@ -196,7 +275,7 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
   const storeFileIndexEntry = (rootDir: string, entry: FileIndexEntry): void => {
     fileIndexCache.delete(rootDir);
     fileIndexCache.set(rootDir, entry);
-    while (fileIndexCache.size > FILE_INDEX_MAX_ROOTS) {
+    while (fileIndexCache.size > limits.cacheMaxRoots) {
       const oldest = fileIndexCache.keys().next().value;
       if (oldest === undefined) break;
       fileIndexCache.delete(oldest);
@@ -213,13 +292,13 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
         git,
         rootDir,
         ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-        2500,
-        4 * 1024 * 1024,
+        limits.gitTimeoutMs,
+        limits.gitMaxBytes,
       );
       files = stdout
         .split('\0')
         .filter((entry) => entry !== '')
-        .slice(0, 6000);
+        .slice(0, limits.gitMaxFiles);
     } catch {
       files = null;
     }
@@ -230,16 +309,16 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
       const walkedDirs: string[] = [];
       const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: rootDir, rel: '', depth: 0 }];
       let head = 0;
-      while (head < queue.length && walkedFiles.length < 3000) {
+      while (head < queue.length && walkedFiles.length < limits.walkMaxFiles) {
         const current = queue[head++];
         if (!current) break;
         const dirents: FileEntry[] = await fs.readdir(current.abs, { withFileTypes: true }).catch(() => []);
         for (const entry of dirents) {
           if (entry.name === '.' || entry.name === '..') continue;
           if (entry.isDirectory()) {
-            if (current.depth >= 7 || !isModuleDir(entry.name)) continue;
+            if (current.depth >= limits.walkMaxDepth || !isModuleDir(entry.name, limits.skipDirs)) continue;
             const nextRel = current.rel === '' ? entry.name : `${current.rel}/${entry.name}`;
-            if (walkedDirs.length < 3000) walkedDirs.push(nextRel);
+            if (walkedDirs.length < limits.walkMaxDirs) walkedDirs.push(nextRel);
             queue.push({
               abs: join(current.abs, entry.name),
               rel: nextRel,
@@ -247,14 +326,14 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
             });
           } else if (entry.isFile()) {
             walkedFiles.push(current.rel === '' ? entry.name : `${current.rel}/${entry.name}`);
-            if (walkedFiles.length >= 3000) break;
+            if (walkedFiles.length >= limits.walkMaxFiles) break;
           }
         }
       }
       files = walkedFiles;
       dirs = walkedDirs;
     } else {
-      dirs = deriveDirectoriesFromFiles(files);
+      dirs = deriveDirectoriesFromFiles(files, limits.skipDirs);
     }
 
     const index: RootFileIndex = { files, dirs };
@@ -281,7 +360,7 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
     fileIndexCache.delete(rootDir);
     fileIndexCache.set(rootDir, cached);
 
-    if (now() - cached.at < FILE_INDEX_TTL_MS) {
+    if (now() - cached.at < limits.cacheTtlMs) {
       const sig = await rootMtimeSig(rootDir);
       if (sig === null || cached.mtimeSig === null || sig === cached.mtimeSig) return cached;
     }
@@ -299,17 +378,17 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
 
     const info = await fs.stat(target).catch(() => null);
     if (!info?.isDirectory()) {
-      throw new WorkspaceFsError(400, 'INVALID_BODY', `not a directory: ${target}`);
+      throw new WorkspaceFsError('invalid-input', `not a directory: ${target}`);
     }
 
     const dirents = await fs.readdir(target, { withFileTypes: true }).catch((error) => {
-      throw new WorkspaceFsError(400, 'INVALID_BODY', `cannot read directory '${target}': ${String(error)}`);
+      throw new WorkspaceFsError('invalid-input', `cannot read directory '${target}': ${String(error)}`);
     });
 
     const dirs = dirents
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
       .sort((a, b) => compareText(a.name, b.name))
-      .slice(0, 200);
+      .slice(0, limits.folderListLimit);
 
     const entries: WorkspaceFsDirEntry[] = await Promise.all(
       dirs.map(async (dir) => {
@@ -347,12 +426,12 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
       name.includes('\\') ||
       name.includes('\0')
     ) {
-      throw new WorkspaceFsError(400, 'INVALID_BODY', 'folder name must be a single visible path segment');
+      throw new WorkspaceFsError('invalid-input', 'folder name must be a single visible path segment');
     }
 
     const info = await fs.stat(parent).catch(() => null);
     if (!info?.isDirectory()) {
-      throw new WorkspaceFsError(400, 'INVALID_BODY', `not a directory: ${parent}`);
+      throw new WorkspaceFsError('invalid-input', `not a directory: ${parent}`);
     }
 
     const target = join(parent, name);
@@ -361,9 +440,9 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') {
-        throw new WorkspaceFsError(409, 'INVALID_STATE', `'${name}' already exists in ${parent}`);
+        throw new WorkspaceFsError('conflict', `'${name}' already exists in ${parent}`);
       }
-      throw new WorkspaceFsError(400, 'INVALID_BODY', `cannot create folder '${name}': ${String(error)}`);
+      throw new WorkspaceFsError('invalid-input', `cannot create folder '${name}': ${String(error)}`);
     }
 
     return listDirectoryFolders(target);
@@ -379,10 +458,10 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
     const primaryRoot = resolve(input.cwd);
     const primaryStat = await fs.stat(primaryRoot).catch(() => null);
     if (!primaryStat?.isDirectory()) {
-      throw new WorkspaceFsError(400, 'INVALID_BODY', `not a directory: ${primaryRoot}`);
+      throw new WorkspaceFsError('invalid-input', `not a directory: ${primaryRoot}`);
     }
 
-    const limit = Math.min(50, Math.max(1, input.limit ?? 15));
+    const limit = Math.min(limits.maxFileLimit, Math.max(1, input.limit ?? limits.defaultFileLimit));
     const includeDirs = input.includeDirs ?? true;
     const rawQuery = input.query?.trim() ?? '';
     const qLower = rawQuery.replace(/^@+/, '').replace(/\\/g, '/').toLowerCase();
@@ -405,7 +484,7 @@ export function createWorkspaceFsService(options: WorkspaceFsServiceOptions = {}
         primary: false,
         label: basename(resolvedExtra) || resolvedExtra,
       });
-      if (roots.length >= 6) break;
+      if (roots.length >= limits.maxRoots) break;
     }
 
     const rootLists = await Promise.all(

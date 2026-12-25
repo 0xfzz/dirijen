@@ -10,9 +10,12 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./config": "./src/config.ts",
+    "./env": "./src/env.ts",
     "./fs": "./src/fs.ts",
     "./process": "./src/process.ts",
     "./sleep": "./src/sleep.ts",
+    "./timeouts": "./src/timeouts.ts",
     "./workspace-fs": "./src/workspace-fs.ts"
   },
   "files": [
@@ -23,10 +26,11 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@dirijen/protocol": "*"
+    "@dirijen/protocol": "*",
+    "@napi-rs/canvas": "^1.2.1"
   },
   "devDependencies": {
-    "fast-check": "^4.11.0",
+    "fast-check": "4.11.0",
     "typescript": "^7.1.2"
   }
 }

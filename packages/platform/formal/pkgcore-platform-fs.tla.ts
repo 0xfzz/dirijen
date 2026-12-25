@@ -1,9 +1,10 @@
 /**
  * DIRECT — exercises `packages/platform/src/ctx/fs-core.ts` (`createFsFromOps`,
  * delegated by `packages/platform/src/ctx/fs.ts` `createFs`) over injected
- * `FsOps` fakes (atomic write delegation, mkdir/chmod tightening,
+ * `FsOps` fakes (atomic write delegation, mkdir/chmod tightened helper policy,
  * exclusive-create EEXIST handling, close-in-finally, error swallowing), and
- * the `FileSystem` port surface exported by `packages/platform/src/fs.ts`.
+ * the canonical `FileSystem` port surface on `nodeFileSystem` /
+ * `createNodeFileSystem()` exported by `packages/platform/src/fs.ts`.
  *
  * @covers packages/platform/src/ctx/fs.ts
  * @covers packages/platform/src/ctx/fs-core.ts
@@ -36,52 +37,100 @@ let caseHolds = true;
 type OpEvent = string;
 
 interface FakeHandle {
-  writeFile(data: string, encoding: 'utf8'): Promise<void>;
+  writeFile(data: string, options?: { encoding?: 'utf8' }): Promise<void>;
   close(): Promise<void>;
 }
 
 const makeOps = (events: OpEvent[], overrides: Partial<FsOps> = {}): FsOps => {
   const base: FsOps = {
-    readFile: async (path, encoding) => {
+    readFile: (async (path: string, encoding?: 'utf8') => {
+      if (encoding === undefined) {
+        events.push(`read-bytes:${path}`);
+        return new Uint8Array();
+      }
       events.push(`read:${path}:${encoding}`);
       return 'file-content';
+    }) as FsOps['readFile'],
+    writeFile: async (path, data) => {
+      events.push(`write-file:${path}:${String(data)}`);
     },
     writeFileAtomic: async (path, data) => {
       events.push(`write:${path}:${data}`);
     },
     appendFile: async (path, data, opts) => {
-      events.push(`append:${path}:${data}:${opts.encoding}:${opts.mode}`);
+      events.push(`append:${path}:${data}:${opts?.encoding}:${opts?.mode}`);
     },
-    mkdir: async (path, opts) => {
-      events.push(`mkdir:${path}:${opts.recursive}:${opts.mode}`);
-    },
-    chmod: async (path, mode) => {
-      events.push(`chmod:${path}:${mode}`);
-    },
+    readdir: (async (path: string, opts?: { readonly withFileTypes?: boolean }) => {
+      events.push(`readdir:${path}`);
+      return opts?.withFileTypes === true ? [] : ['a', 'b'];
+    }) as FsOps['readdir'],
     stat: async (path) => {
       events.push(`stat:${path}`);
-      return { size: 42 };
+      return {
+        isDirectory: () => false,
+        isFile: () => true,
+        isSymbolicLink: () => false,
+        size: 42,
+        mtimeMs: 1,
+      };
+    },
+    lstat: async (path) => {
+      events.push(`lstat:${path}`);
+      return {
+        isDirectory: () => false,
+        isFile: () => true,
+        isSymbolicLink: () => false,
+        size: 0,
+        mtimeMs: 1,
+      };
+    },
+    realpath: async (path) => {
+      events.push(`realpath:${path}`);
+      return path;
+    },
+    mkdir: async (path, opts) => {
+      events.push(`mkdir:${path}:${opts?.recursive}:${opts?.mode}`);
+    },
+    mkdtemp: async (prefix) => {
+      events.push(`mkdtemp:${prefix}`);
+      return `${prefix}tmp`;
+    },
+    rename: async (oldPath, newPath) => {
+      events.push(`rename:${oldPath}:${newPath}`);
+    },
+    cp: async (source, destination) => {
+      events.push(`cp:${source}:${destination}`);
     },
     rm: async (path, opts) => {
-      events.push(`rm:${path}:${opts.force}`);
+      events.push(`rm:${path}:${opts?.force}`);
     },
-    open: async (path, flags, mode): Promise<FakeHandle> => {
+    unlink: async (path) => {
+      events.push(`unlink:${path}`);
+    },
+    open: (async (path: string, flags?: string | number, mode?: number): Promise<FakeHandle> => {
       events.push(`open:${path}:${flags}:${mode}`);
       return {
-        writeFile: async (data, encoding) => {
-          events.push(`handle-write:${data}:${encoding}`);
+        writeFile: async (data, opts) => {
+          events.push(`handle-write:${data}:${opts?.encoding}`);
         },
         close: async () => {
           events.push('handle-close');
         },
       };
+    }) as unknown as FsOps['open'],
+    chmod: async (path, mode) => {
+      events.push(`chmod:${path}:${mode}`);
     },
     access: async (path) => {
       events.push(`access:${path}`);
     },
-    readdir: async (path) => {
-      events.push(`readdir:${path}`);
-      return ['a', 'b'];
+    existsSync: (path) => {
+      events.push(`exists-sync:${path}`);
+      return false;
+    },
+    readFileSync: (path, encoding) => {
+      events.push(`read-sync:${path}:${encoding}`);
+      return '';
     },
     readLines: async function* (path) {
       events.push(`readlines:${path}`);
@@ -115,6 +164,16 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       'access',
       'existsSync',
       'readFileSync',
+      'read',
+      'write',
+      'append',
+      'exists',
+      'list',
+      'size',
+      'readLines',
+      'remove',
+      'createExclusive',
+      'chmodIfExists',
     ];
     for (const method of methods) {
       if (typeof (nodeFileSystem as unknown as Record<string, unknown>)[method] !== 'function') return false;
@@ -280,10 +339,20 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const writeFail = createFsFromOps(
       makeOps(writeEvents, {
         open: async () => ({
+          read: async () => ({ bytesRead: 0 }),
+          write: async () => ({ bytesWritten: 0 }),
           writeFile: async () => {
             writeEvents.push('write-fail');
             throw new Error('disk-full');
           },
+          stat: async () => ({
+            isDirectory: () => false,
+            isFile: () => true,
+            isSymbolicLink: () => false,
+            size: 0,
+            mtimeMs: 0,
+          }),
+          sync: async () => {},
           close: async () => {
             writeEvents.push('close');
           },

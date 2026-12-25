@@ -1,6 +1,7 @@
 /** Small capabilities that need no state: command lookup, cancellable sleep, line streams, logging. */
-import { access } from 'node:fs/promises';
-import type { AdapterCtx, ByteStream, CtxOptions } from '@dirijen/protocol';
+import { delimiter, join } from 'node:path';
+import type { AdapterCtx, ByteStream, CtxOptions, FileSystem } from '@dirijen/protocol';
+import { nodeFileSystem } from '../fs.ts';
 import { LineSplitter } from './line-splitter.ts';
 
 /**
@@ -21,18 +22,32 @@ export async function* lines(stream: ByteStream): AsyncIterable<string> {
   yield* splitter.flush();
 }
 
-const isReachable = (path: string): Promise<boolean> =>
-  access(path).then(
+const isReachable = (fs: Pick<FileSystem, 'access'>, path: string): Promise<boolean> =>
+  fs.access(path).then(
     () => true,
     () => false,
   );
 
-/** Resolve a command to a path: as given if it has a slash, else the first match on PATH. */
-export async function which(cmd: string): Promise<string | null> {
-  if (cmd.includes('/') || cmd.includes('\\')) return (await isReachable(cmd)) ? cmd : null;
-  const pathEnv = process.env['PATH'] ?? '';
+/**
+ * Resolve a command to a path: as given if it has a slash, else the first match
+ * on `env.PATH`. Uses the injected filesystem port and honors injected env.
+ */
+export async function which(
+  cmd: string,
+  env: Record<string, string | undefined> = process.env,
+  fs: Pick<FileSystem, 'access'> = nodeFileSystem,
+): Promise<string | null> {
+  if (cmd.includes('/') || cmd.includes('\\')) {
+    return (await isReachable(fs, cmd)) ? cmd : null;
+  }
+  const pathEnv = env['PATH'] ?? '';
   if (pathEnv === '') return null;
-  return Bun.which(cmd, { PATH: pathEnv });
+  for (const dir of pathEnv.split(delimiter)) {
+    if (dir === '') continue;
+    const candidate = join(dir, cmd);
+    if (await isReachable(fs, candidate)) return candidate;
+  }
+  return null;
 }
 
 export { sleep } from '../sleep.ts';

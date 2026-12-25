@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNodeFileSystem, type FileEntry, type FileSystem } from '../src/fs.ts';
-import { createWorkspaceFsService } from '../src/workspace-fs.ts';
+import { createWorkspaceFsService, WorkspaceFsError } from '../src/workspace-fs.ts';
 
 test('workspace-fs service uses the injected filesystem port', async () => {
   const real = createNodeFileSystem();
@@ -18,7 +18,6 @@ test('workspace-fs service uses the injected filesystem port', async () => {
       ],
     ],
     ['/workspace/home/repo', []],
-    ['/workspace/home/new', []],
   ]);
   let created = '';
   const fs: FileSystem = {
@@ -40,6 +39,7 @@ test('workspace-fs service uses the injected filesystem port', async () => {
       return options?.withFileTypes === true ? list : list.map((entry) => entry.name);
     }) as FileSystem['readdir'],
     mkdir: async (path) => {
+      if (entries.has(path)) throw Object.assign(new Error(`EEXIST: ${path}`), { code: 'EEXIST' });
       created = path;
       entries.set(path, []);
     },
@@ -64,4 +64,21 @@ test('workspace-fs service uses the injected filesystem port', async () => {
   const made = await service.createDirectory('/workspace/home', 'new');
   assert.equal(created, '/workspace/home/new');
   assert.equal(made.path, '/workspace/home/new');
+
+  await assert.rejects(
+    () => service.createDirectory('/workspace/home', 'repo'),
+    (error: unknown) =>
+      error instanceof WorkspaceFsError &&
+      error.kind === 'conflict' &&
+      error.code === 'INVALID_STATE' &&
+      error.status === 409,
+  );
+  await assert.rejects(
+    () => service.createDirectory('/workspace/home', '../bad'),
+    (error: unknown) =>
+      error instanceof WorkspaceFsError &&
+      error.kind === 'invalid-input' &&
+      error.code === 'INVALID_BODY' &&
+      error.status === 400,
+  );
 });

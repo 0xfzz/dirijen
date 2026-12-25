@@ -12,7 +12,8 @@
  * Bounds: two lock keys; no actor parameter restriction.
  * No constraints or symmetry reductions.
  * Exclusions: cross-process pid lock files and stale-holder takeover
- * (`packages/runtime/src/store/lock.ts`), `isAlive` OS probing, lock-file permissions.
+ * (`packages/runtime/src/store/lock.ts`), liveness OS probing (delegated to the
+ * shared `isProcessAlive` implementation), lock-file permissions.
  */
 type LockKey = 'lock-a' | 'lock-b';
 type ActionTag = 'none' | 'choose_key' | 'claim_a' | 'claim_b' | 'release_a' | 'release_b';

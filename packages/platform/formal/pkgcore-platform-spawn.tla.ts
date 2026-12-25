@@ -17,11 +17,10 @@
  * win32; exit zero/nonzero/signal/error; at most one stop sequence and one
  * host-exit event.
  * No constraints or symmetry reductions.
- * Exclusions: real process spawning/stdio pipes, `kill(-pid)` throw fallback
- * mechanics (attempts are modeled as effect-free and swallowed), exact
- * SIGTERM grace timer millisecond value, EPIPE 'error' listener registration,
- * Node process exit hook internals, return value of stream backpressure writes
- * beyond alive vs dead-pipe guards.
+ * Exclusions: real spawning/stdio pipes, `kill(-pid)` throw fallback, exact grace
+ * timer value, EPIPE error listener, Node exit-hook internals, backpressure
+ * return values, and env construction (injected base env + shared
+ * `withSyncedPwd` helper are covered by `pkgcore-protocol-contract.tla.ts`).
  */
 type Platform = 'posix' | 'win32';
 type SignalKind = 'none' | 'pre_aborted' | 'live';

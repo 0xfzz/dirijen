@@ -11,7 +11,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,7 +22,12 @@ import { createFs } from '../src/ctx/fs.ts';
 import { spawnChild } from '../src/ctx/process.ts';
 import { createProcessInfo } from '../src/ctx/process-info.ts';
 import { createCtx } from '../src/ctx.ts';
-import { createBunSqliteDriver, createDefaultSqlDriver, openSqlDatabase } from '../src/index.ts';
+import {
+  createBunSqliteDriver,
+  createDefaultSqlDriver,
+  isProcessAlive,
+  openSqlDatabase,
+} from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
 async function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -254,6 +259,7 @@ test('createCtx wires all capabilities cleanly', async () => {
 
     const defaultCtx = createCtx();
     assert.equal(typeof defaultCtx.env()['PATH'], 'string');
+    assert.equal(typeof defaultCtx.fetch, 'function');
 
     const child = ctx.spawn(process.execPath, ['-e', 'process.stdout.write("hi\\n")'], { cwd: dir });
     const out: string[] = [];
@@ -261,6 +267,56 @@ test('createCtx wires all capabilities cleanly', async () => {
     assert.deepEqual(out, ['hi']);
     assert.equal(await child.exited, 0);
   });
+});
+
+test('createCtx honors injected env for which and child spawn, and syncs PWD', async () => {
+  await withTempDir(async (dir) => {
+    const binDir = join(dir, 'bin');
+    const binTool = join(binDir, 'fake-tool');
+    await mkdir(binDir, { recursive: true });
+    await writeFile(binTool, '');
+    const ctx = createCtx({
+      quiet: true,
+      env: { PATH: binDir, INJECTED_ONLY: 'yes', PWD: '/stale' },
+    });
+    assert.equal(await ctx.which('fake-tool'), binTool);
+    assert.equal(await ctx.which('definitely-missing-tool'), null);
+    assert.equal(ctx.env()['PWD'], '/stale', 'spawn env sync must not mutate ctx.env()');
+
+    const child = ctx.spawn(
+      process.execPath,
+      [
+        '-e',
+        'process.stdout.write(JSON.stringify({ pwd: process.env.PWD, only: process.env.INJECTED_ONLY, extra: process.env.EXTRA, home: process.env.HOME ?? null }))',
+      ],
+      { cwd: dir, env: { EXTRA: 'child' } },
+    );
+    const out: string[] = [];
+    for await (const line of ctx.lines(child.stdout)) out.push(line);
+    assert.equal(await child.exited, 0);
+    assert.deepEqual(JSON.parse(out.join('')), {
+      pwd: dir,
+      only: 'yes',
+      extra: 'child',
+      home: null,
+    });
+
+    const noCwdChild = ctx.spawn(process.execPath, ['-e', 'process.stdout.write(process.env.PWD ?? "")'], {
+      env: { PWD: '/explicit' },
+    });
+    const noCwdOut: string[] = [];
+    for await (const line of ctx.lines(noCwdChild.stdout)) noCwdOut.push(line);
+    assert.equal(await noCwdChild.exited, 0);
+    assert.equal(noCwdOut.join(''), '/explicit');
+  });
+});
+
+test('process liveness is unified between isProcessAlive and ctx.process.isAlive', () => {
+  const info = createProcessInfo();
+  for (const pid of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 999_999_999]) {
+    assert.equal(info.isAlive(pid), isProcessAlive(pid), `disagreement for ${pid}`);
+  }
+  assert.equal(info.isAlive(process.pid), true);
 });
 
 test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and stop escalation', async () => {

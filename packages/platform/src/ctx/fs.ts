@@ -1,47 +1,47 @@
 /**
- * The filesystem capability.
+ * The filesystem capability for `AdapterCtx`.
  *
- * Every write is owner-only (state holds prompts, code and possibly secrets) and
- * whole-file writes are atomic, so a crash leaves the old file or the new one.
+ * The canonical `FileSystem` port lives in `@dirijen/protocol`; production uses
+ * the single Node/Bun binding (`nodeFileSystem`) wrapped with the owner-only /
+ * atomic capability policies, and tests can pass injected low-level ops through
+ * `createFsFromOps` / `createFs`.
  */
-import { createReadStream } from 'node:fs';
-import { access, appendFile, chmod, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
-import type { AdapterCtx } from '@dirijen/protocol';
+import type { FileSystem } from '@dirijen/protocol';
 import { writeFileAtomic } from '../atomic-write.ts';
+import { nodeFileSystem } from '../fs.ts';
 import { createFsFromOps, type FsOps } from './fs-core.ts';
 
 export type { FsOps } from './fs-core.ts';
 
 const nodeOps: FsOps = {
-  readFile: (path, encoding) => readFile(path, encoding),
-  writeFileAtomic: (path, data) => writeFileAtomic(path, data),
-  appendFile: (path, data, opts) => appendFile(path, data, opts),
-  mkdir: async (path, opts) => {
-    await mkdir(path, opts);
-  },
-  chmod: (path, mode) => chmod(path, mode),
-  stat: (path) => stat(path),
-  rm: (path, opts) => rm(path, opts),
-  open: async (path, flags, mode) => {
-    const handle = await open(path, flags, mode);
-    return {
-      writeFile: (data, encoding) => handle.writeFile(data, encoding),
-      close: () => handle.close(),
-    };
-  },
-  access: (path) => access(path),
-  readdir: (path) => readdir(path),
-  readLines: async function* (path) {
-    const rl = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
-    try {
-      for await (const line of rl) yield line;
-    } finally {
-      rl.close();
-    }
-  },
+  readFile: ((path: string, encoding?: Parameters<typeof nodeFileSystem.readFile>[1]) =>
+    encoding === undefined
+      ? nodeFileSystem.readFile(path)
+      : nodeFileSystem.readFile(path, encoding)) as FsOps['readFile'],
+  writeFile: (path, data, options) => nodeFileSystem.writeFile(path, data, options),
+  appendFile: (path, data, options) => nodeFileSystem.appendFile(path, data, options),
+  readdir: ((path: string, options?: { readonly withFileTypes?: boolean }) =>
+    options?.withFileTypes === true
+      ? nodeFileSystem.readdir(path, { withFileTypes: true })
+      : nodeFileSystem.readdir(path)) as FsOps['readdir'],
+  stat: (path) => nodeFileSystem.stat(path),
+  lstat: (path) => nodeFileSystem.lstat(path),
+  realpath: (path) => nodeFileSystem.realpath(path),
+  mkdir: (path, options) => nodeFileSystem.mkdir(path, options),
+  mkdtemp: (prefix) => nodeFileSystem.mkdtemp(prefix),
+  rename: (oldPath, newPath) => nodeFileSystem.rename(oldPath, newPath),
+  cp: (source, destination, options) => nodeFileSystem.cp(source, destination, options),
+  rm: (path, options) => nodeFileSystem.rm(path, options),
+  unlink: (path) => nodeFileSystem.unlink(path),
+  open: (path, flags, mode) => nodeFileSystem.open(path, flags, mode),
+  chmod: (path, mode) => nodeFileSystem.chmod(path, mode),
+  access: (path, mode) => nodeFileSystem.access(path, mode),
+  existsSync: (path) => nodeFileSystem.existsSync(path),
+  readFileSync: (path, encoding) => nodeFileSystem.readFileSync(path, encoding),
+  readLines: (path) => nodeFileSystem.readLines(path),
+  writeFileAtomic: (path, data) => writeFileAtomic(path, data, {}, nodeFileSystem),
 };
 
-export function createFs(ops: FsOps = nodeOps): AdapterCtx['fs'] {
+export function createFs(ops: FsOps = nodeOps): FileSystem {
   return createFsFromOps(ops);
 }

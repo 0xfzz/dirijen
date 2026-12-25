@@ -6,6 +6,9 @@
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { AdapterCtx, ByteStream, Child, ProcessSignal, SpawnOpts } from '@dirijen/protocol';
+import { withSyncedPwd } from '@dirijen/protocol';
+import { signalProcessTree } from '../process.ts';
+import { DEFAULT_PROCESS_KILL_GRACE_MS } from '../timeouts.ts';
 
 /** An empty byte stream — for an inherited/absent pipe. */
 const EMPTY_STREAM: ByteStream = {
@@ -23,14 +26,16 @@ export function spawnChild(
   opts: SpawnOpts,
   log: AdapterCtx['log'],
   hostProcess: ProcessExitSource = process,
+  baseEnv: Record<string, string | undefined> = process.env,
 ): Child {
   // Its own process group (POSIX), so a harness's shells, MCP servers and
   // builds can be signalled together. Node's `signal:` option is NOT used:
   // it only SIGTERMs the direct child and would orphan the grandchildren.
   const group = process.platform !== 'win32';
+  const mergedEnv = { ...baseEnv, ...(opts.env ?? {}) };
   const child = nodeSpawn(cmd, args, {
     cwd: opts.cwd,
-    env: { ...process.env, ...(opts.env ?? {}) },
+    env: withSyncedPwd(mergedEnv, opts.cwd),
     stdio: opts.stdio === 'inherit' ? 'inherit' : ['pipe', 'pipe', 'pipe'],
     detached: group,
   });
@@ -53,19 +58,8 @@ export function spawnChild(
   });
 
   const signalTree = (signal: ProcessSignal): void => {
-    const pid = child.pid;
-    if (pid === undefined) return;
-    try {
-      // Negative pid = the whole group. ESRCH just means it is all gone.
-      if (group) process.kill(-pid, signal);
-      else child.kill(signal);
-    } catch {
-      try {
-        child.kill(signal);
-      } catch {
-        /* already gone */
-      }
-    }
+    if (child.pid === undefined) return;
+    signalProcessTree(child, signal, group);
   };
 
   let stopping: Promise<number> | null = null;
@@ -73,7 +67,7 @@ export function spawnChild(
     if (stopping) return stopping;
     stopping = (async () => {
       signalTree('SIGTERM');
-      const grace = opts.killGraceMs ?? 2000;
+      const grace = opts.killGraceMs ?? DEFAULT_PROCESS_KILL_GRACE_MS;
       let timer: NodeJS.Timeout | undefined;
       const timedOut = await Promise.race([
         exited.then(() => false),

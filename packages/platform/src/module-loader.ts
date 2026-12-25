@@ -3,15 +3,28 @@
  * CLI wrappers. Resolves symlinks against the package root and appends a
  * `?rev=<mtime>` cache buster so hot-reloading edited files re-evaluates them.
  */
-import { realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { nodeFileSystem } from './fs.ts';
+
+/** Structural filesystem slice needed by the synchronous containment checks. */
+export interface ModuleLoaderFs {
+  realpathSync(path: string): string;
+  statSync(
+    path: string,
+    options: { readonly bigint: true },
+  ): { readonly mtimeNs?: bigint; readonly size: number | bigint };
+}
 
 /** Resolve a manifest-declared entry to a real path inside `root`. */
-export function resolveContainedEntry(root: string, entry: string): string | null {
+export function resolveContainedEntry(
+  root: string,
+  entry: string,
+  fs: ModuleLoaderFs = nodeFileSystem,
+): string | null {
   let rootReal: string;
   try {
-    rootReal = realpathSync(resolve(root));
+    rootReal = fs.realpathSync(resolve(root));
   } catch {
     return null;
   }
@@ -19,7 +32,7 @@ export function resolveContainedEntry(root: string, entry: string): string | nul
   if (!(candidate === rootReal || candidate.startsWith(rootReal + sep))) return null;
   let candidateReal: string;
   try {
-    candidateReal = realpathSync(candidate);
+    candidateReal = fs.realpathSync(candidate);
   } catch {
     return null;
   }
@@ -27,10 +40,13 @@ export function resolveContainedEntry(root: string, entry: string): string | nul
 }
 
 /** Import a contained module with `?rev=<mtime>` cache busting. */
-export async function importContainedModule<T = Record<string, unknown>>(entryPath: string): Promise<T> {
+export async function importContainedModule<T = Record<string, unknown>>(
+  entryPath: string,
+  fs: ModuleLoaderFs = nodeFileSystem,
+): Promise<T> {
   let rev = '';
   try {
-    const info = statSync(entryPath, { bigint: true });
+    const info = fs.statSync(entryPath, { bigint: true });
     rev = `?rev=${info.mtimeNs}-${info.size}`;
   } catch {
     rev = '';
