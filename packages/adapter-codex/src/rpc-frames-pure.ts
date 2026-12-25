@@ -4,8 +4,7 @@
  * Kept free of `@dirijen/exec` transport imports so the framing rules can be
  * exercised directly by `formal/rpc.tla.ts`; `rpc.ts` delegates here.
  */
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isRecord } from '@dirijen/protocol/adapter';
 
 export type RpcClassified =
   | { kind: 'resolve'; key: string; result: unknown }

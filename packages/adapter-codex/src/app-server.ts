@@ -12,7 +12,7 @@
  * this package.
  */
 
-import { loginWith, permissionModesFrom, probeWith } from '@dirijen/exec';
+import { loginWith, permissionModesFrom, probeWith } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -32,6 +32,7 @@ import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
 import { modelsFromModelList, threadsFromThreadList } from './codex-app-server-pure.ts';
 import { readCodexHistory } from './codex-history.ts';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
+import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
 
 export {
   approvalDraft,
@@ -41,7 +42,7 @@ export {
 } from './app-server-events.ts';
 
 /** The command that starts the server. Overridable, so tests can run a stand-in. */
-export const APP_SERVER_ARGV = ['codex', 'app-server'];
+export const APP_SERVER_ARGV: string[] = [codexDescriptor.binary, ...codexDescriptor.appServerArgs];
 
 export interface AppServerOptions {
   /** The command that starts the server. Default: `codex app-server`. */
@@ -59,7 +60,9 @@ async function listThreads(
 ): Promise<NativeSessionInfo[]> {
   const rpc = await connect(ctx, argv, cwd, env);
   try {
-    const page = await rpc.request<{ data?: unknown[] }>('thread/list', { limit: 100 });
+    const page = await rpc.request<{ data?: unknown[] }>('thread/list', {
+      limit: codexDescriptor.limits.threadListLimit,
+    });
     return threadsFromThreadList(page, cwd);
   } finally {
     await rpc.close();
@@ -102,17 +105,15 @@ async function listModels(ctx: AdapterCtx, argv: string[], env?: Record<string, 
 export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter {
   const argv = opts.argv ?? APP_SERVER_ARGV;
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const auth = {
-    allowed: ['api-key', 'oauth-personal'] as ('api-key' | 'oauth-personal')[],
-    orchestratorConsumerOAuth: 'discouraged' as const,
-    requiresUnmodifiedBinary: true,
-  };
+  const auth = CODEX_AUTH;
 
-  const login = loginWith(ctx, { argv: [argv[0] ?? 'codex', 'login'] });
+  const login = loginWith(ctx, {
+    argv: [argv[0] ?? codexDescriptor.binary, ...codexDescriptor.loginArgs],
+  });
   return defineAdapter({
-    id: 'codex',
-    name: 'Codex',
-    homepage: 'https://github.com/openai/codex',
+    id: codexDescriptor.id,
+    name: codexDescriptor.name,
+    homepage: codexDescriptor.homepage,
     tier: 'T2',
     capabilities: {
       streaming: true,
@@ -126,18 +127,13 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       login: true,
       tasks: true,
     },
-    permissionModes: () =>
-      permissionModesFrom({
-        ask: 'read-only',
-        'accept-edits': 'workspace-write',
-        bypass: 'danger-full-access',
-      }),
+    permissionModes: () => permissionModesFrom(CODEX_PERMISSION_MODES),
     auth,
     attention: { structured: true, kinds: ['permission'], persistence: 'session' },
     probe: probeWith(
       ctx,
       {
-        binary: argv[0] ?? 'codex',
+        binary: argv[0] ?? codexDescriptor.binary,
         version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
         auth: CODEX_PROBE_AUTH,
       },
@@ -158,15 +154,17 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     readNativeHistory: (historyOpts: NativeHistoryRequest) => readCodexHistory(ctx, argv, historyOpts),
     listMcpServers: (listOpts) =>
       listCodexMcpServers({
-        binary: argv[0] ?? 'codex',
+        binary: argv[0] ?? codexDescriptor.binary,
         ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
         ...(listOpts.env === undefined ? {} : { env: listOpts.env }),
+        ctx,
       }),
-    ...createCodexIntegrationMethods(argv[0] ?? 'codex'),
+    ...createCodexIntegrationMethods(argv[0] ?? codexDescriptor.binary, ctx),
     listCommands: (cmdOpts) =>
       listCodexCommands({
         ...(cmdOpts.cwd === undefined ? {} : { cwd: cmdOpts.cwd }),
         ...(cmdOpts.env === undefined ? {} : { env: cmdOpts.env }),
+        ctx,
       }),
     models: (env) => listModels(ctx, argv, env),
     quota: (env) => readQuota(ctx, argv, env),

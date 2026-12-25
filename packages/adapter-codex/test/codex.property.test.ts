@@ -479,19 +479,24 @@ test('property: commandExecution items open as shell calls and close with their 
         typeof command === 'string'
           ? command
           : command.filter((v): v is string => typeof v === 'string').join(' ');
-      assert.deepEqual(
-        eventsFromNotification('item/started', { item: { type: 'commandExecution', id, command } }),
-        [
-          {
-            type: 'tool.call',
-            id,
-            name: 'shell',
-            input: { command: joined },
-            title: joined,
-            kind: 'execute',
-          },
-        ],
-      );
+      const events = eventsFromNotification('item/started', {
+        item: { type: 'commandExecution', id, command },
+      });
+      assert.equal(events.length, 1);
+      const event = events[0];
+      assert.equal(event?.type, 'tool.call');
+      if (event?.type !== 'tool.call') return;
+      assert.equal(event.id, id);
+      assert.equal(event.name, 'shell');
+      assert.deepEqual(event.input, { command: joined });
+      assert.equal(event.title, joined);
+      assert.equal(event.kind, 'execute');
+      assert.deepEqual(event.activity, {
+        operation: 'shell',
+        label: 'Shell',
+        nativeName: 'shell',
+        ...(joined === '' ? {} : { subject: { type: 'command', command: joined } }),
+      });
     }),
     fcParams,
   );
@@ -518,14 +523,14 @@ test('property: commandExecution items open as shell calls and close with their 
             ...(aggregatedOutput === undefined ? {} : { aggregatedOutput }),
           },
         });
-        assert.deepEqual(events, [
-          {
-            type: 'tool.result',
-            id,
-            status: expectedStatus,
-            result: { exitCode, output: nonEmptyString(aggregatedOutput) },
-          },
-        ]);
+        assert.equal(events.length, 1);
+        const event = events[0];
+        assert.equal(event?.type, 'tool.result');
+        if (event?.type !== 'tool.result') return;
+        assert.equal(event.id, id);
+        assert.equal(event.status, expectedStatus);
+        assert.deepEqual(event.result, { exitCode, output: nonEmptyString(aggregatedOutput) });
+        assert.equal(event.activity?.operation, 'shell');
       },
     ),
     fcParams,

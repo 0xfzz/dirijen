@@ -36,7 +36,20 @@ test('commands — a shell item is a call, its output streams, and it closes wit
     item: { type: 'commandExecution', id: 'c1', command: 'ls', status: 'inProgress' },
   });
   assert.deepEqual(started, [
-    { type: 'tool.call', id: 'c1', name: 'shell', input: { command: 'ls' }, title: 'ls', kind: 'execute' },
+    {
+      type: 'tool.call',
+      id: 'c1',
+      name: 'shell',
+      input: { command: 'ls' },
+      title: 'ls',
+      kind: 'execute',
+      activity: {
+        operation: 'shell',
+        label: 'Shell',
+        nativeName: 'shell',
+        subject: { type: 'command', command: 'ls' },
+      },
+    },
   ]);
   assert.deepEqual(
     eventsFromNotification('item/commandExecution/outputDelta', { itemId: 'c1', delta: 'a\n' }),
@@ -65,7 +78,19 @@ test('files — a patch is an edit with locations, and each change is a diff lin
     item: { type: 'fileChange', id: 'f1', changes: [{ path: '/w/a.ts' }] },
   });
   assert.deepEqual(started, [
-    { type: 'tool.call', id: 'f1', name: 'apply_patch', kind: 'edit', locations: [{ path: '/w/a.ts' }] },
+    {
+      type: 'tool.call',
+      id: 'f1',
+      name: 'apply_patch',
+      kind: 'edit',
+      locations: [{ path: '/w/a.ts' }],
+      activity: {
+        operation: 'edit',
+        label: 'Patch',
+        nativeName: 'apply_patch',
+        subject: { type: 'file', path: '/w/a.ts' },
+      },
+    },
   ]);
 
   const done = eventsFromNotification('item/completed', {
@@ -82,7 +107,18 @@ test('files — a patch is an edit with locations, and each change is a diff lin
   assert.deepEqual(done, [
     { type: 'diff', toolId: 'f1', path: '/w/a.ts', change: 'edit', unified: '@@ -1 +1 @@' },
     { type: 'diff', toolId: 'f1', path: '/w/b.ts', change: 'create', unified: '+x' },
-    { type: 'tool.result', id: 'f1', status: 'ok' },
+    {
+      type: 'tool.result',
+      id: 'f1',
+      status: 'ok',
+      activity: {
+        operation: 'edit',
+        changes: [
+          { path: '/w/a.ts', change: 'edit', unified: '@@ -1 +1 @@' },
+          { path: '/w/b.ts', change: 'create', unified: '+x' },
+        ],
+      },
+    },
   ]);
 });
 
@@ -270,6 +306,12 @@ test('mcp and array commands — mcp failures keep error body and array commands
         input: { command: '/bin/bash -lc pwd' },
         title: '/bin/bash -lc pwd',
         kind: 'execute',
+        activity: {
+          operation: 'shell',
+          label: 'Shell',
+          nativeName: 'shell',
+          subject: { type: 'command', command: '/bin/bash -lc pwd' },
+        },
       },
     ],
   );
@@ -278,7 +320,19 @@ test('mcp and array commands — mcp failures keep error body and array commands
     eventsFromNotification('item/completed', {
       item: { type: 'mcpToolCall', id: 'm1', error: { message: 'not found' } },
     }),
-    [{ type: 'tool.result', id: 'm1', status: 'failed', result: { message: 'not found' } }],
+    [
+      {
+        type: 'tool.result',
+        id: 'm1',
+        status: 'failed',
+        activity: {
+          operation: 'mcp',
+          content: [{ type: 'text', text: 'not found' }],
+          error: 'not found',
+        },
+        result: { message: 'not found' },
+      },
+    ],
   );
 });
 
@@ -298,6 +352,12 @@ test('codex exec — command_execution emits both tool.call and tool.result', as
       input: { command: 'ls -la' },
       title: 'ls -la',
       kind: 'execute',
+      activity: {
+        operation: 'shell',
+        label: 'Shell',
+        nativeName: 'shell',
+        subject: { type: 'command', command: 'ls -la' },
+      },
     },
   ]);
 
@@ -324,6 +384,13 @@ test('codex exec — command_execution emits both tool.call and tool.result', as
       input: { command: 'ls -la' },
       title: 'ls -la',
       result: { exitCode: 2, output: 'err\n' },
+      activity: {
+        operation: 'shell',
+        label: 'Shell',
+        nativeName: 'shell',
+        content: [{ type: 'text', text: 'err\n\n[exit code 2]' }],
+        error: 'err\n\n[exit code 2]',
+      },
     },
   ]);
 });
@@ -408,6 +475,11 @@ test('subagents — collab spawn opens receiver threads, other collab calls stay
       title: 'Agent wait',
       input: { tool: 'wait', receiverThreadIds: ['th1'] },
       kind: 'other',
+      activity: {
+        operation: 'agent',
+        label: 'Agent',
+        nativeName: 'collabAgentToolCall',
+      },
     },
   ]);
 
@@ -428,6 +500,15 @@ test('subagents — collab spawn opens receiver threads, other collab calls stay
       id: 'wait1',
       status: 'ok',
       result: { agentsStates: { th1: { status: 'completed' } } },
+      activity: {
+        operation: 'other',
+        content: [
+          {
+            type: 'text',
+            text: '{\n  "agentsStates": {\n    "th1": {\n      "status": "completed"\n    }\n  }\n}',
+          },
+        ],
+      },
     },
   ]);
 

@@ -2,7 +2,7 @@
  * Long-lived Codex app-server session lifecycle (`connect` + `openThread`).
  */
 
-import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/exec';
+import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/harness-kit';
 import { errorMessage } from '@dirijen/protocol';
 import {
   type AdapterCtx,
@@ -25,6 +25,7 @@ import {
   threadOf,
 } from './app-server-events.ts';
 import { applyMcpStartupUpdate, mcpStatusesFromListResponse } from './codex-mcp.ts';
+import { CODEX_THREAD_POLICY_BY_MODE, codexDescriptor } from './descriptor.ts';
 import { type RpcClient, startRpc } from './rpc.ts';
 
 /** Open one app server, run `initialize`, and hand back its client. */
@@ -40,7 +41,7 @@ export async function connect(
   });
   try {
     await rpc.request('initialize', {
-      clientInfo: { name: 'dirijen', title: 'Dirijen', version: '0.1.0' },
+      clientInfo: { name: 'dirijen', title: 'Dirijen', version: codexDescriptor.version },
       capabilities: { experimentalApi: true },
     });
   } catch (error) {
@@ -56,16 +57,10 @@ function codexThreadPolicy(permissionMode: string | undefined): {
   approvalPolicy?: 'untrusted' | 'on-request' | 'never';
   sandbox?: 'read-only' | 'workspace-write' | 'danger-full-access';
 } {
-  switch (permissionMode) {
-    case 'ask':
-      return { approvalPolicy: 'untrusted', sandbox: 'read-only' };
-    case 'accept-edits':
-      return { approvalPolicy: 'on-request', sandbox: 'workspace-write' };
-    case 'bypass':
-      return { approvalPolicy: 'never', sandbox: 'danger-full-access' };
-    default:
-      return {};
+  if (permissionMode === undefined || !Object.hasOwn(CODEX_THREAD_POLICY_BY_MODE, permissionMode)) {
+    return {};
   }
+  return CODEX_THREAD_POLICY_BY_MODE[permissionMode] ?? {};
 }
 
 async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promise<string> {
@@ -130,7 +125,11 @@ export async function openThread(
   const reconcileBackgroundTerminals = async (): Promise<AgentEvent[]> => {
     let response: unknown;
     try {
-      response = await rpc.request('thread/backgroundTerminals/list', { threadId }, { timeoutMs: 2_000 });
+      response = await rpc.request(
+        'thread/backgroundTerminals/list',
+        { threadId },
+        { timeoutMs: codexDescriptor.timeouts.reconcileTerminalsMs },
+      );
     } catch {
       // Older app servers may not expose background terminals; nothing to reconcile.
       return [];
@@ -140,7 +139,9 @@ export async function openThread(
     return diff.events;
   };
 
-  const fetchLiveMcp = async (timeoutMs = 2_000): Promise<McpServerStatus[]> => {
+  const fetchLiveMcp = async (
+    timeoutMs: number = codexDescriptor.timeouts.fetchMcpMs,
+  ): Promise<McpServerStatus[]> => {
     try {
       const response = await rpc.request(
         'mcpServerStatus/list',
@@ -251,7 +252,7 @@ export async function openThread(
           ...(launch.model ? { model: launch.model } : {}),
         },
       ];
-      const liveMcp = await fetchLiveMcp(500);
+      const liveMcp = await fetchLiveMcp(codexDescriptor.timeouts.bootstrapMcpMs);
       if (liveMcp.length > 0) {
         events.push({ type: 'mcp.servers', servers: liveMcp });
       }
@@ -276,7 +277,7 @@ export async function openThread(
             sessionId: threadId,
             ...(turn.model ? { model: turn.model } : {}),
           };
-          const liveMcp = await fetchLiveMcp(500);
+          const liveMcp = await fetchLiveMcp(codexDescriptor.timeouts.bootstrapMcpMs);
           if (liveMcp.length > 0) {
             yield { type: 'mcp.servers', servers: liveMcp };
           }
@@ -333,7 +334,7 @@ export async function openThread(
       const response = await rpc.request(
         'thread/backgroundTerminals/terminate',
         { threadId, processId: taskId },
-        { timeoutMs: 5_000 },
+        { timeoutMs: codexDescriptor.timeouts.stopTaskMs },
       );
       if (obj(response)?.['terminated'] !== true) {
         throw new DirijenError('INVALID_STATE', `codex could not stop background terminal '${taskId}'`);

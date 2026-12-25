@@ -377,7 +377,7 @@ export const codexFactoryRulesHold = () => {
     permissionsFlag: '--sandbox',
     permissions: { ask: 'read-only', 'accept-edits': 'workspace-write', bypass: 'danger-full-access' },
     attention: { structured: false, onNoAnswer: 'deny', policyBinding: true },
-    auth: { orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: true },
+    auth: { orchestratorConsumerOAuth: 'discouraged', requiresUnmodifiedBinary: true },
     probeBinary: 'codex',
     loginArgv: ['codex', 'login'],
     hasMcpServers: true,
@@ -393,7 +393,7 @@ export const codexFactoryRulesHold = () => {
     spec.permissions.bypass === 'danger-full-access' &&
     spec.attention.structured === false &&
     spec.attention.onNoAnswer === 'deny' &&
-    spec.auth.orchestratorConsumerOAuth === 'allowed' &&
+    spec.auth.orchestratorConsumerOAuth === 'discouraged' &&
     spec.hasMcpServers &&
     spec.hasIntegrationMethods &&
     spec.hasListCommands

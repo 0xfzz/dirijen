@@ -6,11 +6,12 @@ import {
   classifyFailureMessage,
   epochMillis,
   get,
+  normalizeToolEvent,
   num,
   obj,
   quotaStatusForPercent,
   str,
-} from '@dirijen/exec';
+} from '@dirijen/harness-kit';
 import type {
   AgentEvent,
   AttentionOutcome,
@@ -18,7 +19,9 @@ import type {
   QuotaWindow,
   ToolKind,
 } from '@dirijen/protocol/adapter';
+import { parseJson } from '@dirijen/protocol/adapter';
 import { collabAgentEvents, subAgentActivityEvents } from './app-server-collab.ts';
+import { codexTools } from './codex-tools.ts';
 import type { RpcServerRequest } from './rpc.ts';
 
 export {
@@ -158,11 +161,13 @@ function callFromItem(item: Record<string, unknown>): AgentEvent[] {
 const closeExternalToolCall: ItemHandler = (item, id) => {
   const failed = item['error'] !== null && item['error'] !== undefined;
   const result = item['result'] ?? item['contentItems'] ?? (failed ? item['error'] : undefined);
+  const isMcp = item['type'] === 'mcpToolCall';
   return [
     {
       type: 'tool.result',
       id,
       status: failed || item['success'] === false ? 'failed' : 'ok',
+      activity: { operation: isMcp ? 'mcp' : 'other' },
       result,
     },
   ];
@@ -182,12 +187,27 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
         type: 'tool.result',
         id,
         status,
+        activity: { operation: 'shell' },
         result: { exitCode, output: str(item['aggregatedOutput']) },
       },
     ];
   },
   fileChange: (item, id) => {
     const changes = Array.isArray(item['changes']) ? item['changes'] : [];
+    const activityChanges = changes.flatMap((raw) => {
+      const change = obj(raw) ?? {};
+      const path = str(change['path']) ?? '';
+      if (path === '') return [];
+      const kind = str(obj(change['kind'])?.['type']) ?? 'update';
+      const unified = str(change['diff']);
+      return [
+        {
+          path,
+          change: (Object.hasOwn(KIND, kind) ? KIND[kind] : undefined) ?? ('edit' as const),
+          ...(unified === undefined ? {} : { unified }),
+        },
+      ];
+    });
     const diffs: AgentEvent[] = changes.map((raw) => {
       const change = obj(raw) ?? {};
       const kind = str(obj(change['kind'])?.['type']) ?? 'update';
@@ -209,13 +229,19 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
         type: 'tool.result',
         id,
         status,
+        activity: {
+          operation: 'edit',
+          ...(activityChanges.length > 0 ? { changes: activityChanges } : {}),
+        },
         ...(errDetail !== undefined ? { result: errDetail } : {}),
       },
     ];
   },
   mcpToolCall: closeExternalToolCall,
   dynamicToolCall: closeExternalToolCall,
-  webSearch: (_item, id) => [{ type: 'tool.result', id, status: 'ok' }],
+  webSearch: (_item, id) => [
+    { type: 'tool.result', id, status: 'ok', activity: { operation: 'web_search' } },
+  ],
   collabAgentToolCall: (item, id) => collabAgentEvents(item, id, 'completed'),
   subAgentActivity: (item) => subAgentActivityEvents(item),
 };
@@ -235,12 +261,8 @@ function closeFromItem(item: Record<string, unknown>): AgentEvent[] {
 function plainMessage(raw: unknown): string {
   const text = str(raw) ?? 'the harness reported an error';
   if (!text.startsWith('{')) return text;
-  try {
-    const body = obj(JSON.parse(text)) ?? {};
-    return str(obj(body['error'])?.['message']) ?? str(body['message']) ?? text;
-  } catch {
-    return text;
-  }
+  const body = obj(parseJson(text)) ?? {};
+  return str(obj(body['error'])?.['message']) ?? str(body['message']) ?? text;
 }
 
 type NotificationHandler = (params: Record<string, unknown>) => AgentEvent[];
@@ -382,7 +404,8 @@ const NOTIFICATION_HANDLERS: Readonly<Record<string, NotificationHandler>> = {
  */
 export function eventsFromNotification(method: string, params: unknown): AgentEvent[] {
   const handler = Object.hasOwn(NOTIFICATION_HANDLERS, method) ? NOTIFICATION_HANDLERS[method] : undefined;
-  return handler ? handler(obj(params) ?? {}) : [];
+  const events = handler ? handler(obj(params) ?? {}) : [];
+  return events.map((event) => normalizeToolEvent(event, codexTools));
 }
 
 /** Thread-scoped notifications this session cares about (everything else is another thread's). */

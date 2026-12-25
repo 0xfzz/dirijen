@@ -2,7 +2,7 @@
  * Codex's own record of a thread via `codex app-server` `thread/read`,
  * paged newest-first for `readNativeHistory`.
  */
-import { pageNewestFirst } from '@dirijen/exec';
+import { pageNewestFirst } from '@dirijen/harness-kit';
 import type { AdapterCtx, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { connect } from './app-server-session.ts';
 import { messagesFromCodexThread } from './codex-history-pure.ts';

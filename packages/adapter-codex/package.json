@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A Dirijen wrapper for Codex (`codex exec --json`).",
+  "description": "A Dirijen wrapper for Codex (`codex app-server` long-lived threads, with a one-shot `codex exec --json` fallback).",
   "license": "MIT",
   "engines": {
     "bun": ">=1.5.0"
@@ -22,12 +22,13 @@
   },
   "dependencies": {
     "@dirijen/exec": "*",
+    "@dirijen/harness-kit": "*",
     "@dirijen/platform": "*",
     "@dirijen/protocol": "*"
   },
   "devDependencies": {
     "@dirijen/runtime": "*",
-    "fast-check": "^4.11.0",
+    "fast-check": "4.11.0",
     "typescript": "^7.1.2"
   }
 }

@@ -18,7 +18,8 @@ import {
   normalizeLaunchEnv,
   withLaunchEnv,
 } from '@dirijen/protocol/adapter';
-import { APP_SERVER_ARGV, createCodexAppServer } from './app-server.ts';
+import { createCodexAppServer } from './app-server.ts';
+import { codexDescriptor } from './descriptor.ts';
 
 export {
   APP_SERVER_ARGV,
@@ -37,15 +38,15 @@ export interface CodexAdapterOptions extends AdapterLaunchOptions {
 
 /** BYOH factory: the long-lived app-server adapter, with the host's launch settings. */
 export function createAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
-  const binary = options.binary ?? APP_SERVER_ARGV[0] ?? 'codex';
-  const argv = [binary, ...APP_SERVER_ARGV.slice(1), ...(options.extraArgs ?? [])];
+  const binary = options.binary ?? codexDescriptor.binary;
+  const argv = [binary, ...codexDescriptor.appServerArgs, ...(options.extraArgs ?? [])];
   const adapter = createCodexAppServer({
     argv,
     ...(options.ctx ? { ctx: options.ctx } : {}),
   });
-  const baseEnv = normalizeLaunchEnv(options.env) ?? {};
+  const baseEnv = normalizeLaunchEnv(options.env);
   const codexHome = options.codexHome?.trim();
-  const env = codexHome ? { ...baseEnv, CODEX_HOME: codexHome } : baseEnv;
+  const env = codexHome ? { ...baseEnv, [codexDescriptor.configDir.envVar]: codexHome } : baseEnv;
   return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 

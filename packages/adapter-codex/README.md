@@ -25,6 +25,9 @@ generate-ts`) are the reference.
 kept for one-shot runs (supporting `--model`, `--add-dir`, `--image`, `--output-schema`,
 `--sandbox`, `resume`, `fork`, and `codex login`), and its event shapes are not
 fixture-verified.
+Both exports share one descriptor (`src/descriptor.ts`): the same id/name/homepage,
+permission-mode table, thread policy table, and `orchestratorConsumerOAuth: 'discouraged'`
+compliance footer, so choosing the exec fallback never changes compliance metadata.
 
 ## What the app-server wrapper maps
 
@@ -39,6 +42,7 @@ fixture-verified.
 | approvals | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` |
 | subagents | `collabAgentToolCall` (`spawnAgent`/`resumeAgent`/`followupTask` receiver threads, terminal `agentsStates`) and `subAgentActivity` items |
 | background terminals | `thread/backgroundTerminals/list` reconciled at bootstrap/turn end; `stopTask` calls `thread/backgroundTerminals/terminate` (`capabilities.tasks`) |
+| tool activity | `codexTools` (`src/codex-tools.ts`) normalizes `shell`, `apply_patch`/`patch`, `web_search`, `update_plan`, `collabAgentToolCall`, and MCP-prefixed tools into canonical `ToolActivity` |
 
 Approvals offer *allow once*, *allow for session* (`acceptForSession`), *decline*
 and *cancel*. Core enforces the session scope, so it holds even across a restart of

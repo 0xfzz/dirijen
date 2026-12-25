@@ -10,7 +10,7 @@
  * Nothing here knows what the methods mean. That is the adapter's job.
  */
 
-import { startJsonRpcStdioTransport } from '@dirijen/exec';
+import { startJsonRpcStdioTransport } from '@dirijen/harness-kit';
 import { type AdapterCtx, DirijenError } from '@dirijen/protocol/adapter';
 import { classifyRpcMessage } from './rpc-frames-pure.ts';
 

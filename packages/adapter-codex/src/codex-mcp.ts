@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import {
   type AdapterIntegrationMethods,
   type CliRunner,
-  createAdapterIntegrationMethods,
   createCoreCliRunner,
   isRecord,
   normalizeMcpStatus,
@@ -15,8 +14,12 @@ import {
   resolveHomeDir,
   sanitizeMcpTarget,
   str,
-} from '@dirijen/exec';
-import { type McpServerSpec, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol/adapter';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
+import { DirijenError, mergeMcpStatus, parseJson } from '@dirijen/protocol/adapter';
+import { codexDescriptor } from './descriptor.ts';
+import { createCtxIntegrationMethods } from './integration-methods.ts';
 
 function toolNamesFrom(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
@@ -84,12 +87,8 @@ export function applyMcpStartupUpdate(
 
 /** Parse `codex mcp list --json` output cleanly, redacting credentials. */
 export function parseCodexMcpListJson(stdout: string): McpServerStatus[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return [];
-  }
+  const parsed: unknown = parseJson(stdout);
+  if (parsed === undefined) return [];
   const rows = Array.isArray(parsed)
     ? parsed
     : isRecord(parsed) && Array.isArray(parsed['servers'])
@@ -143,34 +142,46 @@ export async function installCodexMcpServer(opts: {
   env?: Record<string, string>;
   binary?: string;
   runCli?: CliRunner;
+  ctx?: AdapterCtx;
 }): Promise<{ location: string }> {
   if (opts.server.transport !== 'stdio' || !opts.server.command) {
-    throw new Error('only stdio MCP servers can be installed for this harness');
+    throw new DirijenError('ADAPTER_INVALID', 'only stdio MCP servers can be installed for this harness');
   }
-  const run = opts.runCli ?? createCoreCliRunner();
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const run = opts.runCli ?? createCoreCliRunner(ctx);
   const argv = ['mcp', 'add', opts.server.name, '--', opts.server.command, ...(opts.server.args ?? [])];
-  const result = await run(opts.binary ?? 'codex', argv, {
+  const result = await run(opts.binary ?? codexDescriptor.binary, argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.env === undefined ? {} : { env: opts.env }),
-    timeoutMs: 10_000,
+    timeoutMs: codexDescriptor.timeouts.mcpInstallMs,
   });
   if (result.exitCode !== 0) {
-    throw new Error(`harness rejected MCP server configuration (exit ${result.exitCode})`);
+    throw new DirijenError(
+      'ADAPTER_FAILED',
+      `harness rejected MCP server configuration (exit ${result.exitCode})`,
+    );
   }
   return { location: 'codex user config' };
 }
 
-export function createCodexIntegrationMethods(binary = 'codex'): AdapterIntegrationMethods {
-  return createAdapterIntegrationMethods({
+export function createCodexIntegrationMethods(
+  binary: string = codexDescriptor.binary,
+  ctx?: AdapterCtx,
+): AdapterIntegrationMethods {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  return createCtxIntegrationMethods(runtime, {
     skillDirs: ({ cwd, env }) => {
       const codexHome = resolveConfigDir({
         ...(env === undefined ? {} : { env }),
-        envVar: 'CODEX_HOME',
-        defaultSubpath: '.codex',
+        envVar: codexDescriptor.configDir.envVar,
+        defaultSubpath: codexDescriptor.configDir.defaultSubpath,
+        homeDir: runtime.homeDir(),
       });
-      const home = resolveHomeDir(env);
+      const home = resolveHomeDir(env, runtime.homeDir());
       return [
-        ...(cwd ? [join(cwd, '.codex', 'skills'), join(cwd, '.agents', 'skills')] : []),
+        ...(cwd
+          ? [join(cwd, codexDescriptor.configDir.defaultSubpath, 'skills'), join(cwd, '.agents', 'skills')]
+          : []),
         join(codexHome, 'skills'),
         join(home, '.agents', 'skills'),
       ];
@@ -180,6 +191,7 @@ export function createCodexIntegrationMethods(binary = 'codex'): AdapterIntegrat
         binary,
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
     installMcpServer: (opts) =>
       installCodexMcpServer({
@@ -187,20 +199,27 @@ export function createCodexIntegrationMethods(binary = 'codex'): AdapterIntegrat
         binary,
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         ...(opts.env === undefined ? {} : { env: opts.env }),
+        ctx: runtime,
       }),
   });
 }
 
 /** Discover configured Codex MCP servers via `codex mcp list --json`. */
 export async function listCodexMcpServers(
-  opts: { cwd?: string; env?: Record<string, string>; binary?: string; runCli?: CliRunner } = {},
+  opts: {
+    cwd?: string;
+    env?: Record<string, string>;
+    binary?: string;
+    runCli?: CliRunner;
+    ctx?: AdapterCtx;
+  } = {},
 ): Promise<McpServerStatus[]> {
   try {
-    const run = opts.runCli ?? createCoreCliRunner();
-    const { exitCode, stdout } = await run(opts.binary ?? 'codex', ['mcp', 'list', '--json'], {
+    const run = opts.runCli ?? createCoreCliRunner(opts.ctx ?? createCtx({ quiet: true }));
+    const { exitCode, stdout } = await run(opts.binary ?? codexDescriptor.binary, ['mcp', 'list', '--json'], {
       ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
       ...(opts.env === undefined ? {} : { env: opts.env }),
-      timeoutMs: 3_000,
+      timeoutMs: codexDescriptor.timeouts.mcpListMs,
     });
     if (exitCode !== 0) return [];
     return parseCodexMcpListJson(stdout);

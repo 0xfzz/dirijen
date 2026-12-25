@@ -7,9 +7,9 @@
  * since it is a different protocol from `exec`.
  */
 import { join } from 'node:path';
+import type { ExecAdapterSpec } from '@dirijen/exec';
 import {
   discoverCommandsFromSources,
-  type ExecAdapterSpec,
   get,
   type Line,
   num,
@@ -18,29 +18,46 @@ import {
   resolveHomeDir,
   sanitizeAuthLabel,
   str,
-} from '@dirijen/exec';
-import type { AuthState, Command } from '@dirijen/protocol/adapter';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, AuthState, Command } from '@dirijen/protocol/adapter';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
+import { codexTools } from './codex-tools.ts';
+import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
 
 export async function listCodexCommands(
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<Command[]> {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
   const codexHome = resolveConfigDir({
     ...(opts.env === undefined ? {} : { env: opts.env }),
-    envVar: 'CODEX_HOME',
-    defaultSubpath: '.codex',
+    envVar: codexDescriptor.configDir.envVar,
+    defaultSubpath: codexDescriptor.configDir.defaultSubpath,
+    homeDir: ctx.homeDir(),
   });
-  const home = resolveHomeDir(opts.env);
-  return discoverCommandsFromSources([
-    ...(opts.cwd
-      ? [
-          { dir: join(opts.cwd, '.codex', 'skills'), kind: 'skills' as const },
-          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
-        ]
-      : []),
-    { dir: join(codexHome, 'skills'), kind: 'skills' as const },
-    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
-  ]);
+  const home = resolveHomeDir(opts.env, ctx.homeDir());
+  return discoverCommandsFromSources(
+    [
+      ...(opts.cwd
+        ? [
+            {
+              dir: join(opts.cwd, codexDescriptor.configDir.defaultSubpath, 'skills'),
+              kind: 'skills' as const,
+            },
+            { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+          ]
+        : []),
+      { dir: join(codexHome, 'skills'), kind: 'skills' as const },
+      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+    ],
+    [],
+    {
+      fs: {
+        readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+        readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+      },
+    },
+  );
 }
 
 export function parseCodexLoginStatus(result: {
@@ -76,12 +93,12 @@ export function parseCodexLoginStatus(result: {
 export const CODEX_PROBE_AUTH: ProbeAuthSpec = {
   kind: 'anyOf',
   checks: [
-    { kind: 'command', args: ['login', 'status'], parse: parseCodexLoginStatus },
+    { kind: 'command', args: [...codexDescriptor.authStatusArgs], parse: parseCodexLoginStatus },
     { kind: 'env', names: ['OPENAI_API_KEY'], mode: 'api-key' },
     {
       kind: 'file',
-      path: '~/.codex/auth.json',
-      configDirEnv: 'CODEX_HOME',
+      path: `~/${codexDescriptor.configDir.defaultSubpath}/${codexDescriptor.configDir.authFile}`,
+      configDirEnv: codexDescriptor.configDir.envVar,
       nonEmptyJson: true,
       mode: 'oauth-personal',
     },
@@ -120,13 +137,15 @@ const commandResultOf = (line: Line): { exitCode?: number; output?: string } | u
 };
 
 export const codexSpec: ExecAdapterSpec = {
-  id: 'codex',
-  name: 'Codex',
-  homepage: 'https://github.com/openai/codex',
+  id: codexDescriptor.id,
+  name: codexDescriptor.name,
+  homepage: codexDescriptor.homepage,
   tier: 'T1',
 
+  tools: codexTools,
+
   probe: {
-    binary: 'codex',
+    binary: codexDescriptor.binary,
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
     auth: CODEX_PROBE_AUTH,
   },
@@ -136,7 +155,7 @@ export const codexSpec: ExecAdapterSpec = {
   capabilities: { streaming: true, resume: true },
 
   launch: {
-    argv: ['codex', 'exec', '--json'],
+    argv: [codexDescriptor.binary, ...codexDescriptor.execArgs],
     // `codex exec --json` reads the prompt from stdin when piped.
     prompt: { via: 'stdin' },
     // A literal subcommand, not a flag: `codex exec --json resume <id>`.
@@ -212,19 +231,11 @@ export const codexSpec: ExecAdapterSpec = {
 
   permissions: {
     flag: '--sandbox',
-    modes: {
-      ask: 'read-only',
-      'accept-edits': 'workspace-write',
-      bypass: 'danger-full-access',
-    },
+    modes: CODEX_PERMISSION_MODES,
   },
 
-  auth: {
-    allowed: ['api-key', 'oauth-personal'],
-    orchestratorConsumerOAuth: 'allowed',
-    requiresUnmodifiedBinary: true,
-  },
+  auth: CODEX_AUTH,
 
   // The harness authenticates itself; we never touch its credentials.
-  login: { argv: ['codex', 'login'] },
+  login: { argv: [codexDescriptor.binary, ...codexDescriptor.loginArgs] },
 };

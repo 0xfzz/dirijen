@@ -4,7 +4,9 @@
  * Kept free of `@dirijen/exec`/transport imports so the rules can be exercised
  * directly by `formal/app-server.tla.ts`; `app-server.ts` delegates here.
  */
+
 import type { Model, NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { isRecord } from '@dirijen/protocol/adapter';
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -12,10 +14,7 @@ const str = (value: unknown): string | undefined =>
 const num = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
-const obj = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+const obj = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 /** `thread/list` response -> native sessions (newest state carried by the server). */
 export function threadsFromThreadList(page: unknown, cwd?: string): NativeSessionInfo[] {

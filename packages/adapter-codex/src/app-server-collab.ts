@@ -4,17 +4,14 @@
  * Kept free of `@dirijen/exec` and transport imports so the rules can be
  * exercised directly by the formal models in `formal/collab-terminals.tla.ts`.
  */
-import type { AgentEvent } from '@dirijen/protocol/adapter';
+import { type AgentEvent, carriesAgentId, isRecord } from '@dirijen/protocol/adapter';
 
-/** Non-empty string or undefined (mirrors `@dirijen/exec`'s `str`). */
+/** Non-empty string or undefined (mirrors `@dirijen/harness-kit`'s `str`). */
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
-/** Non-null, non-array object or undefined (mirrors `@dirijen/exec`'s `obj`). */
-const obj = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+/** Non-null, non-array object or undefined (protocol's canonical `isRecord`). */
+const obj = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 const COLLAB_SPAWN_TOOLS = new Set(['spawnAgent', 'resumeAgent', 'followupTask']);
 
@@ -173,18 +170,8 @@ export function backgroundTerminalEvents(
   return { events, next };
 }
 
-/** Event kinds that carry a subagent's owning `agentId` when routed from its thread. */
-const CHILD_AGENT_EVENT_TYPES = new Set([
-  'text.delta',
-  'thinking.delta',
-  'tool.call',
-  'tool.progress',
-  'tool.result',
-  'diff',
-]);
-
 function withAgentId(event: AgentEvent, agentId: string): AgentEvent {
-  if (!CHILD_AGENT_EVENT_TYPES.has(event.type)) return event;
+  if (!carriesAgentId(event)) return event;
   return { ...event, agentId } as AgentEvent;
 }
 
