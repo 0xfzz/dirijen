@@ -22,6 +22,7 @@ import {
 } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, QuotaWindow } from '@dirijen/protocol/adapter';
+import { agyDescriptor } from './descriptor.ts';
 
 /**
  * Fixed durations only. A "monthly" bucket is a calendar month, not a fixed
@@ -96,10 +97,10 @@ export async function readAgyQuota(opts: AgyQuotaOptions = {}): Promise<QuotaWin
   try {
     const args = ['usage', '--json'];
     const appDataDir = opts.appDataDir?.trim();
-    if (appDataDir) args.push('--app-data-dir', appDataDir);
-    const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, {
+    if (appDataDir) args.push(agyDescriptor.appDataDirFlag, appDataDir);
+    const { exitCode, stdout } = await run(opts.binary ?? agyDescriptor.binary, args, {
       ...(opts.env === undefined ? {} : { env: opts.env }),
-      timeoutMs: 15_000,
+      timeoutMs: agyDescriptor.timeouts.quotaMs,
     });
     if (exitCode !== 0) return [];
     return quotaWindowsFromAgyUsage(JSON.parse(stdout) as unknown);

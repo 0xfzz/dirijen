@@ -1,11 +1,13 @@
 /**
  * Pure agy protocol/control mappings.
  *
- * Kept free of `@dirijen/harness-kit`/`@dirijen/acp` imports so the rules can be
- * exercised directly by `formal/protocol.tla.ts`; `agy.ts` re-exports and delegates
- * here (behavior unchanged). The tiny field helpers mirror `@dirijen/harness-kit`'s
- * `str`/`obj`/`get`/`sanitizeAuthLabel` exactly, as `app-server-collab.ts` does.
+ * Kept free of runtime `@dirijen/harness-kit`/`@dirijen/acp` imports so the rules
+ * can be exercised directly by `formal/protocol.tla.ts`; `agy.ts` re-exports and
+ * delegates here (behavior unchanged). The tiny field helpers mirror
+ * `@dirijen/harness-kit`'s `str`/`obj`/`get`/`sanitizeAuthLabel` until the kit
+ * exposes a dependency-free subpath.
  */
+import type { CompactTurnResult } from '@dirijen/acp';
 import type {
   AgentEvent,
   AttentionOption,
@@ -13,14 +15,9 @@ import type {
   AuthState,
   Question,
 } from '@dirijen/protocol/adapter';
+import { isRecord } from '@dirijen/protocol/adapter';
 
-const str = (value: unknown): string | undefined =>
-  typeof value === 'string' && value !== '' ? value : undefined;
-
-const obj = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+const obj = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 function get(root: unknown, ...path: Array<string | number>): unknown {
   let cursor: unknown = root;
@@ -129,117 +126,8 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
   };
 }
 
-/** Every text a tool/message update carries, in agy's wrapped and bare shapes. */
-function updateTexts(record: Record<string, unknown>): string[] {
-  const texts: string[] = [];
-  const push = (value: unknown): void => {
-    const text = str(value);
-    if (text) texts.push(text);
-    const rec = obj(value);
-    if (rec) {
-      const own = str(rec['text']) ?? str(obj(rec['content'])?.['text']) ?? str(rec['output']);
-      if (own) texts.push(own);
-    }
-  };
-  if (Array.isArray(record['content'])) {
-    for (const item of record['content']) {
-      push(item);
-      push(obj(item)?.['content']);
-    }
-  } else {
-    push(record['content']);
-  }
-  push(record['rawOutput']);
-  return texts;
-}
-
-/**
- * An `agy` background task id (`<conversation>/task-<n>`).
- *
- * Pinning the shape keeps regex literals or quoted prose from being parsed as
- * task ids when a tool reads or diffs this file.
- */
-const AGY_TASK_ID_PATTERN = '[A-Za-z0-9._-]+\\/task-\\d+';
-
-/**
- * agy's background task lifecycle, from its own result and wake texts.
- *
- * Start (in the `run_command` result): standalone line "Tool is running as a
- * background task with task id: <conversation>/task-<n>" plus an optional
- * "Task Description:" line, with no exited-command header.
- * Finish (in a later injected system message): `Task id "<id>" finished with
- * result:` followed by "The command completed successfully." or "The command
- * failed …", or `Task id "<id>" was canceled …`. The sender= form of the
- * same message is recognised too. A "stabilized / waiting for input" wake
- * matches neither and stays open.
- */
-export function backgroundFromUpdate(update: unknown): AgentEvent[] | null {
-  const record = obj(update);
-  if (!record) return null;
-  // Kind-guarded, like every other marker: the start text only counts in a
-  // completed `run_command` / `execute` tool result that did not already exit,
-  // and the finish text only in a message chunk. Without these guards, reading
-  // or diffing files containing the marker text or regexes (including this
-  // file itself) opens a phantom background task that holds the turn open.
-  const kind = String(record['sessionUpdate'] ?? '');
-  const joined = updateTexts(record).join('\n');
-  const startedRe = new RegExp(
-    `^Tool is running as a background task with task id:\\s*(${AGY_TASK_ID_PATTERN})\\s*$`,
-    'm',
-  );
-  const descRe = /^Task Description:\s*([^\n]+)/m;
-  const finishedRe = new RegExp(
-    `Task id "(${AGY_TASK_ID_PATTERN})" (finished with result|was canceled|was cancelled)`,
-  );
-  const senderRe = new RegExp(`sender=\\s*(${AGY_TASK_ID_PATTERN})\\b`);
-
-  if (kind === 'tool_call_update') {
-    if (record['status'] !== undefined && record['status'] !== 'completed') return null;
-    if (record['kind'] !== undefined && record['kind'] !== 'execute') return null;
-    if (record['name'] !== undefined && record['name'] !== 'run_command') return null;
-    const rawOut = obj(record['rawOutput']);
-    if (rawOut && (typeof rawOut['exit_code'] === 'number' || typeof rawOut['exitCode'] === 'number')) {
-      return null;
-    }
-    if (/^Command exited with code\b/m.test(joined)) return null;
-    const started = startedRe.exec(joined);
-    if (!started) return null;
-    const taskId = started[1] ?? '';
-    const title = descRe.exec(joined)?.[1]?.trim();
-    return [{ type: 'task.started', taskId, kind: 'shell', ...(title ? { title } : {}) }];
-  }
-
-  if (kind !== 'agent_message_chunk' && kind !== 'user_message_chunk') return null;
-  const finished =
-    finishedRe.exec(joined) ??
-    (() => {
-      const sender = senderRe.exec(joined);
-      return sender && /finished with result/.test(joined)
-        ? [sender[0], sender[1], 'finished with result']
-        : null;
-    })();
-  if (!finished) return null;
-  const taskId = finished[1] ?? '';
-  const verb = finished[2] ?? '';
-  const status = verb.startsWith('was') ? 'cancelled' : /command failed/i.test(joined) ? 'failed' : 'ok';
-  return [{ type: 'task.finished', taskId, status }];
-}
-
-/** Minimal structural shape of the ACP compact turn result this mapper reads. */
-export interface CompactTurnResultLike {
-  stopReason: string;
-  usageUpdate?: {
-    contextTokens?: number;
-    contextWindow?: number;
-  };
-  turnUsage?: {
-    inputTokens?: number;
-    outputTokens?: number;
-    contextWindow?: number;
-  };
-  hadError: boolean;
-  text: string;
-}
+/** ACP's canonical compact-turn result shape (re-exported for existing callers). */
+export type CompactTurnResultLike = CompactTurnResult;
 
 /**
  * agy runs `/compact` as a prompt without emitting ACP `compaction_update`, and

@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import {
   type AdapterIntegrationMethods,
   type CliRunner,
-  createAdapterIntegrationMethods,
   createCoreCliRunner,
   isRecord,
   mcpEnvRecord,
@@ -15,9 +14,12 @@ import {
   readJsonConfig,
   resolveHomeDir,
   sanitizeMcpTarget,
-  updateJsonConfigObject,
 } from '@dirijen/harness-kit';
-import type { McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, McpServerSpec, McpServerStatus } from '@dirijen/protocol/adapter';
+import { DirijenError, parseJson } from '@dirijen/protocol/adapter';
+import { agyDescriptor } from './descriptor.ts';
+import { createCtxIntegrationMethods } from './integration-methods.ts';
 
 /** Parse `agy mcp list` whitespace/tab table when `mcp_config.json` is unavailable. */
 export function parseAgyMcpTable(stdout: string): McpServerStatus[] {
@@ -60,11 +62,12 @@ function agyMcpConfigPath(opts: {
   env?: Record<string, string>;
   homeDir?: string;
   appDataDir?: string;
+  ctx?: AdapterCtx;
 }): string {
-  const appDataDir = opts.appDataDir?.trim() || opts.env?.['AGY_APP_DATA_DIR']?.trim();
-  if (appDataDir) return join(appDataDir, 'mcp_config.json');
-  const home = resolveHomeDir(opts.env, opts.homeDir);
-  return join(home, '.gemini', 'antigravity', 'mcp_config.json');
+  const appDataDir = opts.appDataDir?.trim() || opts.env?.[agyDescriptor.appDataDirEnv]?.trim();
+  if (appDataDir) return join(appDataDir, agyDescriptor.mcpConfigFile);
+  const home = resolveHomeDir(opts.env, opts.homeDir ?? opts.ctx?.homeDir());
+  return join(home, agyDescriptor.defaultHomeSubpath, agyDescriptor.appDir, agyDescriptor.mcpConfigFile);
 }
 
 /** Discover configured Antigravity MCP servers from `~/.gemini/antigravity/mcp_config.json`. */
@@ -76,11 +79,13 @@ export async function listAgyMcpServers(
     binary?: string;
     runListCli?: () => Promise<string>;
     runCli?: CliRunner;
+    ctx?: AdapterCtx;
   } = {},
 ): Promise<McpServerStatus[]> {
-  const appDataDir = opts.appDataDir?.trim() || opts.env?.['AGY_APP_DATA_DIR']?.trim() || undefined;
-  const configPath = agyMcpConfigPath(opts);
-  const config = await readJsonConfig(configPath);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const appDataDir = opts.appDataDir?.trim() || opts.env?.[agyDescriptor.appDataDirEnv]?.trim() || undefined;
+  const configPath = agyMcpConfigPath({ ...opts, ctx });
+  const config = await readJsonConfig(configPath, { ctx });
   if (config?.['mcpServers']) {
     return mcpStatusesFromRecord(config['mcpServers'], { source: 'config', scope: 'user' });
   }
@@ -89,12 +94,12 @@ export async function listAgyMcpServers(
     if (opts.runListCli) {
       return parseAgyMcpTable(await opts.runListCli());
     }
-    const run = opts.runCli ?? createCoreCliRunner();
+    const run = opts.runCli ?? createCoreCliRunner(ctx);
     const args = ['mcp', 'list'];
-    if (appDataDir) args.push('--app-data-dir', appDataDir);
-    const { exitCode, stdout } = await run(opts.binary ?? 'agy', args, {
+    if (appDataDir) args.push(agyDescriptor.appDataDirFlag, appDataDir);
+    const { exitCode, stdout } = await run(opts.binary ?? agyDescriptor.binary, args, {
       ...(opts.env === undefined ? {} : { env: opts.env }),
-      timeoutMs: 3_000,
+      timeoutMs: agyDescriptor.timeouts.mcpListMs,
     });
     return exitCode === 0 ? parseAgyMcpTable(stdout) : [];
   } catch {
@@ -104,10 +109,14 @@ export async function listAgyMcpServers(
 
 function agyServerEntry(server: McpServerSpec): Record<string, unknown> {
   if (server.transport !== 'stdio') {
-    if (!server.url) throw new Error(`MCP server '${server.name}' is missing its url`);
+    if (!server.url) {
+      throw new DirijenError('ADAPTER_INVALID', `MCP server '${server.name}' is missing its url`);
+    }
     return { url: server.url };
   }
-  if (!server.command) throw new Error(`MCP server '${server.name}' is missing its command`);
+  if (!server.command) {
+    throw new DirijenError('ADAPTER_INVALID', `MCP server '${server.name}' is missing its command`);
+  }
   const env = mcpEnvRecord(server);
   return {
     command: server.command,
@@ -117,14 +126,41 @@ function agyServerEntry(server: McpServerSpec): Record<string, unknown> {
 }
 
 /** Persist one MCP server in Antigravity's user `mcp_config.json`. */
+async function updateJsonConfigObject(
+  ctx: AdapterCtx,
+  path: string,
+  mutate: (data: Record<string, unknown>) => void,
+): Promise<void> {
+  let data: Record<string, unknown> = {};
+  let text: string | undefined;
+  try {
+    text = await ctx.fs.readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') {
+      throw new DirijenError('ADAPTER_FAILED', 'cannot read existing harness config');
+    }
+  }
+  if (text !== undefined) {
+    const parsed: unknown = parseJson(text);
+    if (!isRecord(parsed)) {
+      throw new DirijenError('ADAPTER_INVALID', 'existing harness config is not a valid JSON object');
+    }
+    data = parsed;
+  }
+  mutate(data);
+  await ctx.fs.write(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
 export async function installAgyMcpServer(opts: {
   server: McpServerSpec;
   env?: Record<string, string>;
   homeDir?: string;
   appDataDir?: string;
+  ctx?: AdapterCtx;
 }): Promise<{ location: string }> {
-  const path = agyMcpConfigPath(opts);
-  await updateJsonConfigObject(path, (data) => {
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const path = agyMcpConfigPath({ ...opts, ctx });
+  await updateJsonConfigObject(ctx, path, (data) => {
     const servers = isRecord(data['mcpServers']) ? { ...data['mcpServers'] } : {};
     servers[opts.server.name] = agyServerEntry(opts.server);
     data['mcpServers'] = servers;
@@ -132,12 +168,18 @@ export async function installAgyMcpServer(opts: {
   return { location: path };
 }
 
-export function createAgyIntegrationMethods(appDataDir?: string): AdapterIntegrationMethods {
-  return createAdapterIntegrationMethods({
+export function createAgyIntegrationMethods(
+  appDataDir?: string,
+  ctx?: AdapterCtx,
+): AdapterIntegrationMethods {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  return createCtxIntegrationMethods(runtime, {
     skillDirs: ({ cwd, env }) => {
-      const home = resolveHomeDir(env);
-      const profile = appDataDir?.trim() || env?.['AGY_APP_DATA_DIR']?.trim() || undefined;
-      const userGeminiDir = profile ? join(profile, '..') : join(home, '.gemini', 'antigravity');
+      const home = resolveHomeDir(env, runtime.homeDir());
+      const profile = appDataDir?.trim() || env?.[agyDescriptor.appDataDirEnv]?.trim() || undefined;
+      const userGeminiDir = profile
+        ? join(profile, '..')
+        : join(home, agyDescriptor.defaultHomeSubpath, agyDescriptor.appDir);
       return [
         ...(cwd ? [join(cwd, '.agent', 'skills'), join(cwd, '.agents', 'skills')] : []),
         ...(profile ? [join(profile, 'skills')] : []),
@@ -149,12 +191,14 @@ export function createAgyIntegrationMethods(appDataDir?: string): AdapterIntegra
       listAgyMcpServers({
         ...(opts.env === undefined ? {} : { env: opts.env }),
         ...(appDataDir === undefined ? {} : { appDataDir }),
+        ctx: runtime,
       }),
     installMcpServer: (opts) =>
       installAgyMcpServer({
         server: opts.server,
         ...(opts.env === undefined ? {} : { env: opts.env }),
         ...(appDataDir === undefined ? {} : { appDataDir }),
+        ctx: runtime,
       }),
   });
 }

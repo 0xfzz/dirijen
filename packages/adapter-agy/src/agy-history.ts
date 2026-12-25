@@ -18,11 +18,20 @@
  */
 
 import { join } from 'node:path';
-import { pageNewestFirst, resolveHomeDir } from '@dirijen/harness-kit';
-import { openSqlDatabase, type SqlDriver } from '@dirijen/platform';
-import { toError } from '@dirijen/protocol';
-import type { Block, Message, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
+import { normalizeToolEvent, pageNewestFirst, resolveHomeDir } from '@dirijen/harness-kit';
+import { createCtx, openSqlDatabase, type SqlDriver } from '@dirijen/platform';
+import { mergeToolActivity, toError } from '@dirijen/protocol';
+import type {
+  AdapterCtx,
+  Block,
+  Message,
+  NativeHistoryPage,
+  NativeHistoryRequest,
+} from '@dirijen/protocol/adapter';
+import { DirijenError, parseJson as parseJsonValue } from '@dirijen/protocol/adapter';
 import { findAgyStorePaths } from './agy-sessions.ts';
+import { agyTools } from './agy-tools.ts';
+import { agyDescriptor } from './descriptor.ts';
 
 interface Field {
   num: number;
@@ -39,7 +48,7 @@ export function decode(buf: Uint8Array): Field[] | undefined {
     let shift = 0n;
     for (;;) {
       const byte = buf[i++];
-      if (byte === undefined || shift > 63n) throw new Error('bad varint');
+      if (byte === undefined || shift > 63n) throw new DirijenError('ADAPTER_FAILED', 'bad varint');
       result |= BigInt(byte & 127) << shift;
       if ((byte & 128) === 0) return result;
       shift += 7n;
@@ -97,13 +106,10 @@ export interface AgyStep {
   payload: Uint8Array;
 }
 
-function parseJson(text: string | undefined): unknown {
+function parseJsonOrText(text: string | undefined): unknown {
   if (text === undefined) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
+  const parsed = parseJsonValue(text);
+  return parsed === undefined ? text : parsed;
 }
 
 /** The steps -> the thread. Pure, so it is tested against encoded fixtures. */
@@ -135,13 +141,28 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
       const call = dig(body, 7);
       const id = textAt(call, 1);
       if (id !== undefined) {
+        const name = textAt(call, 2) ?? 'tool';
+        const input = parseJsonOrText(textAt(call, 3));
         const block: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
           id,
-          name: textAt(call, 2) ?? 'tool',
-          input: parseJson(textAt(call, 3)),
+          name,
+          input,
           status: 'in_progress',
         };
+        const callEvent = normalizeToolEvent(
+          {
+            type: 'tool.call',
+            id,
+            name,
+            ...(input !== undefined ? { input } : {}),
+          },
+          agyTools,
+        );
+        if (callEvent.type === 'tool.call') {
+          const merged = mergeToolActivity(undefined, callEvent.activity);
+          if (merged !== undefined) block.activity = merged;
+        }
         calls.set(id, block);
         blocks.push(block);
       }
@@ -159,8 +180,17 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
       const output = textAt(step.payload, 140, 2, 1);
       call.status = 'ok';
       if (output !== undefined) {
-        call.result = parseJson(output);
+        const parsed = parseJsonOrText(output);
+        call.result = parsed;
         call.output = output;
+        const resultEvent = normalizeToolEvent(
+          { type: 'tool.result', id: call.id, name: call.name, status: 'ok', result: parsed },
+          agyTools,
+        );
+        if (resultEvent.type === 'tool.result') {
+          const merged = mergeToolActivity(call.activity, resultEvent.activity);
+          if (merged !== undefined) call.activity = merged;
+        }
       }
     }
   }
@@ -168,22 +198,36 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
 }
 
 /** `~/.gemini/<app>/conversations/<id>.db` or `<appDataDir>/conversations/<id>.db`. */
-function findConversation(nativeId: string, home: string, appDataDir?: string): string | undefined {
+async function findConversation(
+  ctx: AdapterCtx,
+  nativeId: string,
+  home: string,
+  appDataDir?: string,
+): Promise<string | undefined> {
   if (!/^[A-Za-z0-9-]+$/.test(nativeId)) return undefined;
   if (appDataDir) {
     const direct = join(appDataDir, 'conversations', `${nativeId}.db`);
-    const nested = findAgyStorePaths(appDataDir, 'conversations', `${nativeId}.db`)[0];
+    const nested = (await findAgyStorePaths(ctx, appDataDir, 'conversations', `${nativeId}.db`))[0];
     return nested ?? direct;
   }
-  return findAgyStorePaths(join(home, '.gemini'), 'conversations', `${nativeId}.db`)[0];
+  return (
+    await findAgyStorePaths(
+      ctx,
+      join(home, agyDescriptor.defaultHomeSubpath),
+      'conversations',
+      `${nativeId}.db`,
+    )
+  )[0];
 }
 
 export async function readAgyHistory(
-  opts: NativeHistoryRequest & { sqlDriver?: SqlDriver; appDataDir?: string },
+  opts: NativeHistoryRequest & { sqlDriver?: SqlDriver; appDataDir?: string; ctx?: AdapterCtx },
 ): Promise<NativeHistoryPage> {
-  const path = findConversation(
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const path = await findConversation(
+    ctx,
     opts.nativeId,
-    resolveHomeDir(opts.env),
+    resolveHomeDir(opts.env, ctx.homeDir()),
     opts.appDataDir?.trim() || undefined,
   );
   if (!path) return { messages: [] };

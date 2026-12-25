@@ -1,9 +1,11 @@
 /**
  * DIRECT + MODELED — exercises the pure agy protocol/control seam
  * `packages/adapter-agy/src/agy-events-pure.ts` directly (`questionFromUpdate`,
- * `backgroundFromUpdate`, `agyCompactFromTurn`, `parseAgyLoginStatus`), which
- * `packages/adapter-agy/src/agy.ts` re-exports and delegates to, and mirrors the
- * remaining agy rules whose modules pull Node/platform I/O:
+ * `agyCompactFromTurn`, `parseAgyLoginStatus`), which `packages/adapter-agy/src/agy.ts`
+ * re-exports and delegates to. `backgroundFromUpdate` now lives in `agy-markers.ts`
+ * and consumes `@dirijen/acp`'s shared update-text helper, whose acp package root
+ * pulls Node/platform/Effect modules TLA-ts cannot load, so its rules are mirrored
+ * here. Also mirrors the remaining agy rules whose modules pull Node/platform I/O:
  *   - `src/agy-mcp.ts`: MCP table parsing, status/transport normalization and
  *     config entry validation;
  *   - `src/index.ts`: launch argv/login/probe composition from adapter options.
@@ -16,12 +18,88 @@
  *
  * @covers packages/adapter-agy/src/agy.ts packages/adapter-agy/src/agy-events-pure.ts packages/adapter-agy/src/agy-mcp.ts packages/adapter-agy/src/index.ts
  */
-import {
-  agyCompactFromTurn,
-  backgroundFromUpdate,
-  parseAgyLoginStatus,
-  questionFromUpdate,
-} from '../src/agy-events-pure.ts';
+import type { AgentEvent } from '@dirijen/protocol/adapter';
+import { agyCompactFromTurn, parseAgyLoginStatus, questionFromUpdate } from '../src/agy-events-pure.ts';
+
+// --- local mirror of `backgroundFromUpdate` + shared ACP update text walk -------
+
+type Rec = Record<string, unknown>;
+const asObj = (value: unknown): Rec | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Rec) : undefined;
+const asStr = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
+
+const textsFromAcpUpdateMirror = (record: Rec): string[] => {
+  const texts: string[] = [];
+  const push = (value: unknown): void => {
+    const text = asStr(value);
+    if (text) texts.push(text);
+    const rec = asObj(value);
+    if (rec) {
+      const own = asStr(rec['text']) ?? asStr(asObj(rec['content'])?.['text']) ?? asStr(rec['output']);
+      if (own) texts.push(own);
+    }
+  };
+  if (Array.isArray(record['content'])) {
+    for (const item of record['content']) {
+      push(item);
+      push(asObj(item)?.['content']);
+    }
+  } else {
+    push(record['content']);
+  }
+  push(record['rawOutput']);
+  return texts;
+};
+
+const AGY_TASK_ID_PATTERN = '[A-Za-z0-9._-]+\\/task-\\d+';
+
+const backgroundFromUpdate = (update: unknown): AgentEvent[] | null => {
+  const record = asObj(update);
+  if (!record) return null;
+  const kind = String(record['sessionUpdate'] ?? '');
+  const joined = textsFromAcpUpdateMirror(record).join('\n');
+  const startedRe = new RegExp(
+    `^Tool is running as a background task with task id:\\s*(${AGY_TASK_ID_PATTERN})\\s*$`,
+    'm',
+  );
+  const descRe = /^Task Description:\s*([^\n]+)/m;
+  const finishedRe = new RegExp(
+    `Task id "(${AGY_TASK_ID_PATTERN})" (finished with result|was canceled|was cancelled)`,
+  );
+  const senderRe = new RegExp(`sender=\\s*(${AGY_TASK_ID_PATTERN})\\b`);
+
+  if (kind === 'tool_call_update') {
+    if (record['status'] !== undefined && record['status'] !== 'completed') return null;
+    if (record['kind'] !== undefined && record['kind'] !== 'execute') return null;
+    if (record['name'] !== undefined && record['name'] !== 'run_command') return null;
+    const rawOut = asObj(record['rawOutput']);
+    if (rawOut && (typeof rawOut['exit_code'] === 'number' || typeof rawOut['exitCode'] === 'number')) {
+      return null;
+    }
+    if (/^Command exited with code\b/m.test(joined)) return null;
+    const started = startedRe.exec(joined);
+    if (!started) return null;
+    const taskId = started[1] ?? '';
+    const title = descRe.exec(joined)?.[1]?.trim();
+    return [{ type: 'task.started', taskId, kind: 'shell', ...(title ? { title } : {}) }];
+  }
+
+  if (kind !== 'agent_message_chunk' && kind !== 'user_message_chunk') return null;
+  const finished =
+    finishedRe.exec(joined) ??
+    (() => {
+      const sender = senderRe.exec(joined);
+      return sender && /finished with result/.test(joined)
+        ? [sender[0], sender[1], 'finished with result']
+        : null;
+    })();
+  if (!finished) return null;
+  const taskId = finished[1] ?? '';
+  const verb = finished[2] ?? '';
+  const status = verb.startsWith('was') ? 'cancelled' : /command failed/i.test(joined) ? 'failed' : 'ok';
+  return [{ type: 'task.finished', taskId, status }];
+};
 
 type Scenario =
   | 'q_not_question'

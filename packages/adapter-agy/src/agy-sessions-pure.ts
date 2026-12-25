@@ -5,7 +5,9 @@
  * the rules can be exercised directly by `formal/sessions.tla.ts`; `agy-sessions.ts`
  * re-exports and delegates here (behavior unchanged).
  */
+
 import type { NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { isRecord, parseJson } from '@dirijen/protocol/adapter';
 
 /** Two or more spaces separate columns, which keeps "42.3 MB" as one cell. */
 const COLUMN_GAP = /\s{2,}/;
@@ -75,11 +77,7 @@ export function firstWorkspace(value: unknown): string | undefined {
   let list: unknown = value;
   if (typeof value === 'string') {
     if (value.trim() === '') return undefined;
-    try {
-      list = JSON.parse(value);
-    } catch {
-      return undefined;
-    }
+    list = parseJson(value);
   }
   if (!Array.isArray(list)) return undefined;
   for (const entry of list) {
@@ -93,14 +91,10 @@ export function firstWorkspace(value: unknown): string | undefined {
 /** agy's JSON cache (`cache/conversation_metadata.json`) -> conversation id -> directory. */
 export function workspacesFromMetadata(raw: unknown): Map<string, string> {
   const found = new Map<string, string>();
-  if (typeof raw !== 'object' || raw === null) return found;
-  const conversations = (raw as { conversations?: unknown }).conversations;
-  if (typeof conversations !== 'object' || conversations === null) return found;
-  for (const [id, entry] of Object.entries(conversations as Record<string, unknown>)) {
-    if (typeof entry !== 'object' || entry === null) continue;
-    const summary = (entry as { summary?: unknown }).summary;
-    if (typeof summary !== 'object' || summary === null) continue;
-    const path = firstWorkspace((summary as { WorkspaceURIs?: unknown }).WorkspaceURIs);
+  if (!isRecord(raw) || !isRecord(raw['conversations'])) return found;
+  for (const [id, entry] of Object.entries(raw['conversations'])) {
+    if (!isRecord(entry) || !isRecord(entry['summary'])) continue;
+    const path = firstWorkspace(entry['summary']['WorkspaceURIs']);
     if (path !== undefined) found.set(id, path);
   }
   return found;

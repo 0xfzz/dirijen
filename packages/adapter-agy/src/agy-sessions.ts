@@ -27,14 +27,7 @@
 
 import { join } from 'node:path';
 import { createCoreCliRunner, resolveHomeDir } from '@dirijen/harness-kit';
-import {
-  createCtx,
-  openSqlDatabase,
-  readJsonFileSync,
-  type SqlDatabase,
-  type SqlDriver,
-} from '@dirijen/platform';
-import { type Dirent, existsSync, readdirSync } from '@dirijen/platform/fs';
+import { createCtx, openSqlDatabase, type SqlDatabase, type SqlDriver } from '@dirijen/platform';
 import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
 import {
   conversationsFromTable,
@@ -43,27 +36,37 @@ import {
   workspacePath,
   workspacesFromMetadata,
 } from './agy-sessions-pure.ts';
+import { agyDescriptor } from './descriptor.ts';
 
 export { conversationsFromTable, firstWorkspace, scopeByDirectory, workspacePath, workspacesFromMetadata };
 
 /** `agy conversations list` can take a while on a large store; stop it past this. */
-const LIST_TIMEOUT_MS = 30_000;
+const LIST_TIMEOUT_MS = agyDescriptor.timeouts.listMs;
 
 /** Every agy store under `~/.gemini`, rather than one guessed directory name. */
-export function findAgyStorePaths(root: string, ...segments: string[]): string[] {
+export async function findAgyStorePaths(
+  ctx: AdapterCtx,
+  root: string,
+  ...segments: string[]
+): Promise<string[]> {
   const found: string[] = [];
   // A machine that has never run agy has no store at all. That is a missing
   // enrichment, not a failed listing, so it must not throw.
-  let entries: Dirent<string>[];
+  let entries: Awaited<ReturnType<AdapterCtx['fs']['readdir']>>;
   try {
-    entries = readdirSync(root, { withFileTypes: true });
+    entries = await ctx.fs.readdir(root, { withFileTypes: true });
   } catch {
     return found;
   }
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const path = join(root, entry.name, ...segments);
-    if (existsSync(path)) found.push(path);
+    try {
+      await ctx.fs.stat(path);
+      found.push(path);
+    } catch {
+      // Missing store file: skip this candidate.
+    }
   }
   return found;
 }
@@ -78,9 +81,13 @@ export function findAgyStorePaths(root: string, ...segments: string[]): string[]
  * Uses the runtime-portable `SqlDriver` (`bun:sqlite`), degrading gracefully if
  * SQLite is unavailable.
  */
-async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
+async function workspacesFromSummaries(
+  ctx: AdapterCtx,
+  root: string,
+  sqlDriver?: SqlDriver,
+): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  const databases = findAgyStorePaths(root, 'conversation_summaries.db');
+  const databases = await findAgyStorePaths(ctx, root, 'conversation_summaries.db');
   if (databases.length === 0) return found;
 
   for (const path of databases) {
@@ -112,11 +119,12 @@ async function workspacesFromSummaries(root: string, sqlDriver?: SqlDriver): Pro
 }
 
 /** The same mapping from agy's JSON cache, for when the SQLite store is unavailable. */
-function workspacesFromCaches(root: string): Map<string, string> {
+async function workspacesFromCaches(ctx: AdapterCtx, root: string): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  for (const path of findAgyStorePaths(root, 'cache', 'conversation_metadata.json')) {
+  for (const path of await findAgyStorePaths(ctx, root, 'cache', 'conversation_metadata.json')) {
     try {
-      for (const [id, workspace] of workspacesFromMetadata(readJsonFileSync(path))) {
+      const raw: unknown = JSON.parse(await ctx.fs.readFile(path, 'utf8'));
+      for (const [id, workspace] of workspacesFromMetadata(raw)) {
         if (!found.has(id)) found.set(id, workspace);
       }
     } catch {
@@ -127,12 +135,17 @@ function workspacesFromCaches(root: string): Map<string, string> {
 }
 
 /** conversation id -> the directory it ran in, from whichever agy stores answer. */
-export async function workspaceDirs(root: string, sqlDriver?: SqlDriver): Promise<Map<string, string>> {
-  const merged = await workspacesFromSummaries(root, sqlDriver);
+export async function workspaceDirs(
+  root: string,
+  sqlDriver?: SqlDriver,
+  ctx?: AdapterCtx,
+): Promise<Map<string, string>> {
+  const runtime = ctx ?? createCtx({ quiet: true });
+  const merged = await workspacesFromSummaries(runtime, root, sqlDriver);
   // Both answer on a normal machine; the database wins where they disagree because
   // it covers strictly more conversations. They are merged only for the entries the
   // database could not speak for.
-  for (const [id, workspace] of workspacesFromCaches(root)) {
+  for (const [id, workspace] of await workspacesFromCaches(runtime, root)) {
     if (!merged.has(id)) merged.set(id, workspace);
   }
   return merged;
@@ -154,7 +167,7 @@ async function readConversationTable(
   const run = createCoreCliRunner(ctx);
   try {
     const args = ['conversations', 'list', '--limit', '0', '--sort', 'age'];
-    if (appDataDir) args.push('--app-data-dir', appDataDir);
+    if (appDataDir) args.push(agyDescriptor.appDataDirFlag, appDataDir);
     const { exitCode, stdout } = await run(binary, args, {
       ...(env === undefined ? {} : { env }),
       timeoutMs: LIST_TIMEOUT_MS,
@@ -187,11 +200,21 @@ export async function listAgyConversations(opts: {
 }): Promise<NativeSessionInfo[]> {
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   const appDataDir = opts.appDataDir?.trim() || undefined;
-  const stdout = await readConversationTable(ctx, opts.binary ?? 'agy', opts.env, opts.signal, appDataDir);
+  const stdout = await readConversationTable(
+    ctx,
+    opts.binary ?? agyDescriptor.binary,
+    opts.env,
+    opts.signal,
+    appDataDir,
+  );
   if (stdout === undefined) return [];
 
-  const home = resolveHomeDir(opts.env);
-  const dirs = await workspaceDirs(appDataDir ?? join(home, '.gemini'), opts.sqlDriver);
+  const home = resolveHomeDir(opts.env, ctx.homeDir());
+  const dirs = await workspaceDirs(
+    appDataDir ?? join(home, agyDescriptor.defaultHomeSubpath),
+    opts.sqlDriver,
+    ctx,
+  );
   const enriched = conversationsFromTable(stdout).map((session) => {
     const cwd = dirs.get(session.nativeId);
     return cwd === undefined ? session : { ...session, cwd };

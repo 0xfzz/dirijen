@@ -27,60 +27,71 @@
  *      waiting for input) deliberately does NOT close the task.
  */
 import { join } from 'node:path';
-import type { AcpAdapterSpec } from '@dirijen/acp';
+import { type AcpAdapterSpec, acpModeSetParams } from '@dirijen/acp';
 import { discoverCommandsFromSources, get, resolveHomeDir, str } from '@dirijen/harness-kit';
-import type { Command } from '@dirijen/protocol/adapter';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, Command } from '@dirijen/protocol/adapter';
 
 export async function listAgyCommands(
-  opts: { cwd?: string; env?: Record<string, string>; appDataDir?: string } = {},
+  opts: { cwd?: string; env?: Record<string, string>; appDataDir?: string; ctx?: AdapterCtx } = {},
 ): Promise<Command[]> {
-  const home = resolveHomeDir(opts.env);
-  const appDataDir = opts.appDataDir ?? opts.env?.['AGY_APP_DATA_DIR'];
-  const userGeminiDir = appDataDir ? join(appDataDir, '..') : join(home, '.gemini', 'antigravity');
-  return discoverCommandsFromSources([
-    ...(opts.cwd
-      ? [
-          { dir: join(opts.cwd, '.agent', 'workflows'), kind: 'markdown' as const },
-          { dir: join(opts.cwd, '.agents', 'workflows'), kind: 'markdown' as const },
-          { dir: join(opts.cwd, '.agent', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-        ]
-      : []),
-    ...(appDataDir ? [{ dir: join(appDataDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' }] : []),
-    { dir: join(userGeminiDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-    { dir: join(userGeminiDir, 'global_workflows'), kind: 'markdown' as const },
-    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
-  ]);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const home = resolveHomeDir(opts.env, ctx.homeDir());
+  const appDataDir = opts.appDataDir ?? opts.env?.[agyDescriptor.appDataDirEnv];
+  const userGeminiDir = appDataDir
+    ? join(appDataDir, '..')
+    : join(home, agyDescriptor.defaultHomeSubpath, agyDescriptor.appDir);
+  return discoverCommandsFromSources(
+    [
+      ...(opts.cwd
+        ? [
+            { dir: join(opts.cwd, '.agent', 'workflows'), kind: 'markdown' as const },
+            { dir: join(opts.cwd, '.agents', 'workflows'), kind: 'markdown' as const },
+            { dir: join(opts.cwd, '.agent', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+            { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+          ]
+        : []),
+      ...(appDataDir ? [{ dir: join(appDataDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' }] : []),
+      { dir: join(userGeminiDir, 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+      { dir: join(userGeminiDir, 'global_workflows'), kind: 'markdown' as const },
+      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const, prefix: 'skill:' },
+    ],
+    [],
+    {
+      fs: {
+        readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+        readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+      },
+    },
+  );
 }
 
-import {
-  agyCompactFromTurn,
-  backgroundFromUpdate,
-  parseAgyLoginStatus,
-  questionFromUpdate,
-} from './agy-events-pure.ts';
+import { agyCompactFromTurn, parseAgyLoginStatus, questionFromUpdate } from './agy-events-pure.ts';
 import { readAgyHistory } from './agy-history.ts';
+import { backgroundFromUpdate } from './agy-markers.ts';
 import { createAgyIntegrationMethods, listAgyMcpServers } from './agy-mcp.ts';
 import { listAgyConversations } from './agy-sessions.ts';
+import { agyTools } from './agy-tools.ts';
+import { AGY_AUTH, agyDescriptor } from './descriptor.ts';
 
 export { agyCompactFromTurn, backgroundFromUpdate, parseAgyLoginStatus, questionFromUpdate };
 
 export const agySpec: AcpAdapterSpec = {
-  id: 'agy',
-  name: 'Antigravity',
-  homepage: 'https://antigravity.google',
+  id: agyDescriptor.id,
+  name: agyDescriptor.name,
+  homepage: agyDescriptor.homepage,
   // T0: it speaks ACP natively, so the transport does the framing.
   tier: 'T0',
 
   probe: {
-    binary: 'agy',
+    binary: agyDescriptor.binary,
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
     auth: {
       kind: 'anyOf',
       checks: [
         {
           kind: 'command',
-          args: ['login', '--status'],
+          args: [...agyDescriptor.loginStatusArgs],
           parse: parseAgyLoginStatus,
         },
         { kind: 'env', names: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], mode: 'api-key' },
@@ -88,7 +99,7 @@ export const agySpec: AcpAdapterSpec = {
     },
   },
 
-  login: { argv: ['agy', 'login'] },
+  login: { argv: [agyDescriptor.binary, ...agyDescriptor.loginArgs] },
 
   // `effort`/`config`: agy advertises config options at session setup —
   // including `thought_level` (low/medium/high/xhigh) — and accepts
@@ -105,7 +116,9 @@ export const agySpec: AcpAdapterSpec = {
   // result text, finished by an injected system message naming the same id.
   markers: [backgroundFromUpdate],
 
-  argv: ['agy', 'acp', '--process-per-session'],
+  argv: [agyDescriptor.binary, ...agyDescriptor.acpArgs],
+
+  tools: agyTools,
 
   attention: {
     structured: true,
@@ -132,7 +145,7 @@ export const agySpec: AcpAdapterSpec = {
   modes: {
     set: {
       method: 'session/set_mode',
-      params: ({ session, mode }) => ({ sessionId: session, modeId: mode }),
+      params: (vars) => acpModeSetParams(vars),
     },
   },
 
@@ -186,13 +199,7 @@ export const agySpec: AcpAdapterSpec = {
     },
   },
 
-  auth: {
-    allowed: ['oauth-personal', 'api-key'],
-    // agy refuses personal OAuth for machine-generated prompts. Declared here so
-    // the footer is truthful; core does not enforce it (the caller owns that).
-    orchestratorConsumerOAuth: 'prohibited',
-    requiresUnmodifiedBinary: true,
-  },
+  auth: AGY_AUTH,
 
   // Its own saved conversations, from `agy conversations list`. The table carries no
   // directory column, so entries have no cwd — see agy-sessions.ts for why a scope

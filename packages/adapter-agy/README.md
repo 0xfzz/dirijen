@@ -44,6 +44,16 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-agy`.
 - Subagent tools: agy exposes `invoke_subagent` / `manage_subagents` as ordinary
   ACP tool calls (it has no child-session frame channel over ACP), so those render
   as tool cards rather than separate `subagent` blocks.
+- Canonical tool activity: `agyTools` (`src/agy-tools.ts`) maps Antigravity's native tool
+  labels (`read_file`, `write_file`, `edit_file`, `run_command`, `grep_search`, `ask_question`,
+  `search_web`, …) onto canonical `ToolActivity` through the ACP spec's `tools` field (see
+  [`@dirijen/harness-kit`](../harness-kit/README.md)).
+  Its `ToolPayloadFormat` declares Antigravity's payload aliases (`Path`, `TargetFile`,
+  `TargetContent`, `ReplacementContent`, `CodeContent`, …), and MCP names classify through
+  `@dirijen/protocol`'s canonical helpers. Launch names, app-data paths, timeouts, and manifest
+  metadata live in `src/descriptor.ts` (pinned by a parity test). The background marker lives in
+  `src/agy-markers.ts` and extracts update text through `@dirijen/acp`'s shared
+  `textsFromAcpUpdate`.
 
 ## Tests
 

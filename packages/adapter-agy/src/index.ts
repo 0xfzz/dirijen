@@ -11,6 +11,7 @@
  * path, extra argv, env) and returns a ready `AgentAdapter`.
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
+import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
   type AdapterLaunchOptions,
@@ -22,6 +23,7 @@ import { readAgyHistory } from './agy-history.ts';
 import { createAgyIntegrationMethods, listAgyMcpServers } from './agy-mcp.ts';
 import { type AgyQuotaOptions, readAgyQuota } from './agy-quota.ts';
 import { listAgyConversations } from './agy-sessions.ts';
+import { agyDescriptor } from './descriptor.ts';
 
 export { agySpec, parseAgyLoginStatus, questionFromUpdate } from './agy.ts';
 
@@ -43,25 +45,57 @@ function withQuota(adapter: AgentAdapter, opts: AgyQuotaOptions): AgentAdapter {
   };
 }
 
+function bindAgySpec(
+  spec: AcpAdapterSpec,
+  ctx: AdapterCtx,
+  opts: { binary?: string; appDataDir?: string } = {},
+): AcpAdapterSpec {
+  const binary = opts.binary ?? spec.argv[0] ?? agyDescriptor.binary;
+  const appDataDir = opts.appDataDir;
+  const appData = appDataDir === undefined ? {} : { appDataDir };
+  return {
+    ...spec,
+    nativeSessions: (listOpts) => listAgyConversations({ ...listOpts, binary, ...appData, ctx }),
+    nativeHistory: (historyOpts) => readAgyHistory({ ...historyOpts, ...appData, ctx }),
+    mcpServers: (mcpOpts) => listAgyMcpServers({ ...mcpOpts, binary, ...appData, ctx }),
+    ...createAgyIntegrationMethods(appDataDir, ctx),
+    listCommands: (cmdOpts) => listAgyCommands({ ...cmdOpts, ...appData, ctx }),
+  };
+}
+
 /** The `agy` adapter. Pass a context to share the runtime's logging or fakes. */
-export const createAgyAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter =>
-  withQuota(defineAcpAdapter(agySpec, deps), deps.ctx ? { ctx: deps.ctx } : {});
+export const createAgyAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter => {
+  const ctx = deps.ctx ?? createCtx({ quiet: true });
+  return withQuota(defineAcpAdapter(bindAgySpec(agySpec, ctx), { ctx }), {
+    ctx,
+  });
+};
 
 /** The spec with the caller's launch settings folded in. */
 function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
-  const binary = options.binary ?? 'agy';
+  const binary = options.binary ?? agyDescriptor.binary;
   const extra = options.extraArgs ?? [];
   const processPerSession = options.processPerSession !== false;
   const appDataDir = options.appDataDir?.trim() || undefined;
-  const baseArgs = ['acp'];
-  if (processPerSession && !extra.includes('--process-per-session')) {
-    baseArgs.push('--process-per-session');
+  const baseArgs: string[] = [...agyDescriptor.acpArgs].filter(
+    (arg) => arg !== agyDescriptor.processPerSessionFlag || processPerSession,
+  );
+  if (
+    processPerSession &&
+    !extra.includes(agyDescriptor.processPerSessionFlag) &&
+    !baseArgs.includes(agyDescriptor.processPerSessionFlag)
+  ) {
+    baseArgs.push(agyDescriptor.processPerSessionFlag);
   }
-  if (appDataDir && !extra.includes('--app-data-dir')) {
-    baseArgs.push('--app-data-dir', appDataDir);
+  if (appDataDir && !extra.includes(agyDescriptor.appDataDirFlag)) {
+    baseArgs.push(agyDescriptor.appDataDirFlag, appDataDir);
   }
-  const loginArgs = appDataDir ? [binary, 'login', '--app-data-dir', appDataDir] : [binary, 'login'];
-  const probeArgs = appDataDir ? ['login', '--status', '--app-data-dir', appDataDir] : ['login', '--status'];
+  const loginArgs = appDataDir
+    ? [binary, ...agyDescriptor.loginArgs, agyDescriptor.appDataDirFlag, appDataDir]
+    : [binary, ...agyDescriptor.loginArgs];
+  const probeArgs = appDataDir
+    ? [...agyDescriptor.loginStatusArgs, agyDescriptor.appDataDirFlag, appDataDir]
+    : [...agyDescriptor.loginStatusArgs];
 
   const probeAuth =
     agySpec.probe.auth?.kind === 'anyOf'
@@ -107,11 +141,23 @@ function agySpecFor(options: AgyAdapterOptions): AcpAdapterSpec {
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: AgyAdapterOptions = {}): AgentAdapter {
-  const adapter = withQuota(defineAcpAdapter(agySpecFor(options), options.ctx ? { ctx: options.ctx } : {}), {
-    binary: options.binary ?? 'agy',
-    ...(options.appDataDir?.trim() ? { appDataDir: options.appDataDir.trim() } : {}),
-    ...(options.ctx ? { ctx: options.ctx } : {}),
-  });
+  const ctx = options.ctx ?? createCtx({ quiet: true });
+  const binary = options.binary ?? agyDescriptor.binary;
+  const appDataDir = options.appDataDir?.trim() || undefined;
+  const adapter = withQuota(
+    defineAcpAdapter(
+      bindAgySpec(agySpecFor(options), ctx, {
+        binary,
+        ...(appDataDir === undefined ? {} : { appDataDir }),
+      }),
+      { ctx },
+    ),
+    {
+      binary,
+      ...(appDataDir === undefined ? {} : { appDataDir }),
+      ctx,
+    },
+  );
   return withLaunchEnv(adapter, options.env);
 }
 
