@@ -1,4 +1,5 @@
 import type { PluginServerContext } from '@dirijen/web-sdk/server';
+import { PLUGIN_ID } from './shared.ts';
 
 export function onLoad(ctx: PluginServerContext) {
   ctx.scopedDb.migrate(1, (db) => {
@@ -8,7 +9,7 @@ export function onLoad(ctx: PluginServerContext) {
 
 export function onStart(ctx: PluginServerContext) {
   ctx.hooks.use('session.beforePrompt', async (payload, next) => next(payload), {
-    id: 'example-stats:beforePrompt',
+    id: `${PLUGIN_ID}:beforePrompt`,
     priority: 1,
   });
 }

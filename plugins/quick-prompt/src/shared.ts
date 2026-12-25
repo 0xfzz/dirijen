@@ -1,4 +1,4 @@
-import { isRecord } from '@dirijen/web-sdk';
+import { type ComposerSlotContext, isRecord, parseComposerSlotContext } from '@dirijen/web-sdk';
 
 export const PLUGIN_ID = 'quick-prompt';
 
@@ -12,9 +12,22 @@ export interface QuickPromptItem {
   readonly workspaceId?: string | undefined;
 }
 
-export const MAX_QUICK_PROMPTS = 30;
-export const MAX_LABEL_LENGTH = 48;
-export const MAX_PROMPT_LENGTH = 8000;
+export const QUICK_PROMPT_LIMITS = {
+  maxPrompts: 30,
+  maxLabelLength: 48,
+  maxPromptLength: 8000,
+} as const;
+
+export const MAX_QUICK_PROMPTS = QUICK_PROMPT_LIMITS.maxPrompts;
+export const MAX_LABEL_LENGTH = QUICK_PROMPT_LIMITS.maxLabelLength;
+export const MAX_PROMPT_LENGTH = QUICK_PROMPT_LIMITS.maxPromptLength;
+
+export type { ComposerSlotContext };
+
+/** Decode the host's `composer.tray` / composer slot payload through the shared decoder. */
+export function readComposerSlotContext(raw: unknown): ComposerSlotContext {
+  return parseComposerSlotContext(raw);
+}
 
 export const DEFAULT_QUICK_PROMPTS: readonly QuickPromptItem[] = [
   {

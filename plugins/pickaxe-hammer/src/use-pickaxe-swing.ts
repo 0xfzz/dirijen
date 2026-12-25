@@ -1,5 +1,6 @@
+import { useMotionEnabled } from '@dirijen/web-sdk/ui';
 import { useEffect, useRef, useState } from 'react';
-import { nextCrackStage } from './shared.ts';
+import { nextCrackStage, PICKAXE_TIMING } from './shared.ts';
 
 export type SwingPhase = 'windup' | 'strike' | 'rebound' | 'exit';
 
@@ -10,15 +11,11 @@ export interface PickaxeSwing {
   readonly mending: boolean;
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 /**
  * Drives pickaxe swing -> impact -> rebound for a running session. Both the
  * session-pane and sidebar-row overlays share this so they crack in lockstep.
- * Respects `prefers-reduced-motion: reduce` by halting the swing interval.
+ * Respects the host animation setting and `prefers-reduced-motion: reduce` via
+ * the shared `useMotionEnabled` runtime hook.
  */
 export function usePickaxeSwing({
   sessionId,
@@ -29,20 +26,11 @@ export function usePickaxeSwing({
   readonly running: boolean;
   readonly swingIntervalMs: number;
 }): PickaxeSwing {
+  const motionEnabled = useMotionEnabled();
   const [crackStage, setCrackStage] = useState(0);
   const [strikeId, setStrikeId] = useState(0);
   const [phase, setPhase] = useState<SwingPhase>('windup');
-  const [reducedMotion, setReducedMotion] = useState<boolean>(prefersReducedMotion);
   const prevSessionIdRef = useRef(sessionId);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = (): void => setReducedMotion(media.matches);
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
 
   // A new session starts with an intact surface.
   useEffect(() => {
@@ -59,7 +47,7 @@ export function usePickaxeSwing({
     const mendTimer = setTimeout(() => {
       setCrackStage(0);
       setStrikeId(0);
-    }, 520);
+    }, PICKAXE_TIMING.mendMs);
     return () => clearTimeout(mendTimer);
   }, [running, crackStage]);
 
@@ -69,13 +57,19 @@ export function usePickaxeSwing({
       return;
     }
 
-    if (reducedMotion) {
+    if (!motionEnabled) {
       setPhase('rebound');
       return;
     }
 
-    const windupMs = Math.max(120, Math.round(swingIntervalMs * 0.34));
-    const impactMs = Math.max(85, Math.round(swingIntervalMs * 0.16));
+    const windupMs = Math.max(
+      PICKAXE_TIMING.minWindupMs,
+      Math.round(swingIntervalMs * PICKAXE_TIMING.windupRatio),
+    );
+    const impactMs = Math.max(
+      PICKAXE_TIMING.minImpactMs,
+      Math.round(swingIntervalMs * PICKAXE_TIMING.impactRatio),
+    );
     let cancelled = false;
     const pendingTimers: ReturnType<typeof setTimeout>[] = [];
 
@@ -106,7 +100,7 @@ export function usePickaxeSwing({
       clearInterval(loop);
       for (const timer of pendingTimers) clearTimeout(timer);
     };
-  }, [running, swingIntervalMs, reducedMotion]);
+  }, [motionEnabled, running, swingIntervalMs]);
 
   return { crackStage, strikeId, phase, mending: !running && crackStage > 0 };
 }

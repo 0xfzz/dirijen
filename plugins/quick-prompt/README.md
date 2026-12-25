@@ -10,11 +10,14 @@ Workspace plugin that renders customizable quick-prompt chips in the composer tr
   - **Click:** Inserts the prompt into the composer (or sends immediately when configured with `Send now`).
   - **Shift+Click:** Sends immediately (queues automatically when a turn is running).
   - **Alt+Click:** Appends to the current composer draft.
-- **Zero-server persistence:** Stores prompts via `usePluginStorage('prompts', { scope: 'global', defaultValue })`, backed by the host's `/api/plugins/quick-prompt/kv` endpoint and `plugin.kv.updated` SSE sync without any custom `server.ts`.
+- **Zero-server persistence:** Stores prompts via `usePluginStorage('prompts', { scope: 'global', defaultValue, normalize })`, backed by the host's `/api/plugins/quick-prompt/kv` endpoint and `plugin.kv.updated` SSE sync without any custom `server.ts` (the `normalize` validator is required and rejects malformed stored data).
 
 ## Capabilities
 
 - **Capabilities:** `ui:contribute`, `commands:register`, `storage:kv`
+- **Slot context & limits:** `composer.tray` payloads are parsed through the shared
+  `@dirijen/web-sdk` slot-context decoder; prompt limits live in `QUICK_PROMPT_LIMITS`
+  (`src/shared.ts`). The plugin declares no manifest `settingsSchema`.
 
 ## Build & Test
 

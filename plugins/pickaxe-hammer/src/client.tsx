@@ -1,7 +1,7 @@
 import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
 import { PickaxeHammerOverlay } from './pickaxe-hammer-overlay.tsx';
-import { PLUGIN_ID, readTranscriptSlotContext } from './shared.ts';
-import { readSidebarSessionContext, SidebarRowHammer } from './sidebar-hammer.tsx';
+import { PLUGIN_ID, readSidebarSessionContext, readTranscriptSlotContext } from './shared.ts';
+import { SidebarRowHammer } from './sidebar-hammer.tsx';
 
 export function activate(sdk: ClientPluginSdk): () => void {
   const disposePaneSlot = sdk.ui.registerSlotItem({

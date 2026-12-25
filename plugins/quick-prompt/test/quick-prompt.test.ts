@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,8 +10,10 @@ import {
   DEFAULT_QUICK_PROMPTS,
   filterQuickPromptsForWorkspace,
   normalizeQuickPrompts,
+  readComposerSlotContext,
   resolveStoredQuickPrompts,
 } from '../src/shared.ts';
+import { QuickPromptManagerChannel } from '../src/quick-prompt-channel.ts';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(PLUGIN_ROOT, '../..');
@@ -60,9 +63,44 @@ test('quick-prompt normalization, filtering, and UI lint', () => {
   assert.equal(resolveStoredQuickPrompts(null), undefined);
   assert.equal(resolveStoredQuickPrompts({ corrupted: true }), undefined);
   assert.deepEqual(filterQuickPromptsForWorkspace([], 'ws_1'), []);
+  assert.deepEqual(
+    readComposerSlotContext({ sessionId: 'ses_1', session: { id: 'ses_1', workspaceId: 'ws_1' }, busy: true }),
+    { sessionId: 'ses_1', session: { id: 'ses_1', workspaceId: 'ws_1' }, busy: true },
+  );
+  assert.deepEqual(readComposerSlotContext({ sessionId: 7, surface: 'onboarding' }), {
+    surface: 'onboarding',
+  });
+  assert.deepEqual(readComposerSlotContext(undefined), {});
+
+  const manifest = JSON.parse(
+    readFileSync(join(PLUGIN_ROOT, 'dirijen.plugin.json'), 'utf8'),
+  ) as { settingsSchema?: unknown };
+  assert.equal(manifest.settingsSchema, undefined, 'quick-prompt has no manifest settings schema');
 
   const lint = lintPluginUi({ root: PLUGIN_ROOT });
   assert.equal(lint.ok, true, JSON.stringify(lint.violations));
+});
+
+test('quick-prompt manager channels are isolated per activation and dispose listeners', () => {
+  const first = new QuickPromptManagerChannel();
+  const second = new QuickPromptManagerChannel();
+  const firstSeen: Array<string | undefined> = [];
+  const secondSeen: Array<string | undefined> = [];
+  const disposeFirst = first.subscribe((sessionId) => firstSeen.push(sessionId));
+  second.subscribe((sessionId) => secondSeen.push(sessionId));
+
+  first.open('session-a');
+  second.open('session-b');
+  assert.deepEqual(firstSeen, ['session-a']);
+  assert.deepEqual(secondSeen, ['session-b']);
+
+  disposeFirst();
+  first.open('after-unsubscribe');
+  assert.deepEqual(firstSeen, ['session-a']);
+
+  second.clear();
+  second.open('after-clear');
+  assert.deepEqual(secondSeen, ['session-b']);
 });
 
 test('quick-prompt builds standalone Tailwind CSS and persists via generic /api/plugins/:id/kv', async (t) => {

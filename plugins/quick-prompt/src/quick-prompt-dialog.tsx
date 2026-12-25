@@ -29,7 +29,7 @@ import {
   Plus,
   Trash,
 } from '@phosphor-icons/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   MAX_LABEL_LENGTH,
   MAX_PROMPT_LENGTH,
@@ -46,6 +46,8 @@ interface QuickPromptDialogProps {
   readonly busySaving: boolean;
   readonly onSaveAll: (nextItems: readonly QuickPromptItem[]) => Promise<void>;
   readonly onReset: () => Promise<void>;
+  /** Injectable ID generator (tests); defaults to a collision-safe random ID. */
+  readonly createId?: (() => string) | undefined;
 }
 
 interface DraftFormState {
@@ -64,8 +66,18 @@ const EMPTY_FORM: DraftFormState = {
   workspaceOnly: false,
 };
 
-function createPromptId(): string {
-  return `qp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+function randomPromptId(): string | null {
+  const cryptoObj = globalThis.crypto as
+    | { randomUUID?: () => string; getRandomValues?: (array: Uint8Array) => Uint8Array }
+    | undefined;
+  if (cryptoObj === undefined) return null;
+  if (typeof cryptoObj.randomUUID === 'function') return `qp-${cryptoObj.randomUUID()}`;
+  if (typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8);
+    cryptoObj.getRandomValues(bytes);
+    return `qp-${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return null;
 }
 
 export function QuickPromptDialog({
@@ -76,6 +88,7 @@ export function QuickPromptDialog({
   busySaving,
   onSaveAll,
   onReset,
+  createId,
 }: QuickPromptDialogProps) {
   const [form, setForm] = useState<DraftFormState>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +99,14 @@ export function QuickPromptDialog({
   const labelFieldId = `${useId()}-quick-prompt-label`;
   const bodyFieldId = `${useId()}-quick-prompt-body`;
   const scopeFieldId = `${useId()}-quick-prompt-workspace-scope`;
+  const idSequenceRef = useRef(0);
+  const nextPromptId = (): string => {
+    if (createId !== undefined) return createId();
+    const randomId = randomPromptId();
+    if (randomId !== null) return randomId;
+    idSequenceRef.current += 1;
+    return `${labelFieldId}-item-${idSequenceRef.current}`;
+  };
 
   useEffect(() => {
     if (!open) {
@@ -147,7 +168,7 @@ export function QuickPromptDialog({
     }
 
     const nextItem: QuickPromptItem = {
-      id: createPromptId(),
+      id: nextPromptId(),
       label,
       prompt,
       action: form.action,

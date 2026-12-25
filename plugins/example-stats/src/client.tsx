@@ -1,15 +1,16 @@
 import type { ClientPluginSdk } from '@dirijen/web-sdk/client';
 import { Badge } from '@dirijen/web-sdk/ui';
+import { PLUGIN_ID, readExampleStatsSlotContext } from './shared.ts';
 
 export function activate(sdk: ClientPluginSdk) {
   const disposeTranslator = sdk.display.registerTranslator<{ value?: number }>({
-    id: 'example-stats:payload',
-    pluginId: 'example-stats',
+    id: `${PLUGIN_ID}:payload`,
+    pluginId: PLUGIN_ID,
     priority: 100,
-    domains: ['plugin.example-stats'],
+    domains: [`plugin.${PLUGIN_ID}`],
     translate: (input) => ({
       id: input.id,
-      sourcePluginId: 'example-stats',
+      sourcePluginId: PLUGIN_ID,
       title: 'Example Stats',
       body: {
         type: 'facts',
@@ -20,13 +21,10 @@ export function activate(sdk: ClientPluginSdk) {
 
   const disposeSlot = sdk.ui.registerSlotItem({
     slotId: 'composer.actions.right',
-    id: 'example-stats:badge',
-    pluginId: 'example-stats',
+    id: `${PLUGIN_ID}:badge`,
+    pluginId: PLUGIN_ID,
     order: 10,
-    when: (ctx) => {
-      const record = typeof ctx === 'object' && ctx !== null ? (ctx as { showStats?: boolean }) : null;
-      return record?.showStats === true;
-    },
+    when: (ctx) => readExampleStatsSlotContext(ctx).showStats === true,
     render: () => <Badge variant="secondary">Stats ready</Badge>,
   });
 

@@ -1,33 +1,19 @@
 import { usePluginSettings } from '@dirijen/web-sdk/client/plugins/react';
 import { CrackOverlay } from './crack-overlay.tsx';
 import { PickaxeSprite } from './pickaxe-sprite.tsx';
-import { isRunningSessionState, resolvePickaxeSettings } from './shared.ts';
+import { isRunningSessionState, readSidebarSessionContext, resolvePickaxeSettings } from './shared.ts';
 import { usePickaxeSwing } from './use-pickaxe-swing.ts';
 
-/**
- * Context the host passes to `<Slot id="sidebar.session.overlay" />`.
- *
- * The host row owns the element; the plugin only paints inside the slot. No
- * `document.querySelector`, no `MutationObserver`, and no portal into host nodes —
- * so the overlay keeps working when the sidebar is overridden.
- */
-export interface SidebarSessionOverlayContext {
-  readonly session?: {
-    readonly id: string;
-    readonly state?: string;
-  };
-}
-
-export function readSidebarSessionContext(raw: unknown): SidebarSessionOverlayContext {
-  return typeof raw === 'object' && raw !== null ? (raw as SidebarSessionOverlayContext) : {};
-}
+export type { SidebarSessionOverlayContext } from './shared.ts';
+export { readSidebarSessionContext } from './shared.ts';
 
 /** One compact hammer overlay, rendered by the host inside a single sidebar session row. */
-export function SidebarRowHammer({ context }: { readonly context: SidebarSessionOverlayContext }) {
+export function SidebarRowHammer({ context }: { readonly context: unknown }) {
   const [rawSettings] = usePluginSettings();
   const settings = resolvePickaxeSettings(rawSettings);
-  const sessionId = context.session?.id;
-  const running = isRunningSessionState(context.session?.state);
+  const slotContext = readSidebarSessionContext(context);
+  const sessionId = slotContext.session?.id;
+  const running = isRunningSessionState(slotContext.session?.state);
   const sidebarTarget = settings.enabled && settings.hammerTarget === 'sidebar';
 
   const { crackStage, strikeId, phase, mending } = usePickaxeSwing({

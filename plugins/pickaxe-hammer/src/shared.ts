@@ -1,3 +1,11 @@
+import {
+  isRecord,
+  parseSidebarSessionOverlayContext,
+  parseTranscriptSlotContext,
+  type SidebarSessionOverlayContext,
+  type TranscriptSlotContext,
+} from '@dirijen/web-sdk';
+
 export const PLUGIN_ID = 'pickaxe-hammer';
 
 /**
@@ -6,21 +14,8 @@ export const PLUGIN_ID = 'pickaxe-hammer';
  */
 export const MAX_CRACK_STAGE = 9;
 
-export type PickaxeHammerTarget = 'session' | 'sidebar';
-
-export const DEFAULT_SWING_INTERVAL_MS = 650;
-export const DEFAULT_PICKAXE_SIZE_PX = 192;
-export const DEFAULT_SIDEBAR_PICKAXE_SIZE_PX = 48;
-export const DEFAULT_HAMMER_TARGET: PickaxeHammerTarget = 'session';
-
-export interface TranscriptSlotContext {
-  readonly session?: {
-    readonly id: string;
-    readonly state?: string;
-    readonly title?: string;
-  };
-  readonly busy?: boolean;
-}
+export const PICKAXE_TARGETS = ['session', 'sidebar'] as const;
+export type PickaxeHammerTarget = (typeof PICKAXE_TARGETS)[number];
 
 export interface PickaxeHammerSettings {
   readonly enabled: boolean;
@@ -30,19 +25,53 @@ export interface PickaxeHammerSettings {
   readonly sidebarPickaxeSizePx: number;
 }
 
+/**
+ * Single typed settings spec. Defaults/ranges are parity-tested against
+ * `dirijen.plugin.json` and consumed by `resolvePickaxeSettings`.
+ */
+export const PICKAXE_SETTINGS_SPEC = {
+  enabled: { type: 'boolean', default: true },
+  hammerTarget: { type: 'string', enum: PICKAXE_TARGETS, default: 'session' },
+  swingIntervalMs: { type: 'number', default: 650, minimum: 350, maximum: 1500, integer: true },
+  pickaxeSizePx: { type: 'number', default: 192, minimum: 96, maximum: 320, integer: true },
+  sidebarPickaxeSizePx: { type: 'number', default: 48, minimum: 24, maximum: 96, integer: true },
+} as const;
+
+export const DEFAULT_SWING_INTERVAL_MS = PICKAXE_SETTINGS_SPEC.swingIntervalMs.default;
+export const DEFAULT_PICKAXE_SIZE_PX = PICKAXE_SETTINGS_SPEC.pickaxeSizePx.default;
+export const DEFAULT_SIDEBAR_PICKAXE_SIZE_PX = PICKAXE_SETTINGS_SPEC.sidebarPickaxeSizePx.default;
+export const DEFAULT_HAMMER_TARGET: PickaxeHammerTarget = PICKAXE_SETTINGS_SPEC.hammerTarget.default;
+
 export const DEFAULT_PICKAXE_SETTINGS: PickaxeHammerSettings = {
-  enabled: true,
+  enabled: PICKAXE_SETTINGS_SPEC.enabled.default,
   hammerTarget: DEFAULT_HAMMER_TARGET,
   swingIntervalMs: DEFAULT_SWING_INTERVAL_MS,
   pickaxeSizePx: DEFAULT_PICKAXE_SIZE_PX,
   sidebarPickaxeSizePx: DEFAULT_SIDEBAR_PICKAXE_SIZE_PX,
 };
 
-const RUNNING_STATES = new Set(['working', 'starting']);
+/** Named swing/mend timing policy (ms and cadence ratios). */
+export const PICKAXE_TIMING = {
+  mendMs: 520,
+  minWindupMs: 120,
+  minImpactMs: 85,
+  windupRatio: 0.34,
+  impactRatio: 0.16,
+} as const;
 
+export type { SidebarSessionOverlayContext, TranscriptSlotContext };
+
+/** Decode the host's `transcript.above` payload through the shared typed decoder. */
 export function readTranscriptSlotContext(raw: unknown): TranscriptSlotContext {
-  return typeof raw === 'object' && raw !== null ? (raw as TranscriptSlotContext) : {};
+  return parseTranscriptSlotContext(raw);
 }
+
+/** Decode the host's `sidebar.session.overlay` payload through the shared typed decoder. */
+export function readSidebarSessionContext(raw: unknown): SidebarSessionOverlayContext {
+  return parseSidebarSessionOverlayContext(raw);
+}
+
+const RUNNING_STATES = new Set(['working', 'starting']);
 
 export function isRunningSessionState(state: unknown): boolean {
   return typeof state === 'string' && RUNNING_STATES.has(state);
@@ -69,27 +98,35 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+function isPickaxeHammerTarget(value: unknown): value is PickaxeHammerTarget {
+  return typeof value === 'string' && (PICKAXE_TARGETS as readonly string[]).includes(value);
+}
+
 export function resolvePickaxeSettings(raw: unknown): PickaxeHammerSettings {
-  if (typeof raw !== 'object' || raw === null) return DEFAULT_PICKAXE_SETTINGS;
-  const record = raw as Record<string, unknown>;
+  if (!isRecord(raw)) return DEFAULT_PICKAXE_SETTINGS;
+  const spec = PICKAXE_SETTINGS_SPEC;
   return {
-    enabled: typeof record['enabled'] === 'boolean' ? record['enabled'] : DEFAULT_PICKAXE_SETTINGS.enabled,
-    hammerTarget:
-      record['hammerTarget'] === 'session' || record['hammerTarget'] === 'sidebar'
-        ? record['hammerTarget']
-        : DEFAULT_PICKAXE_SETTINGS.hammerTarget,
+    enabled: typeof raw['enabled'] === 'boolean' ? raw['enabled'] : spec.enabled.default,
+    hammerTarget: isPickaxeHammerTarget(raw['hammerTarget'])
+      ? raw['hammerTarget']
+      : spec.hammerTarget.default,
     swingIntervalMs: clampNumber(
-      record['swingIntervalMs'],
-      350,
-      1500,
-      DEFAULT_PICKAXE_SETTINGS.swingIntervalMs,
+      raw['swingIntervalMs'],
+      spec.swingIntervalMs.minimum,
+      spec.swingIntervalMs.maximum,
+      spec.swingIntervalMs.default,
     ),
-    pickaxeSizePx: clampNumber(record['pickaxeSizePx'], 96, 320, DEFAULT_PICKAXE_SETTINGS.pickaxeSizePx),
+    pickaxeSizePx: clampNumber(
+      raw['pickaxeSizePx'],
+      spec.pickaxeSizePx.minimum,
+      spec.pickaxeSizePx.maximum,
+      spec.pickaxeSizePx.default,
+    ),
     sidebarPickaxeSizePx: clampNumber(
-      record['sidebarPickaxeSizePx'],
-      24,
-      96,
-      DEFAULT_PICKAXE_SETTINGS.sidebarPickaxeSizePx,
+      raw['sidebarPickaxeSizePx'],
+      spec.sidebarPickaxeSizePx.minimum,
+      spec.sidebarPickaxeSizePx.maximum,
+      spec.sidebarPickaxeSizePx.default,
     ),
   };
 }

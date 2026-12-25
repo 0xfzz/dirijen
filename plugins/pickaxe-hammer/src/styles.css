@@ -137,4 +137,15 @@
       animation: none;
     }
   }
+
+  html[data-animations="off"] .pickaxe-shake-active,
+  html[data-animations="off"] .pickaxe-row-shake-active {
+    animation: none;
+  }
+
+  html[data-animations="off"] .pickaxe-arm[data-phase],
+  html[data-animations="off"] .pickaxe-arm[data-compact="true"][data-phase] {
+    transition: none;
+    animation: none;
+  }
 }

@@ -1,4 +1,3 @@
-import type { Session } from '@dirijen/web-sdk';
 import { errorMessage } from '@dirijen/web-sdk';
 import type { HostStoreSnapshot } from '@dirijen/web-sdk/client';
 import {
@@ -10,9 +9,20 @@ import {
 import { Button, Tooltip, TooltipContent, TooltipTrigger, useToast } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { PaperPlaneTilt, Plus } from '@phosphor-icons/react';
-import { type MouseEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type { QuickPromptManagerChannel } from './quick-prompt-channel.ts';
 import { QuickPromptDialog } from './quick-prompt-dialog.tsx';
 import {
+  type ComposerSlotContext,
   DEFAULT_QUICK_PROMPTS,
   filterQuickPromptsForWorkspace,
   normalizeQuickPrompts,
@@ -20,26 +30,33 @@ import {
   resolveStoredQuickPrompts,
 } from './shared.ts';
 
-export interface ComposerSlotContext {
-  readonly sessionId?: string;
-  readonly session?: Session;
-  readonly busy?: boolean;
-  readonly workspaceId?: string;
-  readonly surface?: string;
+export type { ComposerSlotContext } from './shared.ts';
+
+const QuickPromptManagerContext = createContext<QuickPromptManagerChannel | null>(null);
+
+export function QuickPromptManagerProvider({
+  channel,
+  children,
+}: {
+  readonly channel: QuickPromptManagerChannel;
+  readonly children: ReactNode;
+}) {
+  return <QuickPromptManagerContext.Provider value={channel}>{children}</QuickPromptManagerContext.Provider>;
 }
 
-const manageDialogListeners = new Set<(sessionId: string | undefined) => void>();
-
-export function openQuickPromptManager(sessionId?: string): void {
-  for (const listener of manageDialogListeners) {
-    listener(sessionId);
+function useQuickPromptManagerChannel(): QuickPromptManagerChannel {
+  const channel = useContext(QuickPromptManagerContext);
+  if (channel === null) {
+    throw new Error('QuickPromptBar must be rendered inside a quick-prompt plugin activation');
   }
+  return channel;
 }
 
 export function QuickPromptBar({ context }: { readonly context: ComposerSlotContext }) {
   const sdk = usePluginSdk();
   const scope = useScope();
   const toast = useToast();
+  const managerChannel = useQuickPromptManagerChannel();
   const sessionId = context.sessionId ?? context.session?.id ?? scope.sessionId;
   const storeSession = useHostStore(
     useCallback(
@@ -66,14 +83,10 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
   useEffect(() => {
     // Exact match, not "undefined means everyone": a command run from one pane must
     // not pop a dialog in every other mounted pane.
-    const onOpen = (targetSessionId: string | undefined): void => {
+    return managerChannel.subscribe((targetSessionId) => {
       if (targetSessionId === sessionId) setManageOpen(true);
-    };
-    manageDialogListeners.add(onOpen);
-    return () => {
-      manageDialogListeners.delete(onOpen);
-    };
-  }, [sessionId]);
+    });
+  }, [managerChannel, sessionId]);
 
   const visibleItems = useMemo(
     () => filterQuickPromptsForWorkspace(items, workspaceId),
