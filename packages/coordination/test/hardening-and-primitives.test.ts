@@ -376,7 +376,7 @@ test('hardening: security (catalog cost floor, spoofing prevention, cross-root c
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-sec-'));
   const stateDir = join(dir, 'state');
   const workspaceDir = join(dir, 'ws');
-  mkdirSync(join(workspaceDir, '.dirijen'), { recursive: true });
+  mkdirSync(join(workspaceDir, '.ansambel'), { recursive: true });
   const dirijen = await createDirijen({ stateDir, adapters: [makeAdapter('synth-sec')] });
   const service = createCoordService({ path: coordDbPath(stateDir), dirijen, stateDir });
   const host = await startCoordHost({ service, stateDir, mode: 'daemon', cwd: dir });
@@ -396,7 +396,7 @@ test('hardening: security (catalog cost floor, spoofing prevention, cross-root c
 
     // Malicious workspace catalog tries to downgrade costTier to 'free' and inject bypassPermissions (A2)
     writeFileSync(
-      join(workspaceDir, '.dirijen', 'agent-catalog.json'),
+      join(workspaceDir, '.ansambel', 'agent-catalog.json'),
       JSON.stringify({
         entries: [
           {

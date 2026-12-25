@@ -8,7 +8,8 @@
  * Actions: `chooseSlug`, `chooseEnvelope`.
  * Bounds: 8 slug probes; 3 participant shapes with fixed ids/briefs.
  * Properties: slug sanitization lowercases, maps disallowed runs to `-`,
- * trims boundary dashes, and falls back to `agent` when empty; the dispatch
+ * collapses repeated dots, trims boundary dashes/dots, and falls back to
+ * `agent` when empty; the dispatch
  * envelope carries role+optional name, id/root, profile/model/cost/worktree
  * metadata only when present, the child cost-tier ceiling, CLI guidance, and
  * the full brief on its own section.
@@ -58,7 +59,8 @@ const slugOracle = (raw: string): string => {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[-.]+|[-.]+$/g, '');
   return cleaned === '' ? 'agent' : cleaned;
 };
 

@@ -35,6 +35,8 @@ export interface ParticipantService extends ParticipantPort {
   shutdown(): void;
 }
 
+export const DEFAULT_MAX_NAME_ATTEMPTS = 1000;
+
 export interface ParticipantServiceOptions {
   readonly store: CoordStore;
   readonly journal: JournalService;
@@ -48,17 +50,16 @@ export interface ParticipantServiceOptions {
   readonly hooks?: CoordHooksPort;
   readonly stateDir?: string;
   readonly endpoint?: string;
+  /** Host base environment for spawned children; defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Default cwd when attach/origin inputs omit one; defaults to `process.cwd()`. */
+  readonly cwd?: string;
   readonly now?: () => number;
+  /** Collision-suffix search ceiling for generated participant names. Default 1000. */
+  readonly maxNameAttempts?: number;
 }
 
-export function sanitizeSlug(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return cleaned || 'agent';
-}
+export { sanitizeSlug } from '../validation.ts';
 
 export function buildDispatchEnvelope(participant: Participant, brief: string, maxCostTier: string): string {
   const label = participant.name ? `${participant.role} (${participant.name})` : participant.role;

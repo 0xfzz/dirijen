@@ -2,6 +2,14 @@ import { channelAddress } from '../address.ts';
 import { isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CostTier, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  resolveRecipeDeadline,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface CouncilInput {
@@ -13,6 +21,8 @@ export interface CouncilInput {
   readonly maxCostTier?: CostTier;
   readonly settlePeersOnExit?: boolean;
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
 }
 
 export interface CouncilResult {
@@ -23,17 +33,14 @@ export interface CouncilResult {
 }
 
 export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promise<CouncilResult> {
-  const threadId = `council_${Date.now().toString(36)}`;
+  const now = recipeNow(input);
+  const threadId = `council_${now().toString(36)}`;
   const channel = channelAddress(`council-${threadId}`);
-  const run =
-    ports.runs !== undefined
-      ? await ports.runs.create({
-          cwd: input.cwd,
-          kind: 'council',
-          title: input.topic,
-        })
-      : await ports.participants.attach({ cwd: input.cwd, role: 'coordinator' });
-  const rootId = 'rootId' in run ? run.rootId : run.id;
+  const { rootId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'council',
+    title: input.topic,
+  });
 
   const selectedProfiles: string[] = [];
   const peers: Participant[] = [];
@@ -68,7 +75,7 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
     const peerIds = peers.map((p) => p.id);
     const peerIdSet = new Set(peerIds);
     const rounds = input.rounds ?? 2;
-    const deadline = Date.now() + (input.timeoutMs ?? 10_000);
+    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.council);
 
     for (let r = 1; r <= rounds; r += 1) {
       const cursorStart = await ports.journal.head();
@@ -110,20 +117,17 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
           }
           break;
         }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          throw new Error(`council round ${r} timed out`);
-        }
-        const res = await ports.wait.wait({
-          afterSeq: cursor,
-          rootId,
-          types: ['participant.turn.completed', 'participant.settled'],
-          subjectIds: peerIds,
-          mode: 'any',
-          timeoutMs: remaining,
-        });
+        const res = await waitWithinDeadline(deadline, `council round ${r} timed out`, (timeoutMs) =>
+          ports.wait.wait({
+            afterSeq: cursor,
+            rootId,
+            types: ['participant.turn.completed', 'participant.settled'],
+            subjectIds: peerIds,
+            mode: 'any',
+            timeoutMs,
+          }),
+        );
         cursor = res.headSeq;
-        if (!res.settled) throw new Error(`council round ${r} timed out`);
       }
     }
 
@@ -134,9 +138,7 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
           await ports.participants.cancel(current.id, 'council_finished');
         }
       }
-      if (ports.runs !== undefined) {
-        await ports.runs.close(rootId, 'completed');
-      }
+      await closeRecipeRun(ports, rootId, 'completed');
     }
 
     const finalPeers = (await ports.participants.list({ rootId })).filter((p) => peerIdSet.has(p.id));

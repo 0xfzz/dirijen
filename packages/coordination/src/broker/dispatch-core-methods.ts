@@ -1,18 +1,12 @@
 /**
  * Declarative broker method registry and request dispatch.
  */
-import { errorMessage } from '@dirijen/protocol';
+import { errorMessage, isRecord } from '@dirijen/protocol';
 import { isDescendant } from '../authority-descendant.ts';
-import { COORD_ASK_EVENT_TYPES, isRecipeEventType } from '../events.ts';
-import {
-  type CatalogMatchInput,
-  type CoordCaps,
-  CoordError,
-  type CoordRunState,
-  type CoordScope,
-  type CostTier,
-  type ParticipantId,
-} from '../types.ts';
+import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog-tiers.ts';
+import { COORD_ASK_EVENT_TYPES, DEFAULT_EVENT_TYPE_REGISTRY } from '../events.ts';
+import { type CatalogMatchInput, CoordError, type ParticipantId } from '../types.ts';
+import { parseCostTierValue } from '../validation.ts';
 import {
   observeReturnedEvents,
   paramBoolean,
@@ -20,7 +14,10 @@ import {
   paramRecord,
   paramString,
   paramStringArray,
+  parseCapsParam,
   parseCostTierParam,
+  parseRunStateParam,
+  parseScopesParam,
   resolvedRootId,
 } from './params.ts';
 import type { CoordMethodDef } from './types.ts';
@@ -57,11 +54,11 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
     scope: 'report',
     async handle(params, claims, ctx) {
       const type = paramString(params, 'type', { required: true });
-      if (type === undefined) throw new CoordError('INVALID_STATE', "missing 'type'");
-      if (!isRecipeEventType(type)) {
+      const eventTypes = ctx.service.eventTypes ?? DEFAULT_EVENT_TYPE_REGISTRY;
+      if (!eventTypes.isNamespacedEventType(type) || eventTypes.isCoreEventType(type)) {
         throw new CoordError(
           'UNAUTHORISED',
-          `only recipe.* event types may be emitted via broker (got '${type}')`,
+          `only registered namespace event types may be emitted via broker (got '${type}')`,
         );
       }
       const rootId = resolvedRootId(params, claims) ?? claims.rootId;
@@ -83,7 +80,6 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
         throw new CoordError('UNAUTHORISED', 'only coordinators can create new runs');
       }
       const cwd = paramString(params, 'cwd', { required: true });
-      if (!cwd) throw new CoordError('INVALID_STATE', "missing 'cwd'");
       const id = paramString(params, 'id') as ParticipantId | undefined;
       const originSessionId = paramString(params, 'originSessionId');
       const kind = paramString(params, 'kind');
@@ -122,7 +118,7 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       }
       const cwd = paramString(params, 'cwd');
       const kind = paramString(params, 'kind');
-      const state = paramString(params, 'state') as CoordRunState | undefined;
+      const state = parseRunStateParam(params, 'state');
       const limit = paramNumber(params, 'limit');
       return ctx.service.runs.list({
         ...(cwd !== undefined ? { cwd } : {}),
@@ -142,7 +138,7 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       }
       const kind = paramString(params, 'kind');
       const title = paramString(params, 'title');
-      const state = paramString(params, 'state') as CoordRunState | undefined;
+      const state = parseRunStateParam(params, 'state');
       const meta = paramRecord(params, 'meta');
       const deadlineAt = paramNumber(params, 'deadlineAt');
       return ctx.service.runs.update(id, {
@@ -189,13 +185,8 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
           throw new CoordError('INVALID_STATE', "wait mode 'quorum:N' requires a positive integer N");
         }
         mode = { quorum: q };
-      } else if (
-        typeof rawMode === 'object' &&
-        rawMode !== null &&
-        !Array.isArray(rawMode) &&
-        typeof (rawMode as Record<string, unknown>)['quorum'] === 'number'
-      ) {
-        const q = (rawMode as Record<string, unknown>)['quorum'] as number;
+      } else if (isRecord(rawMode) && typeof rawMode['quorum'] === 'number') {
+        const q = rawMode['quorum'];
         if (!Number.isInteger(q) || q <= 0) {
           throw new CoordError('INVALID_STATE', 'wait quorum must be a positive integer');
         }
@@ -238,7 +229,6 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
     scope: 'journal-read',
     async handle(params, _claims, ctx) {
       const id = paramString(params, 'id', { required: true });
-      if (id === undefined) throw new CoordError('INVALID_STATE', "missing 'id'");
       const cwd = paramString(params, 'cwd');
       return ctx.service.catalog.get(id, cwd !== undefined ? { cwd } : undefined);
     },
@@ -277,7 +267,6 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       const id = paramString(params, 'id', { required: true });
       const adapterId = paramString(params, 'adapterId', { required: true });
       const goodFor = paramString(params, 'goodFor', { required: true });
-      if (!id || !adapterId || !goodFor) throw new CoordError('INVALID_STATE', 'missing catalog fields');
       const rawModel = params['model'];
       const model = rawModel === null || rawModel === 'none' ? null : (paramString(params, 'model') ?? null);
       const title = paramString(params, 'title') ?? id;
@@ -289,7 +278,12 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       const priority = paramNumber(params, 'priority') ?? 0;
       const enabled = paramBoolean(params, 'enabled') ?? true;
       const scopeRaw = paramString(params, 'scope') ?? 'db';
-      const scope = scopeRaw === 'user' || scopeRaw === 'workspace' ? scopeRaw : 'db';
+      const catalogTiers =
+        ctx.service.catalogTiers ?? ctx.service.catalog?.tiers ?? DEFAULT_CATALOG_TIER_REGISTRY;
+      if (!catalogTiers.has(scopeRaw)) {
+        throw new CoordError('INVALID_STATE', `unknown catalog scope '${scopeRaw}'`);
+      }
+      const scope = scopeRaw;
       const cwd = paramString(params, 'cwd');
 
       return ctx.service.catalog.upsert(
@@ -316,9 +310,13 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
     scope: 'catalog-write',
     async handle(params, _claims, ctx) {
       const id = paramString(params, 'id', { required: true });
-      if (!id) throw new CoordError('INVALID_STATE', "missing 'id'");
       const scopeRaw = paramString(params, 'scope') ?? 'db';
-      const scope = scopeRaw === 'user' || scopeRaw === 'workspace' ? scopeRaw : 'db';
+      const catalogTiers =
+        ctx.service.catalogTiers ?? ctx.service.catalog?.tiers ?? DEFAULT_CATALOG_TIER_REGISTRY;
+      if (!catalogTiers.has(scopeRaw)) {
+        throw new CoordError('INVALID_STATE', `unknown catalog scope '${scopeRaw}'`);
+      }
+      const scope = scopeRaw;
       const cwd = paramString(params, 'cwd');
       return {
         removed: await ctx.service.catalog.remove(id, {
@@ -338,9 +336,6 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       const brief = deferPrompt
         ? (paramString(params, 'brief') ?? '')
         : paramString(params, 'brief', { required: true });
-      if (!cwd || !role || brief === undefined) {
-        throw new CoordError('INVALID_STATE', 'missing spawn fields');
-      }
       const profileId = paramString(params, 'profileId');
       const matchRecord = paramRecord(params, 'match');
       const adapterId = paramString(params, 'adapterId');
@@ -431,8 +426,8 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
           inspectParticipantIds.push(target.id);
         }
       }
-      const scopes = paramStringArray(params, 'scopes') as readonly CoordScope[] | undefined;
-      const capsRecord = paramRecord(params, 'caps') as Partial<CoordCaps> | undefined;
+      const scopes = parseScopesParam(params, 'scopes');
+      const capsRecord = parseCapsParam(params, 'caps');
       const autoSettleRaw = paramString(params, 'autoSettle');
       const autoSettle = autoSettleRaw === 'explicit_only' ? 'explicit_only' : 'on_turn_end';
       const wakeParentOnEvent = paramBoolean(params, 'wakeParentOnEvent');
@@ -447,14 +442,15 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
         const excludeProfiles = Array.isArray(matchRecord['excludeProfiles'])
           ? matchRecord['excludeProfiles'].filter((c): c is string => typeof c === 'string')
           : undefined;
+        const matchMaxCostTier = parseCostTierValue(matchRecord['maxCostTier'], 'match.maxCostTier');
+        const matchPreferredCostTier = parseCostTierValue(
+          matchRecord['preferredCostTier'],
+          'match.preferredCostTier',
+        );
         match = {
           capabilities: caps,
-          ...(typeof matchRecord['maxCostTier'] === 'string'
-            ? { maxCostTier: matchRecord['maxCostTier'] as CostTier }
-            : {}),
-          ...(typeof matchRecord['preferredCostTier'] === 'string'
-            ? { preferredCostTier: matchRecord['preferredCostTier'] as CostTier }
-            : {}),
+          ...(matchMaxCostTier !== undefined ? { maxCostTier: matchMaxCostTier } : {}),
+          ...(matchPreferredCostTier !== undefined ? { preferredCostTier: matchPreferredCostTier } : {}),
           ...(typeof matchRecord['adapterId'] === 'string' ? { adapterId: matchRecord['adapterId'] } : {}),
           ...(excludeProfiles !== undefined && excludeProfiles.length > 0 ? { excludeProfiles } : {}),
         };

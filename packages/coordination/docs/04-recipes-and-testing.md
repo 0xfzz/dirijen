@@ -86,13 +86,19 @@ and `seed`.
 | `test/attention-bridge.test.ts` | P8 escalation, delegation policy, bidirectional resolution |
 | `test/authority.test.ts` | P5 token hashing, expiry, revocation, multi-hop descendant auth |
 | `test/broker.test.ts` | P4 NDJSON framing, auth enforcement, RPC dispatch, socket limits |
-| `test/catalog.test.ts` | P9 3-tier merge, workspace cost-tier floor, live adapter enrichment |
+| `test/catalog.test.ts` | P9 catalog tier merge, trusted anti-downgrade floor, live adapter enrichment |
+| `test/config-options.test.ts` | Platform state-root/env/workspace/recipe-timeout defaults, named timeout/cap overrides, and state limits |
+| `test/effect-lifecycles.test.ts` | Effect/TestClock resource lifecycles: git timeout/output kill, socket cleanup, timer cancellation, host idle/wait close |
+| `test/extensibility-registries.test.ts` | Plugin-registered journal event namespace, broker method dispatch, and data-only catalog tier |
 | `test/hardening-and-primitives.test.ts` | P10 CAS state store, `coord_runs` budgets/close, DAG deps, cross-run guards |
 | `test/journal-mailbox.test.ts` | P2 mailbox lifecycle, channels, idempotency, P3 barrier waits |
 | `test/origin-run.test.ts` | `ensureOriginRun`, idle handle recycling, env overrides |
 | `test/parent-wake.test.ts` | Debounced `<coordination_wakeup>` digests, `markObserved` suppression |
 | `test/participant-watch.test.ts` | P1 FSM, queue promotion, P7 timeouts, implicit settle, boot reconciliation |
+| `test/phase2-helpers.test.ts` | Agent env contract, keyed mutex, coordinator factory, recipe run-context clock/deadlines, injected fs/process/git ports |
 | `test/recipes.test.ts` | End-to-end tests for all 6 recipes over `RecipePorts` |
+| `test/settlement-pipeline.test.ts` | Unified cancel/fail/timeout/report-failure settlement pipeline (asks, events, hooks, cascade, slot release, boot reconciliation) |
+| `test/store-hardening.test.ts` | Fresh-vs-migrated schema parity, typed corrupt-state decoding, and shared validation/param parsing |
 | `test/workspace.test.ts` | P6 worktree creation, dirty propagation, stacking, readonly, dry-run, merge/patch/cherry-pick/discard |
 
 ## Honest limitations

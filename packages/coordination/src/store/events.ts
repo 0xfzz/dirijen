@@ -4,14 +4,19 @@
 
 import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
-import { asRow, number, parseEvent } from './rows.ts';
+import { parseEvent, parseEventBounds, parseHeadSeqRow } from './rows.ts';
 
-const EVENT_PRUNE_INTERVAL = 1000;
+export const DEFAULT_EVENT_PRUNE_INTERVAL = 1000;
 
 export type CoordEventsStore = Pick<CoordStore, 'appendEvent' | 'readEvents' | 'headSeq'>;
 
-export function createEventsStore(ctx: CoordStoreContext, retainEvents: number): CoordEventsStore {
+export function createEventsStore(
+  ctx: CoordStoreContext,
+  retainEvents: number,
+  eventPruneInterval: number = DEFAULT_EVENT_PRUNE_INTERVAL,
+): CoordEventsStore {
   const { db } = ctx;
+  const pruneInterval = Math.max(1, Math.floor(eventPruneInterval));
   let eventWrites = 0;
 
   return {
@@ -31,7 +36,7 @@ export function createEventsStore(ctx: CoordStoreContext, retainEvents: number):
         .run(input.type, input.rootId ?? null, input.subjectId ?? null, JSON.stringify(input.data), input.ts);
       const seq = Number(result.lastInsertRowid);
       eventWrites += 1;
-      if (eventWrites >= EVENT_PRUNE_INTERVAL || (seq > retainEvents && seq % EVENT_PRUNE_INTERVAL === 0)) {
+      if (eventWrites >= pruneInterval || (seq > retainEvents && seq % pruneInterval === 0)) {
         eventWrites = 0;
         db.prepare(
           `DELETE FROM coord_events WHERE seq IN (
@@ -86,16 +91,17 @@ export function createEventsStore(ctx: CoordStoreContext, retainEvents: number):
                 `SELECT * FROM coord_events WHERE ${where} ORDER BY seq ASC${limitValue !== undefined ? ` LIMIT ${limitValue}` : ''}`,
               )
               .all(...params) as unknown[]);
-        const boundsRow = asRow(
+        const events = rows.map((row) => parseEvent(row));
+        const bounds = parseEventBounds(
           db
             .prepare(
               'SELECT COALESCE(MAX(seq), 0) AS head, COALESCE(MIN(seq), 0) AS minSeq FROM coord_events',
             )
             .get(),
         );
-        const headSeq = number(boundsRow['head']);
-        const minSeq = number(boundsRow['minSeq']);
-        const firstSeq = rows[0] !== undefined ? number(asRow(rows[0])['seq']) : undefined;
+        const headSeq = bounds.headSeq;
+        const minSeq = bounds.minSeq;
+        const firstSeq = events[0]?.seq;
         const hasOlderInFilter =
           readFromTail &&
           limitValue !== undefined &&
@@ -114,15 +120,14 @@ export function createEventsStore(ctx: CoordStoreContext, retainEvents: number):
         const truncated = hasOlderInFilter || historyPrunedBeforeWindow;
         return {
           headSeq,
-          events: rows.map((row) => parseEvent(asRow(row))),
+          events,
           truncated,
         };
       });
     },
 
     headSeq() {
-      const row = asRow(db.prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM coord_events').get());
-      return number(row['head']);
+      return parseHeadSeqRow(db.prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM coord_events').get());
     },
   };
 }

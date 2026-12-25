@@ -10,6 +10,14 @@ import type {
   ParticipantId,
 } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  resolveRecipeDeadline,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface OrchestratorTask {
@@ -34,6 +42,8 @@ export interface OrchestratorInput {
   readonly onQuestion?: (question: CoordMessage) => Promise<{ answer: string; detail?: string }>;
   readonly onEscalation?: (escalation: CoordMessage) => Promise<AttentionOutcome | null>;
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
 }
 
 export interface OrchestratorResult {
@@ -46,24 +56,23 @@ export async function runOrchestrator(
   ports: RecipePorts,
   input: OrchestratorInput,
 ): Promise<OrchestratorResult> {
-  const run =
-    input.rootId !== undefined
-      ? { id: input.rootId }
-      : ports.runs !== undefined
-        ? await ports.runs.create({
-            cwd: input.cwd,
-            kind: 'orchestrator',
-            ...(input.title !== undefined ? { title: input.title } : {}),
-            deadlineAt: input.timeoutMs !== undefined ? Date.now() + input.timeoutMs : null,
-          })
-        : await ports.participants.attach({ cwd: input.cwd, role: 'coordinator' });
-  const rootId = 'rootId' in run ? run.rootId : run.id;
+  const now = recipeNow(input);
+  const runDeadlineAt =
+    input.rootId === undefined && ports.runs !== undefined
+      ? (input.deadlineAt ?? (input.timeoutMs !== undefined ? now() + input.timeoutMs : null))
+      : undefined;
+  const { rootId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'orchestrator',
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),
+    ...(runDeadlineAt !== undefined ? { deadlineAt: runDeadlineAt } : {}),
+  });
 
   let cursor = await ports.journal.head();
   const spawned: Participant[] = [];
   const byName = new Map<string, ParticipantId>();
-  const totalBudgetMs = input.timeoutMs ?? 5_000;
-  const deadlineAt = Date.now() + totalBudgetMs;
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.orchestrator);
 
   try {
     for (let i = 0; i < input.tasks.length; i += 1) {
@@ -117,7 +126,7 @@ export async function runOrchestrator(
               });
               if (stageRes.status === 'conflict') {
                 integrated.push({ participantId: p.id, status: 'conflict' });
-                if (ports.runs !== undefined) await ports.runs.close(rootId, 'failed');
+                await closeRecipeRun(ports, rootId, 'failed');
                 return { rootId, participants: mine, integrated };
               }
             }
@@ -135,30 +144,25 @@ export async function runOrchestrator(
             }
           }
         }
-        if (ports.runs !== undefined) {
-          const anyFailed = mine.some((p) => p.state !== 'completed');
-          await ports.runs.close(rootId, anyFailed ? 'failed' : 'completed');
-        }
+        const anyFailed = mine.some((p) => p.state !== 'completed');
+        await closeRecipeRun(ports, rootId, anyFailed ? 'failed' : 'completed');
         return { rootId, participants: mine, integrated };
       }
 
-      const remainingMs = deadlineAt - Date.now();
-      if (remainingMs <= 0) {
-        throw new Error('orchestrator timed out waiting for participants to settle');
-      }
-
-      const waitRes = await ports.wait.wait({
-        afterSeq: cursor,
-        rootId,
-        types: ['participant.settled'],
-        ...(targetIds.length > 0 ? { subjectIds: targetIds, mode: 'any' as const } : {}),
-        interruptTypes: COORD_ASK_EVENT_TYPES,
-        timeoutMs: remainingMs,
-      });
+      const waitRes = await waitWithinDeadline(
+        deadline,
+        'orchestrator timed out waiting for participants to settle',
+        (remainingMs) =>
+          ports.wait.wait({
+            afterSeq: cursor,
+            rootId,
+            types: ['participant.settled'],
+            ...(targetIds.length > 0 ? { subjectIds: targetIds, mode: 'any' as const } : {}),
+            interruptTypes: COORD_ASK_EVENT_TYPES,
+            timeoutMs: remainingMs,
+          }),
+      );
       cursor = waitRes.headSeq;
-      if (!waitRes.settled) {
-        throw new Error('orchestrator timed out waiting for participants to settle');
-      }
 
       for (const ev of waitRes.events) {
         if (ev.type === 'message.question' && input.onQuestion !== undefined) {

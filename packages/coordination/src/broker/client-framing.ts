@@ -2,7 +2,8 @@
  * Pure NDJSON broker response line decoding split from `client.ts` so the
  * framing rules can be model-checked without `node:net`.
  */
-import type { CoordErrorCode, CoordEvent, CoordMessage } from '../types.ts';
+import type { CoordEvent, CoordMessage } from '../types.ts';
+import { parseCoordErrorCode } from '../validation.ts';
 import type { CoordResponseFrame } from './types.ts';
 
 export type ParsedResponse =
@@ -25,7 +26,7 @@ export function parseResponseLine(line: string, id: string): ParsedResponse {
   const errFrame = (): CoordResponseFrame => ({
     id,
     kind: 'err',
-    code: typeof record['code'] === 'string' ? (record['code'] as CoordErrorCode) : 'INVALID_STATE',
+    code: parseCoordErrorCode(record['code']) ?? 'INVALID_STATE',
     message: typeof record['message'] === 'string' ? record['message'] : '',
   });
   if (record['id'] === '' && record['kind'] === 'err') return { kind: 'done', frame: errFrame() };

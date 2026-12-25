@@ -12,12 +12,13 @@
  * Bounds: 5 aspects.
  * Properties: every table/index creation is `IF NOT EXISTS`; no destructive
  * DROP/TRUNCATE/DELETE is emitted except the intentional duplicate-session
- * cleanup UPDATE that only nulls older `session_id` values; every additive
- * column step is present with non-empty `TEXT` definitions and runs after the
- * base schema; the dedupe update runs after the new `idempotency_key` column
- * exists and before the unique `session_id` index; all unique indexes are
- * partial (`WHERE ... IS NOT NULL`); the plan is structurally idempotent on
- * replay.
+ * cleanup UPDATE that only nulls older `session_id` values; every canonical
+ * table/column/index spec is represented once, additive migration columns
+ * derive from `COORD_SCHEMA_TABLES` with non-empty `TEXT` definitions, never
+ * appear in the base DDL, and run after the base schema; the dedupe update
+ * runs after the new `idempotency_key` column exists and before the unique
+ * `session_id` index; all unique indexes are partial (`WHERE ... IS NOT
+ * NULL`); the plan is structurally idempotent on replay.
  * Exclusions: SQLite engine parsing/execution, `ensureColumn` platform
  * implementation (modeled in platform `sql.tla.ts`), `chmodDbBestEffort`
  * filesystem best-effort failures, `openCoordStore` PRAGMA/lifecycle wiring
@@ -25,8 +26,11 @@
  * @covers packages/coordination/src/store/schema.ts packages/coordination/src/store/schema-plan.ts
  */
 import {
+  COORD_LEGACY_ADDITIVE_COLUMNS,
+  COORD_SCHEMA_INDEXES,
   COORD_SCHEMA_SQL,
   COORD_SCHEMA_STEPS,
+  COORD_SCHEMA_TABLES,
   type CoordSchemaStep,
   PARTICIPANT_SESSION_DEDUPE_SQL,
 } from '../src/store/schema-plan.ts';
@@ -76,6 +80,14 @@ const indexOfColumn = (table: string, column: string): number => {
 };
 
 const declaredTablesAreIdempotent = () =>
+  COORD_SCHEMA_TABLES.length === 8 &&
+  COORD_SCHEMA_INDEXES.length === 19 &&
+  COORD_SCHEMA_TABLES.every((table) => has(`CREATE TABLE IF NOT EXISTS ${table.name}`)) &&
+  COORD_SCHEMA_INDEXES.every(
+    (index) =>
+      has(`CREATE ${index.unique === true ? 'UNIQUE ' : ''}INDEX IF NOT EXISTS ${index.name}`) ||
+      indexOfSql(index.name) >= 0,
+  ) &&
   has('CREATE TABLE IF NOT EXISTS coord_runs') &&
   has('CREATE TABLE IF NOT EXISTS coord_participants') &&
   has('CREATE TABLE IF NOT EXISTS coord_messages') &&
@@ -105,28 +117,23 @@ const sqlStepsAreNonDestructive = () => {
 };
 
 const expectedColumns: readonly (readonly [string, string])[] = [
-  ['coord_participants', 'name'],
-  ['coord_participants', 'profile_id'],
-  ['coord_participants', 'model'],
-  ['coord_participants', 'cost_tier'],
   ['coord_participants', 'queued_brief_json'],
   ['coord_participants', 'idempotency_key'],
-  ['coord_messages', 'root_id'],
-  ['coord_messages', 'meta_json'],
   ['coord_messages', 'idempotency_key'],
-  ['coord_events', 'root_id'],
   ['coord_workspaces', 'seeded_skill_path'],
 ];
 
 const columnsAreAdditiveAndComplete = () => {
   const actual = columnSteps();
   if (actual.length !== expectedColumns.length) return false;
+  if (COORD_LEGACY_ADDITIVE_COLUMNS.length !== expectedColumns.length) return false;
   let index = 0;
   for (const step of actual) {
     if (step.kind !== 'column') return false;
     if (step.definition !== 'TEXT') return false;
     const expected = expectedColumns[index];
     if (expected === undefined || step.table !== expected[0] || step.column !== expected[1]) return false;
+    if (COORD_SCHEMA_SQL.includes(step.column)) return false;
     if (indexOfSql('CREATE TABLE IF NOT EXISTS') < 0) return false;
     if (indexOfColumn(step.table, step.column) <= indexOfSql('CREATE TABLE IF NOT EXISTS')) return false;
     index += 1;

@@ -1,13 +1,16 @@
 /**
- * MODELED — mirrors the catalog merge/precedence, anti-downgrade, recommend
- * selection and workspace permission-mode rules in
+ * MODELED + DIRECT TIER METADATA — mirrors the catalog merge/precedence,
+ * anti-downgrade, recommend selection and tier-trust permission-mode rules in
  * `packages/coordination/src/catalog.ts` (`loadMergedRaw`, `sortEntries`,
  * `minCostTier`/`maxCostTier`, `recommend`, `allowedPermissionMode`). Direct
- * import is blocked: `catalog.ts` pulls `authority.ts`, which imports
+ * import of `catalog.ts` is blocked: it pulls `authority.ts`, which imports
  * `node:crypto` (TLA-ts cannot load), and also uses `node:path`,
- * `@dirijen/platform` JSON/atomic writes and live `Dirijen` enrichment; only
- * `COST_TIER_RANK` is imported directly from `types.ts`, and the
- * merge/selection rules are replicated here against bounded catalog presets.
+ * `@dirijen/platform` JSON/atomic writes and live `Dirijen` enrichment. The
+ * pure declarative tier registry/specs ARE imported directly from
+ * `packages/coordination/src/catalog-tiers.ts` (`CatalogTierRegistry`,
+ * `BUILTIN_CATALOG_TIERS`) plus `COST_TIER_RANK` from `types.ts`; the
+ * built-in merge/selection rules are replicated here against bounded catalog
+ * presets and checked against the imported tier metadata/precedence/trust.
  *
  * State: `entries` (ordered raw catalog rows up to length 3, distinct presets
  * from 8: db/user/workspace tiers across profile ids `p1|p2|p3`, adapters
@@ -19,16 +22,19 @@
  * these literals); readiness/enabled/priority are encoded directly on presets
  * instead of live adapter/model enrichment; 12 curated recommend match
  * presets covering capability requirements, default/explicit maxCostTier,
- * preferredCostTier, adapterId and excludeProfiles.
+ * preferredCostTier, adapterId and excludeProfiles; direct registry checks
+ * cover a data-only custom `team` tier registration and duplicate rejection.
  * No constraints or symmetry reductions.
  * Exclusions: JSON parse errors/strict validation, file locks/atomic writes,
  * slug validation, `upsert`/`remove` scopes, `list` filter options other than
  * recommend's, `get`, `discoverAdapterModels`, live adapter probe/auth/model
  * resolution (`enrichEntry`), `resolveSpawnTarget` cost/uncataloged/profile
  * branches (only its permission-mode suppression helper is modeled),
- * `localeCompare` tie-break beyond ids `p1|p2|p3`.
+ * `localeCompare` tie-break beyond ids `p1|p2|p3`, filesystem path rendering
+ * for custom tiers.
  */
-import { COST_TIER_RANK } from '../src/types.ts';
+import { BUILTIN_CATALOG_TIERS, CatalogTierRegistry } from '../src/catalog-tiers.ts';
+import { COST_TIER_RANK, CoordError } from '../src/types.ts';
 
 type Source = 'db' | 'user' | 'workspace';
 type ProfileId = 'p1' | 'p2' | 'p3';
@@ -565,3 +571,77 @@ export const workspacePermissionModeStrippedForNonCoordinator = () => {
 };
 
 export const entriesBounded = () => entries.length >= 0 && entries.length <= 3;
+
+const builtinTiers = new CatalogTierRegistry();
+
+export const builtinTierSpecsMatchModelAssumptions = () => {
+  const list = builtinTiers.list();
+  if (list.length !== 3 || BUILTIN_CATALOG_TIERS.length !== 3) return false;
+  if (list[0]?.id !== 'db' || list[1]?.id !== 'user' || list[2]?.id !== 'workspace') return false;
+  if (builtinTiers.isTrusted('db') !== true) return false;
+  if (builtinTiers.isTrusted('user') !== true) return false;
+  if (builtinTiers.isTrusted('workspace') !== false) return false;
+  const db = builtinTiers.get('db');
+  const user = builtinTiers.get('user');
+  const workspace = builtinTiers.get('workspace');
+  if (db?.storage.kind !== 'database') return false;
+  if (
+    user?.storage.kind !== 'file' ||
+    user.storage.root !== 'stateDir' ||
+    user.storage.segments.length !== 1 ||
+    user.storage.segments[0] !== 'agent-catalog.json'
+  ) {
+    return false;
+  }
+  if (
+    workspace?.storage.kind !== 'file' ||
+    workspace.storage.root !== 'cwd' ||
+    workspace.storage.segments.length !== 2 ||
+    workspace.storage.segments[0] !== '.ansambel' ||
+    workspace.storage.segments[1] !== 'agent-catalog.json'
+  ) {
+    return false;
+  }
+  return true;
+};
+
+export const customCatalogTierIsDataOnlyAndPluginAddable = () => {
+  const tiers = new CatalogTierRegistry();
+  tiers.register({
+    id: 'team',
+    precedence: 3,
+    trusted: false,
+    storage: { kind: 'file', root: 'cwd', segments: ['.team', 'agent-catalog.json'] },
+    description: 'team shared tier',
+  });
+  const list = tiers.list();
+  const team = tiers.get('team');
+  const ordered =
+    list.length === 4 &&
+    list[0]?.id === 'db' &&
+    list[1]?.id === 'user' &&
+    list[2]?.id === 'workspace' &&
+    list[3]?.id === 'team' &&
+    tiers.isTrusted('team') === false &&
+    tiers.isTrusted('workspace') === false &&
+    tiers.isTrusted('db') === true &&
+    team?.precedence === 3 &&
+    team?.storage.kind === 'file' &&
+    team.storage.root === 'cwd' &&
+    team.storage.segments.length === 2 &&
+    team.storage.segments[0] === '.team' &&
+    team.storage.segments[1] === 'agent-catalog.json';
+  if (!ordered) return false;
+  let duplicateRejected = false;
+  try {
+    tiers.register({
+      id: 'team',
+      precedence: 4,
+      trusted: true,
+      storage: { kind: 'file', root: 'cwd', segments: ['.team', 'agent-catalog.json'] },
+    });
+  } catch (error) {
+    duplicateRejected = error instanceof CoordError && error.code === 'INVALID_STATE';
+  }
+  return duplicateRejected;
+};

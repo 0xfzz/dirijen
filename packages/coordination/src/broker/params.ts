@@ -5,14 +5,40 @@ import { channelAddress, isChannelAddress, participantAddress } from '../address
 import type { CoordService } from '../service.ts';
 import {
   type Address,
+  type CoordCaps,
   CoordError,
   type CoordEvent,
+  type CoordRunState,
+  type CoordScope,
   type CostTier,
   type LeaseClaims,
+  type MessageKind,
+  type MessageStatus,
   type Participant,
   type ParticipantId,
+  type ParticipantState,
 } from '../types.ts';
+import {
+  parseCapsRecord,
+  parseCoordScopeList,
+  parseCostTier,
+  parseMessageKind,
+  parseMessageKindList,
+  parseMessageStatusList,
+  parseParticipantState,
+  parseRunState,
+} from '../validation.ts';
 
+export function paramString(
+  params: Record<string, unknown>,
+  name: string,
+  opts: { required: true; fallback?: string },
+): string;
+export function paramString(
+  params: Record<string, unknown>,
+  name: string,
+  opts?: { required?: false; fallback?: string },
+): string | undefined;
 export function paramString(
   params: Record<string, unknown>,
   name: string,
@@ -43,6 +69,12 @@ export function paramBoolean(params: Record<string, unknown>, name: string): boo
   throw new CoordError('INVALID_STATE', `'${name}' must be a boolean`);
 }
 
+export function paramNumber(params: Record<string, unknown>, name: string, opts: { required: true }): number;
+export function paramNumber(
+  params: Record<string, unknown>,
+  name: string,
+  opts?: { required?: false },
+): number | undefined;
 export function paramNumber(
   params: Record<string, unknown>,
   name: string,
@@ -102,10 +134,89 @@ export function paramRecord(
 export function parseCostTierParam(params: Record<string, unknown>, name: string): CostTier | undefined {
   const raw = paramString(params, name);
   if (raw === undefined) return undefined;
-  if (raw === 'free' || raw === 'economy' || raw === 'standard' || raw === 'frontier') {
-    return raw;
+  const tier = parseCostTier(raw);
+  if (tier === undefined) {
+    throw new CoordError('INVALID_STATE', `'${name}' must be free|economy|standard|frontier`);
   }
-  throw new CoordError('INVALID_STATE', `'${name}' must be free|economy|standard|frontier`);
+  return tier;
+}
+
+export function parseScopesParam(
+  params: Record<string, unknown>,
+  name = 'scopes',
+): readonly CoordScope[] | undefined {
+  const raw = paramStringArray(params, name);
+  return raw === undefined ? undefined : parseCoordScopeList(raw, name);
+}
+
+export function parseCapsParam(
+  params: Record<string, unknown>,
+  name = 'caps',
+): Partial<CoordCaps> | undefined {
+  const raw = paramRecord(params, name);
+  return raw === undefined ? undefined : parseCapsRecord(raw);
+}
+
+export function parseRunStateParam(
+  params: Record<string, unknown>,
+  name = 'state',
+): CoordRunState | undefined {
+  const raw = paramString(params, name);
+  if (raw === undefined) return undefined;
+  const state = parseRunState(raw);
+  if (state === undefined) {
+    throw new CoordError('INVALID_STATE', `'${name}' must be active|completed|failed|cancelled`);
+  }
+  return state;
+}
+
+export function parseParticipantStateParam(
+  params: Record<string, unknown>,
+  name = 'state',
+): ParticipantState | undefined {
+  const raw = paramString(params, name);
+  if (raw === undefined) return undefined;
+  const state = parseParticipantState(raw);
+  if (state === undefined) {
+    throw new CoordError(
+      'INVALID_STATE',
+      `'${name}' must be queued|running|waiting|blocked|completed|failed|cancelled`,
+    );
+  }
+  return state;
+}
+
+export function parseMessageKindParam(
+  params: Record<string, unknown>,
+  name = 'kind',
+  fallback?: MessageKind,
+): MessageKind | undefined {
+  const raw = paramString(params, name);
+  if (raw === undefined) return fallback;
+  const kind = parseMessageKind(raw);
+  if (kind === undefined) {
+    throw new CoordError(
+      'INVALID_STATE',
+      `'${name}' must be instruction|question|answer|progress|report|escalation|notice`,
+    );
+  }
+  return kind;
+}
+
+export function parseMessageKindsParam(
+  params: Record<string, unknown>,
+  name = 'kind',
+): readonly MessageKind[] | undefined {
+  const raw = paramStringArray(params, name);
+  return raw === undefined ? undefined : parseMessageKindList(raw, name);
+}
+
+export function parseMessageStatusesParam(
+  params: Record<string, unknown>,
+  name = 'status',
+): readonly MessageStatus[] | undefined {
+  const raw = paramStringArray(params, name);
+  return raw === undefined ? undefined : parseMessageStatusList(raw, name);
 }
 
 export function parseAddress(raw: string, label: string): Address {
@@ -133,7 +244,6 @@ export function resolveRecipient(
   service: CoordService,
 ): Address {
   const raw = paramString(params, 'to', { required: true });
-  if (raw === undefined) throw new CoordError('INVALID_STATE', "missing 'to'");
   const trimmed = raw.trim();
   if (trimmed === 'parent') {
     if (claims.parentId === null) {

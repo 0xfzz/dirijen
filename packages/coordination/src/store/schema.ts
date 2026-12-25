@@ -1,30 +1,23 @@
 /**
- * Coordination SQLite schema and additive migrations.
+ * Coordination schema bootstrap and migration binding.
+ *
+ * The canonical DDL/migration plan lives in `schema-plan.ts`; execution and
+ * permission hardening delegate to the shared `@dirijen/platform` state
+ * database helpers so runtime, web, and coordination share one policy.
  */
 
-import { ensureColumn, type SqlDatabase } from '@dirijen/platform';
-import { chmodSync, existsSync } from '@dirijen/platform/fs';
-import { COORD_SCHEMA_STEPS } from './schema-plan.ts';
+import { applyStateSchema, type SqlDatabase, secureStateDatabasePermissionsSync } from '@dirijen/platform';
+import { COORD_SCHEMA_SQL, COORD_SCHEMA_STEPS } from './schema-plan.ts';
+
+export const COORD_SCHEMA = {
+  schemaSql: COORD_SCHEMA_SQL,
+  steps: COORD_SCHEMA_STEPS,
+} as const;
 
 export function runMigrations(db: SqlDatabase): void {
-  for (const step of COORD_SCHEMA_STEPS) {
-    if (step.kind === 'sql') {
-      db.exec(step.sql);
-    } else {
-      ensureColumn(db, step.table, step.column, step.definition);
-    }
-  }
+  applyStateSchema(db, COORD_SCHEMA_SQL, COORD_SCHEMA_STEPS);
 }
 
 export function chmodDbBestEffort(path: string): void {
-  for (const suffix of ['', '-wal', '-shm']) {
-    const file = `${path}${suffix}`;
-    if (existsSync(file)) {
-      try {
-        chmodSync(file, 0o600);
-      } catch {
-        // Best effort on platforms where chmod is a no-op.
-      }
-    }
-  }
+  secureStateDatabasePermissionsSync(path);
 }

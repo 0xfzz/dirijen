@@ -7,18 +7,16 @@
  * transactions, and composition.
  */
 
-import { dirname } from 'node:path';
-import { createDefaultSqlDriver, openSqlDatabase, type SqlDatabase } from '@dirijen/platform';
-import { existsSync, mkdirSync } from '@dirijen/platform/fs';
+import { openStateDatabase } from '@dirijen/platform';
 import { createCatalogStore } from './store/catalog.ts';
 import type { CoordStoreContext } from './store/context.ts';
 import type { CoordStore, CoordStoreOptions } from './store/contracts.ts';
-import { createEventsStore } from './store/events.ts';
+import { createEventsStore, DEFAULT_EVENT_PRUNE_INTERVAL } from './store/events.ts';
 import { createLeasesStore } from './store/leases.ts';
 import { createMessagesStore } from './store/messages.ts';
 import { createParticipantsStore } from './store/participants.ts';
 import { createRunsStore } from './store/runs.ts';
-import { chmodDbBestEffort, runMigrations } from './store/schema.ts';
+import { COORD_SCHEMA } from './store/schema.ts';
 import { createStateStore } from './store/state.ts';
 import { createStoreTxRunner } from './store/tx-runner.ts';
 import { createWorkspacesStore } from './store/workspaces.ts';
@@ -26,48 +24,26 @@ import { createWorkspacesStore } from './store/workspaces.ts';
 export type { LeaseRecord, QueuedBriefPayload } from './store/rows.ts';
 export type { CoordStore, CoordStoreOptions };
 
-const MAX_COORD_EVENTS = 10_000;
+export const DEFAULT_COORD_EVENT_RETENTION = 10_000;
 
 export function openCoordStore(opts: CoordStoreOptions): CoordStore {
   const ownsDb = opts.db === undefined;
-  if (ownsDb) {
-    if (!opts.path) throw new Error('openCoordStore requires either path or db');
-    if (!opts.readonly) mkdirSync(dirname(opts.path), { recursive: true });
-  }
-  const db: SqlDatabase =
-    opts.db ??
-    openSqlDatabase(
-      opts.path ?? ':memory:',
-      opts.readonly ? { readonly: true } : undefined,
-      opts.driver ?? createDefaultSqlDriver(),
-    );
-  const retainEvents = Math.max(1, Math.floor(opts.retainEvents ?? MAX_COORD_EVENTS));
-  let walChmodDone = false;
-  let closed = false;
-
-  if (!opts.readonly) {
-    try {
-      db.exec('PRAGMA journal_mode = WAL;');
-    } catch {
-      // Some in-memory or custom drivers ignore journal_mode.
-    }
-    try {
-      db.exec('PRAGMA busy_timeout = 5000;');
-    } catch {
-      // Ignore if driver does not support busy_timeout.
-    }
-    runMigrations(db);
-    if (ownsDb && opts.path && opts.path !== ':memory:') {
-      chmodDbBestEffort(opts.path);
-    }
-  }
+  if (ownsDb && !opts.path) throw new Error('openCoordStore requires either path or db');
+  const database = openStateDatabase({
+    ...(opts.path !== undefined ? { path: opts.path } : {}),
+    ...(opts.db !== undefined ? { db: opts.db } : {}),
+    ...(opts.driver !== undefined ? { driver: opts.driver } : {}),
+    readonly: opts.readonly === true,
+    schemaSql: COORD_SCHEMA.schemaSql,
+    steps: COORD_SCHEMA.steps,
+    lenientPragmas: true,
+  });
+  const db = database.db;
+  const retainEvents = Math.max(1, Math.floor(opts.retainEvents ?? DEFAULT_COORD_EVENT_RETENTION));
+  const eventPruneInterval = Math.max(1, Math.floor(opts.eventPruneInterval ?? DEFAULT_EVENT_PRUNE_INTERVAL));
 
   const ensureSidecarPerms = (): void => {
-    if (walChmodDone || !ownsDb || !opts.path || opts.path === ':memory:' || opts.readonly) return;
-    if (existsSync(`${opts.path}-wal`) || existsSync(`${opts.path}-shm`)) {
-      chmodDbBestEffort(opts.path);
-      walChmodDone = true;
-    }
+    database.ensureSidecarPermissions();
   };
 
   const { transaction, readSnapshot } = createStoreTxRunner({
@@ -84,29 +60,23 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
     readSnapshot,
   };
 
-  const stateStore = createStateStore({
-    db,
-    readOnly: opts.readonly === true,
-    transaction,
-    ensureSidecarPerms,
-  });
+  const stateStore = createStateStore(ctx);
 
   return {
     ...createRunsStore(ctx),
     ...createParticipantsStore(ctx),
     ...createMessagesStore(ctx),
-    ...createEventsStore(ctx, retainEvents),
+    ...createEventsStore(ctx, retainEvents, eventPruneInterval),
     ...createLeasesStore(ctx),
     ...createWorkspacesStore(ctx),
     ...createCatalogStore(ctx),
     ...stateStore,
     transaction,
     close() {
-      if (closed) return;
-      closed = true;
-      if (ownsDb) db.close();
+      database.close();
     },
   };
 }
 
+export { DEFAULT_EVENT_PRUNE_INTERVAL } from './store/events.ts';
 export { leaseClaimsFromRecord, parseRecord } from './store/rows.ts';

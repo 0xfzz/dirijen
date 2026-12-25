@@ -12,28 +12,37 @@
  */
 
 import { join, resolve } from 'node:path';
-import { readJsonFileSync, writeJsonAtomic } from '@dirijen/platform';
-import { existsSync } from '@dirijen/platform/fs';
 import type { AdapterInfo, Dirijen, Model } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { minCostTier } from './authority.ts';
+import { CatalogTierRegistry, type CatalogTierSpec } from './catalog-tiers.ts';
+import { type CoordinationFsPort, defaultCoordinationFs } from './io-ports.ts';
+import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import type { CoordStore } from './store.ts';
 import {
   type AgentCatalogEntry,
   type CatalogMatchInput,
   type CatalogPort,
+  type CatalogTierId,
   COST_TIER_RANK,
   CoordError,
   type CostTier,
   type DiscoveredAdapterInfo,
   type ResolvedCatalogEntry,
 } from './types.ts';
+import { assertCostTier, isCostTier, maxCostTier, minCostTier } from './validation.ts';
 
 export interface CatalogOptions {
   readonly store: CoordStore;
   readonly dirijen?: Dirijen;
   readonly stateDir?: string;
   readonly now?: () => number;
+  readonly fs?: CoordinationFsPort;
+  /** Injectable catalog tier registry; defaults to a fresh built-in registry. */
+  readonly tiers?: CatalogTierRegistry;
+}
+
+export interface CatalogService extends CatalogPort {
+  readonly tiers: CatalogTierRegistry;
 }
 
 const SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -53,33 +62,26 @@ function normalizeCapabilities(caps: readonly string[]): readonly string[] {
   return [...new Set(caps.map((c) => c.trim().toLowerCase()).filter((c) => c !== ''))];
 }
 
-function userCatalogPath(stateDir: string | undefined): string | null {
-  if (!stateDir) return null;
-  return join(resolve(stateDir), 'agent-catalog.json');
-}
-
-function workspaceCatalogPath(cwd: string | undefined): string | null {
-  if (!cwd) return null;
-  return join(resolve(cwd), '.dirijen', 'agent-catalog.json');
-}
-
-function isCostTier(value: unknown): value is CostTier {
-  return value === 'free' || value === 'economy' || value === 'standard' || value === 'frontier';
-}
-
-function maxCostTier(a: CostTier, b: CostTier): CostTier {
-  return COST_TIER_RANK[a] >= COST_TIER_RANK[b] ? a : b;
+function resolveTierPath(
+  tier: CatalogTierSpec,
+  env: { readonly stateDir?: string | undefined; readonly cwd?: string | undefined },
+): string | null {
+  if (tier.storage.kind === 'database') return null;
+  const base = tier.storage.root === 'stateDir' ? env.stateDir : env.cwd;
+  if (base === undefined || base === '') return null;
+  return join(resolve(base), ...tier.storage.segments);
 }
 
 function parseCatalogFile(
+  fs: CoordinationFsPort,
   path: string | null,
-  source: 'user' | 'workspace',
+  source: CatalogTierId,
   opts: { readonly strict?: boolean } = {},
 ): AgentCatalogEntry[] {
-  if (!path || !existsSync(path)) return [];
+  if (!path || !fs.existsSync(path)) return [];
   let parsed: unknown;
   try {
-    parsed = readJsonFileSync(path);
+    parsed = fs.readJsonFileSync(path);
   } catch (error) {
     if (opts.strict === true) {
       throw new CoordError(
@@ -104,8 +106,8 @@ function parseCatalogFile(
     const adapterId = typeof r['adapterId'] === 'string' ? r['adapterId'].trim() : '';
     const goodFor = typeof r['goodFor'] === 'string' ? r['goodFor'].trim() : '';
     if (!id || !adapterId || !goodFor) continue;
-    if (opts.strict === true && r['costTier'] !== undefined && !isCostTier(r['costTier'])) {
-      throw new CoordError('INVALID_STATE', `invalid costTier '${String(r['costTier'])}' in '${id}'`);
+    if (opts.strict === true && r['costTier'] !== undefined) {
+      assertCostTier(r['costTier'], `costTier in '${id}'`);
     }
     const costTier = isCostTier(r['costTier']) ? r['costTier'] : 'standard';
     const capabilities = Array.isArray(r['capabilities'])
@@ -135,9 +137,13 @@ function parseCatalogFile(
   return entries;
 }
 
-async function writeCatalogFile(path: string, entries: readonly AgentCatalogEntry[]): Promise<void> {
+async function writeCatalogFile(
+  fs: CoordinationFsPort,
+  path: string,
+  entries: readonly AgentCatalogEntry[],
+): Promise<void> {
   const payload = entries.map(({ source: _source, ...rest }) => rest);
-  await writeJsonAtomic(path, { version: 1, entries: payload });
+  await fs.writeJsonAtomic(path, { version: 1, entries: payload });
 }
 
 function sortEntries<T extends AgentCatalogEntry>(entries: readonly T[], preferredCostTier?: CostTier): T[] {
@@ -154,29 +160,33 @@ function sortEntries<T extends AgentCatalogEntry>(entries: readonly T[], preferr
   });
 }
 
-export function createCatalog(opts: CatalogOptions): CatalogPort {
+export function createCatalog(opts: CatalogOptions): CatalogService {
   const { store, dirijen, stateDir } = opts;
+  const fs = opts.fs ?? defaultCoordinationFs;
   const now = opts.now ?? (() => Date.now());
+  const tiers = opts.tiers ?? new CatalogTierRegistry();
 
-  const fileLocks = new Map<string, Promise<unknown>>();
-  const withFileLock = async <T>(filePath: string, fn: () => Promise<T>): Promise<T> => {
-    const prev = fileLocks.get(filePath) ?? Promise.resolve();
-    const next = prev.then(fn, fn);
-    fileLocks.set(filePath, next);
-    try {
-      return await next;
-    } finally {
-      if (fileLocks.get(filePath) === next) fileLocks.delete(filePath);
-    }
-  };
+  const withFileLock = createKeyedMutex<string>();
 
   const loadMergedRaw = (cwd?: string): AgentCatalogEntry[] => {
-    const trustedById = new Map<string, AgentCatalogEntry>();
-    for (const row of store.listCatalogEntries()) {
-      trustedById.set(row.id, row);
+    const orderedTiers = tiers.list();
+    const tierEntries = new Map<string, AgentCatalogEntry[]>();
+    for (const tier of orderedTiers) {
+      if (tier.storage.kind === 'database') {
+        tierEntries.set(
+          tier.id,
+          store.listCatalogEntries().map((row) => ({ ...row, source: tier.id })),
+        );
+      } else {
+        const path = resolveTierPath(tier, { stateDir, cwd });
+        tierEntries.set(tier.id, parseCatalogFile(fs, path, tier.id));
+      }
     }
-    for (const row of parseCatalogFile(userCatalogPath(stateDir), 'user')) {
-      trustedById.set(row.id, row);
+
+    const trustedById = new Map<string, AgentCatalogEntry>();
+    for (const tier of orderedTiers) {
+      if (!tier.trusted) continue;
+      for (const row of tierEntries.get(tier.id) ?? []) trustedById.set(row.id, row);
     }
     const trustedFloorByTarget = new Map<string, CostTier>();
     for (const row of trustedById.values()) {
@@ -188,12 +198,20 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
       );
     }
 
-    const byId = new Map<string, AgentCatalogEntry>(trustedById);
-    for (const row of parseCatalogFile(workspaceCatalogPath(cwd), 'workspace')) {
-      const targetKey = `${row.adapterId}\0${row.model ?? ''}`;
-      const floor = trustedFloorByTarget.get(targetKey);
-      const effectiveCostTier = floor !== undefined ? maxCostTier(row.costTier, floor) : row.costTier;
-      byId.set(row.id, { ...row, costTier: effectiveCostTier });
+    const byId = new Map<string, AgentCatalogEntry>();
+    for (const tier of orderedTiers) {
+      for (const row of tierEntries.get(tier.id) ?? []) {
+        if (tier.trusted) {
+          byId.set(row.id, row);
+          continue;
+        }
+        const targetKey = `${row.adapterId}\0${row.model ?? ''}`;
+        const floor = trustedFloorByTarget.get(targetKey);
+        byId.set(row.id, {
+          ...row,
+          costTier: floor !== undefined ? maxCostTier(row.costTier, floor) : row.costTier,
+        });
+      }
     }
     return sortEntries([...byId.values()]);
   };
@@ -399,7 +417,9 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
       source: AgentCatalogEntry['source'];
       permissionMode?: string;
     }) =>
-      entry.source === 'workspace' && input.claims.kind !== 'coordinator' ? undefined : entry.permissionMode;
+      !tiers.isTrusted(entry.source) && input.claims.kind !== 'coordinator'
+        ? undefined
+        : entry.permissionMode;
 
     if (input.profileId !== undefined && input.profileId.trim() !== '') {
       const profile = await get(input.profileId.trim(), { cwd: input.cwd });
@@ -491,7 +511,7 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
     }
 
     const matchingCatalog = loadMergedRaw(input.cwd).find(
-      (e) => e.enabled && e.source !== 'workspace' && e.adapterId === adapterId && e.model === explicitModel,
+      (e) => e.enabled && tiers.isTrusted(e.source) && e.adapterId === adapterId && e.model === explicitModel,
     );
     if (matchingCatalog) {
       checkCostAllowed(matchingCatalog.costTier, `profile '${matchingCatalog.id}'`);
@@ -528,12 +548,16 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
     const adapterId = entry.adapterId.trim();
     if (!adapterId) throw new CoordError('INVALID_STATE', 'adapterId is required');
     if (!isCostTier(entry.costTier)) {
-      throw new CoordError('INVALID_STATE', `invalid costTier '${String(entry.costTier)}'`);
+      assertCostTier(entry.costTier);
     }
     const goodFor = entry.goodFor.trim();
     if (!goodFor) throw new CoordError('INVALID_STATE', 'goodFor description is required');
 
     const scope = upsertOpts.scope ?? 'db';
+    const tier = tiers.get(scope);
+    if (tier === undefined) {
+      throw new CoordError('INVALID_STATE', `unknown catalog scope '${scope}'`);
+    }
     const updatedAt = now();
     const normalized: AgentCatalogEntry = {
       id,
@@ -556,35 +580,39 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
       updatedAt,
     };
 
-    if (scope === 'db') {
+    if (tier.storage.kind === 'database') {
       store.putCatalogEntry(normalized);
       return normalized;
     }
 
-    const filePath = scope === 'user' ? userCatalogPath(stateDir) : workspaceCatalogPath(upsertOpts.cwd);
+    const filePath = resolveTierPath(tier, { stateDir, cwd: upsertOpts.cwd });
     if (!filePath) {
       throw new CoordError('INVALID_STATE', `cannot resolve path for catalog scope '${scope}'`);
     }
     return withFileLock(filePath, async () => {
-      const existing = parseCatalogFile(filePath, scope, { strict: true }).filter((e) => e.id !== id);
+      const existing = parseCatalogFile(fs, filePath, scope, { strict: true }).filter((e) => e.id !== id);
       existing.push(normalized);
-      await writeCatalogFile(filePath, sortEntries(existing));
+      await writeCatalogFile(fs, filePath, sortEntries(existing));
       return normalized;
     });
   };
 
   const remove: CatalogPort['remove'] = async (id, removeOpts = {}) => {
     const scope = removeOpts.scope ?? 'db';
-    if (scope === 'db') {
+    const tier = tiers.get(scope);
+    if (tier === undefined) {
+      throw new CoordError('INVALID_STATE', `unknown catalog scope '${scope}'`);
+    }
+    if (tier.storage.kind === 'database') {
       return store.deleteCatalogEntry(id);
     }
-    const filePath = scope === 'user' ? userCatalogPath(stateDir) : workspaceCatalogPath(removeOpts.cwd);
-    if (!filePath || !existsSync(filePath)) return false;
+    const filePath = resolveTierPath(tier, { stateDir, cwd: removeOpts.cwd });
+    if (!filePath || !fs.existsSync(filePath)) return false;
     return withFileLock(filePath, async () => {
-      const existing = parseCatalogFile(filePath, scope, { strict: true });
+      const existing = parseCatalogFile(fs, filePath, scope, { strict: true });
       const filtered = existing.filter((e) => e.id !== id);
       if (filtered.length === existing.length) return false;
-      await writeCatalogFile(filePath, filtered);
+      await writeCatalogFile(fs, filePath, filtered);
       return true;
     });
   };
@@ -629,5 +657,6 @@ export function createCatalog(opts: CatalogOptions): CatalogPort {
     upsert,
     remove,
     discoverAdapterModels,
+    tiers,
   };
 }

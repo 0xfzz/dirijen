@@ -1,6 +1,14 @@
 import { isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CostTier, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  resolveRecipeDeadline,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface MapReduceInput {
@@ -11,6 +19,8 @@ export interface MapReduceInput {
   readonly reducerBrief: (shardKeys: readonly string[]) => string;
   readonly maxCostTier?: CostTier;
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
 }
 
 export interface MapReduceResult {
@@ -26,15 +36,12 @@ export interface MapReduceResult {
  * and waits on the Reducer settlement.
  */
 export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): Promise<MapReduceResult> {
-  const run =
-    ports.runs !== undefined
-      ? await ports.runs.create({
-          cwd: input.cwd,
-          kind: 'map-reduce',
-          title: `MapReduce (${input.shards.length})`,
-        })
-      : await ports.participants.attach({ cwd: input.cwd, role: 'coordinator' });
-  const rootId = 'rootId' in run ? run.rootId : run.id;
+  const now = recipeNow(input);
+  const { rootId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'map-reduce',
+    title: `MapReduce (${input.shards.length})`,
+  });
 
   const mappers: Participant[] = [];
   const spawned: Participant[] = [];
@@ -76,7 +83,7 @@ export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): P
     });
     spawned.push(reducer);
 
-    const deadline = Date.now() + (input.timeoutMs ?? 10_000);
+    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.mapReduce);
     let cursor = await ports.journal.head();
     for (;;) {
       const latestReducer = await ports.participants.get(reducer.id);
@@ -84,22 +91,22 @@ export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): P
         const latestMappers = await Promise.all(
           mappers.map(async (m) => (await ports.participants.get(m.id)) ?? m),
         );
-        if (ports.runs !== undefined) {
-          await ports.runs.close(rootId, latestReducer.state === 'completed' ? 'completed' : 'failed');
-        }
+        await closeRecipeRun(ports, rootId, latestReducer.state === 'completed' ? 'completed' : 'failed');
         return { rootId, mappers: latestMappers, reducer: latestReducer };
       }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('map-reduce timed out waiting for reducer');
-      const res = await ports.wait.wait({
-        afterSeq: cursor,
-        rootId,
-        types: ['participant.settled'],
-        subjectId: reducer.id,
-        timeoutMs: remaining,
-      });
+      const res = await waitWithinDeadline(
+        deadline,
+        'map-reduce timed out waiting for reducer',
+        (remaining) =>
+          ports.wait.wait({
+            afterSeq: cursor,
+            rootId,
+            types: ['participant.settled'],
+            subjectId: reducer.id,
+            timeoutMs: remaining,
+          }),
+      );
       cursor = res.headSeq;
-      if (!res.settled) throw new Error('map-reduce timed out waiting for reducer');
     }
   } catch (error) {
     await cleanupRecipeFailure(ports, rootId, spawned, 'map-reduce_aborted');

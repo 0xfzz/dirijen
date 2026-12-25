@@ -6,7 +6,6 @@ import {
   type IntegrateStrategy,
   type ParticipantArtifact,
   type ParticipantId,
-  type ParticipantState,
 } from '../types.ts';
 import {
   actorAddress,
@@ -17,6 +16,10 @@ import {
   paramRecord,
   paramString,
   paramStringArray,
+  parseMessageKindParam,
+  parseMessageKindsParam,
+  parseMessageStatusesParam,
+  parseParticipantStateParam,
   resolvedRootId,
   resolveRecipient,
   resolveTargetParticipant,
@@ -28,7 +31,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'spawn',
     async handle(params, claims, ctx) {
       const role = paramString(params, 'role', { required: true });
-      if (!role) throw new CoordError('INVALID_STATE', "missing 'role'");
       const sessionId = paramString(params, 'sessionId');
       const cwd = paramString(params, 'cwd');
       const name = paramString(params, 'name');
@@ -73,7 +75,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'report',
     async handle(params, claims, ctx) {
       const body = paramString(params, 'body', { required: true });
-      if (!body) throw new CoordError('INVALID_STATE', "missing 'body'");
       const to =
         claims.parentId !== null ? participantAddress(claims.parentId) : participantAddress(claims.rootId);
       return ctx.service.mailbox.send({
@@ -94,7 +95,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         throw new CoordError('INVALID_STATE', "outcome must be 'succeeded', 'failed', or 'blocked'");
       }
       const summary = paramString(params, 'summary', { required: true });
-      if (!summary) throw new CoordError('INVALID_STATE', "missing 'summary'");
       const rawArtifacts = params['artifacts'];
       const artifacts: ParticipantArtifact[] = [];
       if (Array.isArray(rawArtifacts)) {
@@ -131,9 +131,9 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
       const to = resolveRecipient(params, claims, ctx.service);
       const target = assertSameRoot(claims, to, ctx.service);
       const from = actorAddress(claims);
-      const kind = (paramString(params, 'kind', {
-        fallback: isChannelAddress(to) ? 'notice' : 'instruction',
-      }) ?? 'instruction') as CoordMessage['kind'];
+      const kind =
+        parseMessageKindParam(params, 'kind', isChannelAddress(to) ? 'notice' : 'instruction') ??
+        'instruction';
       if (
         claims.kind !== 'coordinator' &&
         (kind === 'escalation' || kind === 'report' || kind === 'answer')
@@ -144,7 +144,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         throw new CoordError('INVALID_STATE', `cannot post '${kind}' message to shared channel`);
       }
       const body = paramString(params, 'body', { required: true });
-      if (body === undefined) throw new CoordError('INVALID_STATE', "missing 'body'");
       const threadId = paramString(params, 'threadId');
       const replyToId = paramString(params, 'replyToId');
       const options = paramStringArray(params, 'options');
@@ -219,7 +218,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'message',
     async handle(params, claims, ctx) {
       const messageId = paramString(params, 'messageId', { required: true });
-      if (messageId === undefined) throw new CoordError('INVALID_STATE', "missing 'messageId'");
       const answer = paramString(params, 'answer');
       const optionId = paramString(params, 'option');
       const resolvedAnswer = answer ?? optionId;
@@ -306,8 +304,8 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
       const targetParticipant = isChannelAddress(to) ? null : ctx.service.store.getParticipantByAddress(to);
       const rootId = resolvedRootId(params, claims) ?? targetParticipant?.rootId ?? claims.rootId;
       const afterSeq = paramNumber(params, 'afterSeq');
-      const status = paramStringArray(params, 'status');
-      const kind = paramStringArray(params, 'kind');
+      const status = parseMessageStatusesParam(params, 'status');
+      const kind = parseMessageKindsParam(params, 'kind');
       const threadId = paramString(params, 'threadId');
       const replyToId = paramString(params, 'replyToId');
       const limit = paramNumber(params, 'limit');
@@ -316,8 +314,8 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         to,
         ...(rootId !== undefined ? { rootId } : {}),
         ...(afterSeq !== undefined ? { afterSeq } : {}),
-        ...(status !== undefined ? { status: status as readonly CoordMessage['status'][] } : {}),
-        ...(kind !== undefined ? { kind: kind as readonly CoordMessage['kind'][] } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(kind !== undefined ? { kind } : {}),
         ...(threadId !== undefined ? { threadId } : {}),
         ...(replyToId !== undefined ? { replyToId: replyToId as CoordMessage['id'] } : {}),
         ...(limit !== undefined ? { limit } : {}),
@@ -333,7 +331,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
       const targetParticipant = isChannelAddress(to) ? null : ctx.service.store.getParticipantByAddress(to);
       const rootId = resolvedRootId(params, claims) ?? targetParticipant?.rootId ?? claims.rootId;
       const afterSeq = paramNumber(params, 'afterSeq');
-      const kind = paramStringArray(params, 'kind');
+      const kind = parseMessageKindsParam(params, 'kind');
       const threadId = paramString(params, 'threadId');
       const replyToId = paramString(params, 'replyToId');
       const timeoutMs = paramNumber(params, 'timeoutMs');
@@ -341,7 +339,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         to,
         ...(rootId !== undefined ? { rootId } : {}),
         ...(afterSeq !== undefined ? { afterSeq } : {}),
-        ...(kind !== undefined ? { kind: kind as readonly CoordMessage['kind'][] } : {}),
+        ...(kind !== undefined ? { kind } : {}),
         ...(threadId !== undefined ? { threadId } : {}),
         ...(replyToId !== undefined ? { replyToId: replyToId as CoordMessage['id'] } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -354,7 +352,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'state-read',
     async handle(params, claims, ctx) {
       const key = paramString(params, 'key', { required: true });
-      if (key === undefined) throw new CoordError('INVALID_STATE', "missing 'key'");
       const rootId = resolvedRootId(params, claims) ?? claims.rootId;
       return ctx.service.state.get(rootId, key);
     },
@@ -364,7 +361,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'state-write',
     async handle(params, claims, ctx) {
       const key = paramString(params, 'key', { required: true });
-      if (key === undefined) throw new CoordError('INVALID_STATE', "missing 'key'");
       const rootId = resolvedRootId(params, claims) ?? claims.rootId;
       const expectedVersion = paramNumber(params, 'expectedVersion');
       return ctx.service.state.put(rootId, key, params['value'], {
@@ -391,7 +387,6 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'state-write',
     async handle(params, claims, ctx) {
       const key = paramString(params, 'key', { required: true });
-      if (key === undefined) throw new CoordError('INVALID_STATE', "missing 'key'");
       const rootId = resolvedRootId(params, claims) ?? claims.rootId;
       const expectedVersion = paramNumber(params, 'expectedVersion');
       const deleted = await ctx.service.state.delete(rootId, key, {
@@ -467,7 +462,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     async handle(params, claims, ctx) {
       const rootId = resolvedRootId(params, claims);
       const roleFilter = paramString(params, 'role');
-      const stateFilter = paramString(params, 'state') as ParticipantState | undefined;
+      const stateFilter = parseParticipantStateParam(params, 'state');
       const participants = ctx.service.store.listParticipants({
         ...(rootId !== undefined ? { rootId } : {}),
         ...(roleFilter !== undefined ? { role: roleFilter } : {}),

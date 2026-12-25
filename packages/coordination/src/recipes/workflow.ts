@@ -1,6 +1,14 @@
 import { isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CatalogMatchInput, CostTier, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  resolveRecipeDeadline,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface WorkflowStep {
@@ -22,6 +30,8 @@ export interface WorkflowInput {
   readonly rootId?: ParticipantId;
   readonly steps: readonly WorkflowStep[];
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
 }
 
 export interface WorkflowStepRecord {
@@ -39,22 +49,13 @@ export interface WorkflowResult {
 }
 
 export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Promise<WorkflowResult> {
-  let rootId: ParticipantId;
-  let ownedRunId: ParticipantId | undefined;
-  if (input.rootId !== undefined) {
-    rootId = input.rootId;
-  } else if (ports.runs !== undefined) {
-    const run = await ports.runs.create({
-      cwd: input.cwd,
-      kind: 'workflow',
-      title: input.workflowId,
-    });
-    rootId = run.id;
-    ownedRunId = run.id;
-  } else {
-    const rootCoord = await ports.participants.attach({ cwd: input.cwd, role: 'coordinator' });
-    rootId = rootCoord.rootId;
-  }
+  const now = recipeNow(input);
+  const { rootId, ownedRunId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'workflow',
+    title: input.workflowId,
+    ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),
+  });
 
   const statePrefix = `wf:${input.workflowId}:step:`;
   const outputs: Record<string, string> = {};
@@ -102,7 +103,7 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
 
     const stepById = new Map(input.steps.map((s) => [s.id, s]));
     const inFlight = new Map<string, { readonly step: WorkflowStep; readonly participant: Participant }>();
-    const deadline = Date.now() + (input.timeoutMs ?? 15_000);
+    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.workflow);
 
     const stepsReady = (): WorkflowStep[] => {
       const ready: WorkflowStep[] = [];
@@ -219,27 +220,20 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
       }
 
       if (!settledAny) {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          throw new Error(`workflow '${input.workflowId}' timed out`);
-        }
-        const res = await ports.wait.wait({
-          afterSeq: waitCursor,
-          rootId,
-          types: ['participant.settled'],
-          subjectIds: activeIds,
-          mode: 'any',
-          timeoutMs: remaining,
-        });
-        if (!res.settled) {
-          throw new Error(`workflow '${input.workflowId}' timed out`);
-        }
+        await waitWithinDeadline(deadline, `workflow '${input.workflowId}' timed out`, (remainingMs) =>
+          ports.wait.wait({
+            afterSeq: waitCursor,
+            rootId,
+            types: ['participant.settled'],
+            subjectIds: activeIds,
+            mode: 'any',
+            timeoutMs: remainingMs,
+          }),
+        );
       }
     }
 
-    if (ownedRunId !== undefined && ports.runs !== undefined) {
-      await ports.runs.close(ownedRunId, 'completed');
-    }
+    await closeRecipeRun(ports, ownedRunId, 'completed');
 
     return { rootId, outputs, stepResults, resumedSteps };
   } catch (error) {

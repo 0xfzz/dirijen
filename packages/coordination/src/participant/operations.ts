@@ -3,7 +3,8 @@
  */
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { newParticipantId, participantAddress } from '../ids.ts';
+import { buildAgentEnv as buildAgentEnvContract } from '../env-contract.ts';
+import { newParticipantId } from '../ids.ts';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
 import {
@@ -12,8 +13,21 @@ import {
   isTerminalParticipantState,
   transitionParticipant,
 } from '../participant-fsm.ts';
+import {
+  applySettlementTransition,
+  completeSettlement,
+  type SettlementDeps,
+  type SettleParticipantRequest,
+} from '../settlement.ts';
 import type { CoordStore, QueuedBriefPayload } from '../store.ts';
-import type { AuthorityPort, CoordCaps, CoordHooksPort, Participant, ParticipantId } from '../types.ts';
+import type {
+  AuthorityPort,
+  CoordCaps,
+  CoordHooksPort,
+  MailboxPort,
+  Participant,
+  ParticipantId,
+} from '../types.ts';
 import {
   ALL_COORD_SCOPES,
   CoordError,
@@ -22,11 +36,13 @@ import {
   PARTICIPANT_DEFAULT_SCOPES,
 } from '../types.ts';
 import type { WatchService } from '../watch.ts';
+import { createRootCoordinator } from './coordinator.ts';
 import { type ParticipantService, sanitizeSlug } from './shared.ts';
 
 export interface ParticipantOperationDeps {
   readonly store: CoordStore;
   readonly journal: JournalService;
+  readonly mailbox: Pick<MailboxPort, 'expire'>;
   readonly authority: AuthorityPort;
   readonly watch: WatchService;
   readonly parentWake?: ParentWakeService;
@@ -34,6 +50,8 @@ export interface ParticipantOperationDeps {
   readonly dirijen?: Dirijen;
   readonly stateDir?: string;
   readonly now: () => number;
+  /** Collision-suffix search ceiling for generated participant names. */
+  readonly maxNameAttempts?: number;
   readonly isClosed: () => boolean;
   readonly getEndpoint: () => string | undefined;
   readonly sessionTokenCache: Map<string, { token: string; participant: Participant }>;
@@ -43,6 +61,7 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
   const {
     store,
     journal,
+    mailbox,
     authority,
     watch,
     parentWake,
@@ -50,10 +69,23 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     dirijen,
     stateDir,
     now,
+    maxNameAttempts = 1000,
     isClosed,
     getEndpoint,
     sessionTokenCache,
   } = deps;
+
+  const settlementDeps: SettlementDeps = {
+    store,
+    journal,
+    mailbox,
+    authority,
+    ...(parentWake !== undefined ? { parentWake } : {}),
+    ...(hooks !== undefined ? { hooks } : {}),
+    ...(dirijen !== undefined ? { dirijen } : {}),
+    now,
+    isClosed,
+  };
 
   const cleanupCreatedSession = async (sessionId: string | null): Promise<void> => {
     if (sessionId === null || !dirijen) return;
@@ -76,16 +108,12 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
 
   const buildAgentEnv = (participant: Participant, token: string): Record<string, string> => {
     const endpoint = getEndpoint();
-    return {
-      DIRIJEN_AGENT_ID: participant.id,
-      DIRIJEN_AGENT_ROOT: participant.rootId,
-      DIRIJEN_AGENT_ROLE: participant.role,
-      ...(participant.parentId !== null ? { DIRIJEN_AGENT_PARENT: participant.parentId } : {}),
-      DIRIJEN_AGENT_DEPTH: String(participant.depth),
-      DIRIJEN_AGENT_TOKEN: token,
-      ...(endpoint !== undefined && endpoint !== '' ? { DIRIJEN_AGENT_ENDPOINT: endpoint } : {}),
-      ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-    };
+    return buildAgentEnvContract({
+      participant,
+      token,
+      ...(endpoint !== undefined && endpoint !== '' ? { endpoint } : {}),
+      ...(stateDir !== undefined && stateDir !== '' ? { stateDir } : {}),
+    });
   };
 
   /**
@@ -129,38 +157,12 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     if (byCwd !== null) return byCwd;
 
     const ts = now();
-    const id = explicitRootId ?? newParticipantId();
-    const coord: Participant = {
-      id,
-      address: participantAddress(id),
-      rootId: id,
-      parentId: null,
-      depth: 0,
-      role: 'coordinator',
-      sessionId: null,
-      adapterId: null,
-      model: null,
+    return createRootCoordinator(store, {
+      id: explicitRootId ?? newParticipantId(),
       cwd,
-      state: 'running',
-      turnCount: 0,
       createdAt: ts,
-      updatedAt: ts,
-    };
-    store.transaction(() => {
-      store.putParticipant(coord);
-      if (store.getRun(id) === null) {
-        store.putRun({
-          id,
-          originSessionId: null,
-          cwd,
-          state: 'active',
-          deadlineAt: null,
-          createdAt: ts,
-          updatedAt: ts,
-        });
-      }
-    });
-    return coord;
+      run: {},
+    }).participant;
   };
 
   const assertWithinRunBudgets = (
@@ -195,11 +197,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     if (requestedName === undefined || requestedName.trim() === '') return undefined;
     const base = sanitizeSlug(requestedName);
     if (store.getParticipantByName(rootId, base) === null) return base;
-    for (let i = 2; i < 1000; i += 1) {
+    for (let i = 2; i < maxNameAttempts; i += 1) {
       const candidate = `${base}-${i}`;
       if (store.getParticipantByName(rootId, candidate) === null) return candidate;
     }
-    return `${base}-${Date.now().toString(36)}`;
+    return `${base}-${now().toString(36)}`;
   };
 
   const dispatchTurnAsync = async (
@@ -225,8 +227,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
 
   const promoteNextQueued = async (rootId: ParticipantId): Promise<void> => {
     if (isClosed()) return;
-    const depCancelled: Participant[] = [];
-    const promoted: { running: Participant; pending: QueuedBriefPayload | null }[] = store.transaction(() => {
+    const outcomes = store.transaction(() => {
+      const failedDeps: {
+        readonly participant: Participant;
+        readonly request: SettleParticipantRequest;
+      }[] = [];
       const results: { running: Participant; pending: QueuedBriefPayload | null }[] = [];
       const allInRoot = store.listParticipants({ rootId });
       const byId = new Map(allInRoot.map((p) => [p.id, p]));
@@ -242,18 +247,27 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
           const failedDep = depStates.some((s) => s === 'failed' || s === 'cancelled');
           if (failedDep && candidate.onDepFailure !== 'run_anyway') {
             const targetState = candidate.onDepFailure === 'cancel' ? 'cancelled' : 'failed';
-            const tx = transitionParticipant(
-              store,
-              candidate.id,
-              targetState === 'cancelled' ? 'cancelled' : 'failed',
-              () => ({ error: 'dependency_failed', updatedAt: now() }),
-              { skipIfTerminal: true },
-            );
-            if (tx !== null) {
-              store.setQueuedBrief(candidate.id, null);
-              depCancelled.push(tx.updated);
-              allInRoot[i] = tx.updated;
-              byId.set(tx.updated.id, tx.updated);
+            const request: SettleParticipantRequest = {
+              participantId: candidate.id,
+              nextState: targetState,
+              transform: () => ({ error: 'dependency_failed', updatedAt: now() }),
+              skipIfTerminal: true,
+              cleanup: { clearQueuedBrief: 'inside-transaction', revokeAuthority: 'after' },
+              events: {
+                ...(targetState === 'cancelled' ? { cancelled: { reason: 'dependency_failed' } } : {}),
+                settled: { outcome: 'failed', reason: 'dependency_failed' },
+              },
+              hook: { source: targetState === 'cancelled' ? 'cancel' : 'error' },
+              wakeParent: {
+                summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) ${p.state}: dependency_failed`,
+                timing: 'after-hook',
+              },
+            };
+            const updated = applySettlementTransition(settlementDeps, request);
+            if (updated !== null) {
+              failedDeps.push({ participant: updated, request });
+              allInRoot[i] = updated;
+              byId.set(updated.id, updated);
               changed = true;
             }
           }
@@ -294,47 +308,14 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
         activeCount += 1;
         results.push({ running: tx.updated, pending });
       }
-      return results;
+      return { failedDeps, results };
     });
 
-    for (const cancelled of depCancelled) {
-      await authority.revoke(cancelled.id);
-      if (cancelled.state === 'cancelled') {
-        await journal.append({
-          type: 'participant.cancelled',
-          rootId: cancelled.rootId,
-          subjectId: cancelled.id,
-          data: { participantId: cancelled.id, reason: 'dependency_failed' },
-        });
-      }
-      const settledEvent = await journal.append({
-        type: 'participant.settled',
-        rootId: cancelled.rootId,
-        subjectId: cancelled.id,
-        data: {
-          participantId: cancelled.id,
-          state: cancelled.state,
-          outcome: 'failed',
-          reason: 'dependency_failed',
-        },
-      });
-      await hooks?.onSettled?.({
-        participant: cancelled,
-        source: cancelled.state === 'cancelled' ? 'cancel' : 'error',
-      });
-      if (parentWake !== undefined && cancelled.wakeParentOnEvent !== false && cancelled.parentId !== null) {
-        const parent = store.getParticipant(cancelled.parentId);
-        if (parent !== null) {
-          parentWake.wakeForParticipant(
-            parent,
-            `- ${cancelled.name ?? cancelled.id} (${cancelled.role}) ${cancelled.state}: dependency_failed`,
-            settledEvent.seq,
-          );
-        }
-      }
+    for (const outcome of outcomes.failedDeps) {
+      await completeSettlement(settlementDeps, outcome.request, outcome.participant);
     }
 
-    for (const item of promoted) {
+    for (const item of outcomes.results) {
       if (item.pending !== null) {
         await dispatchTurnAsync(item.running, item.pending.brief, item.pending.timeoutMs);
         await journal.append({
@@ -393,15 +374,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     // if no token is cached yet (token re-issuance happens in async boot).
     const endpoint = getEndpoint();
     return {
-      env: {
-        DIRIJEN_AGENT_ID: participant.id,
-        DIRIJEN_AGENT_ROOT: participant.rootId,
-        DIRIJEN_AGENT_ROLE: participant.role,
-        ...(participant.parentId !== null ? { DIRIJEN_AGENT_PARENT: participant.parentId } : {}),
-        DIRIJEN_AGENT_DEPTH: String(participant.depth),
-        ...(endpoint !== undefined && endpoint !== '' ? { DIRIJEN_AGENT_ENDPOINT: endpoint } : {}),
-        ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-      },
+      env: buildAgentEnvContract({
+        participant,
+        ...(endpoint !== undefined && endpoint !== '' ? { endpoint } : {}),
+        ...(stateDir !== undefined && stateDir !== '' ? { stateDir } : {}),
+      }),
     };
   };
 

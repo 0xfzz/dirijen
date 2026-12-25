@@ -16,6 +16,7 @@ import type {
   CoordRun,
   CoordRunState,
   CoordScope,
+  CoordStateEntry,
   CostTier,
   LeaseClaims,
   LeaseId,
@@ -29,7 +30,8 @@ import type {
   WorkspaceId,
   WorkspaceLease,
 } from '../types.ts';
-import { DEFAULT_COORD_CAPS } from '../types.ts';
+import { COORD_SCOPES, COST_TIERS, CoordError, DEFAULT_COORD_CAPS } from '../types.ts';
+import { parseCostTier } from '../validation.ts';
 
 export interface LeaseRecord {
   readonly id: LeaseId;
@@ -61,30 +63,17 @@ export const asRow = (value: unknown): Row => {
   return parsed.success ? parsed.output : {};
 };
 
-export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-export const optionalText = (value: unknown): string | undefined =>
+const cleanText = (value: unknown): string => (typeof value === 'string' ? value : '');
+const cleanOptionalText = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined;
-export const nullableText = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-export const number = (value: unknown): number => (typeof value === 'number' ? value : Number(value ?? 0));
-export const nullableNumber = (value: unknown): number | null =>
+const cleanNullableText = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const cleanNumber = (value: unknown): number => (typeof value === 'number' ? value : Number(value ?? 0));
+const cleanNullableNumber = (value: unknown): number | null =>
   value === null || value === undefined ? null : Number(value);
 
 const JsonRecordSchema = v.record(v.string(), v.unknown());
-const CoordScopeSchema = v.picklist([
-  'spawn',
-  'message',
-  'inbox',
-  'report',
-  'cancel-self',
-  'cancel-child',
-  'workspace-diff',
-  'workspace-integrate',
-  'journal-read',
-  'state-read',
-  'state-write',
-  'catalog-write',
-] as const);
-const CostTierSchema = v.picklist(['free', 'economy', 'standard', 'frontier'] as const);
+const CoordScopeSchema = v.picklist(COORD_SCOPES);
+const CostTierSchema = v.picklist(COST_TIERS);
 const ReportArtifactSchema = v.object({
   label: v.pipe(v.string(), v.minLength(1)),
   path: v.pipe(v.string(), v.minLength(1)),
@@ -122,17 +111,11 @@ function field<T>(transform: (value: unknown) => T, fallback: T) {
   return v.optional(v.pipe(v.unknown(), v.transform(transform)), fallback);
 }
 
-const TextField = field((value) => (typeof value === 'string' ? value : ''), '');
-const OptionalTextField = field(
-  (value) => (typeof value === 'string' ? value : undefined),
-  undefined as string | undefined,
-);
-const NullableTextField = field((value) => (typeof value === 'string' ? value : null), null as string | null);
-const NumberField = field((value) => (typeof value === 'number' ? value : Number(value ?? 0)), 0);
-const NullableNumberField = field(
-  (value) => (value === null || value === undefined ? null : Number(value)),
-  null as number | null,
-);
+const TextField = field((value) => cleanText(value), '');
+const OptionalTextField = field((value) => cleanOptionalText(value), undefined as string | undefined);
+const NullableTextField = field((value) => cleanNullableText(value), null as string | null);
+const NumberField = field((value) => cleanNumber(value), 0);
+const NullableNumberField = field((value) => cleanNullableNumber(value), null as number | null);
 const JsonRecordField = field((value) => parseRecord(value), {} as Record<string, unknown>);
 const JsonStringArrayField = field(
   (value) => parseStringArray(value),
@@ -154,6 +137,93 @@ export function parseJson(raw: unknown): unknown {
   }
 }
 
+const QueuedBriefSchema = v.object({
+  brief: v.string(),
+  timeoutMs: v.pipe(v.number(), v.finite()),
+});
+
+/** Decode `coord_participants.queued_brief_json`; malformed/missing payloads are ignored. */
+export function parseQueuedBrief(raw: unknown): QueuedBriefPayload | null {
+  const parsed = v.safeParse(QueuedBriefSchema, parseJson(raw));
+  return parsed.success ? parsed.output : null;
+}
+
+const QueuedBriefRowSchema = v.object({ queued_brief_json: field((value) => value, null) });
+
+/** Decode `getQueuedBrief` rows without unchecked row casts. */
+export function parseQueuedBriefRow(row: unknown): QueuedBriefPayload | null {
+  const r = v.parse(QueuedBriefRowSchema, asRow(row));
+  return typeof r.queued_brief_json === 'string' && r.queued_brief_json !== ''
+    ? parseQueuedBrief(r.queued_brief_json)
+    : null;
+}
+
+const StateRowSchema = v.object({
+  root_id: TextField,
+  key: TextField,
+  value_json: field((value) => value, ''),
+  version: NumberField,
+  updated_by: TextField,
+  updated_at: NumberField,
+});
+
+function parseStateValueJson(raw: unknown, key: string): unknown {
+  if (typeof raw !== 'string') {
+    throw new CoordError('INVALID_STATE', `malformed persisted state JSON for key '${key}'`);
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CoordError('INVALID_STATE', `malformed persisted state JSON for key '${key}': ${detail}`);
+  }
+}
+
+/** Decode one `coord_state` row; corrupt persisted JSON surfaces a typed `CoordError`. */
+export function parseStateRow(row: unknown): CoordStateEntry {
+  const r = v.parse(StateRowSchema, asRow(row));
+  return {
+    rootId: r.root_id as ParticipantId,
+    key: r.key,
+    value: parseStateValueJson(r.value_json, r.key),
+    version: r.version,
+    updatedBy: r.updated_by,
+    updatedAt: r.updated_at,
+  };
+}
+
+const StateVersionRowSchema = v.object({ version: NumberField });
+const CountRowSchema = v.object({ cnt: NumberField });
+const TurnTotalRowSchema = v.object({ total: NumberField });
+const EventBoundsSchema = v.object({ head: NumberField, minSeq: NumberField });
+const HeadSeqRowSchema = v.object({ head: NumberField });
+
+/** Decode a state-row existence/version probe (`SELECT version ...`). */
+export function parseStateVersionRow(row: unknown): number {
+  return v.parse(StateVersionRowSchema, asRow(row)).version;
+}
+
+/** Decode `SELECT COUNT(*) AS cnt ...` rows. */
+export function parseCountRow(row: unknown): number {
+  return v.parse(CountRowSchema, asRow(row)).cnt;
+}
+
+/** Decode `SELECT SUM(...) AS total ...` rows. */
+export function parseTurnTotalRow(row: unknown): number {
+  return v.parse(TurnTotalRowSchema, asRow(row)).total;
+}
+
+/** Decode `SELECT MAX(seq) AS head, MIN(seq) AS minSeq ...` rows. */
+export function parseEventBounds(row: unknown): { readonly headSeq: number; readonly minSeq: number } {
+  const r = v.parse(EventBoundsSchema, asRow(row));
+  return { headSeq: r.head, minSeq: r.minSeq };
+}
+
+/** Decode `SELECT MAX(seq) AS head ...` rows. */
+export function parseHeadSeqRow(row: unknown): number {
+  return v.parse(HeadSeqRowSchema, asRow(row)).head;
+}
+
 export function parseRecord(raw: unknown): Record<string, unknown> {
   const parsed = v.safeParse(JsonRecordSchema, parseJson(raw));
   return parsed.success ? parsed.output : {};
@@ -166,10 +236,7 @@ export function parseStringArray(raw: unknown): readonly string[] | undefined {
     : undefined;
 }
 
-export function parseCostTier(raw: unknown): CostTier | undefined {
-  const parsed = v.safeParse(CostTierSchema, raw);
-  return parsed.success ? parsed.output : undefined;
-}
+export { parseCostTier } from '../validation.ts';
 
 function parseReportValue(value: unknown): ParticipantReport | undefined {
   if (!isRecord(value)) return undefined;
@@ -224,8 +291,8 @@ export function parseWorkspace(raw: unknown): WorkspaceLease | undefined {
     branch: row.branch,
     baseCommit: row.baseCommit,
     ...(seededSkillPath !== undefined && seededSkillPath !== '' ? { seededSkillPath } : {}),
-    createdAt: number(row.createdAt),
-    integratedAt: nullableNumber(row.integratedAt),
+    createdAt: cleanNumber(row.createdAt),
+    integratedAt: cleanNullableNumber(row.integratedAt),
   };
 }
 
@@ -296,7 +363,7 @@ const ParticipantRowSchema = v.object({
   updated_at: NumberField,
 });
 
-export function parseParticipant(row: Row): Participant {
+export function parseParticipant(row: unknown): Participant {
   const r = v.parse(ParticipantRowSchema, asRow(row));
   const data = v.parse(ParticipantDataSchema, r.data_json);
   const name = r.name ?? data.name;
@@ -358,7 +425,7 @@ const RunRowSchema = v.object({
   updated_at: NumberField,
 });
 
-export function parseRunRow(row: Row): CoordRun {
+export function parseRunRow(row: unknown): CoordRun {
   const r = v.parse(RunRowSchema, asRow(row));
   const state: CoordRunState =
     r.state === 'completed' || r.state === 'failed' || r.state === 'cancelled' ? r.state : 'active';
@@ -394,7 +461,7 @@ const MessageRowSchema = v.object({
   resolved_at: NullableNumberField,
 });
 
-export function parseMessage(row: Row): CoordMessage {
+export function parseMessage(row: unknown): CoordMessage {
   const r = v.parse(MessageRowSchema, asRow(row));
   return {
     id: r.id as MessageId,
@@ -424,7 +491,7 @@ const EventRowSchema = v.object({
   ts: NumberField,
 });
 
-export function parseEvent(row: Row): CoordEvent {
+export function parseEvent(row: unknown): CoordEvent {
   const r = v.parse(EventRowSchema, asRow(row));
   return {
     seq: r.seq,
@@ -462,7 +529,7 @@ const LeaseRowSchema = v.object({
   revoked_at: NullableNumberField,
 });
 
-export function parseLease(row: Row): LeaseRecord {
+export function parseLease(row: unknown): LeaseRecord {
   const r = v.parse(LeaseRowSchema, asRow(row));
   return {
     id: r.id as LeaseId,
@@ -492,7 +559,7 @@ const WorkspaceRowSchema = v.object({
   integrated_at: NullableNumberField,
 });
 
-export function parseWorkspaceRow(row: Row): WorkspaceLease {
+export function parseWorkspaceRow(row: unknown): WorkspaceLease {
   const value = v.parse(WorkspaceRowSchema, asRow(row));
   return {
     id: value.id as WorkspaceId,
@@ -525,7 +592,7 @@ const CatalogRowSchema = v.object({
   updated_at: NumberField,
 });
 
-export function parseCatalogRow(row: Row): AgentCatalogEntry {
+export function parseCatalogRow(row: unknown): AgentCatalogEntry {
   const r = v.parse(CatalogRowSchema, asRow(row));
   return {
     id: r.id,

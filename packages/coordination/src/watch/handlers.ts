@@ -1,31 +1,52 @@
 /**
  * Stream reconciliation handlers extracted from `watch.ts`.
  */
-import type { AttentionOutcome, Dirijen, StreamItem } from '@dirijen/protocol';
 
+import type { AttentionOutcome, AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import type { Effect as EffectValue } from 'effect';
 import { Cause, Duration, Effect, type FiberMap, FiberSet } from 'effect';
+import type { JournalService } from '../journal.ts';
 import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
+import { type SettlementDeps, settleParticipant } from '../settlement.ts';
+import type { CoordStore } from '../store.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
-import type { WatchOptions, WatchService } from '../watch.ts';
+import type { WatchLimits } from './contracts.ts';
 
-export interface WatchHandlerDeps {
-  readonly settleDelayMs: number;
-  readonly now: () => number;
+export interface WatchServicesPort {
+  readonly store: CoordStore;
+  readonly journal: JournalService;
+  readonly runtime?: Dirijen;
+  readonly settlement: SettlementDeps;
+  readonly callbacks: {
+    readonly isClosed: () => boolean;
+    readonly onSlotFreed?: (rootId: ParticipantId) => Promise<void>;
+    readonly onAttentionRequested?: (participant: Participant, request: AttentionRequest) => Promise<void>;
+  };
+}
+
+export interface WatchStreamStatePort {
   readonly watchedIds: Set<ParticipantId>;
+  readonly textBuffers: Map<string, string>;
+  readonly queuedCounts: Map<string, number>;
+}
+
+export interface WatchSubscriptionPort {
+  running: boolean;
+  lagReconcileInFlight: Promise<void> | null;
+  lagTimerArmed: boolean;
+}
+
+export interface WatchTimePort {
+  readonly now: () => number;
+  readonly settleDelayMs: number;
+  readonly limits: WatchLimits;
+}
+
+export interface WatchSchedulerPort {
   readonly settleTimers: FiberMap.FiberMap<ParticipantId>;
   readonly tasks: FiberSet.FiberSet<unknown>;
   readonly fork: <A, E>(effect: EffectValue.Effect<A, E>) => ReturnType<typeof EffectValue.runFork>;
-  readonly textBuffers: Map<string, string>;
-  readonly queuedCounts: Map<string, number>;
-  readonly isClosed: () => boolean;
-  readonly getSubscriptionRunning: () => boolean;
-  readonly setSubscriptionRunning: (value: boolean) => void;
-  readonly getLagReconcileInFlight: () => Promise<void> | null;
-  readonly setLagReconcileInFlight: (value: Promise<void> | null) => void;
-  readonly getLagTimerArmed: () => boolean;
-  readonly setLagTimerArmed: (value: boolean) => void;
   readonly runTask: (label: string, body: () => Promise<unknown>) => void;
   readonly scheduleTimer: (
     timers: FiberMap.FiberMap<ParticipantId>,
@@ -34,12 +55,13 @@ export interface WatchHandlerDeps {
     label: string,
     body: () => Promise<unknown>,
   ) => void;
+}
+
+export interface WatchParticipantControlPort {
   readonly clearSettleTimer: (id: ParticipantId) => void;
   readonly clearTimeoutTimer: (id: ParticipantId) => void;
-  readonly evictParticipant: (participantId: ParticipantId, sessionId?: string | null) => void;
   readonly pauseTimeout: (participantId: ParticipantId) => void;
   readonly resumeTimeout: (participantId: ParticipantId) => void;
-  readonly expireParticipantAsks: (participant: Participant) => Promise<void>;
   readonly markFailed: (
     participantId: ParticipantId,
     message: string,
@@ -54,50 +76,37 @@ export interface WatchHandlerDeps {
     event: { readonly type: 'answered'; readonly outcome: AttentionOutcome } | { readonly type: 'expired' },
   ) => Promise<void>;
   readonly hasRemainingPendingEscalations: (participant: Participant) => boolean;
-  readonly store: WatchOptions['store'];
-  readonly journal: WatchOptions['journal'];
-  readonly dirijen: WatchOptions['dirijen'];
-  readonly hooks: WatchOptions['hooks'];
-  readonly opts: WatchOptions;
 }
 
-export function createWatchHandlers(deps: WatchHandlerDeps) {
+export interface WatchHandlerPorts {
+  readonly services: WatchServicesPort;
+  readonly state: WatchStreamStatePort;
+  readonly subscription: WatchSubscriptionPort;
+  readonly time: WatchTimePort;
+  readonly scheduler: WatchSchedulerPort;
+  readonly participants: WatchParticipantControlPort;
+}
+
+export function createWatchHandlers(ports: WatchHandlerPorts) {
+  const { services, state, subscription, time, scheduler, participants } = ports;
+  const { store, journal, runtime: dirijen, settlement } = services;
+  const { isClosed, onSlotFreed, onAttentionRequested } = services.callbacks;
+  const { watchedIds, textBuffers, queuedCounts } = state;
+  const { now, settleDelayMs, limits } = time;
+  const { settleTimers, tasks, fork, runTask, scheduleTimer } = scheduler;
   const {
-    settleDelayMs,
-    now,
-    watchedIds,
-    settleTimers,
-    tasks,
-    fork,
-    textBuffers,
-    queuedCounts,
-    isClosed,
-    getSubscriptionRunning,
-    setSubscriptionRunning,
-    getLagReconcileInFlight,
-    setLagReconcileInFlight,
-    getLagTimerArmed,
-    setLagTimerArmed,
-    runTask,
-    scheduleTimer,
     clearSettleTimer,
     clearTimeoutTimer,
-    evictParticipant,
     pauseTimeout,
     resumeTimeout,
-    expireParticipantAsks,
     markFailed,
     armTimeout,
     hasPendingAsks,
     scheduleImplicitSettle,
     reconcileRuntimeAttention,
     hasRemainingPendingEscalations,
-    store,
-    journal,
-    dirijen,
-    hooks,
-    opts,
-  } = deps;
+  } = participants;
+
   const handleStreamItem = async (item: StreamItem): Promise<void> => {
     if (isClosed()) return;
     if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
@@ -115,8 +124,11 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
       const ev = item.event;
       if (ev.type === 'text.delta') {
         const prev = textBuffers.get(item.sessionId) ?? '';
-        if (prev.length < 4000) {
-          textBuffers.set(item.sessionId, prev + ev.text);
+        if (prev.length < limits.textBufferMaxChars) {
+          textBuffers.set(
+            item.sessionId,
+            prev + ev.text.slice(0, Math.max(0, limits.textBufferMaxChars - prev.length)),
+          );
         }
         return;
       }
@@ -134,8 +146,8 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
             (cur) => (cur.state === 'running' ? { updatedAt: now() } : null),
             { skipIfTerminal: true },
           );
-          if (tx !== null && opts.onSlotFreed !== undefined && !isClosed()) {
-            await opts.onSlotFreed(tx.updated.rootId);
+          if (tx !== null && onSlotFreed !== undefined && !isClosed()) {
+            await onSlotFreed(tx.updated.rootId);
           }
         }
         const refreshed = store.getParticipant(participant.id) ?? participant;
@@ -164,7 +176,7 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
               return;
             }
           } catch (error) {
-            // Fail isClosed() on attention lookup errors to avoid duplicate escalations.
+            // Fail closed on attention lookup errors to avoid duplicate escalations.
             console.warn(
               `[dirijen] skipping permission escalation for '${item.sessionId}': ${errorMessage(error)}`,
             );
@@ -173,8 +185,8 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
         }
         clearSettleTimer(participant.id);
         pauseTimeout(participant.id);
-        if (opts.onAttentionRequested !== undefined) {
-          await opts.onAttentionRequested(participant, ev.request);
+        if (onAttentionRequested !== undefined) {
+          await onAttentionRequested(participant, ev.request);
         }
         return;
       }
@@ -224,8 +236,8 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
             (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
             { skipIfTerminal: true },
           );
-          if (opts.onSlotFreed !== undefined && !isClosed()) {
-            await opts.onSlotFreed(participant.rootId);
+          if (onSlotFreed !== undefined && !isClosed()) {
+            await onSlotFreed(participant.rootId);
           }
         }
         return;
@@ -235,34 +247,22 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
         return;
       }
       if (rev.type === 'session.deleted' && participant.state === 'waiting') {
-        evictParticipant(participant.id, participant.sessionId);
-        await expireParticipantAsks(participant);
-        const tx = transitionParticipant(
-          store,
-          participant.id,
-          'cancelled',
-          () => ({ error: reason, updatedAt: now() }),
-          { skipIfTerminal: true },
-        );
-        if (tx !== null) {
-          const cancelled = tx.updated;
-          await journal.append({
-            type: 'participant.cancelled',
-            rootId: cancelled.rootId,
-            subjectId: cancelled.id,
-            data: { participantId: cancelled.id, reason },
-          });
-          await journal.append({
-            type: 'participant.settled',
-            rootId: cancelled.rootId,
-            subjectId: cancelled.id,
-            data: { participantId: cancelled.id, state: 'cancelled', outcome: 'failed', reason },
-          });
-          await hooks?.onSettled?.({ participant: cancelled, source: 'cancel' });
-          if (opts.onSlotFreed !== undefined && !isClosed()) {
-            await opts.onSlotFreed(cancelled.rootId);
-          }
-        }
+        await settleParticipant(settlement, {
+          participantId: participant.id,
+          nextState: 'cancelled',
+          transform: () => ({ error: reason, updatedAt: now() }),
+          skipIfTerminal: true,
+          cleanup: {
+            evict: { before: 'with-session' },
+            expireAsks: true,
+          },
+          events: {
+            cancelled: { reason },
+            settled: { outcome: 'failed', reason },
+          },
+          hook: { source: 'cancel' },
+          slotFree: true,
+        });
       }
       return;
     }
@@ -324,8 +324,8 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
 
   const runLagReconciliation = async (): Promise<void> => {
     if (isClosed() || !dirijen) return;
-    if (getLagReconcileInFlight() !== null) {
-      await getLagReconcileInFlight();
+    if (subscription.lagReconcileInFlight !== null) {
+      await subscription.lagReconcileInFlight;
       return;
     }
     const pass = (async () => {
@@ -372,30 +372,30 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
           }
         }
       }
-      if (opts.onSlotFreed !== undefined && !isClosed()) {
+      if (onSlotFreed !== undefined && !isClosed()) {
         for (const rootId of rootsToPromote) {
-          await opts.onSlotFreed(rootId);
+          await onSlotFreed(rootId);
         }
       }
     })();
-    setLagReconcileInFlight(pass);
+    subscription.lagReconcileInFlight = pass;
     try {
       await pass;
     } finally {
-      if (getLagReconcileInFlight() === pass) {
-        setLagReconcileInFlight(null);
+      if (subscription.lagReconcileInFlight === pass) {
+        subscription.lagReconcileInFlight = null;
       }
     }
   };
 
   const scheduleLagReconcile = (): void => {
-    if (isClosed() || !dirijen || getLagTimerArmed()) return;
-    setLagTimerArmed(true);
+    if (isClosed() || !dirijen || subscription.lagTimerArmed) return;
+    subscription.lagTimerArmed = true;
     const fiber = fork(
-      Effect.sleep(Duration.millis(25)).pipe(
+      Effect.sleep(Duration.millis(limits.lagReconcileDelayMs)).pipe(
         Effect.andThen(
           Effect.sync(() => {
-            setLagTimerArmed(false);
+            subscription.lagTimerArmed = false;
             runTask('lag reconciliation', runLagReconciliation);
           }),
         ),
@@ -405,9 +405,9 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
   };
 
   const ensureSubscribed = (): void => {
-    if (!dirijen || getSubscriptionRunning() || isClosed()) return;
-    setSubscriptionRunning(true);
-    const subscription = Effect.scoped(
+    if (!dirijen || subscription.running || isClosed()) return;
+    subscription.running = true;
+    const subscriptionEffect = Effect.scoped(
       Effect.gen(function* () {
         const iterator = yield* Effect.acquireRelease(
           Effect.sync(() => dirijen.events.subscribe()[Symbol.asyncIterator]()),
@@ -421,7 +421,7 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
               ),
             ).pipe(
               Effect.timeoutOrElse({
-                duration: Duration.millis(100),
+                duration: Duration.millis(limits.iteratorCleanupTimeoutMs),
                 orElse: () =>
                   Effect.sync(() => {
                     console.warn('[dirijen] watch event iterator cleanup timed out');
@@ -459,14 +459,14 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
       }),
       Effect.ensuring(
         Effect.sync(() => {
-          setSubscriptionRunning(false);
+          subscription.running = false;
         }),
       ),
     );
-    FiberSet.addUnsafe(tasks, fork(subscription));
+    FiberSet.addUnsafe(tasks, fork(subscriptionEffect));
   };
 
-  const reconcileOnBoot: WatchService['reconcileOnBoot'] = async () => {
+  const reconcileOnBoot: () => Promise<void> = async () => {
     ensureSubscribed();
     const all = store.listParticipants();
     const rootsToPromote = new Set<ParticipantId>();
@@ -499,27 +499,15 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
           watchedIds.add(p.id);
           continue;
         }
-        await expireParticipantAsks(p);
-        const tx = transitionParticipant(
-          store,
-          p.id,
-          'failed',
-          () => ({ error: 'host_restarted', updatedAt: now() }),
-          { skipIfTerminal: true },
-        );
-        if (tx !== null) {
-          const failed = tx.updated;
-          await journal.append({
-            type: 'participant.settled',
-            rootId: failed.rootId,
-            subjectId: failed.id,
-            data: {
-              participantId: failed.id,
-              state: 'failed',
-              outcome: 'failed',
-              error: 'host_restarted',
-            },
-          });
+        const failed = await settleParticipant(settlement, {
+          participantId: p.id,
+          nextState: 'failed',
+          transform: () => ({ error: 'host_restarted', updatedAt: now() }),
+          skipIfTerminal: true,
+          cleanup: { expireAsks: true },
+          events: { settled: { outcome: 'failed', error: 'host_restarted' } },
+        });
+        if (failed !== null) {
           rootsToPromote.add(failed.rootId);
         }
       } else {
@@ -527,9 +515,9 @@ export function createWatchHandlers(deps: WatchHandlerDeps) {
         armTimeout(p.id, p.caps?.turnTimeoutMs ?? DEFAULT_COORD_CAPS.turnTimeoutMs);
       }
     }
-    if (opts.onSlotFreed !== undefined) {
+    if (onSlotFreed !== undefined) {
       for (const rootId of rootsToPromote) {
-        await opts.onSlotFreed(rootId);
+        await onSlotFreed(rootId);
       }
     }
   };

@@ -9,10 +9,11 @@
  * `timeoutCleanupHolds`, and `cleanupCallsBounded` record the corresponding
  * property observations.
  * Actions: `checkWorkflowScenario(id)`.
- * Bounds: 10 literal scenarios over at most two steps A -> B, one run, and
- * fixed fake participant/journal/wait/state/run ports; `Date.now` pinned to
- * 0. States: pending/running/completed/failed/cancelled transitions occur only
- * through fake ports driven by the scenario.
+ * Bounds: 11 literal scenarios over at most two steps A -> B, one run, and
+ * fixed fake participant/journal/wait/state/run ports; deadline/timeout clock
+ * pinned to 0 or an injected fake clock. States: pending/running/completed/
+ * failed/cancelled transitions occur only through fake ports driven by the
+ * scenario.
  * Properties: implicit linear deps and explicit `dependsOn: []`; resumed
  * successful steps from state or journal are never spawned; B runs after A
  * succeeds or after a failed A whose `onFailure` is `continue`; failed steps
@@ -40,6 +41,7 @@ type ScenarioId =
   | 'a_failure_stop'
   | 'a_failure_continue'
   | 'timeout_cleanup'
+  | 'deadline_expired'
   | 'spawn_failure_cleanup'
   | 'cyclic_cleanup'
   | 'external_root';
@@ -286,7 +288,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
     wait: {
       async wait(waitInput: Record<string, unknown>) {
         waits.push(waitInput);
-        if (id === 'timeout_cleanup') {
+        if (id === 'timeout_cleanup' || id === 'deadline_expired') {
           return { settled: false, headSeq: journalHead, events: [], truncated: false };
         }
         const aFailed = id === 'a_failure_stop' || id === 'a_failure_continue';
@@ -318,7 +320,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
     workflowId,
     ...(id === 'external_root' ? { rootId: 'ext1' as ParticipantId } : {}),
     steps,
-    timeoutMs: 1000,
+    ...(id === 'deadline_expired' ? { now: () => 1_000, deadlineAt: 900 } : { timeoutMs: 1000 }),
   };
 
   let threw = '';
@@ -429,7 +431,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       canceled.length === 0;
     return { holds, resumed: resumedOk, timeout: true, cleanupBounded };
   }
-  if (id === 'timeout_cleanup') {
+  if (id === 'timeout_cleanup' || id === 'deadline_expired') {
     const holds =
       threw.includes("workflow 'wf1' timed out") &&
       result === null &&

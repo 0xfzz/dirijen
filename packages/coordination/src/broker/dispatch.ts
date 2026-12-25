@@ -8,16 +8,111 @@ import { COORD_CORE_METHODS } from './dispatch-core-methods.ts';
 import { COORD_PARTICIPANT_METHODS } from './dispatch-participant-methods.ts';
 import type { CoordMethodDef, CoordRequestFrame, CoordResponseFrame } from './types.ts';
 
-export const COORD_METHODS: Readonly<Record<string, CoordMethodDef>> = {
-  ...COORD_CORE_METHODS,
-  ...COORD_PARTICIPANT_METHODS,
-};
+const METHOD_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+
+function normalizeMethodNamespace(namespace: string): string {
+  if (typeof namespace !== 'string') {
+    throw new CoordError('INVALID_STATE', 'method namespace must be a non-empty string');
+  }
+  const trimmed = namespace.endsWith('.') ? namespace.slice(0, -1) : namespace;
+  if (trimmed === '' || trimmed.endsWith('.') || !METHOD_NAME_RE.test(trimmed)) {
+    throw new CoordError(
+      'INVALID_STATE',
+      `invalid method namespace '${namespace}' (use dot-separated alphanumeric segments)`,
+    );
+  }
+  return trimmed;
+}
+
+export interface MethodRegistryOptions {
+  /** Seed the built-in core and participant broker methods (default true). */
+  readonly includeDefaults?: boolean;
+  /** Additional full method names to register. */
+  readonly methods?: Readonly<Record<string, CoordMethodDef>>;
+}
+
+/**
+ * Injectable broker method registry.
+ *
+ * Plugins/extensions can register a full method name or a namespace of local
+ * method suffixes without editing the built-in tables. Duplicate names are
+ * rejected so extensions cannot silently shadow core methods.
+ */
+export class MethodRegistry {
+  private readonly defs = new Map<string, CoordMethodDef>();
+
+  constructor(options: MethodRegistryOptions = {}) {
+    if (options.includeDefaults !== false) {
+      this.registerMethods(COORD_CORE_METHODS);
+      this.registerMethods(COORD_PARTICIPANT_METHODS);
+    }
+    if (options.methods !== undefined) this.registerMethods(options.methods);
+  }
+
+  registerMethod(name: string, def: CoordMethodDef): this {
+    if (typeof name !== 'string' || name.trim() === '' || !METHOD_NAME_RE.test(name)) {
+      throw new CoordError('INVALID_STATE', `invalid broker method name '${String(name)}'`);
+    }
+    if (this.defs.has(name)) {
+      throw new CoordError('INVALID_STATE', `broker method '${name}' is already registered`);
+    }
+    this.defs.set(name, def);
+    return this;
+  }
+
+  registerMethods(methods: Readonly<Record<string, CoordMethodDef>>): this {
+    for (const [name, def] of Object.entries(methods)) {
+      this.registerMethod(name, def);
+    }
+    return this;
+  }
+
+  registerNamespace(namespace: string, methods: Readonly<Record<string, CoordMethodDef>> = {}): this {
+    const ns = normalizeMethodNamespace(namespace);
+    for (const [key, def] of Object.entries(methods)) {
+      const fullName = key.startsWith(`${ns}.`) ? key : `${ns}.${key}`;
+      this.registerMethod(fullName, def);
+    }
+    return this;
+  }
+
+  has(name: string): boolean {
+    return this.defs.has(name);
+  }
+
+  get(name: string): CoordMethodDef | undefined {
+    return this.defs.get(name);
+  }
+
+  names(): readonly string[] {
+    return [...this.defs.keys()];
+  }
+
+  entries(): readonly (readonly [string, CoordMethodDef])[] {
+    return [...this.defs.entries()];
+  }
+
+  toRecord(): Readonly<Record<string, CoordMethodDef>> {
+    return Object.freeze(Object.fromEntries(this.defs));
+  }
+}
+
+export function createMethodRegistry(options?: MethodRegistryOptions): MethodRegistry {
+  return new MethodRegistry(options);
+}
+
+/** Default registry used by the legacy `COORD_METHODS` snapshot. */
+export const DEFAULT_METHOD_REGISTRY = new MethodRegistry();
+
+/** Built-in method table snapshot kept for backward compatibility. */
+export const COORD_METHODS: Readonly<Record<string, CoordMethodDef>> = DEFAULT_METHOD_REGISTRY.toRecord();
 
 export async function dispatchCoordRequest(
   service: CoordService,
   frame: CoordRequestFrame,
   now: () => number,
   signal?: AbortSignal,
+  methods?: MethodRegistry,
 ): Promise<CoordResponseFrame> {
   const claims = await service.authority.verify(frame.auth);
   if (claims === null) {
@@ -28,15 +123,8 @@ export async function dispatchCoordRequest(
       message: 'invalid, expired, or revoked lease token',
     };
   }
-  if (!Object.hasOwn(COORD_METHODS, frame.method)) {
-    return {
-      id: frame.id,
-      kind: 'err',
-      code: 'INVALID_STATE',
-      message: `unknown method '${frame.method}'`,
-    };
-  }
-  const def = COORD_METHODS[frame.method];
+  const registry = methods ?? service.methods ?? DEFAULT_METHOD_REGISTRY;
+  const def = registry.get(frame.method);
   if (def === undefined) {
     return {
       id: frame.id,

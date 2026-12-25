@@ -4,20 +4,25 @@ import type { Dirijen } from '@dirijen/protocol';
 import type { Clock } from 'effect';
 import { createAttentionBridge } from './attention.ts';
 import { createAuthority } from './authority.ts';
-import { createCatalog } from './catalog.ts';
-import { newParticipantId, participantAddress } from './ids.ts';
+import { MethodRegistry } from './broker/dispatch.ts';
+import { type CatalogService, createCatalog } from './catalog.ts';
+import { CatalogTierRegistry } from './catalog-tiers.ts';
+import { EventTypeRegistry } from './events.ts';
+import { newParticipantId } from './ids.ts';
+import type { CoordinationFsPort } from './io-ports.ts';
 import { createJournal, type JournalService } from './journal.ts';
+import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import { createMailbox } from './mailbox.ts';
-import { buildCoordMessageWakePrompt, createParentWake } from './parent-wake.ts';
+import { buildCoordMessageWakePrompt, createParentWake, type ParentWakeOptions } from './parent-wake.ts';
+import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantService, type ParticipantService } from './participant.ts';
 import { isRootCoordinator, isTerminalParticipantState } from './participant-fsm.ts';
 import { createRunService } from './runs.ts';
-import { createStateStore } from './state-store.ts';
+import { createStateStore, type StateStoreOptions } from './state-store.ts';
 import { type CoordStore, openCoordStore } from './store.ts';
 import type {
   AttentionBridgePort,
   AuthorityPort,
-  CatalogPort,
   CoordHooksPort,
   CoordMessage,
   IntegrateStrategy,
@@ -29,8 +34,9 @@ import type {
   WorkspacePort,
 } from './types.ts';
 import { CoordError } from './types.ts';
+import type { WatchLimits } from './watch/contracts.ts';
 import { createWatch, type WatchService } from './watch.ts';
-import { createWorkspaceService } from './workspace.ts';
+import { createWorkspaceService, type GitRunner, type WorkspaceConfig } from './workspace.ts';
 
 export interface CoordService {
   readonly store: CoordStore;
@@ -39,7 +45,10 @@ export interface CoordService {
   readonly journal: JournalService;
   readonly mailbox: MailboxPort;
   readonly authority: AuthorityPort;
-  readonly catalog: CatalogPort;
+  readonly catalog: CatalogService;
+  readonly eventTypes: EventTypeRegistry;
+  readonly methods: MethodRegistry;
+  readonly catalogTiers: CatalogTierRegistry;
   readonly participants: ParticipantService;
   readonly watch: WatchService;
   readonly workspace: WorkspacePort;
@@ -86,9 +95,36 @@ export interface CoordServiceOptions {
   readonly settleDelayMs?: number;
   readonly wakeDebounceMs?: number;
   readonly now?: () => number;
+  /** Named watcher buffer/debounce/cleanup limits. */
+  readonly watchLimits?: Partial<WatchLimits>;
+  /** Parent-wake debounce/summary/window options (excludes store/runtime/clock). */
+  readonly parentWakeOptions?: Pick<
+    ParentWakeOptions,
+    'maxSummaryChars' | 'maxObservedEvents' | 'maxBufferedItems'
+  >;
+  /** Run-state blackboard size caps. */
+  readonly stateLimits?: Pick<StateStoreOptions, 'maxKeyLength' | 'maxValueBytes' | 'maxEntriesPerRoot'>;
+  /** Workspace lease layout/branch/git limits. */
+  readonly workspaceConfig?: Partial<WorkspaceConfig>;
+  /** Collision-suffix search ceiling for generated participant names. */
+  readonly maxNameAttempts?: number;
   /** Optional Clock (for deterministic TestClock-backed watch timers). */
   readonly clock?: Clock.Clock;
   readonly retainEvents?: number;
+  /** Host base environment used for spawned child sessions; defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Default cwd for participant/coordinator creation; defaults to `process.cwd()`. */
+  readonly cwd?: string;
+  /** Injectable sync filesystem for workspace/catalog services. */
+  readonly fs?: CoordinationFsPort;
+  /** Injectable git runner forwarded to workspace leases. */
+  readonly git?: GitRunner;
+  /** Injectable journal event-type registry (defaults to a fresh seeded registry). */
+  readonly eventTypes?: EventTypeRegistry;
+  /** Injectable broker method registry (defaults to a fresh seeded registry). */
+  readonly methods?: MethodRegistry;
+  /** Injectable catalog tier registry (defaults to a fresh built-in registry). */
+  readonly catalogTiers?: CatalogTierRegistry;
 }
 
 export function coordDbPath(stateDir: string): string {
@@ -104,25 +140,16 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   });
   const now = opts.now;
   const stateDir = opts.stateDir ?? (opts.path !== undefined ? dirname(opts.path) : undefined);
-  const integrationLocks = new Map<string, Promise<unknown>>();
-  const withIntegrationLock = async <T>(rootCwd: string, fn: () => Promise<T>): Promise<T> => {
-    const key = resolve(rootCwd);
-    const prev = integrationLocks.get(key) ?? Promise.resolve();
-    const next = prev.then(fn, fn);
-    integrationLocks.set(key, next);
-    try {
-      return await next;
-    } finally {
-      if (integrationLocks.get(key) === next) {
-        integrationLocks.delete(key);
-      }
-    }
-  };
+  const withIntegrationLock = createKeyedMutex((rootCwd: string) => resolve(rootCwd));
+  const eventTypes = opts.eventTypes ?? new EventTypeRegistry();
+  const methods = opts.methods ?? new MethodRegistry();
+  const catalogTiers = opts.catalogTiers ?? new CatalogTierRegistry();
 
   const journal = createJournal({
     store,
     ...(now !== undefined ? { now } : {}),
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
+    eventTypes,
   });
   const mailbox = createMailbox({
     store,
@@ -164,6 +191,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     journal,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(opts.stateLimits !== undefined ? { ...opts.stateLimits } : {}),
   });
   const authority = createAuthority({ store, ...(now !== undefined ? { now } : {}) });
   const catalog = createCatalog({
@@ -171,16 +199,27 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     ...(stateDir !== undefined ? { stateDir } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(opts.fs !== undefined ? { fs: opts.fs } : {}),
+    tiers: catalogTiers,
   });
 
   const parentWake = createParentWake({
     store,
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     ...(opts.wakeDebounceMs !== undefined ? { wakeDebounceMs: opts.wakeDebounceMs } : {}),
+    ...(opts.parentWakeOptions !== undefined ? { ...opts.parentWakeOptions } : {}),
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
   });
   const workspace =
-    opts.workspace ?? createWorkspaceService({ store, journal, ...(now !== undefined ? { now } : {}) });
+    opts.workspace ??
+    createWorkspaceService({
+      store,
+      journal,
+      ...(now !== undefined ? { now } : {}),
+      ...(opts.fs !== undefined ? { fs: opts.fs } : {}),
+      ...(opts.git !== undefined ? { git: opts.git } : {}),
+      ...(opts.workspaceConfig !== undefined ? { config: opts.workspaceConfig } : {}),
+    });
   const attention =
     opts.attention ??
     createAttentionBridge({
@@ -201,6 +240,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     parentWake,
     ...(opts.settleDelayMs !== undefined ? { settleDelayMs: opts.settleDelayMs } : {}),
+    ...(opts.watchLimits !== undefined ? { limits: opts.watchLimits } : {}),
     ...(now !== undefined ? { now } : {}),
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
     onSlotFreed: async (rootId) => {
@@ -225,7 +265,10 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     workspace,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     ...(stateDir !== undefined ? { stateDir } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(opts.maxNameAttempts !== undefined ? { maxNameAttempts: opts.maxNameAttempts } : {}),
   });
   participantsRef = participants;
 
@@ -237,6 +280,9 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     mailbox,
     authority,
     catalog,
+    eventTypes,
+    methods,
+    catalogTiers,
     participants,
     watch,
     workspace,
@@ -357,35 +403,10 @@ export function ensureCoordinatorParticipant(
   if (existing !== null && (opts.cwd === undefined || existing.cwd === cwd)) return existing;
 
   const now = opts.now ?? (() => Date.now());
-  const ts = now();
-  const id = opts.rootId ?? newParticipantId();
-  const participant: Participant = {
-    id,
-    address: participantAddress(id),
-    rootId: id,
-    parentId: null,
-    depth: 0,
-    role: 'coordinator',
-    sessionId: null,
-    adapterId: null,
-    model: null,
+  return createRootCoordinator(service.store, {
+    id: opts.rootId ?? newParticipantId(),
     cwd,
-    state: 'running',
-    turnCount: 0,
-    createdAt: ts,
-    updatedAt: ts,
-  };
-  service.store.putParticipant(participant);
-  if (service.store.getRun(id) === null) {
-    service.store.putRun({
-      id,
-      originSessionId: null,
-      cwd,
-      state: 'active',
-      deadlineAt: null,
-      createdAt: ts,
-      updatedAt: ts,
-    });
-  }
-  return participant;
+    createdAt: now(),
+    run: {},
+  }).participant;
 }

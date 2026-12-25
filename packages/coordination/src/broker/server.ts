@@ -4,11 +4,14 @@
 
 import { createServer, type Server, type Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
-import { chmodSync, unlinkSync } from '@dirijen/platform/fs';
 import { Cause, Effect, Fiber } from 'effect';
+import { type CoordinationFsPort, defaultCoordinationFs } from '../io-ports.ts';
 import type { CoordService } from '../service.ts';
+import type { MethodRegistry } from './dispatch.ts';
 import { dispatchCoordRequest } from './dispatch.ts';
 import { MAX_FRAME_BYTES, parseTcpEndpoint } from './types.ts';
+
+export const DEFAULT_MAX_CONCURRENT_PER_SOCKET = 32;
 
 export interface CoordServerOptions {
   readonly service: CoordService;
@@ -17,6 +20,14 @@ export interface CoordServerOptions {
   readonly now?: () => number;
   readonly onActivity?: () => void;
   readonly activeConnectionsChanged?: (count: number) => void;
+  /** Optional method registry override; defaults to `service.methods`. */
+  readonly methods?: MethodRegistry;
+  /** Max request frame bytes accepted per socket. Default MAX_FRAME_BYTES (1 MiB). */
+  readonly maxFrameBytes?: number;
+  /** Max concurrently dispatched requests per connection. Default 32. */
+  readonly maxConcurrentPerSocket?: number;
+  /** Optional filesystem port override for socket cleanup/permissions; defaults to `defaultCoordinationFs`. */
+  readonly fs?: CoordinationFsPort;
 }
 
 export interface CoordServer {
@@ -28,6 +39,7 @@ export interface CoordServer {
 
 export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer> {
   const { service, endpoint } = opts;
+  const fs = opts.fs ?? defaultCoordinationFs;
   const transport = opts.transport ?? (endpoint.startsWith('/') ? 'unix' : 'pipe');
   const now = opts.now ?? (() => Date.now());
   const sockets = new Set<Socket>();
@@ -36,13 +48,17 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
 
   if (transport === 'unix') {
     try {
-      unlinkSync(endpoint);
+      fs.unlinkSync(endpoint);
     } catch {
       // No stale socket file (or it was not removable); listen will report real failures.
     }
   }
 
-  const MAX_CONCURRENT_PER_SOCKET = 32;
+  const maxFrameBytes = Math.max(1, Math.floor(opts.maxFrameBytes ?? MAX_FRAME_BYTES));
+  const maxConcurrentPerSocket = Math.max(
+    1,
+    Math.floor(opts.maxConcurrentPerSocket ?? DEFAULT_MAX_CONCURRENT_PER_SOCKET),
+  );
 
   const server: Server = createServer((socket) => {
     sockets.add(socket);
@@ -60,7 +76,7 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
     };
 
     const drainLines = (): void => {
-      while (inFlight < MAX_CONCURRENT_PER_SOCKET && pendingLines.length > 0 && !socket.destroyed) {
+      while (inFlight < maxConcurrentPerSocket && pendingLines.length > 0 && !socket.destroyed) {
         const nextLine = pendingLines.shift();
         if (nextLine === undefined) break;
         inFlight += 1;
@@ -91,34 +107,22 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
     socket.on('data', (chunk: Buffer | string) => {
       opts.onActivity?.();
       buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+      const rejectTooLarge = (): void => {
+        writeLine(
+          `${JSON.stringify({ id: '', kind: 'err', code: 'CAP_EXCEEDED', message: `request frame exceeds ${maxFrameBytes} bytes` })}\n`,
+        );
+        socket.destroy();
+      };
       for (;;) {
         const newline = buffer.indexOf('\n');
         if (newline < 0) {
-          if (Buffer.byteLength(buffer, 'utf8') > MAX_FRAME_BYTES) {
-            writeLine(
-              `${JSON.stringify({
-                id: '',
-                kind: 'err',
-                code: 'CAP_EXCEEDED',
-                message: `request frame exceeds ${MAX_FRAME_BYTES} bytes`,
-              })}\n`,
-            );
-            socket.destroy();
-          }
+          if (Buffer.byteLength(buffer, 'utf8') > maxFrameBytes) rejectTooLarge();
           break;
         }
         const rawLine = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (Buffer.byteLength(rawLine, 'utf8') > MAX_FRAME_BYTES) {
-          writeLine(
-            `${JSON.stringify({
-              id: '',
-              kind: 'err',
-              code: 'CAP_EXCEEDED',
-              message: `request frame exceeds ${MAX_FRAME_BYTES} bytes`,
-            })}\n`,
-          );
-          socket.destroy();
+        if (Buffer.byteLength(rawLine, 'utf8') > maxFrameBytes) {
+          rejectTooLarge();
           return;
         }
         const line = rawLine.trim();
@@ -173,7 +177,13 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
       typeof paramsRecord === 'object' && paramsRecord !== null && !Array.isArray(paramsRecord)
         ? (paramsRecord as Record<string, unknown>)
         : {};
-    const response = await dispatchCoordRequest(service, { id, auth, method, params }, now, signal);
+    const response = await dispatchCoordRequest(
+      service,
+      { id, auth, method, params },
+      now,
+      signal,
+      opts.methods,
+    );
     if (!socket.destroyed) socket.write(`${JSON.stringify(response)}\n`);
   };
 
@@ -186,7 +196,7 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
       server.off('error', onError);
       if (transport === 'unix') {
         try {
-          chmodSync(endpoint, 0o600);
+          fs.chmodSync(endpoint, 0o600);
         } catch {
           // Best-effort permissions; failure to chmod is surfaced by the host check.
         }

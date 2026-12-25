@@ -11,7 +11,14 @@ export {
   coordCallEffect,
   createCoordClient,
 } from './broker/client.ts';
-export { COORD_METHODS, dispatchCoordRequest } from './broker/dispatch.ts';
+export {
+  COORD_METHODS,
+  createMethodRegistry,
+  DEFAULT_METHOD_REGISTRY,
+  dispatchCoordRequest,
+  MethodRegistry,
+  type MethodRegistryOptions,
+} from './broker/dispatch.ts';
 export {
   type CoordServer,
   type CoordServerOptions,

@@ -127,4 +127,6 @@ export interface CoordStoreOptions {
   readonly driver?: SqlDriver;
   readonly readonly?: boolean;
   readonly retainEvents?: number;
+  /** Number of event writes between retention prune sweeps. Default 1000. */
+  readonly eventPruneInterval?: number;
 }

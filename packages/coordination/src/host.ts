@@ -7,22 +7,18 @@
  * environment variable instead.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { readJsonFileSync, writeJsonAtomic } from '@dirijen/platform';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from '@dirijen/platform/fs';
+import { isProcessAlive } from '@dirijen/platform';
 import { Cause, Clock, Context, Effect, Fiber } from 'effect';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
 import { type CoordHostDescriptor, parseCoordHostDescriptor } from './host-descriptor.ts';
+import {
+  type CoordinationFsPort,
+  defaultCoordinationFs,
+  defaultHostProcess,
+  type HostProcessPort,
+} from './io-ports.ts';
 import { type CoordService, ensureCoordinatorParticipant } from './service.ts';
 import { ALL_COORD_SCOPES, CoordError, type Participant } from './types.ts';
 
@@ -34,87 +30,120 @@ export interface CoordHostPaths {
   readonly socket: string;
 }
 
-export function coordHostPath(stateDir: string): string {
-  return join(resolve(stateDir), 'coord-host.json');
+export const coordHostPath = (stateDir: string): string => join(resolve(stateDir), 'coord-host.json');
+export const coordTokenPath = (stateDir: string): string => join(resolve(stateDir), 'coord.token');
+
+export const DEFAULT_PING_TIMEOUT_MS = 500;
+export const DEFAULT_MAX_SOCKET_PATH_BYTES = 100;
+export const DEFAULT_SOCKET_HASH_LENGTH = 12;
+
+export interface SocketPathOptions {
+  readonly maxSocketPathBytes?: number;
+  readonly hashLength?: number;
 }
 
-export function coordTokenPath(stateDir: string): string {
-  return join(resolve(stateDir), 'coord.token');
-}
-
-export function coordSocketPath(stateDir: string): string {
+export function coordSocketPath(
+  stateDir: string,
+  proc: HostProcessPort = defaultHostProcess,
+  options: SocketPathOptions = {},
+): string {
   const candidate = join(resolve(stateDir), 'coord.sock');
-  if (process.platform === 'win32') return candidate;
-  if (Buffer.byteLength(candidate, 'utf8') <= 100) return candidate;
-  const hash = createHash('sha256').update(resolve(stateDir)).digest('hex').slice(0, 12);
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
-  return join(tmpdir(), `dirijen-${uid}`, `coord-${hash}.sock`);
+  const maxSocketPathBytes = Math.max(
+    1,
+    Math.floor(options.maxSocketPathBytes ?? DEFAULT_MAX_SOCKET_PATH_BYTES),
+  );
+  const hashLength = Math.max(1, Math.floor(options.hashLength ?? DEFAULT_SOCKET_HASH_LENGTH));
+  if (proc.platform === 'win32') return candidate;
+  if (Buffer.byteLength(candidate, 'utf8') <= maxSocketPathBytes) return candidate;
+  const hash = createHash('sha256').update(resolve(stateDir)).digest('hex').slice(0, hashLength);
+  const uid = proc.getuid !== undefined ? proc.getuid() : 'user';
+  return join(proc.tmpdir(), `dirijen-${uid}`, `coord-${hash}.sock`);
 }
 
-export function coordHostPaths(stateDir: string): CoordHostPaths {
+export function coordHostPaths(
+  stateDir: string,
+  proc: HostProcessPort = defaultHostProcess,
+  options: SocketPathOptions = {},
+): CoordHostPaths {
   return {
     descriptor: coordHostPath(stateDir),
     token: coordTokenPath(stateDir),
-    socket: coordSocketPath(stateDir),
+    socket: coordSocketPath(stateDir, proc, options),
   };
 }
 
-export function readCoordHostDescriptor(stateDir: string): CoordHostDescriptor | null {
+export function readCoordHostDescriptor(
+  stateDir: string,
+  fs: CoordinationFsPort = defaultCoordinationFs,
+): CoordHostDescriptor | null {
   const path = coordHostPath(stateDir);
-  if (!existsSync(path)) return null;
+  if (!fs.existsSync(path)) return null;
   try {
-    return parseCoordHostDescriptor(readJsonFileSync(path));
+    return parseCoordHostDescriptor(fs.readJsonFileSync(path));
   } catch {
     return null;
   }
 }
 
-export function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+export function isPidAlive(pid: number, proc: HostProcessPort = defaultHostProcess): boolean {
+  if (proc === defaultHostProcess) return isProcessAlive(pid);
+  return isProcessAlive(pid, {
+    kill: (t, s) => proc.kill(t, s),
+    platform: proc.platform,
+    readProcStat: false,
+  });
 }
 
-export function readCoordToken(stateDir: string): string | null {
+export function readCoordToken(
+  stateDir: string,
+  fs: CoordinationFsPort = defaultCoordinationFs,
+): string | null {
   const path = coordTokenPath(stateDir);
-  if (!existsSync(path)) return null;
+  if (!fs.existsSync(path)) return null;
   try {
-    const token = readFileSync(path, 'utf8').trim();
+    const token = fs.readFileSync(path).trim();
     return token === '' ? null : token;
   } catch {
     return null;
   }
 }
 
-function writeSecureFile(path: string, contents: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(tmp, contents, { mode: 0o600 });
+function writeSecureFile(
+  path: string,
+  contents: string,
+  fs: CoordinationFsPort,
+  proc: HostProcessPort,
+): void {
+  fs.mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${proc.pid}.${proc.randomUUID()}.tmp`;
+  fs.writeFileSync(tmp, contents, { mode: 0o600 });
   try {
-    chmodSync(tmp, 0o600);
+    fs.chmodSync(tmp, 0o600);
   } catch {
     // Best-effort chmod for platforms where it is a no-op.
   }
-  renameSync(tmp, path);
+  fs.renameSync(tmp, path);
 }
 
-function unlinkIfOwned(path: string, checkOwner: () => boolean): void {
+function unlinkIfOwned(path: string, checkOwner: () => boolean, fs: CoordinationFsPort): void {
   try {
-    if (checkOwner()) unlinkSync(path);
+    if (checkOwner()) fs.unlinkSync(path);
   } catch {
     // Missing or already removed is fine.
   }
 }
 
-export async function pingCoordHost(stateDir: string, timeoutMs = 500): Promise<boolean> {
-  const descriptor = readCoordHostDescriptor(stateDir);
-  const token = readCoordToken(stateDir);
+export async function pingCoordHost(
+  stateDir: string,
+  timeoutMs = DEFAULT_PING_TIMEOUT_MS,
+  io: { readonly fs?: CoordinationFsPort; readonly proc?: HostProcessPort } = {},
+): Promise<boolean> {
+  const fs = io.fs ?? defaultCoordinationFs;
+  const proc = io.proc ?? defaultHostProcess;
+  const descriptor = readCoordHostDescriptor(stateDir, fs);
+  const token = readCoordToken(stateDir, fs);
   if (descriptor === null || token === null) return false;
-  if (!isPidAlive(descriptor.pid)) return false;
+  if (!isPidAlive(descriptor.pid, proc)) return false;
   try {
     const client = createCoordClient({
       endpoint: descriptor.endpoint,
@@ -140,6 +169,10 @@ export interface StartCoordHostOptions {
   readonly now?: () => number;
   /** Optional Effect clock; tests use TestClock. */
   readonly clock?: Clock.Clock;
+  readonly fs?: CoordinationFsPort;
+  readonly proc?: HostProcessPort;
+  readonly maxSocketPathBytes?: number;
+  readonly socketHashLength?: number;
 }
 
 export interface CoordHost {
@@ -153,11 +186,16 @@ export interface CoordHost {
 
 export async function startCoordHost(opts: StartCoordHostOptions): Promise<CoordHost> {
   const { service, stateDir } = opts;
-  const paths = coordHostPaths(stateDir);
-  mkdirSync(dirname(paths.socket), { recursive: true, mode: 0o700 });
+  const fs = opts.fs ?? defaultCoordinationFs;
+  const proc = opts.proc ?? defaultHostProcess;
+  const paths = coordHostPaths(stateDir, proc, {
+    ...(opts.maxSocketPathBytes !== undefined ? { maxSocketPathBytes: opts.maxSocketPathBytes } : {}),
+    ...(opts.socketHashLength !== undefined ? { hashLength: opts.socketHashLength } : {}),
+  });
+  fs.mkdirSync(dirname(paths.socket), { recursive: true, mode: 0o700 });
   if (paths.socket !== join(resolve(stateDir), 'coord.sock')) {
     try {
-      chmodSync(dirname(paths.socket), 0o700);
+      fs.chmodSync(dirname(paths.socket), 0o700);
     } catch {
       // Best-effort permissions.
     }
@@ -175,7 +213,7 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
     scopes: ALL_COORD_SCOPES,
   });
 
-  const transport: CoordHostDescriptor['transport'] = process.platform === 'win32' ? 'pipe' : 'unix';
+  const transport: CoordHostDescriptor['transport'] = proc.platform === 'win32' ? 'pipe' : 'unix';
   const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
   const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
     effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
@@ -230,6 +268,7 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
     service,
     endpoint: paths.socket,
     transport,
+    fs,
     onActivity: scheduleIdleCheck,
     activeConnectionsChanged: scheduleIdleCheck,
     ...(opts.now !== undefined ? { now: opts.now } : {}),
@@ -240,15 +279,15 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
 
   const descriptor: CoordHostDescriptor = {
     version: 1,
-    pid: process.pid,
+    pid: proc.pid,
     mode: opts.mode,
     transport,
     endpoint: server.endpoint,
     startedAt: (opts.now ?? (() => Date.now()))(),
     ...(opts.webUrl !== undefined ? { webUrl: opts.webUrl } : {}),
   };
-  writeSecureFile(paths.token, `${issued.token}\n`);
-  await writeJsonAtomic(paths.descriptor, descriptor);
+  writeSecureFile(paths.token, `${issued.token}\n`, fs, proc);
+  await fs.writeJsonAtomic(paths.descriptor, descriptor);
 
   return {
     descriptor,
@@ -265,20 +304,20 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
         await Effect.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
       }
       await server.close();
-      const ownsFiles = () => readCoordHostDescriptor(stateDir)?.pid === process.pid;
+      const ownsFiles = () => readCoordHostDescriptor(stateDir, fs)?.pid === proc.pid;
       const owned = ownsFiles();
       if (!owned) return;
-      unlinkIfOwned(paths.descriptor, () => true);
-      unlinkIfOwned(paths.token, () => true);
+      unlinkIfOwned(paths.descriptor, () => true, fs);
+      unlinkIfOwned(paths.token, () => true, fs);
       if (transport === 'unix') {
-        unlinkIfOwned(paths.socket, () => true);
+        unlinkIfOwned(paths.socket, () => true, fs);
       }
     },
   };
 }
 
-export function requireCoordToken(stateDir: string): string {
-  const token = readCoordToken(stateDir);
+export function requireCoordToken(stateDir: string, fs: CoordinationFsPort = defaultCoordinationFs): string {
+  const token = readCoordToken(stateDir, fs);
   if (token === null) {
     throw new CoordError(
       'UNAUTHORISED',

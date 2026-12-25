@@ -2,15 +2,17 @@
  * MODELED — mirrors the settle/timeout/attention/cancel-cascade rules in
  * `packages/coordination/src/watch.ts` (`finalizeSettlement`,
  * `scheduleImplicitSettle`, `armTimeout`, `pauseTimeout`, `resumeTimeout`,
- * `markFailed`, `cascadeChildrenOnFailure`, `recordReport`) and the relevant
- * stream handlers in `packages/coordination/src/watch/handlers.ts`
- * (`turn.completed`, `prompt.submitted`, `prompt.queued`, `error`,
- * `permission.request`, `attention.answered/expired`,
- * `session.closed/deleted`). Direct import is blocked: `watch.ts` imports
- * `ids.ts` (`node:crypto`) and `effect`, and the module depends on Effect
- * clocks/fibers, the SQL store and the live runtime stream, so those rules are
- * replicated here; pure `participant-fsm.ts` predicates are imported directly
- * below.
+ * `markFailed`, `recordReport`) and the relevant stream handlers in
+ * `packages/coordination/src/watch/handlers.ts` (`turn.completed`,
+ * `prompt.submitted`, `prompt.queued`, `error`, `permission.request`,
+ * `attention.answered/expired`, `session.closed/deleted`). `watch.ts` and
+ * `handlers.ts` now delegate every termination/settlement transaction to the
+ * unified pipeline in `src/settlement.ts` (directly exercised by
+ * `settlement.tla.ts`), while this model keeps the watch-level timer/attention
+ * guards explicit. Direct import of `watch.ts` is blocked: it imports `ids.ts`
+ * (`node:crypto`) and `effect`, and the module depends on Effect clocks/fibers,
+ * the SQL store and the live runtime stream, so those rules are replicated
+ * here; pure `participant-fsm.ts` predicates are imported directly below.
  *
  * State: `closed`, `pState`, `reportSource`, `autoSettle`, `isRoot`,
  * `askKind`, `queuedPrompts`, `childState`, `timeoutArmed`, `timeoutPaused`.

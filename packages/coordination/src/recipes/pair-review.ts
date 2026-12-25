@@ -1,7 +1,17 @@
 import { isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CostTier, IntegrateStrategy, Participant } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  createRecipeDeadline,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
+
+export const DEFAULT_PAIR_REVIEW_PATCH_CHARS = 4_000;
 
 export interface PairReviewInput {
   readonly cwd: string;
@@ -10,6 +20,10 @@ export interface PairReviewInput {
   readonly maxRounds?: number;
   readonly integrateStrategy?: IntegrateStrategy;
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
+  /** Truncation cap for the patch embedded in the reviewer brief. Default 4000. */
+  readonly patchMaxChars?: number;
 }
 
 export interface PairReviewResult {
@@ -21,16 +35,16 @@ export interface PairReviewResult {
 }
 
 export async function runPairReview(ports: RecipePorts, input: PairReviewInput): Promise<PairReviewResult> {
-  const run =
-    ports.runs !== undefined
-      ? await ports.runs.create({
-          cwd: input.cwd,
-          kind: 'pair-review',
-          title: input.task.slice(0, 120),
-        })
-      : undefined;
+  const now = recipeNow(input);
+  const { ownedRunId: runId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'pair-review',
+    title: input.task.slice(0, 120),
+    attachFallback: false,
+  });
   const maxRounds = Math.max(1, input.maxRounds ?? 1);
-  const timeoutMs = input.timeoutMs ?? 5_000;
+  const timeoutMs = input.timeoutMs ?? RECIPE_DEFAULT_TIMEOUTS.pairReview;
+  const patchMaxChars = Math.max(0, Math.floor(input.patchMaxChars ?? DEFAULT_PAIR_REVIEW_PATCH_CHARS));
   const spawned: Participant[] = [];
 
   try {
@@ -41,7 +55,7 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
       },
       ...(input.maxCostTier !== undefined ? { maxCostTier: input.maxCostTier } : {}),
       cwd: input.cwd,
-      ...(run !== undefined ? { rootId: run.id } : {}),
+      ...(runId !== undefined ? { rootId: runId } : {}),
       role: 'implementer',
       name: 'coder',
       workspaceMode: 'isolated',
@@ -51,20 +65,19 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
 
     const waitUntilTerminal = async (subject: Participant, label: string): Promise<Participant> => {
       let cursor = await ports.journal.head();
-      const deadline = Date.now() + timeoutMs;
+      const deadline = createRecipeDeadline(now, timeoutMs, input.deadlineAt);
       for (;;) {
         const current = await ports.participants.get(subject.id);
         if (current && isTerminalParticipantState(current.state)) return current;
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) throw new Error(`pair-review ${label} timed out`);
-        const res = await ports.wait.wait({
-          afterSeq: cursor,
-          rootId: subject.rootId,
-          subjectId: subject.id,
-          timeoutMs: remaining,
-        });
+        const res = await waitWithinDeadline(deadline, `pair-review ${label} timed out`, (remaining) =>
+          ports.wait.wait({
+            afterSeq: cursor,
+            rootId: subject.rootId,
+            subjectId: subject.id,
+            timeoutMs: remaining,
+          }),
+        );
         cursor = res.headSeq;
-        if (!res.settled) throw new Error(`pair-review ${label} timed out`);
       }
     };
 
@@ -100,7 +113,7 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
           `You have sibling diff access: \`dirijen agent diff ${coder.id}\`.`,
           `Store verdict in run state: \`dirijen agent state put pair:verdict:round-${round} --value '{"approved":true,"notes":"..."}'\`.`,
           diffResult.stat ? `Diff stat:\n${diffResult.stat}` : '',
-          diffResult.patch ? `Patch:\n${diffResult.patch.slice(0, 4000)}` : '',
+          diffResult.patch ? `Patch:\n${diffResult.patch.slice(0, patchMaxChars)}` : '',
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -139,13 +152,11 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
         await ports.workspace.integrate(coder.workspace, { strategy });
       }
     }
-    if (run !== undefined && ports.runs !== undefined) {
-      await ports.runs.close(run.id, approved ? 'completed' : 'failed');
-    }
+    await closeRecipeRun(ports, runId, approved ? 'completed' : 'failed');
 
     return { coder, reviewer, rounds: roundsRun, approved, diffStat };
   } catch (error) {
-    await cleanupRecipeFailure(ports, run?.id, spawned, 'pair-review_aborted');
+    await cleanupRecipeFailure(ports, runId, spawned, 'pair-review_aborted');
     throw error;
   }
 }

@@ -16,6 +16,30 @@ export interface WatchService extends WatchPort {
   close(): Promise<void>;
 }
 
+/** Named watcher thresholds, overridable per service. */
+export interface WatchLimits {
+  /** Max characters buffered from assistant deltas for implicit summaries. */
+  readonly textBufferMaxChars: number;
+  /** Debounce before reconciling a lagged runtime event stream (ms). */
+  readonly lagReconcileDelayMs: number;
+  /** Timeout for releasing an event iterator on shutdown (ms). */
+  readonly iteratorCleanupTimeoutMs: number;
+  /** Max characters of implicit summary harvested from a finished turn. */
+  readonly summaryMaxChars: number;
+  /** Tail size when scanning for an existing attention.resolved event. */
+  readonly attentionLookbackLimit: number;
+}
+
+export const DEFAULT_SETTLE_DELAY_MS = 250;
+
+export const DEFAULT_WATCH_LIMITS: WatchLimits = Object.freeze({
+  textBufferMaxChars: 4_000,
+  lagReconcileDelayMs: 25,
+  iteratorCleanupTimeoutMs: 100,
+  summaryMaxChars: 2_000,
+  attentionLookbackLimit: 200,
+});
+
 export interface WatchOptions {
   readonly store: CoordStore;
   readonly journal: JournalService;
@@ -29,6 +53,35 @@ export interface WatchOptions {
   readonly clock?: Clock.Clock | undefined;
   readonly onSlotFreed?: (rootId: ParticipantId) => Promise<void>;
   readonly onAttentionRequested?: (participant: Participant, request: AttentionRequest) => Promise<void>;
+  /** Named buffer/debounce/cleanup thresholds. */
+  readonly limits?: Partial<WatchLimits>;
+  readonly textBufferMaxChars?: number;
+  readonly lagReconcileDelayMs?: number;
+  readonly iteratorCleanupTimeoutMs?: number;
+  readonly summaryMaxChars?: number;
+  readonly attentionLookbackLimit?: number;
 }
 
-export const DEFAULT_SETTLE_DELAY_MS = 250;
+export function resolveWatchLimits(
+  opts: Pick<
+    WatchOptions,
+    | 'limits'
+    | 'textBufferMaxChars'
+    | 'lagReconcileDelayMs'
+    | 'iteratorCleanupTimeoutMs'
+    | 'summaryMaxChars'
+    | 'attentionLookbackLimit'
+  > = {},
+): WatchLimits {
+  const base = { ...DEFAULT_WATCH_LIMITS, ...(opts.limits ?? {}) };
+  return {
+    textBufferMaxChars: Math.max(1, Math.floor(opts.textBufferMaxChars ?? base.textBufferMaxChars)),
+    lagReconcileDelayMs: Math.max(0, opts.lagReconcileDelayMs ?? base.lagReconcileDelayMs),
+    iteratorCleanupTimeoutMs: Math.max(0, opts.iteratorCleanupTimeoutMs ?? base.iteratorCleanupTimeoutMs),
+    summaryMaxChars: Math.max(1, Math.floor(opts.summaryMaxChars ?? base.summaryMaxChars)),
+    attentionLookbackLimit: Math.max(
+      1,
+      Math.floor(opts.attentionLookbackLimit ?? base.attentionLookbackLimit),
+    ),
+  };
+}

@@ -8,7 +8,7 @@
  */
 
 import { Cause, Clock, Context, Deferred, Duration, Effect, type Fiber } from 'effect';
-import { assertEventType } from './events.ts';
+import { EventTypeRegistry } from './events.ts';
 import type { CoordStore } from './store.ts';
 import type {
   CoordEvent,
@@ -29,6 +29,8 @@ export interface JournalOptions {
   readonly now?: () => number;
   /** Optional Effect clock; tests use TestClock. */
   readonly clock?: Clock.Clock;
+  /** Injectable event-type registry; defaults to a fresh built-in registry. */
+  readonly eventTypes?: EventTypeRegistry;
 }
 
 interface Waiter {
@@ -112,6 +114,7 @@ function isBarrierSatisfied(
 export function createJournal(opts: JournalOptions): JournalService {
   const { store } = opts;
   const now = opts.now ?? (() => Date.now());
+  const eventTypes = opts.eventTypes ?? new EventTypeRegistry();
   const waiters = new Set<Waiter>();
   const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
   const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
@@ -261,7 +264,7 @@ export function createJournal(opts: JournalOptions): JournalService {
 
   return {
     async append(input) {
-      assertEventType(input.type);
+      eventTypes.assertEventType(input.type);
       const event = store.appendEvent({
         type: input.type,
         ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),

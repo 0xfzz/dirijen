@@ -4,7 +4,7 @@
 
 import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
-import { asRow, number, parseMessage } from './rows.ts';
+import { parseCountRow, parseMessage } from './rows.ts';
 
 export type CoordMessagesStore = Pick<
   CoordStore,
@@ -56,12 +56,12 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
       const row = db
         .prepare('SELECT * FROM coord_messages WHERE root_id = ? AND idempotency_key = ? LIMIT 1')
         .get(rootId, idempotencyKey);
-      return row === undefined ? null : parseMessage(asRow(row));
+      return row === undefined ? null : parseMessage(row);
     },
 
     getMessage(id) {
       const row = db.prepare('SELECT * FROM coord_messages WHERE id = ?').get(id);
-      return row === undefined ? null : parseMessage(asRow(row));
+      return row === undefined ? null : parseMessage(row);
     },
 
     listMessages(filter = {}) {
@@ -104,14 +104,13 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
       const rows = db
         .prepare(`SELECT * FROM coord_messages${where} ORDER BY seq ASC${limit}`)
         .all(...params) as unknown[];
-      return rows.map((row) => parseMessage(asRow(row)));
+      return rows.map((row) => parseMessage(row));
     },
 
     countMessagesByRoot(rootId) {
-      const row = asRow(
+      return parseCountRow(
         db.prepare('SELECT COUNT(*) AS cnt FROM coord_messages WHERE root_id = ?').get(rootId),
       );
-      return number(row['cnt']);
     },
 
     markMessagesDelivered(ids, recipient) {

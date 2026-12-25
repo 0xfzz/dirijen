@@ -4,7 +4,7 @@
 
 import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
-import { asRow, parseWorkspaceRow } from './rows.ts';
+import { parseWorkspaceRow } from './rows.ts';
 
 export type CoordWorkspacesStore = Pick<
   CoordStore,
@@ -40,7 +40,7 @@ export function createWorkspacesStore(ctx: CoordStoreContext): CoordWorkspacesSt
       const row = db
         .prepare('SELECT * FROM coord_workspaces WHERE participant_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(participantId);
-      return row === undefined ? null : parseWorkspaceRow(asRow(row));
+      return row === undefined ? null : parseWorkspaceRow(row);
     },
 
     markWorkspaceIntegrated(id, integratedAt) {

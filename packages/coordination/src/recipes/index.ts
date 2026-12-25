@@ -6,7 +6,18 @@ export {
   type OrchestratorTask,
   runOrchestrator,
 } from './orchestrator.ts';
-export { type PairReviewInput, type PairReviewResult, runPairReview } from './pair-review.ts';
+export {
+  DEFAULT_PAIR_REVIEW_PATCH_CHARS,
+  type PairReviewInput,
+  type PairReviewResult,
+  runPairReview,
+} from './pair-review.ts';
+export {
+  RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeDeadline,
+  type RecipeDeadlineInput,
+  resolveRecipeDeadline,
+} from './run-context.ts';
 export { runBlackboardSwarm, type SwarmInput, type SwarmResult, type SwarmTask } from './swarm.ts';
 export type { RecipePorts } from './types.ts';
 export {

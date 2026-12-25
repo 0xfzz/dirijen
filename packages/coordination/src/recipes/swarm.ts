@@ -2,6 +2,14 @@ import { channelAddress } from '../address.ts';
 import { isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CatalogMatchInput, CostTier, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
+import {
+  closeRecipeRun,
+  RECIPE_DEFAULT_TIMEOUTS,
+  recipeNow,
+  resolveRecipeDeadline,
+  startRecipeRun,
+  waitWithinDeadline,
+} from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export interface SwarmTask {
@@ -17,6 +25,8 @@ export interface SwarmInput {
   readonly maxCostTier?: CostTier;
   readonly match?: CatalogMatchInput;
   readonly timeoutMs?: number;
+  readonly deadlineAt?: number;
+  readonly now?: () => number;
 }
 
 export interface SwarmResult {
@@ -34,15 +44,12 @@ export interface SwarmResult {
  *    `swarm:claim:<taskId>`) and record results in `swarm:result:<taskId>`.
  */
 export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput): Promise<SwarmResult> {
-  const run =
-    ports.runs !== undefined
-      ? await ports.runs.create({
-          cwd: input.cwd,
-          kind: 'swarm',
-          title: `Swarm (${input.tasks.length} tasks)`,
-        })
-      : await ports.participants.attach({ cwd: input.cwd, role: 'coordinator' });
-  const rootId = 'rootId' in run ? run.rootId : run.id;
+  const now = recipeNow(input);
+  const { rootId } = await startRecipeRun(ports, {
+    cwd: input.cwd,
+    kind: 'swarm',
+    title: `Swarm (${input.tasks.length} tasks)`,
+  });
   const channel = channelAddress('swarm-board');
 
   const workers: Participant[] = [];
@@ -75,7 +82,7 @@ export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput):
     }
 
     const workerIds = workers.map((w) => w.id);
-    const deadline = Date.now() + (input.timeoutMs ?? 10_000);
+    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.swarm);
     let cursor = await ports.journal.head();
 
     for (;;) {
@@ -87,26 +94,24 @@ export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput):
             claims[entry.key.slice('swarm:claim:'.length)] = entry.value;
           }
         }
-        if (ports.runs !== undefined) {
-          await ports.runs.close(
-            rootId,
-            current.some((p) => p.state !== 'completed') ? 'failed' : 'completed',
-          );
-        }
+        await closeRecipeRun(
+          ports,
+          rootId,
+          current.some((p) => p.state !== 'completed') ? 'failed' : 'completed',
+        );
         return { rootId, channel, workers: current, claims };
       }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('swarm timed out waiting for workers');
-      const waitRes = await ports.wait.wait({
-        afterSeq: cursor,
-        rootId,
-        types: ['participant.settled'],
-        subjectIds: workerIds,
-        mode: 'any',
-        timeoutMs: remaining,
-      });
+      const waitRes = await waitWithinDeadline(deadline, 'swarm timed out waiting for workers', (remaining) =>
+        ports.wait.wait({
+          afterSeq: cursor,
+          rootId,
+          types: ['participant.settled'],
+          subjectIds: workerIds,
+          mode: 'any',
+          timeoutMs: remaining,
+        }),
+      );
       cursor = waitRes.headSeq;
-      if (!waitRes.settled) throw new Error('swarm timed out waiting for workers');
     }
   } catch (error) {
     await cleanupRecipeFailure(ports, rootId, workers, 'swarm_aborted');

@@ -54,7 +54,8 @@ type StateStoreCase =
   | 'delete_conflict'
   | 'delete_hook_cancel'
   | 'invalid_key_put'
-  | 'invalid_delete_expectation';
+  | 'invalid_delete_expectation'
+  | 'malformed_json';
 
 let exists = false;
 let version = 0;
@@ -143,8 +144,9 @@ const makeStateDb = (table: Map<string, FakeRow>): SqlDatabase => ({
 const makeSqlAggregate = (table: Map<string, FakeRow>) =>
   createSqlStateStore({
     db: makeStateDb(table),
-    readOnly: false,
+    readonly: false,
     transaction: <T>(fn: () => T): T => fn(),
+    readSnapshot: <T>(fn: () => T): T => fn(),
     ensureSidecarPerms: () => {},
   });
 
@@ -366,6 +368,25 @@ const evaluate = async (id: StateStoreCase): Promise<boolean> => {
       (await throwsCode(() => stateStore.put(rootId, 'bad\nkey', { n: 1 }), 'INVALID_STATE')) &&
       appends.length === 0
     );
+  }
+  if (id === 'malformed_json') {
+    const table = new Map<string, FakeRow>();
+    table.set('r1:k1', {
+      root_id: 'r1',
+      key: 'k1',
+      value_json: '{bad',
+      version: 1,
+      updated_by: 'agent:r1',
+      updated_at: 1,
+    });
+    const aggregate = makeSqlAggregate(table);
+    let threw = false;
+    try {
+      aggregate.getStateEntry(rootId, 'k1');
+    } catch (error) {
+      threw = error instanceof CoordError && error.code === 'INVALID_STATE';
+    }
+    return threw;
   }
   const { stateStore, appends } = makeWrapper(undefined);
   return (

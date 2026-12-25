@@ -14,13 +14,20 @@ import {
 } from '../errors.ts';
 import { CoordError } from '../types.ts';
 import { parseResponseLine } from './client-framing.ts';
-import { type CoordRequestFrame, type CoordResponseFrame, parseTcpEndpoint } from './types.ts';
+import {
+  type CoordRequestFrame,
+  type CoordResponseFrame,
+  MAX_FRAME_BYTES,
+  parseTcpEndpoint,
+} from './types.ts';
 
 export interface CoordClientOptions {
   readonly endpoint: string;
   readonly transport?: 'unix' | 'pipe' | 'tcp';
   readonly token: string;
   readonly timeoutMs?: number;
+  /** Max response frame bytes buffered before failing. Default MAX_FRAME_BYTES. */
+  readonly maxFrameBytes?: number;
 }
 
 export interface CoordClient {
@@ -39,6 +46,7 @@ export function coordCallEffect(
   params: Record<string, unknown> = {},
 ): Effect.Effect<CoordResponseFrame, BrokerClientFailure> {
   const transport = opts.transport ?? (opts.endpoint.startsWith('/') ? 'unix' : 'pipe');
+  const maxFrameBytes = Math.max(1, Math.floor(opts.maxFrameBytes ?? MAX_FRAME_BYTES));
   let connected = false;
   const acquireSocket = Effect.acquireRelease(
     Effect.callback<Socket, BrokerConnectError>((resume) => {
@@ -90,9 +98,29 @@ export function coordCallEffect(
         buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
         for (;;) {
           const newline = buffer.indexOf('\n');
-          if (newline < 0) break;
-          const line = buffer.slice(0, newline).trim();
+          if (newline < 0) {
+            if (Buffer.byteLength(buffer, 'utf8') > maxFrameBytes) {
+              resume(
+                Effect.fail(
+                  new BrokerProtocolError({
+                    reason: `response frame exceeds ${maxFrameBytes} bytes`,
+                  }),
+                ),
+              );
+            }
+            break;
+          }
+          const rawLine = buffer.slice(0, newline);
           buffer = buffer.slice(newline + 1);
+          if (Buffer.byteLength(rawLine, 'utf8') > maxFrameBytes) {
+            resume(
+              Effect.fail(
+                new BrokerProtocolError({ reason: `response frame exceeds ${maxFrameBytes} bytes` }),
+              ),
+            );
+            return;
+          }
+          const line = rawLine.trim();
           if (line === '') continue;
           const parsed = parseResponseLine(line, id);
           if (parsed.kind === 'skip') continue;

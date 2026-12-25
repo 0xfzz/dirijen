@@ -41,7 +41,14 @@ export interface AttentionBridgeOptions {
   readonly delegationPolicy?: EscalationPolicy;
   readonly onEscalated?: (message: CoordMessage, eventSeq?: number) => void;
   readonly now?: () => number;
+  /** Max detail characters stored in the escalation event. Default 1000. */
+  readonly maxDetailChars?: number;
+  /** Tail size scanned for an existing attention.resolved event. Default 200. */
+  readonly resolvedLookbackLimit?: number;
 }
+
+export const DEFAULT_ATTENTION_DETAIL_MAX_CHARS = 1000;
+export const DEFAULT_ATTENTION_RESOLVED_LOOKBACK = 200;
 
 /**
  * Composes the mailbox body for an escalation while avoiding repeated text when
@@ -83,6 +90,11 @@ export function createAttentionBridge(opts: AttentionBridgeOptions): AttentionBr
   const { store, journal, mailbox, dirijen, hooks, onEscalated } = opts;
   const delegationPolicy = opts.delegationPolicy ?? DEFAULT_ESCALATION_DELEGATION_POLICY;
   const now = opts.now ?? (() => Date.now());
+  const maxDetailChars = Math.max(1, Math.floor(opts.maxDetailChars ?? DEFAULT_ATTENTION_DETAIL_MAX_CHARS));
+  const resolvedLookbackLimit = Math.max(
+    1,
+    Math.floor(opts.resolvedLookbackLimit ?? DEFAULT_ATTENTION_RESOLVED_LOOKBACK),
+  );
 
   const escalate: AttentionBridgePort['escalate'] = async (
     participantId: ParticipantId,
@@ -149,7 +161,12 @@ export function createAttentionBridge(opts: AttentionBridgeOptions): AttentionBr
         behaviour: request.behaviour ?? 'blocking',
         title: request.title,
         ...(request.detail !== undefined
-          ? { detail: request.detail.length > 1000 ? `${request.detail.slice(0, 999)}…` : request.detail }
+          ? {
+              detail:
+                request.detail.length > maxDetailChars
+                  ? `${request.detail.slice(0, maxDetailChars - 1)}…`
+                  : request.detail,
+            }
           : {}),
         ...(request.options !== undefined
           ? {
@@ -234,7 +251,12 @@ export function createAttentionBridge(opts: AttentionBridgeOptions): AttentionBr
         { skipIfTerminal: true },
       );
       const existingResolved = store
-        .readEvents({ rootId: participant.rootId, types: ['attention.resolved'], tail: true, limit: 200 })
+        .readEvents({
+          rootId: participant.rootId,
+          types: ['attention.resolved'],
+          tail: true,
+          limit: resolvedLookbackLimit,
+        })
         .events.some(
           (event) =>
             event.data['requestId'] === requestId ||

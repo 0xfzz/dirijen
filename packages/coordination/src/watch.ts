@@ -8,27 +8,38 @@
  */
 
 import type { AttentionOutcome } from '@dirijen/protocol';
-import { errorMessage } from '@dirijen/protocol';
 import { Cause, Clock, Context, Duration, Effect, Exit, FiberMap, FiberSet, Option, Scope } from 'effect';
 import { attentionOutcomeSummary } from './attention.ts';
 import { participantAddress } from './ids.ts';
 import { hasActiveChildren } from './parent-wake.ts';
 import {
   assertParticipantTransition,
-  isActiveWorkerSlot,
   isRootCoordinator,
   isTerminalParticipantState,
   transitionParticipant,
 } from './participant-fsm.ts';
+import { type SettlementDeps, settleParticipant } from './settlement.ts';
 import { CoordError, type Participant, type ParticipantId, type ParticipantReport } from './types.ts';
-import { DEFAULT_SETTLE_DELAY_MS, type WatchOptions, type WatchService } from './watch/contracts.ts';
+import {
+  DEFAULT_SETTLE_DELAY_MS,
+  resolveWatchLimits,
+  type WatchOptions,
+  type WatchService,
+} from './watch/contracts.ts';
 import { createWatchHandlers } from './watch/handlers.ts';
 
 export type { WatchOptions, WatchService } from './watch/contracts.ts';
+export {
+  DEFAULT_SETTLE_DELAY_MS,
+  DEFAULT_WATCH_LIMITS,
+  resolveWatchLimits,
+  type WatchLimits,
+} from './watch/contracts.ts';
 
 export function createWatch(opts: WatchOptions): WatchService {
-  const { store, journal, mailbox, dirijen, hooks } = opts;
+  const { store, journal, mailbox, dirijen, hooks, parentWake } = opts;
   const settleDelayMs = opts.settleDelayMs ?? DEFAULT_SETTLE_DELAY_MS;
+  const limits = resolveWatchLimits(opts);
   const clock = opts.clock;
   const now = opts.now ?? (clock !== undefined ? () => clock.currentTimeMillisUnsafe() : () => Date.now());
 
@@ -50,9 +61,11 @@ export function createWatch(opts: WatchOptions): WatchService {
   const textBuffers = new Map<string, string>();
   const queuedCounts = new Map<string, number>();
 
-  let subscriptionRunning = false;
-  let lagReconcileInFlight: Promise<void> | null = null;
-  let lagTimerArmed = false;
+  const subscription = {
+    running: false,
+    lagReconcileInFlight: null as Promise<void> | null,
+    lagTimerArmed: false,
+  };
   let closed = false;
 
   const runTask = (label: string, body: () => Promise<unknown>): void => {
@@ -132,63 +145,22 @@ export function createWatch(opts: WatchOptions): WatchService {
     armTimeout(participantId, remaining);
   };
 
-  const expireParticipantAsks = async (participant: Participant): Promise<void> => {
-    const pending = store.listMessages({
-      from: participant.address,
-      rootId: participant.rootId,
-      status: ['pending', 'delivered'],
-      kind: ['question', 'escalation'],
-    });
-    for (const msg of pending) {
-      await mailbox.expire(msg.id);
-    }
-  };
-
-  const wakeParentOnSettlement = (participant: Participant, summaryLine: string, eventSeq?: number): void => {
-    if (participant.wakeParentOnEvent === false || participant.parentId === null) return;
-    const parent = store.getParticipant(participant.parentId);
-    if (parent === null) return;
-    opts.parentWake?.wakeForParticipant(parent, summaryLine, eventSeq);
-  };
-
-  const cascadeChildrenOnFailure = async (parent: Participant, reason: string): Promise<void> => {
-    const children = store.listParticipants({ rootId: parent.rootId, parentId: parent.id });
-    for (const child of children) {
-      if (isTerminalParticipantState(child.state)) continue;
-      if (dirijen && child.sessionId !== null) {
-        try {
-          await dirijen.sessions.interrupt(child.sessionId);
-        } catch (error) {
-          // Best effort: the child may already be idle, but record why.
-          console.warn(`[dirijen] cascade interrupt of '${child.id}' failed: ${errorMessage(error)}`);
-        }
-      }
-      await expireParticipantAsks(child);
-      const tx = transitionParticipant(
-        store,
-        child.id,
-        'cancelled',
-        () => ({ error: reason, updatedAt: now() }),
-        { skipIfTerminal: true },
-      );
-      if (tx === null) continue;
-      store.setQueuedBrief(child.id, null);
-      evictParticipant(child.id, child.sessionId);
-      await journal.append({
-        type: 'participant.cancelled',
-        rootId: child.rootId,
-        subjectId: child.id,
-        data: { participantId: child.id, reason },
-      });
-      await journal.append({
-        type: 'participant.settled',
-        rootId: child.rootId,
-        subjectId: child.id,
-        data: { participantId: child.id, state: 'cancelled', outcome: 'failed', reason },
-      });
-      await hooks?.onSettled?.({ participant: tx.updated, source: 'error' });
-      await cascadeChildrenOnFailure(tx.updated, reason);
-    }
+  const settlementDeps: SettlementDeps = {
+    store,
+    journal,
+    mailbox,
+    ...(hooks !== undefined ? { hooks } : {}),
+    ...(parentWake !== undefined ? { parentWake } : {}),
+    ...(dirijen !== undefined ? { dirijen } : {}),
+    now,
+    isClosed: () => closed,
+    evictParticipant,
+    clearParticipantTimers: (participantId) => {
+      clearSettleTimer(participantId);
+      clearTimeoutTimer(participantId);
+    },
+    ...(opts.onSlotFreed !== undefined ? { onSlotFreed: opts.onSlotFreed } : {}),
+    warn: (message) => console.warn(message),
   };
 
   const markFailed = async (
@@ -196,56 +168,32 @@ export function createWatch(opts: WatchOptions): WatchService {
     message: string,
     reason?: string,
   ): Promise<Participant | null> => {
-    evictParticipant(participantId);
-    const snapshot = store.getParticipant(participantId);
-    if (!snapshot || isTerminalParticipantState(snapshot.state)) return null;
-    await expireParticipantAsks(snapshot);
-    if (closed) return null;
-    const tx = transitionParticipant(
-      store,
+    return settleParticipant(settlementDeps, {
       participantId,
-      'failed',
-      () => ({ error: message, updatedAt: now() }),
-      { skipIfTerminal: true },
-    );
-    if (tx === null) return null;
-    const failed = tx.updated;
-    evictParticipant(failed.id, failed.sessionId);
-    await journal.append({
-      type: 'participant.turn.failed',
-      rootId: failed.rootId,
-      subjectId: failed.id,
-      data: {
-        participantId: failed.id,
-        ...(reason !== undefined ? { reason } : {}),
-        message,
+      nextState: 'failed',
+      transform: () => ({ error: message, updatedAt: now() }),
+      skipIfTerminal: true,
+      cleanup: {
+        evict: { before: 'without-session', after: 'with-session' },
+        expireAsks: true,
+        abortIfClosed: true,
+        requireActiveSnapshot: true,
       },
-    });
-    const settledEvent = await journal.append({
-      type: 'participant.settled',
-      rootId: failed.rootId,
-      subjectId: failed.id,
-      data: {
-        participantId: failed.id,
-        state: 'failed',
-        outcome: 'failed',
-        ...(reason !== undefined ? { reason } : { summary: message }),
+      events: {
+        turnFailed: { message, ...(reason !== undefined ? { reason } : {}) },
+        settled: {
+          outcome: 'failed',
+          ...(reason !== undefined ? { reason } : { summary: message }),
+        },
       },
+      wakeParent: {
+        summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) failed: ${message}`,
+        timing: 'before-hook',
+      },
+      hook: { source: reason === 'turn_timeout' ? 'timeout' : 'error' },
+      cascade: { reason: 'parent_failed' },
+      slotFree: true,
     });
-    wakeParentOnSettlement(
-      failed,
-      `- ${failed.name ?? failed.id} (${failed.role}) failed: ${message}`,
-      settledEvent.seq,
-    );
-    await hooks?.onSettled?.({
-      participant: failed,
-      source: reason === 'turn_timeout' ? 'timeout' : 'error',
-    });
-    await cascadeChildrenOnFailure(failed, 'parent_failed');
-    if (opts.onSlotFreed !== undefined && !closed) {
-      await opts.onSlotFreed(failed.rootId);
-    }
-    return failed;
   };
 
   const finalizeSettlement = async (
@@ -253,16 +201,12 @@ export function createWatch(opts: WatchOptions): WatchService {
     report: ParticipantReport,
     source: 'explicit_cli' | 'implicit_turn_end',
   ): Promise<Participant> => {
-    clearSettleTimer(participantId);
-    clearTimeoutTimer(participantId);
-
     const nextState =
       report.outcome === 'failed' ? 'failed' : report.outcome === 'blocked' ? 'blocked' : 'completed';
-    const tx = transitionParticipant(
-      store,
+    const updated = await settleParticipant(settlementDeps, {
       participantId,
       nextState,
-      (current) => {
+      transform: (current) => {
         if (source === 'implicit_turn_end' && current.reportSource === 'explicit_cli') {
           return null;
         }
@@ -273,61 +217,49 @@ export function createWatch(opts: WatchOptions): WatchService {
           updatedAt: now(),
         };
       },
-      { skipIfTerminal: source === 'implicit_turn_end', throwIfMissing: true },
-    );
-    if (tx === null) {
+      skipIfTerminal: source === 'implicit_turn_end',
+      throwIfMissing: true,
+      cleanup: {
+        clearTimers: true,
+        evict: { after: 'with-session', afterIfTerminal: true },
+      },
+      events: {
+        settled: {
+          outcome: report.outcome,
+          summary: report.summary,
+          source,
+        },
+      },
+      ...(source === 'implicit_turn_end'
+        ? {
+            beforeEvents: async (settled: Participant) => {
+              const targetAddr =
+                settled.parentId !== null
+                  ? participantAddress(settled.parentId)
+                  : participantAddress(settled.rootId);
+              await mailbox.send({
+                from: settled.address,
+                to: targetAddr,
+                rootId: settled.rootId,
+                kind: 'report',
+                body: report.summary,
+              });
+            },
+          }
+        : {}),
+      wakeParent: {
+        summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) ${p.state}: ${report.summary}`,
+        timing: 'before-hook',
+      },
+      hook: { source, onlyIfTerminal: true },
+      cascade: { reason: 'parent_failed', whenState: 'failed' },
+      slotFree: true,
+    });
+    if (updated === null) {
       const latest = store.getParticipant(participantId);
       if (latest !== null) return latest;
       throw new CoordError('PARTICIPANT_NOT_FOUND', `no participant '${participantId}'`);
     }
-    const updated = tx.updated;
-    if (isTerminalParticipantState(updated.state)) {
-      evictParticipant(updated.id, updated.sessionId);
-    }
-
-    if (source === 'implicit_turn_end') {
-      const targetAddr =
-        updated.parentId !== null ? participantAddress(updated.parentId) : participantAddress(updated.rootId);
-      await mailbox.send({
-        from: updated.address,
-        to: targetAddr,
-        rootId: updated.rootId,
-        kind: 'report',
-        body: report.summary,
-      });
-    }
-
-    const settledEvent = await journal.append({
-      type: 'participant.settled',
-      rootId: updated.rootId,
-      subjectId: updated.id,
-      data: {
-        participantId: updated.id,
-        state: updated.state,
-        outcome: report.outcome,
-        summary: report.summary,
-        source,
-      },
-    });
-
-    wakeParentOnSettlement(
-      updated,
-      `- ${updated.name ?? updated.id} (${updated.role}) ${updated.state}: ${report.summary}`,
-      settledEvent.seq,
-    );
-
-    if (isTerminalParticipantState(updated.state)) {
-      await hooks?.onSettled?.({ participant: updated, source });
-    }
-
-    if (updated.state === 'failed') {
-      await cascadeChildrenOnFailure(updated, 'parent_failed');
-    }
-
-    if (!isActiveWorkerSlot(updated) && opts.onSlotFreed !== undefined && !closed) {
-      await opts.onSlotFreed(updated.rootId);
-    }
-
     return updated;
   };
 
@@ -375,13 +307,13 @@ export function createWatch(opts: WatchOptions): WatchService {
       const buffered = textBuffers.get(participant.sessionId)?.trim();
       if (buffered) {
         textBuffers.delete(participant.sessionId);
-        return buffered.slice(0, 2000);
+        return buffered.slice(0, limits.summaryMaxChars);
       }
       if (dirijen) {
         try {
           const recall = await dirijen.sessions.recall(participant.sessionId, {
             lastTurns: 1,
-            maxChars: 2000,
+            maxChars: limits.summaryMaxChars,
           });
           if (recall.markdown.trim() !== '') return recall.markdown.trim();
         } catch {
@@ -481,7 +413,12 @@ export function createWatch(opts: WatchOptions): WatchService {
         }
       }
       const alreadyResolved = store
-        .readEvents({ rootId: participant.rootId, types: ['attention.resolved'], tail: true, limit: 200 })
+        .readEvents({
+          rootId: participant.rootId,
+          types: ['attention.resolved'],
+          tail: true,
+          limit: limits.attentionLookbackLimit,
+        })
         .events.some((entry) => entry.data['requestId'] === requestId);
       if (!alreadyResolved) {
         await journal.append({
@@ -509,46 +446,35 @@ export function createWatch(opts: WatchOptions): WatchService {
     }).length > 0;
 
   const { ensureSubscribed, reconcileOnBoot } = createWatchHandlers({
-    settleDelayMs,
-    now,
-    watchedIds,
-    settleTimers,
-    tasks,
-    fork,
-    textBuffers,
-    queuedCounts,
-    isClosed: () => closed,
-    getSubscriptionRunning: () => subscriptionRunning,
-    setSubscriptionRunning: (value) => {
-      subscriptionRunning = value;
+    services: {
+      store,
+      journal,
+      ...(dirijen !== undefined ? { runtime: dirijen } : {}),
+      settlement: settlementDeps,
+      callbacks: {
+        isClosed: () => closed,
+        ...(opts.onSlotFreed !== undefined ? { onSlotFreed: opts.onSlotFreed } : {}),
+        ...(opts.onAttentionRequested !== undefined
+          ? { onAttentionRequested: opts.onAttentionRequested }
+          : {}),
+      },
     },
-    getLagReconcileInFlight: () => lagReconcileInFlight,
-    setLagReconcileInFlight: (value) => {
-      lagReconcileInFlight = value;
+    state: { watchedIds, textBuffers, queuedCounts },
+    subscription,
+    time: { now, settleDelayMs, limits },
+    scheduler: { settleTimers, tasks, fork, runTask, scheduleTimer },
+    participants: {
+      clearSettleTimer,
+      clearTimeoutTimer,
+      pauseTimeout,
+      resumeTimeout,
+      markFailed,
+      armTimeout,
+      hasPendingAsks,
+      scheduleImplicitSettle,
+      reconcileRuntimeAttention,
+      hasRemainingPendingEscalations,
     },
-    getLagTimerArmed: () => lagTimerArmed,
-    setLagTimerArmed: (value) => {
-      lagTimerArmed = value;
-    },
-    runTask,
-    scheduleTimer,
-    clearSettleTimer,
-    clearTimeoutTimer,
-    evictParticipant,
-    pauseTimeout,
-    resumeTimeout,
-    expireParticipantAsks,
-    markFailed,
-    armTimeout,
-    hasPendingAsks,
-    scheduleImplicitSettle,
-    reconcileRuntimeAttention,
-    hasRemainingPendingEscalations,
-    store,
-    journal,
-    dirijen,
-    hooks,
-    opts,
   });
   const watch: WatchService['watch'] = async (participantId) => {
     watchedIds.add(participantId);
@@ -591,7 +517,7 @@ export function createWatch(opts: WatchOptions): WatchService {
       // Closing interrupts every countdown, the event subscription, and
       // supervised tasks; it completes only after all finalizers finish.
       return Effect.runPromise(Scope.close(watchScope, Exit.void)).finally(() => {
-        subscriptionRunning = false;
+        subscription.running = false;
       });
     },
   };

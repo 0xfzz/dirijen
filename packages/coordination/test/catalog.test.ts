@@ -78,7 +78,7 @@ test('catalog: 3-tier precedence (db < user < workspace) and live model readines
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-catalog-'));
   const stateDir = join(dir, 'state');
   const workspaceDir = join(dir, 'repo');
-  mkdirSync(join(workspaceDir, '.dirijen'), { recursive: true });
+  mkdirSync(join(workspaceDir, '.ansambel'), { recursive: true });
 
   const dirijen = await createDirijen({
     stateDir,
@@ -129,7 +129,7 @@ test('catalog: 3-tier precedence (db < user < workspace) and live model readines
     );
 
     writeFileSync(
-      join(workspaceDir, '.dirijen', 'agent-catalog.json'),
+      join(workspaceDir, '.ansambel', 'agent-catalog.json'),
       JSON.stringify({
         entries: [
           {

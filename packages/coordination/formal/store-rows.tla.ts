@@ -1,16 +1,18 @@
 /**
  * DIRECT — exercises the pure row-codec surface of
- * `packages/coordination/src/store/rows.ts` (`asRow`, scalar coercions,
- * JSON/record/array/tier parsers, report/workspace/caps/scope decoders,
- * participant/run/message/event/lease/workspace/catalog row decoders, and
- * `leaseClaimsFromRecord`).
+ * `packages/coordination/src/store/rows.ts` (`asRow`, JSON/record/array/tier
+ * parsers, state-row typed JSON decoding, aggregate-row decoders,
+ * report/workspace/caps/scope decoders, participant/run/message/event/lease/
+ * workspace/catalog row decoders, and `leaseClaimsFromRecord`).
  *
  * State: `caseId` selects one decoding scenario; `caseHolds` records the
  * evaluated result of the real decoder in the action.
  * Bounds: 18 literal row scenarios over fixed small rows; no generated rows.
  * Actions: `checkRowsCase`.
  * Properties: malformed JSON and non-object rows fall back to documented
- * empty/default values; scalar helpers coerce as specified; enum/scope/cost
+ * empty/default values; persisted state rows decode validated JSON and throw a
+ * typed `CoordError('INVALID_STATE')` on corrupt value JSON; aggregate count/
+ * total/bounds/queued-brief decoders coerce numeric columns; enum/scope/cost
  * parsers reject invalid or partially invalid data wholesale; participant/run/
  * message/event/lease/workspace/catalog decoders omit absent optional fields,
  * supply defaults, filter invalid nested arrays, and coerce stored strings to
@@ -24,31 +26,35 @@
 import {
   asRow,
   leaseClaimsFromRecord,
-  nullableNumber,
-  nullableText,
-  number,
-  optionalText,
   parseCaps,
   parseCatalogRow,
   parseCostTier,
+  parseCountRow,
   parseEvent,
+  parseEventBounds,
+  parseHeadSeqRow,
   parseJson,
   parseLease,
   parseMessage,
   parseParticipant,
+  parseQueuedBrief,
+  parseQueuedBriefRow,
   parseRecord,
   parseReport,
   parseRunRow,
   parseScopes,
+  parseStateRow,
+  parseStateVersionRow,
   parseStringArray,
+  parseTurnTotalRow,
   parseWorkspace,
   parseWorkspaceRow,
-  text,
 } from '../src/store/rows.ts';
+import { CoordError } from '../src/types.ts';
 
 type CaseId =
   | 'as_row'
-  | 'scalar_helpers'
+  | 'state_and_aggregate_rows'
   | 'parse_json'
   | 'parse_record'
   | 'parse_string_array'
@@ -92,26 +98,58 @@ const evaluate = (id: CaseId): boolean => {
       arrayRow['1'] === 2
     );
   }
-  if (id === 'scalar_helpers') {
-    const nan = number('x');
+  if (id === 'state_and_aggregate_rows') {
+    const state = parseStateRow({
+      root_id: 'r1',
+      key: 'k1',
+      value_json: '{"v":1}',
+      version: '2',
+      updated_by: 'agent:r1',
+      updated_at: '9',
+    });
+    const stateValue = state.value as { v?: number } | null;
+    const versionProbe = parseStateVersionRow({ version: '3' });
+    const count = parseCountRow({ cnt: '4' });
+    const total = parseTurnTotalRow({ total: 7 });
+    const bounds = parseEventBounds({ head: '9', minSeq: 2 });
+    const head = parseHeadSeqRow({ head: 9 });
+    const brief = parseQueuedBriefRow({ queued_brief_json: '{"brief":"go","timeoutMs":500}' });
+    const badBrief = parseQueuedBriefRow({ queued_brief_json: '{bad' });
+    const rawBrief = parseQueuedBrief('{"brief":"after","timeoutMs":10}');
+    let malformedTyped = false;
+    try {
+      parseStateRow({
+        root_id: 'r1',
+        key: 'bad',
+        value_json: '{bad',
+        version: 1,
+        updated_by: 'a',
+        updated_at: 1,
+      });
+    } catch (error) {
+      malformedTyped = error instanceof CoordError && error.code === 'INVALID_STATE';
+    }
     return (
-      text('x') === 'x' &&
-      text(1) === '' &&
-      optionalText(undefined) === undefined &&
-      optionalText('') === '' &&
-      optionalText(3) === undefined &&
-      nullableText(null) === null &&
-      nullableText('y') === 'y' &&
-      nullableText(3) === null &&
-      number(5) === 5 &&
-      number('5') === 5 &&
-      number(null) === 0 &&
-      number(undefined) === 0 &&
-      Number.isNaN(nan) &&
-      nullableNumber(null) === null &&
-      nullableNumber(undefined) === null &&
-      nullableNumber('3') === 3 &&
-      nullableNumber(0) === 0
+      state.rootId === 'r1' &&
+      state.key === 'k1' &&
+      stateValue !== null &&
+      typeof stateValue === 'object' &&
+      stateValue.v === 1 &&
+      state.version === 2 &&
+      state.updatedAt === 9 &&
+      versionProbe === 3 &&
+      count === 4 &&
+      total === 7 &&
+      bounds.headSeq === 9 &&
+      bounds.minSeq === 2 &&
+      head === 9 &&
+      brief !== null &&
+      brief.brief === 'go' &&
+      brief.timeoutMs === 500 &&
+      badBrief === null &&
+      rawBrief !== null &&
+      rawBrief.timeoutMs === 10 &&
+      malformedTyped
     );
   }
   if (id === 'parse_json') {

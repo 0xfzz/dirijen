@@ -1,11 +1,14 @@
 /**
  * DIRECT + MODELED — the dispatch auth/method/scope gate action directly
- * imports and calls `dispatchCoordRequest` and `COORD_METHODS` from
- * `packages/coordination/src/broker/dispatch.ts` (whose core/participant
- * method tables are `packages/coordination/src/broker/dispatch-core-methods.ts`
- * and `packages/coordination/src/broker/dispatch-participant-methods.ts`) with
- * an in-memory fake service for representative real methods (`ping` scope
- * null, `events.read` scope `journal-read`, `runs.create` scope `spawn`).
+ * imports and calls `dispatchCoordRequest`, `COORD_METHODS`, and
+ * `MethodRegistry` from `packages/coordination/src/broker/dispatch.ts` (whose
+ * core/participant method tables are
+ * `packages/coordination/src/broker/dispatch-core-methods.ts` and
+ * `packages/coordination/src/broker/dispatch-participant-methods.ts`) with an
+ * in-memory fake service for representative real methods (`ping` scope null,
+ * `events.read` scope `journal-read`, `runs.create` scope `spawn`) plus a
+ * plugin-registered `acme.echo` namespace method injected via `service.methods`
+ * without editing `COORD_METHODS`.
  * The NDJSON framing/in-flight/queue rules from
  * `packages/coordination/src/broker/server.ts` (`MAX_FRAME_BYTES`,
  * `MAX_CONCURRENT_PER_SOCKET`, `drainLines`, `data` framing, `handleLine`,
@@ -14,7 +17,7 @@
  * cannot load.
  *
  * State: dispatch configuration `tokenValid`, `method`
- * (`ping|events.read|runs.create|unknown`), `scopeGranted`, `lastOutcome`
+ * (`ping|events.read|runs.create|acme.echo|unknown`), `scopeGranted`, `lastOutcome`
  * (`none|ok|unauthorised_auth|invalid_state_method|unauthorised_scope|
  * unexpected_error`), `handlerCalled`; framing/in-flight `partialBytes`
  * (0..1 abstract units),
@@ -27,7 +30,8 @@
  * `MAX_FRAME_BYTES` (1 MiB) (chunk/line sizes 0..2 units); per-socket in-flight
  * cap abstracted to 2 (source `MAX_CONCURRENT_PER_SOCKET = 32`); pending FIFO
  * depth 2 (source unbounded); one newline/at-most-one line per chunk, no
- * trailing bytes after newline; 3 representative real methods/scopes.
+ * trailing bytes after newline; 4 representative real methods/scopes (3 built-in
+ * plus 1 plugin-registered via injected `MethodRegistry`).
  * No constraints or symmetry reductions.
  * Exclusions: socket/pipe/TCP creation and `parseTcpEndpoint`, JSON parse
  * payload field coercion beyond line-level valid/invalid abstraction, response
@@ -37,12 +41,14 @@
  * `activeConnectionsChanged`/`onActivity`, per-socket `pendingLines` growth
  * past depth 2 (modeled as a no-op tail), FIFO ordering within pending beyond
  * count, handler business logic beyond auth/method/scope gating (method table
- * scope metadata is read from production `COORD_METHODS`).
+ * scope metadata is read from the injected production `MethodRegistry`, which
+ * seeds the built-in table plus the custom namespace; `COORD_METHODS` remains
+ * the legacy built-in snapshot checked not to contain the custom method).
  */
-import { COORD_METHODS, dispatchCoordRequest } from '../src/broker/dispatch.ts';
+import { COORD_METHODS, dispatchCoordRequest, MethodRegistry } from '../src/broker/dispatch.ts';
 import { CoordError, type LeaseClaims } from '../src/types.ts';
 
-type Method = 'ping' | 'events.read' | 'runs.create' | 'unknown';
+type Method = 'ping' | 'events.read' | 'runs.create' | 'acme.echo' | 'unknown';
 type DispatchOutcome =
   | 'none'
   | 'ok'
@@ -86,8 +92,26 @@ const clearEvent = (): void => {
   lastEvent = 'none';
 };
 
+const customMethods = new MethodRegistry();
+customMethods.registerNamespace('acme', {
+  echo: {
+    scope: null,
+    async handle() {
+      return { ok: true };
+    },
+  },
+});
+
 const methodDefinition = (candidate: Method) =>
-  candidate === 'unknown' ? undefined : COORD_METHODS[candidate];
+  candidate === 'unknown' ? undefined : customMethods.get(candidate);
+
+export const methodRegistryExtensionAddsMethodWithoutCoreEdit = () =>
+  COORD_METHODS['acme.echo'] === undefined &&
+  COORD_METHODS['ping'] !== undefined &&
+  customMethods.has('acme.echo') &&
+  customMethods.get('acme.echo')?.scope === null &&
+  customMethods.get('ping') !== undefined &&
+  customMethods.names().includes('acme.echo');
 
 const requiresScope = (candidate: Method): boolean => {
   const def = methodDefinition(candidate);
@@ -146,6 +170,7 @@ const makeService = () =>
         };
       },
     },
+    methods: customMethods,
   }) as unknown as Parameters<typeof dispatchCoordRequest>[0];
 
 export const configureToken = (valid: boolean) => {

@@ -1,145 +1,339 @@
 /**
- * Pure coordination schema DDL and additive migration plan split from
- * `schema.ts` so the schema contract can be model-checked without `node:fs`.
+ * Canonical coordination schema table specs plus generated DDL/migration plan.
+ *
+ * `COORD_SCHEMA_SQL` (fresh databases) and `COORD_SCHEMA_STEPS` (existing
+ * databases) are both derived from the table/index specs below, so a fresh
+ * schema and an upgraded schema cannot drift. Split from `schema.ts` so the
+ * plan stays free of runtime filesystem imports and can be model-checked.
  */
 
-export const COORD_SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS coord_runs (
-  id TEXT PRIMARY KEY,
-  origin_session_id TEXT,
-  cwd TEXT NOT NULL,
-  kind TEXT,
-  title TEXT,
-  state TEXT NOT NULL,
-  meta_json TEXT,
-  deadline_at INTEGER,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_coord_runs_cwd ON coord_runs(cwd, created_at DESC);
+export interface CoordColumnSpec {
+  readonly name: string;
+  readonly definition: string;
+  /** Column added by `ensureColumn` for databases predating the canonical schema. */
+  readonly addedByMigration?: boolean;
+}
 
-CREATE TABLE IF NOT EXISTS coord_participants (
-  id TEXT PRIMARY KEY,
-  address TEXT NOT NULL UNIQUE,
-  root_id TEXT NOT NULL,
-  parent_id TEXT,
-  session_id TEXT,
-  role TEXT NOT NULL,
-  name TEXT,
-  profile_id TEXT,
-  adapter_id TEXT,
-  model TEXT,
-  cost_tier TEXT,
-  cwd TEXT NOT NULL,
-  depth INTEGER NOT NULL,
-  state TEXT NOT NULL,
-  data_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_coord_participants_root ON coord_participants(root_id, created_at ASC);
-CREATE INDEX IF NOT EXISTS idx_coord_participants_parent ON coord_participants(parent_id);
-CREATE INDEX IF NOT EXISTS idx_coord_participants_session ON coord_participants(session_id);
+export interface CoordTableSpec {
+  readonly name: string;
+  readonly columns: readonly CoordColumnSpec[];
+  readonly tableConstraints?: readonly string[];
+}
 
-CREATE TABLE IF NOT EXISTS coord_messages (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  root_id TEXT,
-  from_address TEXT NOT NULL,
-  to_address TEXT NOT NULL,
-  thread_id TEXT,
-  reply_to_id TEXT,
-  kind TEXT NOT NULL,
-  status TEXT NOT NULL,
-  body TEXT NOT NULL,
-  options_json TEXT,
-  answer TEXT,
-  meta_json TEXT,
-  created_at INTEGER NOT NULL,
-  resolved_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_coord_messages_to ON coord_messages(to_address, status, seq ASC);
-CREATE INDEX IF NOT EXISTS idx_coord_messages_thread ON coord_messages(thread_id, seq ASC);
+export interface CoordIndexSpec {
+  readonly name: string;
+  readonly table: string;
+  readonly columns: string;
+  readonly unique?: boolean;
+  readonly where?: string;
+  /** `base` indexes are part of the fresh DDL; `post` indexes follow dedupe migrations. */
+  readonly phase: 'base' | 'post';
+}
 
-CREATE TABLE IF NOT EXISTS coord_events (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  type TEXT NOT NULL,
-  root_id TEXT,
-  subject_id TEXT,
-  data_json TEXT NOT NULL,
-  ts INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_coord_events_type_seq ON coord_events(type, seq ASC);
-CREATE INDEX IF NOT EXISTS idx_coord_events_subject_seq ON coord_events(subject_id, seq ASC);
+const col = (name: string, definition: string, addedByMigration = false): CoordColumnSpec => ({
+  name,
+  definition,
+  ...(addedByMigration ? { addedByMigration: true } : {}),
+});
 
-CREATE TABLE IF NOT EXISTS coord_leases (
-  id TEXT PRIMARY KEY,
-  subject_id TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  root_id TEXT NOT NULL,
-  parent_id TEXT,
-  depth INTEGER NOT NULL,
-  token_sha256 TEXT NOT NULL UNIQUE,
-  scopes_json TEXT NOT NULL,
-  caps_json TEXT NOT NULL,
-  issued_at INTEGER NOT NULL,
-  expires_at INTEGER,
-  revoked_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_coord_leases_subject ON coord_leases(subject_id);
+export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
+  {
+    name: 'coord_runs',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('origin_session_id', 'TEXT'),
+      col('cwd', 'TEXT NOT NULL'),
+      col('kind', 'TEXT'),
+      col('title', 'TEXT'),
+      col('state', 'TEXT NOT NULL'),
+      col('meta_json', 'TEXT'),
+      col('deadline_at', 'INTEGER'),
+      col('created_at', 'INTEGER NOT NULL'),
+      col('updated_at', 'INTEGER NOT NULL'),
+    ],
+  },
+  {
+    name: 'coord_participants',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('address', 'TEXT NOT NULL UNIQUE'),
+      col('root_id', 'TEXT NOT NULL'),
+      col('parent_id', 'TEXT'),
+      col('session_id', 'TEXT'),
+      col('role', 'TEXT NOT NULL'),
+      col('name', 'TEXT'),
+      col('profile_id', 'TEXT'),
+      col('adapter_id', 'TEXT'),
+      col('model', 'TEXT'),
+      col('cost_tier', 'TEXT'),
+      col('cwd', 'TEXT NOT NULL'),
+      col('depth', 'INTEGER NOT NULL'),
+      col('state', 'TEXT NOT NULL'),
+      col('data_json', 'TEXT NOT NULL'),
+      col('created_at', 'INTEGER NOT NULL'),
+      col('updated_at', 'INTEGER NOT NULL'),
+      col('queued_brief_json', 'TEXT', true),
+      col('idempotency_key', 'TEXT', true),
+    ],
+  },
+  {
+    name: 'coord_messages',
+    columns: [
+      col('seq', 'INTEGER PRIMARY KEY AUTOINCREMENT'),
+      col('id', 'TEXT NOT NULL UNIQUE'),
+      col('root_id', 'TEXT'),
+      col('from_address', 'TEXT NOT NULL'),
+      col('to_address', 'TEXT NOT NULL'),
+      col('thread_id', 'TEXT'),
+      col('reply_to_id', 'TEXT'),
+      col('kind', 'TEXT NOT NULL'),
+      col('status', 'TEXT NOT NULL'),
+      col('body', 'TEXT NOT NULL'),
+      col('options_json', 'TEXT'),
+      col('answer', 'TEXT'),
+      col('meta_json', 'TEXT'),
+      col('created_at', 'INTEGER NOT NULL'),
+      col('resolved_at', 'INTEGER'),
+      col('idempotency_key', 'TEXT', true),
+    ],
+  },
+  {
+    name: 'coord_events',
+    columns: [
+      col('seq', 'INTEGER PRIMARY KEY AUTOINCREMENT'),
+      col('type', 'TEXT NOT NULL'),
+      col('root_id', 'TEXT'),
+      col('subject_id', 'TEXT'),
+      col('data_json', 'TEXT NOT NULL'),
+      col('ts', 'INTEGER NOT NULL'),
+    ],
+  },
+  {
+    name: 'coord_leases',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('subject_id', 'TEXT NOT NULL'),
+      col('kind', 'TEXT NOT NULL'),
+      col('root_id', 'TEXT NOT NULL'),
+      col('parent_id', 'TEXT'),
+      col('depth', 'INTEGER NOT NULL'),
+      col('token_sha256', 'TEXT NOT NULL UNIQUE'),
+      col('scopes_json', 'TEXT NOT NULL'),
+      col('caps_json', 'TEXT NOT NULL'),
+      col('issued_at', 'INTEGER NOT NULL'),
+      col('expires_at', 'INTEGER'),
+      col('revoked_at', 'INTEGER'),
+    ],
+  },
+  {
+    name: 'coord_workspaces',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('participant_id', 'TEXT NOT NULL'),
+      col('root_cwd', 'TEXT NOT NULL'),
+      col('worktree_path', 'TEXT NOT NULL'),
+      col('branch', 'TEXT NOT NULL'),
+      col('base_commit', 'TEXT NOT NULL'),
+      col('created_at', 'INTEGER NOT NULL'),
+      col('integrated_at', 'INTEGER'),
+      col('seeded_skill_path', 'TEXT', true),
+    ],
+  },
+  {
+    name: 'coord_catalog',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('title', 'TEXT NOT NULL'),
+      col('adapter_id', 'TEXT NOT NULL'),
+      col('model', 'TEXT'),
+      col('cost_tier', 'TEXT NOT NULL'),
+      col('capabilities_json', 'TEXT NOT NULL'),
+      col('good_for', 'TEXT NOT NULL'),
+      col('avoid_for', 'TEXT'),
+      col('effort', 'TEXT'),
+      col('permission_mode', 'TEXT'),
+      col('priority', 'INTEGER NOT NULL DEFAULT 0'),
+      col('enabled', 'INTEGER NOT NULL DEFAULT 1'),
+      col('updated_at', 'INTEGER NOT NULL'),
+    ],
+  },
+  {
+    name: 'coord_state',
+    columns: [
+      col('root_id', 'TEXT NOT NULL'),
+      col('key', 'TEXT NOT NULL'),
+      col('value_json', 'TEXT NOT NULL'),
+      col('version', 'INTEGER NOT NULL'),
+      col('updated_by', 'TEXT NOT NULL'),
+      col('updated_at', 'INTEGER NOT NULL'),
+    ],
+    tableConstraints: ['PRIMARY KEY (root_id, key)'],
+  },
+];
 
-CREATE TABLE IF NOT EXISTS coord_workspaces (
-  id TEXT PRIMARY KEY,
-  participant_id TEXT NOT NULL,
-  root_cwd TEXT NOT NULL,
-  worktree_path TEXT NOT NULL,
-  branch TEXT NOT NULL,
-  base_commit TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  integrated_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_coord_workspaces_participant ON coord_workspaces(participant_id);
+export const COORD_SCHEMA_INDEXES: readonly CoordIndexSpec[] = [
+  { name: 'idx_coord_runs_cwd', table: 'coord_runs', columns: 'cwd, created_at DESC', phase: 'base' },
+  {
+    name: 'idx_coord_participants_root',
+    table: 'coord_participants',
+    columns: 'root_id, created_at ASC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_participants_parent',
+    table: 'coord_participants',
+    columns: 'parent_id',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_participants_session',
+    table: 'coord_participants',
+    columns: 'session_id',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_messages_to',
+    table: 'coord_messages',
+    columns: 'to_address, status, seq ASC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_messages_thread',
+    table: 'coord_messages',
+    columns: 'thread_id, seq ASC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_events_type_seq',
+    table: 'coord_events',
+    columns: 'type, seq ASC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_events_subject_seq',
+    table: 'coord_events',
+    columns: 'subject_id, seq ASC',
+    phase: 'base',
+  },
+  { name: 'idx_coord_leases_subject', table: 'coord_leases', columns: 'subject_id', phase: 'base' },
+  {
+    name: 'idx_coord_workspaces_participant',
+    table: 'coord_workspaces',
+    columns: 'participant_id',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_catalog_cost',
+    table: 'coord_catalog',
+    columns: 'enabled, cost_tier, priority DESC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_catalog_adapter_model',
+    table: 'coord_catalog',
+    columns: 'adapter_id, model',
+    phase: 'base',
+  },
+  { name: 'idx_coord_state_root', table: 'coord_state', columns: 'root_id, updated_at DESC', phase: 'base' },
+  {
+    name: 'idx_coord_participants_root_name',
+    table: 'coord_participants',
+    columns: 'root_id, name',
+    unique: true,
+    where: 'name IS NOT NULL',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_participants_session_unique',
+    table: 'coord_participants',
+    columns: 'session_id',
+    unique: true,
+    where: 'session_id IS NOT NULL',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_participants_idempotency',
+    table: 'coord_participants',
+    columns: 'root_id, idempotency_key',
+    unique: true,
+    where: 'idempotency_key IS NOT NULL',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_messages_root',
+    table: 'coord_messages',
+    columns: 'root_id, seq ASC',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_messages_idempotency',
+    table: 'coord_messages',
+    columns: 'root_id, idempotency_key',
+    unique: true,
+    where: 'idempotency_key IS NOT NULL',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_events_root_seq',
+    table: 'coord_events',
+    columns: 'root_id, seq ASC',
+    phase: 'post',
+  },
+];
 
-CREATE TABLE IF NOT EXISTS coord_catalog (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  adapter_id TEXT NOT NULL,
-  model TEXT,
-  cost_tier TEXT NOT NULL,
-  capabilities_json TEXT NOT NULL,
-  good_for TEXT NOT NULL,
-  avoid_for TEXT,
-  effort TEXT,
-  permission_mode TEXT,
-  priority INTEGER NOT NULL DEFAULT 0,
-  enabled INTEGER NOT NULL DEFAULT 1,
-  updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_coord_catalog_cost ON coord_catalog(enabled, cost_tier, priority DESC);
-CREATE INDEX IF NOT EXISTS idx_coord_catalog_adapter_model ON coord_catalog(adapter_id, model);
+/**
+ * Additive columns applied with `ensureColumn` (derived from `addedByMigration`
+ * columns in `COORD_SCHEMA_TABLES`; never repeated in the base DDL).
+ */
+export const COORD_LEGACY_ADDITIVE_COLUMNS: readonly (readonly [string, string])[] =
+  COORD_SCHEMA_TABLES.flatMap((table) =>
+    table.columns
+      .filter((column) => column.addedByMigration === true)
+      .map((column) => [table.name, column.name] as const),
+  );
 
-CREATE TABLE IF NOT EXISTS coord_state (
-  root_id TEXT NOT NULL,
-  key TEXT NOT NULL,
-  value_json TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  updated_by TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (root_id, key)
-);
-CREATE INDEX IF NOT EXISTS idx_coord_state_root ON coord_state(root_id, updated_at DESC);
-`;
+function columnDefinition(table: string, column: string): string {
+  const spec = COORD_SCHEMA_TABLES.find((candidate) => candidate.name === table);
+  const found = spec?.columns.find((candidate) => candidate.name === column);
+  if (found === undefined) {
+    throw new Error(`coordination schema references unknown column ${table}.${column}`);
+  }
+  return found.definition;
+}
+
+function renderIndex(index: CoordIndexSpec): string {
+  const unique = index.unique === true ? 'UNIQUE ' : '';
+  const where = index.where !== undefined ? ` WHERE ${index.where}` : '';
+  return `CREATE ${unique}INDEX IF NOT EXISTS ${index.name} ON ${index.table}(${index.columns})${where};`;
+}
+
+function renderSchemaSql(): string {
+  const blocks = COORD_SCHEMA_TABLES.map((table) => {
+    const lines = table.columns
+      .filter((column) => column.addedByMigration !== true)
+      .map((column) => `  ${column.name} ${column.definition}`);
+    if (table.tableConstraints !== undefined)
+      lines.push(...table.tableConstraints.map((line) => `  ${line}`));
+    return `CREATE TABLE IF NOT EXISTS ${table.name} (\n${lines.join(',\n')}\n);`;
+  });
+  for (const index of COORD_SCHEMA_INDEXES) {
+    if (index.phase === 'base') blocks.push(renderIndex(index));
+  }
+  return `${blocks.join('\n')}\n`;
+}
+
+export const COORD_SCHEMA_SQL = renderSchemaSql();
 
 export type CoordSchemaStep =
   | { readonly kind: 'sql'; readonly sql: string }
   | { readonly kind: 'column'; readonly table: string; readonly column: string; readonly definition: string };
 
 const sql = (statement: string): CoordSchemaStep => ({ kind: 'sql', sql: statement });
-const column = (table: string, columnName: string, definition: string): CoordSchemaStep => ({
+const column = (table: string, columnName: string): CoordSchemaStep => ({
   kind: 'column',
   table,
   column: columnName,
-  definition,
+  definition: columnDefinition(table, columnName),
 });
 
 export const PARTICIPANT_SESSION_DEDUPE_SQL = `UPDATE coord_participants
@@ -152,30 +346,7 @@ export const PARTICIPANT_SESSION_DEDUPE_SQL = `UPDATE coord_participants
 /** Ordered additive migration steps; every DDL is idempotent and never drops data. */
 export const COORD_SCHEMA_STEPS: readonly CoordSchemaStep[] = [
   sql(COORD_SCHEMA_SQL),
-  column('coord_participants', 'name', 'TEXT'),
-  column('coord_participants', 'profile_id', 'TEXT'),
-  column('coord_participants', 'model', 'TEXT'),
-  column('coord_participants', 'cost_tier', 'TEXT'),
-  column('coord_participants', 'queued_brief_json', 'TEXT'),
-  column('coord_participants', 'idempotency_key', 'TEXT'),
+  ...COORD_LEGACY_ADDITIVE_COLUMNS.map(([table, columnName]) => column(table, columnName)),
   sql(PARTICIPANT_SESSION_DEDUPE_SQL),
-  sql(
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_coord_participants_root_name ON coord_participants(root_id, name) WHERE name IS NOT NULL',
-  ),
-  sql(
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_coord_participants_session_unique ON coord_participants(session_id) WHERE session_id IS NOT NULL',
-  ),
-  sql(
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_coord_participants_idempotency ON coord_participants(root_id, idempotency_key) WHERE idempotency_key IS NOT NULL',
-  ),
-  column('coord_messages', 'root_id', 'TEXT'),
-  column('coord_messages', 'meta_json', 'TEXT'),
-  column('coord_messages', 'idempotency_key', 'TEXT'),
-  sql('CREATE INDEX IF NOT EXISTS idx_coord_messages_root ON coord_messages(root_id, seq ASC)'),
-  sql(
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_coord_messages_idempotency ON coord_messages(root_id, idempotency_key) WHERE idempotency_key IS NOT NULL',
-  ),
-  column('coord_events', 'root_id', 'TEXT'),
-  sql('CREATE INDEX IF NOT EXISTS idx_coord_events_root_seq ON coord_events(root_id, seq ASC)'),
-  column('coord_workspaces', 'seeded_skill_path', 'TEXT'),
+  ...COORD_SCHEMA_INDEXES.filter((index) => index.phase === 'post').map((index) => sql(renderIndex(index))),
 ];

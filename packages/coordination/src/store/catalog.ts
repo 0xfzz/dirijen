@@ -4,7 +4,7 @@
 import { COST_TIER_RANK } from '../types.ts';
 import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
-import { asRow, parseCatalogRow } from './rows.ts';
+import { parseCatalogRow } from './rows.ts';
 
 export type CoordCatalogStore = Pick<
   CoordStore,
@@ -53,13 +53,13 @@ export function createCatalogStore(ctx: CoordStoreContext): CoordCatalogStore {
 
     getCatalogEntry(id) {
       const row = db.prepare('SELECT * FROM coord_catalog WHERE id = ?').get(id);
-      return row === undefined ? null : parseCatalogRow(asRow(row));
+      return row === undefined ? null : parseCatalogRow(row);
     },
 
     listCatalogEntries() {
       const rows = db.prepare('SELECT * FROM coord_catalog').all() as unknown[];
       return rows
-        .map((row) => parseCatalogRow(asRow(row)))
+        .map((row) => parseCatalogRow(row))
         .sort((a, b) => {
           const costDiff = COST_TIER_RANK[a.costTier] - COST_TIER_RANK[b.costTier];
           if (costDiff !== 0) return costDiff;

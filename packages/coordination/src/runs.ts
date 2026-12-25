@@ -6,8 +6,9 @@
  * implicit cwd collisions and carrying run kind, title, metadata, and deadline.
  */
 
-import { newParticipantId, participantAddress } from './ids.ts';
+import { newParticipantId } from './ids.ts';
 import type { JournalService } from './journal.ts';
+import { createRootCoordinator } from './participant/coordinator.ts';
 import type { CoordStore } from './store.ts';
 import {
   CoordError,
@@ -15,7 +16,6 @@ import {
   type CoordRun,
   type CoordRunState,
   type CreateRunInput,
-  type Participant,
   type ParticipantId,
   type RunPort,
   type UpdateRunInput,
@@ -68,25 +68,16 @@ export function createRunService(opts: RunServiceOptions): RunPort {
       store.putRun(run);
 
       if (store.getParticipant(id) === null) {
-        const coord: Participant = {
+        createRootCoordinator(store, {
           id,
-          address: participantAddress(id),
-          rootId: id,
-          parentId: null,
-          depth: 0,
-          role: 'coordinator',
-          sessionId: input.originSessionId ?? null,
-          adapterId: null,
-          model: null,
           cwd,
+          createdAt: ts,
+          sessionId: input.originSessionId ?? null,
           state: 'waiting',
-          turnCount: 0,
           autoSettle: 'explicit_only',
           ...(input.meta !== undefined ? { meta: input.meta } : {}),
-          createdAt: ts,
-          updatedAt: ts,
-        };
-        store.putParticipant(coord);
+          run: null,
+        });
       }
 
       return { run, isNew: true };

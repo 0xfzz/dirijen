@@ -4,7 +4,7 @@
 
 import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
-import { asRow, number, parseParticipant, parseRecord } from './rows.ts';
+import { parseCountRow, parseParticipant, parseQueuedBriefRow, parseTurnTotalRow } from './rows.ts';
 
 export type CoordParticipantsStore = Pick<
   CoordStore,
@@ -100,18 +100,17 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
       const row = db
         .prepare('SELECT * FROM coord_participants WHERE root_id = ? AND idempotency_key = ? LIMIT 1')
         .get(rootId, idempotencyKey);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     sumTurnsByRoot(rootId) {
-      const row = asRow(
+      return parseTurnTotalRow(
         db
           .prepare(
             "SELECT COALESCE(SUM(json_extract(data_json, '$.turnCount')), 0) AS total FROM coord_participants WHERE root_id = ?",
           )
           .get(rootId),
       );
-      return number(row['total']);
     },
 
     setQueuedBrief(participantId, payload) {
@@ -126,40 +125,31 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
       const row = db
         .prepare('SELECT queued_brief_json FROM coord_participants WHERE id = ?')
         .get(participantId);
-      if (row === undefined) return null;
-      const raw = asRow(row)['queued_brief_json'];
-      if (typeof raw !== 'string' || raw === '') return null;
-      const parsed = parseRecord(raw);
-      const brief = parsed['brief'];
-      const timeoutMs = parsed['timeoutMs'];
-      if (typeof brief !== 'string' || typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs)) {
-        return null;
-      }
-      return { brief, timeoutMs };
+      return row === undefined ? null : parseQueuedBriefRow(row);
     },
 
     getParticipant(id) {
       const row = db.prepare('SELECT * FROM coord_participants WHERE id = ?').get(id);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     getParticipantByAddress(address) {
       const row = db.prepare('SELECT * FROM coord_participants WHERE address = ?').get(address);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     getParticipantBySessionId(sessionId) {
       const row = db
         .prepare('SELECT * FROM coord_participants WHERE session_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(sessionId);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     getParticipantByName(rootId, name) {
       const row = db
         .prepare('SELECT * FROM coord_participants WHERE root_id = ? AND name = ? LIMIT 1')
         .get(rootId, name);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     listParticipants(filter = {}) {
@@ -189,14 +179,13 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
       const rows = db
         .prepare(`SELECT * FROM coord_participants${where} ORDER BY created_at ASC, id ASC`)
         .all(...params) as unknown[];
-      return rows.map((row) => parseParticipant(asRow(row)));
+      return rows.map((row) => parseParticipant(row));
     },
 
     countParticipantsByRoot(rootId) {
-      const row = asRow(
+      return parseCountRow(
         db.prepare('SELECT COUNT(*) AS cnt FROM coord_participants WHERE root_id = ?').get(rootId),
       );
-      return number(row['cnt']);
     },
 
     findCoordinator() {
@@ -207,7 +196,7 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
            ORDER BY created_at ASC LIMIT 1`,
         )
         .get();
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
 
     findCoordinatorByCwd(cwd) {
@@ -218,7 +207,7 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
            ORDER BY created_at ASC LIMIT 1`,
         )
         .get(cwd);
-      return row === undefined ? null : parseParticipant(asRow(row));
+      return row === undefined ? null : parseParticipant(row);
     },
   };
 }

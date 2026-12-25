@@ -23,10 +23,10 @@
     "@dirijen/protocol": "*",
     "@dirijen/runtime": "*",
     "effect": "4.2.1",
-    "valibot": "^1.5.0"
+    "valibot": "1.5.0"
   },
   "devDependencies": {
-    "fast-check": "^4.11.0",
+    "fast-check": "4.11.0",
     "typescript": "^7.1.2"
   }
 }

@@ -177,9 +177,17 @@ increasing `seq`.
 
 ### Event types
 
-`assertEventType(type)` allows only canonical core events (`COORD_CORE_EVENTS`)
-or recipe events prefixed with `recipe.` (`RECIPE_EVENT_PREFIX`, e.g.,
-`recipe.workflow.step.completed`).
+`EventTypeRegistry` validates event types via `assertEventType(type)`:
+registered core events (`COORD_CORE_EVENTS`) are accepted verbatim, and any
+registered namespace accepts `<namespace>.<non-empty-suffix>` events. The
+default registry (and fresh registries created by the service) is seeded with
+the 23 core events and the `recipe` namespace (`RECIPE_EVENT_PREFIX`, e.g.,
+`recipe.workflow.step.completed`) for backward compatibility. Plugins add a
+namespace with `service.eventTypes.registerNamespace('acme')` or inject a
+registry via `createCoordService({ eventTypes })` / `createJournal({ eventTypes })`;
+unknown/invalid types still throw `CoordError('INVALID_STATE', ...)`. Legacy
+`isCoreEventType`, `isRecipeEventType`, and `assertEventType` helpers remain
+bound to the default registry.
 
 Core events (23 total):
 

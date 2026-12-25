@@ -16,11 +16,9 @@ import {
   type AuthorityAction,
   type AuthorityPort,
   CAP_CEILINGS,
-  COST_TIER_RANK,
   type CoordCaps,
   CoordError,
   type CoordScope,
-  type CostTier,
   DEFAULT_COORD_CAPS,
   type IssueLeaseInput,
   type LeaseClaims,
@@ -28,6 +26,7 @@ import {
   PARTICIPANT_DEFAULT_SCOPES,
   type ParticipantId,
 } from './types.ts';
+import { minCostTier } from './validation.ts';
 
 export interface AuthorityOptions {
   readonly store: CoordStore;
@@ -43,9 +42,7 @@ const NUMERIC_CAP_KEYS = [
   'turnTimeoutMs',
 ] as const;
 
-export function minCostTier(a: CostTier, b: CostTier): CostTier {
-  return COST_TIER_RANK[a] <= COST_TIER_RANK[b] ? a : b;
-}
+export { minCostTier } from './validation.ts';
 
 function resolveOptionalPositiveCap(name: string, val: number | undefined): number | undefined {
   if (val === undefined) return undefined;
@@ -181,45 +178,6 @@ function minOptionalPositiveCap(
 }
 
 export { isDescendant };
-
-const DANGEROUS_EXTRA_ENV_KEYS = new Set([
-  'PATH',
-  'LD_PRELOAD',
-  'LD_LIBRARY_PATH',
-  'DYLD_INSERT_LIBRARIES',
-  'DYLD_LIBRARY_PATH',
-  'NODE_OPTIONS',
-  'BUN_OPTIONS',
-  'BASH_ENV',
-  'ENV',
-  'IFS',
-]);
-
-/** Strip `DIRIJEN_WEB_*` secrets and overwrite `DIRIJEN_AGENT_*` with child-scoped values. */
-export function sanitizeChildEnv(
-  baseEnv: Record<string, string | undefined>,
-  agentEnv: Record<string, string>,
-  extraEnv?: Record<string, string>,
-): Record<string, string> {
-  const clean: Record<string, string> = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === undefined) continue;
-    if (key.startsWith('DIRIJEN_WEB_')) continue;
-    if (key.startsWith('DIRIJEN_AGENT_')) continue;
-    clean[key] = value;
-  }
-  if (extraEnv !== undefined) {
-    for (const [key, value] of Object.entries(extraEnv)) {
-      if (key.startsWith('DIRIJEN_WEB_') || key.startsWith('DIRIJEN_AGENT_')) continue;
-      if (DANGEROUS_EXTRA_ENV_KEYS.has(key.toUpperCase())) continue;
-      clean[key] = value;
-    }
-  }
-  for (const [key, value] of Object.entries(agentEnv)) {
-    clean[key] = value;
-  }
-  return clean;
-}
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex');

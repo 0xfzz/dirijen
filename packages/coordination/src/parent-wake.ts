@@ -13,8 +13,10 @@ import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Scope }
 import type { CoordStore } from './store.ts';
 import type { CoordMessage, Participant, ParticipantId } from './types.ts';
 
-const DEFAULT_WAKE_DEBOUNCE_MS = 500;
-const MAX_SUMMARY_CHARS = 240;
+export const DEFAULT_WAKE_DEBOUNCE_MS = 500;
+export const DEFAULT_MAX_SUMMARY_CHARS = 240;
+export const DEFAULT_MAX_OBSERVED_EVENTS = 256;
+export const DEFAULT_MAX_WAKE_BUFFER_ITEMS = 1000;
 
 interface WakeItem {
   readonly line: string;
@@ -42,13 +44,19 @@ export interface ParentWakeOptions {
   readonly store: CoordStore;
   readonly dirijen?: Dirijen;
   readonly wakeDebounceMs?: number;
+  /** Max characters kept per lifecycle summary line. */
+  readonly maxSummaryChars?: number;
+  /** Per-participant observed event-seq dedupe window bound. */
+  readonly maxObservedEvents?: number;
+  /** Max coalesced wake items retained before a debounce flush. */
+  readonly maxBufferedItems?: number;
   /** Optional Effect clock; tests use TestClock. */
   readonly clock?: Clock.Clock;
 }
 
-function oneLine(text: string): string {
+function oneLine(text: string, maxChars = DEFAULT_MAX_SUMMARY_CHARS): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
-  return collapsed.length > MAX_SUMMARY_CHARS ? `${collapsed.slice(0, MAX_SUMMARY_CHARS - 1)}…` : collapsed;
+  return collapsed.length > maxChars ? `${collapsed.slice(0, Math.max(0, maxChars - 1))}…` : collapsed;
 }
 
 function sanitizeTagBody(text: string): string {
@@ -116,9 +124,13 @@ function messageEventAttributes(message: CoordMessage, store: CoordStore): Dirij
   return attributes;
 }
 
-function messageEventBody(message: CoordMessage, store: CoordStore): string {
+function messageEventBody(
+  message: CoordMessage,
+  store: CoordStore,
+  maxSummaryChars = DEFAULT_MAX_SUMMARY_CHARS,
+): string {
   const sender = senderLabelFor(message, store);
-  const base = `${message.kind} ${message.id} from ${sender}: ${oneLine(message.body)}`;
+  const base = `${message.kind} ${message.id} from ${sender}: ${oneLine(message.body, maxSummaryChars)}`;
   const opts = optionsSummary(message);
   return opts !== undefined ? `${base}\nOptions: ${opts}` : base;
 }
@@ -218,6 +230,9 @@ function suppressesAskGuidance(store: CoordStore, target: Participant): boolean 
 export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
   const { store, dirijen } = opts;
   const wakeDebounceMs = opts.wakeDebounceMs ?? DEFAULT_WAKE_DEBOUNCE_MS;
+  const maxSummaryChars = Math.max(1, Math.floor(opts.maxSummaryChars ?? DEFAULT_MAX_SUMMARY_CHARS));
+  const maxObservedEvents = Math.max(1, Math.floor(opts.maxObservedEvents ?? DEFAULT_MAX_OBSERVED_EVENTS));
+  const maxBufferedItems = Math.max(1, Math.floor(opts.maxBufferedItems ?? DEFAULT_MAX_WAKE_BUFFER_ITEMS));
   const buffers = new Map<ParticipantId, WakeBuffer>();
   const observedSeqs = new Map<ParticipantId, Set<number>>();
   const wakeScope = Scope.makeUnsafe();
@@ -233,7 +248,7 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
     const existing = observedSeqs.get(participantId) ?? new Set<number>();
     for (const seq of eventSeqs) existing.add(seq);
     // Keep the dedupe window bounded; pending debounces only live briefly.
-    while (existing.size > 256) {
+    while (existing.size > maxObservedEvents) {
       const oldest = existing.values().next().value;
       if (oldest === undefined) break;
       existing.delete(oldest);
@@ -316,6 +331,9 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
     const existing = buffers.get(target.id);
     if (existing !== undefined) {
       existing.items.push(item);
+      if (existing.items.length > maxBufferedItems) {
+        existing.items.splice(0, existing.items.length - maxBufferedItems);
+      }
       return;
     }
     const buffer: WakeBuffer = { items: [item] };
@@ -341,7 +359,7 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
       schedule(
         target,
         {
-          line: messageEventBody(message, store),
+          line: messageEventBody(message, store, maxSummaryChars),
           attributes: messageEventAttributes(message, store),
           message,
           ...(eventSeq !== undefined ? { eventSeq } : {}),

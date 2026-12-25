@@ -1,4 +1,5 @@
-import { attenuateChildCaps, attenuateChildScopes, isDescendant, sanitizeChildEnv } from '../authority.ts';
+import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
+import { buildAgentEnv, sanitizeChildEnv } from '../env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
 import { isActiveWorkerSlot, isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CoordCaps, LeaseClaims, Participant, SpawnParticipantInput, WorkspaceLease } from '../types.ts';
@@ -21,6 +22,7 @@ export interface SpawnDeps {
   readonly workspace: ParticipantServiceOptions['workspace'];
   readonly hooks: ParticipantServiceOptions['hooks'];
   readonly stateDir: ParticipantServiceOptions['stateDir'];
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly cleanupCreatedSession: Ops['cleanupCreatedSession'];
   readonly ensureRootCoordinator: Ops['ensureRootCoordinator'];
   readonly assertWithinRunBudgets: Ops['assertWithinRunBudgets'];
@@ -41,6 +43,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
     workspace,
     hooks,
     stateDir,
+    env,
     cleanupCreatedSession,
     ensureRootCoordinator,
     assertWithinRunBudgets,
@@ -223,19 +226,19 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       issuedLeaseToken = lease.token;
 
       const resolvedEndpoint = endpointResolver();
-      const baseEnv: Record<string, string> = {
-        DIRIJEN_AGENT_ID: participantId,
-        DIRIJEN_AGENT_ROOT: rootId,
-        DIRIJEN_AGENT_ROLE: input.role,
-        DIRIJEN_AGENT_PARENT: parent.id,
-        DIRIJEN_AGENT_DEPTH: String(depth),
-        DIRIJEN_AGENT_TOKEN: lease.token,
-        ...(resolvedEndpoint !== undefined && resolvedEndpoint !== ''
-          ? { DIRIJEN_AGENT_ENDPOINT: resolvedEndpoint }
-          : {}),
-        ...(stateDir !== undefined && stateDir !== '' ? { DIRIJEN_STATE_DIR: stateDir } : {}),
-      };
-      const childEnv = sanitizeChildEnv(process.env, baseEnv, input.env);
+      const baseEnv = buildAgentEnv({
+        participant: {
+          id: participantId,
+          rootId,
+          role: input.role,
+          parentId: parent.id,
+          depth,
+        },
+        token: lease.token,
+        ...(resolvedEndpoint !== undefined ? { endpoint: resolvedEndpoint } : {}),
+        ...(stateDir !== undefined ? { stateDir } : {}),
+      });
+      const childEnv = sanitizeChildEnv(env, baseEnv, input.env);
 
       if (dirijen) {
         const session = await dirijen.sessions.create({

@@ -31,23 +31,28 @@ export interface MailboxOptions {
   readonly journal: JournalService;
   readonly hooks?: CoordHooksPort;
   readonly now?: () => number;
+  /** Max UTF-8 bytes per message body/title/answer. Default 64 KiB. */
+  readonly maxMessageBytes?: number;
 }
 
-function assertValidBodyText(value: string, label: string): void {
+function assertValidBodyText(value: string, label: string, maxBytes = MAX_MESSAGE_BYTES): void {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new CoordError('INVALID_STATE', `${label} is empty`);
   }
   if (value.includes('\0')) {
     throw new CoordError('INVALID_STATE', `${label} must not contain NUL bytes`);
   }
-  if (Buffer.byteLength(value, 'utf8') > MAX_MESSAGE_BYTES) {
-    throw new CoordError('CAP_EXCEEDED', `${label} exceeds ${MAX_MESSAGE_BYTES} bytes`);
+  if (Buffer.byteLength(value, 'utf8') > maxBytes) {
+    throw new CoordError('CAP_EXCEEDED', `${label} exceeds ${maxBytes} bytes`);
   }
 }
 
 export function createMailbox(opts: MailboxOptions): MailboxPort {
   const { store, journal, hooks } = opts;
   const now = opts.now ?? (() => Date.now());
+  const maxMessageBytes = Math.max(1, Math.floor(opts.maxMessageBytes ?? MAX_MESSAGE_BYTES));
+  const assertBody = (value: string, label: string): void =>
+    assertValidBodyText(value, label, maxMessageBytes);
 
   const emitSent = async (message: CoordMessage): Promise<void> => {
     await journal.append({
@@ -90,7 +95,7 @@ export function createMailbox(opts: MailboxOptions): MailboxPort {
     if (typeof input.to !== 'string' || input.to.trim() === '') {
       throw new CoordError('INVALID_STATE', 'message recipient is required');
     }
-    assertValidBodyText(input.body, 'message body');
+    assertBody(input.body, 'message body');
 
     if (hooks?.beforeMessage !== undefined) {
       const decision = await hooks.beforeMessage({ input });
@@ -194,9 +199,9 @@ export function createMailbox(opts: MailboxOptions): MailboxPort {
     if (typeof input.answer !== 'string' || input.answer.trim() === '') {
       throw new CoordError('INVALID_STATE', 'answer is required');
     }
-    assertValidBodyText(input.answer, 'answer');
+    assertBody(input.answer, 'answer');
     if (input.detail !== undefined && input.detail !== '') {
-      assertValidBodyText(input.detail, 'detail');
+      assertBody(input.detail, 'detail');
     }
     const resolvedAt = now();
     const outcome = store.transaction(() => {

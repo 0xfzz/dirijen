@@ -9,6 +9,7 @@ import { errorMessage } from '@dirijen/protocol';
 import { Cause, Effect, Fiber } from 'effect';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from './authority.ts';
 import { newParticipantId, participantAddress } from './ids.ts';
+import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantOperations } from './participant/operations.ts';
 import type { ParticipantService, ParticipantServiceOptions } from './participant/shared.ts';
 import { createSpawn } from './participant/spawn.ts';
@@ -18,7 +19,9 @@ import {
   isTerminalParticipantState,
   transitionParticipant,
 } from './participant-fsm.ts';
+import { type SettlementDeps, settleParticipant } from './settlement.ts';
 
+export { DEFAULT_MAX_NAME_ATTEMPTS } from './participant/shared.ts';
 export type { ParticipantService, ParticipantServiceOptions };
 
 import type { AttachParticipantInput, LeaseClaims, Participant } from './types.ts';
@@ -44,6 +47,8 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     stateDir,
   } = opts;
   const now = opts.now ?? (() => Date.now());
+  const configuredCwd = opts.cwd;
+  const resolveCwd = configuredCwd !== undefined ? () => configuredCwd : () => process.cwd();
   let endpointResolver: () => string | undefined = () => opts.endpoint;
   let closed = false;
   const background = new Set<Fiber.Fiber<void>>();
@@ -67,6 +72,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
   } = createParticipantOperations({
     store,
     journal,
+    mailbox,
     authority,
     watch,
     ...(parentWake !== undefined ? { parentWake } : {}),
@@ -74,6 +80,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     ...(dirijen !== undefined ? { dirijen } : {}),
     ...(stateDir !== undefined ? { stateDir } : {}),
     now,
+    ...(opts.maxNameAttempts !== undefined ? { maxNameAttempts: opts.maxNameAttempts } : {}),
     isClosed: () => closed,
     getEndpoint: () => endpointResolver(),
     sessionTokenCache,
@@ -91,17 +98,32 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     workspace,
     hooks,
     stateDir,
+    env: opts.env ?? process.env,
     cleanupCreatedSession,
     ensureRootCoordinator,
     assertWithinRunBudgets,
     uniqueNameInRoot,
     dispatchTurnAsync,
   });
+  const settlementDeps: SettlementDeps = {
+    store,
+    journal,
+    mailbox,
+    authority,
+    ...(hooks !== undefined ? { hooks } : {}),
+    ...(parentWake !== undefined ? { parentWake } : {}),
+    ...(dirijen !== undefined ? { dirijen } : {}),
+    now,
+    evictParticipant: (participantId, sessionId) => watch.evictParticipant(participantId, sessionId),
+    clearSessionToken: (sessionId) => {
+      sessionTokenCache.delete(sessionId);
+    },
+  };
   const attach: ParticipantService['attach'] = async (
     input: AttachParticipantInput,
     callerClaims?: LeaseClaims,
   ) => {
-    const cwd = input.cwd ?? process.cwd();
+    const cwd = input.cwd ?? resolveCwd();
     const isNonCoordCaller = callerClaims !== undefined && callerClaims.kind !== 'coordinator';
     if (isNonCoordCaller && input.rootId !== undefined && input.rootId !== callerClaims.rootId) {
       throw new CoordError('UNAUTHORISED', 'non-coordinator cannot attach into another root');
@@ -263,7 +285,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     }
     const existing = store.getParticipantBySessionId(sessionId);
     if (existing !== null) {
-      if (existing.role === 'coordinator' && existing.parentId === null && existing.rootId === existing.id) {
+      if (isRootCoordinator(existing)) {
         if (!sessionTokenCache.has(sessionId)) {
           await recycleIdleHandleForEnv(sessionId, input.allowWorkingSession === true);
           await ensureSessionTokenCached(existing);
@@ -283,48 +305,28 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       try {
         cwd = (await dirijen.sessions.get(sessionId)).cwd;
       } catch {
-        // Fall back to process cwd when the session cannot be looked up.
+        // Fall back to default cwd when the session cannot be looked up.
       }
     }
-    const resolvedCwd = cwd !== undefined && cwd !== '' ? cwd : process.cwd();
+    const resolvedCwd = cwd !== undefined && cwd !== '' ? cwd : resolveCwd();
     await recycleIdleHandleForEnv(sessionId, input.allowWorkingSession === true);
 
     const ts = now();
-    const id = newParticipantId();
-    const coordinator: Participant = {
-      id,
-      address: participantAddress(id),
-      rootId: id,
-      parentId: null,
-      depth: 0,
-      role: 'coordinator',
-      ...(input.name !== undefined && input.name.trim() !== '' ? { name: input.name.trim() } : {}),
-      sessionId,
-      adapterId: null,
-      model: null,
+    const coordinatorName =
+      input.name !== undefined && input.name.trim() !== '' ? input.name.trim() : undefined;
+    const { participant: coordinator } = createRootCoordinator(store, {
+      id: newParticipantId(),
       cwd: resolvedCwd,
-      state: 'running',
-      turnCount: 0,
+      createdAt: ts,
+      sessionId,
+      ...(coordinatorName !== undefined ? { name: coordinatorName } : {}),
       caps: DEFAULT_COORD_CAPS,
       autoSettle: 'explicit_only',
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    store.transaction(() => {
-      store.putParticipant(coordinator);
-      if (store.getRun(coordinator.id) === null) {
-        store.putRun({
-          id: coordinator.id,
-          originSessionId: sessionId,
-          cwd: resolvedCwd,
-          kind: 'origin',
-          ...(input.name !== undefined && input.name.trim() !== '' ? { title: input.name.trim() } : {}),
-          state: 'active',
-          deadlineAt: null,
-          createdAt: ts,
-          updatedAt: ts,
-        });
-      }
+      run: {
+        originSessionId: sessionId,
+        kind: 'origin',
+        ...(coordinatorName !== undefined ? { title: coordinatorName } : {}),
+      },
     });
     const lease = await authority.issue({
       subjectId: coordinator.id,
@@ -460,64 +462,31 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       }
     }
 
-    store.setQueuedBrief(id, null);
-    watch.evictParticipant(id, participant.sessionId);
-    if (participant.sessionId !== null) {
-      sessionTokenCache.delete(participant.sessionId);
-    }
-
-    if (dirijen && participant.sessionId !== null) {
-      try {
-        await dirijen.sessions.interrupt(participant.sessionId);
-      } catch {
-        // Already idle.
-      }
-    }
-
-    const pendingAsks = store.listMessages({
-      from: participant.address,
-      rootId: participant.rootId,
-      status: ['pending', 'delivered'],
-      kind: ['question', 'escalation'],
-    });
-    for (const msg of pendingAsks) {
-      await mailbox.expire(msg.id);
-    }
-
-    await authority.revoke(participant.id);
-
-    const tx = transitionParticipant(
-      store,
-      id,
-      'cancelled',
-      () => ({
+    await settleParticipant(settlementDeps, {
+      participantId: id,
+      nextState: 'cancelled',
+      transform: () => ({
         ...(reason !== undefined ? { error: reason } : {}),
         updatedAt: now(),
       }),
-      { skipIfTerminal: true },
-    );
-    if (tx !== null) {
-      const cancelled = tx.updated;
-      await journal.append({
-        type: 'participant.cancelled',
-        rootId: cancelled.rootId,
-        subjectId: cancelled.id,
-        data: { participantId: cancelled.id, ...(reason !== undefined ? { reason } : {}) },
-      });
-      await journal.append({
-        type: 'participant.settled',
-        rootId: cancelled.rootId,
-        subjectId: cancelled.id,
-        data: { participantId: cancelled.id, state: 'cancelled', outcome: 'failed' },
-      });
-      await hooks?.onSettled?.({ participant: cancelled, source: 'cancel' });
-      if (hooks?.afterCancel !== undefined) {
-        await hooks.afterCancel({
-          participant: cancelled,
-          ...(reason !== undefined ? { reason } : {}),
-        });
-      }
-    }
+      skipIfTerminal: true,
+      cleanup: {
+        clearQueuedBrief: 'before',
+        evict: { before: 'with-session' },
+        clearSessionToken: true,
+        interruptSession: {},
+        expireAsks: true,
+        revokeAuthority: 'before',
+      },
+      events: {
+        cancelled: { ...(reason !== undefined ? { reason } : {}) },
+        settled: { outcome: 'failed' },
+      },
+      hook: {
+        source: 'cancel',
+        afterCancel: { ...(reason !== undefined ? { reason } : {}) },
+      },
+    });
 
     if (cancelOpts.cascade === true) {
       const children = store.listParticipants({ rootId: participant.rootId, parentId: participant.id });

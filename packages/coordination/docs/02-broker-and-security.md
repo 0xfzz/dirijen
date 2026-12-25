@@ -58,20 +58,20 @@ Response frames:
 { "id": "req_1", "kind": "event", "data": { } }
 ```
 
-`dispatchCoordRequest(service, frame, now, signal?)`:
+`dispatchCoordRequest(service, frame, now, signal?, methods?)`:
 
 1. Verifies `frame.auth` via `service.authority.verify(token)` (returns `UNAUTHORISED` if invalid, expired, or revoked).
-2. Looks up `frame.method` in `COORD_METHODS` using `Object.hasOwn` (returns `INVALID_STATE` if unknown).
+2. Looks up `frame.method` in the injected `MethodRegistry` (defaults to `service.methods`, seeded with the 31 built-in methods; returns `INVALID_STATE` if unknown). Plugins register methods/namespaces through `service.methods` or the `methods` service option without editing core tables; legacy `COORD_METHODS` remains a built-in snapshot.
 3. Enforces the method's static `scope` via `service.authority.authorize(claims, { scope })` (if non-null).
 4. Invokes the handler; maps `CoordError` to its typed `code` and unexpected errors to `INVALID_STATE`.
 
-### RPC method catalog (`COORD_METHODS` — 31 methods)
+### Built-in RPC method catalog (`COORD_METHODS` — 31 methods)
 
 | Method | Required scope | Notes |
 |---|---|---|
 | `ping` | `null` (any valid token) | Returns `{ pong: true, now }` |
 | `events.read` | `journal-read` | Root-scoped read (`afterSeq`, `beforeSeq`, `tail`, `types`, `subjectId`, `limit`) |
-| `events.append` | `report` | Appends a `recipe.*` or core event scoped to caller's root |
+| `events.append` | `report` | Appends an event from a registered namespace (default `recipe.*`; plugin namespaces via `service.eventTypes.registerNamespace`) scoped to caller's root |
 | `runs.create` | `spawn` | Creates a `coord_runs` envelope |
 | `runs.get` | `journal-read` | Fetches a run |
 | `runs.list` | `journal-read` | Lists runs |
@@ -82,8 +82,8 @@ Response frames:
 | `catalog.get` | `journal-read` | Fetches one enriched profile |
 | `catalog.recommend` | `journal-read` | Picks cheapest ready matching profile `<= maxCostTier` |
 | `catalog.discover` | `journal-read` | Lists registered adapters, readiness, and models mapped to profile IDs |
-| `catalog.set` | `catalog-write` | Upserts a profile into `db`, `user`, or `workspace` scope |
-| `catalog.remove` | `catalog-write` | Removes a profile from `db`, `user`, or `workspace` scope |
+| `catalog.set` | `catalog-write` | Upserts a profile into a registered catalog tier (built-in `db`, `user`, `workspace`; plugin tiers via `service.catalogTiers.register`) |
+| `catalog.remove` | `catalog-write` | Removes a profile from a registered catalog tier (built-in `db`, `user`, `workspace`; plugin tiers via `service.catalogTiers.register`) |
 | `participants.spawn` | `spawn` | Spawns a child via P9 target resolution, P5 attenuation, optional P6 worktree |
 | `participants.attach` | `spawn` | Attaches an existing session or coordinator into a run |
 | `participants.cancel` | dynamic (`cancel-self` or `cancel-child`) | Self-cancel checks `cancel-self`; cancelling another checks `cancel-child` + ownership |

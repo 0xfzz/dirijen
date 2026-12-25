@@ -26,12 +26,32 @@ export interface StateStoreOptions {
   readonly journal: JournalService;
   readonly hooks?: CoordHooksPort;
   readonly now?: () => number;
+  /** Max UTF-16 key length (default 256). */
+  readonly maxKeyLength?: number;
+  /** Max serialized value bytes (default 256 KiB). */
+  readonly maxValueBytes?: number;
+  /** Max entries per run root (default 1000). */
+  readonly maxEntriesPerRoot?: number;
 }
 
-function assertValidKey(key: string): string {
+interface ResolvedStateLimits {
+  readonly maxKeyLength: number;
+  readonly maxValueBytes: number;
+  readonly maxEntriesPerRoot: number;
+}
+
+function resolveStateLimits(opts: StateStoreOptions): ResolvedStateLimits {
+  return {
+    maxKeyLength: Math.max(1, Math.floor(opts.maxKeyLength ?? MAX_STATE_KEY_LENGTH)),
+    maxValueBytes: Math.max(1, Math.floor(opts.maxValueBytes ?? MAX_STATE_VALUE_BYTES)),
+    maxEntriesPerRoot: Math.max(1, Math.floor(opts.maxEntriesPerRoot ?? MAX_STATE_ENTRIES_PER_ROOT)),
+  };
+}
+
+function assertValidKey(key: string, limits: ResolvedStateLimits): string {
   const trimmed = key.trim();
-  if (trimmed === '' || trimmed.length > MAX_STATE_KEY_LENGTH) {
-    throw new CoordError('INVALID_STATE', `state key must be 1..${MAX_STATE_KEY_LENGTH} characters`);
+  if (trimmed === '' || trimmed.length > limits.maxKeyLength) {
+    throw new CoordError('INVALID_STATE', `state key must be 1..${limits.maxKeyLength} characters`);
   }
   if (/[\0\r\n]/.test(trimmed)) {
     throw new CoordError('INVALID_STATE', 'state key must not contain control characters');
@@ -39,7 +59,7 @@ function assertValidKey(key: string): string {
   return trimmed;
 }
 
-function serializeValue(value: unknown): string {
+function serializeValue(value: unknown, limits: ResolvedStateLimits): string {
   let encoded: string;
   try {
     encoded = JSON.stringify(value === undefined ? null : value);
@@ -50,8 +70,8 @@ function serializeValue(value: unknown): string {
   if (encoded.includes('\0')) {
     throw new CoordError('INVALID_STATE', 'state value must not contain NUL bytes');
   }
-  if (Buffer.byteLength(encoded, 'utf8') > MAX_STATE_VALUE_BYTES) {
-    throw new CoordError('CAP_EXCEEDED', `state value exceeds ${MAX_STATE_VALUE_BYTES} bytes`);
+  if (Buffer.byteLength(encoded, 'utf8') > limits.maxValueBytes) {
+    throw new CoordError('CAP_EXCEEDED', `state value exceeds ${limits.maxValueBytes} bytes`);
   }
   return encoded;
 }
@@ -59,9 +79,10 @@ function serializeValue(value: unknown): string {
 export function createStateStore(opts: StateStoreOptions): StateStorePort {
   const { store, journal, hooks } = opts;
   const now = opts.now ?? (() => Date.now());
+  const limits = resolveStateLimits(opts);
 
   const get: StateStorePort['get'] = async (rootId: ParticipantId, key: string) => {
-    const validKey = assertValidKey(key);
+    const validKey = assertValidKey(key, limits);
     return store.getStateEntry(rootId, validKey);
   };
 
@@ -71,8 +92,8 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
     value: unknown,
     putOpts = {},
   ): Promise<CoordStateEntry> => {
-    const validKey = assertValidKey(key);
-    const valueJson = serializeValue(value);
+    const validKey = assertValidKey(key, limits);
+    const valueJson = serializeValue(value, limits);
     const normalizedValue = JSON.parse(valueJson) as unknown;
     if (
       putOpts.expectedVersion !== undefined &&
@@ -96,10 +117,10 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
     }
     const outcome = store.transaction(() => {
       const existing = store.getStateEntry(rootId, validKey);
-      if (existing === null && store.countStateEntriesByRoot(rootId) >= MAX_STATE_ENTRIES_PER_ROOT) {
+      if (existing === null && store.countStateEntriesByRoot(rootId) >= limits.maxEntriesPerRoot) {
         throw new CoordError(
           'CAP_EXCEEDED',
-          `run '${rootId}' reached max state entries (${MAX_STATE_ENTRIES_PER_ROOT})`,
+          `run '${rootId}' reached max state entries (${limits.maxEntriesPerRoot})`,
         );
       }
       return store.putStateEntry({
@@ -139,7 +160,7 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
   };
 
   const del: StateStorePort['delete'] = async (rootId: ParticipantId, key: string, delOpts = {}) => {
-    const validKey = assertValidKey(key);
+    const validKey = assertValidKey(key, limits);
     if (
       delOpts.expectedVersion !== undefined &&
       (!Number.isInteger(delOpts.expectedVersion) || delOpts.expectedVersion < 0)
