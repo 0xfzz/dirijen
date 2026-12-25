@@ -1,3 +1,4 @@
+import type { ApiCall } from '@dirijen/web-sdk/client';
 import { Badge } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { ChatCircle } from '@phosphor-icons/react';
@@ -11,9 +12,17 @@ import type { CompletionProvider } from './completion-providers.tsx';
 
 export type { SessionSearchFetcher, SessionSearchHit };
 
+/** Legacy positional wire-call shape kept for hand-written test fakes. */
+export type LegacySessionSearchCall = (
+  method: string,
+  path: string,
+  body?: unknown,
+  asText?: boolean,
+) => Promise<unknown>;
+
 /** The slice of the wire client's transport port this provider needs. */
 export interface SessionSearchCall {
-  call<T>(method: string, path: string, body?: unknown, asText?: boolean): Promise<T>;
+  readonly call?: ApiCall | LegacySessionSearchCall | undefined;
 }
 
 /**
@@ -28,7 +37,9 @@ export function createCallSessionSearch(call: SessionSearchCall['call'] | undefi
     if (query !== '') params.set('q', query);
     if (opts.cwd !== undefined && opts.cwd !== '') params.set('cwd', opts.cwd);
     params.set('limit', String(opts.limit ?? 10));
-    const raw = await call('GET', `/api/sessions/search?${params.toString()}`);
+    const path = `/api/sessions/search?${params.toString()}`;
+    const fn = call as (...args: unknown[]) => Promise<unknown>;
+    const raw = await (fn.length >= 2 ? fn('GET', path) : fn({ method: 'GET', path }));
     return parseSessionSearchHits(raw);
   };
 }

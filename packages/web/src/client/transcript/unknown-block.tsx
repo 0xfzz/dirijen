@@ -1,3 +1,4 @@
+import { isRecord } from '@dirijen/web-sdk';
 import { Alert, AlertDescription } from '@dirijen/web-sdk/ui';
 import { stringifyUnknown } from './data.ts';
 
@@ -10,8 +11,7 @@ import { stringifyUnknown } from './data.ts';
  * and keeps the thread from crashing. The JSON is a React text node.
  */
 export function UnknownBlockView({ block }: { block: unknown }) {
-  const record: Record<string, unknown> =
-    typeof block === 'object' && block !== null ? (block as Record<string, unknown>) : {};
+  const record: Record<string, unknown> = isRecord(block) ? block : {};
   const type = typeof record['type'] === 'string' ? record['type'] : 'unknown';
   return (
     <Alert data-block="unknown" data-block-type={type} variant="warning">

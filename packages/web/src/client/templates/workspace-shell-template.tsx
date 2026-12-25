@@ -4,7 +4,15 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { ReactNode, RefObject } from 'react';
 import { Group, type GroupImperativeHandle, Panel } from 'react-resizable-panels';
 import { ResizeHandle } from '../components/resize-handle.tsx';
-import { DEFAULT_SIZES, PANEL_IDS } from '../shell/shell-layout-math.ts';
+import {
+  DEFAULT_SIZES,
+  DETAIL_MAX,
+  DETAIL_MIN,
+  MAIN_MIN,
+  PANEL_IDS,
+  SESSIONS_MAX,
+  SESSIONS_MIN,
+} from '../shell/shell-layout-math.ts';
 
 export { DEFAULT_SIZES, PANEL_IDS };
 
@@ -114,8 +122,8 @@ export function WorkspaceShellTemplate({
                 <Panel
                   id={PANEL_IDS.sessions}
                   defaultSize={`${DEFAULT_SIZES.sessions}`}
-                  minSize={220}
-                  maxSize="34"
+                  minSize={`${SESSIONS_MIN}`}
+                  maxSize={`${SESSIONS_MAX}`}
                   className="min-w-0"
                 >
                   {sidebar}
@@ -129,7 +137,7 @@ export function WorkspaceShellTemplate({
               </>
             ) : null}
 
-            <Panel id={PANEL_IDS.main} minSize="22" className="min-w-0">
+            <Panel id={PANEL_IDS.main} minSize={`${MAIN_MIN}`} className="min-w-0">
               {main}
             </Panel>
 
@@ -144,8 +152,8 @@ export function WorkspaceShellTemplate({
                 <Panel
                   id={PANEL_IDS.detail}
                   defaultSize={`${DEFAULT_SIZES.detail}`}
-                  minSize="20"
-                  maxSize="72"
+                  minSize={`${DETAIL_MIN}`}
+                  maxSize={`${DETAIL_MAX}`}
                   className="min-w-0"
                 >
                   {inspector}

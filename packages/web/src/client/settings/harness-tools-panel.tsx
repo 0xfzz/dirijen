@@ -3,6 +3,7 @@ import type {
   AdapterIntegrationSummary,
   AdapterIntegrationsResponse,
 } from '@dirijen/web-sdk';
+import { APP_NAME } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
 import {
   Alert,
@@ -21,20 +22,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { SettingsPaneTemplate } from '../templates/index.ts';
 
-type IntegrationStatus = AdapterIntegrationsResponse['adapters'][number]['statuses'][number];
+import {
+  type HarnessToolStatus,
+  harnessToolKindGroupLabel,
+  harnessToolKindLabel,
+  integrationStatusNeedsWork,
+  orderHarnessToolKinds,
+} from './harness-tool-kinds.ts';
 
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  mcp: 'MCP',
-  skill: 'Skill',
-};
-
-function kindLabel(kind: string): string {
-  return KIND_LABELS[kind] ?? kind.toUpperCase();
-}
-
-function kindGroupLabel(kind: string): string {
-  return kind === 'skill' ? 'Skills' : kind === 'mcp' ? 'MCP' : kind.toUpperCase();
-}
+type IntegrationStatus = HarnessToolStatus;
 
 function statusPresentation(status: IntegrationStatus | undefined): {
   label: string;
@@ -133,16 +129,10 @@ export function HarnessToolsPanel() {
   const integrations = data?.integrations ?? [];
   const adapters = data?.adapters ?? [];
 
-  const kinds = useMemo<string[]>(() => {
-    const present = new Set<string>(integrations.map((integration) => integration.kind));
-    const ordered = ['mcp', 'skill'].filter((kind) => present.has(kind));
-    return [
-      ...ordered,
-      ...Array.from(present)
-        .filter((kind) => !ordered.includes(kind))
-        .sort(),
-    ];
-  }, [integrations]);
+  const kinds = useMemo<string[]>(
+    () => orderHarnessToolKinds(integrations.map((integration) => integration.kind)),
+    [integrations],
+  );
 
   const activeFilter = kindFilter === 'all' || kinds.includes(kindFilter) ? kindFilter : 'all';
   const visibleIntegrations = useMemo(
@@ -157,7 +147,7 @@ export function HarnessToolsPanel() {
     { value: 'all', label: `All (${integrations.length})` },
     ...kinds.map((kind) => ({
       value: kind,
-      label: `${kindGroupLabel(kind)} (${integrations.filter((entry) => entry.kind === kind).length})`,
+      label: `${harnessToolKindGroupLabel(kind)} (${integrations.filter((entry) => entry.kind === kind).length})`,
     })),
   ];
 
@@ -166,19 +156,12 @@ export function HarnessToolsPanel() {
       .find((row) => row.adapterId === adapterId)
       ?.statuses.find((status) => status.id === integrationId);
 
-  const hasWork = adapters.some((row) =>
-    row.statuses.some(
-      (status) =>
-        status.supported && (!status.installed || status.upToDate === false || status.detail !== undefined),
-    ),
-  );
+  const hasWork = adapters.some((row) => row.statuses.some((status) => integrationStatusNeedsWork(status)));
 
   const toolHasWork = (integration: AdapterIntegrationSummary): boolean =>
-    adapters.some((row) => {
-      const status = row.statuses.find((entry) => entry.id === integration.id);
-      if (status === undefined || !status.supported) return false;
-      return !status.installed || status.upToDate === false || status.detail !== undefined;
-    });
+    adapters.some((row) =>
+      integrationStatusNeedsWork(row.statuses.find((entry) => entry.id === integration.id)),
+    );
 
   const toolSupported = (integration: AdapterIntegrationSummary): boolean =>
     adapters.some((row) => row.statuses.find((entry) => entry.id === integration.id)?.supported === true);
@@ -188,7 +171,7 @@ export function HarnessToolsPanel() {
       data-ui="harness-tools"
       className="space-y-3"
       title="Built-in harness tools"
-      description="Install Dirijen MCP servers and skills into every harness's global user config without copying files by hand."
+      description={`Install ${APP_NAME} MCP servers and skills into every harness's global user config without copying files by hand.`}
       action={
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
@@ -273,7 +256,7 @@ export function HarnessToolsPanel() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-ui-sm font-medium text-foreground">{integration.title}</span>
                       <Badge variant="outline" size="sm">
-                        {kindLabel(integration.kind)}
+                        {harnessToolKindLabel(integration.kind)}
                       </Badge>
                     </div>
                     <div className="mt-0.5 type-identifier text-subtle-foreground">{integration.name}</div>
@@ -315,11 +298,7 @@ export function HarnessToolsPanel() {
                     const presentation = statusPresentation(status);
                     const rowKey = `${integration.id}:${row.adapterId}`;
                     const supportedRow = status?.supported === true;
-                    const rowWork =
-                      supportedRow &&
-                      (status.installed === false ||
-                        status.upToDate === false ||
-                        status.detail !== undefined);
+                    const rowWork = integrationStatusNeedsWork(status);
                     return (
                       <div
                         key={row.adapterId}

@@ -6,7 +6,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LogEntry, LogsResponse } from '@dirijen/web-sdk';
-import { LogBuffer, parseCoreLogLine, tapStderrLogs } from '../src/server/log-buffer.ts';
+import {
+  LogBuffer,
+  parseCoreLogLine,
+  type StderrWritePort,
+  tapStderrLogs,
+} from '../src/server/log-buffer.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot } from './helpers.ts';
 
@@ -65,27 +70,48 @@ test('LogBuffer normalizes limit and fails closed for negative, NaN, and zero li
   assert.deepEqual(messages({ limit: Number.POSITIVE_INFINITY }), ['m1', 'm2', 'm3', 'm4']);
 });
 
-test('tapStderrLogs captures split stderr writes without blocking stderr and detaches cleanly', () => {
+test('tapStderrLogs captures split writes through an injected stderr port and detaches cleanly', () => {
   const buf = new LogBuffer();
-  const detach = tapStderrLogs(buf);
+  const forwarded: string[] = [];
+  const originalWrite: StderrWritePort['write'] = (chunk) => {
+    forwarded.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    return true;
+  };
+  const stderr: StderrWritePort = {
+    write(...args) {
+      return originalWrite(...args);
+    },
+  };
+  const before = stderr.write;
+  const detach = tapStderrLogs(buf, { stderr, now: () => 42 });
   try {
-    process.stderr.write('[dirijen:info] {"msg":"split ');
-    process.stderr.write('line","ok":true}\n');
+    stderr.write('[dirijen:info] {"msg":"split ');
+    stderr.write('line","ok":true}\n');
   } finally {
     detach();
   }
+  detach();
 
+  assert.equal(stderr.write, before, 'detach restores the exact original write method');
+  assert.equal(forwarded.join(''), '[dirijen:info] {"msg":"split line","ok":true}\n');
   const captured = buf.list({ source: 'core' });
   assert.equal(captured.length, 1);
   assert.equal(captured[0]?.level, 'info');
   assert.equal(captured[0]?.message, 'split line');
   assert.deepEqual(captured[0]?.data, { ok: true });
+  assert.equal(captured[0]?.ts, 42);
+
+  // Injecting the clock keeps LogBuffer timestamps deterministic too.
+  const timed = new LogBuffer({ maxEntries: 2, now: () => 7 });
+  const entry = timed.push({ source: 'web', level: 'warn', message: 'clock' });
+  assert.equal(entry.ts, 7);
 });
 
 test('GET /api/logs and /api/logs/stream expose startup and live core diagnostic logs', async () => {
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
     spec: demoSpec({ fast: true, noPermission: false }),
+    tapStderr: true,
   });
 
   try {

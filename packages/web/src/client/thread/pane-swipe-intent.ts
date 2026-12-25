@@ -5,6 +5,9 @@ import {
   writeJsonStorage,
 } from '@dirijen/web-sdk/client';
 import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
+import { PANE_SWIPE_STORAGE_KEY } from '../lib/storage-keys.ts';
+
+export { PANE_SWIPE_STORAGE_KEY };
 
 export type PaneSwipeMode = 'off' | 'bar' | 'anywhere';
 
@@ -33,7 +36,6 @@ export const PANE_SWIPE_MODE_OPTIONS: readonly PaneSwipeModeOption[] = [
 ];
 
 export const DEFAULT_PANE_SWIPE_MODE: PaneSwipeMode = 'bar';
-export const PANE_SWIPE_STORAGE_KEY = 'dirijen.paneSwipeMode.v1';
 
 export function isPaneSwipeMode(value: unknown): value is PaneSwipeMode {
   return value === 'off' || value === 'bar' || value === 'anywhere';

@@ -1,13 +1,15 @@
-import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { ArrowSquareOut, Binary, SpinnerGap } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { LINE_HEIGHT_PX, VIRTUALIZE_LINE_THRESHOLD } from '../code-preview-perf.ts';
 import { useVirtualCodeWindow } from '../use-virtual-code-window.ts';
 
+import { type FileFetchPort, useFileFetchPort } from './fetch-port.tsx';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
+import { usePreviewRequest } from './use-preview-request.ts';
 import { useZoomScale, ZoomToolbarControls } from './zoom.tsx';
 
 const HEX_PREFIX_LIMIT_BYTES = 64 * 1024;
@@ -49,50 +51,48 @@ export interface BinaryHexPreviewProps {
   readonly url: string;
   readonly downloadUrl: string;
   readonly mentionLabel: string;
+  readonly fetchPort?: FileFetchPort | undefined;
 }
 
 /**
  * Bounded, virtualized 16-byte hex/ASCII inspector for arbitrary binary files.
  */
-export function BinaryHexPreview({ file, url, downloadUrl, mentionLabel }: BinaryHexPreviewProps) {
-  const [bytes, setBytes] = useState<Uint8Array | null>(null);
-  const [truncated, setTruncated] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function BinaryHexPreview({
+  file,
+  url,
+  downloadUrl,
+  mentionLabel,
+  fetchPort: explicitFetchPort,
+}: BinaryHexPreviewProps) {
+  const fetchPort = useFileFetchPort(explicitFetchPort);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const zoom = useZoomScale({ containerRef });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setBytes(null);
-    setError(null);
-    setTruncated(false);
-
-    void fetch(url, {
-      headers: { Range: `bytes=0-${HEX_PREFIX_LIMIT_BYTES - 1}` },
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok && res.status !== 206) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const buf = await res.arrayBuffer();
-        if (controller.signal.aborted) return;
-        const raw = new Uint8Array(buf);
-        const clipped = raw.length > HEX_PREFIX_LIMIT_BYTES ? raw.subarray(0, HEX_PREFIX_LIMIT_BYTES) : raw;
-        const hasMore =
-          raw.length > HEX_PREFIX_LIMIT_BYTES ||
-          (file.size !== undefined && file.size > HEX_PREFIX_LIMIT_BYTES) ||
-          res.status === 206;
-        setBytes(clipped);
-        setTruncated(hasMore);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(errorMessage(err, 'Failed to read binary prefix.'));
+  const { data: loaded, error } = usePreviewRequest<{
+    readonly bytes: Uint8Array;
+    readonly truncated: boolean;
+  }>({
+    deps: [fetchPort, file.size, url],
+    errorFallback: 'Failed to read binary prefix.',
+    load: async (signal) => {
+      const res = await fetchPort.load({
+        url,
+        headers: { Range: `bytes=0-${HEX_PREFIX_LIMIT_BYTES - 1}` },
+        signal,
       });
-
-    return () => controller.abort();
-  }, [file.size, url]);
+      if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      const raw = new Uint8Array(buf);
+      const clipped = raw.length > HEX_PREFIX_LIMIT_BYTES ? raw.subarray(0, HEX_PREFIX_LIMIT_BYTES) : raw;
+      const hasMore =
+        raw.length > HEX_PREFIX_LIMIT_BYTES ||
+        (file.size !== undefined && file.size > HEX_PREFIX_LIMIT_BYTES) ||
+        res.status === 206;
+      return { bytes: clipped, truncated: hasMore };
+    },
+  });
+  const bytes = loaded?.bytes ?? null;
+  const truncated = loaded?.truncated ?? false;
 
   const rows = useMemo(() => (bytes ? formatHexRows(bytes) : []), [bytes]);
   const lineHeightPx = Math.max(14, Math.round(LINE_HEIGHT_PX * zoom.scale));

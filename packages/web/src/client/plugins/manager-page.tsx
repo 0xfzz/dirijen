@@ -1,3 +1,4 @@
+import { APP_NAME } from '@dirijen/web-sdk';
 import {
   Alert,
   AlertDescription,
@@ -8,8 +9,8 @@ import {
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { Plus, PuzzlePiece, ShieldWarning, WarningCircle } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../hooks/app-context.tsx';
+import { useInstallDrawer } from '../settings/install-drawer.ts';
 import { ManagerPageTemplate, StandalonePageTemplate } from '../templates/index.ts';
 import { PluginCard } from './plugin-card.tsx';
 import { PluginInstallCard } from './plugin-install-card.tsx';
@@ -18,23 +19,16 @@ import { usePluginsManager } from './use-plugins-manager.ts';
 export function PluginsManagerContent({ embedded = false }: { embedded?: boolean }) {
   const { client } = useApp();
   const manager = usePluginsManager(client);
-  const [installOpen, setInstallOpen] = useState(false);
-  const wasInstalling = useRef(false);
-
-  // Auto-collapse the install drawer after a successful install clears the path.
-  useEffect(() => {
-    if (
-      wasInstalling.current &&
-      !manager.installing &&
-      manager.installPath === '' &&
-      manager.error === null
-    ) {
-      setInstallOpen(false);
-    }
-    wasInstalling.current = manager.installing;
-  }, [manager.error, manager.installPath, manager.installing]);
-
-  const showInstallPanel = installOpen || manager.installError !== null || manager.preview !== null;
+  const drawer = useInstallDrawer({
+    installing: manager.installing,
+    installPath: manager.installPath,
+    error: manager.error,
+    preview: manager.preview,
+    installError: manager.installError,
+    showOnInstallError: true,
+    onClose: manager.resetInstall,
+  });
+  const showInstallPanel = drawer.showInstallPanel;
 
   return (
     <Overridable
@@ -44,7 +38,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
         <ManagerPageTemplate
           slot="plugins-manager"
           heading="Plugins"
-          description="Install, order, configure, and isolate Dirijen extensions."
+          description={`Install, order, configure, and isolate ${APP_NAME} extensions.`}
           embedded={embedded}
           actions={
             <div className="flex flex-wrap items-center gap-2">
@@ -54,14 +48,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                 variant={showInstallPanel ? 'secondary' : 'outline'}
                 size="sm"
                 data-ui="plugins-toggle-install"
-                onClick={() => {
-                  if (showInstallPanel) {
-                    setInstallOpen(false);
-                    manager.resetInstall();
-                  } else {
-                    setInstallOpen(true);
-                  }
-                }}
+                onClick={drawer.toggleInstall}
                 className="gap-1.5"
               >
                 <Plus size={14} aria-hidden="true" />
@@ -94,7 +81,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                 <Alert variant="warning" data-testid="plugins-restart-banner">
                   <WarningCircle size={15} className="text-warning" aria-hidden="true" />
                   <AlertDescription>
-                    A plugin contributing harness providers changed. Restart the Dirijen server to apply
+                    A plugin contributing harness providers changed. Restart the {APP_NAME} server to apply
                     adapter changes.
                   </AlertDescription>
                 </Alert>
@@ -121,10 +108,7 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                 onInstallBlur={() => manager.setInstallTouched(true)}
                 onOverwriteChange={manager.setOverwriteInstall}
                 onRunInstall={manager.runInstall}
-                onClose={() => {
-                  setInstallOpen(false);
-                  manager.resetInstall();
-                }}
+                onClose={drawer.closeInstall}
               />
             ) : null
           }
@@ -148,13 +132,13 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
                   variant="sheet"
                   icon={<PuzzlePiece size={20} aria-hidden="true" />}
                   title="No plugins installed"
-                  hint="Install a local Dirijen plugin directory to extend the workspace."
+                  hint={`Install a local ${APP_NAME} plugin directory to extend the workspace.`}
                   action={
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setInstallOpen(true)}
+                      onClick={drawer.openInstall}
                       className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                     >
                       <Plus size={14} aria-hidden="true" />

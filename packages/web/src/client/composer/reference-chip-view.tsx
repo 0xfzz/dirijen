@@ -3,6 +3,7 @@ import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@dirijen
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowLeft, ArrowRight, At, X } from '@phosphor-icons/react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
+import { splitRawLines } from '../lib/text-lines.ts';
 import {
   GenericPromptReferencePreview,
   referenceChipLabel,
@@ -18,7 +19,7 @@ function referenceLineCountLabel(ref: PromptReference): string | null {
     return count > 1 ? `${count}L` : null;
   }
   if (ref.snippet !== undefined && ref.snippet !== '') {
-    const count = ref.snippet.split('\n').length;
+    const count = splitRawLines(ref.snippet).length;
     return count > 1 ? `${count}L` : null;
   }
   return null;

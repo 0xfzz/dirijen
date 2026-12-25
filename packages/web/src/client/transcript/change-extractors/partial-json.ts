@@ -1,3 +1,5 @@
+import { isRecord } from '@dirijen/web-sdk';
+
 export const PATH_KEYS = [
   'file_path',
   'filePath',
@@ -221,8 +223,8 @@ export function asRecord(
   allowPartialRecovery = false,
 ): Record<string, unknown> | undefined {
   const parsed = tryParseJson(value, allowPartialRecovery);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
-  const rec = parsed as Record<string, unknown>;
+  if (!isRecord(parsed)) return undefined;
+  const rec = parsed;
   if (depth >= 2) return rec;
   for (const wrapperKey of ['rawInput', 'raw_input', 'args', 'arguments', 'params', 'payload']) {
     const inner = rec[wrapperKey];

@@ -1,4 +1,4 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type PaneTemplateId, type Session } from '@dirijen/web-sdk';
+import type { Pane, PaneTemplateId, Session } from '@dirijen/web-sdk';
 import type { PaneApi } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,6 +7,7 @@ import {
   findReusablePaneForOpen,
   planAssignSessionToPane,
 } from '../lib/pane-manager-logic.ts';
+import { MAX_OPEN_PANES, removeSessionFromPane } from '../lib/pane-membership.ts';
 import { refusalOf } from '../thread/controls/refusal.tsx';
 import {
   assignSessionToGridSlot,
@@ -16,7 +17,6 @@ import {
   defaultTemplateForCount,
   extractWorkspacePaneSettings,
   focusPane,
-  MAX_OPEN_PANES,
   openWorkspacePaneState,
   type PaneLayoutState,
   paneNameFromSessions,
@@ -298,7 +298,7 @@ export function usePaneManager({
       const plan = planAssignSessionToPane(targetPane, sessionId);
       if (!plan.ok) {
         if (plan.reason === 'full') {
-          toast.push(`“${targetPane.name}” already holds ${MAX_WORKSPACE_PANE_SESSIONS} sessions.`, 'info');
+          toast.push(`“${targetPane.name}” already holds ${MAX_OPEN_PANES} sessions.`, 'info');
         }
         return;
       }
@@ -329,19 +329,12 @@ export function usePaneManager({
     (sessionId: string, paneId: string) => {
       const targetPane = findPaneById(paneId);
       if (!targetPane) return;
-      const nextSessionIds = targetPane.sessionIds.filter((id) => id !== sessionId);
-      const nextSlots = targetPane.settings?.slots?.map((sid) => (sid === sessionId ? null : sid));
+      const removed = removeSessionFromPane(targetPane, sessionId);
+      if (removed === targetPane) return;
       void client
         .updatePane(targetPane.id, {
-          sessionIds: nextSessionIds,
-          ...(targetPane.settings
-            ? {
-                settings: {
-                  ...targetPane.settings,
-                  ...(nextSlots !== undefined ? { slots: nextSlots } : {}),
-                },
-              }
-            : {}),
+          sessionIds: removed.sessionIds,
+          ...(removed.settings !== undefined ? { settings: removed.settings } : {}),
         })
         .then((updated) => {
           upsertPane(updated);

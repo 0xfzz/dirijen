@@ -10,6 +10,7 @@
  * numbered step sheet (escaped text nodes only — the plan is untrusted agent
  * text, never markdown HTML), harmonising with `PlanBlockView`.
  */
+import { splitTextLines } from '../lib/text-lines.ts';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionActionFooter,
@@ -29,8 +30,7 @@ const STEP_MARKER_RE = /^\s*(?:\d+[.)]|[-*•])\s+(.*)$/;
  * stripped; the remaining text is rendered as plain text nodes by the caller.
  */
 export function parsePlanSteps(detail: string): string[] | null {
-  const lines = detail
-    .split(/\r?\n/)
+  const lines = splitTextLines(detail)
     .map((line) => line.trim())
     .filter((line) => line !== '');
   if (lines.length < 2) return null;
@@ -82,7 +82,7 @@ export function PlanCard({ request, gates, answer, busy }: KindCardProps) {
       {steps === null ? null : <PlanStepList steps={steps} />}
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
       <AttentionActionFooter request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

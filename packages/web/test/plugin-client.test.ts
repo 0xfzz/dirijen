@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@dirijen/web-sdk';
-import { createClientPluginSdk, getClientPluginCapabilities, type PluginsApi } from '@dirijen/web-sdk/client';
-import type { PluginSnapshot } from '@dirijen/web-sdk/contracts';
+import { createClientPluginSdk, getClientPluginCapabilities } from '@dirijen/web-sdk/client';
+import type { PluginBootstrapResponse, PluginSnapshot } from '@dirijen/web-sdk/contracts';
 import { createDisplayAdapter } from '@dirijen/web-sdk/display';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -18,7 +18,8 @@ import {
   SIDEBAR_WIDE_INSPECTOR_MIN_WIDTH,
   WIDE_VIEWPORT_WIDTH,
 } from '../src/client/lib/viewport.ts';
-import { bootstrapPlugins, disposePluginClient } from '../src/client/plugins/bootstrap.ts';
+import { bootstrapPlugins, disposePluginClient, isBrowserSafeMode } from '../src/client/plugins/bootstrap.ts';
+import type { PluginDomPort } from '../src/client/plugins/plugin-dom.ts';
 
 function makeSnapshot(overrides: Partial<PluginSnapshot> = {}): PluginSnapshot {
   return {
@@ -44,7 +45,7 @@ function makeSnapshot(overrides: Partial<PluginSnapshot> = {}): PluginSnapshot {
   };
 }
 
-test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global fetch', async (t) => {
+test('bootstrapPlugins uses explicit pluginBootstrap on a narrow PluginsApi port without global fetch', async (t) => {
   const originalFetch = globalThis.fetch;
   let globalFetchCalled = false;
   globalThis.fetch = (async () => {
@@ -58,7 +59,7 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
   });
 
   const calls: string[] = [];
-  const api: PluginsApi = {
+  const api = {
     list: async () => {
       calls.push('list');
       return {
@@ -69,8 +70,8 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
         safeMode: false,
       };
     },
-    bootstrap: async (opts) => {
-      calls.push(`bootstrap:${String(opts?.safeMode)}`);
+    pluginBootstrap: async (opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse> => {
+      calls.push(`pluginBootstrap:${String(opts?.safeMode)}`);
       return {
         plugins: [
           {
@@ -90,26 +91,8 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
         safeMode: false,
       };
     },
-    enable: async () => {
-      throw new Error('unexpected enable');
-    },
     disable: async () => {
       throw new Error('unexpected disable');
-    },
-    reorder: async () => {
-      throw new Error('unexpected reorder');
-    },
-    saveSettings: async () => {
-      throw new Error('unexpected saveSettings');
-    },
-    previewInstall: async () => {
-      throw new Error('unexpected previewInstall');
-    },
-    install: async () => {
-      throw new Error('unexpected install');
-    },
-    uninstall: async () => {
-      throw new Error('unexpected uninstall');
     },
   };
 
@@ -126,7 +109,7 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
   });
 
   assert.equal(globalFetchCalled, false);
-  assert.deepEqual(calls.sort(), ['bootstrap:false', 'list']);
+  assert.deepEqual(calls.sort(), ['list', 'pluginBootstrap:false']);
   assert.deepEqual(results, [
     { id: 'demo-plugin', ok: true },
     { id: 'builtin-plugin', ok: true },
@@ -152,30 +135,12 @@ test('bootstrapPlugins uses PluginsApi (list + bootstrap) without calling global
 });
 
 test('bootstrapPlugins surfaces PluginsApi errors cleanly', async () => {
-  const api: PluginsApi = {
+  const api = {
     list: async () => ({ plugins: [], safeMode: false }),
-    bootstrap: async () => {
+    pluginBootstrap: async (): Promise<PluginBootstrapResponse> => {
       throw new Error('control-plane offline');
     },
-    enable: async () => {
-      throw new Error('unused');
-    },
     disable: async () => {
-      throw new Error('unused');
-    },
-    reorder: async () => {
-      throw new Error('unused');
-    },
-    saveSettings: async () => {
-      throw new Error('unused');
-    },
-    previewInstall: async () => {
-      throw new Error('unused');
-    },
-    install: async () => {
-      throw new Error('unused');
-    },
-    uninstall: async () => {
       throw new Error('unused');
     },
   };
@@ -187,6 +152,58 @@ test('bootstrapPlugins surfaces PluginsApi errors cleanly', async () => {
     },
   });
   assert.deepEqual(results, [{ id: '<bootstrap>', ok: false, error: 'control-plane offline' }]);
+});
+
+test('plugin bootstrap styles and safe mode use the injected DOM port', async (t) => {
+  let safeMode = false;
+  const calls: string[] = [];
+  const dom: PluginDomPort = {
+    isBrowserSafeMode: () => safeMode,
+    appendStyleLink: (pluginId, href) => {
+      calls.push(`append:${pluginId}:${href}`);
+    },
+    removeStyleLinks: (pluginId) => {
+      calls.push(`remove:${pluginId}`);
+    },
+  };
+  t.after(() => disposePluginClient('p_style', dom));
+
+  const api = {
+    list: async () => ({ plugins: [], safeMode: false }),
+    pluginBootstrap: async (opts?: { safeMode?: boolean }): Promise<PluginBootstrapResponse> => ({
+      plugins: [
+        {
+          id: 'p_style',
+          layer: 'user',
+          priority: 100,
+          loadOrder: 0,
+          rev: '7',
+          stylesUrl: '/p.css',
+        },
+      ],
+      safeMode: opts?.safeMode === true,
+    }),
+    disable: async () => {
+      throw new Error('unused');
+    },
+  };
+  const sdkFactory = () => {
+    throw new Error('no clientUrl means no sdk construction');
+  };
+
+  assert.equal(isBrowserSafeMode(dom), false);
+  const results = await bootstrapPlugins({ client: api, sdkFactory, dom });
+  assert.deepEqual(results, [{ id: 'p_style', ok: true }]);
+  assert.deepEqual(calls, ['remove:p_style', 'append:p_style:/p.css?rev=7']);
+
+  calls.length = 0;
+  disposePluginClient('p_style', dom);
+  assert.deepEqual(calls, ['remove:p_style']);
+
+  safeMode = true;
+  assert.equal(isBrowserSafeMode(dom), true);
+  const filtered = await bootstrapPlugins({ client: api, sdkFactory, dom });
+  assert.deepEqual(filtered, [], 'dom safe mode filters non-builtin plugins');
 });
 
 test('viewport helpers are SSR-safe and delegate to responsive breakpoint thresholds', (t) => {

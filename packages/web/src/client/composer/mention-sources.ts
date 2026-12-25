@@ -28,16 +28,10 @@ import {
   type SessionSearchHit,
   sessionToSessionSearchHit,
 } from './completion-logic.ts';
+import { directoryMentionToken, fileMentionToken, type MentionMatch } from './mention-grammar.ts';
 
-export type MentionPrefix = 'plain' | 'spawn' | 'agent' | 'session';
-
-export interface MentionMatch {
-  readonly start: number;
-  readonly end: number;
-  readonly query: string;
-  readonly prefix: MentionPrefix;
-  readonly term: string;
-}
+export type { MentionMatch, MentionPrefix } from './mention-grammar.ts';
+export { findMentionPaletteMatch } from './mention-grammar.ts';
 
 export type MentionGroupId = 'agents' | 'sessions' | 'files' | 'recall-sessions' | 'plugins';
 
@@ -93,7 +87,6 @@ export interface MentionSourcesClient {
 export interface MentionSourceContext {
   readonly client: MentionSourcesClient;
   readonly session?: Session | undefined;
-  readonly activeSession?: Session | undefined;
   readonly search: SessionSearchFetcher;
 }
 
@@ -110,26 +103,6 @@ export interface MentionSourceSpec<TSource extends string = string, TItem extend
     signal?: AbortSignal,
   ) => Promise<readonly TItem[]>;
   readonly itemToReference: (item: TItem, match: MentionMatch) => PromptReference | null;
-}
-
-function mentionTokenAt(value: string, cursor: number): { start: number; end: number; query: string } | null {
-  if (cursor < 1 || cursor > value.length) return null;
-  let tokenStart = cursor;
-  while (tokenStart > 0 && !/\s/.test(value[tokenStart - 1] as string)) tokenStart -= 1;
-  const token = value.slice(tokenStart, cursor);
-  const atOffset = token.lastIndexOf('@');
-  if (atOffset < 0) return null;
-  const atIndex = tokenStart + atOffset;
-  const prevChar = atIndex > 0 ? (value[atIndex - 1] as string) : '';
-  if (prevChar !== '' && !/[\s([{'"`,]/.test(prevChar)) return null;
-  return { start: atIndex, end: cursor, query: value.slice(atIndex + 1, cursor) };
-}
-
-/** Parse the `@` query at the cursor. Only workspace files/folders are built in. */
-export function findMentionPaletteMatch(text: string, cursor: number): MentionMatch | null {
-  const raw = mentionTokenAt(text, cursor);
-  if (raw === null) return null;
-  return { ...raw, prefix: 'plain', term: raw.query };
 }
 
 function looksPathLike(term: string): boolean {
@@ -208,15 +181,14 @@ const FILES_SOURCE: MentionSourceSpec<MentionGroupId, MentionItem> = {
     const isDirectory = item.file.kind === 'directory';
     const trimSlash = (value: string): string => value.replace(/[\\/]+$/, '');
     const label = isDirectory ? `${trimSlash(item.file.fullPath)}/` : item.file.fullPath;
-    const mentionPath = isDirectory
-      ? `${trimSlash(item.file.mentionPath)}/`
-      : trimSlash(item.file.mentionPath);
     const name = isDirectory ? `${trimSlash(item.file.name)}/` : item.file.name;
     return buildPromptReference({
       kind: isDirectory ? 'directory' : 'file',
       label,
       name,
-      token: `@${mentionPath}`,
+      token: isDirectory
+        ? directoryMentionToken(item.file.mentionPath)
+        : fileMentionToken(item.file.mentionPath),
     });
   },
 };

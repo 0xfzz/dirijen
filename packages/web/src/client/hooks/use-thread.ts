@@ -1,10 +1,19 @@
 import type { Message, StreamItem } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import { describeError, messagesDecoder } from '@dirijen/web-sdk/client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BoundedLruCache } from '../lib/lru-cache.ts';
 import { shellOfflineCache } from '../lib/offline-cache.ts';
-import { createFolder, type Folder, maxMessageSeq, mergeOlderMessages } from '../thread/fold.ts';
+import { createFolder, type Folder, maxMessageSeq } from '../thread/fold.ts';
 import { assembleSnapshotMessages, mergeOlderPage } from '../thread/history-window.ts';
+import { sanitizeMessagesForCache } from '../thread/offline-sanitize.ts';
+import {
+  publishThreadCoreMessages,
+  publishThreadOlderMessages,
+  setThreadTranscript,
+  useThreadMessages,
+} from '../thread/thread-snapshot-store.ts';
+import { type StreamLoaderToken, useStreamLoader } from '../thread/use-stream-loader.ts';
 import type { EventHub } from './event-hub.ts';
 
 export { MAX_OLDER_MESSAGES, MAX_OLDER_PAGES, mergeOlderPage } from '../thread/history-window.ts';
@@ -12,7 +21,7 @@ export { MAX_OLDER_MESSAGES, MAX_OLDER_PAGES, mergeOlderPage } from '../thread/h
 export type ThreadClient = Pick<SessionApi, 'messagesSnapshot' | 'nativeHistory'>;
 
 export interface ThreadState {
-  messages: Message[];
+  messages: readonly Message[];
   loading: boolean;
   error: string | null;
   /** Re-read `messages()`. Used after a send and after a rollback/lag. */
@@ -43,7 +52,7 @@ export interface CachedThreadEntry {
 
 /** Newest native-history pages and hard message bound live in history-window.ts. */
 interface HubCacheBucket {
-  readonly entries: Map<string, CachedThreadEntry>;
+  readonly entries: BoundedLruCache<string, CachedThreadEntry>;
   readonly activeCounts: Map<string, number>;
 }
 
@@ -55,7 +64,7 @@ const threadCaches = new WeakMap<EventHub, HubCacheBucket>();
 export function hubThreadBucket(events: EventHub): HubCacheBucket {
   let bucket = threadCaches.get(events);
   if (bucket === undefined) {
-    const entries = new Map<string, CachedThreadEntry>();
+    const entries = new BoundedLruCache<string, CachedThreadEntry>({ maxEntries: MAX_CACHED_THREADS });
     const activeCounts = new Map<string, number>();
     bucket = { entries, activeCounts };
     threadCaches.set(events, bucket);
@@ -66,7 +75,7 @@ export function hubThreadBucket(events: EventHub): HubCacheBucket {
     // (`getCachedThread` refuses stale entries, so `useThread` re-loads).
     events.subscribe((item: StreamItem) => {
       if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-        for (const entry of entries.values()) entry.dirty = true;
+        for (const [, entry] of entries.entries()) entry.dirty = true;
         return;
       }
       if (item.sessionId == null) return;
@@ -99,20 +108,12 @@ export function getCachedThread(events: EventHub, sessionId: string): CachedThre
   // Dirty (lagged) and stale (missed deltas while inactive) entries are both
   // unusable: returning `undefined` makes `useThread` reload the snapshot.
   if (entry === undefined || entry.dirty || entry.stale) return undefined;
-  entries.delete(sessionId);
-  entries.set(sessionId, entry);
   return entry;
 }
 
 export function setCachedThread(events: EventHub, sessionId: string, entry: CachedThreadEntry): void {
   const { entries } = hubThreadBucket(events);
-  entries.delete(sessionId);
   entries.set(sessionId, entry);
-  while (entries.size > MAX_CACHED_THREADS) {
-    const oldest = entries.keys().next().value;
-    if (oldest === undefined) break;
-    entries.delete(oldest);
-  }
 }
 
 export function deleteCachedThread(events: EventHub, sessionId: string): void {
@@ -149,6 +150,15 @@ function decodeStoredThreadWindow(value: unknown): StoredThreadWindow {
   return { messages: messagesDecoder(messages), seq };
 }
 
+function isStoredThreadWindow(value: unknown): value is StoredThreadWindow {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return (
+    typeof Reflect.get(value, 'seq') === 'number' &&
+    Number.isFinite(Reflect.get(value, 'seq')) &&
+    Array.isArray(Reflect.get(value, 'messages'))
+  );
+}
+
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
   const timeout = AbortSignal.timeout(timeoutMs);
   let onAbort: (() => void) | undefined;
@@ -166,15 +176,6 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   } finally {
     if (onAbort !== undefined) timeout.removeEventListener('abort', onAbort);
   }
-}
-
-/** Per-session folder-change listeners (optimistic appends/discards). */
-const threadFolderListeners = new WeakMap<EventHub, Map<string, Set<() => void>>>();
-
-function notifyThreadFolderChanged(events: EventHub, sessionId: string): void {
-  const listeners = threadFolderListeners.get(events)?.get(sessionId);
-  if (listeners === undefined) return;
-  for (const listener of listeners) listener();
 }
 
 export interface OptimisticUserMessage {
@@ -208,17 +209,25 @@ export function appendOptimisticUserMessage(
   if (entry === undefined) return null;
   const folder = entry.folder;
   const id = folder.appendLocalUserMessage(sessionId, text, attachments, clientRequestId, meta);
-  notifyThreadFolderChanged(events, sessionId);
+  // The canonical transcript store is the message-state owner: optimistic
+  // mutations publish directly, with no folder-listener mirror to fan out.
+  publishThreadCoreMessages(sessionId, folder.messages());
   let discarded = false;
   return {
     id,
     discard(): void {
       if (discarded) return;
       discarded = true;
-      if (folder.discardLocalMessage(id)) notifyThreadFolderChanged(events, sessionId);
+      if (folder.discardLocalMessage(id)) {
+        publishThreadCoreMessages(sessionId, folder.messages());
+      }
     },
   };
 }
+
+type ThreadSnapshot = Awaited<ReturnType<ThreadClient['messagesSnapshot']>>;
+
+const EMPTY_MESSAGES: readonly Message[] = [];
 
 /**
  * The active transcript.
@@ -232,6 +241,10 @@ export function appendOptimisticUserMessage(
  *     never duplicates;
  *   - `session.rolledBack` folds directly in place; only `stream.lagged`
  *     re-syncs the snapshot.
+ *
+ * Loading/generation/buffering lives in `useStreamLoader`; the folded folder
+ * and native-history pages publish into the single transcript message store,
+ * which this hook selects from rather than mirroring into local state.
  */
 export function useThread(
   client: ThreadClient,
@@ -242,28 +255,19 @@ export function useThread(
   /** The harness keeps its own transcript, so it can backfill a pruned core log. */
   nativeHistory = false,
 ): ThreadState {
-  const [messages, setMessages] = useState<Message[]>([]);
   const [ownerSessionId, setOwnerSessionId] = useState<string | null>(null);
   const [coreTruncated, setCoreTruncated] = useState(false);
-  const [older, setOlder] = useState<Message[]>([]);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const loadingOlderRef = useRef(false);
   /** The first native-history page for this session has settled (hit or miss). */
   const [olderReady, setOlderReady] = useState(false);
+  const loadingOlderRef = useRef(false);
   const olderGenRef = useRef(0);
   const fallbackTriedRef = useRef<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const isCurrentSession = sessionId !== null && ownerSessionId === sessionId;
 
   const folderRef = useRef<Folder | null>(null);
   const watermarkRef = useRef(0);
-  const generationRef = useRef(0);
-  const loadingRef = useRef(false);
-  const bufferedRef = useRef<StreamItem[]>([]);
   const flushRafRef = useRef<number | null>(null);
   const flushPendingRef = useRef(false);
   /**
@@ -278,6 +282,7 @@ export function useThread(
   const sessionIdRef = useRef<string | null>(null);
   const olderRef = useRef<Message[]>([]);
   const olderPageSizesRef = useRef<number[]>([]);
+  const releaseSessionRef = useRef<(() => void) | null>(null);
 
   const cancelScheduledFlush = useCallback((): void => {
     flushPendingRef.current = false;
@@ -320,7 +325,10 @@ export function useThread(
   const flushNow = useCallback((): void => {
     cancelScheduledFlush();
     const folder = folderRef.current;
-    if (folder !== null && drainPending()) setMessages(folder.messages());
+    if (folder !== null && drainPending()) {
+      const id = sessionIdRef.current;
+      if (id !== null) publishThreadCoreMessages(id, folder.messages());
+    }
   }, [cancelScheduledFlush, drainPending]);
 
   const scheduleFlush = useCallback(
@@ -341,169 +349,149 @@ export function useThread(
     [flushNow],
   );
 
-  const load = useCallback(
-    async (id: string): Promise<void> => {
-      const generation = generationRef.current + 1;
-      generationRef.current = generation;
-      loadingRef.current = true;
-      bufferedRef.current = [];
-      // Queued pre-load items are superseded by the snapshot + buffered
-      // replay below; folding them into the new folder would double-apply.
-      pendingRef.current = [];
-      pendingWatermarkRef.current = 0;
-      setLoading(true);
-      try {
-        // Local-first seed: start the snapshot fetch AND the bounded cache
-        // read concurrently; paint the cached window instantly if it wins,
-        // the snapshot (still loading-buffered) replaces it on arrival.
-        const snapshotPromise = client.messagesSnapshot(id);
-        const cachedPromise = withTimeout(
-          shellOfflineCache().get(threadSeedKey(id), decodeStoredThreadWindow),
-          THREAD_SEED_TIMEOUT_MS,
-        );
-        const cached = await cachedPromise;
-        if (generation === generationRef.current && cached !== undefined && cached.messages.length > 0) {
-          const seedFolder = createFolder(cached.messages.slice(-THREAD_SEED_MAX_MESSAGES));
-          folderRef.current = seedFolder;
-          setOwnerSessionId(id);
-          setMessages(seedFolder.messages());
-        }
-        const { messages: base, seq, truncated } = await snapshotPromise;
-        if (generation !== generationRef.current) return;
-
-        // A lagged/reconnected reload can hit a truncated server window. Keep
-        // the readable prefix already folded locally instead of dropping the
-        // conversation to the retained tail.
-        const previous = folderRef.current?.messages() ?? [];
-        const { messages: initial } = assembleSnapshotMessages(previous, base, truncated === true);
-        const folder = createFolder(initial);
-        let watermark = Math.max(seq, maxMessageSeq(initial));
-
-        const replay: StreamItem[] = [];
-        for (const item of bufferedRef.current) {
-          if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-            bufferedRef.current = [];
-            void load(id);
-            return;
-          }
-          if (item.sessionId !== id) continue;
-          if (item.stream !== 'plugin' && item.seq <= watermark) continue;
-          replay.push(item);
-          if (item.stream !== 'plugin') watermark = item.seq;
-        }
-        bufferedRef.current = [];
-        folder.applyBatch(replay);
-
-        folderRef.current = folder;
-        watermarkRef.current = watermark;
-        loadingRef.current = false;
-        setCachedThread(events, id, {
-          folder,
-          watermark,
-          truncated: truncated === true,
-          dirty: false,
-          stale: false,
-        });
-        setCoreTruncated(truncated === true);
-        setOwnerSessionId(id);
-        setMessages(folder.messages());
-        setError(null);
-        // Write-through for the next cold load (bounded, fire-and-forget).
-        void shellOfflineCache()
-          .set(threadSeedKey(id), {
-            messages: folder.messages().slice(-THREAD_SEED_MAX_MESSAGES),
-            seq: watermark,
-          } satisfies StoredThreadWindow)
-          .catch(() => false);
-      } catch (caught) {
-        if (generation !== generationRef.current) return;
-        loadingRef.current = false;
-        bufferedRef.current = [];
-        setError(describeError(caught));
-      } finally {
-        if (generation === generationRef.current) {
-          loadingRef.current = false;
-          setLoading(false);
-        }
-      }
-    },
-    [client, events],
+  const subscribeEvents = useCallback(
+    (listener: (item: StreamItem) => void) => events.subscribe(listener),
+    [events],
   );
 
-  useEffect(() => {
+  const activate = useCallback(
+    (id: string | null): boolean | undefined => {
+      cancelScheduledFlush();
+      folderRef.current = null;
+      watermarkRef.current = 0;
+      pendingRef.current = [];
+      pendingWatermarkRef.current = 0;
+      sessionIdRef.current = id;
+      olderRef.current = [];
+      olderPageSizesRef.current = [];
+      if (id === null) {
+        setOwnerSessionId(null);
+        setCoreTruncated(false);
+        return false;
+      }
+      releaseSessionRef.current = acquireCachedSession(events, id);
+      const cached = getCachedThread(events, id);
+      if (cached !== undefined) {
+        folderRef.current = cached.folder;
+        watermarkRef.current = cached.watermark;
+        setCoreTruncated(cached.truncated === true);
+        setOwnerSessionId(id);
+        setThreadTranscript(id, { core: cached.folder.messages(), older: [] });
+        return false;
+      }
+      setOwnerSessionId(null);
+      setCoreTruncated(false);
+      setThreadTranscript(id, { core: [], older: [] });
+      return true;
+    },
+    [cancelScheduledFlush, events],
+  );
+
+  const deactivate = useCallback(
+    (id: string | null): void => {
+      if (id === null) return;
+      // Fold anything still queued into the folder (without a render) so the
+      // cached entry stays consistent with its watermark after we leave;
+      // dropping it would silently gap the transcript on cache reuse.
+      drainPending();
+      releaseSessionRef.current?.();
+      releaseSessionRef.current = null;
+      cancelScheduledFlush();
+      pendingRef.current = [];
+      pendingWatermarkRef.current = 0;
+    },
+    [cancelScheduledFlush, drainPending],
+  );
+
+  const beforeLoad = useCallback((): void => {
     cancelScheduledFlush();
-    folderRef.current = null;
-    watermarkRef.current = 0;
-    bufferedRef.current = [];
+    // Queued pre-load items are superseded by the snapshot + buffered replay
+    // below; folding them into the new folder would double-apply.
     pendingRef.current = [];
     pendingWatermarkRef.current = 0;
-    sessionIdRef.current = sessionId;
+  }, [cancelScheduledFlush]);
 
-    if (sessionId === null) {
-      generationRef.current += 1;
-      loadingRef.current = false;
-      setOwnerSessionId(null);
-      setCoreTruncated(false);
-      setMessages([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
+  const readSeed = useCallback(
+    (id: string): Promise<unknown> =>
+      withTimeout(
+        shellOfflineCache().get(threadSeedKey(id), decodeStoredThreadWindow),
+        THREAD_SEED_TIMEOUT_MS,
+      ),
+    [],
+  );
 
-    const releaseSession = acquireCachedSession(events, sessionId);
-    const cached = getCachedThread(events, sessionId);
-    if (cached !== undefined) {
-      generationRef.current += 1;
-      loadingRef.current = false;
-      folderRef.current = cached.folder;
-      watermarkRef.current = cached.watermark;
-      setCoreTruncated(cached.truncated === true);
-      setOwnerSessionId(sessionId);
-      setMessages(cached.folder.messages());
-      setError(null);
-      setLoading(false);
-    } else {
-      setOwnerSessionId(null);
-      setCoreTruncated(false);
-      setMessages([]);
-      setError(null);
-      void load(sessionId);
-    }
+  const paintSeed = useCallback((id: string, value: unknown, token: StreamLoaderToken): void => {
+    if (!token.isCurrent() || !isStoredThreadWindow(value) || value.messages.length === 0) return;
+    const seedFolder = createFolder(value.messages.slice(-THREAD_SEED_MAX_MESSAGES));
+    folderRef.current = seedFolder;
+    setOwnerSessionId(id);
+    setThreadTranscript(id, { core: seedFolder.messages(), older: olderRef.current });
+  }, []);
 
-    // Optimistic local echoes mutate the folder outside the stream; mirror
-    // them into React state so the bubble (or its rollback) paints now.
-    let bySession = threadFolderListeners.get(events);
-    if (bySession === undefined) {
-      bySession = new Map<string, Set<() => void>>();
-      threadFolderListeners.set(events, bySession);
-    }
-    let listeners = bySession.get(sessionId);
-    if (listeners === undefined) {
-      listeners = new Set<() => void>();
-      bySession.set(sessionId, listeners);
-    }
-    const onFolderChanged = (): void => {
-      const folder = folderRef.current;
-      if (folder !== null) setMessages(folder.messages());
-    };
-    listeners.add(onFolderChanged);
-
-    const unsubscribe = events.subscribe((item: StreamItem) => {
-      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-        deleteCachedThread(events, sessionId);
-        void load(sessionId);
-        return;
+  const applySnapshot = useCallback(
+    (
+      id: string,
+      snapshot: ThreadSnapshot,
+      buffered: readonly StreamItem[],
+      token: StreamLoaderToken,
+    ): 'commit' | 'reload' => {
+      if (!token.isCurrent()) return 'commit';
+      // A lagged/reconnected reload can hit a truncated server window. Keep
+      // the readable prefix already folded locally instead of dropping the
+      // conversation to the retained tail.
+      const previous = folderRef.current?.messages() ?? [];
+      const { messages: initial } = assembleSnapshotMessages(
+        previous,
+        snapshot.messages,
+        snapshot.truncated === true,
+      );
+      const folder = createFolder(initial);
+      let watermark = Math.max(snapshot.seq, maxMessageSeq(initial));
+      const replay: StreamItem[] = [];
+      for (const item of buffered) {
+        if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+          return 'reload';
+        }
+        if (item.sessionId !== id) continue;
+        if (item.stream !== 'plugin' && item.seq <= watermark) continue;
+        replay.push(item);
+        if (item.stream !== 'plugin') watermark = item.seq;
       }
-      if (item.sessionId !== sessionId) return;
-      if (loadingRef.current) {
-        bufferedRef.current.push(item);
-        return;
-      }
+      folder.applyBatch(replay);
+
+      folderRef.current = folder;
+      watermarkRef.current = watermark;
+      setCachedThread(events, id, {
+        folder,
+        watermark,
+        truncated: snapshot.truncated === true,
+        dirty: false,
+        stale: false,
+      });
+      setCoreTruncated(snapshot.truncated === true);
+      setOwnerSessionId(id);
+      publishThreadCoreMessages(id, folder.messages());
+      // Write-through for the next cold load (bounded, fire-and-forget).
+      void shellOfflineCache()
+        .set(threadSeedKey(id), {
+          messages: sanitizeMessagesForCache(folder.messages().slice(-THREAD_SEED_MAX_MESSAGES)),
+          seq: watermark,
+        } satisfies StoredThreadWindow)
+        .catch(() => false);
+      return 'commit';
+    },
+    [events],
+  );
+
+  const handleLiveItem = useCallback(
+    (item: StreamItem, id: string): void => {
+      if (item.sessionId !== id) return;
       // Queued-but-unflushed items already count for dedup: the watermark
       // only advances at flush time, so guard against both.
       const floor = Math.max(watermarkRef.current, pendingWatermarkRef.current);
       if (item.stream !== 'plugin' && item.seq <= floor) return;
-      if (folderRef.current === null) return;
+      const folder = folderRef.current;
+      if (folder === null) return;
       pendingRef.current.push(item);
       if (item.stream !== 'plugin') pendingWatermarkRef.current = item.seq;
 
@@ -517,19 +505,34 @@ export function useThread(
             item.event.type === 'prompt.submitted' ||
             item.event.type === 'session.rolledBack'));
       scheduleFlush(isUrgent);
-    });
+    },
+    [scheduleFlush],
+  );
 
-    return () => {
-      listeners?.delete(onFolderChanged);
-      unsubscribe();
-      // Fold anything still queued into the folder (without a render) so the
-      // cached entry stays consistent with its watermark after we leave;
-      // dropping it would silently gap the transcript on cache reuse.
-      drainPending();
-      releaseSession();
-      cancelScheduledFlush();
-    };
-  }, [cancelScheduledFlush, drainPending, events, load, scheduleFlush, sessionId]);
+  const dropLaggedCache = useCallback(
+    (id: string): void => {
+      deleteCachedThread(events, id);
+    },
+    [events],
+  );
+
+  const loader = useStreamLoader<ThreadSnapshot>({
+    key: sessionId,
+    subscribe: subscribeEvents,
+    load: (id) => client.messagesSnapshot(id),
+    apply: applySnapshot,
+    seed: readSeed,
+    onSeed: paintSeed,
+    onItem: handleLiveItem,
+    onLagged: dropLaggedCache,
+    activate,
+    deactivate,
+    onBeforeLoad: beforeLoad,
+  });
+  const { loading, error, reload, setError } = loader;
+
+  const isCurrentSession = sessionId !== null && ownerSessionId === sessionId;
+  const messages = useThreadMessages(sessionId ?? undefined, isCurrentSession);
 
   // Page the newest harness history in when an adopted session opens.
   const fetchOlder = useCallback(
@@ -550,9 +553,13 @@ export function useThread(
           const capped = mergeOlderPage(olderRef.current, page.messages, reset, olderPageSizesRef.current);
           olderRef.current = capped.messages;
           olderPageSizesRef.current = capped.pageSizes;
-          setOlder(capped.messages);
+          publishThreadOlderMessages(id, capped.messages);
           setCursor(page.nextCursor);
-          setHasOlder(page.nextCursor !== undefined);
+          // A cursor that does not advance would otherwise leave "Load
+          // earlier" forever fetching nothing new.
+          const advanced = page.nextCursor !== undefined && page.nextCursor !== from;
+          setHasOlder(advanced);
+          setError(null);
         })
         .catch((caught: unknown) => {
           if (generation === olderGenRef.current) setError(describeError(caught));
@@ -565,7 +572,7 @@ export function useThread(
           }
         });
     },
-    [client],
+    [client, setError],
   );
 
   useEffect(() => {
@@ -573,13 +580,16 @@ export function useThread(
     fallbackTriedRef.current = null;
     olderRef.current = [];
     olderPageSizesRef.current = [];
-    setOlder([]);
+    if (sessionId !== null) publishThreadOlderMessages(sessionId, []);
     setCursor(undefined);
     setHasOlder(false);
     loadingOlderRef.current = false;
     setLoadingOlder(false);
     setOlderReady(false);
     if (sessionId !== null && adopted) fetchOlder(sessionId, undefined, true);
+    return () => {
+      olderGenRef.current += 1;
+    };
   }, [adopted, fetchOlder, sessionId]);
 
   // A non-adopted session normally reads from the core log. If that bounded log
@@ -611,8 +621,8 @@ export function useThread(
   }, [cursor, fetchOlder, hasOlder, sessionId]);
 
   const refresh = useCallback((): void => {
-    if (sessionId !== null) void load(sessionId);
-  }, [load, sessionId]);
+    if (sessionId !== null) reload();
+  }, [reload, sessionId]);
 
   // While the core snapshot has settled empty but a native-history page is
   // still owed (adopted session, or the pruned-log fallback about to fire),
@@ -625,17 +635,12 @@ export function useThread(
     messages.length === 0 &&
     (adopted || nativeHistory);
 
-  // Memoized on the two inputs it derives from: unrelated re-renders (error/
-  // loading toggles) must not re-run the O(older) overlap trim.
-  const mergedMessages = useMemo(
-    () => (older.length === 0 ? messages : mergeOlderMessages(older, messages)),
-    [messages, older],
-  );
+  const visibleMessages = isCurrentSession ? messages : EMPTY_MESSAGES;
 
   return {
-    // Native `older` pages describe the same turns as the core fold; trim the
-    // overlap so the boundary prompt is never shown twice.
-    messages: !isCurrentSession ? [] : mergedMessages,
+    // Native `older` pages describe the same turns as the core fold; the store
+    // composes them with overlap trimmed so the boundary prompt is never twice.
+    messages: visibleMessages,
     loading: loading || awaitingNativeHistory || (sessionId !== null && !isCurrentSession && error === null),
     error,
     refresh,

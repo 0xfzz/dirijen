@@ -69,7 +69,7 @@ export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
           ...standardDecisions(request),
         ]}
       />
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

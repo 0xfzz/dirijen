@@ -1,4 +1,4 @@
-import type { Session } from '@dirijen/web-sdk';
+import { APP_NAME, type Session } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
 import {
   Button,
@@ -57,7 +57,7 @@ export function DeleteSessionDialog({
           <DialogBody>
             <div className="space-y-2.5 text-ui-md text-foreground">
               <p>
-                Remove <span className="font-semibold">“{title}”</span> from Dirijen?
+                Remove <span className="font-semibold">“{title}”</span> from {APP_NAME}?
               </p>
               <p className="text-ui-sm text-muted-foreground">
                 Any running process for this conversation will be stopped. If you only want to hide it from

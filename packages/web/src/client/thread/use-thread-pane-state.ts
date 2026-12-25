@@ -9,6 +9,7 @@ import { sessionNeedsWarmup } from '../hooks/use-sessions.ts';
 import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionTitle } from '../sidebar/session-title.ts';
+import { createKeyboardPort, type KeyboardPort } from './keyboard-port.ts';
 import type { OnboardingProps } from './onboarding-state.tsx';
 import type { PaneActions } from './pane-actions-context.tsx';
 import type { PaneLayoutRendererProps } from './pane-grid.tsx';
@@ -49,6 +50,11 @@ export interface ThreadPaneShellState {
   readonly activePanel?: RightPanelId | null | undefined;
 }
 
+export interface ThreadPanePorts {
+  readonly keyboard?: KeyboardPort | undefined;
+  readonly now?: (() => number) | undefined;
+}
+
 export interface ThreadPaneProps {
   readonly paneState: ThreadPaneViewState;
   readonly shellState: ThreadPaneShellState;
@@ -57,6 +63,8 @@ export interface ThreadPaneProps {
   /** Swappable split-pane grid engine; defaults to `PaneResizableGrid`. */
   readonly layoutRenderer?: ComponentType<PaneLayoutRendererProps> | undefined;
   readonly onActiveSnapshotChange?: ((snapshot: PaneThreadSnapshot | null) => void) | undefined;
+  /** Optional host ports (keyboard binding / clock) for embedding and tests. */
+  readonly ports?: ThreadPanePorts | undefined;
 }
 
 export function countPendingForSession(
@@ -73,6 +81,11 @@ export function countPendingForSession(
   return count;
 }
 
+/** Escape exits maximized pane layout unless an inner control already handled it. */
+export function isMaximizeEscapeEvent(event: Pick<KeyboardEvent, 'key' | 'defaultPrevented'>): boolean {
+  return event.key === 'Escape' && !event.defaultPrevented;
+}
+
 /**
  * Thread-pane state, persistence sync, mobile page/swipe math, and desktop
  * layout callbacks. Keeps the organism render tree focused on composition.
@@ -82,7 +95,10 @@ export function useThreadPaneState({
   shellState,
   actions,
   onActiveSnapshotChange,
-}: Pick<ThreadPaneProps, 'paneState' | 'shellState' | 'actions' | 'onActiveSnapshotChange'>) {
+  ports,
+}: Pick<ThreadPaneProps, 'paneState' | 'shellState' | 'actions' | 'onActiveSnapshotChange'> & {
+  readonly ports?: ThreadPanePorts | undefined;
+}) {
   const {
     paneSessions,
     gridSlots,
@@ -228,13 +244,12 @@ export function useThreadPaneState({
 
   useEffect(() => {
     if (maximizedSession === undefined || onToggleMaximizePane === undefined) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const keyboardPort = ports?.keyboard ?? createKeyboardPort();
+    return keyboardPort.bindKeydown((event) => {
+      if (!isMaximizeEscapeEvent(event)) return;
       onToggleMaximizePane(maximizedSession.id);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [maximizedSession, onToggleMaximizePane]);
+    });
+  }, [maximizedSession, onToggleMaximizePane, ports?.keyboard]);
 
   useEffect(() => {
     const nextId = activeSession?.id;
@@ -362,7 +377,7 @@ export function useThreadPaneState({
     [allSessions, openIdSet],
   );
 
-  const now = Date.now();
+  const now = ports?.now !== undefined ? ports.now() : Date.now();
   const keyboardFocusedPane = keyboardCollapsed && activeSession !== undefined;
   const activeSlotIndex =
     activeSession !== undefined

@@ -21,12 +21,29 @@
  * root; rootless events apply while mismatched roots are ignored in both the
  * reducer and store plugin-frame path; plugin event parsing rejects wrong
  * plugin ids, non-object data, and missing seq/type/ts while preserving
- * optional fields and defaulting non-object data to `{}`.
+ * optional fields and defaulting non-object data to `{}`; canonical selectors
+ * derive pending messages (sorted, question/escalation pending/delivered only),
+ * per-address pending counts, child grouping, tone classes, and lineage maps
+ * from the same snapshot/participant inputs consumed by the store and views.
  * Exclusions: 500/1000 event truncation limits (arrays are bounded to 3),
- * selectors, React hooks, SSE transport, refresh debounce.
+ * refresh debounce/event bridge subscriptions, React hooks, SSE transport,
+ * view rendering.
  */
 import type { PluginStreamItem } from '@dirijen/web-sdk';
-import type { CoordinationRunSnapshot, CoordJournalEventDto } from '@dirijen/web-sdk/client';
+import type {
+  CoordinationRunSnapshot,
+  CoordJournalEventDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+} from '@dirijen/web-sdk/client';
+import {
+  isPendingMessage,
+  pendingMessages,
+  selectChildrenByParent,
+  selectCoordinationLineage,
+  selectPendingCountByAddress,
+  toneClass,
+} from '../src/client/coordination/selectors.ts';
 import {
   applyCoordinationEvent,
   applyCoordinationRunSnapshot,
@@ -59,7 +76,8 @@ type BehaviorCase =
   | 'snapshot_null_root'
   | 'event_rootless_applies'
   | 'event_mismatch_ignored'
-  | 'store_event_filtering';
+  | 'store_event_filtering'
+  | 'canonical_selectors';
 
 let rootId: ActiveRoot = 'r1';
 let eventSeqs: Seq[] = [];
@@ -315,6 +333,75 @@ const evaluateBehavior = async (id: BehaviorCase): Promise<boolean> => {
   if (id === 'event_mismatch_ignored') {
     const before = stateWith('r1', [eventOf(1, 'r1')], 1);
     return applyCoordinationEvent(before, eventOf(2, 'r2')) === before;
+  }
+  if (id === 'canonical_selectors') {
+    const messages = [
+      {
+        id: 'late',
+        kind: 'question',
+        status: 'pending',
+        from: 'agent:p1',
+        to: 'agent:p_root',
+        createdAt: 20,
+      },
+      {
+        id: 'early',
+        kind: 'escalation',
+        status: 'delivered',
+        from: 'agent:p1',
+        to: 'agent:p_root',
+        createdAt: 10,
+      },
+      {
+        id: 'answered',
+        kind: 'question',
+        status: 'answered',
+        from: 'agent:p1',
+        to: 'agent:p_root',
+        createdAt: 5,
+      },
+      { id: 'notice', kind: 'notice', status: 'pending', from: 'agent:p1', to: 'channel:team', createdAt: 1 },
+    ] as unknown as CoordMessageDto[];
+    const pending = pendingMessages(messages);
+    const counts = selectPendingCountByAddress(messages);
+    const participants = [
+      {
+        id: 'p_root',
+        address: 'agent:p_root',
+        parentId: null,
+        sessionId: 'ses_origin',
+        rootId: 'r1',
+        state: 'running',
+      },
+      {
+        id: 'p1',
+        address: 'agent:p1',
+        parentId: 'p_root',
+        sessionId: 'ses_1',
+        rootId: 'r1',
+        state: 'blocked',
+      },
+      { id: 'p2', address: 'agent:p2', parentId: 'p1', sessionId: null, rootId: 'r1', state: 'running' },
+    ] as unknown as CoordParticipantDto[];
+    const children = selectChildrenByParent(participants);
+    const lineage = selectCoordinationLineage(participants);
+    return (
+      isPendingMessage(messages[0] as CoordMessageDto) &&
+      !isPendingMessage(messages[2] as CoordMessageDto) &&
+      !isPendingMessage(messages[3] as CoordMessageDto) &&
+      pending.length === 2 &&
+      pending[0]?.id === 'early' &&
+      pending[1]?.id === 'late' &&
+      counts.get('agent:p1') === 2 &&
+      toneClass('success') === 'text-positive' &&
+      toneClass('warning') === 'text-warning' &&
+      children.get('p_root')?.length === 1 &&
+      children.get('p1')?.length === 1 &&
+      lineage.bySessionId.get('ses_1')?.parentSessionId === 'ses_origin' &&
+      lineage.bySessionId.get('ses_1')?.pendingAsks === 1 &&
+      lineage.parentSessionBySessionId.get('ses_1') === 'ses_origin' &&
+      lineage.blockedByRootId.get('r1') === 1
+    );
   }
   const client = {
     coordinationRun: async () => snapshotOf('r1', [eventOf(1, 'r1')], 1),

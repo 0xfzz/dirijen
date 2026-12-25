@@ -3,6 +3,12 @@ import { Slot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { DragEvent, ReactNode } from 'react';
 import { type RefObject, useLayoutEffect } from 'react';
+import {
+  COMPOSER_SHORT_LANDSCAPE_MAX_HEIGHT_PX,
+  COMPOSER_SHORT_LANDSCAPE_VIEWPORT_MAX_HEIGHT_PX,
+  COMPOSER_TEXTAREA_MAX_HEIGHT_PX,
+  COMPOSER_TEXTAREA_MIN_HEIGHT_PX,
+} from './composer-constants.ts';
 
 /**
  * Shared visual shell for the live composer and the new-conversation composer.
@@ -75,21 +81,32 @@ export function ComposerShell({
   );
 }
 
+/** Resize a bare composer textarea to fit its content within the shared height bands. */
+export function resizeComposerTextarea(
+  el: HTMLTextAreaElement,
+  maxHeight = COMPOSER_TEXTAREA_MAX_HEIGHT_PX,
+): void {
+  const shortLandscape =
+    typeof window !== 'undefined' && window.innerHeight <= COMPOSER_SHORT_LANDSCAPE_VIEWPORT_MAX_HEIGHT_PX;
+  const effectiveMax = shortLandscape
+    ? Math.min(maxHeight, COMPOSER_SHORT_LANDSCAPE_MAX_HEIGHT_PX)
+    : maxHeight;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(effectiveMax, Math.max(COMPOSER_TEXTAREA_MIN_HEIGHT_PX, el.scrollHeight))}px`;
+}
+
 /** Grow a bare composer textarea without forcing layout work on unrelated renders. */
 export function useComposerAutoGrow(
   ref: RefObject<HTMLTextAreaElement | null>,
   value: string,
-  maxHeight = 192,
+  maxHeight = COMPOSER_TEXTAREA_MAX_HEIGHT_PX,
 ): void {
   // The textarea height must track draft text, including programmatic inserts.
   // biome-ignore lint/correctness/useExhaustiveDependencies: text is the resize trigger
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
-    const shortLandscape = typeof window !== 'undefined' && window.innerHeight <= 500;
-    const effectiveMax = shortLandscape ? Math.min(maxHeight, 96) : maxHeight;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(effectiveMax, Math.max(24, el.scrollHeight))}px`;
+    resizeComposerTextarea(el, maxHeight);
   }, [maxHeight, ref, value]);
 }
 

@@ -5,7 +5,9 @@ import {
   writeJsonStorage,
 } from '@dirijen/web-sdk/client';
 
-const LAST_TARGET_KEY = 'dirijen:last-target';
+import { LAST_TARGET_STORAGE_KEY } from '../../lib/storage-keys.ts';
+
+const LAST_TARGET_KEY = LAST_TARGET_STORAGE_KEY;
 
 export interface SavedTarget {
   workspaceId?: string;

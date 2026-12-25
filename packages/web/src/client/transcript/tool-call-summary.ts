@@ -1,3 +1,8 @@
+/**
+ * @deprecated Legacy payload-summary heuristics for blocks without canonical
+ * `ToolActivity`; new tool rows summarize canonical `subject`/`activity`.
+ */
+import { isRecord } from '@dirijen/web-sdk';
 import { shortPath } from '@dirijen/web-sdk/ui/format';
 import { asRecord } from './change-extractors/partial-json.ts';
 import {
@@ -15,6 +20,10 @@ export {
   formatToolAction,
   resolvedKind,
 } from './tool-catalog.ts';
+export {
+  toolKindSummaryLabel,
+  toolOperationSummaryLabel,
+} from './tool-descriptors.ts';
 
 function clipPreview(text: string): string {
   return text.length > 90 ? `${text.slice(0, 89)}…` : text;
@@ -168,7 +177,7 @@ export function resolveToolSummary(
 }
 
 export function isEmptyPlainObject(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   return Object.keys(value).length === 0;
 }
 
@@ -194,14 +203,14 @@ function readableTextFromContent(value: unknown): string | undefined {
   if (!Array.isArray(value)) return undefined;
   const lines: string[] = [];
   for (const item of value) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
-    const rec = item as Record<string, unknown>;
+    if (!isRecord(item)) return undefined;
+    const rec = item;
     if (rec['type'] === 'text' && typeof rec['text'] === 'string') {
       lines.push(rec['text']);
       continue;
     }
-    if (rec['type'] === 'content' && typeof rec['content'] === 'object' && rec['content'] !== null) {
-      const inner = rec['content'] as Record<string, unknown>;
+    if (rec['type'] === 'content' && isRecord(rec['content'])) {
+      const inner = rec['content'];
       if (inner['type'] === 'text' && typeof inner['text'] === 'string') {
         lines.push(inner['text']);
         continue;
@@ -228,13 +237,10 @@ export function extractReadableResult(result: unknown): unknown {
     return readableTextFromContent(result) ?? result;
   }
 
-  if (typeof result === 'object' && result !== null) {
-    const rec = result as Record<string, unknown>;
+  if (isRecord(result)) {
+    const rec = result;
     const keys = Object.keys(rec);
-    const metaRec =
-      typeof rec['metadata'] === 'object' && rec['metadata'] !== null && !Array.isArray(rec['metadata'])
-        ? (rec['metadata'] as Record<string, unknown>)
-        : undefined;
+    const metaRec = isRecord(rec['metadata']) ? rec['metadata'] : undefined;
     const exitCode =
       typeof rec['exitCode'] === 'number'
         ? rec['exitCode']

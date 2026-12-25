@@ -58,9 +58,9 @@
  * `transcript-view.tsx` plus wheel/touch handling in
  * `use-transcript-scroll-input.ts`.
  * Exclusions: browser momentum/kinematics, CSS layout, actual React
- * scheduling, pointer hardware coalescing, virtual row geometry (separate
- * `virtual-transcript.tla.ts`), pinned-pill rendering, reveal-at-top anchor
- * bookkeeping (anchor model).
+ * scheduling, pointer hardware coalescing, virtual row geometry and prepend
+ * anchor restoration (separate `virtual-transcript.tla.ts`), pinned-pill
+ * rendering.
  */
 import {
   autoFollowOnScroll,

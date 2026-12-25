@@ -4,7 +4,7 @@
  * Extracted from `hooks/use-shell-effects.ts` so transitions and wording can be
  * modeled without DOM timers or React state.
  */
-import type { Session } from '@dirijen/web-sdk';
+import { APP_NAME, type Session } from '@dirijen/web-sdk';
 import { type PaneLayoutState, pruneStalePanes } from '../thread/panes.ts';
 
 export interface AnnouncementSnapshot {
@@ -15,9 +15,9 @@ export interface AnnouncementSnapshot {
 }
 
 export function shellDocumentTitle(sessionPresent: boolean, title: string, waitingCount: number): string {
-  if (waitingCount > 0) return `(${waitingCount}) ${title} · Dirijen`;
-  if (sessionPresent) return `${title} · Dirijen`;
-  return 'Dirijen';
+  if (waitingCount > 0) return `(${waitingCount}) ${title} · ${APP_NAME}`;
+  if (sessionPresent) return `${title} · ${APP_NAME}`;
+  return APP_NAME;
 }
 
 /** High-signal assistant/connection transition message, or '' when nothing should be announced. */

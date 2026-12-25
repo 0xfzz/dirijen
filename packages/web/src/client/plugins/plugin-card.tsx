@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
-import { schemaEntriesOf } from './plugin-settings-schema.ts';
+import { schemaEntriesOf } from '../settings/schema-settings.ts';
 
 function statusTone(status: string): ExtensionStatusTone {
   if (status === 'active') return 'success';

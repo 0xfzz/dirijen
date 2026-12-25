@@ -1,15 +1,11 @@
 import { languageFromPath } from '@dirijen/web-sdk';
 import { diffEngine } from '../../lib/engines/diff.ts';
+import { splitDiffLines } from '../../lib/text-lines.ts';
 import { asRecord, DIFF_TEXT_KEYS, pickString } from './partial-json.ts';
 import type { DiffLine, FileChangeEntry } from './types.ts';
 
-export function splitLines(text: string): string[] {
-  if (text === '') return [];
-  const normalized = text.replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
-  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
+/** Split patch text into lines; empty input has no lines. */
+export const splitLines = splitDiffLines;
 
 export function summarizeDiffLines(lines: readonly DiffLine[]): {
   addedLines: number;

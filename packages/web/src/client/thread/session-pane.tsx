@@ -1,6 +1,6 @@
 import type { AdapterSummary, Session } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import {
+  describeError,
   resolveScopedCapability,
   TextBufferCapabilityToken,
   type TranscriptViewportCapability,
@@ -29,7 +29,6 @@ import { usePaneActions } from './pane-actions-context.tsx';
 import { RunningBackgroundStrip } from './running-background-strip.tsx';
 import { runningBackgroundTasks } from './running-tasks.ts';
 import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
-import { publishThreadMessages } from './thread-snapshot-store.ts';
 import { TranscriptView, type TranscriptViewportHandle } from './transcript-view.tsx';
 
 export interface PaneThreadSnapshot {
@@ -105,12 +104,6 @@ export function SessionPane({
     buffer.focus();
   };
 
-  // Publish folded transcript to the external store for DetailPanel / ContextMeter
-  // without triggering 60fps Shell / ThreadPane / Composer re-renders.
-  useEffect(() => {
-    publishThreadMessages(session.id, thread.messages);
-  }, [session.id, thread.messages]);
-
   // Sync resolved title/busy up for DetailPanel, Composer target strip, and browser title.
   useEffect(() => {
     onSnapshotChange({
@@ -138,26 +131,9 @@ export function SessionPane({
   const transcriptViewportRef = useRef<TranscriptViewportHandle | null>(null);
 
   const jumpToAttention = (): void => {
-    // Prefer the mutable message model so virtualized (>50 messages) live cards
-    // are reachable even before their rows mount, and ignore settled receipts.
-    let attentionMessageId: string | undefined;
-    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
-      const message = thread.messages[index];
-      if (message?.blocks.some((block) => block.type === 'attention' && block.outcome === undefined)) {
-        attentionMessageId = message.id;
-        break;
-      }
-    }
-    if (attentionMessageId !== undefined) {
-      transcriptViewportRef.current?.scrollToMessage(attentionMessageId);
-    }
-    const liveCards = paneRef.current?.querySelectorAll(
-      '[data-live="true"] [data-block="attention"], [data-live="true"][data-block="attention"]',
-    );
-    const target = liveCards?.[liveCards.length - 1];
-    if (target instanceof HTMLElement) {
-      requestAnimationFrame(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-    }
+    // The transcript handle resolves the latest unresolved attention block from
+    // the immutable message model, so virtualized rows remain reachable.
+    transcriptViewportRef.current?.scrollToAttention();
   };
 
   const transcriptViewport = useMemo<TranscriptViewportCapability>(
@@ -203,7 +179,7 @@ export function SessionPane({
       try {
         await client.stopTask(session.id, task.taskId);
       } catch (error) {
-        toast.push(errorMessage(error, `Could not mark task ${task.taskId} cancelled.`), 'destructive');
+        toast.push(describeError(error, `Could not mark task ${task.taskId} cancelled.`), 'destructive');
         return;
       }
     }

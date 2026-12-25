@@ -27,10 +27,20 @@ import { getThreadEventFolders } from '@dirijen/web-sdk/client';
 
 import { createFoldEvents } from './fold-events.ts';
 import { type AnyBlock, anchorForm, cloneMessageShell, type Folder, type Where } from './fold-types.ts';
+import { isSyntheticPromptText } from './synthetic-text.ts';
 
 export type { Folder } from './fold-types.ts';
 
-export function createFolder(seed: readonly Message[]): Folder {
+/**
+ * Injectable clock/id defaults for the fold. Hosts and tests pass explicit
+ * clocks so local echoes never depend on wall-clock time or global randomness.
+ */
+export interface FolderPorts {
+  readonly now?: (() => number) | undefined;
+  readonly nextId?: (() => string) | undefined;
+}
+
+export function createFolder(seed: readonly Message[], ports: FolderPorts = {}): Folder {
   // Clone lazily on first mutation so untouched seeded messages preserve referential
   // identity for `React.memo` and avoid full-transcript allocation on open.
   const messages: Message[] = seed.slice();
@@ -98,11 +108,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         const localFingerprint = attachmentFingerprint(candidate.attachments);
         const attachmentsMatch = serverFingerprint !== '' && localFingerprint === serverFingerprint;
         const syntheticMatches =
-          (text.trim() === 'See attached.' ||
-            text.trim() === 'See referenced session.' ||
-            text.trim() === 'See referenced context.' ||
-            text.trim() === 'See delegation mentions.' ||
-            text.trim() === 'See delegation targets.') &&
+          isSyntheticPromptText(text) &&
           localText.trim() === '' &&
           (localFingerprint !== '' ||
             serverFingerprint !== '' ||
@@ -407,8 +413,13 @@ export function createFolder(seed: readonly Message[]): Folder {
         readonly syntheticText?: boolean | undefined;
       },
     ): string {
-      localCounter += 1;
-      const id = `local_${localCounter}`;
+      let id: string;
+      if (ports.nextId !== undefined) {
+        id = ports.nextId();
+      } else {
+        localCounter += 1;
+        id = `local_${localCounter}`;
+      }
       let maxSeq = 0;
       for (const message of messages) {
         if (message.seq > maxSeq) maxSeq = message.seq;
@@ -421,7 +432,7 @@ export function createFolder(seed: readonly Message[]): Folder {
         id,
         sessionId,
         seq: maxSeq + 1,
-        at: Date.now(),
+        at: ports.now !== undefined ? ports.now() : Date.now(),
         role: 'user',
         blocks: [{ type: 'text', text: visibleText }],
         ...(attachments !== undefined && attachments.length > 0 ? { attachments: attachments.slice() } : {}),

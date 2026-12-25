@@ -4,17 +4,11 @@
  * creating import cycles back into `translators/index.ts`.
  */
 import type { Session } from '@dirijen/web-sdk';
+import { getDefaultClientRuntime } from '@dirijen/web-sdk/client';
+import { useOptionalClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import type { DisplayAdapter, DisplayInput, DisplayUnit } from '@dirijen/web-sdk/display';
-import { createDisplayAdapter } from '@dirijen/web-sdk/display';
 import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 import { DisplayRenderer } from './renderer.tsx';
-
-let fallbackDisplayAdapter: DisplayAdapter = createDisplayAdapter([]);
-
-/** Registers the default adapter used when no `<DisplayAdapterProvider>` is mounted. */
-export function setFallbackDisplayAdapter(adapter: DisplayAdapter): void {
-  fallbackDisplayAdapter = adapter;
-}
 
 const DisplayAdapterContext = createContext<DisplayAdapter | null>(null);
 const DisplaySessionContext = createContext<Session | undefined>(undefined);
@@ -30,8 +24,11 @@ export function DisplayAdapterProvider({
   adapter?: DisplayAdapter;
   children?: ReactNode;
 }) {
+  const runtime = useOptionalClientRuntime();
   return (
-    <DisplayAdapterContext.Provider value={adapter ?? fallbackDisplayAdapter}>
+    <DisplayAdapterContext.Provider
+      value={adapter ?? runtime?.display.adapter ?? getDefaultClientRuntime().display.adapter}
+    >
       {children}
     </DisplayAdapterContext.Provider>
   );
@@ -51,9 +48,11 @@ export function DisplaySessionProvider({
   return <DisplaySessionContext.Provider value={session}>{children}</DisplaySessionContext.Provider>;
 }
 
-/** The adapter in scope. Falls back to the default chain when no provider is mounted. */
+/** The adapter in scope. Falls back to the runtime adapter, then the default chain. */
 export function useDisplayAdapter(): DisplayAdapter {
-  return useContext(DisplayAdapterContext) ?? fallbackDisplayAdapter;
+  const provider = useContext(DisplayAdapterContext);
+  const runtime = useOptionalClientRuntime();
+  return provider ?? runtime?.display.adapter ?? getDefaultClientRuntime().display.adapter;
 }
 
 const noopSubscribe = () => () => {};

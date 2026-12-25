@@ -1,25 +1,14 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Badge, CollapsibleContent, CollapsibleTrigger, StatusBadge } from '@dirijen/web-sdk/ui';
+import { AnimatedCollapsibleContent, Badge, CollapsibleTrigger, StatusBadge } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
 import { formatElapsed } from '../thread/running-tasks.ts';
+import { useNow } from '../thread/use-now.ts';
 import { lifecycleStatus } from './status.ts';
 import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
 
 type TaskBlock = Extract<Block, { type: 'task' }>;
-
-/** Re-render once a second while a task runs, so its age stays honest. */
-function useNowWhileRunning(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return now;
-}
 
 /**
  * A background task with its output as it arrives.
@@ -38,7 +27,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
   const showAsCard = isRunning || isFailed;
   const command = block.title !== undefined && block.title !== block.taskId ? block.title : undefined;
   const expandable = isRunning || isFailed || hasOutput || command !== undefined;
-  const now = useNowWhileRunning(isRunning);
+  const now = useNow(isRunning);
   const elapsedMs = startedAt !== undefined && startedAt > 0 ? now - startedAt : undefined;
   return (
     <TranscriptBlockCollapsible
@@ -83,47 +72,51 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
         ) : null}
       </CollapsibleTrigger>
       {expandable ? (
-        <CollapsibleContent className="border-t border-border">
-          <div className="space-y-2.5 p-3">
-            {command !== undefined ? (
-              <div className="space-y-1">
-                <div className="type-overline text-muted-foreground">Command</div>
-                <p className="type-code break-all whitespace-pre-wrap">{command}</p>
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
-              <span>
-                Task ID <span className="type-identifier text-foreground">{block.taskId}</span>
-              </span>
-              <span>
-                Kind <span className="text-foreground">{block.kind ?? 'task'}</span>
-              </span>
-              <span>
-                Status <span className="text-foreground">{status.label}</span>
-              </span>
-              {startedAt !== undefined && startedAt > 0 ? (
-                <span>
-                  Started <span className="text-foreground">{formatRelativeTime(startedAt)}</span>
-                  {isRunning && elapsedMs !== undefined ? ` · running for ${formatElapsed(elapsedMs)}` : null}
-                </span>
+        <AnimatedCollapsibleContent>
+          <div className="border-t border-border">
+            <div className="space-y-2.5 p-3">
+              {command !== undefined ? (
+                <div className="space-y-1">
+                  <div className="type-overline text-muted-foreground">Command</div>
+                  <p className="type-code break-all whitespace-pre-wrap">{command}</p>
+                </div>
               ) : null}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
+                <span>
+                  Task ID <span className="type-identifier text-foreground">{block.taskId}</span>
+                </span>
+                <span>
+                  Kind <span className="text-foreground">{block.kind ?? 'task'}</span>
+                </span>
+                <span>
+                  Status <span className="text-foreground">{status.label}</span>
+                </span>
+                {startedAt !== undefined && startedAt > 0 ? (
+                  <span>
+                    Started <span className="text-foreground">{formatRelativeTime(startedAt)}</span>
+                    {isRunning && elapsedMs !== undefined
+                      ? ` · running for ${formatElapsed(elapsedMs)}`
+                      : null}
+                  </span>
+                ) : null}
+              </div>
+              {hasOutput ? (
+                <pre
+                  data-no-swipe="true"
+                  className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
+                >
+                  {block.output}
+                </pre>
+              ) : (
+                <p className="text-ui-xs text-muted-foreground">
+                  {isRunning
+                    ? 'No output reported yet — the harness has not streamed any for this task.'
+                    : 'No output reported for this task.'}
+                </p>
+              )}
             </div>
-            {hasOutput ? (
-              <pre
-                data-no-swipe="true"
-                className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
-              >
-                {block.output}
-              </pre>
-            ) : (
-              <p className="text-ui-xs text-muted-foreground">
-                {isRunning
-                  ? 'No output reported yet — the harness has not streamed any for this task.'
-                  : 'No output reported for this task.'}
-              </p>
-            )}
           </div>
-        </CollapsibleContent>
+        </AnimatedCollapsibleContent>
       ) : null}
     </TranscriptBlockCollapsible>
   );

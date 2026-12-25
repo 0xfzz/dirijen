@@ -1,3 +1,4 @@
+import { APP_NAME } from '@dirijen/web-sdk';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, SearchInput } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
 import { HarnessLabel } from '../lib/harness-meta.tsx';
@@ -59,7 +60,7 @@ export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: Sp
             <DropdownMenuGroup key={origin} data-origin={origin}>
               {hasNativeGroup ? (
                 <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
-                  {origin === 'dirijen' ? 'Added in Dirijen' : 'Imported from harness history'}
+                  {origin === 'dirijen' ? `Added in ${APP_NAME}` : 'Imported from harness history'}
                 </DropdownMenuLabel>
               ) : null}
               {group.map((candidate) => (

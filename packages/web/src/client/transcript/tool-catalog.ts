@@ -1,8 +1,22 @@
-import type { Block } from '@dirijen/web-sdk';
+/**
+ * @deprecated Legacy vendor tool-name/catalog heuristics. New events carry
+ * canonical `ToolActivity`; this catalog exists only for old/third-party logs
+ * without `activity` and is consumed through `legacy-tool-presenter.tsx`.
+ */
 
-export type ToolCallBlock = Extract<Block, { type: 'tool_call' }>;
-export type ToolKind = NonNullable<ToolCallBlock['kind']>;
-export type ToolTitlePolicy = 'file' | 'command';
+import type { ToolOperation } from '@dirijen/web-sdk';
+import { formatMcpToolName } from '@dirijen/web-sdk';
+import {
+  TOOL_KIND_DESCRIPTORS,
+  type ToolKind,
+  type ToolTitlePolicy,
+  toolKindDescriptor,
+  toolOperationDescriptor,
+} from './tool-descriptors.ts';
+
+export type { ToolCallBlock, ToolKind, ToolTitlePolicy } from './tool-descriptors.ts';
+
+const operationLabel = (operation: ToolOperation): string => toolOperationDescriptor(operation).label;
 
 export interface ToolKindRule {
   readonly kind: ToolKind;
@@ -24,10 +38,10 @@ interface ToolGroup {
  * contributions; host code only consumes this generic catalog.
  */
 const TOOL_GROUPS: readonly ToolGroup[] = [
-  { names: ['read', 'read_file', 'view', 'view_file'], kind: 'read', label: 'Read' },
+  { names: ['read', 'read_file', 'view', 'view_file'], kind: 'read', label: operationLabel('read') },
   { names: ['view_file_outline', 'view_outline'], kind: 'read', label: 'Outline' },
   { names: ['view_code_item'], kind: 'read', label: 'Symbol' },
-  { names: ['ls', 'list', 'list_dir', 'list_files'], kind: 'read', label: 'List' },
+  { names: ['ls', 'list', 'list_dir', 'list_files'], kind: 'read', label: operationLabel('list') },
   {
     names: [
       'edit',
@@ -41,23 +55,27 @@ const TOOL_GROUPS: readonly ToolGroup[] = [
       'update_file',
     ],
     kind: 'edit',
-    label: 'Edit',
+    label: operationLabel('edit'),
     editOrWrite: true,
   },
   {
     names: ['write', 'write_file', 'write_to_file', 'create_file'],
     kind: 'edit',
-    label: 'Write',
+    label: operationLabel('write'),
     editOrWrite: true,
   },
   { names: ['notebookedit', 'notebook_edit'], kind: 'edit', label: 'Notebook', editOrWrite: true },
   { names: ['apply_patch', 'patch'], kind: 'edit', label: 'Patch', editOrWrite: true },
-  { names: ['delete', 'delete_file', 'remove_file', 'rm'], kind: 'delete', label: 'Delete' },
-  { names: ['move', 'move_file', 'rename', 'rename_file', 'mv'], kind: 'move', label: 'Move' },
+  { names: ['delete', 'delete_file', 'remove_file', 'rm'], kind: 'delete', label: operationLabel('delete') },
+  {
+    names: ['move', 'move_file', 'rename', 'rename_file', 'mv'],
+    kind: 'move',
+    label: operationLabel('move'),
+  },
   {
     names: ['bash', 'bash_execution', 'shell', 'run_command', 'powershell', 'sh', 'exec', 'terminal'],
     kind: 'execute',
-    label: 'Shell',
+    label: operationLabel('shell'),
   },
   { names: ['monitor_command'], kind: 'execute', label: 'Monitor' },
   {
@@ -69,21 +87,30 @@ const TOOL_GROUPS: readonly ToolGroup[] = [
   { names: ['shell_tasks'], kind: 'other', label: 'Shell tasks', nonFileChange: true },
   { names: ['kill_shell', 'task_stop'], kind: 'other', label: 'Stop task', nonFileChange: true },
   { names: ['command_status', 'send_command_input', 'read_terminal'], kind: 'execute' },
-  { names: ['grep', 'grep_search'], kind: 'search', label: 'Search' },
+  { names: ['grep', 'grep_search'], kind: 'search', label: operationLabel('search') },
   { names: ['glob', 'find', 'find_by_name'], kind: 'search', label: 'Find' },
-  { names: ['web_search', 'search_web', 'websearch'], kind: 'search', label: 'Web search' },
-  { names: ['web_fetch', 'webfetch', 'fetch', 'read_url_content'], kind: 'fetch', label: 'Fetch' },
-  { names: ['task', 'agent'], kind: 'other', label: 'Agent', nonFileChange: true },
+  { names: ['web_search', 'search_web', 'websearch'], kind: 'search', label: operationLabel('web_search') },
+  {
+    names: ['web_fetch', 'webfetch', 'fetch', 'read_url_content'],
+    kind: 'fetch',
+    label: operationLabel('fetch'),
+  },
+  { names: ['task', 'agent'], kind: 'other', label: operationLabel('agent'), nonFileChange: true },
   { names: ['agent_output'], kind: 'other', label: 'Subagent output', nonFileChange: true },
-  { names: ['invoke_subagent'], kind: 'other', label: 'Agent', nonFileChange: true },
+  { names: ['invoke_subagent'], kind: 'other', label: operationLabel('agent'), nonFileChange: true },
   {
     names: ['manage_subagents', 'collabAgentToolCall'],
     kind: 'other',
     label: 'Manage agents',
     nonFileChange: true,
   },
-  { names: ['todowrite', 'todo_write'], kind: 'think', label: 'Plan', nonFileChange: true },
-  { names: ['ask_question'], kind: 'other', label: 'Question', nonFileChange: true },
+  { names: ['todowrite', 'todo_write'], kind: 'think', label: operationLabel('plan'), nonFileChange: true },
+  {
+    names: ['ask_question'],
+    kind: 'other',
+    label: operationLabel('question'),
+    nonFileChange: true,
+  },
 ];
 
 const TOOL_BY_NAME = new Map<string, ToolGroup>();
@@ -107,13 +134,11 @@ export const DEFAULT_TOOL_KIND_RULES: readonly ToolKindRule[] = [
   { kind: 'fetch', includes: ['url', 'web', 'fetch'] },
 ];
 
-export const NON_FILE_CHANGE_KINDS: ReadonlySet<ToolKind> = new Set([
-  'read',
-  'search',
-  'execute',
-  'fetch',
-  'think',
-]);
+export const NON_FILE_CHANGE_KINDS: ReadonlySet<ToolKind> = new Set(
+  Object.values(TOOL_KIND_DESCRIPTORS)
+    .filter((descriptor) => descriptor.nonFileChange)
+    .map((descriptor) => descriptor.kind),
+);
 
 export const EDIT_TOOL_NAMES: ReadonlySet<string> = new Set(
   TOOL_GROUPS.filter((group) => group.editOrWrite === true).flatMap((group) => group.names),
@@ -165,15 +190,9 @@ export function formatToolAction(name: string): string {
   if (descriptor?.label !== undefined) return descriptor.label;
   if (descriptor !== undefined) return trimmed;
 
-  const lower = trimmed.toLowerCase();
-  if (lower.startsWith('mcp__')) {
-    const parts = trimmed.slice(5).split('__').filter(Boolean);
-    if (parts.length >= 2) return `${parts[0]} / ${parts.slice(1).join('_')}`;
-  }
-  if (lower.startsWith('mcp:')) {
-    const parts = trimmed.slice(4).split(':').filter(Boolean);
-    if (parts.length >= 2) return `${parts[0]} / ${parts.slice(1).join(':')}`;
-  }
+  const mcpName = formatMcpToolName(trimmed);
+  if (mcpName !== undefined) return mcpName;
+
   if (trimmed.includes('/') && !trimmed.startsWith('/')) {
     const slashIdx = trimmed.indexOf('/');
     const server = trimmed.slice(0, slashIdx).trim();
@@ -183,30 +202,6 @@ export function formatToolAction(name: string): string {
   return trimmed;
 }
 
-const EXECUTE_PREVIEW_KEYS = [
-  'CommandLine',
-  'command',
-  'cmd',
-  'Description',
-  'description',
-  'toolSummary',
-] as const;
-const SEARCH_PREVIEW_KEYS = [
-  'Query',
-  'query',
-  'pattern',
-  'Pattern',
-  'regex',
-  'Regex',
-  'glob',
-  'Glob',
-  'SearchPath',
-  'SearchDirectory',
-  'DirectoryPath',
-  'directory_path',
-  'path',
-] as const;
-const FETCH_PREVIEW_KEYS = ['Url', 'url', 'uri', 'Query', 'query'] as const;
 export const DEFAULT_PREVIEW_KEYS = [
   'AbsolutePath',
   'Path',
@@ -245,25 +240,11 @@ export const DEFAULT_PREVIEW_KEYS = [
   'question',
 ] as const;
 
-const PREVIEW_KEYS_BY_KIND: Partial<Record<ToolKind, readonly string[]>> = {
-  execute: EXECUTE_PREVIEW_KEYS,
-  search: SEARCH_PREVIEW_KEYS,
-  fetch: FETCH_PREVIEW_KEYS,
-};
-
 export function previewKeysFor(kind: ToolKind | undefined, name: string | undefined): readonly string[] {
   const k = name !== undefined ? resolvedKind(kind, name) : kind;
-  return (k !== undefined ? PREVIEW_KEYS_BY_KIND[k] : undefined) ?? DEFAULT_PREVIEW_KEYS;
+  return (k !== undefined ? toolKindDescriptor(k).previewKeys : undefined) ?? DEFAULT_PREVIEW_KEYS;
 }
 
-const TITLE_POLICY_BY_KIND: Partial<Record<ToolKind, ToolTitlePolicy>> = {
-  read: 'file',
-  edit: 'file',
-  delete: 'file',
-  move: 'file',
-  execute: 'command',
-};
-
 export function titlePolicyFor(kind: ToolKind): ToolTitlePolicy | undefined {
-  return TITLE_POLICY_BY_KIND[kind];
+  return toolKindDescriptor(kind).titlePolicy;
 }

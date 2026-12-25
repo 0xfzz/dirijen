@@ -1296,7 +1296,7 @@ test('client/lib DOM-dependent modules: theme, pwa, sidebar persistence, prompt-
     const plugHandlers = new Set<(item: StreamItem) => void>();
     let failBootstrap = false;
     const mockClient = {
-      async bootstrap() {
+      async pluginBootstrap() {
         if (failBootstrap) throw new Error('boot fail');
         return {
           safeMode: false,
@@ -1360,7 +1360,7 @@ test('client/lib DOM-dependent modules: theme, pwa, sidebar persistence, prompt-
 
     // Failing activations (Error and non-Error rejections) and the global disable handler
     const badClient = {
-      async bootstrap() {
+      async pluginBootstrap() {
         return {
           safeMode: false,
           plugins: [

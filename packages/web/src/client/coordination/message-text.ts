@@ -3,6 +3,8 @@
  * escalation outcomes across activity and lifecycle views.
  */
 
+import { formatClock } from '../lib/stream-helpers.ts';
+
 /** Flattens a multi-line message body into one readable summary without duplicate lines. */
 export function summarizeMessageBody(body: string | undefined): string | undefined {
   if (body === undefined) return undefined;
@@ -52,9 +54,5 @@ export function classifyAnswer(answer: string): AnswerVerdict {
 
 /** Formats a clock timestamp as `HH:mm:ss` in local time. */
 export function formatClockTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  const seconds = String(date.getSeconds()).padStart(2, '0');
-  return `${hours}:${minutes}:${seconds}`;
+  return formatClock(timestamp).slice(0, 8);
 }

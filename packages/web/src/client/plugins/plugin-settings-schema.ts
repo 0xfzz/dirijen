@@ -1,10 +1,9 @@
 /**
- * The plugin-settings view of a JSON schema.
+ * Back-compat plugin settings schema surface.
  *
- * Everything schema-shaped lives in `@dirijen/web-sdk/ui` now (the form, the
- * constraints, the validators), so this module only adapts a `PluginSnapshot`
- * into the entries that form renders. Keeping it means a harness row and a
- * plugin row cannot diverge: both feed the same `<SchemaSettingsForm />`.
+ * Everything schema-shaped lives in `@dirijen/web-sdk/ui` and the generic
+ * settings adapter lives in `settings/schema-settings.ts`; this module remains
+ * as a re-export shim for existing plugin/lib imports and tests.
  */
 import type { SchemaSettingEntry, SchemaSettingProperty } from '@dirijen/web-sdk/ui';
 
@@ -15,8 +14,4 @@ export type { SchemaSettingEntry, SchemaSettingProperty };
 export type PluginSettingPropertyView = SchemaSettingProperty;
 export type PluginSettingEntry = SchemaSettingEntry;
 
-export {
-  type SchemaLike,
-  schemaEntriesFrom,
-  schemaEntriesOf,
-} from './plugin-settings-entries.ts';
+export { type SchemaLike, schemaEntriesFrom, schemaEntriesOf } from '../settings/schema-settings.ts';

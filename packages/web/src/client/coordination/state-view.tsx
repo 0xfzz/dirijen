@@ -2,8 +2,8 @@
  * State tab: shared run key-value inspector and optimistic version-checked editor.
  */
 
-import { errorMessage } from '@dirijen/protocol';
 import type { CoordParticipantDto, CoordStateEntryDto } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import {
   Alert,
   AlertDescription,
@@ -37,7 +37,9 @@ import {
 } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { buildParticipantIndex } from './activity-model.ts';
 import { coordinationErrorCopy } from './coordination-target-errors.ts';
+import { selectParticipantByRef } from './selectors.ts';
 
 function formatEntryValue(value: unknown, pretty = false): string {
   if (typeof value === 'string') return value;
@@ -61,7 +63,7 @@ function isVersionConflictError(err: unknown): boolean {
     const status = (err as { status?: unknown }).status;
     if (code === 'VERSION_CONFLICT' || status === 409) return true;
   }
-  const msg = errorMessage(err);
+  const msg = describeError(err);
   return /VERSION_CONFLICT|version conflict|409/i.test(msg);
 }
 
@@ -99,20 +101,13 @@ export function StateView({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const byId = useMemo(
-    () => new Map(participants.map((participant) => [participant.id, participant])),
-    [participants],
-  );
-  const byAddress = useMemo(
-    () => new Map(participants.map((participant) => [participant.address, participant])),
-    [participants],
-  );
+  const participantIndex = useMemo(() => buildParticipantIndex(participants), [participants]);
 
   const filtered = useMemo(() => {
     const q = prefix.trim().toLowerCase();
     if (q === '') return entries;
     return entries.filter((entry) => {
-      const updater = byId.get(entry.updatedBy) ?? byAddress.get(entry.updatedBy);
+      const updater = selectParticipantByRef(participantIndex, entry.updatedBy);
       const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
       return (
         entry.key.toLowerCase().includes(q) ||
@@ -120,7 +115,7 @@ export function StateView({
         entry.updatedBy.toLowerCase().includes(q)
       );
     });
-  }, [byAddress, byId, entries, prefix]);
+  }, [entries, participantIndex, prefix]);
 
   const toggleExpanded = (key: string): void => {
     setExpandedKeys((prev) => {
@@ -164,7 +159,7 @@ export function StateView({
     try {
       parsedValue = parseInputValue(editRawValue, asPlainString);
     } catch (caught) {
-      setFormError(`Invalid JSON: ${errorMessage(caught)}`);
+      setFormError(`Invalid JSON: ${describeError(caught)}`);
       return;
     }
     setSaving(true);
@@ -260,7 +255,7 @@ export function StateView({
         ) : (
           <ListFrame>
             {filtered.map((entry) => {
-              const updater = byId.get(entry.updatedBy) ?? byAddress.get(entry.updatedBy);
+              const updater = selectParticipantByRef(participantIndex, entry.updatedBy);
               const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
               const expanded = expandedKeys.has(entry.key);
               const prettyValue = formatEntryValue(entry.value, true);

@@ -127,7 +127,7 @@ test('web + CLI coexistence: in-process broker, HTTP routes, hooks, builtin skil
     const targets = await builtinIntegrationTargets();
     assert.ok(targets.some((t) => t.id === 'dirijen-agent-skill' && t.kind === 'skill'));
 
-    // 5. Ephemeral .dirijen/worktrees/ subworkspaces are filtered
+    // 5. Ephemeral .ansambel/worktrees/ subworkspaces are filtered
     execFileSync('git', ['init', '-b', 'main'], { cwd: dir });
     execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
@@ -139,7 +139,7 @@ test('web + CLI coexistence: in-process broker, HTTP routes, hooks, builtin skil
         'add',
         '-b',
         'dirijen/coord/p_root/worker',
-        join(dir, '.dirijen', 'worktrees', 'p_root', 'worker'),
+        join(dir, '.ansambel', 'worktrees', 'p_root', 'worker'),
       ],
       { cwd: dir },
     );

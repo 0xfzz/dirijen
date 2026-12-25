@@ -1,8 +1,9 @@
 import type { Message, Session } from '@dirijen/web-sdk';
 import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
+import { SESSION_TITLE_STORAGE_KEY } from '../lib/storage-keys.ts';
 
-const TITLE_CACHE_KEY = 'dirijen:session-titles:v1';
+const TITLE_CACHE_KEY = SESSION_TITLE_STORAGE_KEY;
 const memoryCache = new Map<string, string>();
 let loadedFromStorage = false;
 

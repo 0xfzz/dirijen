@@ -1,0 +1,299 @@
+import type { ToolContent, ToolFact, ToolFileChange, ToolMediaRef, ToolSubject } from '@dirijen/web-sdk';
+import { Button } from '@dirijen/web-sdk/ui';
+import { useState } from 'react';
+import { splitTextLines } from '@/lib/text-lines.ts';
+import { FileChangeBody } from './file-change-body.tsx';
+import { MediaFallbackCard, ToolMediaGallery, workspaceImageUrl } from './media-gallery.tsx';
+import { FactRows, RawDisclosure, ToolSectionLabel, ToolText, withOccurrence } from './parts.tsx';
+import { ShellBody } from './shell-body.tsx';
+
+export interface StructuredBodyProps {
+  readonly operation: string;
+  readonly subject?: ToolSubject | undefined;
+  readonly facts: readonly ToolFact[];
+  readonly texts: readonly string[];
+  readonly media: readonly ToolMediaRef[];
+  readonly changes: readonly ToolFileChange[];
+  readonly content: readonly ToolContent[];
+  readonly path?: string | undefined;
+  readonly sessionId?: string | undefined;
+  readonly status: string;
+  readonly error?: string | undefined;
+  readonly input?: unknown;
+  readonly result?: unknown;
+  readonly output?: string | undefined;
+}
+
+function subjectQuery(subject: ToolSubject | undefined): string | undefined {
+  if (subject?.type === 'search') return subject.query;
+  if (subject?.type === 'url') return subject.url;
+  if (subject?.type === 'command') return subject.command;
+  if (subject?.type === 'text') return subject.text;
+  return undefined;
+}
+
+function SearchMatches({ text, label }: { text: string; label: string }) {
+  const lines = splitTextLines(text).filter((line) => line.trim() !== '');
+  const [showAll, setShowAll] = useState(false);
+  const keyed = withOccurrence(lines, (line) => line);
+  const shown = showAll ? keyed : keyed.slice(0, 80);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <ToolSectionLabel>{label}</ToolSectionLabel>
+      {lines.length === 0 ? (
+        <div className="text-ui-xs text-muted-foreground">No matches.</div>
+      ) : (
+        <ul
+          data-no-swipe="true"
+          className="max-h-72 space-y-0.5 overflow-auto overscroll-contain rounded-md border border-border bg-code p-1.5 type-code"
+        >
+          {shown.map(({ key, item: line }) => (
+            <li key={key} className="truncate px-1 py-0.5" title={line}>
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {lines.length > shown.length ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="2xs"
+          onClick={() => setShowAll(true)}
+          className="text-muted-foreground"
+        >
+          {`Show all ${lines.length} results`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function ErrorLine({ error }: { error: string }) {
+  if (error.trim() === '') return null;
+  return (
+    <pre
+      data-no-swipe="true"
+      className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
+    >
+      {error}
+    </pre>
+  );
+}
+
+/** Shell operation body wrapper around the streaming output pane. */
+export function ShellStructuredBody(props: StructuredBodyProps) {
+  const command = props.subject?.type === 'command' ? props.subject.command : undefined;
+  const cwd = props.subject?.type === 'command' ? props.subject.cwd : undefined;
+  return (
+    <ShellBody
+      command={command}
+      cwd={cwd}
+      output={props.output}
+      streaming={props.status === 'in_progress'}
+      facts={props.facts}
+      error={props.error}
+    />
+  );
+}
+
+/** Edit/write/delete/move body: shared file-change surface plus any extra content. */
+export function FileChangeStructuredBody(props: StructuredBodyProps) {
+  const remainingText = props.texts.filter((text) => text !== '');
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-edit">
+      <FileChangeBody changes={props.changes} />
+      {withOccurrence(remainingText, (text) => text).map(({ key, item: text }) => (
+        <ToolText key={key} text={text} label="Content" maxLines={24} />
+      ))}
+      <FactRows facts={props.facts.filter((fact) => !/^path$/i.test(fact.label))} />
+      <ErrorLine error={props.error ?? ''} />
+    </div>
+  );
+}
+
+/** Composable mixed-content list, keyed by canonical content type. */
+export function ToolContentList({ content }: { content: readonly ToolContent[] }) {
+  const keyed = withOccurrence(content, (item) => {
+    if (item.type === 'text') return `text:${item.text}`;
+    if (item.type === 'diff') return `diff:${item.change.path}:${item.change.unified?.slice(0, 32) ?? ''}`;
+    return `media:${item.mediaId}:${item.name ?? ''}:${item.mediaType}`;
+  });
+  return (
+    <div className="min-w-0 space-y-2.5">
+      {keyed.map(({ key, item }) => {
+        if (item.type === 'text') {
+          return <ToolText key={key} text={item.text} label="Content" maxLines={24} />;
+        }
+        if (item.type === 'diff') {
+          return <FileChangeBody key={key} changes={[item.change]} />;
+        }
+        return (
+          <ToolMediaGallery
+            key={key}
+            media={[
+              {
+                mediaId: item.mediaId,
+                mediaType: item.mediaType,
+                ...(item.name !== undefined ? { name: item.name } : {}),
+                ...(item.width !== undefined ? { width: item.width } : {}),
+                ...(item.height !== undefined ? { height: item.height } : {}),
+                ...(item.bytes !== undefined ? { bytes: item.bytes } : {}),
+              },
+            ]}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export function ReadBody({ texts, media, path, sessionId, facts, error }: StructuredBodyProps) {
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-read">
+      {media.length > 0 ? <ToolMediaGallery media={media} path={path} sessionId={sessionId} /> : null}
+      {media.length === 0 &&
+      path !== undefined &&
+      sessionId !== undefined &&
+      workspaceImageUrl(sessionId, path) !== undefined ? (
+        <ToolMediaGallery media={[]} path={path} sessionId={sessionId} />
+      ) : null}
+      {media.length === 0 &&
+      path !== undefined &&
+      texts.length === 0 &&
+      (sessionId === undefined || workspaceImageUrl(sessionId, path) === undefined) ? (
+        <MediaFallbackCard path={path} />
+      ) : null}
+      {withOccurrence(texts, (text) => text).map(({ key, item: text, occurrence }) => (
+        <ToolText key={key} text={text} label={occurrence === 0 ? 'File content' : 'Content'} maxLines={30} />
+      ))}
+      <FactRows facts={facts.filter((fact) => fact.label !== 'path')} />
+      <ErrorLine error={error ?? ''} />
+    </div>
+  );
+}
+
+export function SearchBody({ texts, facts, error, output, subject }: StructuredBodyProps) {
+  const query =
+    subject?.type === 'search'
+      ? subject.glob !== undefined
+        ? `${subject.query} (${subject.glob})`
+        : subject.query
+      : subjectQuery(subject);
+  const content = texts.length > 0 ? texts : output !== undefined && output !== '' ? [output] : [];
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-search">
+      {query !== undefined ? (
+        <div className="flex min-w-0 items-center gap-1.5 text-ui-xs text-muted-foreground">
+          <span>Query</span>
+          <code className="min-w-0 truncate rounded bg-muted/50 px-1.5 py-0.5 type-identifier text-foreground">
+            {query}
+          </code>
+        </div>
+      ) : null}
+      {content.length > 0 ? (
+        withOccurrence(content, (text) => text).map(({ key, item: text, occurrence }) => (
+          <SearchMatches key={key} text={text} label={occurrence === 0 ? 'Results' : 'Output'} />
+        ))
+      ) : (
+        <div className="text-ui-xs text-muted-foreground">No results reported.</div>
+      )}
+      <FactRows facts={facts} />
+      <ErrorLine error={error ?? ''} />
+    </div>
+  );
+}
+
+export function FetchBody({ texts, facts, error, subject }: StructuredBodyProps) {
+  const url = subject?.type === 'url' ? subject.url : subjectQuery(subject);
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-fetch">
+      {url !== undefined ? (
+        /^https?:\/\//i.test(url) ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block max-w-full truncate text-ui-sm text-info underline-offset-2 hover:underline"
+          >
+            {url}
+          </a>
+        ) : (
+          <div className="min-w-0 truncate type-identifier text-ui-sm text-foreground">{url}</div>
+        )
+      ) : null}
+      {withOccurrence(texts, (text) => text).map(({ key, item: text, occurrence }) => (
+        <ToolText key={key} text={text} label={occurrence === 0 ? 'Excerpt' : 'Content'} maxLines={12} />
+      ))}
+      <FactRows facts={facts} />
+      <ErrorLine error={error ?? ''} />
+    </div>
+  );
+}
+
+export function AgentBody({ texts, facts, error, subject, output }: StructuredBodyProps) {
+  const title =
+    subject?.type === 'agent'
+      ? (subject.title ?? subject.agentId)
+      : subject?.type === 'question'
+        ? subject.question
+        : subject?.type === 'text'
+          ? subject.text
+          : undefined;
+  const content = texts.length > 0 ? texts : output !== undefined && output !== '' ? [output] : [];
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-agent">
+      {title !== undefined ? <div className="text-ui-sm text-foreground">{title}</div> : null}
+      {withOccurrence(content, (text) => text).map(({ key, item: text, occurrence }) => (
+        <ToolText key={key} text={text} label={occurrence === 0 ? 'Output' : 'Content'} maxLines={24} />
+      ))}
+      <FactRows facts={facts} />
+      <ErrorLine error={error ?? ''} />
+    </div>
+  );
+}
+
+export function MediaBody({ media, path, sessionId, facts, error }: StructuredBodyProps) {
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-media">
+      <ToolMediaGallery media={media} path={path} sessionId={sessionId} />
+      <FactRows facts={facts} />
+      <ErrorLine error={error ?? ''} />
+    </div>
+  );
+}
+
+export function GenericBody({
+  texts,
+  media,
+  content,
+  path,
+  sessionId,
+  facts,
+  error,
+  input,
+  result,
+  output,
+  operation,
+}: StructuredBodyProps) {
+  const showRaw =
+    (operation === 'mcp' || operation === 'other') &&
+    (input !== undefined || result !== undefined || output !== undefined);
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-generic">
+      <FactRows facts={facts} />
+      {content.length > 0 ? (
+        <ToolContentList content={content} />
+      ) : media.length > 0 || texts.length > 0 ? (
+        <>
+          {media.length > 0 ? <ToolMediaGallery media={media} path={path} sessionId={sessionId} /> : null}
+          {withOccurrence(texts, (text) => text).map(({ key, item: text, occurrence }) => (
+            <ToolText key={key} text={text} label={occurrence === 0 ? 'Output' : 'Content'} maxLines={24} />
+          ))}
+        </>
+      ) : null}
+      <ErrorLine error={error ?? ''} />
+      {showRaw ? <RawDisclosure input={input} result={result} output={output} /> : null}
+    </div>
+  );
+}

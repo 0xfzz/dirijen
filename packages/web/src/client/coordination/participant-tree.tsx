@@ -25,6 +25,7 @@ import {
 } from '../lib/participant-hover-store.ts';
 import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
 import { participantStateMeta } from './registry.ts';
+import { selectChildrenByParent, selectPendingCountByAddress, toneClass } from './selectors.ts';
 
 export interface ParticipantTreeProps {
   readonly participants: readonly CoordParticipantDto[];
@@ -72,14 +73,6 @@ function conciseStateLabel(
   return participantStateMeta(participant.state).label;
 }
 
-function stateToneClass(tone: string): string {
-  if (tone === 'info') return 'text-info';
-  if (tone === 'success') return 'text-positive';
-  if (tone === 'warning') return 'text-warning';
-  if (tone === 'danger') return 'text-destructive';
-  return 'text-muted-foreground';
-}
-
 export function ParticipantTree({
   participants,
   messages,
@@ -99,18 +92,7 @@ export function ParticipantTree({
     [participants],
   );
 
-  const pendingByAddress = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const message of messages) {
-      if (
-        (message.kind === 'question' || message.kind === 'escalation') &&
-        (message.status === 'pending' || message.status === 'delivered')
-      ) {
-        counts.set(message.from, (counts.get(message.from) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [messages]);
+  const pendingByAddress = useMemo(() => selectPendingCountByAddress(messages), [messages]);
 
   const queuePositions = useMemo(() => {
     const map = new Map<string, number>();
@@ -123,15 +105,7 @@ export function ParticipantTree({
     return map;
   }, [participants]);
 
-  const childrenByParent = useMemo(() => {
-    const map = new Map<string | null, CoordParticipantDto[]>();
-    for (const participant of participants) {
-      const list = map.get(participant.parentId) ?? [];
-      list.push(participant);
-      map.set(participant.parentId, list);
-    }
-    return map;
-  }, [participants]);
+  const childrenByParent = useMemo(() => selectChildrenByParent(participants), [participants]);
 
   const nodes = useMemo<FlatNode[]>(() => {
     const ids = new Set(participants.map((participant) => participant.id));
@@ -361,7 +335,7 @@ export function ParticipantTree({
                 <span
                   className={cn(
                     'absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full border border-sidebar bg-sidebar',
-                    stateToneClass(meta.tone),
+                    toneClass(meta.tone),
                   )}
                   aria-hidden="true"
                 >

@@ -3,6 +3,7 @@ import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { Fragment, memo, type ReactNode } from 'react';
 import { isFileUrl, isSafeHttpUrl, type MarkdownToken } from '@/lib/engines/markdown.ts';
+import { splitTextLines } from '@/lib/text-lines.ts';
 import { tokenizeCodeLine } from './code-highlight.tsx';
 import { lexMarkdownIncremental } from './markdown-cache.ts';
 
@@ -16,7 +17,7 @@ import { lexMarkdownIncremental } from './markdown-cache.ts';
  */
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
-  const lines = code.split('\n');
+  const lines = splitTextLines(code);
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">

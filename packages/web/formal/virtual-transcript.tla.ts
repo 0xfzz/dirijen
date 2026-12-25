@@ -13,8 +13,8 @@
  * `stage` (`estimate` -> `measured` via `MEASURED_HEIGHTS`), `scrollTop`
  * (user presets 0/120, then commit deltas), `commitCount` 0..2, captured
  * anchor (row fixed to `r3`, `anchorPrepend` none/0/1/2, `anchorScroll` 0/120,
- * `anchorStage`), `revealOlderAtTop`, `lastCommitKind`.
- * Actions: `checkVirtualCase`, `scrollTo(top)`, `prependOlder(reveal)`,
+ * `anchorStage`), `lastCommitKind`.
+ * Actions: `checkVirtualCase`, `scrollTo(top)`, `prependOlder`,
  * `measureOnly`, `commitCycle`, `switchSession`.
  * Bounds: 4 rows, effective heights include `ROW_GAP_PX`, viewport 180,
  * overscan 1, at most 2 prepends and 2 commits; production focus/floor inputs
@@ -24,7 +24,7 @@
  * `focusAndFloorContracts`, `offsetIndexRoundTrip`,
  * `adapterHeightStableAndGapIncluded`, `windowComputerCacheParity`,
  * `anchorPreservesReadingRow`, `anchorUsesModelWhenUnmounted`,
- * `prependPreservesAnchorOrRevealsTop`, `noRenderLoop`, `virtualCasesHold`.
+ * `prependPreservesAnchor`, `noRenderLoop`, `virtualCasesHold`.
  * Blocking reason / source mapping: the measurement + anchor-restore commit
  * loop lives inside React layout-effect hooks in
  * `use-transcript-virtual-effects.ts` (`useVirtualRowMeasurement` uses
@@ -128,7 +128,7 @@ type VirtualCase =
   | 'anchor_capture_viewport'
   | 'anchor_capture_model_fallback'
   | 'anchor_nonvirtual'
-  | 'anchor_reveal_top'
+  | 'anchor_prepend_preserves_row'
   | 'anchor_row_delta'
   | 'anchor_model_delta'
   | 'anchor_sync'
@@ -347,7 +347,7 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       empty === null
     );
   }
-  if (id === 'anchor_reveal_top') {
+  if (id === 'anchor_prepend_preserves_row') {
     const plan = planAnchorRestore({
       anchor: { id: 'r3', viewOffset: 10, modelOffset: -40 },
       messages: activeRows(1),
@@ -357,9 +357,8 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       bodyTop: 0,
       isVirtual: true,
       prepended: 1,
-      revealOlderAtTop: true,
     });
-    return plan.kind === 'reveal_top';
+    return plan.kind === 'row' && plan.delta === 50 && plan.sync && plan.after === 'sync';
   }
   if (id === 'anchor_row_delta') {
     const plan = planAnchorRestore({
@@ -371,7 +370,6 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       bodyTop: 0,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     });
     return plan.kind === 'row' && plan.delta === 15 && plan.sync && plan.after === 'sync';
   }
@@ -386,7 +384,6 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       bodyTop: 100,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     });
     const desired = offsetForIndex(heights, 1) - 40;
     return plan.kind === 'model' && plan.delta === desired - 100;
@@ -402,7 +399,6 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       bodyTop: offsetForIndex(heights, 1),
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     });
     const rowPlan = planAnchorRestore({
       anchor: { id: 'r3', viewOffset: 10, modelOffset: 0 },
@@ -413,7 +409,6 @@ const evaluateVirtualCase = (id: VirtualCase): boolean => {
       bodyTop: 0,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     });
     return modelPlan.kind === 'sync' && rowPlan.kind === 'capture';
   }
@@ -467,7 +462,7 @@ export const checkVirtualCase = (id: VirtualCase) => {
   caseHolds = evaluateVirtualCase(id);
 };
 
-type CommitKind = 'none' | 'reveal' | 'row' | 'model' | 'sync' | 'capture' | 'oscillate';
+type CommitKind = 'none' | 'row' | 'model' | 'sync' | 'capture' | 'oscillate';
 type ScrollPreset = 0 | 120;
 type AnchorPrepend = 'none' | 0 | 1 | 2;
 
@@ -478,7 +473,6 @@ let commitCount: 0 | 1 | 2 = 0;
 let anchorPrepend: AnchorPrepend = 'none';
 let anchorScroll: ScrollPreset = 120;
 let anchorStage: Stage = 'estimate';
-let revealOlderAtTop = false;
 let lastCommitKind: CommitKind = 'none';
 
 export const scrollTo = (top: ScrollPreset) => {
@@ -486,14 +480,12 @@ export const scrollTo = (top: ScrollPreset) => {
   anchorPrepend = prependCount;
   anchorScroll = top;
   anchorStage = stage;
-  if (top > 16) revealOlderAtTop = false;
   lastCommitKind = 'none';
 };
 
-export const prependOlder = (reveal: boolean) => {
+export const prependOlder = () => {
   if (prependCount >= 2) return;
   prependCount = (prependCount + 1) as PrependCount;
-  revealOlderAtTop = reveal;
   lastCommitKind = 'none';
 };
 
@@ -511,7 +503,6 @@ export const switchSession = () => {
   anchorPrepend = 'none';
   anchorScroll = 120;
   anchorStage = 'estimate';
-  revealOlderAtTop = false;
   lastCommitKind = 'none';
 };
 
@@ -527,8 +518,6 @@ export const commitCycle = () => {
   const curHeights = activeHeights(prependCount, nextStage);
   let kind: CommitKind = 'capture';
   let resolved = scrollTop;
-  let revealCleared = revealOlderAtTop;
-  let clearAnchor = false;
 
   if (anchorPrepend !== 'none') {
     const capHeights = activeHeights(anchorPrepend, anchorStage);
@@ -554,51 +543,36 @@ export const commitCycle = () => {
       bodyTop: scrollTop,
       isVirtual: true,
       prepended,
-      revealOlderAtTop: revealOlderAtTop && prepended > 0,
     });
-    kind = plan.kind === 'reveal_top' ? 'reveal' : plan.kind;
-    if (plan.kind === 'reveal_top') {
-      resolved = 0;
-      revealCleared = false;
-      clearAnchor = true;
-    } else if (plan.kind === 'row' || plan.kind === 'model') {
+    kind = plan.kind;
+    if (plan.kind === 'row' || plan.kind === 'model') {
       resolved = clampNumber(scrollTop + plan.delta, 0, maxScrollFor(curHeights));
     }
-    if (plan.kind !== 'reveal_top') {
-      const win2 = computeWindow({
-        count: curRows.length,
-        heights: curHeights,
-        scrollTop: resolved,
-        viewportHeight: LOOP_VIEWPORT,
-        overscan: LOOP_OVERSCAN,
-      });
-      const rowMounted2 = prependCount >= win2.startIndex && prependCount < win2.endIndex;
-      const plan2 = planAnchorRestore({
-        anchor: { id: 'r3', viewOffset: anchorViewOffset, modelOffset: anchorModelOffset },
-        messages: curRows,
-        effectiveHeights: curHeights,
-        scrollerTop: resolved,
-        rowTop: rowMounted2 ? curOffset : null,
-        bodyTop: resolved,
-        isVirtual: true,
-        prepended,
-        revealOlderAtTop: revealCleared && prepended > 0,
-      });
-      if (plan2.kind === 'reveal_top') kind = 'oscillate';
-      else if ((plan2.kind === 'row' || plan2.kind === 'model') && Math.abs(plan2.delta) > 0.5) {
-        kind = 'oscillate';
-      }
+    const win2 = computeWindow({
+      count: curRows.length,
+      heights: curHeights,
+      scrollTop: resolved,
+      viewportHeight: LOOP_VIEWPORT,
+      overscan: LOOP_OVERSCAN,
+    });
+    const rowMounted2 = prependCount >= win2.startIndex && prependCount < win2.endIndex;
+    const plan2 = planAnchorRestore({
+      anchor: { id: 'r3', viewOffset: anchorViewOffset, modelOffset: anchorModelOffset },
+      messages: curRows,
+      effectiveHeights: curHeights,
+      scrollerTop: resolved,
+      rowTop: rowMounted2 ? curOffset : null,
+      bodyTop: resolved,
+      isVirtual: true,
+      prepended,
+    });
+    if ((plan2.kind === 'row' || plan2.kind === 'model') && Math.abs(plan2.delta) > 0.5) {
+      kind = 'oscillate';
     }
   }
 
   stage = nextStage;
   scrollTop = resolved;
-  revealOlderAtTop = revealCleared;
-  if (clearAnchor) {
-    anchorPrepend = 'none';
-    anchorScroll = 120;
-    anchorStage = 'estimate';
-  }
   commitCount = (commitCount + 1) as 0 | 1 | 2;
   lastCommitKind = kind;
 };
@@ -644,13 +618,9 @@ export const anchorPreservesReadingRow = (before: {
   anchorPrepend: AnchorPrepend;
   anchorScroll: ScrollPreset;
   anchorStage: Stage;
-  revealOlderAtTop: boolean;
   commitCount: 0 | 1 | 2;
 }) => {
   if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
-  if (lastCommitKind === 'reveal') {
-    return scrollTop === 0 && anchorPrepend === 'none';
-  }
   if (before.anchorPrepend === 'none') return lastCommitKind === 'capture';
   const capHeights = activeHeights(before.anchorPrepend, before.anchorStage);
   const capOffset = offsetForIndex(capHeights, before.anchorPrepend);
@@ -669,7 +639,6 @@ export const anchorUsesModelWhenUnmounted = (before: {
   anchorPrepend: AnchorPrepend;
   anchorScroll: ScrollPreset;
   anchorStage: Stage;
-  revealOlderAtTop: boolean;
   commitCount: 0 | 1 | 2;
 }) => {
   if (lastCommitKind !== 'row' && lastCommitKind !== 'model') return true;
@@ -687,16 +656,12 @@ export const anchorUsesModelWhenUnmounted = (before: {
 };
 
 /** @always */
-export const prependPreservesAnchorOrRevealsTop = (before: {
+export const prependPreservesAnchor = (before: {
   scrollTop: number;
   prependCount: PrependCount;
   anchorPrepend: AnchorPrepend;
-  revealOlderAtTop: boolean;
 }) => {
   if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
-  if (lastCommitKind === 'reveal') {
-    return scrollTop === 0 && revealOlderAtTop === false;
-  }
   if (before.prependCount < prependCount) {
     return before.anchorPrepend === 'none' || lastCommitKind !== 'capture';
   }

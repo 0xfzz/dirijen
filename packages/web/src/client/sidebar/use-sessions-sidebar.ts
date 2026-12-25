@@ -1,12 +1,6 @@
 import type { AttentionRequest, Pane, Session, Workspace } from '@dirijen/web-sdk';
-import {
-  applySessionFilters,
-  applySessionSorts,
-  getSessionExtensionsSnapshot,
-  sidebarViewExtensionPoint,
-  subscribeSessionExtensions,
-} from '@dirijen/web-sdk/client';
-import { useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import { sidebarViewExtensionPoint } from '@dirijen/web-sdk/client';
+import { useClientRuntime, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { focusSearchSignal } from '../lib/shell-signals.ts';
 import type { DraggedSessionPayload } from './session-drag.ts';
@@ -45,17 +39,18 @@ export function useSessionsSidebarModel({
   error,
   actions,
 }: SessionsSidebarProps) {
+  const runtime = useClientRuntime();
   const { onMoveSessionToWorkspace } = actions;
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<'active' | 'archived'>('active');
   const sidebarViews = useExtensionContributions(sidebarViewExtensionPoint);
-  const [navView, setNavView] = useState<string>('workspaces');
+  const [navView, setNavView] = useState<string | null>(null);
   const [draggingSession, setDraggingSession] = useState<DraggedSessionPayload | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
   const activeNavView = useMemo(() => {
-    if (sidebarViews.some((entry) => entry.id === navView)) return navView;
-    return sidebarViews[0]?.id ?? 'workspaces';
+    if (navView !== null && sidebarViews.some((entry) => entry.id === navView)) return navView;
+    return sidebarViews[0]?.id ?? '';
   }, [navView, sidebarViews]);
 
   useEffect(() => {
@@ -123,16 +118,19 @@ export function useSessionsSidebarModel({
   }, [pending]);
 
   const extVersion = useSyncExternalStore(
-    subscribeSessionExtensions,
-    getSessionExtensionsSnapshot,
-    getSessionExtensionsSnapshot,
+    runtime.sessionExtensions.subscribe,
+    runtime.sessionExtensions.getSnapshot,
+    runtime.sessionExtensions.getSnapshot,
   );
 
   const activeList = useMemo(() => {
     void extVersion;
     const base = view === 'archived' ? archivedSessions : sessions;
-    return applySessionSorts(applySessionFilters(base, { view, filter }), { view, filter });
-  }, [archivedSessions, extVersion, filter, sessions, view]);
+    return runtime.sessionExtensions.applySorts(
+      runtime.sessionExtensions.applyFilters(base, { view, filter }),
+      { view, filter },
+    );
+  }, [archivedSessions, extVersion, filter, runtime, sessions, view]);
 
   const groups = useMemo(
     () => groupSessionsByWorkspace(activeList, workspaces, filter, view === 'active'),

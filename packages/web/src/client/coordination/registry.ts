@@ -31,9 +31,12 @@ import {
   COORD_MESSAGE_KIND_META as CORE_MESSAGE_KIND_META,
   PARTICIPANT_STATE_META as CORE_PARTICIPANT_STATE_META,
   type CoordinationEventFormatterCore,
+  type CoordinationJournalFormatterId,
+  type CoordinationMessageKindId,
   type CoordinationMessageKindMetaCore,
   coordinationEventFormatterForCore,
   messageKindMetaCore,
+  type ParticipantStateId,
   type ParticipantStateMetaCore,
   participantStateMetaCore,
 } from './registry-core.ts';
@@ -56,56 +59,86 @@ export interface CoordinationEventFormatter extends CoordinationEventFormatterCo
   readonly icon: Icon;
 }
 
-const STATE_ICONS: Readonly<Record<string, Icon>> = {
-  queued: Clock,
-  running: CircleNotch,
-  waiting: PauseCircle,
-  blocked: WarningCircle,
-  completed: CheckCircle,
-  failed: XCircle,
-  cancelled: Prohibit,
-};
-
-const KIND_ICONS: Readonly<Record<string, Icon>> = {
-  instruction: ArrowRight,
-  question: Question,
-  answer: ChatCircleDots,
-  progress: Clock,
-  report: CheckCircle,
-  escalation: HandPalm,
-  notice: LinkSimple,
-};
-
-const FORMATTER_ICONS: Readonly<Record<string, Icon>> = {
-  'run.created': PlayCircle,
-  'run.updated': ArrowRight,
-  'run.closed': CheckCircle,
-  'participant.spawned': GitBranch,
-  'participant.prompted': ArrowRight,
-  'participant.turn.started': CircleNotch,
-  'participant.blocked': PauseCircle,
-  'participant.turn.completed': CheckCircle,
-  'participant.turn.failed': XCircle,
-  'participant.settled': CheckCircle,
-  'participant.cancelled': Prohibit,
-  'message.sent': ChatCircleDots,
-  'message.channel': Hash,
+/**
+ * One exhaustive icon table keyed by the ids declared in `registry-core.ts`.
+ * Adding a state, message kind, or built-in formatter without an icon is a
+ * type error instead of a silent fallback.
+ */
+const COORDINATION_ICONS = {
+  'state.queued': Clock,
+  'state.running': CircleNotch,
+  'state.waiting': PauseCircle,
+  'state.blocked': WarningCircle,
+  'state.completed': CheckCircle,
+  'state.failed': XCircle,
+  'state.cancelled': Prohibit,
+  'message.instruction': ArrowRight,
   'message.question': Question,
-  'message.answered': ChatCircleDots,
-  'message.expired': Clock,
-  'attention.escalated': HandPalm,
-  'attention.resolved': CheckCircle,
-  'workspace.created': GitBranch,
-  'workspace.integrated': CheckCircle,
-  'workspace.discarded': Prohibit,
-  'state.updated': Database,
-  'state.deleted': Trash,
-};
+  'message.answer': ChatCircleDots,
+  'message.progress': Clock,
+  'message.report': CheckCircle,
+  'message.escalation': HandPalm,
+  'message.notice': LinkSimple,
+  'formatter.run.created': PlayCircle,
+  'formatter.run.updated': ArrowRight,
+  'formatter.run.closed': CheckCircle,
+  'formatter.participant.spawned': GitBranch,
+  'formatter.participant.prompted': ArrowRight,
+  'formatter.participant.turn.started': CircleNotch,
+  'formatter.participant.blocked': PauseCircle,
+  'formatter.participant.turn.completed': CheckCircle,
+  'formatter.participant.turn.failed': XCircle,
+  'formatter.participant.settled': CheckCircle,
+  'formatter.participant.cancelled': Prohibit,
+  'formatter.message.sent': ChatCircleDots,
+  'formatter.message.channel': Hash,
+  'formatter.message.question': Question,
+  'formatter.message.answered': ChatCircleDots,
+  'formatter.message.expired': Clock,
+  'formatter.attention.escalated': HandPalm,
+  'formatter.attention.resolved': CheckCircle,
+  'formatter.workspace.created': GitBranch,
+  'formatter.workspace.integrated': CheckCircle,
+  'formatter.workspace.discarded': Prohibit,
+  'formatter.state.updated': Database,
+  'formatter.state.deleted': Trash,
+} as const satisfies Record<
+  | `state.${ParticipantStateId}`
+  | `message.${CoordinationMessageKindId}`
+  | `formatter.${CoordinationJournalFormatterId}`,
+  Icon
+>;
+
+const FALLBACK_ICONS = {
+  state: Clock,
+  message: ChatCircleDots,
+  formatter: Clock,
+  recipeFormatter: GitBranch,
+} as const satisfies Record<string, Icon>;
+
+function iconFor(key: string, fallback: Icon): Icon {
+  return (COORDINATION_ICONS as Readonly<Record<string, Icon>>)[key] ?? fallback;
+}
+
+export function participantStateIcon(state: string): Icon {
+  return iconFor(`state.${state}`, FALLBACK_ICONS.state);
+}
+
+export function messageKindIcon(kind: string): Icon {
+  return iconFor(`message.${kind}`, FALLBACK_ICONS.message);
+}
+
+function formatterIcon(formatterId: string, type?: string): Icon {
+  const icon = (COORDINATION_ICONS as Readonly<Record<string, Icon>>)[`formatter.${formatterId}`];
+  if (icon !== undefined) return icon;
+  if (type?.startsWith('recipe.') === true) return FALLBACK_ICONS.recipeFormatter;
+  return FALLBACK_ICONS.formatter;
+}
 
 export const PARTICIPANT_STATE_META: Readonly<Record<string, ParticipantStateMeta>> = Object.fromEntries(
   Object.entries(CORE_PARTICIPANT_STATE_META).map(([state, meta]) => [
     state,
-    { ...meta, icon: STATE_ICONS[state] ?? Clock },
+    { ...meta, icon: participantStateIcon(state) },
   ]),
 );
 
@@ -113,25 +146,25 @@ export const COORD_MESSAGE_KIND_META: Readonly<Record<string, CoordinationMessag
   Object.fromEntries(
     Object.entries(CORE_MESSAGE_KIND_META).map(([kind, meta]) => [
       kind,
-      { ...meta, icon: KIND_ICONS[kind] ?? ChatCircleDots },
+      { ...meta, icon: messageKindIcon(kind) },
     ]),
   );
 
 export const COORD_JOURNAL_FORMATTERS: readonly CoordinationEventFormatter[] = CORE_JOURNAL_FORMATTERS.map(
   (formatter) => ({
     ...formatter,
-    icon: FORMATTER_ICONS[formatter.id] ?? Clock,
+    icon: formatterIcon(formatter.id),
   }),
 );
 
 export function participantStateMeta(state: string): ParticipantStateMeta {
   const meta = participantStateMetaCore(state);
-  return { ...meta, icon: STATE_ICONS[state] ?? Clock };
+  return { ...meta, icon: participantStateIcon(state) };
 }
 
 export function messageKindMeta(kind: string): CoordinationMessageKindMeta {
   const meta = messageKindMetaCore(kind);
-  return { ...meta, icon: KIND_ICONS[kind] ?? ChatCircleDots };
+  return { ...meta, icon: messageKindIcon(kind) };
 }
 
 export function coordinationEventFormatterFor(
@@ -139,11 +172,10 @@ export function coordinationEventFormatterFor(
   extra: readonly CoordinationEventFormatter[] = [],
 ): CoordinationEventFormatter {
   const core = coordinationEventFormatterForCore(type, extra);
-  const existing = (core as { readonly icon?: Icon }).icon;
-  if (existing !== undefined) return core as CoordinationEventFormatter;
-  const fallbackIcon = type.startsWith('recipe.') ? GitBranch : Clock;
+  const existing = (core as { readonly icon?: Icon | null }).icon;
+  if (existing !== undefined && existing !== null) return core as CoordinationEventFormatter;
   return {
     ...core,
-    icon: FORMATTER_ICONS[core.id] ?? fallbackIcon,
+    icon: formatterIcon(core.id, type),
   };
 }

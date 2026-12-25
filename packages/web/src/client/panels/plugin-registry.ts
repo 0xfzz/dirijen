@@ -2,6 +2,7 @@ import type { AttentionRequest, Message, Session, Workspace } from '@dirijen/web
 import type { WireClient } from '@dirijen/web-sdk/client';
 import type { ReactNode } from 'react';
 import type { RightPanelId, RightPanelMeta } from './panel-pins.ts';
+import type { PanelSignalSource } from './panel-signals.ts';
 
 export interface InspectorPanelRenderContext {
   readonly client: WireClient;
@@ -31,6 +32,8 @@ export interface InspectorPanelPlugin<TId extends string = RightPanelId> extends
   readonly wide?: boolean;
   /** Opt in to a one-click header shortcut; absence means "reachable only from the inspector". */
   readonly pin?: InspectorPanelPin;
+  /** Cross-tree signals that select this panel when emitted. */
+  readonly signalTargets?: readonly PanelSignalSource[] | undefined;
   readonly badgeCount?: (ctx: {
     readonly waitingCount: number;
     readonly coordinationPendingCount?: number | undefined;

@@ -1,26 +1,37 @@
 import type { Message } from '@dirijen/web-sdk';
 import { useSyncExternalStore } from 'react';
+import { mergeOlderMessages } from './fold.ts';
 
 const EMPTY_MESSAGES: readonly Message[] = [];
+const EMPTY_OLDER: readonly Message[] = [];
 
 /**
- * Retained snapshots are capped: a long-lived shell that visits many
- * sessions must not retain every transcript forever (plan §4.3: every cache
- * has an explicit max). Eviction is LRU and never evicts a session with
- * live subscribers — those are in open panes whose next publish re-adds
- * the entry if it was stale.
+ * The one client-side transcript message store.
+ *
+ * Both the live streaming folder (core transcript) and retained native-history
+ * pages (older transcript) publish here; the store composes the merged
+ * transcript once and exposes stable selectors. Retained snapshots are capped:
+ * a long-lived shell that visits many sessions must not retain every transcript
+ * forever. Eviction is LRU and never evicts a session with live subscribers —
+ * those are in open panes whose next publish re-adds the entry if it was stale.
  */
 export const MAX_SNAPSHOT_SESSIONS = 16;
 
-const messagesBySession = new Map<string, readonly Message[]>();
+interface ThreadSnapshotRecord {
+  readonly core: readonly Message[];
+  readonly older: readonly Message[];
+  readonly messages: readonly Message[];
+}
+
+const records = new Map<string, ThreadSnapshotRecord>();
 const listenersBySession = new Map<string, Set<() => void>>();
 
 function evictOverflowSnapshots(): void {
-  while (messagesBySession.size > MAX_SNAPSHOT_SESSIONS) {
+  while (records.size > MAX_SNAPSHOT_SESSIONS) {
     let evicted = false;
-    for (const sessionId of messagesBySession.keys()) {
+    for (const sessionId of records.keys()) {
       if ((listenersBySession.get(sessionId)?.size ?? 0) > 0) continue;
-      messagesBySession.delete(sessionId);
+      records.delete(sessionId);
       evicted = true;
       break;
     }
@@ -36,18 +47,59 @@ function emit(sessionId: string): void {
   }
 }
 
-export function publishThreadMessages(sessionId: string, messages: readonly Message[]): void {
-  if (messagesBySession.get(sessionId) === messages) return;
+function writeTranscript(sessionId: string, core: readonly Message[], older: readonly Message[]): void {
+  const normalizedOlder = older.length === 0 ? EMPTY_OLDER : older;
+  const existing = records.get(sessionId);
+  if (existing !== undefined && existing.core === core && existing.older === normalizedOlder) {
+    return;
+  }
+  const messages = normalizedOlder.length === 0 ? core : mergeOlderMessages(normalizedOlder, core);
   // delete+set refreshes LRU recency for the eviction pass below.
-  messagesBySession.delete(sessionId);
-  messagesBySession.set(sessionId, messages);
+  records.delete(sessionId);
+  records.set(sessionId, { core, older: normalizedOlder, messages });
   evictOverflowSnapshots();
   emit(sessionId);
 }
 
+export interface ThreadTranscriptUpdate {
+  readonly core: readonly Message[];
+  readonly older?: readonly Message[] | undefined;
+}
+
+/** Publish the core + retained-older transcript for a session in one update. */
+export function setThreadTranscript(sessionId: string, update: ThreadTranscriptUpdate): void {
+  const existing = records.get(sessionId);
+  writeTranscript(sessionId, update.core, update.older ?? existing?.older ?? EMPTY_OLDER);
+}
+
+/** Publish only the core transcript, preserving any retained older pages. */
+export function publishThreadCoreMessages(sessionId: string, core: readonly Message[]): void {
+  const existing = records.get(sessionId);
+  writeTranscript(sessionId, core, existing?.older ?? EMPTY_OLDER);
+}
+
+/** Publish only the retained older pages, preserving the core transcript. */
+export function publishThreadOlderMessages(sessionId: string, older: readonly Message[]): void {
+  const existing = records.get(sessionId);
+  writeTranscript(sessionId, existing?.core ?? EMPTY_MESSAGES, older);
+}
+
+/** Publish a complete transcript snapshot (compatibility API). */
+export function publishThreadMessages(sessionId: string, messages: readonly Message[]): void {
+  writeTranscript(sessionId, messages, EMPTY_OLDER);
+}
+
 export function getThreadMessages(sessionId: string | undefined): readonly Message[] {
   if (sessionId === undefined) return EMPTY_MESSAGES;
-  return messagesBySession.get(sessionId) ?? EMPTY_MESSAGES;
+  return records.get(sessionId)?.messages ?? EMPTY_MESSAGES;
+}
+
+/** Read the stored core + older arrays (used by tests/debugging). */
+export function getThreadTranscript(
+  sessionId: string,
+): { readonly core: readonly Message[]; readonly older: readonly Message[] } | undefined {
+  const record = records.get(sessionId);
+  return record === undefined ? undefined : { core: record.core, older: record.older };
 }
 
 function subscribeSession(sessionId: string | undefined, listener: () => void): () => void {

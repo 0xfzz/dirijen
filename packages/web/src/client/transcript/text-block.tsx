@@ -5,13 +5,11 @@ import {
   type PromptReference,
   segmentPromptText,
 } from '@dirijen/web-sdk';
-import { withDeadline } from '@dirijen/web-sdk/client';
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { ChatCircle, UserSwitch } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   findSessionMentionTokens,
-  parseSessionSearchHits,
   type SessionMentionToken,
   sessionMentionToken,
 } from '../composer/completion-logic.ts';
@@ -24,6 +22,7 @@ import {
   renderReferenceIcon,
   usePromptReferencePresentations,
 } from '../composer/reference-presentations.tsx';
+import { createCallSessionSearch, type SessionSearchFetcher } from '../composer/session-mention-provider.tsx';
 import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { navigate } from '../router/use-route.ts';
@@ -114,28 +113,23 @@ function matchSessionMentionForToken(
  * `@ses_42`) navigate directly; title labels resolve through the same search
  * endpoint the composer uses, so either composed token form opens its session.
  */
-function openSessionMention(token: SessionMentionToken, resolvedId?: string | undefined): void {
+function openSessionMention(
+  token: SessionMentionToken,
+  search: SessionSearchFetcher | undefined,
+  resolvedId?: string | undefined,
+): void {
   const id = resolvedId ?? token.sessionId;
   if (id !== null && id !== undefined) {
     navigate({ kind: 'session', sessionId: id });
     return;
   }
+  if (search === undefined) return;
   void (async () => {
-    const deadline = withDeadline(10_000);
     try {
-      const params = new URLSearchParams({ q: token.label, limit: '1' });
-      const res = await fetch(`/api/sessions/search?${params.toString()}`, {
-        credentials: 'same-origin',
-        headers: { accept: 'application/json' },
-        signal: deadline.signal,
-      });
-      if (!res.ok) return;
-      const hit = parseSessionSearchHits(await res.json())[0];
+      const hit = (await search(token.label, { limit: 1 }))[0];
       if (hit !== undefined) navigate({ kind: 'session', sessionId: hit.sessionId });
     } catch {
       // A mention that cannot be resolved stays readable prose.
-    } finally {
-      deadline.cleanup();
     }
   })();
 }
@@ -223,6 +217,7 @@ function toPromptReferenceAdapter(ref: MessagePromptReference): PromptReference 
 function renderPlainSegment(
   segmentText: string,
   offsetKey: number,
+  search: SessionSearchFetcher | undefined,
   sessionMentions?: readonly MessageSessionMention[] | undefined,
   promptReferences?: readonly MessagePromptReference[] | undefined,
 ): ReactNode {
@@ -288,7 +283,7 @@ function renderPlainSegment(
           data-session-mention={token.raw}
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
-          onClick={() => openSessionMention(token, matchedSession?.sessionId)}
+          onClick={() => openSessionMention(token, search, matchedSession?.sessionId)}
           className="inline-flex items-center rounded-md border border-info-border bg-info-soft text-foreground hover:bg-info-soft/80 transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline type-caption mx-0.5 h-auto min-h-0 max-w-full min-w-0 touch-or-compact:min-h-9"
         >
           <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
@@ -309,6 +304,7 @@ function renderPlainSegment(
 
 function renderPlainWithMentions(
   text: string,
+  search: SessionSearchFetcher | undefined,
   sessionMentions?: readonly MessageSessionMention[] | undefined,
   promptReferences?: readonly MessagePromptReference[] | undefined,
 ): ReactNode {
@@ -319,7 +315,7 @@ function renderPlainWithMentions(
     );
 
   if (adaptedRefs.length === 0) {
-    return renderPlainSegment(text, 0, sessionMentions, promptReferences);
+    return renderPlainSegment(text, 0, search, sessionMentions, promptReferences);
   }
 
   const byId = new Map<string, MessagePromptReference>(adaptedRefs.map((e) => [e.raw.id, e.raw]));
@@ -328,12 +324,12 @@ function renderPlainWithMentions(
     adaptedRefs.map((e) => e.adapted),
   );
   if (segments.length === 1 && segments[0]?.kind === 'text') {
-    return renderPlainSegment(text, 0, sessionMentions, promptReferences);
+    return renderPlainSegment(text, 0, search, sessionMentions, promptReferences);
   }
 
   return segments.map((seg) => {
     if (seg.kind === 'text') {
-      return renderPlainSegment(seg.text, seg.start, sessionMentions, promptReferences);
+      return renderPlainSegment(seg.text, seg.start, search, sessionMentions, promptReferences);
     }
     const rawRef = byId.get(seg.reference.id);
     const mentionAttr = rawRef?.relPath ?? rawRef?.path ?? seg.reference.name;
@@ -357,19 +353,24 @@ export function TextBlockView({
   plain = false,
   sessionMentions,
   promptReferences,
+  search: searchOverride,
 }: {
   block: TextBlock;
   plain?: boolean;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  /** Injectable session search port; defaults to the app client's transport call. */
+  search?: SessionSearchFetcher | undefined;
 }) {
+  const app = useOptionalApp();
   if (plain) {
+    const search = searchOverride ?? createCallSessionSearch(app?.client.call);
     return (
       <div
         data-block="text"
         className="min-w-0 max-w-full type-body whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
       >
-        {renderPlainWithMentions(block.text, sessionMentions, promptReferences)}
+        {renderPlainWithMentions(block.text, search, sessionMentions, promptReferences)}
       </div>
     );
   }

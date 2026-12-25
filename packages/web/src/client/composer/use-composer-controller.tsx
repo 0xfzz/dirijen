@@ -31,6 +31,7 @@ import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
 import { buildSessionPromptReferenceFromSession } from './completion-logic.ts';
 import { createSlashCommandProvider } from './completion-providers.tsx';
+import { overlayMaxHeightForAnchor } from './composer-constants.ts';
 import { hasDraggedReferenceType, readDraggedReferenceId } from './composer-toolbar.tsx';
 import { useMentionPalette } from './mention-palette.tsx';
 import type { PromptSurfaceHandle } from './prompt-editor.tsx';
@@ -43,7 +44,6 @@ import { useComposerPreflight } from './use-composer-preflight.ts';
 import { type OptimisticPromptMeta, useComposerSubmit } from './use-composer-submit.ts';
 import { usePluginCompletions } from './use-plugin-completions.tsx';
 import { usePromptDraftSync } from './use-prompt-draft-sync.ts';
-import { useTextBufferCapability } from './use-text-buffer-capability.ts';
 
 export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
   AttachmentsApi &
@@ -130,11 +130,17 @@ export function useComposerController({
   const overlayAnchorRef = useRef<HTMLDivElement>(null);
   const [overlayMaxHeight, setOverlayMaxHeight] = useState<number | undefined>(undefined);
 
+  const composerSubmitRef = useRef<(opts?: { readonly onBusy?: 'queue' | 'steer' }) => void>(() => {});
+  const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
+  const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
+
   const draftSync = usePromptDraftSync({
     client,
     sessionId,
     messages,
     textareaRef,
+    slashProvider,
+    submit: (opts) => composerSubmitRef.current(opts),
   });
 
   const directAdapter = useAdapterInfo(
@@ -169,11 +175,10 @@ export function useComposerController({
 
   const onApplyMention = useCallback(
     (nextText: string, nextCaret: number) => {
-      draftSync.commitDraftText(nextText);
-      draftSync.setCursorPos(nextCaret);
+      draftSync.commitDraftText(nextText, nextCaret);
       clearRefusalRef.current();
     },
-    [draftSync.commitDraftText, draftSync.setCursorPos],
+    [draftSync.commitDraftText],
   );
 
   const onReferencesChange = useCallback(
@@ -208,18 +213,9 @@ export function useComposerController({
   );
   draftSync.replaceReferencesRef.current = replaceReferences;
 
-  const commands = useMemo(() => session?.commands ?? [], [session?.commands]);
-  const slashProvider = useMemo(() => createSlashCommandProvider(commands), [commands]);
-
   const { pluginPaletteSources, customCompletionProvider, hasPluginCompletions } =
     usePluginCompletions(session);
-
-  const slashMenu = useProviderAutocomplete(slashProvider, {
-    text: draftSync.text,
-    cursorPos: draftSync.cursorPos,
-    hideWhenEmpty: true,
-    onApply: draftSync.focusWithCaret,
-  });
+  const slashMenu = draftSync.slashMenu;
 
   const mentionClient = useMemo(
     () => ({
@@ -246,7 +242,6 @@ export function useComposerController({
     cursorPos: draftSync.cursorPos,
     client: mentionClient,
     ...(session !== undefined ? { session } : {}),
-    ...(session !== undefined ? { activeSession: session } : {}),
     disabled: slashMenu.open,
     pluginSources: pluginPaletteSources,
     onApply: draftSync.focusWithCaret,
@@ -266,9 +261,7 @@ export function useComposerController({
     const update = (): void => {
       const rect = overlayAnchorRef.current?.getBoundingClientRect();
       if (rect === undefined) return;
-      const headerAllowance = 56;
-      const available = Math.floor(rect.top - headerAllowance - 8);
-      setOverlayMaxHeight(Math.max(120, Math.min(352, available)));
+      setOverlayMaxHeight(overlayMaxHeightForAnchor(rect.top));
     };
     update();
     window.addEventListener('resize', update);
@@ -341,20 +334,11 @@ export function useComposerController({
     textareaRef.current?.focus();
   }, []);
 
-  const composerCapability = useTextBufferCapability({
-    text: draftSync.text,
-    element: textareaRef.current?.element ?? null,
-    getSelection: () =>
-      textareaRef.current?.getSelectionRange() ?? {
-        start: draftSync.text.length,
-        end: draftSync.text.length,
-      },
-    setText: (next, caret) => draftSync.focusWithCaret(next, caret),
-    submit: (opts) => {
-      const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
-      sendWithGuard(effectiveBusy);
-    },
-  });
+  composerSubmitRef.current = (opts) => {
+    const effectiveBusy = busy ? (opts?.onBusy ?? 'queue') : undefined;
+    sendWithGuard(effectiveBusy);
+  };
+  const composerCapability = draftSync.capability;
 
   useProvideScopedCapability(TextBufferCapabilityToken, composerCapability, {
     workspaceId: session?.workspaceId,

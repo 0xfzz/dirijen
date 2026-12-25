@@ -1,3 +1,4 @@
+import { APP_NAME } from '@dirijen/web-sdk';
 import { Overridable, Slot } from '@dirijen/web-sdk/ui';
 import type { OnboardingProps } from './onboarding-state.tsx';
 import { OnboardingState } from './onboarding-state.tsx';
@@ -25,8 +26,8 @@ export function ThreadPaneEmpty({
         <div data-thread-container="" className="@container/thread flex min-h-0 flex-1 flex-col">
           <Overridable
             id="thread.header"
-            props={{ session: undefined, title: hasSessions ? 'Dirijen' : 'Welcome', compact }}
-            fallback={() => <ThreadHeader session={undefined} title={hasSessions ? 'Dirijen' : 'Welcome'} />}
+            props={{ session: undefined, title: hasSessions ? APP_NAME : 'Welcome', compact }}
+            fallback={() => <ThreadHeader session={undefined} title={hasSessions ? APP_NAME : 'Welcome'} />}
           />
           <Slot id="thread.empty" context={{ hasSessions }} />
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">

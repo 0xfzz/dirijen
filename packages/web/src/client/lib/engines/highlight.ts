@@ -39,6 +39,7 @@ import {
   type ShjToken,
   tokenizeWith,
 } from '@speed-highlight/core/tokenize';
+import { BoundedLruCache } from '../lru-cache.ts';
 
 export type HighlightTokenKind = ShjToken;
 
@@ -210,8 +211,9 @@ export function createSpeedHighlightEngine(
   const languages: Record<string, ShjLanguageData> = { ...SHJ_LANGUAGES, ...extraLanguages };
   const tokenizeOpts = { languages };
   const langCache = new Map<string, string>();
-  const lineCacheByLang = new Map<string, Map<string, readonly HighlightToken[]>>();
-  let totalCachedLines = 0;
+  const lineCache = new BoundedLruCache<string, readonly HighlightToken[]>({
+    maxEntries: HIGHLIGHT_LINE_CACHE_MAX,
+  });
 
   const resolveLanguage = (language: string): string => {
     const cached = langCache.get(language);
@@ -226,17 +228,6 @@ export function createSpeedHighlightEngine(
     return resolved;
   };
 
-  const evictOldest = (): void => {
-    // Empty per-language maps are deleted eagerly, so the first map always has an entry.
-    for (const [lang, perLang] of lineCacheByLang) {
-      const oldestKey = perLang.keys().next().value as string;
-      perLang.delete(oldestKey);
-      totalCachedLines -= 1;
-      if (perLang.size === 0) lineCacheByLang.delete(lang);
-      return;
-    }
-  };
-
   return {
     resolveLanguage,
 
@@ -247,17 +238,10 @@ export function createSpeedHighlightEngine(
       if (grammar === plain) return [{ text: line }];
 
       const cacheable = line.length <= HIGHLIGHT_LINE_MAX_CHARS;
-      let perLang: Map<string, readonly HighlightToken[]> | undefined;
+      const cacheKey = `${langKey}\u0000${line}`;
       if (cacheable) {
-        perLang = lineCacheByLang.get(langKey);
-        if (perLang !== undefined) {
-          const cached = perLang.get(line);
-          if (cached !== undefined) {
-            perLang.delete(line);
-            perLang.set(line, cached);
-            return cached;
-          }
-        }
+        const cached = lineCache.get(cacheKey);
+        if (cached !== undefined) return cached;
       }
 
       const tokens: HighlightToken[] = [];
@@ -271,17 +255,7 @@ export function createSpeedHighlightEngine(
         tokenizeOpts,
       );
 
-      if (cacheable) {
-        if (!perLang) {
-          perLang = new Map();
-          lineCacheByLang.set(langKey, perLang);
-        }
-        if (totalCachedLines >= HIGHLIGHT_LINE_CACHE_MAX) {
-          evictOldest();
-        }
-        perLang.set(line, tokens);
-        totalCachedLines += 1;
-      }
+      if (cacheable) lineCache.set(cacheKey, tokens);
       return tokens;
     },
 

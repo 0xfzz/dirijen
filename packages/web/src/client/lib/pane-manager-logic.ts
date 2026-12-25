@@ -4,13 +4,9 @@
  * Extracted so slot insertion, template upgrade, reusable-pane discovery, and
  * matching-saved-pane detection can be modeled without React/API effects.
  */
-import {
-  MAX_WORKSPACE_PANE_SESSIONS,
-  type Pane,
-  type PaneTemplateId,
-  type WorkspacePaneSettings,
-} from '@dirijen/web-sdk';
-import { defaultTemplateForCount, getPaneTemplateSlotCount, MAX_OPEN_PANES } from '../thread/panes.ts';
+import type { Pane, PaneTemplateId, WorkspacePaneSettings } from '@dirijen/web-sdk';
+import { defaultTemplateForCount, getPaneTemplateSlotCount } from '../thread/panes.ts';
+import { MAX_OPEN_PANES } from './pane-membership.ts';
 
 export interface AssignSessionPlan {
   readonly update: {
@@ -27,12 +23,12 @@ export function planAssignSessionToPane(
   | { readonly ok: true; readonly update: AssignSessionPlan['update'] }
   | { readonly ok: false; readonly reason: 'duplicate' | 'full' } {
   if (targetPane.sessionIds.includes(sessionId)) return { ok: false, reason: 'duplicate' };
-  if (targetPane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS) return { ok: false, reason: 'full' };
+  if (targetPane.sessionIds.length >= MAX_OPEN_PANES) return { ok: false, reason: 'full' };
   const nextSessionIds = [...targetPane.sessionIds, sessionId];
   const baseSlots = [...(targetPane.settings?.slots ?? targetPane.sessionIds)];
   const emptyIdx = baseSlots.indexOf(null);
   if (emptyIdx !== -1) baseSlots[emptyIdx] = sessionId;
-  else if (baseSlots.length < MAX_WORKSPACE_PANE_SESSIONS) baseSlots.push(sessionId);
+  else if (baseSlots.length < MAX_OPEN_PANES) baseSlots.push(sessionId);
   const currentTemplate = targetPane.settings?.template;
   const currentCap =
     currentTemplate !== undefined && currentTemplate !== 'single'

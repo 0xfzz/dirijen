@@ -1,4 +1,4 @@
-import type { Block } from '@dirijen/web-sdk';
+import type { Block, ToolFileChange } from '@dirijen/web-sdk';
 import {
   computeLineDiff,
   makeEditEntry,
@@ -27,6 +27,55 @@ type DiffBlock = Extract<Block, { type: 'diff' }>;
 
 export type { ChangeExtractor, DiffLine, FileChangeEntry, NormalizedToolCallContext };
 export { computeLineDiff, defaultChangeExtractors, isEditOrWriteTool, parseUnifiedDiff };
+
+/**
+ * Normalize one canonical `ToolFileChange` into a renderable `FileChangeEntry`.
+ * Handles unified diffs, bare `+/-` snippets, and create/edit fallbacks.
+ */
+export function fileChangeEntryFromToolChange(change: ToolFileChange): FileChangeEntry | undefined {
+  const unified = change.unified ?? '';
+  if (change.change === 'create') {
+    const parsed = unified === '' ? [] : parseUnifiedDiff(unified);
+    const content =
+      parsed.length > 0
+        ? parsed
+            .filter((line) => line.kind === 'add')
+            .map((line) => line.text)
+            .join('\n')
+        : splitLines(unified)
+            .map((line) => (line.startsWith('+') ? line.slice(1) : line))
+            .join('\n');
+    const entry = makeWriteEntry(change.path, content);
+    return {
+      ...entry,
+      addedLines: change.addedLines ?? entry.addedLines,
+      removedLines: change.removedLines ?? entry.removedLines,
+    };
+  }
+  if (unified === '') return undefined;
+  const parsed = parseUnifiedDiff(unified);
+  if (parsed.length === 0) {
+    const raw = splitLines(unified);
+    if (raw.length === 0) return undefined;
+    const bare: DiffLine[] = raw.map((line) => {
+      if (line.startsWith('+')) return { kind: 'add', text: line.slice(1) };
+      if (line.startsWith('-')) return { kind: 'remove', text: line.slice(1) };
+      return { kind: 'context', text: line.startsWith(' ') ? line.slice(1) : line };
+    });
+    const entry = makeEditEntry(change.path, bare);
+    return {
+      ...entry,
+      addedLines: change.addedLines ?? entry.addedLines,
+      removedLines: change.removedLines ?? entry.removedLines,
+    };
+  }
+  const entry = makeEditEntry(change.path, parsed);
+  return {
+    ...entry,
+    addedLines: change.addedLines ?? entry.addedLines,
+    removedLines: change.removedLines ?? entry.removedLines,
+  };
+}
 
 /** Convert sibling `diff` blocks linked to a `tool_call` via `toolId` into `FileChangeEntry[]`. */
 export function fileChangesFromDiffBlocks(diffs: readonly DiffBlock[] | undefined): FileChangeEntry[] {

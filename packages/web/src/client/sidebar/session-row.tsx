@@ -1,48 +1,25 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type Session, type Workspace } from '@dirijen/web-sdk';
+import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import {
-  ActionMenuItems,
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  IconButton,
-  Slot,
-  StatusBadge,
-  StatusDot,
-} from '@dirijen/web-sdk/ui';
-import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
+import { Button, IconButton, Slot, StatusBadge, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
-  At,
   CircleNotch,
   Columns,
-  DotsThreeVertical,
   FolderSimple,
-  Folders,
   GitBranch,
-  PencilSimple,
-  Plus,
-  Trash,
-  UserSwitch,
   WarningCircle,
   WarningOctagon,
   X,
 } from '@phosphor-icons/react';
 import type { SessionCoordinationMeta } from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { mentionSessionInActiveComposer, requestComposerMention } from '../lib/composer-mention.ts';
 import { HarnessGlyph, useHarnessMeta } from '../lib/harness-meta.tsx';
 import { writeDraggedSession } from './session-drag.ts';
-import { sessionKnownTitle, sessionListTitle, sessionStateLabel } from './session-title.ts';
+import { SessionRowMenu } from './session-row-menu.tsx';
+import { buildSessionRowViewModel, sessionDragPayload } from './session-row-model.ts';
+import { sessionStateLabel } from './session-title.ts';
 import { useSidebarActions } from './sidebar-context.tsx';
+import { useRegisterSidebarRow } from './sidebar-row-focus.tsx';
 
 interface SessionRowItemProps {
   readonly session: Session;
@@ -118,16 +95,12 @@ export function SessionRowItem({
 }: SessionRowItemProps) {
   const {
     workspaces,
-    panes,
     draggingSession,
     onSelect,
     onOpenInPane,
     onAssignSessionToPane,
     onCreatePane,
     onNavigated,
-    onRenameSession,
-    onArchiveSession,
-    onDeleteSession,
     onMoveSessionToWorkspace,
     onSessionDragStart,
     onSessionDragEnd,
@@ -135,26 +108,18 @@ export function SessionRowItem({
 
   const compact = useCompactViewport();
   const harness = useHarnessMeta(session.adapterId);
+  const registerRow = useRegisterSidebarRow();
+  const model = buildSessionRowViewModel({
+    session,
+    workspace,
+    harnessLabel: harness.label,
+    workspaces,
+    subLabelOverride,
+    canMove: onMoveSessionToWorkspace !== undefined,
+    canAssignToPane: onAssignSessionToPane !== undefined,
+    canCreatePane: onCreatePane !== undefined,
+  });
   const isDragging = draggingSession?.sessionId === session.id;
-  const showStateWord = session.state !== 'idle';
-  const title = sessionListTitle(session);
-  const time = formatRelativeTime(session.updatedAt ?? session.createdAt);
-  const subLabel = subLabelOverride ?? folderName(session.cwd);
-  const tooltipSummary = [
-    title,
-    harness.label,
-    showStateWord ? sessionStateLabel(session.state) : null,
-    session.cwd.trim() !== '' ? session.cwd : null,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(' · ');
-  const otherWorkspaces =
-    onMoveSessionToWorkspace === undefined
-      ? []
-      : workspaces.filter((candidate) => candidate.id !== workspace.id);
-  const canDrag = onMoveSessionToWorkspace !== undefined;
-  const canGroupToPane = onAssignSessionToPane !== undefined || onCreatePane !== undefined;
-  const hasMenu = true;
 
   return (
     <li
@@ -186,29 +151,24 @@ export function SessionRowItem({
             )}
           >
             <Button
+              ref={registerRow}
               type="button"
               variant="ghost"
               data-ui="sidebar-session-row"
-              title={tooltipSummary}
+              title={model.tooltipSummary}
               aria-current={selected ? 'true' : undefined}
-              draggable={canDrag}
+              draggable={model.canDrag}
               onDragStart={
-                canDrag
+                model.canDrag
                   ? (event) => {
-                      const knownTitle = sessionKnownTitle(session);
-                      const payload = {
-                        sessionId: session.id,
-                        sourceWorkspaceId: workspace.id,
-                        adapterId: session.adapterId,
-                        ...(knownTitle !== undefined ? { title: knownTitle } : {}),
-                      };
+                      const payload = sessionDragPayload(session, workspace);
                       writeDraggedSession(event.dataTransfer, payload);
                       onSessionDragStart(payload);
                     }
                   : undefined
               }
               onDragEnd={
-                canDrag
+                model.canDrag
                   ? () => {
                       onSessionDragEnd();
                     }
@@ -234,7 +194,7 @@ export function SessionRowItem({
               }}
               className={cn(
                 'h-auto min-h-8 min-w-0 flex-1 flex-col items-stretch justify-center gap-0.5 rounded-md bg-transparent py-1 pr-1 pl-2 text-left font-normal whitespace-normal hover:bg-transparent touch-or-compact:min-h-11',
-                canDrag ? 'active:cursor-grabbing' : '',
+                model.canDrag ? 'active:cursor-grabbing' : '',
                 selected ? 'text-foreground' : 'text-foreground/85 hover:text-foreground',
               )}
             >
@@ -245,7 +205,7 @@ export function SessionRowItem({
                   className={cn('shrink-0', selected ? 'text-foreground' : 'text-muted-foreground/80')}
                 />
                 <span className={cn('min-w-0 flex-1 truncate text-ui-sm', selected ? 'font-medium' : '')}>
-                  {title}
+                  {model.title}
                 </span>
                 <SessionLiveState state={session.state} attentionCount={attentionCount} />
                 {inOpenPane && !selected ? (
@@ -270,314 +230,51 @@ export function SessionRowItem({
                     </span>
                   ) : null}
                 </span>
-              ) : showSubBadge && subLabel !== '' ? (
+              ) : showSubBadge && model.subLabel !== '' ? (
                 <span className="flex w-full items-center gap-1 pl-5.5 text-ui-xs text-muted-foreground">
                   <FolderSimple size={11} className="shrink-0 opacity-75" aria-hidden="true" />
-                  <span className="truncate">{subLabel}</span>
+                  <span className="truncate">{model.subLabel}</span>
                 </span>
               ) : null}
             </Button>
 
-            {time !== '' || hasMenu ? (
+            <div
+              className={cn(
+                'relative mr-1 flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9',
+                paneMembership !== undefined ? 'min-w-12 touch-or-compact:min-w-20' : 'min-w-fit',
+              )}
+            >
+              {model.time !== '' ? (
+                <span className="pointer-events-none px-1 whitespace-nowrap text-ui-xs text-muted-foreground tabular-nums transition-opacity touch-or-compact:hidden group-hover/row:opacity-0 group-focus-within/row:opacity-0">
+                  {model.time}
+                </span>
+              ) : null}
               <div
                 className={cn(
-                  'relative mr-1 flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9',
-                  paneMembership !== undefined ? 'min-w-12 touch-or-compact:min-w-20' : 'min-w-fit',
+                  'absolute right-0 flex items-center opacity-0 transition-opacity touch-or-compact:static touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+                  paneMembership !== undefined ? 'touch-or-compact:gap-0.5' : '',
                 )}
               >
-                {time !== '' ? (
-                  <span
-                    className={cn(
-                      'pointer-events-none px-1 whitespace-nowrap text-ui-xs text-muted-foreground tabular-nums transition-opacity',
-                      hasMenu
-                        ? 'touch-or-compact:hidden group-hover/row:opacity-0 group-focus-within/row:opacity-0'
-                        : '',
-                    )}
+                {paneMembership === undefined ? null : (
+                  <IconButton
+                    label={`Remove ${model.title} from ${paneMembership.pane.name}`}
+                    size="icon-sm"
+                    onClick={paneMembership.onRemove}
+                    className="size-6 text-muted-foreground touch-or-compact:size-9 hover:text-destructive"
                   >
-                    {time}
-                  </span>
-                ) : null}
-                {hasMenu ? (
-                  <div
-                    className={cn(
-                      'absolute right-0 flex items-center opacity-0 transition-opacity touch-or-compact:static touch-or-compact:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
-                      paneMembership !== undefined ? 'touch-or-compact:gap-0.5' : '',
-                    )}
-                  >
-                    {paneMembership === undefined ? null : (
-                      <IconButton
-                        label={`Remove ${title} from ${paneMembership.pane.name}`}
-                        size="icon-sm"
-                        onClick={paneMembership.onRemove}
-                        className="size-6 text-muted-foreground touch-or-compact:size-9 hover:text-destructive"
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </IconButton>
-                    )}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Actions for ${title}`}
-                          className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
-                        >
-                          <DotsThreeVertical size={14} aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52">
-                        {paneMembership === undefined ? null : (
-                          <>
-                            <DropdownMenuItem onSelect={paneMembership.onRemove}>
-                              <X size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                              <span>Remove from {paneMembership.pane.name}</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                          </>
-                        )}
-                        <DropdownMenuItem
-                          data-ui="session-mention-in-active"
-                          onSelect={() => {
-                            mentionSessionInActiveComposer(session, sessionKnownTitle(session));
-                            onNavigated?.();
-                          }}
-                        >
-                          <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span>Mention in active session</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          data-ui="session-delegate-to-active"
-                          onSelect={() => {
-                            const delegateTitle = sessionKnownTitle(session);
-                            requestComposerMention('agent-session', {
-                              sessionId: session.id,
-                              ...(delegateTitle !== undefined ? { label: delegateTitle } : {}),
-                            });
-                            onNavigated?.();
-                          }}
-                        >
-                          <UserSwitch
-                            size={14}
-                            className="shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>Delegate to this session…</span>
-                        </DropdownMenuItem>
-                        {onOpenInPane === undefined ? null : (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                onOpenInPane(session.id);
-                                onNavigated?.();
-                              }}
-                            >
-                              <Columns
-                                size={14}
-                                className="shrink-0 text-muted-foreground"
-                                aria-hidden="true"
-                              />
-                              <span>Open in split pane</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                        {onOpenInPane !== undefined || canGroupToPane ? <DropdownMenuSeparator /> : null}
-                        {onRenameSession === undefined ? null : (
-                          <DropdownMenuItem onSelect={() => onRenameSession(session)}>
-                            <PencilSimple
-                              size={14}
-                              className="shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>Rename…</span>
-                          </DropdownMenuItem>
-                        )}
-                        {otherWorkspaces.length > 0 && onMoveSessionToWorkspace !== undefined ? (
-                          compact ? (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
-                                Move to…
-                              </DropdownMenuLabel>
-                              {otherWorkspaces.map((target) => (
-                                <DropdownMenuItem
-                                  key={target.id}
-                                  onSelect={() => onMoveSessionToWorkspace(session.id, target.id)}
-                                >
-                                  <FolderSimple
-                                    size={13}
-                                    className="shrink-0 text-muted-foreground"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate">{target.name}</span>
-                                </DropdownMenuItem>
-                              ))}
-                            </>
-                          ) : (
-                            <DropdownMenuSub>
-                              <DropdownMenuSubTrigger>
-                                <Folders
-                                  size={14}
-                                  className="shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span>Move to…</span>
-                              </DropdownMenuSubTrigger>
-                              <DropdownMenuPortal>
-                                <DropdownMenuSubContent className="w-48 overflow-y-auto">
-                                  {otherWorkspaces.map((target) => (
-                                    <DropdownMenuItem
-                                      key={target.id}
-                                      onSelect={() => onMoveSessionToWorkspace(session.id, target.id)}
-                                    >
-                                      <FolderSimple
-                                        size={13}
-                                        className="shrink-0 text-muted-foreground"
-                                        aria-hidden="true"
-                                      />
-                                      <span className="truncate">{target.name}</span>
-                                    </DropdownMenuItem>
-                                  ))}
-                                </DropdownMenuSubContent>
-                              </DropdownMenuPortal>
-                            </DropdownMenuSub>
-                          )
-                        ) : null}
-                        {canGroupToPane ? (
-                          compact ? (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
-                                Add to pane…
-                              </DropdownMenuLabel>
-                              {onCreatePane === undefined ? null : (
-                                <DropdownMenuItem onSelect={() => onCreatePane(session)}>
-                                  <Plus
-                                    size={13}
-                                    className="shrink-0 text-muted-foreground"
-                                    aria-hidden="true"
-                                  />
-                                  <span>New pane…</span>
-                                </DropdownMenuItem>
-                              )}
-                              {onAssignSessionToPane === undefined
-                                ? null
-                                : panes.map((pane) => {
-                                    const alreadyIn = pane.sessionIds.includes(session.id);
-                                    const full = pane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS;
-                                    return (
-                                      <DropdownMenuItem
-                                        key={pane.id}
-                                        disabled={alreadyIn || full}
-                                        onSelect={() => {
-                                          if (!alreadyIn && !full) onAssignSessionToPane(session.id, pane.id);
-                                        }}
-                                      >
-                                        <Columns
-                                          size={13}
-                                          className="shrink-0 text-muted-foreground"
-                                          aria-hidden="true"
-                                        />
-                                        <span className="min-w-0 flex-1 truncate">{pane.name}</span>
-                                        <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
-                                          {`${pane.sessionIds.length}/${MAX_WORKSPACE_PANE_SESSIONS}`}
-                                        </span>
-                                      </DropdownMenuItem>
-                                    );
-                                  })}
-                            </>
-                          ) : (
-                            <DropdownMenuSub>
-                              <DropdownMenuSubTrigger>
-                                <Columns
-                                  size={14}
-                                  className="shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span>Add to pane…</span>
-                              </DropdownMenuSubTrigger>
-                              <DropdownMenuPortal>
-                                <DropdownMenuSubContent className="w-52 overflow-y-auto">
-                                  {onCreatePane === undefined ? null : (
-                                    <DropdownMenuItem onSelect={() => onCreatePane(session)}>
-                                      <Plus
-                                        size={13}
-                                        className="shrink-0 text-muted-foreground"
-                                        aria-hidden="true"
-                                      />
-                                      <span>New pane…</span>
-                                    </DropdownMenuItem>
-                                  )}
-                                  {panes.length > 0 && onCreatePane !== undefined ? (
-                                    <DropdownMenuSeparator />
-                                  ) : null}
-                                  {onAssignSessionToPane === undefined
-                                    ? null
-                                    : panes.map((pane) => {
-                                        const alreadyIn = pane.sessionIds.includes(session.id);
-                                        const full = pane.sessionIds.length >= MAX_WORKSPACE_PANE_SESSIONS;
-                                        return (
-                                          <DropdownMenuItem
-                                            key={pane.id}
-                                            disabled={alreadyIn || full}
-                                            onSelect={() => {
-                                              if (!alreadyIn && !full)
-                                                onAssignSessionToPane(session.id, pane.id);
-                                            }}
-                                          >
-                                            <Columns
-                                              size={13}
-                                              className="shrink-0 text-muted-foreground"
-                                              aria-hidden="true"
-                                            />
-                                            <span className="min-w-0 flex-1 truncate">{pane.name}</span>
-                                            <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
-                                              {`${pane.sessionIds.length}/${MAX_WORKSPACE_PANE_SESSIONS}`}
-                                            </span>
-                                          </DropdownMenuItem>
-                                        );
-                                      })}
-                                </DropdownMenuSubContent>
-                              </DropdownMenuPortal>
-                            </DropdownMenuSub>
-                          )
-                        ) : null}
-                        {onArchiveSession === undefined ? null : (
-                          <>
-                            {!canGroupToPane &&
-                            otherWorkspaces.length === 0 &&
-                            onRenameSession === undefined ? null : (
-                              <DropdownMenuSeparator />
-                            )}
-                            <DropdownMenuItem onSelect={() => onArchiveSession(session)}>
-                              <span>{session.archived === true ? 'Restore' : 'Archive'}</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                        {onDeleteSession === undefined ? null : (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
-                              <Trash size={14} className="shrink-0" aria-hidden="true" />
-                              <span>Delete…</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                        <ActionMenuItems
-                          location="session.item.menu"
-                          scope={{
-                            workspaceId: session.workspaceId,
-                            sessionId: session.id,
-                            surface: 'sidebar.session',
-                          }}
-                        />
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                ) : null}
+                    <X size={12} aria-hidden="true" />
+                  </IconButton>
+                )}
+                <SessionRowMenu
+                  session={session}
+                  compact={compact}
+                  title={model.title}
+                  otherWorkspaces={model.otherWorkspaces}
+                  canGroupToPane={model.canGroupToPane}
+                  paneMembership={paneMembership}
+                />
               </div>
-            ) : null}
+            </div>
           </div>
         }
       />

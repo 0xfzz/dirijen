@@ -1,4 +1,4 @@
-import { errorMessage } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
 import { Alert, AlertDescription, Button, ScopeProvider } from '@dirijen/web-sdk/ui';
 import type { ComponentType, ReactNode } from 'react';
 import { Composer } from '../composer/composer.tsx';
@@ -206,7 +206,7 @@ export function ThreadPaneBody({
                           setAuthDrift(null);
                         })
                         .catch((err: unknown) => {
-                          toast.push(errorMessage(err, 'Failed to create new session'), 'destructive');
+                          toast.push(describeError(err, 'Failed to create new session'), 'destructive');
                         });
                     }}
                   >

@@ -3,10 +3,13 @@
  * safeguards for viewing large text and JSON files without freezing the UI.
  */
 
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
+import { splitTextLines } from '../lib/text-lines.ts';
+import { FALLBACK_VIEWPORT_HEIGHT_PX } from '../lib/ui-geometry.ts';
 import { runChunked } from '../lib/yield.ts';
 
+export { FALLBACK_VIEWPORT_HEIGHT_PX, splitTextLines };
 export const LINE_HEIGHT_PX = 20;
-export const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
 export const VIRTUAL_OVERSCAN = 15;
 export const VIRTUALIZE_LINE_THRESHOLD = 250;
 export const WRAPPED_WINDOW_CHUNK = 400;
@@ -62,14 +65,6 @@ export interface FindLinesResult {
 export type JsonFormatResult =
   | { readonly ok: true; readonly formatted: string }
   | { readonly ok: false; readonly reason: string };
-
-/** Split file text into lines without redundant CR regex work on LF-only files. */
-export function splitTextLines(text: string): string[] {
-  const normalized = text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
-  const raw = normalized.split('\n');
-  if (raw.length > 1 && raw[raw.length - 1] === '') raw.pop();
-  return raw;
-}
 
 /** Measure line counts and ultra-long lines to select safe viewer defaults. */
 export function analyzeCodeText(text: string, lines: readonly string[]): CodeTextStats {
@@ -252,7 +247,7 @@ export function tryFormatJson(text: string): JsonFormatResult {
   if (text.length > MAX_JSON_FORMAT_INPUT_CHARS) {
     return {
       ok: false,
-      reason: 'JSON preview is over 1.5 MiB; kept raw for responsiveness.',
+      reason: `JSON preview is over ${formatFileSize(MAX_JSON_FORMAT_INPUT_CHARS, { empty: '—', preciseKb: true }) ?? '—'}; kept raw for responsiveness.`,
     };
   }
   let parsed: unknown;
@@ -268,7 +263,7 @@ export function tryFormatJson(text: string): JsonFormatResult {
   if (formatted === undefined || formatted.length > MAX_JSON_FORMAT_OUTPUT_CHARS) {
     return {
       ok: false,
-      reason: 'Formatted JSON exceeds 4 MiB preview cap.',
+      reason: `Formatted JSON exceeds ${formatFileSize(MAX_JSON_FORMAT_OUTPUT_CHARS, { empty: '—', preciseKb: true }) ?? '—'} preview cap.`,
     };
   }
   return { ok: true, formatted };

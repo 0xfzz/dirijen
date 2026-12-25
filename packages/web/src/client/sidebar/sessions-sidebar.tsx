@@ -1,6 +1,7 @@
 import { SidebarActionsProvider } from './sidebar-context.tsx';
 import { SidebarFooterMenu } from './sidebar-footer-menu.tsx';
 import { SidebarHeader } from './sidebar-header.tsx';
+import { SidebarRowFocusProvider } from './sidebar-row-focus.tsx';
 import { SidebarViewBody } from './sidebar-view-body.tsx';
 import { type SessionsSidebarProps, useSessionsSidebarModel } from './use-sessions-sidebar.ts';
 
@@ -16,29 +17,31 @@ export function SessionsSidebar(props: SessionsSidebarProps) {
   const model = useSessionsSidebarModel(props);
 
   return (
-    <SidebarActionsProvider value={model.sidebarScopeValue}>
-      <aside
-        aria-label="Conversations"
-        data-ui="sessions-sidebar"
-        className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
-      >
-        <SidebarHeader
-          onCreate={model.onCreate}
-          onCreatePane={model.onCreatePane}
-          onCreateWorkspace={model.onCreateWorkspace}
-          onRefresh={model.onRefresh}
-          onNavigated={model.onNavigated}
-        />
-        <SidebarViewBody model={model} />
-        <SidebarFooterMenu
-          onOpenSettings={model.onOpenSettings}
-          onOpenPolicy={model.onOpenPolicy}
-          onOpenPlugins={model.onOpenPlugins}
-          onOpenGallery={model.onOpenGallery}
-          onLogout={model.onLogout}
-          onNavigated={model.onNavigated}
-        />
-      </aside>
-    </SidebarActionsProvider>
+    <SidebarRowFocusProvider>
+      <SidebarActionsProvider value={model.sidebarScopeValue}>
+        <aside
+          aria-label="Conversations"
+          data-ui="sessions-sidebar"
+          className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
+        >
+          <SidebarHeader
+            onCreate={model.onCreate}
+            onCreatePane={model.onCreatePane}
+            onCreateWorkspace={model.onCreateWorkspace}
+            onRefresh={model.onRefresh}
+            onNavigated={model.onNavigated}
+          />
+          <SidebarViewBody model={model} />
+          <SidebarFooterMenu
+            onOpenSettings={model.onOpenSettings}
+            onOpenPolicy={model.onOpenPolicy}
+            onOpenPlugins={model.onOpenPlugins}
+            onOpenGallery={model.onOpenGallery}
+            onLogout={model.onLogout}
+            onNavigated={model.onNavigated}
+          />
+        </aside>
+      </SidebarActionsProvider>
+    </SidebarRowFocusProvider>
   );
 }

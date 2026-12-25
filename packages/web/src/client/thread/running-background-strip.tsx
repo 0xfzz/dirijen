@@ -1,7 +1,8 @@
 import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
 import { Terminal, WarningCircle } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { formatElapsed, type RunningBackgroundTask } from './running-tasks.ts';
+import { type NowScheduler, useNow } from './use-now.ts';
 
 /**
  * The running-background strip: one in-flow `Alert` line between the transcript
@@ -24,6 +25,9 @@ export function RunningBackgroundStrip({
   busy,
   onView,
   onMarkCancelled,
+  now: fixedNow,
+  clock,
+  scheduler,
 }: {
   tasks: readonly RunningBackgroundTask[];
   busy: boolean;
@@ -31,15 +35,20 @@ export function RunningBackgroundStrip({
   onView: (task: RunningBackgroundTask) => void;
   /** Reconcile stale tasks as cancelled. Offered only when no turn is running. */
   onMarkCancelled?: ((tasks: readonly RunningBackgroundTask[]) => Promise<void> | void) | undefined;
+  /** Host-supplied fixed clock value; renders elapsed time without ticking. */
+  now?: number | undefined;
+  /** Injected clock for the live elapsed time. */
+  clock?: (() => number) | undefined;
+  /** Injected timer scheduler for tests/embedding. */
+  scheduler?: NowScheduler | undefined;
 }) {
-  const [now, setNow] = useState(() => Date.now());
-  const [marking, setMarking] = useState(false);
   const hasTasks = tasks.length > 0;
-  useEffect(() => {
-    if (!hasTasks) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [hasTasks]);
+  const now = useNow(hasTasks, {
+    ...(fixedNow !== undefined ? { now: fixedNow } : {}),
+    ...(clock !== undefined ? { clock } : {}),
+    ...(scheduler !== undefined ? { scheduler } : {}),
+  });
+  const [marking, setMarking] = useState(false);
   if (!hasTasks) return null;
 
   const stale = !busy;

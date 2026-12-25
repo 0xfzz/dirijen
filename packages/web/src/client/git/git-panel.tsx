@@ -9,6 +9,7 @@ import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { ResizableSplitPane } from '../components/resizable-split-pane.tsx';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { openGitDiffSignal } from '../lib/shell-signals.ts';
+import { GIT_SPLIT_STORAGE_KEY } from '../lib/storage-keys.ts';
 import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { InspectorNoSessionState } from '../panels/inspector-empty-state.tsx';
 import { GitDiffView } from './git-diff-view.tsx';
@@ -284,12 +285,8 @@ export function GitPanel({ session, active }: GitPanelProps) {
           }}
           fallback={() => (
             <ResizableSplitPane
-              storageKey="dirijen-web:git-split:v1"
+              storageKey={GIT_SPLIT_STORAGE_KEY}
               groupId="git-split"
-              defaultPrimaryPct={32}
-              minPrimaryPct={20}
-              maxPrimaryPct={55}
-              minSecondaryPct={35}
               primaryCollapsed={railCollapsed}
               primary={fileRailNode}
               secondary={diffNode}

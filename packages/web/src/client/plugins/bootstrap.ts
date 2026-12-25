@@ -1,7 +1,8 @@
-import { errorMessage } from '@dirijen/protocol';
 import type { PluginCapability, StreamItem } from '@dirijen/web-sdk';
 import {
   type ClientPluginSdk,
+  type ClientRuntime,
+  describeError,
   hydratePluginSettings,
   type PluginsApi,
   setClientPluginCapabilities,
@@ -17,6 +18,7 @@ import {
   pluginsToDispose,
   withRevision,
 } from './plugin-bootstrap-policy.ts';
+import { browserPluginDom, type PluginDomPort } from './plugin-dom.ts';
 
 export interface BootstrapPluginResult {
   readonly id: string;
@@ -29,12 +31,17 @@ const activePluginDisposers = new Map<string, PluginDispose[]>();
 const activePluginRevs = new Map<string, string>();
 let activationEpoch = 0;
 
-export function isBrowserSafeMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('safeMode') === '1';
+type BootstrapClient = {
+  readonly list: PluginsApi['list'];
+  readonly disable: PluginsApi['disable'];
+  readonly pluginBootstrap: NonNullable<PluginsApi['pluginBootstrap']>;
+};
+
+export function isBrowserSafeMode(dom: PluginDomPort = browserPluginDom): boolean {
+  return dom.isBrowserSafeMode();
 }
 
-export function disposePluginClient(pluginId: string): void {
+export function disposePluginClient(pluginId: string, dom: PluginDomPort = browserPluginDom): void {
   const disposers = activePluginDisposers.get(pluginId);
   if (disposers !== undefined) {
     for (const fn of [...disposers].reverse()) {
@@ -47,16 +54,12 @@ export function disposePluginClient(pluginId: string): void {
     activePluginDisposers.delete(pluginId);
   }
   activePluginRevs.delete(pluginId);
-  if (typeof document !== 'undefined') {
-    for (const node of document.querySelectorAll(`link[data-plugin="${CSS.escape(pluginId)}"]`)) {
-      node.remove();
-    }
-  }
+  dom.removeStyleLinks(pluginId);
 }
 
-export function disposeAllPluginClients(): void {
+export function disposeAllPluginClients(dom: PluginDomPort = browserPluginDom): void {
   for (const id of [...activePluginDisposers.keys()]) {
-    disposePluginClient(id);
+    disposePluginClient(id, dom);
   }
 }
 
@@ -81,20 +84,23 @@ async function activatePluginEntry(
   grants: ReadonlyMap<string, readonly PluginCapability[]>,
   sdkFactory: (pluginId: string, entry: PluginBootstrapEntry) => ClientPluginSdk,
   fallbackBump: string,
+  dom: PluginDomPort,
+  runtime?: ClientRuntime,
 ): Promise<BootstrapPluginResult> {
-  disposePluginClient(plugin.id);
+  disposePluginClient(plugin.id, dom);
   const effectiveRev = plugin.rev ?? fallbackBump;
   try {
     const disposers: PluginDispose[] = [];
     const capabilities = effectivePluginCapabilities(plugin, grants, plugin.id);
-    disposers.push(setClientPluginCapabilities(plugin.id, capabilities));
-    hydratePluginSettings(plugin.id, plugin.settings);
-    if (plugin.stylesUrl !== undefined && typeof document !== 'undefined') {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = withRevision(plugin.stylesUrl, effectiveRev);
-      link.dataset['plugin'] = plugin.id;
-      document.head.appendChild(link);
+    disposers.push(
+      runtime !== undefined
+        ? runtime.capabilities.set(plugin.id, capabilities)
+        : setClientPluginCapabilities(plugin.id, capabilities),
+    );
+    if (runtime !== undefined) runtime.settings.hydrate(plugin.id, plugin.settings);
+    else hydratePluginSettings(plugin.id, plugin.settings);
+    if (plugin.stylesUrl !== undefined) {
+      dom.appendStyleLink(plugin.id, withRevision(plugin.stylesUrl, effectiveRev));
     }
     if (plugin.clientUrl !== undefined) {
       const { ensureHostGlobals } = await import('./host-globals.ts');
@@ -120,34 +126,39 @@ async function activatePluginEntry(
     return {
       id: plugin.id,
       ok: false,
-      error: errorMessage(error),
+      error: describeError(error),
     };
   }
 }
 
 export async function bootstrapPlugins(options: {
-  readonly client: PluginsApi;
+  readonly client: BootstrapClient;
   readonly sdkFactory: (pluginId: string, entry?: PluginBootstrapEntry) => ClientPluginSdk;
   readonly safeMode?: boolean;
+  readonly runtime?: ClientRuntime;
+  readonly dom?: PluginDomPort;
 }): Promise<BootstrapPluginResult[]> {
-  setPluginUiHandlers({
-    onDisablePlugin: async (pluginId) => {
-      disposePluginClient(pluginId);
+  const dom = options.dom ?? browserPluginDom;
+  const handlers = {
+    onDisablePlugin: async (pluginId: string) => {
+      disposePluginClient(pluginId, dom);
       await options.client.disable(pluginId);
     },
-  });
+  };
+  if (options.runtime !== undefined) options.runtime.errors.setHandlers(handlers);
+  else setPluginUiHandlers(handlers);
 
-  const safeMode = options.safeMode ?? isBrowserSafeMode();
+  const safeMode = options.safeMode ?? isBrowserSafeMode(dom);
 
   let bootstrap: PluginBootstrapResponse;
   let grants: Map<string, readonly PluginCapability[]>;
   try {
     [bootstrap, grants] = await Promise.all([
-      options.client.bootstrap({ safeMode }),
+      options.client.pluginBootstrap({ safeMode }),
       fetchGrantedCapabilities(options.client),
     ]);
   } catch (error) {
-    return [{ id: '<bootstrap>', ok: false, error: errorMessage(error) }];
+    return [{ id: '<bootstrap>', ok: false, error: describeError(error) }];
   }
 
   const results: BootstrapPluginResult[] = [];
@@ -155,14 +166,16 @@ export async function bootstrapPlugins(options: {
   const activeIds = activeEntries.map((plugin) => plugin.id);
 
   for (const id of pluginsToDispose([...activePluginDisposers.keys()], activeIds)) {
-    disposePluginClient(id);
+    disposePluginClient(id, dom);
   }
 
   activationEpoch += 1;
   const fallbackBump = fallbackBumpForEpoch(activationEpoch);
 
   for (const plugin of activeEntries) {
-    results.push(await activatePluginEntry(plugin, grants, options.sdkFactory, fallbackBump));
+    results.push(
+      await activatePluginEntry(plugin, grants, options.sdkFactory, fallbackBump, dom, options.runtime),
+    );
   }
   return results;
 }
@@ -173,11 +186,14 @@ export async function bootstrapPlugins(options: {
  * without requiring a browser refresh.
  */
 export function startPluginLifecycleSync(options: {
-  readonly client: PluginsApi;
+  readonly client: BootstrapClient;
   readonly sdkFactory: (pluginId: string, entry?: PluginBootstrapEntry) => ClientPluginSdk;
   readonly events: { readonly subscribe: (listener: (item: StreamItem) => void) => () => void };
   readonly safeMode?: boolean;
+  readonly runtime?: ClientRuntime;
+  readonly dom?: PluginDomPort;
 }): () => void {
+  const dom = options.dom ?? browserPluginDom;
   let queue: Promise<void> = Promise.resolve();
   let stopped = false;
 
@@ -195,14 +211,16 @@ export function startPluginLifecycleSync(options: {
       .then(async () => {
         if (stopped) return;
         if (decision === 'dispose') {
-          if (targetId) disposePluginClient(targetId);
+          if (targetId) disposePluginClient(targetId, dom);
           return;
         }
         if (decision === 'bootstrap') {
           await bootstrapPlugins({
             client: options.client,
             sdkFactory: options.sdkFactory,
+            dom,
             ...(options.safeMode !== undefined ? { safeMode: options.safeMode } : {}),
+            ...(options.runtime !== undefined ? { runtime: options.runtime } : {}),
           });
         }
       })

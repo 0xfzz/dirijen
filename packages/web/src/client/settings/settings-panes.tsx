@@ -1,12 +1,13 @@
-import { errorMessage } from '@dirijen/web-sdk';
+import { APP_NAME } from '@dirijen/web-sdk';
 import {
   type CommandDefinition,
   commandExtensionPoint,
-  getRegisteredThemes,
-  getThemeRegistrySnapshot,
+  describeError,
   type KeybindingRegistration,
   keybindingExtensionPoint,
-  subscribeThemeRegistry,
+  RECALL_DEFAULT_MAX_TOKENS,
+  RECALL_MIN_MAX_TOKENS,
+  RECALL_TOKEN_BUDGETS,
 } from '@dirijen/web-sdk/client';
 import { useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import {
@@ -22,9 +23,10 @@ import {
   Select,
   SelectItem,
   Slot,
+  Switch,
 } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, SignOut, UserCircle } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   CrewMascotDialog,
   CrewPreferencesForm,
@@ -35,16 +37,11 @@ import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { formatChordForPlatform } from '../lib/keyboard-chord.ts';
 import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
+import { settingsSectionFrameMode } from '../lib/settings-sections.ts';
 import { PolicyPanel } from '../panels/policy-panel.tsx';
 import { SettingsPaneTemplate } from '../templates/index.ts';
-import {
-  applyRegisteredThemeClasses,
-  setRegisteredTheme,
-  setThemePreference,
-  storedRegisteredThemeId,
-  storedThemePreference,
-  type ThemePreference,
-} from '../theme/index.ts';
+import { setAnimationsEnabled, useAnimationsEnabled } from '../theme/animations.ts';
+import { useThemeController } from '../theme/theme-controller.ts';
 import {
   loadPaneSwipeMode,
   PANE_SWIPE_MODE_OPTIONS,
@@ -122,7 +119,7 @@ export function GeneralSettingsPane() {
         {onLogout !== undefined ? (
           <SettingRow
             title="Session access"
-            description="Sign out of the authenticated Dirijen workspace on this browser."
+            description={`Sign out of the authenticated ${APP_NAME} workspace on this browser.`}
             control={
               <Button
                 type="button"
@@ -148,7 +145,7 @@ export function GeneralSettingsPane() {
 
 export function RecallSettingsPane() {
   const app = useOptionalApp();
-  const [maxTokens, setMaxTokens] = useState('1200');
+  const [maxTokens, setMaxTokens] = useState(String(RECALL_DEFAULT_MAX_TOKENS));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
@@ -166,11 +163,11 @@ export function RecallSettingsPane() {
       .recallConfig()
       .then((config) => {
         if (cancelled) return;
-        setMaxTokens(String(config.maxTokens ?? 1200));
+        setMaxTokens(String(config.maxTokens ?? RECALL_DEFAULT_MAX_TOKENS));
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
-          setError(errorMessage(caught, 'Could not load recall settings.'));
+          setError(describeError(caught, 'Could not load recall settings.'));
         }
       })
       .finally(() => {
@@ -193,12 +190,12 @@ export function RecallSettingsPane() {
       .then(() => setSaved('Saved'))
       .catch((caught: unknown) => {
         setMaxTokens(previous);
-        setError(errorMessage(caught, 'Could not save recall settings.'));
+        setError(describeError(caught, 'Could not save recall settings.'));
       })
       .finally(() => setSaving(false));
   };
 
-  const budgetOptions = Array.from(new Set(['600', '1200', '2400', '4000', maxTokens])).sort(
+  const budgetOptions = Array.from(new Set([...RECALL_TOKEN_BUDGETS.map(String), maxTokens])).sort(
     (a, b) => Number(a) - Number(b),
   );
 
@@ -220,7 +217,7 @@ export function RecallSettingsPane() {
               <Select
                 aria-label="Recall token budget"
                 value={maxTokens}
-                onValueChange={(value) => saveMaxTokens(Math.max(120, Number(value)))}
+                onValueChange={(value) => saveMaxTokens(Math.max(RECALL_MIN_MAX_TOKENS, Number(value)))}
                 align="end"
                 disabled={saving}
                 className="w-full compact:w-32"
@@ -254,7 +251,7 @@ export function ToolsSettingsPane() {
   return (
     <SettingsPaneTemplate
       title="Tools"
-      description="Install built-in Dirijen skills and MCP servers across every harness."
+      description={`Install built-in ${APP_NAME} skills and MCP servers across every harness.`}
     >
       <HarnessToolsPanel />
     </SettingsPaneTemplate>
@@ -266,51 +263,47 @@ export function AppearanceSettingsPane() {
   const crewPrefs = useCrewPreferences();
   const crewVisible = crewPrefs.mode !== 'off';
   const [mascotsOpen, setMascotsOpen] = useState(false);
-  const [preference, setPreference] = useState<ThemePreference>(() => storedThemePreference() ?? 'system');
-  const [registeredThemeId, setRegisteredThemeId] = useState<string | null>(() => storedRegisteredThemeId());
-  const themeVersion = useSyncExternalStore(
-    subscribeThemeRegistry,
-    getThemeRegistrySnapshot,
-    getThemeRegistrySnapshot,
-  );
+  const animationsEnabled = useAnimationsEnabled();
+  const theme = useThemeController();
+  const { preference, registeredThemeId, registeredThemes, options: themeOptions } = theme;
 
-  useEffect(() => {
-    void themeVersion;
-    applyRegisteredThemeClasses(registeredThemeId);
-  }, [registeredThemeId, themeVersion]);
-
-  const registeredThemes = getRegisteredThemes();
-
-  const choosePreference = (next: ThemePreference): void => {
-    setThemePreference(next);
-    setPreference(next);
+  const choosePreference = (next: string): void => {
+    if (next === 'light' || next === 'dark' || next === 'system') {
+      theme.setPreference(next);
+    }
   };
 
   const choosePluginTheme = (value: string): void => {
-    const nextId = value === '__default__' ? null : value;
-    setRegisteredTheme(nextId);
-    setRegisteredThemeId(nextId);
+    theme.setRegisteredTheme(value === '__default__' ? null : value);
   };
 
   return (
     <SettingsPaneTemplate
       title="Appearance"
-      description="Adjust light/dark surfaces and installed extension themes."
+      description="Adjust light/dark surfaces, motion, and installed extension themes."
     >
       <ListFrame variant="bare">
         <SettingRow
           title="Color mode"
-          description="Match your operating system or lock Dirijen to light or dark surfaces."
+          description={`Match your operating system or lock ${APP_NAME} to light or dark surfaces.`}
           control={
             <SegmentedControl
               aria-label="Color mode"
               value={preference}
               onValueChange={choosePreference}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-                { value: 'system', label: 'System' },
-              ]}
+              options={themeOptions.map((option) => ({ value: option.value, label: option.label }))}
+            />
+          }
+        />
+        <SettingRow
+          title="Animations"
+          description="Animate transcript arrivals, disclosures, and interface motion. Your system's reduced-motion setting is always respected."
+          control={
+            <Switch
+              aria-label="Animations"
+              data-ui="settings-animations"
+              checked={animationsEnabled}
+              onCheckedChange={setAnimationsEnabled}
             />
           }
         />
@@ -350,7 +343,7 @@ export function AppearanceSettingsPane() {
                 align="end"
                 className="w-full compact:w-48"
               >
-                <SelectItem value="__default__">Dirijen Default</SelectItem>
+                <SelectItem value="__default__">{`${APP_NAME} Default`}</SelectItem>
                 {registeredThemes.map((theme) => (
                   <SelectItem key={theme.id} value={theme.id}>
                     {theme.name}
@@ -469,24 +462,12 @@ export function SettingsSectionFrame({
   readonly id: string;
   readonly children: ReactNode;
 }) {
-  if (id === 'harnesses' || id === 'plugins') {
-    return (
-      <div className="space-y-4">
-        {children}
-        <Slot id={`settings.${id}.below`} />
-      </div>
-    );
-  }
-  return (
-    <Overridable
-      id={`settings.${id}`}
-      props={{ sectionId: id }}
-      fallback={() => (
-        <div className="space-y-4">
-          {children}
-          <Slot id={`settings.${id}.below`} />
-        </div>
-      )}
-    />
+  const content = (
+    <div className="space-y-4">
+      {children}
+      <Slot id={`settings.${id}.below`} />
+    </div>
   );
+  if (settingsSectionFrameMode(id) === 'self') return content;
+  return <Overridable id={`settings.${id}`} props={{ sectionId: id }} fallback={() => content} />;
 }

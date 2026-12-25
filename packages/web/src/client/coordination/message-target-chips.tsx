@@ -7,7 +7,6 @@
 import type { MessageCoordinationTarget } from '@dirijen/web-sdk';
 import { Button } from '@dirijen/web-sdk/ui';
 import { UserSwitch } from '@phosphor-icons/react';
-import { useOptionalApp } from '../hooks/app-context.tsx';
 import { useShellActions } from '../lib/shell-actions.ts';
 import {
   agentsFocusParticipantSignal,
@@ -15,6 +14,7 @@ import {
   agentsRunHintSignal,
 } from '../lib/shell-signals.ts';
 import { ConnectedAgentAvatar } from './connected-agent-avatar.tsx';
+import { useCoordinationRun } from './use-coordination-run.ts';
 
 export function CoordinationTargetChips({
   sessionId,
@@ -23,15 +23,19 @@ export function CoordinationTargetChips({
   readonly sessionId: string;
   readonly targets: readonly MessageCoordinationTarget[];
 }) {
-  const client = useOptionalApp()?.client;
+  const run = useCoordinationRun(sessionId);
   const shellActions = useShellActions();
   if (targets.length === 0) return null;
 
   const openMention = async (target: MessageCoordinationTarget): Promise<void> => {
     let matchId: string | undefined;
-    if (client !== undefined) {
+    const store = run.store;
+    if (store !== null) {
       try {
-        const snapshot = await client.coordinationRun(sessionId);
+        // Read from the shared run store; only trigger a network refresh when
+        // the store has never loaded, so target lookup shares the same cache.
+        if (!store.getState().hasLoaded) await run.refresh();
+        const snapshot = store.getState();
         const match = snapshot.participants.find((participant) => {
           if (target.kind === 'agent-profile') {
             return (

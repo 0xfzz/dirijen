@@ -1,12 +1,14 @@
-import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Badge, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { EnvelopeSimple, Paperclip, SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_EMAIL_FETCH_BYTES, type ParsedEmail, parseEml } from './eml-parser.ts';
 
+import { type FileFetchPort, useFileFetchPort } from './fetch-port.tsx';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
+import { usePreviewRequest } from './use-preview-request.ts';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
 export interface EmailPreviewProps {
@@ -14,48 +16,44 @@ export interface EmailPreviewProps {
   readonly url: string;
   readonly downloadUrl: string;
   readonly mentionLabel: string;
+  readonly fetchPort?: FileFetchPort | undefined;
 }
 
 /**
  * Lightweight, light-DOM `.eml` viewer with selectable plain-text body
  * (compatible with `SelectionMentionAction`) and sandboxed HTML iframe toggle.
  */
-export function EmailPreview({ file, url, downloadUrl, mentionLabel }: EmailPreviewProps) {
-  const [email, setEmail] = useState<ParsedEmail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function EmailPreview({
+  file,
+  url,
+  downloadUrl,
+  mentionLabel,
+  fetchPort: explicitFetchPort,
+}: EmailPreviewProps) {
+  const fetchPort = useFileFetchPort(explicitFetchPort);
   const [mode, setMode] = useState<'plain' | 'html'>('plain');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const zoom = useZoomScale({ containerRef });
 
+  const { data: email, error } = usePreviewRequest<ParsedEmail>({
+    deps: [fetchPort, file.size, url],
+    errorFallback: 'Failed to parse email.',
+    load: async (signal) => {
+      if (file.size !== undefined && file.size > MAX_EMAIL_FETCH_BYTES) {
+        throw new Error(
+          `Email exceeds ${formatFileSize(MAX_EMAIL_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline preview limit.`,
+        );
+      }
+      const res = await fetchPort.load({ url, signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return parseEml(await res.text());
+    },
+  });
+
   useEffect(() => {
-    const controller = new AbortController();
-    setEmail(null);
-    setError(null);
-
-    if (file.size !== undefined && file.size > MAX_EMAIL_FETCH_BYTES) {
-      setError(
-        `Email exceeds ${formatFileSize(MAX_EMAIL_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline preview limit.`,
-      );
-      return () => controller.abort();
-    }
-
-    void fetch(url, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        if (!controller.signal.aborted) {
-          const parsed = parseEml(text);
-          setEmail(parsed);
-          setMode(parsed.textBody !== null ? 'plain' : 'html');
-        }
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(errorMessage(err, 'Failed to parse email.'));
-      });
-
-    return () => controller.abort();
-  }, [file.size, url]);
+    if (email === null) return;
+    setMode(email.textBody !== null ? 'plain' : 'html');
+  }, [email]);
 
   if (error !== null) {
     return (

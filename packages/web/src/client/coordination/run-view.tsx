@@ -21,11 +21,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { setParticipantSelection } from '../lib/participant-hover-store.ts';
 import { agentsFocusParticipantSignal } from '../lib/shell-signals.ts';
+import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { buildParticipantIndex, eventInvolvesParticipant } from './activity-model.ts';
 import { participantLabel } from './message-card.tsx';
 import { ParticipantDetail } from './participant-detail.tsx';
 import { ParticipantTree } from './participant-tree.tsx';
 import { coordinationEventFormatterFor } from './registry.ts';
+import { pendingMessages } from './selectors.ts';
 import type { CoordinationRunHook } from './use-coordination-run.ts';
 
 export interface RunViewProps {
@@ -49,7 +51,6 @@ export function RunView({
   onOpenInbox,
   onSelectParticipant,
 }: RunViewProps) {
-  const INSPECTOR_SPLIT_MIN_WIDTH = 520;
   const { ref: containerRef, wide: splitWide } = useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH);
   const narrowLayout = !splitWide;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -129,19 +130,8 @@ export function RunView({
         : run.events.filter((event) => eventInvolvesParticipant(event, selected, participantIndex)),
     [participantIndex, run.events, selected],
   );
-  const needsYou = useMemo(
-    () =>
-      run.messages.filter(
-        (message) =>
-          (message.kind === 'question' || message.kind === 'escalation') &&
-          (message.status === 'pending' || message.status === 'delivered'),
-      ),
-    [run.messages],
-  );
-  const byAddress = useMemo(
-    () => new Map(run.participants.map((participant) => [participant.address, participant])),
-    [run.participants],
-  );
+  const needsYou = useMemo(() => pendingMessages(run.messages), [run.messages]);
+  const byAddress = participantIndex.byAddress;
   const formatterFor = (type: string) => coordinationEventFormatterFor(type);
 
   const selfId = run.selfParticipant?.id;

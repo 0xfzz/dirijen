@@ -8,8 +8,8 @@ import {
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, Plus, SquaresFour, WarningCircle } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../hooks/app-context.tsx';
+import { useInstallDrawer } from '../settings/install-drawer.ts';
 import { ManagerPageTemplate } from '../templates/index.ts';
 import { HarnessCard } from './harness-card.tsx';
 import { HarnessInstallCard } from './harness-install-card.tsx';
@@ -27,24 +27,14 @@ import { useHarnessesManager } from './use-harnesses-manager.ts';
 export function HarnessesManagerContent({ embedded = false }: { embedded?: boolean }) {
   const { client } = useApp();
   const manager = useHarnessesManager(client);
-  const [installOpen, setInstallOpen] = useState(false);
-  const wasInstalling = useRef(false);
-
-  // Close the install panel once a successful install clears the path, exactly
-  // like the plugins manager behaves.
-  useEffect(() => {
-    if (
-      wasInstalling.current &&
-      !manager.installing &&
-      manager.installPath === '' &&
-      manager.error === null
-    ) {
-      setInstallOpen(false);
-    }
-    wasInstalling.current = manager.installing;
-  }, [manager.error, manager.installPath, manager.installing]);
-
-  const showInstallPanel = installOpen || manager.preview !== null;
+  const drawer = useInstallDrawer({
+    installing: manager.installing,
+    installPath: manager.installPath,
+    error: manager.error,
+    preview: manager.preview,
+    onClose: () => manager.setPreview(null),
+  });
+  const showInstallPanel = drawer.showInstallPanel;
 
   return (
     <Overridable
@@ -75,14 +65,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                 variant={showInstallPanel ? 'secondary' : 'outline'}
                 size="sm"
                 data-ui="harnesses-toggle-install"
-                onClick={() => {
-                  if (showInstallPanel) {
-                    setInstallOpen(false);
-                    manager.setPreview(null);
-                  } else {
-                    setInstallOpen(true);
-                  }
-                }}
+                onClick={drawer.toggleInstall}
                 className="gap-1.5"
               >
                 <Plus size={14} aria-hidden="true" />
@@ -111,10 +94,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                 onInstallBlur={() => manager.setInstallTouched(true)}
                 onOverwriteChange={manager.setOverwriteInstall}
                 onRunInstall={manager.runInstall}
-                onClose={() => {
-                  setInstallOpen(false);
-                  manager.setPreview(null);
-                }}
+                onClose={drawer.closeInstall}
               />
             ) : null
           }
@@ -143,7 +123,7 @@ export function HarnessesManagerContent({ embedded = false }: { embedded?: boole
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setInstallOpen(true)}
+                    onClick={drawer.openInstall}
                     className="min-h-9 gap-1.5 touch-or-compact:min-h-11"
                   >
                     <Plus size={14} aria-hidden="true" />

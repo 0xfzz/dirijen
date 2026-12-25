@@ -9,7 +9,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@dirijen/web-sdk/ui';
-import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   BracketsCurly,
@@ -22,6 +21,7 @@ import {
   TextAlignLeft,
 } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
+import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import {
   analyzeCodeText,
@@ -78,7 +78,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
 
   const [wrap, setWrap] = useState<boolean>(() => stats.defaultWrap);
   const [expandedLongLines, setExpandedLongLines] = useState<ReadonlySet<number>>(() => new Set());
-  const [copiedFile, setCopiedFile] = useState(false);
+  const { copied: copiedFile, copy: copyText } = useCopyFeedback();
 
   const useVirtual = !wrap && stats.isLargeLines;
   const useWrappedChunk = wrap && stats.isLargeLines && lines.length > WRAPPED_WINDOW_CHUNK;
@@ -138,13 +138,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     setWrap(analyzeCodeText(result.formatted, formattedLines).defaultWrap);
   };
 
-  const copyFile = (): void => {
-    void copyToClipboard(activeText).then((ok) => {
-      if (!ok) return;
-      setCopiedFile(true);
-      setTimeout(() => setCopiedFile(false), 1500);
-    });
-  };
+  const copyFile = (): void => copyText(activeText);
 
   const visibleLines = useMemo(
     () => lines.slice(visibleStart, visibleEnd),
@@ -465,13 +459,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
               type="button"
               variant="outline"
               size="xs"
-              onClick={() => {
-                void copyToClipboard(activeText).then((ok) => {
-                  if (!ok) return;
-                  setCopiedFile(true);
-                  setTimeout(() => setCopiedFile(false), 1500);
-                });
-              }}
+              onClick={() => copyText(activeText)}
               className="h-10 gap-1.5 px-3"
             >
               {copiedFile ? (

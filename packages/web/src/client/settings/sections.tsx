@@ -12,7 +12,11 @@ import {
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { HarnessesManagerContent } from '../harnesses/harnesses-manager-page.tsx';
-import { BUILTIN_SETTINGS_SECTIONS, type BuiltinSettingsSectionId } from '../lib/settings-sections.ts';
+import {
+  BUILTIN_SETTINGS_SECTIONS,
+  type BuiltinSettingsSectionId,
+  SETTINGS_SECTION_IDS,
+} from '../lib/settings-sections.ts';
 import { PluginsManagerContent } from '../plugins/manager-page.tsx';
 import { CoordinationCatalogPane } from './coordination-catalog-pane.tsx';
 import {
@@ -26,44 +30,54 @@ import {
 } from './settings-panes.tsx';
 
 export type { BuiltinSettingsSectionId } from '../lib/settings-sections.ts';
-export { BUILTIN_SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
+export {
+  BUILTIN_SETTINGS_SECTION_IDS,
+  DEFAULT_SETTINGS_SECTION_ID,
+  SETTINGS_SECTION_IDS,
+  settingsSectionFrameMode,
+  settingsSectionSelected,
+} from '../lib/settings-sections.ts';
+export { openSettings } from './settings-navigation.ts';
 
-const SECTION_CONTENT: Readonly<
-  Record<BuiltinSettingsSectionId, { readonly icon: ReactNode; readonly render: () => ReactNode }>
-> = {
-  general: {
+interface SettingsSectionContent {
+  readonly icon: ReactNode;
+  readonly render: () => ReactNode;
+}
+
+const SECTION_CONTENT: Readonly<Record<BuiltinSettingsSectionId, SettingsSectionContent>> = {
+  [SETTINGS_SECTION_IDS.general]: {
     icon: <SlidersHorizontal size={15} aria-hidden="true" />,
     render: () => <GeneralSettingsPane />,
   },
-  appearance: {
+  [SETTINGS_SECTION_IDS.appearance]: {
     icon: <Palette size={15} aria-hidden="true" />,
     render: () => <AppearanceSettingsPane />,
   },
-  harnesses: {
+  [SETTINGS_SECTION_IDS.harnesses]: {
     icon: <SquaresFour size={15} aria-hidden="true" />,
     render: () => <HarnessesManagerContent embedded />,
   },
-  tools: {
+  [SETTINGS_SECTION_IDS.tools]: {
     icon: <Wrench size={15} aria-hidden="true" />,
     render: () => <ToolsSettingsPane />,
   },
-  'coordination-catalog': {
+  [SETTINGS_SECTION_IDS.coordinationCatalog]: {
     icon: <UsersThree size={15} aria-hidden="true" />,
     render: () => <CoordinationCatalogPane />,
   },
-  policy: {
+  [SETTINGS_SECTION_IDS.policy]: {
     icon: <ShieldCheck size={15} aria-hidden="true" />,
     render: () => <PolicySettingsPane />,
   },
-  recall: {
+  [SETTINGS_SECTION_IDS.recall]: {
     icon: <ChatCircle size={15} aria-hidden="true" />,
     render: () => <RecallSettingsPane />,
   },
-  plugins: {
+  [SETTINGS_SECTION_IDS.plugins]: {
     icon: <PuzzlePiece size={15} aria-hidden="true" />,
     render: () => <PluginsManagerContent embedded />,
   },
-  shortcuts: {
+  [SETTINGS_SECTION_IDS.shortcuts]: {
     icon: <Keyboard size={15} aria-hidden="true" />,
     render: () => <ShortcutsSettingsPane />,
   },

@@ -4,8 +4,8 @@ import { ArrowsClockwise, MagnifyingGlass, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
-import { schemaEntriesFrom } from '../plugins/plugin-settings-schema.ts';
 import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
+import { schemaEntriesFrom } from '../settings/schema-settings.ts';
 
 function formatAuthSummary(
   auth: Extract<NonNullable<ManagedAdapterSnapshot['probe']>, { installed: true }>['auth'],

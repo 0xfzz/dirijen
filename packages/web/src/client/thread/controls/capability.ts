@@ -1,4 +1,4 @@
-import type { AdapterInfo } from '@dirijen/web-sdk';
+import { type AdapterInfo, APP_NAME } from '@dirijen/web-sdk';
 
 /**
  * Capability gating, as data.
@@ -87,7 +87,7 @@ export function availability(adapter: AdapterInfo | undefined, flag: GatedFlag):
   if (declared === true) return { available: true, reason: null };
   return {
     available: false,
-    reason: `${adapter.name} does not declare capabilities.${flag}, so Dirijen will not ask it to ${declaration.feature}.`,
+    reason: `${adapter.name} does not declare capabilities.${flag}, so ${APP_NAME} will not ask it to ${declaration.feature}.`,
   };
 }
 

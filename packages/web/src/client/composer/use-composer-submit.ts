@@ -99,12 +99,27 @@ let clientRequestCounter = 0;
  * on `prompt.submitted`/`steer.sent`, so the fold reconciles the optimistic
  * bubble by id even when server transforms change the visible text.
  */
-export function newClientRequestId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `req_${crypto.randomUUID()}`;
+export interface ClientRequestIdPorts {
+  /** Injectable UUID source; defaults to `crypto.randomUUID` when available. `null` disables it. */
+  readonly randomUUID?: (() => string) | null | undefined;
+  /** Injectable clock for the deterministic fallback id. */
+  readonly now?: (() => number) | undefined;
+}
+
+export function newClientRequestId(ports: ClientRequestIdPorts = {}): string {
+  const randomUUID =
+    ports.randomUUID === null
+      ? undefined
+      : (ports.randomUUID ??
+        (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? () => crypto.randomUUID()
+          : undefined));
+  if (randomUUID !== undefined) {
+    return `req_${randomUUID()}`;
   }
   clientRequestCounter += 1;
-  return `req_${Date.now().toString(36)}_${clientRequestCounter.toString(36)}`;
+  const now = ports.now ?? Date.now;
+  return `req_${now().toString(36)}_${clientRequestCounter.toString(36)}`;
 }
 
 /**
@@ -127,6 +142,7 @@ export function useComposerSubmit({
   onOptimisticSubmit,
   onRestoreDraft,
   onRestoreText,
+  createRequestId,
 }: {
   client: ComposerSubmitClient;
   sessionId: string;
@@ -140,6 +156,8 @@ export function useComposerSubmit({
   onClearAfterSubmit: (trimmedText: string) => void;
   onClearReferences: () => void;
   onConsumeSubmittedDrafts: (keys: ReadonlySet<string>) => void;
+  /** Injectable request-id port for deterministic optimistic reconciliation. */
+  createRequestId?: (() => string) | undefined;
   /**
    * Remote-first optimistic submit: append the user bubble locally BEFORE
    * the prompt request (zero extra RTT on the critical path) and return a
@@ -220,7 +238,7 @@ export function useComposerSubmit({
       // bubble paints locally and the draft clears BEFORE the prompt RTT;
       // a submission failure discards the bubble and restores the complete
       // pre-submit draft snapshot (`opts.draftSnapshot`), not just its text.
-      const clientRequestId = newClientRequestId();
+      const clientRequestId = (createRequestId ?? newClientRequestId)();
       let discardOptimistic: (() => void) | null = null;
       let clearedDraft = false;
       void runComposerInterceptors(initialDraft, async (finalDraft) => {
@@ -290,6 +308,7 @@ export function useComposerSubmit({
       onRestoreDraft,
       onRestoreText,
       onResetMenus,
+      createRequestId,
       session,
       sessionId,
       toast,

@@ -1,6 +1,7 @@
+import { isRecord } from '@dirijen/web-sdk';
 import { type SchemaFieldConstraints, schemaConstraintsFor } from '@dirijen/web-sdk/ui';
 import { useCallback, useMemo, useState } from 'react';
-import { type SchemaLike, schemaEntriesFrom } from '../plugins/plugin-settings-schema.ts';
+import { type SchemaLike, schemaEntriesFrom } from '../settings/schema-settings.ts';
 import { shouldShowFieldError, validateSchemaValue } from './form-validation.ts';
 
 export interface SchemaSettingRow {
@@ -9,9 +10,7 @@ export interface SchemaSettingRow {
 }
 
 function normalizeSettings(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? { ...(value as Record<string, unknown>) }
-    : {};
+  return isRecord(value) ? { ...value } : {};
 }
 
 /**

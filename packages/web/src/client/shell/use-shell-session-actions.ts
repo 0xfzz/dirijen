@@ -8,12 +8,13 @@ import type { WireClient } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { type Dispatch, type SetStateAction, useCallback, useMemo } from 'react';
 import type { SessionsState } from '../hooks/use-sessions.ts';
+import { SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
 import { recentSessionFolders } from '../lib/shell-session-helpers.ts';
+import { openSettings } from '../settings/settings-navigation.ts';
 import { forgetSessionTitle, sessionListTitle } from '../sidebar/session-title.ts';
 import { toggleSessionArchive } from '../thread/controls/archive.ts';
 import { refusalOf } from '../thread/controls/refusal.tsx';
 import type { NewSessionDraft, OnboardingProps } from '../thread/onboarding-state.tsx';
-import type { SettingsDialogState } from './use-shell-dialogs.ts';
 
 export interface ShellSessionActionsOptions {
   readonly client: WireClient;
@@ -25,7 +26,6 @@ export interface ShellSessionActionsOptions {
   readonly newSessionDraft: NewSessionDraft;
   readonly setNewSessionDraft: Dispatch<SetStateAction<NewSessionDraft>>;
   readonly setWorktreeTarget: (target: Workspace | null) => void;
-  readonly setSettingsDialog: (next: SettingsDialogState) => void;
 }
 
 export interface ShellSessionActions {
@@ -45,7 +45,6 @@ export function useShellSessionActions({
   newSessionDraft,
   setNewSessionDraft,
   setWorktreeTarget,
-  setSettingsDialog,
 }: ShellSessionActionsOptions): ShellSessionActions {
   const toast = useToast();
 
@@ -118,8 +117,7 @@ export function useShellSessionActions({
     },
     onCreateWorktree: (target: Workspace) => setWorktreeTarget(target),
     onManageHarnesses: () => {
-      if (compact) setSessionsOpen(false);
-      setSettingsDialog({ open: true, tab: 'harnesses' });
+      openSettings(SETTINGS_SECTION_IDS.harnesses);
     },
     onSessionCreated: (created: Session) => {
       forgetSessionTitle(created.id);

@@ -7,9 +7,12 @@ import { createContext, type ReactNode, useContext } from 'react';
  * so a pane cannot receive the dialog's callbacks through direct props. This
  * context supplies them without threading 5 props through every pane.
  */
+import type { SettingsSectionId } from '../lib/settings-sections.ts';
+
 export interface SettingsHostValue {
   readonly sessionId?: string | undefined;
   readonly onClose: () => void;
+  readonly openSettings: (section: SettingsSectionId) => void;
   readonly onLogout?: (() => void) | undefined;
   readonly onOpenGallery?: (() => void) | undefined;
 }

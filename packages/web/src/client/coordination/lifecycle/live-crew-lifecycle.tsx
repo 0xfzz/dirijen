@@ -25,6 +25,7 @@ import {
 } from '../../lib/shell-signals.ts';
 import { useCoordinationRun } from '../use-coordination-run.ts';
 import { playCrewChime } from './chime.ts';
+import { browserComposerShellPort, type ComposerShellPort } from './composer-shell-port.ts';
 import type { CrewMascotTarget } from './crew-customizer.tsx';
 import { CrewDock, CrewPill } from './crew-dock.tsx';
 import { CrewGlanceCard } from './crew-glance-card.tsx';
@@ -66,19 +67,19 @@ function useContainerWidth(ref: RefObject<HTMLDivElement | null>, fallback = 900
   return width;
 }
 
-function useComposerClearance(enabled: boolean): number {
+function useComposerClearance(enabled: boolean, port: ComposerShellPort = browserComposerShellPort): number {
   const [clearance, setClearance] = useState(96);
   useEffect(() => {
-    if (!enabled || typeof document === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') return;
     const update = (): void => {
-      const shell = document.querySelector<HTMLElement>('[data-ui="composer-shell"]');
+      const shell = port.findShell();
       if (shell === null) return;
       const rect = shell.getBoundingClientRect();
-      if (rect.height <= 0 || typeof window === 'undefined' || window.innerHeight <= 0) return;
+      if (rect.height <= 0 || window.innerHeight <= 0) return;
       setClearance(Math.max(16, Math.round(window.innerHeight - rect.top + 8)));
     };
     update();
-    const shell = document.querySelector<HTMLElement>('[data-ui="composer-shell"]');
+    const shell = port.findShell();
     if (typeof ResizeObserver !== 'undefined' && shell !== null) {
       const observer = new ResizeObserver(update);
       observer.observe(shell);
@@ -90,7 +91,7 @@ function useComposerClearance(enabled: boolean): number {
     }
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, [enabled]);
+  }, [enabled, port]);
   return clearance;
 }
 

@@ -20,13 +20,8 @@ import { type ComponentType, useMemo } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
 import { AuthCard } from './auth-card.tsx';
 import { type AttentionCapabilities, type AttentionGates, gatesFor } from './capabilities.ts';
-import {
-  AttentionFrame,
-  ExpiryNote,
-  InformationOnlyCard,
-  kindLabel,
-  useExpiryCountdown,
-} from './card-shell.tsx';
+import { AttentionFrame, ExpiryNote, InformationOnlyCard, kindLabel } from './card-shell.tsx';
+import { AttentionClockProvider, useAttentionCountdown } from './clock.tsx';
 import type { AttentionKind } from './contract.ts';
 import type { AnswerIntent } from './encoding.ts';
 import { FormCard } from './form-card.tsx';
@@ -76,7 +71,7 @@ function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
 function ExpiredCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request}>
-      <ExpiryNote request={request} now={Date.now()} />
+      <ExpiryNote request={request} />
       <p className="text-ui-xs text-muted-foreground">This request can no longer be answered.</p>
       <Badge variant="outline" className="w-fit">
         expired
@@ -90,11 +85,19 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
  * switch. This is what the priority-0 `attention.request` translator delegates
  * to; plugin translators at priority > 0 may wrap or replace it.
  */
-export function BuiltInAttentionView({ request, capabilities, answer, busy }: AttentionCardProps) {
+export function BuiltInAttentionView(props: AttentionCardProps) {
+  return (
+    <AttentionClockProvider expiresAt={props.request.expiresAt}>
+      <BuiltInAttentionViewBody {...props} />
+    </AttentionClockProvider>
+  );
+}
+
+function BuiltInAttentionViewBody({ request, capabilities, answer, busy }: AttentionCardProps) {
   const gates = gatesFor(capabilities);
   // Ticks only while a deadline exists, so the card swaps to ExpiredCard the
   // moment the deadline passes without waiting for an external re-render.
-  const { expired } = useExpiryCountdown(request);
+  const { expired } = useAttentionCountdown(request.expiresAt);
 
   // Expiry is checked before capability gating: an expired request is over
   // regardless of what the harness could have accepted.
@@ -135,5 +138,9 @@ export function AttentionCard(props: AttentionCardProps) {
     }),
     [request, capabilities, answer, busy],
   );
-  return <DisplayTarget input={input} fallback={<BuiltInAttentionView {...props} />} />;
+  return (
+    <AttentionClockProvider expiresAt={request.expiresAt}>
+      <DisplayTarget input={input} fallback={<BuiltInAttentionView {...props} />} />
+    </AttentionClockProvider>
+  );
 }

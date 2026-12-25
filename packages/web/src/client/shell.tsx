@@ -1,7 +1,7 @@
-import type { Session } from '@dirijen/web-sdk';
-import { updateHostStoreState } from '@dirijen/web-sdk/client';
+import { APP_NAME, type Session } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
+import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
@@ -16,6 +16,7 @@ import {
   useShellShortcuts,
   useShellTitle,
 } from './hooks/use-shell-effects.ts';
+import { SETTINGS_SECTION_IDS } from './lib/settings-sections.ts';
 import { focusSearchSignal } from './lib/shell-signals.ts';
 import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
 import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
@@ -30,11 +31,11 @@ import { useInspectorPanelRegistry } from './panels/registry.tsx';
  * from the header and resizable with persisted widths. On compact viewports,
  * both side regions become overlay sheets.
  */
+import { openSettings } from './settings/settings-navigation.ts';
 import { LazyShellDialogs, type ShellProps } from './shell/shell-contracts.ts';
 import { useShellCapabilities } from './shell/use-shell-capabilities.ts';
+import { useShellChrome } from './shell/use-shell-chrome.ts';
 import { useShellCommands } from './shell/use-shell-commands.ts';
-import { useShellDialogs } from './shell/use-shell-dialogs.ts';
-import { useShellLayout } from './shell/use-shell-layout.ts';
 import { useShellPaneActions, useShellSidebarActions } from './shell/use-shell-region-actions.ts';
 import { useShellSessionActions } from './shell/use-shell-session-actions.ts';
 import { sessionTitle } from './sidebar/session-title.ts';
@@ -60,6 +61,7 @@ export function Shell({
   initialSettingsTab,
   onCloseSettings,
 }: ShellProps) {
+  const runtime = useClientRuntime();
   const { client, events } = useApp();
   const toast = useToast();
   const compact = useCompactViewport();
@@ -128,21 +130,6 @@ export function Shell({
     [currentPaneState, sessionById],
   );
 
-  const {
-    sessionsOpen,
-    setSessionsOpen,
-    detailOpen,
-    setDetailOpen,
-    detailMaximized,
-    setDetailMaximized,
-    groupRef,
-    defaultLayout,
-    onLayoutChanged,
-    onResetSessions,
-    onKeyboardSessionsStep,
-    onResetDetail,
-    onKeyboardDetailStep,
-  } = useShellLayout({ compact, layout, remember });
   const paneManager = usePaneManager({
     client,
     panes: sessionsState.panes,
@@ -154,8 +141,29 @@ export function Shell({
     removePane: sessionsState.removePane,
   });
 
-  const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
+  const chrome = useShellChrome({
+    compact,
+    layout,
+    remember,
+    initialSettingsTab,
+    paneDialogOpen: paneManager.paneDialog.open,
+  });
   const {
+    sessionsOpen,
+    setSessionsOpen,
+    detailOpen,
+    setDetailOpen,
+    detailMaximized,
+    setDetailMaximized,
+    detailTab,
+    inspectorStateRef,
+    groupRef,
+    defaultLayout,
+    onLayoutChanged,
+    onResetSessions,
+    onKeyboardSessionsStep,
+    onResetDetail,
+    onKeyboardDetailStep,
     newSessionDraft,
     setNewSessionDraft,
     workspaceDialog,
@@ -168,15 +176,13 @@ export function Shell({
     setRenameTarget,
     deleteTarget,
     setDeleteTarget,
-    dialogsEverOpenedRef,
-  } = useShellDialogs({
-    compact,
-    initialSettingsTab,
-    paneDialogOpen: paneManager.paneDialog.open,
-    setSessionsOpen,
-    setDetailOpen,
-    setDetailMaximized,
-  });
+    dialogsEverOpened,
+    openSettingsSection,
+    dismissDrawers,
+    openDetailDrawer,
+    closeDetailDrawer,
+    openSessionsDrawer,
+  } = chrome;
 
   const { openNewSession, archiveSession, moveSessionToWorkspace, onboarding } = useShellSessionActions({
     client,
@@ -188,46 +194,14 @@ export function Shell({
     newSessionDraft,
     setNewSessionDraft,
     setWorktreeTarget,
-    setSettingsDialog,
   });
 
-  // Commands read live state through refs so clicking an inspector tab does not
-  // unregister and re-register global commands and scoped capabilities.
-  const inspectorStateRef = useRef({ open: detailOpen, tab: detailTab });
-  inspectorStateRef.current = { open: detailOpen, tab: detailTab };
-  const onOpenPluginsRef = useRef(onOpenPlugins);
-  onOpenPluginsRef.current = onOpenPlugins;
   const onOpenGalleryRef = useRef(onOpenGallery);
-  onOpenGalleryRef.current = onOpenGallery;
+  useEffect(() => {
+    onOpenGalleryRef.current = onOpenGallery;
+  }, [onOpenGallery]);
   const hasOpenPlugins = onOpenPlugins !== undefined;
   const hasOpenGallery = onOpenGallery !== undefined;
-
-  // Open the inspector sheet/panel, dismissing the sessions drawer first on
-  // compact so two native modal `<dialog>` layers never stack.
-  const openDetailDrawer = useCallback(
-    (tab: InspectorTab): void => {
-      if (compact) {
-        setSessionsOpen(false);
-        setDetailMaximized(false);
-      }
-      setDetailTab(tab);
-      setDetailOpen(true);
-    },
-    [compact, setDetailOpen, setSessionsOpen, setDetailMaximized],
-  );
-
-  // Crossing wide -> compact closes both drawers so nothing stays trapped open.
-  // Keyed on the transition rather than `compact` itself, so opening a drawer
-  // while already compact is never immediately undone.
-  const prevCompactRef = useRef(compact);
-  useEffect(() => {
-    if (compact && !prevCompactRef.current) {
-      setSessionsOpen(false);
-      setDetailOpen(false);
-      setDetailMaximized(false);
-    }
-    prevCompactRef.current = compact;
-  }, [compact, setDetailOpen, setSessionsOpen, setDetailMaximized]);
 
   usePruneStalePanes({
     loading: sessionsState.loading,
@@ -240,7 +214,7 @@ export function Shell({
   const workspace = sessionsState.workspaces.find((candidate) => candidate.id === session?.workspaceId);
   const title =
     session === undefined
-      ? 'Dirijen'
+      ? APP_NAME
       : activeSnapshot?.sessionId === session.id
         ? activeSnapshot.title
         : sessionTitle(session, []);
@@ -254,7 +228,7 @@ export function Shell({
 
   useEffect(() => {
     const activeSlotIdx = selectedId !== null ? currentPaneState.paneIds.indexOf(selectedId) : -1;
-    updateHostStoreState({
+    runtime.hostStore.update({
       sessions: sessionsState.sessions,
       archivedSessions: sessionsState.archivedSessions,
       workspaces: sessionsState.workspaces,
@@ -295,7 +269,15 @@ export function Shell({
     sessionsState.workspaces,
     status.connected,
     status.error,
+    runtime,
   ]);
+
+  const openPluginsSettings = useCallback((): void => {
+    openSettings(SETTINGS_SECTION_IDS.plugins);
+  }, []);
+  const openGalleryCommand = useCallback((): void => {
+    onOpenGalleryRef.current?.();
+  }, []);
 
   useShellCommands({
     session,
@@ -305,20 +287,12 @@ export function Shell({
     setDetailMaximized,
     hasOpenPlugins,
     hasOpenGallery,
-    openPluginsSettings: () => setSettingsDialog({ open: true, tab: 'plugins' }),
-    onOpenGallery: () => onOpenGalleryRef.current?.(),
+    openPluginsSettings,
+    onOpenGallery: hasOpenGallery ? openGalleryCommand : undefined,
   });
 
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
-
-  const openSessionsDrawer = useCallback((): void => {
-    if (compact) {
-      setDetailOpen(false);
-    }
-    setDetailMaximized(false);
-    setSessionsOpen(true);
-  }, [compact, setDetailOpen, setDetailMaximized, setSessionsOpen]);
 
   const openSearchFromShortcut = useCallback(() => {
     openSessionsDrawer();
@@ -326,24 +300,6 @@ export function Shell({
       focusSearchSignal.emit();
     });
   }, [openSessionsDrawer]);
-
-  const prevPanelsOpenRef = useRef({ sessionsOpen, detailOpen });
-  useEffect(() => {
-    const prev = prevPanelsOpenRef.current;
-    prevPanelsOpenRef.current = { sessionsOpen, detailOpen };
-    const closedSidebar = prev.sessionsOpen && !sessionsOpen;
-    const closedDetail = prev.detailOpen && !detailOpen;
-    if (!closedSidebar && !closedDetail) return;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (active !== null && active !== document.body && active.isConnected) return;
-      const target =
-        document.querySelector<HTMLElement>('[data-ui="composer-input"]') ??
-        document.getElementById('main-content') ??
-        document.querySelector<HTMLElement>('[data-ui="main-pane"]');
-      target?.focus({ preventScroll: true });
-    });
-  }, [detailOpen, sessionsOpen]);
 
   const toggleSidebarShortcut = useCallback(() => {
     if (sessionsOpen) {
@@ -354,8 +310,8 @@ export function Shell({
   }, [openSessionsDrawer, sessionsOpen, setSessionsOpen]);
 
   const openSettingsShortcut = useCallback(() => {
-    setSettingsDialog({ open: true, tab: 'general' });
-  }, [setSettingsDialog]);
+    openSettings();
+  }, []);
 
   useShellShortcuts({
     currentPaneState,
@@ -386,8 +342,7 @@ export function Shell({
   const toggleDetailTab = useCallback(
     (targetTab: InspectorTab): void => {
       if (detailOpen && effectiveDetailTab === targetTab) {
-        setDetailOpen(false);
-        setDetailMaximized(false);
+        closeDetailDrawer();
         return;
       }
       // On medium screens (<1040px), close sidebar before opening wide split panels
@@ -398,14 +353,13 @@ export function Shell({
       openDetailDrawer(targetTab);
     },
     [
+      closeDetailDrawer,
       compact,
       detailOpen,
       effectiveDetailTab,
       openDetailDrawer,
       panelRegistry,
       setSessionsOpen,
-      setDetailOpen,
-      setDetailMaximized,
     ],
   );
 
@@ -415,19 +369,17 @@ export function Shell({
       return;
     }
     if (detailOpen && panelRegistry.isWide(effectiveDetailTab) && !canShowSidebarAndWideInspector()) {
-      setDetailOpen(false);
-      setDetailMaximized(false);
+      closeDetailDrawer();
     }
     openSessionsDrawer();
   }, [
+    closeDetailDrawer,
     detailOpen,
     effectiveDetailTab,
     openSessionsDrawer,
     panelRegistry,
     sessionsOpen,
     setSessionsOpen,
-    setDetailOpen,
-    setDetailMaximized,
   ]);
 
   useShellCapabilities({
@@ -440,7 +392,7 @@ export function Shell({
     onSelect,
     openDetailDrawer,
     inspectorStateRef,
-    setSettingsDialog,
+    openSettingsSection,
   });
 
   const paneActions = useShellPaneActions({
@@ -452,12 +404,9 @@ export function Shell({
   });
 
   const openGallery = useCallback((): void => {
-    if (compact) {
-      setSessionsOpen(false);
-      setDetailOpen(false);
-    }
+    if (compact) dismissDrawers();
     onOpenGallery?.();
-  }, [compact, onOpenGallery, setSessionsOpen, setDetailOpen]);
+  }, [compact, dismissDrawers, onOpenGallery]);
 
   const sidebarActions = useShellSidebarActions({
     paneManager,
@@ -473,7 +422,6 @@ export function Shell({
     setSessionsOpen,
     setWorkspaceDialog,
     setWorktreeTarget,
-    setSettingsDialog,
     setRenameTarget,
     setDeleteTarget,
   });
@@ -559,11 +507,8 @@ export function Shell({
             openDetailDrawer(nextTab);
           }}
           onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
-          onClose={() => {
-            setDetailOpen(false);
-            setDetailMaximized(false);
-          }}
-          onOpenPolicy={() => setSettingsDialog({ open: true, tab: 'policy' })}
+          onClose={closeDetailDrawer}
+          onOpenPolicy={() => openSettings(SETTINGS_SECTION_IDS.policy)}
         />
       )}
     />
@@ -598,7 +543,7 @@ export function Shell({
               banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
               overlay={
                 <>
-                  {dialogsEverOpenedRef.current ? (
+                  {dialogsEverOpened ? (
                     <Suspense fallback={null}>
                       <LazyShellDialogs
                         client={client}

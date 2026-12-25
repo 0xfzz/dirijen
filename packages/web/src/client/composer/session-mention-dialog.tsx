@@ -1,6 +1,6 @@
 import type { AdapterInfo, AdapterNativeResponse, Session } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi, WireClient } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
@@ -103,7 +103,7 @@ function SessionMentionPanel({
       setQuery('');
       setSearchHits(null);
     },
-    formatError: (err) => errorMessage(err, 'Could not load sessions.'),
+    formatError: (err) => describeError(err, 'Could not load sessions.'),
     load: async ({ signal }) => {
       const dirijenSessions = (await client.sessions?.().catch(() => [] as Session[])) ?? [];
       if (signal.aborted) return EMPTY_SESSION_HITS;

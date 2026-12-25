@@ -3,6 +3,8 @@
  * launcher and its pin/unpin overflow menu.
  */
 
+import { PINNED_PANELS_STORAGE_KEY } from '../lib/storage-keys.ts';
+
 export type BuiltInRightPanelId = 'files' | 'git' | 'overview' | 'tools' | 'agents' | 'logs';
 export type RightPanelId = BuiltInRightPanelId | (string & {});
 
@@ -76,7 +78,7 @@ export const DEFAULT_PINNED_PANELS: readonly RightPanelId[] = ['files', 'git', '
 export const PIN_LIMIT_MESSAGE = 'You can pin up to 3 panels. Unpin one first.';
 export const PIN_UNKNOWN_MESSAGE = 'Unknown right panel.';
 
-const STORAGE_KEY = 'dirijen.pinnedPanels.v1';
+const STORAGE_KEY = PINNED_PANELS_STORAGE_KEY;
 const VALID_IDS = new Set<string>(RIGHT_PANELS.map((panel) => panel.id));
 
 export function isRightPanelId(value: string): value is BuiltInRightPanelId {

@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Dirijen",
-  "short_name": "Dirijen",
+  "name": "__DIRIJEN_APP_NAME__",
+  "short_name": "__DIRIJEN_APP_NAME__",
   "description": "A local-first chat client for coding harnesses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
-  "background_color": "#17171a",
-  "theme_color": "#17171a",
+  "background_color": "__DIRIJEN_THEME_COLOR_DARK__",
+  "theme_color": "__DIRIJEN_THEME_COLOR_DARK__",
   "categories": ["developer", "productivity"],
   "icons": [
     {

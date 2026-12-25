@@ -7,6 +7,7 @@
  */
 
 import { marked, type Token, type Tokens } from 'marked';
+import { BoundedLruCache } from '../lru-cache.ts';
 
 export interface MarkdownTableCell {
   readonly tokens: readonly MarkdownToken[];
@@ -187,50 +188,11 @@ const DOC_CACHE_MAX_CHARS = 2_000_000;
 const BLOCK_CACHE_MAX_ENTRIES = 512;
 const BLOCK_CACHE_MAX_CHARS = 1_000_000;
 const CHUNK_SPLIT_MIN_CHARS = 1_500;
-const LINK_REF_DEF_RE = /^[ \t]{0,3}\[[^\]]+\]:\s/m;
+/** Link-reference definition syntax; shared with the incremental transcript lex cache. */
+export const LINK_REF_DEF_RE = /^[ \t]{0,3}\[[^\]]+\]:\s/m;
 const FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
 const CONTINUATION_START_RE =
   /^(?:[ \t]{2,}|[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]|[ \t]{0,3}>|\||[ \t]{0,3}(?:=+|-+)[ \t]*$)/;
-
-class BoundedTokenCache {
-  private readonly map = new Map<string, MarkdownTokens>();
-  private readonly maxEntries: number;
-  private readonly maxTotalChars: number;
-  private totalChars = 0;
-
-  constructor(maxEntries: number, maxTotalChars: number) {
-    this.maxEntries = maxEntries;
-    this.maxTotalChars = maxTotalChars;
-  }
-
-  get(key: string): MarkdownTokens | undefined {
-    const hit = this.map.get(key);
-    if (hit === undefined) return undefined;
-    this.map.delete(key);
-    this.map.set(key, hit);
-    return hit;
-  }
-
-  set(key: string, value: MarkdownTokens): void {
-    if (key.length > this.maxTotalChars) return;
-    const prev = this.map.get(key);
-    if (prev !== undefined) {
-      this.totalChars -= key.length;
-      this.map.delete(key);
-    }
-    while (
-      (this.map.size >= this.maxEntries || this.totalChars + key.length > this.maxTotalChars) &&
-      this.map.size > 0
-    ) {
-      const oldestKey = this.map.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.map.delete(oldestKey);
-      this.totalChars -= oldestKey.length;
-    }
-    this.map.set(key, value);
-    this.totalChars += key.length;
-  }
-}
 
 /**
  * Split long markdown documents at top-level blank-line boundaries outside code
@@ -282,8 +244,16 @@ function splitMarkdownSections(text: string): string[] {
 
 /** Create a `MarkdownLexer` configured for GFM + soft line breaks with LRU & section caching. */
 export function createMarkedLexer(): MarkdownLexer {
-  const docCache = new BoundedTokenCache(DOC_CACHE_MAX_ENTRIES, DOC_CACHE_MAX_CHARS);
-  const blockCache = new BoundedTokenCache(BLOCK_CACHE_MAX_ENTRIES, BLOCK_CACHE_MAX_CHARS);
+  const docCache = new BoundedLruCache<string, MarkdownTokens>({
+    maxEntries: DOC_CACHE_MAX_ENTRIES,
+    maxWeight: DOC_CACHE_MAX_CHARS,
+    weigh: (key) => key.length,
+  });
+  const blockCache = new BoundedLruCache<string, MarkdownTokens>({
+    maxEntries: BLOCK_CACHE_MAX_ENTRIES,
+    maxWeight: BLOCK_CACHE_MAX_CHARS,
+    weigh: (key) => key.length,
+  });
   const lexOptions = { gfm: true, breaks: true } as const;
 
   const lexSingle = (chunk: string): MarkdownTokens => {

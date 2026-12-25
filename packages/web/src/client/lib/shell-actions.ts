@@ -4,19 +4,19 @@
  */
 
 import {
-  getScopeRuntimeSnapshot,
   resolveScopedCapability,
   type ShellActionCapability,
   ShellActionCapabilityToken,
-  subscribeScopeRuntime,
 } from '@dirijen/web-sdk/client';
+import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { useSyncExternalStore } from 'react';
 
 export function useShellActions(): ShellActionCapability | undefined {
-  useSyncExternalStore(subscribeScopeRuntime, getScopeRuntimeSnapshot, getScopeRuntimeSnapshot);
+  const runtime = useClientRuntime();
+  useSyncExternalStore(runtime.scopes.subscribe, runtime.scopes.getSnapshot, runtime.scopes.getSnapshot);
   return (
-    resolveScopedCapability(ShellActionCapabilityToken, {}) ??
-    resolveScopedCapability(ShellActionCapabilityToken)
+    runtime.scopes.resolve(ShellActionCapabilityToken, {}) ??
+    runtime.scopes.resolve(ShellActionCapabilityToken)
   );
 }
 

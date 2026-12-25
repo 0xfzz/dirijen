@@ -1,4 +1,5 @@
-import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
 import { Button } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, FilePdf, SpinnerGap } from '@phosphor-icons/react';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
@@ -200,7 +201,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(errorMessage(err, 'Failed to load PDF document.'));
+        setError(describeError(err, 'Failed to load PDF document.'));
       });
 
     return () => {

@@ -6,6 +6,7 @@
  * these functions and keeps only the store/load/effect wiring.
  */
 import type { Pane, QuotaWindow, Session, StreamItem, Usage } from '@dirijen/web-sdk';
+import { removeSessionFromPane, removeSessionsFromPane } from './pane-membership.ts';
 import { applyQuotaEvent } from './quota.ts';
 
 /** The wire may decorate an adapter row with icon URLs the protocol type omits; read them structurally. */
@@ -214,40 +215,12 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
 
 /** Drop one deleted session from every pane's members and settings slots. */
 export function removeSessionFromPanes(panes: readonly Pane[], sessionId: string): Pane[] {
-  return panes.map((p) => {
-    if (!p.sessionIds.includes(sessionId) && !p.settings?.slots?.includes(sessionId)) return p;
-    const next: Pane = {
-      ...p,
-      sessionIds: p.sessionIds.filter((id) => id !== sessionId),
-    };
-    if (p.settings !== undefined) {
-      const { maximizedSessionId, ...restSettings } = p.settings;
-      next.settings = {
-        ...restSettings,
-        ...(p.settings.slots ? { slots: p.settings.slots.map((id) => (id === sessionId ? null : id)) } : {}),
-        ...(maximizedSessionId !== undefined && maximizedSessionId !== sessionId
-          ? { maximizedSessionId }
-          : {}),
-      };
-    }
-    return next;
-  });
+  return panes.map((pane) => removeSessionFromPane(pane, sessionId));
 }
 
 /** Drop every deleted session (a removed workspace's members) from panes. */
 export function removeSessionsFromPanes(panes: readonly Pane[], removedIds: ReadonlySet<string>): Pane[] {
-  return panes.map((p) => ({
-    ...p,
-    sessionIds: p.sessionIds.filter((id) => !removedIds.has(id)),
-    ...(p.settings?.slots
-      ? {
-          settings: {
-            ...p.settings,
-            slots: p.settings.slots.map((id) => (id && removedIds.has(id) ? null : id)),
-          },
-        }
-      : {}),
-  }));
+  return panes.map((pane) => removeSessionsFromPane(pane, removedIds));
 }
 
 /** Replace the matching row or append it (used for panes/workspaces). */

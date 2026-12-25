@@ -4,8 +4,8 @@
  * bridge into the full Agents inspector.
  */
 
-import { errorMessage } from '@dirijen/protocol';
 import type { CoordMessageDto } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import {
   type AgentAvatarExpression,
   Button,
@@ -25,6 +25,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { createKeyboardPort, type KeyboardPort } from '../../thread/keyboard-port.ts';
 import { coordinationErrorCopy } from '../coordination-target-errors.ts';
 import { CrewCreature } from './crew-creature.tsx';
 import type { CrewMotion, CrewReplyPayload } from './crew-shared.ts';
@@ -91,6 +92,7 @@ export interface CrewGlanceCardProps {
   readonly onResponded: (participantId: string) => void;
   readonly onOpenChat: (sessionId: string) => void;
   readonly onOpenDetails: (participantId: string) => void;
+  readonly keyboard?: KeyboardPort | undefined;
 }
 
 function formatPeerList(names: readonly string[]): string {
@@ -113,6 +115,7 @@ export function CrewGlanceCard({
   onResponded,
   onOpenChat,
   onOpenDetails,
+  keyboard,
 }: CrewGlanceCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [replyOpen, setReplyOpen] = useState(false);
@@ -124,7 +127,8 @@ export function CrewGlanceCard({
 
   useEffect(() => {
     if (pager === undefined || pager.total <= 1) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+    const keyboardPort = keyboard ?? createKeyboardPort();
+    return keyboardPort.bindKeydown((event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const target = event.target;
       const card = cardRef.current;
@@ -141,10 +145,8 @@ export function CrewGlanceCard({
       event.preventDefault();
       if (event.key === 'ArrowLeft') pager.onPrev();
       else pager.onNext();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pager]);
+    });
+  }, [keyboard, pager]);
 
   const pending = view.pendingAsk;
   const message = pending?.message;
@@ -163,7 +165,7 @@ export function CrewGlanceCard({
       setReplyOpen(false);
       onResponded(view.id);
     } catch (caught) {
-      const raw = errorMessage(caught);
+      const raw = describeError(caught);
       if (/already (answered|resolved)|\bINVALID_STATE\b/i.test(raw)) {
         setError('Already answered — refreshed.');
         onResponded(view.id);

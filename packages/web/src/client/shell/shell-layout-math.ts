@@ -3,19 +3,25 @@
  *
  * Persisted fractions are clamped per panel; the main panel gets the remainder
  * with a 20% floor. Keyboard steps also clamp against the space the main panel
- * can donate, keeping the sum invariant.
+ * can donate, keeping the sum invariant. Bounds come from the shared client
+ * runtime config so the shell template's pointer-resize limits cannot drift.
  */
 import { clamp } from '@dirijen/web-sdk';
-import type { ShellLayout } from '@dirijen/web-sdk/client';
+import {
+  SHELL_LAYOUT_BOUNDS,
+  SHELL_LAYOUT_DEFAULT_SIZES,
+  SHELL_LAYOUT_PANEL_IDS,
+  type ShellLayout,
+} from '@dirijen/web-sdk/client';
 
-export const PANEL_IDS = { sessions: 'sessions', main: 'main', detail: 'detail' } as const;
-export const DEFAULT_SIZES = { sessions: 20, detail: 38 } as const;
+export const PANEL_IDS = SHELL_LAYOUT_PANEL_IDS;
+export const DEFAULT_SIZES = SHELL_LAYOUT_DEFAULT_SIZES;
 
-export const SESSIONS_MIN = 14;
-export const SESSIONS_MAX = 34;
-export const DETAIL_MIN = 20;
-export const DETAIL_MAX = 72;
-export const MAIN_MIN = 20;
+export const SESSIONS_MIN = SHELL_LAYOUT_BOUNDS.sessions.min;
+export const SESSIONS_MAX = SHELL_LAYOUT_BOUNDS.sessions.max;
+export const DETAIL_MIN = SHELL_LAYOUT_BOUNDS.detail.min;
+export const DETAIL_MAX = SHELL_LAYOUT_BOUNDS.detail.max;
+export const MAIN_MIN = SHELL_LAYOUT_BOUNDS.main.min;
 
 /** Resolve persisted split fractions into a full requested layout for the current visible panels. */
 export function resolveGroupLayout(

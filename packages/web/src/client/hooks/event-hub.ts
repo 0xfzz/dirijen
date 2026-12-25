@@ -1,6 +1,6 @@
 import type { StreamItem } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { EventsApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -28,10 +28,6 @@ export interface EventHub {
 }
 
 const MAX_RECENT_EVENTS = 300;
-
-function describe(error: unknown): string {
-  return errorMessage(error);
-}
 
 export function createEventHub(client: EventsApi): EventHub {
   const listeners = new Set<(item: StreamItem) => void>();
@@ -67,7 +63,7 @@ export function createEventHub(client: EventsApi): EventHub {
   const stream = client.events({
     backfill: false,
     onOpen: () => notifyStatus({ connected: true, error: null }),
-    onError: (error) => notifyStatus({ connected: false, error: describe(error) }),
+    onError: (error) => notifyStatus({ connected: false, error: describeError(error) }),
     onItem: (item) => {
       if (item.seq > current.lastSeq) current = { ...current, lastSeq: item.seq };
       pushRecent(item);

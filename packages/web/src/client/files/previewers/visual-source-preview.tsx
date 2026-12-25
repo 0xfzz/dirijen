@@ -3,6 +3,7 @@ import { SegmentedControl } from '@dirijen/web-sdk/ui';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { UnifiedDiffTable } from '@/git/diff-tables.tsx';
 import { parseGitPatches } from '@/git/patch-parser.ts';
+import { splitTextLines } from '@/lib/text-lines.ts';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import { Markdown } from '@/transcript/markdown.tsx';
 import { CodePreview } from '../code-preview.tsx';
@@ -194,7 +195,7 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
           {parsed.map(({ cell, key, labelNumber }) => {
             const source = joinNotebookField(cell.source);
             const cellType = cell.cell_type ?? 'code';
-            const lines = source.split('\n').map((line, n) => ({ line, key: `${key}-l${n}` }));
+            const lines = splitTextLines(source).map((line, n) => ({ line, key: `${key}-l${n}` }));
             const outputs: readonly { readonly out: NotebookOutput; readonly key: string }[] = Array.isArray(
               cell.outputs,
             )

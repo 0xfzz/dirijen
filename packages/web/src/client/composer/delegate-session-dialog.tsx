@@ -1,6 +1,6 @@
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { CoordinationApi, CoordParticipantDto, SessionApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
@@ -144,7 +144,7 @@ function DelegateSessionPanel({
       setQuery('');
       setActiveIndex(0);
     },
-    formatError: (caught) => errorMessage(caught, 'Could not load sessions.'),
+    formatError: (caught) => describeError(caught, 'Could not load sessions.'),
     load: async () => {
       const loadSessions: Promise<readonly Session[]> =
         client.sessions !== undefined ? client.sessions({ archived: false }) : Promise.resolve([]);

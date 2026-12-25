@@ -16,10 +16,10 @@ import { useEffect, useRef } from 'react';
 import { useCoordinationLineage } from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useApp } from '../hooks/app-context.tsx';
-import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
 import { InspectorPanelTemplate } from '../templates/index.ts';
 import { useThreadMessages } from '../thread/thread-snapshot-store.ts';
 import type { RightPanelId } from './panel-pins.ts';
+import { subscribePanelSignals } from './panel-signals.ts';
 import { type InspectorPanelRegistry, useInspectorPanelRegistry } from './registry.tsx';
 
 export type InspectorTab = RightPanelId;
@@ -79,18 +79,13 @@ export function DetailPanel({
     activeTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTab]);
 
-  useEffect(() => {
-    const unsubFile = openFileSignal.subscribe(() => {
-      onSelectTab?.('files');
-    });
-    const unsubGit = openGitDiffSignal.subscribe(() => {
-      onSelectTab?.('git');
-    });
-    return () => {
-      unsubFile();
-      unsubGit();
-    };
-  }, [onSelectTab]);
+  useEffect(
+    () =>
+      subscribePanelSignals(registry.plugins, (panelId) => {
+        onSelectTab?.(panelId as InspectorTab);
+      }),
+    [onSelectTab, registry],
+  );
 
   const waiting = session === undefined ? [] : pending.filter((request) => request.sessionId === session.id);
 

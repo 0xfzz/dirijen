@@ -1,4 +1,8 @@
 import { clamp, type Message } from '@dirijen/web-sdk';
+import { FALLBACK_VIEWPORT_HEIGHT_PX } from '../lib/ui-geometry.ts';
+import { estimateBlockHeight } from '../transcript/block-metadata.ts';
+
+export { FALLBACK_VIEWPORT_HEIGHT_PX };
 
 /**
  * Measured bidirectional windowing for long transcripts (roadmap 1.4.1),
@@ -31,11 +35,8 @@ export const VIRTUAL_TRANSCRIPT_OVERSCAN = 8;
 /** Gap carried by every virtual row wrapper (`mb-6`). */
 export const ROW_GAP_PX = 24;
 
-const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
 const MIN_MESSAGE_HEIGHT_PX = 56;
 const MAX_MESSAGE_HEIGHT_PX = 1600;
-const CHARS_PER_LINE = 85;
-const TEXT_LINE_PX = 21;
 
 export interface ComputeWindowInput {
   readonly count: number;
@@ -119,44 +120,6 @@ export function indexAtOffset(heights: readonly number[], offset: number): numbe
   if (count === 0) return 0;
   const target = Number.isFinite(offset) ? Math.max(0, offset) : Number.POSITIVE_INFINITY;
   return indexAtOffsetViaPrefixes(prefixOffsets(heights), target, count);
-}
-
-function estimatedLines(text: string): number {
-  if (text.length === 0) return 0;
-  let lines = 0;
-  for (const segment of text.split('\n')) {
-    lines += Math.max(1, Math.ceil(segment.length / CHARS_PER_LINE));
-  }
-  return lines;
-}
-
-function estimateBlockHeight(block: Message['blocks'][number]): number {
-  switch (block.type) {
-    case 'text':
-    case 'thinking':
-      return estimatedLines(block.text) * TEXT_LINE_PX + 6;
-    case 'tool_call':
-      return 64 + Math.min(480, estimatedLines(block.output ?? '') * 18);
-    case 'diff':
-      return 72 + Math.min(640, estimatedLines(block.unified ?? '') * 18);
-    case 'task':
-      return 56 + Math.min(480, estimatedLines(block.output ?? '') * 18);
-    case 'plan':
-      return 36 + block.steps.length * 20;
-    case 'attention':
-      return 88 + Math.min(320, estimatedLines(block.detail ?? '') * TEXT_LINE_PX);
-    case 'notice':
-    case 'error':
-      return 40 + estimatedLines(block.message) * TEXT_LINE_PX;
-    case 'retry':
-      return 40 + estimatedLines(block.reason) * TEXT_LINE_PX;
-    case 'usage':
-    case 'compaction':
-    case 'subagent':
-      return 40;
-    default:
-      return 48;
-  }
 }
 
 /**

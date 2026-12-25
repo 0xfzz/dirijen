@@ -307,8 +307,9 @@ test('form card: required booleans accept false and the raw JSON fallback expose
     null,
     'a required boolean field submits cleanly when false',
   );
+  const descriptorSource = readSource('display/form-field-descriptors.ts');
+  assert.ok(descriptorSource.includes('requireTrueBoolean: false'));
   const source = readSource('attention/form-card.tsx');
-  assert.ok(source.includes('requireTrueBoolean: false'));
   assert.ok(source.includes('View expected schema'));
   assert.ok(source.includes('placeholder="Select an option…"'));
   assert.ok(!source.includes('(choose…)'));
@@ -491,10 +492,12 @@ test('plan step parsing only treats genuinely list-like details as steps', () =>
 
 test('inspector waiting rows use kind labels and jump to the live card', () => {
   const source = readSource('panels/overview-panel.tsx');
+  const focusSource = readSource('panels/attention-focus.ts');
   assert.ok(source.includes('border-warning-border'));
   assert.ok(source.includes('kindLabel(request.kind)'));
-  assert.ok(source.includes('data-attention-id='));
-  assert.ok(source.includes('scrollIntoView'));
+  assert.ok(source.includes('focusAttention(request.id)'));
+  assert.ok(focusSource.includes('data-attention-id='));
+  assert.ok(focusSource.includes('scrollIntoView'));
   assert.ok(!source.includes('>{request.kind}<'));
 });
 

@@ -19,10 +19,12 @@ import { CheckCircle, CircleNotch, Clock, XCircle } from '@phosphor-icons/react'
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel } from '../attention/card-shell.tsx';
+import { AttentionClockProvider } from '../attention/clock.tsx';
 import { AttentionCard } from '../attention/dispatcher.tsx';
 import { type AnswerIntent, encodeIntent, outcomeSummary } from '../attention/encoding.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
 import type { AttentionRequestView } from '../attention/types.ts';
+import type { NowScheduler } from './use-now.ts';
 
 type AttentionBlock = Extract<Block, { type: 'attention' }>;
 
@@ -42,7 +44,13 @@ export interface AttentionSlot {
 
 const AttentionSlotContext = createContext<AttentionSlot | null>(null);
 
-export function AttentionSlotProvider({ slot, children }: { slot: AttentionSlot; children: ReactNode }) {
+export function AttentionSlotProvider({
+  slot,
+  children,
+}: {
+  slot: AttentionSlot;
+  children?: ReactNode | undefined;
+}) {
   return <AttentionSlotContext.Provider value={slot}>{children}</AttentionSlotContext.Provider>;
 }
 
@@ -121,7 +129,18 @@ function GoneCard({ block, note }: { block: AttentionBlock; note: string }) {
   );
 }
 
-export function AttentionInline({ block }: { block: AttentionBlock }) {
+export interface AttentionInlineProps {
+  readonly block: AttentionBlock;
+  /** Host-supplied fixed clock value; disables the live countdown ticker. */
+  readonly now?: number | undefined;
+  /** Injected clock for the card countdown. */
+  readonly clock?: (() => number) | undefined;
+  /** Injected timer scheduler for tests/embedding. */
+  readonly scheduler?: NowScheduler | undefined;
+  readonly intervalMs?: number | undefined;
+}
+
+export function AttentionInline({ block, now, clock, scheduler, intervalMs }: AttentionInlineProps) {
   const slot = useAttentionSlot();
   const view = slot?.lookup(block.requestId);
   const [busy, setBusy] = useState(false);
@@ -174,15 +193,23 @@ export function AttentionInline({ block }: { block: AttentionBlock }) {
         className={cn('transition-opacity', busy ? 'pointer-events-none opacity-70' : '')}
         aria-busy={busy}
       >
-        <AttentionCard
-          key={`${view.id}:${view.generation}`}
-          request={view}
-          capabilities={view.capabilities}
-          busy={busy}
-          answer={(intent) => {
-            void send(intent);
-          }}
-        />
+        <AttentionClockProvider
+          expiresAt={view.expiresAt}
+          {...(now !== undefined ? { now } : {})}
+          {...(clock !== undefined ? { clock } : {})}
+          {...(scheduler !== undefined ? { scheduler } : {})}
+          {...(intervalMs !== undefined ? { intervalMs } : {})}
+        >
+          <AttentionCard
+            key={`${view.id}:${view.generation}`}
+            request={view}
+            capabilities={view.capabilities}
+            busy={busy}
+            answer={(intent) => {
+              void send(intent);
+            }}
+          />
+        </AttentionClockProvider>
       </div>
       {feedback === null ? null : <FeedbackBanner feedback={feedback} />}
     </div>

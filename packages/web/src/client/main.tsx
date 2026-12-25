@@ -6,23 +6,21 @@
  * the workspace shell once signed in.
  */
 
-import {
-  createClient,
-  createClientPluginSdk,
-  overlayPageExtensionPoint,
-  type WireClient,
-} from '@dirijen/web-sdk/client';
+import { createClient, createClientPluginSdk, type WireClient } from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
-import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import {
+  ClientRuntimeProvider,
+  renderWithPluginSdk,
+  useExtensionContributions,
+} from '@dirijen/web-sdk/client/plugins/react';
 import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
 import { Overridable, PluginErrorBoundary, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LoginScreen } from './auth/login-screen.tsx';
-import { defaultDisplayAdapter } from './display/adapter.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
+import { hostClientRuntime as runtime } from './lib/client-runtime.ts';
 import {
   clearShellOfflineCache,
   clearShellOfflineCaches,
@@ -34,69 +32,28 @@ import {
 } from './lib/offline-cache.ts';
 import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
+import { ensureBuiltinOverlayPages } from './router/builtin-overlay-pages.tsx';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { Shell } from './shell.tsx';
+import { lazyBuiltinSidebarViewRenderers } from './sidebar/builtin-view-renderers-lazy.tsx';
 import { ensureBuiltinSidebarViews } from './sidebar/builtin-views.ts';
+import { initAnimations } from './theme/animations.ts';
 import { initTheme } from './theme/index.ts';
 
-const LazyGalleryPage = lazy(() =>
-  import('./gallery/gallery-page.tsx').then((mod) => ({ default: mod.GalleryPage })),
-);
-const LazyPluginsManagerPage = lazy(() =>
-  import('./plugins/manager-page.tsx').then((mod) => ({ default: mod.PluginsManagerPage })),
+const LazyLoginScreen = lazy(() =>
+  import('./auth/login-screen.tsx').then((mod) => ({ default: mod.LoginScreen })),
 );
 
 const ICON_CONTEXT_VALUE = { weight: 'regular' } as const;
 
 type AuthPhase = 'checking' | 'login' | 'ready';
 
-let builtinPagesRegistered = false;
-function ensureBuiltinOverlayPages(): void {
-  if (builtinPagesRegistered) return;
-  builtinPagesRegistered = true;
-  overlayPageExtensionPoint.contribute({
-    id: 'gallery',
-    pluginId: 'host',
-    layer: 'builtin',
-    priority: 0,
-    order: 10,
-    spec: {
-      id: 'gallery',
-      path: '/gallery',
-      aliases: ['/__ui-gallery'],
-      legacyKind: 'gallery',
-      render: ({ onBack }) => (
-        <Suspense fallback={null}>
-          <LazyGalleryPage onBack={onBack} />
-        </Suspense>
-      ),
-    },
-  });
-  overlayPageExtensionPoint.contribute({
-    id: 'plugins',
-    pluginId: 'host',
-    layer: 'builtin',
-    priority: 0,
-    order: 20,
-    spec: {
-      id: 'plugins',
-      path: '/plugins',
-      legacyKind: 'plugins',
-      render: ({ onBack }) => (
-        <Suspense fallback={null}>
-          <LazyPluginsManagerPage onBack={onBack} />
-        </Suspense>
-      ),
-    },
-  });
-}
-
-ensureBuiltinOverlayPages();
-ensureBuiltinSidebarViews();
+ensureBuiltinOverlayPages(runtime.extensions.points.overlayPage);
+ensureBuiltinSidebarViews(lazyBuiltinSidebarViewRenderers);
 
 function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
-  const contribution = overlayPageExtensionPoint.find(pageId);
+  const contribution = runtime.extensions.points.overlayPage.find(pageId);
   const overridableId = `page.${pageId}`;
   return (
     <Overridable
@@ -172,7 +129,7 @@ function App() {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [events, setEvents] = useState<EventHub | null>(null);
 
-  const overlayPageContributions = useExtensionContributions(overlayPageExtensionPoint);
+  const overlayPageContributions = useExtensionContributions(runtime.extensions.points.overlayPage);
   void overlayPageContributions;
   const { route } = useRoute();
   // Gallery and plugin pages are overlays: remember the pane or conversation that
@@ -201,6 +158,15 @@ function App() {
       setAuthPhase('login');
     };
   }, []);
+
+  // Attach the authenticated transport to the root runtime without replacing
+  // the runtime/context (plugin registrations survive re-auth transitions).
+  useEffect(() => {
+    runtime.transport.setClient(client);
+    return () => {
+      runtime.transport.setClient(null);
+    };
+  }, [client]);
 
   useEffect(() => {
     let active = true;
@@ -247,8 +213,10 @@ function App() {
       return;
     }
     const hub = createEventHub(client);
+    runtime.transport.setEvents(hub);
     setEvents(hub);
     return () => {
+      runtime.transport.setEvents(null);
       hub.close();
     };
   }, [authPhase, client]);
@@ -257,19 +225,18 @@ function App() {
     if (authPhase !== 'ready' || events === null) return;
     const sdkFactory = (pluginId: string, entry?: PluginBootstrapEntry) =>
       createClientPluginSdk({
-        displayAdapter: defaultDisplayAdapter,
+        runtime,
         pluginId,
         ...(entry?.layer !== undefined ? { layer: entry.layer } : {}),
-        client,
-        events,
       });
-    const stopSync = startPluginLifecycleSync({ client, events, sdkFactory });
+    const stopSync = startPluginLifecycleSync({ client, events, sdkFactory, runtime });
     // Plugins bootstrap concurrently with the shell's own boot data fetch
     // (not gated in front of first paint): plugin contributions appear as
     // soon as they register, saving a serial boot RTT.
     void bootstrapPlugins({
       client,
       sdkFactory,
+      runtime,
     }).catch(() => {});
     return () => {
       stopSync();
@@ -311,6 +278,7 @@ function App() {
   // The theme module owns `.dark`; prepaint script already applied it before CSS.
   useEffect(() => {
     initTheme();
+    initAnimations();
   }, []);
 
   useVisualViewportSync();
@@ -318,78 +286,72 @@ function App() {
   const activePageId = pageIdOfRoute(route);
 
   return (
-    <IconContext.Provider value={ICON_CONTEXT_VALUE}>
-      <TooltipProvider delayDuration={350}>
-        <ToastProvider>
-          {authPhase === 'login' ? (
-            <Overridable
-              id="app.login"
-              fallback={() => (
-                <LoginScreen
-                  authApi={client}
-                  sessionExpired={sessionExpired}
-                  onAuthenticated={handleAuthenticated}
-                />
-              )}
-            />
-          ) : authPhase === 'checking' || events === null ? (
-            <div
-              data-slot="auth-booting"
-              className="flex min-h-dvh items-center justify-center gap-2 bg-background pt-[env(safe-area-inset-top)] text-ui-sm text-muted-foreground"
-            >
-              <span
-                className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
-                aria-hidden="true"
-              />
-              <span>Checking session…</span>
-            </div>
-          ) : (
-            <AppProvider services={{ client, events }}>
+    <ClientRuntimeProvider runtime={runtime}>
+      <IconContext.Provider value={ICON_CONTEXT_VALUE}>
+        <TooltipProvider delayDuration={350}>
+          <ToastProvider>
+            {authPhase === 'login' ? (
               <Overridable
-                id="app.root"
+                id="app.login"
                 fallback={() => (
-                  <>
-                    <Slot
-                      id="nav.pages"
-                      context={{
-                        selectedId: route.kind === 'session' ? route.sessionId : null,
-                        route,
-                        pluginsOpen: activePageId === 'plugins',
-                        galleryOpen: activePageId === 'gallery',
-                        openPlugins,
-                        openGallery,
-                        onSelect,
-                      }}
+                  <Suspense fallback={null}>
+                    <LazyLoginScreen
+                      authApi={client}
+                      sessionExpired={sessionExpired}
+                      onAuthenticated={handleAuthenticated}
                     />
-                    {route.kind === 'plugins' ? (
-                      <Shell
-                        route={route}
-                        onSelect={onSelect}
-                        onOpenPlugins={openPlugins}
-                        onOpenGallery={openGallery}
-                        onLogout={authEnabled ? handleLogout : undefined}
-                        initialSettingsTab="plugins"
-                        onCloseSettings={closeOverlay}
-                      />
-                    ) : activePageId !== null ? (
-                      renderOverlayPage(activePageId, closeOverlay)
-                    ) : (
-                      <Shell
-                        route={route}
-                        onSelect={onSelect}
-                        onOpenPlugins={openPlugins}
-                        onOpenGallery={openGallery}
-                        onLogout={authEnabled ? handleLogout : undefined}
-                      />
-                    )}
-                  </>
+                  </Suspense>
                 )}
               />
-            </AppProvider>
-          )}
-        </ToastProvider>
-      </TooltipProvider>
-    </IconContext.Provider>
+            ) : authPhase === 'checking' || events === null ? (
+              <div
+                data-slot="auth-booting"
+                className="flex min-h-dvh items-center justify-center gap-2 bg-background pt-[env(safe-area-inset-top)] text-ui-sm text-muted-foreground"
+              >
+                <span
+                  className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
+                  aria-hidden="true"
+                />
+                <span>Checking session…</span>
+              </div>
+            ) : (
+              <AppProvider services={{ client, events }}>
+                <Overridable
+                  id="app.root"
+                  fallback={() => (
+                    <>
+                      <Slot
+                        id="nav.pages"
+                        context={{
+                          selectedId: route.kind === 'session' ? route.sessionId : null,
+                          route,
+                          pluginsOpen: activePageId === 'plugins',
+                          galleryOpen: activePageId === 'gallery',
+                          openPlugins,
+                          openGallery,
+                          onSelect,
+                        }}
+                      />
+                      {activePageId !== null ? (
+                        renderOverlayPage(activePageId, closeOverlay)
+                      ) : (
+                        <Shell
+                          route={route}
+                          onSelect={onSelect}
+                          onOpenPlugins={openPlugins}
+                          onOpenGallery={openGallery}
+                          onLogout={authEnabled ? handleLogout : undefined}
+                        />
+                      )}
+                    </>
+                  )}
+                />
+              </AppProvider>
+            )}
+          </ToastProvider>
+        </TooltipProvider>
+      </IconContext.Provider>
+    </ClientRuntimeProvider>
   );
 }
 

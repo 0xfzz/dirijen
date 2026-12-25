@@ -3,8 +3,10 @@ import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk
 import { PluginErrorBoundary, ScrollArea, Skeleton } from '@dirijen/web-sdk/ui';
 import { FolderOpen, GitDiff, Info, SlidersHorizontal, Terminal, UsersThree } from '@phosphor-icons/react';
 import { lazy, Suspense, useMemo } from 'react';
+import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 import { getRightPanelMeta, RIGHT_PANELS, type RightPanelId } from './panel-pins.ts';
+import { readPanelSignalSources } from './panel-signals.ts';
 import {
   createInspectorPanelRegistry,
   type InspectorPanelPlugin,
@@ -42,6 +44,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
       className: 'inline-flex',
       compactClassName: 'hidden @[420px]/thread:inline-flex',
     },
+    signalTargets: [openFileSignal],
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
     renderBody: ({ session }) => (
       <Suspense fallback={INSPECTOR_LOADING}>
@@ -57,6 +60,7 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
       className: 'inline-flex',
       compactClassName: 'hidden @[480px]/thread:inline-flex',
     },
+    signalTargets: [openGitDiffSignal],
     renderIcon: (size) => <GitDiff size={size} aria-hidden="true" />,
     renderBody: ({ session, open }) => (
       <Suspense fallback={INSPECTOR_LOADING}>
@@ -137,6 +141,7 @@ function ensureBuiltinInspectorPanels(): void {
       sessionOnly: panel.sessionOnly,
       ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
       ...(panel.pin !== undefined ? { pin: panel.pin } : {}),
+      ...(panel.signalTargets !== undefined ? { signalTargets: panel.signalTargets } : {}),
       ariaLabel: panel.ariaLabel,
       ...(panel.activeAriaLabel !== undefined ? { activeAriaLabel: panel.activeAriaLabel } : {}),
       order: index,
@@ -173,6 +178,9 @@ export function useInspectorPanelRegistry(): InspectorPanelRegistry<RightPanelId
       const builtin = builtinPanelsBySpec.get(contribution.spec);
       if (builtin !== undefined) return builtin;
       const panel = contribution.spec;
+      const signalTargets = readPanelSignalSources(
+        (panel as { readonly signalTargets?: unknown }).signalTargets,
+      );
       return {
         id: panel.id,
         title: panel.title,
@@ -181,6 +189,7 @@ export function useInspectorPanelRegistry(): InspectorPanelRegistry<RightPanelId
         ariaLabel: panel.ariaLabel ?? panel.title,
         ...(panel.activeAriaLabel !== undefined ? { activeAriaLabel: panel.activeAriaLabel } : {}),
         ...(panel.wide !== undefined ? { wide: panel.wide } : {}),
+        ...(signalTargets !== undefined ? { signalTargets } : {}),
         ...(panel.badgeCount !== undefined ? { badgeCount: panel.badgeCount } : {}),
         renderIcon: panel.renderIcon,
         renderBody: (ctx) => (

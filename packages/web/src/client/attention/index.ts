@@ -27,6 +27,7 @@ export {
   useExpiryCountdown,
   useNow,
 } from './card-shell.tsx';
+export { AttentionClockProvider, type AttentionClockProviderProps } from './clock.tsx';
 export { AttentionCard, type AttentionCardProps } from './dispatcher.tsx';
 export type { AnswerIntent, OutcomeLabelContext } from './encoding.ts';
 export {

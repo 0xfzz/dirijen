@@ -1,12 +1,14 @@
-import { errorMessage, MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
+import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Alert, AlertDescription, Badge, SearchInput } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
 
+import { type FileFetchPort, useFileFetchPort } from './fetch-port.tsx';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
+import { usePreviewRequest } from './use-preview-request.ts';
 import { useZoomScale, ZoomToolbarControls, zoomStyleForScale } from './zoom.tsx';
 
 export interface ArchivePreviewProps {
@@ -14,46 +16,39 @@ export interface ArchivePreviewProps {
   readonly url: string;
   readonly downloadUrl: string;
   readonly mentionLabel: string;
+  readonly fetchPort?: FileFetchPort | undefined;
 }
 
 /**
  * Lightweight, light-DOM archive contents viewer for `.zip`, `.tar`, `.tar.gz`, `.tgz`, and `.gz`.
  */
-export function ArchivePreview({ file, url, downloadUrl, mentionLabel }: ArchivePreviewProps) {
-  const [archive, setArchive] = useState<ParsedArchive | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function ArchivePreview({
+  file,
+  url,
+  downloadUrl,
+  mentionLabel,
+  fetchPort: explicitFetchPort,
+}: ArchivePreviewProps) {
+  const fetchPort = useFileFetchPort(explicitFetchPort);
   const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const zoom = useZoomScale({ containerRef });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setArchive(null);
-    setError(null);
-
-    if (file.size !== undefined && file.size > MAX_ARCHIVE_FETCH_BYTES) {
-      setError(
-        `Archive exceeds ${formatFileSize(MAX_ARCHIVE_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline inspection limit.`,
-      );
-      return () => controller.abort();
-    }
-
-    void fetch(url, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buf = await res.arrayBuffer();
-        const parsed = await readArchiveEntries(file.name, new Uint8Array(buf));
-        if (!controller.signal.aborted) {
-          setArchive(parsed);
-        }
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(errorMessage(err, 'Failed to inspect archive.'));
-      });
-
-    return () => controller.abort();
-  }, [file.name, file.size, url]);
+  const { data: archive, error } = usePreviewRequest<ParsedArchive>({
+    deps: [fetchPort, file.name, file.size, url],
+    errorFallback: 'Failed to inspect archive.',
+    load: async (signal) => {
+      if (file.size !== undefined && file.size > MAX_ARCHIVE_FETCH_BYTES) {
+        throw new Error(
+          `Archive exceeds ${formatFileSize(MAX_ARCHIVE_FETCH_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline inspection limit.`,
+        );
+      }
+      const res = await fetchPort.load({ url, signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      return readArchiveEntries(file.name, new Uint8Array(buf));
+    },
+  });
 
   const filteredEntries = useMemo(() => {
     if (!archive) return [];

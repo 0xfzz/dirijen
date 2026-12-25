@@ -1,3 +1,8 @@
+/**
+ * @deprecated Legacy vendor payload change extractors for logs/blocks without
+ * canonical `ToolActivity.changes`; kept registered for old transcripts and
+ * plugin `changeExtractor` compatibility.
+ */
 import { type PluginChangeExtractor, registerChangeExtractor } from '@dirijen/web-sdk/client';
 import {
   EDIT_TOOL_NAMES,

@@ -6,6 +6,7 @@ import type {
   WorkspacePane,
   WorkspacePaneSettings,
 } from '@dirijen/web-sdk';
+import { MAX_OPEN_PANES } from '../lib/pane-membership.ts';
 import {
   allPaneTemplates,
   BUILTIN_PANE_TEMPLATES,
@@ -19,7 +20,7 @@ import {
   templateOptionsForCount,
 } from './pane-template-registry.ts';
 
-export const MAX_OPEN_PANES = 4;
+export { MAX_OPEN_PANES };
 export const MOBILE_MAX_VISIBLE_PANES = 1;
 
 export type PaneTemplateMeta = PaneTemplateSpec;

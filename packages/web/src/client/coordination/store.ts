@@ -4,11 +4,9 @@
  * coalesced snapshot refresh for materialized fields.
  */
 
-import { errorMessage } from '@dirijen/protocol';
-import { channelAddress, channelSlug, isChannelAddress, type PluginStreamItem } from '@dirijen/web-sdk';
+import { channelAddress, type PluginStreamItem } from '@dirijen/web-sdk';
 import type {
   CoordCapsDto,
-  CoordChannelSummaryDto,
   CoordIntegrateResultDto,
   CoordinationApi,
   CoordinationRunSnapshot,
@@ -19,10 +17,21 @@ import type {
   CoordStateEntryDto,
   CoordWorkspaceDiffDto,
 } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
+import { COORD_REFRESH_DEBOUNCE_MS, COORDINATION_PLUGIN_ID } from './constants.ts';
+import type { CoordinationEventBridge } from './event-bridge.ts';
+import { isPendingMessage } from './selectors.ts';
+
+export { COORD_REFRESH_DEBOUNCE_MS } from './constants.ts';
+export {
+  selectChannels,
+  selectChildrenByParent,
+  selectParticipantEvents,
+  selectPendingInbox,
+} from './selectors.ts';
 
 export const MAX_COORDINATION_EVENTS = 500;
 export const MAX_LOADED_EVENTS = 1_000;
-export const COORD_REFRESH_DEBOUNCE_MS = 200;
 
 export interface CoordinationRunState {
   readonly sessionId: string;
@@ -87,11 +96,7 @@ export function createInitialCoordinationRunState(
 }
 
 function countPendingAnswers(messages: readonly CoordMessageDto[]): number {
-  return messages.filter(
-    (message) =>
-      (message.kind === 'question' || message.kind === 'escalation') &&
-      (message.status === 'pending' || message.status === 'delivered'),
-  ).length;
+  return messages.filter(isPendingMessage).length;
 }
 
 function sortEvents(events: readonly CoordJournalEventDto[]): CoordJournalEventDto[] {
@@ -177,7 +182,7 @@ export function applyCoordinationEvent(
 }
 
 export function parseCoordinationPluginEvent(item: PluginStreamItem): CoordJournalEventDto | null {
-  if (item.pluginId !== 'coordination') return null;
+  if (item.pluginId !== COORDINATION_PLUGIN_ID) return null;
   const data = item.event.data;
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
   const record = data as Record<string, unknown>;
@@ -202,75 +207,15 @@ export function parseCoordinationPluginEvent(item: PluginStreamItem): CoordJourn
   };
 }
 
-export function selectPendingInbox(state: CoordinationRunState): readonly CoordMessageDto[] {
-  return state.messages
-    .filter(
-      (message) =>
-        (message.kind === 'question' || message.kind === 'escalation') &&
-        (message.status === 'pending' || message.status === 'delivered'),
-    )
-    .sort((a, b) => a.createdAt - b.createdAt);
-}
-
-export function selectParticipantEvents(
-  state: CoordinationRunState,
-  participantId: string,
-): readonly CoordJournalEventDto[] {
-  return state.events.filter((event) => event.subjectId === participantId);
-}
-
-export function selectChildrenByParent(
-  participants: readonly CoordParticipantDto[],
-): ReadonlyMap<string | null, readonly CoordParticipantDto[]> {
-  const map = new Map<string | null, CoordParticipantDto[]>();
-  for (const participant of participants) {
-    const key = participant.parentId;
-    const list = map.get(key) ?? [];
-    list.push(participant);
-    map.set(key, list);
-  }
-  return map;
-}
-
-export function selectChannels(messages: readonly CoordMessageDto[]): readonly CoordChannelSummaryDto[] {
-  const map = new Map<
-    string,
-    { slug: string; address: string; messageCount: number; lastMessageAt: number; participants: Set<string> }
-  >();
-  for (const msg of messages) {
-    if (!isChannelAddress(msg.to)) continue;
-    const slug = channelSlug(msg.to);
-    const existing = map.get(slug);
-    if (existing === undefined) {
-      map.set(slug, {
-        slug,
-        address: msg.to,
-        messageCount: 1,
-        lastMessageAt: msg.createdAt,
-        participants: new Set([msg.from]),
-      });
-    } else {
-      existing.messageCount += 1;
-      if (msg.createdAt > existing.lastMessageAt) existing.lastMessageAt = msg.createdAt;
-      existing.participants.add(msg.from);
-    }
-  }
-  return [...map.values()]
-    .map((entry) => ({
-      slug: entry.slug,
-      address: entry.address,
-      messageCount: entry.messageCount,
-      lastMessageAt: entry.lastMessageAt,
-      participants: [...entry.participants],
-    }))
-    .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-}
-
 export interface CoordinationRunStoreOptions {
   readonly sessionId: string;
   readonly rootId?: string | undefined;
   readonly client: CoordinationRunClient;
   readonly refreshDebounceMs?: number;
+  /** Shared coordination event bridge; when given, debounced refresh uses its single schedule path. */
+  readonly bridge?: CoordinationEventBridge | undefined;
+  /** Debounce key within the shared bridge; defaults to a per-session key. */
+  readonly debounceKey?: string | undefined;
 }
 
 export class CoordinationRunStore {
@@ -278,6 +223,8 @@ export class CoordinationRunStore {
   readonly #rootId?: string | undefined;
   readonly #client: CoordinationRunClient;
   readonly #refreshDebounceMs: number;
+  readonly #bridge: CoordinationEventBridge | undefined;
+  readonly #debounceKey: string;
   readonly #listeners = new Set<() => void>();
   #state: CoordinationRunState;
   #refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -290,6 +237,8 @@ export class CoordinationRunStore {
     this.#rootId = options.rootId;
     this.#client = options.client;
     this.#refreshDebounceMs = options.refreshDebounceMs ?? COORD_REFRESH_DEBOUNCE_MS;
+    this.#bridge = options.bridge;
+    this.#debounceKey = options.debounceKey ?? `run:${options.sessionId}`;
     this.#state = createInitialCoordinationRunState(options.sessionId, { loading: true });
   }
 
@@ -312,6 +261,7 @@ export class CoordinationRunStore {
     this.#disposed = true;
     if (this.#refreshTimer !== null) clearTimeout(this.#refreshTimer);
     this.#refreshTimer = null;
+    this.#bridge?.cancelDebounced(this.#debounceKey);
     this.#listeners.clear();
   }
 
@@ -335,7 +285,7 @@ export class CoordinationRunStore {
         ...this.#state,
         loading: false,
         refreshing: false,
-        error: errorMessage(error),
+        error: describeError(error),
       });
     }
   }
@@ -352,7 +302,7 @@ export class CoordinationRunStore {
       this.#setState({
         ...this.#state,
         refreshing: false,
-        error: errorMessage(error),
+        error: describeError(error),
       });
     }
   }
@@ -378,6 +328,12 @@ export class CoordinationRunStore {
 
   scheduleRefresh(): void {
     if (this.#disposed) return;
+    if (this.#bridge !== undefined) {
+      this.#bridge.scheduleDebounced(this.#debounceKey, () => {
+        void this.#runCoalescedRefresh();
+      });
+      return;
+    }
     if (this.#refreshTimer !== null) clearTimeout(this.#refreshTimer);
     this.#refreshTimer = setTimeout(() => {
       this.#refreshTimer = null;
@@ -405,7 +361,9 @@ export class CoordinationRunStore {
 
   /** Flush any scheduled refresh immediately (tests / manual refresh). */
   async flushRefresh(): Promise<void> {
-    if (this.#refreshTimer !== null) {
+    if (this.#bridge !== undefined) {
+      this.#bridge.cancelDebounced(this.#debounceKey);
+    } else if (this.#refreshTimer !== null) {
       clearTimeout(this.#refreshTimer);
       this.#refreshTimer = null;
     }

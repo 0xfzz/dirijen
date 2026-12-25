@@ -4,7 +4,7 @@
  * Extracted from `lib/prompt-drafts.ts`: storage decode rules, newest-first
  * trimming to the cache cap, and write/delete application.
  */
-import type { PromptReference } from '@dirijen/web-sdk';
+import { isRecord, type PromptReference } from '@dirijen/web-sdk';
 
 export interface CachedDraft {
   readonly text: string;
@@ -12,15 +12,15 @@ export interface CachedDraft {
   readonly updatedAt: number;
 }
 
-export const PROMPT_DRAFT_STORAGE_KEY = 'dirijen:session-drafts';
+export { PROMPT_DRAFT_STORAGE_KEY } from './storage-keys.ts';
 export const MAX_CACHED_DRAFTS = 100;
 
 /** Decode persisted drafts, dropping malformed entries and empty drafts. */
 export function decodePromptDraftCache(raw: unknown): Map<string, CachedDraft> {
   const cache = new Map<string, CachedDraft>();
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return cache;
+  if (!isRecord(raw)) return cache;
   for (const [sessionId, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (!isRecord(entry)) continue;
     const obj = entry as { text?: unknown; references?: unknown; updatedAt?: unknown };
     if (typeof obj.text !== 'string') continue;
     const references = Array.isArray(obj.references) ? (obj.references as PromptReference[]) : [];

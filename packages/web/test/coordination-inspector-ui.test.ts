@@ -50,7 +50,7 @@ const WORKSPACE: CoordWorkspaceDto = {
   id: 'ws_1',
   participantId: 'p_child',
   rootCwd: '/workspace/repo',
-  worktreePath: '/workspace/repo/.dirijen/worktrees/p_root/backend',
+  worktreePath: '/workspace/repo/.ansambel/worktrees/p_root/backend',
   branch: 'dirijen/coord/p_root/backend',
   baseCommit: 'abcdef1234567890',
   createdAt: 1,

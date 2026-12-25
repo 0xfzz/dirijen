@@ -2,77 +2,25 @@ import type { Block, MessagePromptReference, MessageSessionMention } from '@diri
 import type { DisplayInput } from '@dirijen/web-sdk/display';
 import { type ComponentType, memo, useMemo } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
-import { AttentionBlockView } from './attention-block.tsx';
-import { CompactionBlockView } from './compaction-block.tsx';
-import { DiffBlockView } from './diff-block.tsx';
-import { ErrorBlockView } from './error-block.tsx';
-import { NoticeBlockView } from './notice-block.tsx';
-import { PlanBlockView } from './plan-block.tsx';
-import { RetryBlockView } from './retry-block.tsx';
-import { SubagentBlockView } from './subagent-block.tsx';
-import { TaskBlockView } from './task-block.tsx';
-import { TextBlockView } from './text-block.tsx';
-import { ThinkingBlockView } from './thinking-block.tsx';
-import { ToolCallBlockView } from './tool-call-block.tsx';
+import { BLOCK_DESCRIPTORS, type BlockRendererProps, blockDescriptorForBlock } from './block-descriptors.ts';
 import { UnknownBlockView } from './unknown-block.tsx';
-import { UsageBlockView } from './usage-block.tsx';
 
-/**
- * The 13 variants of core's `Block` union, as data. Exported so a test can
- * assert every one has a renderer — the single most important property of the
- * transcript (PLAN §11, FR-6).
- */
-export const BLOCK_TYPES = [
-  'text',
-  'thinking',
-  'tool_call',
-  'diff',
-  'subagent',
-  'task',
-  'compaction',
-  'notice',
-  'retry',
-  'attention',
-  'plan',
-  'usage',
-  'error',
-] as const satisfies readonly Block['type'][];
+export { BLOCK_DESCRIPTORS, BLOCK_TYPES } from './block-descriptors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
 type BlockRendererMap = {
-  readonly [K in Block['type']]: ComponentType<{
-    block: Extract<Block, { type: K }>;
-    plain?: boolean;
-    linkedDiffs?: readonly DiffBlock[] | undefined;
-    /** The carrying message's timestamp; task blocks age themselves from it. */
-    startedAt?: number | undefined;
-    /** The session this block belongs to, for session-scoped recovery actions. */
-    sessionId?: string | undefined;
-    sessionMentions?: readonly MessageSessionMention[] | undefined;
-    promptReferences?: readonly MessagePromptReference[] | undefined;
-  }>;
+  readonly [K in Block['type']]: ComponentType<BlockRendererProps<Extract<Block, { type: K }>>>;
 };
 
-export const BLOCK_RENDERERS: BlockRendererMap = {
-  text: TextBlockView,
-  thinking: ThinkingBlockView,
-  tool_call: ToolCallBlockView,
-  diff: DiffBlockView,
-  subagent: SubagentBlockView,
-  task: TaskBlockView,
-  compaction: CompactionBlockView,
-  notice: NoticeBlockView,
-  retry: RetryBlockView,
-  attention: AttentionBlockView,
-  plan: PlanBlockView,
-  usage: UsageBlockView,
-  error: ErrorBlockView,
-};
+/** Compatibility view of the descriptor table's renderers, derived from one source. */
+export const BLOCK_RENDERERS: BlockRendererMap = Object.fromEntries(
+  Object.entries(BLOCK_DESCRIPTORS).map(([type, descriptor]) => [type, descriptor.render]),
+) as BlockRendererMap;
 
 /**
- * Render a transcript `Block` using the typed `BLOCK_RENDERERS` map, with a
- * safe fallback to `UnknownBlockView` for malformed or future payloads.
+ * Render a transcript `Block` using the descriptor table, with a safe fallback
+ * to `UnknownBlockView` for malformed or future payloads.
  *
  * This is the built-in renderer that the priority-0 `transcript.block`
  * translator delegates to, so a plugin translator registered at priority > 0
@@ -95,20 +43,11 @@ export function BuiltInBlockView({
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
 }) {
-  const Renderer = BLOCK_RENDERERS[block.type] as
-    | ComponentType<{
-        block: Block;
-        plain?: boolean;
-        linkedDiffs?: readonly DiffBlock[] | undefined;
-        startedAt?: number | undefined;
-        sessionId?: string | undefined;
-        sessionMentions?: readonly MessageSessionMention[] | undefined;
-        promptReferences?: readonly MessagePromptReference[] | undefined;
-      }>
-    | undefined;
-  if (Renderer === undefined) {
+  const descriptor = blockDescriptorForBlock(block);
+  if (descriptor === undefined) {
     return <UnknownBlockView block={block} />;
   }
+  const Renderer = descriptor.render as ComponentType<BlockRendererProps>;
   return (
     <Renderer
       block={block}

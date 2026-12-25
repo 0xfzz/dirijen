@@ -1,5 +1,6 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { Button, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { Warning } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { Markdown } from '@/transcript/markdown.tsx';
@@ -64,8 +65,8 @@ export function MarkdownPreview({
               </div>
               <p className="text-ui-md font-medium text-foreground">Large Markdown document</p>
               <p className="mt-1 text-ui-xs text-muted-foreground">
-                This file is {Math.round(text.length / 1024).toLocaleString()} KiB. Opened in virtualized
-                Source mode to avoid slowing down the browser.
+                This file is {formatFileSize(text.length, { empty: '—', preciseKb: true }) ?? '—'}. Opened in
+                virtualized Source mode to avoid slowing down the browser.
               </p>
               <div className="mt-4 flex items-center justify-center gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setMode('source')}>

@@ -1,6 +1,6 @@
 import type { QuotaWindow } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { AdapterApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 
 export interface QuotaSnapshot {
@@ -32,7 +32,7 @@ export function useQuotaSnapshot(
       if (queryClient === undefined || queryAdapterId === undefined) return Promise.resolve([]);
       return queryClient.adapterQuota(queryAdapterId);
     },
-    formatError: (caught) => errorMessage(caught, 'Unable to load quota usage.'),
+    formatError: (caught) => describeError(caught, 'Unable to load quota usage.'),
   });
 
   return { quota: resource.data, loading: resource.loading, error: resource.error, retry: resource.retry };

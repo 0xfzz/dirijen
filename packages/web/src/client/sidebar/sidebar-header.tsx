@@ -1,3 +1,4 @@
+import { APP_NAME } from '@dirijen/web-sdk';
 import {
   ActionMenuItems,
   Button,
@@ -33,7 +34,7 @@ export function SidebarHeader({
     >
       <span className="inline-flex min-w-0 flex-1 items-center gap-2 type-section-title-compact">
         <DirijenMark size={22} />
-        <span className="truncate">Dirijen</span>
+        <span className="truncate">{APP_NAME}</span>
       </span>
       {onCreate === undefined ? null : (
         <Button

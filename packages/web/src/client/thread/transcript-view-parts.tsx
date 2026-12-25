@@ -7,46 +7,68 @@ import { MessageRow } from './transcript-message-row.tsx';
 import { ROW_GAP_PX, type VirtualWindow } from './virtual-transcript.ts';
 
 export function TranscriptEarlierControls({
+  visible,
   isVirtual,
-  virtualHiddenAbove,
   hiddenCount,
   showEarlier,
   hasOlder,
   onLoadOlder,
   loadingOlder,
 }: {
+  /** Reserve the fixed slot only once a transcript exists. */
+  visible: boolean;
   isVirtual: boolean;
-  virtualHiddenAbove: number;
   hiddenCount: number;
   showEarlier: () => void;
   hasOlder: boolean;
   onLoadOlder: (() => void) | undefined;
   loadingOlder: boolean;
 }) {
+  if (!visible) return null;
+  const showEarlierButton = !isVirtual && hiddenCount > 0 && !loadingOlder;
+  const showLoadButton = (hasOlder || loadingOlder) && !showEarlierButton;
   return (
-    <>
-      {(isVirtual ? virtualHiddenAbove > 0 : hiddenCount > 0) ? (
-        <div className="flex justify-center">
-          <Button type="button" variant="outline" size="sm" onClick={showEarlier}>
-            {`Show earlier messages (${isVirtual ? virtualHiddenAbove : hiddenCount} older)`}
-          </Button>
-        </div>
+    // Fixed-height sticky slot: swapping between Show earlier / Load earlier /
+    // Loading earlier never changes message geometry or steals button focus.
+    // Virtualization already mounts earlier rows as the reader scrolls up, so
+    // the virtual transcript only exposes the real network fetch control.
+    <div
+      data-slot="transcript-earlier-controls"
+      aria-live="polite"
+      className="pointer-events-none sticky top-2 z-10 flex h-10 shrink-0 items-center justify-center"
+    >
+      {showEarlierButton ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={showEarlier}
+          className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs touch-or-compact:min-h-9"
+        >
+          {`Show earlier messages (${hiddenCount} older)`}
+        </Button>
       ) : null}
-      {hasOlder || loadingOlder ? (
-        <div className="pointer-events-none sticky top-2 z-10 flex justify-center py-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onLoadOlder}
-            disabled={loadingOlder || onLoadOlder === undefined}
-            className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs"
-          >
-            {loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}
-          </Button>
-        </div>
+      {showLoadButton ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onLoadOlder}
+          disabled={loadingOlder || onLoadOlder === undefined}
+          aria-busy={loadingOlder}
+          className="pointer-events-auto bg-background/95 shadow-elev-1 backdrop-blur-xs touch-or-compact:min-h-9"
+        >
+          {loadingOlder ? (
+            <>
+              <CircleNotch size={13} className="animate-spin" aria-hidden="true" />
+              <span>Loading earlier messages…</span>
+            </>
+          ) : (
+            'Load earlier messages'
+          )}
+        </Button>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -118,8 +140,9 @@ export function TranscriptVirtualBody({
   return (
     // Virtual body: spacers carry the unmounted rows' estimated / measured
     // heights; each mounted row wrapper carries the fixed gap (ROW_GAP_PX
-    // margin) the spacer math assumes. Rows keep memo + content-visibility
-    // inside MessageRow itself.
+    // margin) the spacer math assumes. Virtualization already windows long
+    // transcripts; rows themselves stay plain so offscreen measurements match
+    // mounted heights (content-visibility placeholders caused wheel jitter).
     <div ref={virtualBodyRef}>
       {virtualWindow.topSpacerPx > 0 ? (
         <div aria-hidden="true" data-virtual-spacer="top" style={{ height: virtualWindow.topSpacerPx }} />

@@ -167,8 +167,7 @@ export function ComposerPromptSurface({ controller }: { readonly controller: Com
           void dropSessionPayloadAt(event, caret);
         }}
         onTextAndReferencesChange={(nextText, nextCaret, survivingIds) => {
-          draftSync.commitDraftText(nextText);
-          draftSync.setCursorPos(nextCaret);
+          draftSync.commitDraftText(nextText, nextCaret);
           if (survivingIds !== undefined) {
             pruneMissingReferences(nextText, survivingIds);
           }

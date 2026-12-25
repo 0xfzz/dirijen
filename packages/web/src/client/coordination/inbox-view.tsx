@@ -31,18 +31,14 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { buildParticipantIndex } from './activity-model.ts';
+import { DEFAULT_COORD_CHANNEL_SLUG } from './constants.ts';
 import { coordinationErrorCopy } from './coordination-target-errors.ts';
 import { CoordMessageCard } from './message-card.tsx';
-import { selectChannels } from './store.ts';
+import { COORD_UPDATE_MESSAGE_KINDS } from './registry-core.ts';
+import { isPendingMessage, pendingMessages, selectChannels } from './selectors.ts';
 
 type HistoryFilter = 'all' | 'questions' | 'escalations' | 'updates' | 'channels';
-
-function isPendingMessage(message: CoordMessageDto): boolean {
-  return (
-    (message.kind === 'question' || message.kind === 'escalation') &&
-    (message.status === 'pending' || message.status === 'delivered')
-  );
-}
 
 export function InboxView({
   messages,
@@ -69,21 +65,15 @@ export function InboxView({
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [activeChannelSlug, setActiveChannelSlug] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [channelTarget, setChannelTarget] = useState('general');
+  const [channelTarget, setChannelTarget] = useState(DEFAULT_COORD_CHANNEL_SLUG);
   const [channelDraft, setChannelDraft] = useState('');
   const [channelComposerOpen, setChannelComposerOpen] = useState(false);
   const [sendingChannel, setSendingChannel] = useState(false);
   const [channelError, setChannelError] = useState<string | null>(null);
 
-  const byAddress = useMemo(
-    () => new Map(participants.map((participant) => [participant.address, participant])),
-    [participants],
-  );
+  const byAddress = useMemo(() => buildParticipantIndex(participants).byAddress, [participants]);
   const channels = useMemo(() => selectChannels(messages), [messages]);
-  const pending = useMemo(
-    () => messages.filter(isPendingMessage).sort((a, b) => a.createdAt - b.createdAt),
-    [messages],
-  );
+  const pending = useMemo(() => pendingMessages(messages), [messages]);
   useEffect(() => {
     if (historyTouched) return;
     if (pending.length === 0 && messages.length > 0) setHistoryOpen(true);
@@ -100,7 +90,7 @@ export function InboxView({
         if (filter === 'questions') return message.kind === 'question';
         if (filter === 'escalations') return message.kind === 'escalation';
         if (filter === 'updates') {
-          return ['progress', 'report', 'notice', 'instruction'].includes(message.kind);
+          return COORD_UPDATE_MESSAGE_KINDS.includes(message.kind);
         }
         return true;
       })
@@ -115,7 +105,7 @@ export function InboxView({
       .sort((a, b) => b.createdAt - a.createdAt);
   }, [activeChannelSlug, filter, messages, pending, query]);
 
-  const effectiveRoomSlug = activeChannelSlug ?? (channelTarget.trim() || 'general');
+  const effectiveRoomSlug = activeChannelSlug ?? (channelTarget.trim() || DEFAULT_COORD_CHANNEL_SLUG);
 
   const submitChannelPost = async (): Promise<void> => {
     if (onSendChannel === undefined || channelDraft.trim() === '') return;

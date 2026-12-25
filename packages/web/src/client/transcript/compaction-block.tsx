@@ -1,12 +1,12 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
 
 import type { Block } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
+import { COMPACTION_RECOVERY_MAX_TOKENS, describeError } from '@dirijen/web-sdk/client';
 import { Button, Separator } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
-import { usageNumber } from './status.ts';
+import { formatTokens } from '../lib/context-usage.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;
 
@@ -28,17 +28,20 @@ export function CompactionBlockView({
   const [recovered, setRecovered] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const parts: string[] = [];
-  if (block.tokensBefore !== undefined) parts.push(`${usageNumber(block.tokensBefore)} before`);
-  if (block.tokensAfter !== undefined) parts.push(`${usageNumber(block.tokensAfter)} after`);
+  if (block.tokensBefore !== undefined) parts.push(`${formatTokens(block.tokensBefore)} before`);
+  if (block.tokensAfter !== undefined) parts.push(`${formatTokens(block.tokensAfter)} after`);
 
   const recover = async (): Promise<void> => {
     if (app === null || sessionId === undefined) return;
     setBusy(true);
     try {
-      const view = await app.client.view(sessionId, { view: 'brief', maxTokens: 700 });
+      const view = await app.client.view(sessionId, {
+        view: 'brief',
+        maxTokens: COMPACTION_RECOVERY_MAX_TOKENS,
+      });
       setRecovered(view.markdown);
     } catch (error) {
-      setRecovered(errorMessage(error, 'Could not recover details'));
+      setRecovered(describeError(error, 'Could not recover details'));
     } finally {
       setBusy(false);
     }

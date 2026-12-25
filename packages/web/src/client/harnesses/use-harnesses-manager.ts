@@ -1,10 +1,9 @@
-import { type AdapterApi, describeError } from '@dirijen/web-sdk/client';
+import type { AdapterApi } from '@dirijen/web-sdk/client';
 import type { AdapterInstallPreview, ManagedAdapterSnapshot } from '@dirijen/web-sdk/contracts';
 import { useToast } from '@dirijen/web-sdk/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useAdapterMetaRegistry } from '../lib/harness-meta.tsx';
-import { useLocalInstallController } from '../lib/use-local-install-controller.ts';
-import { useSchemaSettingsDrafts } from '../lib/use-schema-settings-drafts.ts';
+import { useSchemaEntityManager } from '../settings/schema-entity-manager.ts';
 
 /**
  * The harness control plane, as the client sees it.
@@ -17,196 +16,118 @@ import { useSchemaSettingsDrafts } from '../lib/use-schema-settings-drafts.ts';
 export function useHarnessesManager(adaptersApi: AdapterApi) {
   const toast = useToast();
   const metaRegistry = useAdapterMetaRegistry();
-  const [harnesses, setHarnesses] = useState<readonly ManagedAdapterSnapshot[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  // Shared draft/validation store with usePluginsManager.
-  const settings = useSchemaSettingsDrafts();
-  // Stable mutator; see the plugin manager: `settings` identity changes on reset.
-  const resetSettingsDrafts = settings.reset;
-  const [savingSettingsId, setSavingSettingsId] = useState<string | null>(null);
-  const [savedSettingsId, setSavedSettingsId] = useState<string | null>(null);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const body = await adaptersApi.managedAdapters();
-      const rows = body.adapters ?? [];
-      setHarnesses(rows);
-      resetSettingsDrafts(rows);
-      metaRegistry.hydrate(
-        rows.map((row) => ({
-          id: row.id,
-          label: row.displayName,
-          iconUrls: row.iconUrls ?? row.adapterInfo?.iconUrls ?? null,
-        })),
-      );
-      setError(null);
-    } catch (caught) {
-      setError(describeError(caught));
-    } finally {
-      setLoading(false);
-    }
-  }, [adaptersApi, metaRegistry, resetSettingsDrafts]);
+  const load = useCallback(async () => {
+    const body = await adaptersApi.managedAdapters();
+    return body.adapters ?? [];
+  }, [adaptersApi]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  const onRowsLoaded = (rows: readonly ManagedAdapterSnapshot[]): void => {
+    metaRegistry.hydrate(
+      rows.map((row) => ({
+        id: row.id,
+        label: row.displayName,
+        iconUrls: row.iconUrls ?? row.adapterInfo?.iconUrls ?? null,
+      })),
+    );
+  };
 
-  const clearError = useCallback((): void => setError(null), []);
-  const handleSuccessToast = useCallback((message: string): void => toast.push(message, 'success'), [toast]);
-  const handlePreview = useCallback(
-    (source: string, overwrite: boolean) => adaptersApi.previewAdapter({ source, overwrite }),
+  const save = useCallback(
+    async (harness: ManagedAdapterSnapshot, draft: Record<string, unknown>): Promise<void> => {
+      await adaptersApi.updateAdapterSettings(harness.id, draft);
+    },
     [adaptersApi],
   );
-  const handleInstall = useCallback(
-    async (source: string, overwrite: boolean): Promise<string> => {
-      const installed = await adaptersApi.installAdapter({ source, overwrite });
-      await refresh();
-      return `Installed ${installed.adapter.displayName}.`;
-    },
-    [adaptersApi, refresh],
-  );
 
-  const installer = useLocalInstallController<AdapterInstallPreview>({
-    pathLabel: 'Harness directory or package',
-    onClearError: clearError,
-    onError: setError,
-    onPreview: handlePreview,
-    onInstall: handleInstall,
-    onSuccessToast: handleSuccessToast,
+  const manager = useSchemaEntityManager<ManagedAdapterSnapshot, AdapterInstallPreview>({
+    load,
+    onRowsLoaded,
+    save,
+    install: {
+      pathLabel: 'Harness directory or package',
+      onPreview: (source, overwrite) => adaptersApi.previewAdapter({ source, overwrite }),
+      onInstall: async (source, overwrite) => {
+        const installed = await adaptersApi.installAdapter({ source, overwrite });
+        return `Installed ${installed.adapter.displayName}.`;
+      },
+    },
   });
+  const { refresh, rows: harnesses, runEntityAction, setSettingValue } = manager;
 
   const toggle = useCallback(
     async (harness: ManagedAdapterSnapshot, enabled: boolean): Promise<void> => {
-      setBusyId(harness.id);
-      try {
+      await runEntityAction(harness.id, async () => {
         if (enabled) await adaptersApi.enableAdapter(harness.id);
         else await adaptersApi.disableAdapter(harness.id);
         await refresh();
-      } catch (caught) {
-        setError(describeError(caught));
-      } finally {
-        setBusyId(null);
-      }
+      });
     },
-    [adaptersApi, refresh],
+    [adaptersApi, refresh, runEntityAction],
   );
 
   const reload = useCallback(
     async (harness: ManagedAdapterSnapshot): Promise<void> => {
-      setBusyId(harness.id);
-      try {
+      await runEntityAction(harness.id, async () => {
         await adaptersApi.reloadAdapter(harness.id);
         await refresh();
         toast.push(`Reloaded ${harness.displayName}.`, 'success');
-      } catch (caught) {
-        setError(describeError(caught));
-      } finally {
-        setBusyId(null);
-      }
+      });
     },
-    [adaptersApi, refresh, toast],
+    [adaptersApi, refresh, runEntityAction, toast],
   );
 
   const probe = useCallback(
     async (harness: ManagedAdapterSnapshot): Promise<void> => {
-      setBusyId(harness.id);
-      try {
+      await runEntityAction(harness.id, async () => {
         await adaptersApi.probeAdapter(harness.id);
         await refresh();
-      } catch (caught) {
-        setError(describeError(caught));
-      } finally {
-        setBusyId(null);
-      }
+      });
     },
-    [adaptersApi, refresh],
-  );
-
-  const setSetting = useCallback(
-    (harnessId: string, key: string, value: unknown): void => {
-      settings.setValue(harnessId, key, value);
-      setSavedSettingsId(null);
-    },
-    [settings],
-  );
-
-  const markSettingTouched = settings.touch;
-
-  const saveSettings = useCallback(
-    async (harness: ManagedAdapterSnapshot, onInvalidField?: (fieldId: string) => void): Promise<void> => {
-      settings.markAttempted(harness.id, true);
-      // Refuse client-side first and focus the exact invalid field before PATCH.
-      const invalidKey = settings.firstInvalidKey(harness.id, harness.settingsSchema);
-      if (invalidKey !== null) {
-        onInvalidField?.(`${harness.id}-setting-${invalidKey}`);
-        return;
-      }
-      setSavingSettingsId(harness.id);
-      setError(null);
-      try {
-        await adaptersApi.updateAdapterSettings(harness.id, settings.drafts[harness.id] ?? {});
-        setSavedSettingsId(harness.id);
-        settings.markAttempted(harness.id, false);
-        await refresh();
-      } catch (caught) {
-        setError(describeError(caught));
-      } finally {
-        setSavingSettingsId(null);
-      }
-    },
-    [adaptersApi, refresh, settings],
+    [adaptersApi, refresh, runEntityAction],
   );
 
   const uninstall = useCallback(
     async (harness: ManagedAdapterSnapshot): Promise<void> => {
-      setBusyId(harness.id);
-      try {
+      await runEntityAction(harness.id, async () => {
         await adaptersApi.uninstallAdapter(harness.id);
         metaRegistry.remove(harness.id);
         await refresh();
-      } catch (caught) {
-        setError(describeError(caught));
-      } finally {
-        setBusyId(null);
-      }
+      });
     },
-    [adaptersApi, metaRegistry, refresh],
+    [adaptersApi, metaRegistry, refresh, runEntityAction],
   );
 
   return {
     harnesses,
-    loading,
-    error,
-    busyId,
-    draftSettings: settings.drafts,
-    touchedSettings: settings.touched,
-    attemptedSettings: settings.attempted,
-    savingSettingsId,
-    savedSettingsId,
-    installPath: installer.installPath,
-    installTouched: installer.installTouched,
-    installError: installer.installError,
-    overwriteInstall: installer.overwriteInstall,
-    preview: installer.preview,
-    previewing: installer.previewing,
-    installing: installer.installing,
+    loading: manager.loading,
+    error: manager.error,
+    busyId: manager.busyId,
+    draftSettings: manager.draftSettings,
+    touchedSettings: manager.touchedSettings,
+    attemptedSettings: manager.attemptedSettings,
+    savingSettingsId: manager.savingSettingsId,
+    savedSettingsId: manager.savedSettingsId,
+    installPath: manager.installPath,
+    installTouched: manager.installTouched,
+    installError: manager.installError,
+    overwriteInstall: manager.overwriteInstall,
+    preview: manager.preview,
+    previewing: manager.previewing,
+    installing: manager.installing,
     refresh,
     toggle,
     reload,
     probe,
-    setSetting,
-    markSettingTouched,
-    saveSettings,
+    setSetting: setSettingValue,
+    markSettingTouched: manager.markSettingTouched,
+    saveSettings: manager.saveSettings,
     uninstall,
-    runInstall: installer.runInstall,
-    updateInstallPath: installer.updateInstallPath,
-    setInstallPath: installer.updateInstallPath,
-    setInstallTouched: installer.setInstallTouched,
-    setOverwriteInstall: installer.setOverwriteInstall,
-    setPreview: installer.setPreview,
+    runInstall: manager.runInstall,
+    updateInstallPath: manager.updateInstallPath,
+    setInstallPath: manager.updateInstallPath,
+    setInstallTouched: manager.setInstallTouched,
+    setOverwriteInstall: manager.setOverwriteInstall,
+    setPreview: manager.setPreview,
   };
 }
 

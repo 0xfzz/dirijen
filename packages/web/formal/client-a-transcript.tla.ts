@@ -191,7 +191,7 @@ const evaluate = (id: CaseId): boolean => {
       usageNumber(10000) === '10k' &&
       usageNumber(125000) === '125k' &&
       usageNumber(999999) === '1000k' &&
-      usageNumber(1000000) === '1.0M' &&
+      usageNumber(1000000) === '1M' &&
       usageNumber(1500000) === '1.5M'
     );
   }

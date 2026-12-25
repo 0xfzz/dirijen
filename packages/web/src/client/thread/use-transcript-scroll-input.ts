@@ -2,51 +2,41 @@
  * Transcript scroll gesture listeners: wheel/touch unpin and page older history
  * when the reader keeps pushing past the top edge.
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { type RefObject, useCallback, useEffect } from 'react';
 import {
   detectUserScrollUpDecision,
-  pinnedForDistance,
-  touchMoveClearsRevealOlderAtTop,
   touchMoveDecision,
-  wheelClearsRevealOlderAtTop,
   wheelScrollDecision,
 } from './transcript-scroll-policy.ts';
-
-interface RefLike<T> {
-  current: T;
-}
+import type { TranscriptViewportStore } from './transcript-viewport-store.ts';
 
 export interface TranscriptScrollInputDeps {
-  readonly scrollerRef: RefLike<HTMLDivElement | null>;
-  readonly autoFollowRef: RefLike<boolean>;
-  readonly revealOlderAtTopRef: RefLike<boolean>;
+  readonly store: TranscriptViewportStore;
+  readonly scrollerRef: RefObject<HTMLDivElement | null>;
   readonly cancelJump: () => void;
   readonly cancelUserScroll: () => void;
+  readonly cancelAnchorSettle: () => void;
   readonly hasOlder: boolean;
   readonly loadingOlder: boolean;
   readonly onLoadOlderAtTop: () => void;
 }
 
 export function useTranscriptScrollInput({
+  store,
   scrollerRef,
-  autoFollowRef,
-  revealOlderAtTopRef,
   cancelJump,
   cancelUserScroll,
+  cancelAnchorSettle,
   hasOlder,
   loadingOlder,
   onLoadOlderAtTop,
 }: TranscriptScrollInputDeps): void {
-  const touchStartYRef = useRef<number | null>(null);
-
   const handleWheel = useCallback(
     (event: WheelEvent): void => {
+      cancelAnchorSettle();
       cancelUserScroll();
       const node = scrollerRef.current;
       const scrollTop = node === null ? Number.POSITIVE_INFINITY : node.scrollTop;
-      if (wheelClearsRevealOlderAtTop({ deltaY: event.deltaY, scrollTop })) {
-        revealOlderAtTopRef.current = false;
-      }
       const decision = wheelScrollDecision({
         deltaY: event.deltaY,
         scrollTop,
@@ -54,43 +44,34 @@ export function useTranscriptScrollInput({
         loadingOlder,
       });
       if (decision.unpins) {
-        autoFollowRef.current = false;
+        store.setAutoFollow(false);
         // At the top the scroller cannot move further, so no scroll event will
         // fire; a continued upward wheel gesture pages in the next older block.
         if (decision.requestsOlder) onLoadOlderAtTop();
       }
     },
-    [
-      autoFollowRef,
-      cancelUserScroll,
-      hasOlder,
-      loadingOlder,
-      onLoadOlderAtTop,
-      revealOlderAtTopRef,
-      scrollerRef,
-    ],
+    [cancelAnchorSettle, cancelUserScroll, hasOlder, loadingOlder, onLoadOlderAtTop, scrollerRef, store],
   );
 
   const handleTouchStart = useCallback(
     (event: TouchEvent): void => {
       const touch = event.touches[0];
-      touchStartYRef.current = touch === undefined ? null : touch.clientY;
+      store.setTouchStartY(touch === undefined ? null : touch.clientY);
+      cancelAnchorSettle();
       cancelUserScroll();
     },
-    [cancelUserScroll],
+    [cancelAnchorSettle, cancelUserScroll, store],
   );
 
   const handleTouchMove = useCallback(
     (event: TouchEvent): void => {
+      cancelAnchorSettle();
       cancelUserScroll();
       const touch = event.touches[0];
-      const startY = touchStartYRef.current;
+      const startY = store.getTouchStartY();
       const deltaFromStart = touch !== undefined && startY !== null ? touch.clientY - startY : 0;
       const node = scrollerRef.current;
       const scrollTop = node === null ? Number.POSITIVE_INFINITY : node.scrollTop;
-      if (touchMoveClearsRevealOlderAtTop({ deltaFromStart, scrollTop })) {
-        revealOlderAtTopRef.current = false;
-      }
       const decision = touchMoveDecision({
         deltaFromStart,
         scrollTop,
@@ -98,19 +79,11 @@ export function useTranscriptScrollInput({
         loadingOlder,
       });
       if (decision.unpins) {
-        autoFollowRef.current = false;
+        store.setAutoFollow(false);
         if (decision.requestsOlder) onLoadOlderAtTop();
       }
     },
-    [
-      autoFollowRef,
-      cancelUserScroll,
-      hasOlder,
-      loadingOlder,
-      onLoadOlderAtTop,
-      revealOlderAtTopRef,
-      scrollerRef,
-    ],
+    [cancelAnchorSettle, cancelUserScroll, hasOlder, loadingOlder, onLoadOlderAtTop, scrollerRef, store],
   );
 
   useEffect(() => {
@@ -131,11 +104,8 @@ export function useTranscriptScrollInput({
 }
 
 export interface DetectUserScrollUpDeps {
-  readonly scrollerRef: RefLike<HTMLDivElement | null>;
-  readonly autoFollowRef: RefLike<boolean>;
-  readonly pinnedRef: RefLike<boolean>;
-  readonly setPinned: (value: boolean) => void;
-  readonly metricsRef: RefLike<{ scrollTop: number; clientHeight: number; scrollHeight: number }>;
+  readonly store: TranscriptViewportStore;
+  readonly scrollerRef: RefObject<HTMLDivElement | null>;
   readonly cancelUserScroll: () => void;
 }
 
@@ -144,32 +114,25 @@ export interface DetectUserScrollUpDeps {
  * not reached React yet, so streaming growth cannot snap back to bottom.
  */
 export function useDetectUserScrollUp({
+  store,
   scrollerRef,
-  autoFollowRef,
-  pinnedRef,
-  setPinned,
-  metricsRef,
   cancelUserScroll,
 }: DetectUserScrollUpDeps): () => boolean {
   return useCallback((): boolean => {
     const node = scrollerRef.current;
     if (node === null) return false;
     const decision = detectUserScrollUpDecision({
-      autoFollow: autoFollowRef.current,
+      autoFollow: store.getAutoFollow(),
       scrollTop: node.scrollTop,
-      metricsScrollTop: metricsRef.current.scrollTop,
+      metricsScrollTop: store.getMetrics().scrollTop,
       scrollHeight: node.scrollHeight,
       clientHeight: node.clientHeight,
     });
     if (!decision) return false;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    autoFollowRef.current = false;
+    store.setAutoFollow(false);
     cancelUserScroll();
-    const nextPinned = pinnedForDistance(distance);
-    if (pinnedRef.current !== nextPinned) {
-      pinnedRef.current = nextPinned;
-      setPinned(nextPinned);
-    }
+    store.updatePinnedForDistance(distance);
     return true;
-  }, [autoFollowRef, cancelUserScroll, metricsRef, pinnedRef, scrollerRef, setPinned]);
+  }, [cancelUserScroll, scrollerRef, store]);
 }

@@ -6,11 +6,12 @@
 import type { Session, Workspace } from '@dirijen/web-sdk';
 import { useCallback, useMemo } from 'react';
 import type { usePaneManager } from '../hooks/use-pane-manager.ts';
+import { DEFAULT_SETTINGS_SECTION_ID, SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
 import type { InspectorTab } from '../panels/detail-panel.tsx';
-import type { SettingsSectionId } from '../settings/settings-dialog.tsx';
+import { openSettings } from '../settings/settings-navigation.ts';
 import type { SidebarActions } from '../sidebar/sidebar-context.tsx';
 import type { PaneActions } from '../thread/pane-actions-context.tsx';
-import type { SettingsDialogState, WorkspaceDialogState } from './use-shell-dialogs.ts';
+import type { WorkspaceDialogState } from './use-shell-dialogs.ts';
 
 type PaneManager = ReturnType<typeof usePaneManager>;
 
@@ -95,7 +96,6 @@ export interface ShellSidebarActionsOptions {
   readonly setSessionsOpen: (open: boolean) => void;
   readonly setWorkspaceDialog: (next: WorkspaceDialogState) => void;
   readonly setWorktreeTarget: (target: Workspace | null) => void;
-  readonly setSettingsDialog: (next: SettingsDialogState) => void;
   readonly setRenameTarget: (target: Session | null) => void;
   readonly setDeleteTarget: (target: Session | null) => void;
 }
@@ -114,7 +114,6 @@ export function useShellSidebarActions({
   setSessionsOpen,
   setWorkspaceDialog,
   setWorktreeTarget,
-  setSettingsDialog,
   setRenameTarget,
   setDeleteTarget,
 }: ShellSidebarActionsOptions): SidebarActions {
@@ -136,16 +135,13 @@ export function useShellSidebarActions({
       onEditWorkspace: (target) => setWorkspaceDialog({ open: true, workspace: target }),
       onCreateWorktree: (target) => setWorktreeTarget(target),
       onOpenSettings: (section) => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: (section ?? 'general') as SettingsSectionId });
+        openSettings(section ?? DEFAULT_SETTINGS_SECTION_ID);
       },
       onOpenPolicy: () => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: 'policy' });
+        openSettings(SETTINGS_SECTION_IDS.policy);
       },
       onOpenPlugins: () => {
-        if (compact) setSessionsOpen(false);
-        setSettingsDialog({ open: true, tab: 'plugins' });
+        openSettings(SETTINGS_SECTION_IDS.plugins);
       },
       onOpenGallery: onOpenGallery === undefined ? undefined : openGallery,
       onLogout,
@@ -175,7 +171,6 @@ export function useShellSidebarActions({
       setDeleteTarget,
       setRenameTarget,
       setSessionsOpen,
-      setSettingsDialog,
       setWorktreeTarget,
       setWorkspaceDialog,
     ],

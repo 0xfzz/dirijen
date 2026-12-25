@@ -2,6 +2,7 @@
  * Live-fold event appliers extracted from `fold.ts` so the folder facade stays small.
  */
 import type { Block, Message, MessageRole } from '@dirijen/web-sdk';
+import { mergeToolActivity } from '@dirijen/web-sdk';
 import type { AgentEvent, RuntimeEvent, Where } from './fold-types.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;
@@ -216,8 +217,11 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           if (event.locations !== undefined && event.locations.length > 0) {
             existing.locations = event.locations;
           }
+          const activity = mergeToolActivity(existing.activity, event.activity);
+          if (activity !== undefined) existing.activity = activity;
           return;
         }
+        const activity = mergeToolActivity(undefined, event.activity);
         assistantFor(where).blocks.push({
           type: 'tool_call',
           id: event.id,
@@ -229,6 +233,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           ...(event.locations !== undefined && event.locations.length > 0
             ? { locations: event.locations }
             : {}),
+          ...(activity !== undefined ? { activity } : {}),
         });
         return;
       }
@@ -261,8 +266,11 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           if (event.locations !== undefined && event.locations.length > 0) {
             block.locations = event.locations;
           }
+          const activity = mergeToolActivity(block.activity, event.activity);
+          if (activity !== undefined) block.activity = activity;
           return;
         }
+        const activity = mergeToolActivity(undefined, event.activity);
         assistantFor(where).blocks.push({
           type: 'tool_call',
           id: event.id,
@@ -275,6 +283,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           ...(event.locations !== undefined && event.locations.length > 0
             ? { locations: event.locations }
             : {}),
+          ...(activity !== undefined ? { activity } : {}),
         });
         return;
       }

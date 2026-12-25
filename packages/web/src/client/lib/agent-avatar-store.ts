@@ -1,3 +1,4 @@
+import { createEventBus, isRecord } from '@dirijen/web-sdk';
 import {
   createBrowserStorage,
   type KeyValueStorage,
@@ -6,12 +7,11 @@ import {
 } from '@dirijen/web-sdk/client';
 import type { AgentAvatarCustomization } from '@dirijen/web-sdk/ui';
 import { useSyncExternalStore } from 'react';
-
-const STORAGE_KEY = 'dirijen.agent-avatars.v1';
+import { AGENT_AVATAR_STORAGE_KEY as STORAGE_KEY } from './storage-keys.ts';
 
 type AvatarCustomizationMap = Record<string, AgentAvatarCustomization>;
 
-const listeners = new Set<() => void>();
+const notifyBus = createEventBus<void>({ dedupe: true });
 let cachedRaw: AvatarCustomizationMap | null = null;
 
 function isOptionalString(value: unknown): boolean {
@@ -19,7 +19,7 @@ function isOptionalString(value: unknown): boolean {
 }
 
 function validateAvatarCustomization(value: unknown): AgentAvatarCustomization | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const body = Reflect.get(value, 'body');
   const eye = Reflect.get(value, 'eye');
   const palette = Reflect.get(value, 'palette');
@@ -37,7 +37,7 @@ function validateAvatarCustomization(value: unknown): AgentAvatarCustomization |
 }
 
 function validateAvatarMap(value: unknown): AvatarCustomizationMap | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const decoded: AvatarCustomizationMap = {};
   for (const [id, entry] of Object.entries(value)) {
     const customization = validateAvatarCustomization(entry);
@@ -64,9 +64,7 @@ function writeMap(next: AvatarCustomizationMap, storage?: KeyValueStorage): void
   }
   cachedRaw = next;
   writeJsonStorage(createBrowserStorage(), STORAGE_KEY, next);
-  for (const listener of listeners) {
-    listener();
-  }
+  notifyBus.publish(undefined);
 }
 
 export function getAgentAvatarCustomization(
@@ -121,10 +119,7 @@ export function resetAgentAvatarCustomization(id: string, storage?: KeyValueStor
 }
 
 function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return notifyBus.subscribe(listener);
 }
 
 /**

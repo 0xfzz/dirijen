@@ -16,7 +16,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, DotsThree, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
-import { Fragment, type ReactNode } from 'react';
+import { type CSSProperties, Fragment, type ReactNode } from 'react';
 import {
   type SessionCoordinationMeta,
   useCoordinationLineage,
@@ -42,6 +42,7 @@ interface WorkspaceGroupSectionProps {
 
 export function WorkspaceGroupSection({
   group,
+  tone,
   view,
   selectedId,
   openPaneIds,
@@ -84,6 +85,15 @@ export function WorkspaceGroupSection({
   );
 
   const isDropAvailable = draggingSession != null && draggingSession.sourceWorkspaceId !== ws.id;
+  const toneStyle =
+    tone === undefined
+      ? undefined
+      : ({
+          '--workspace-tone-accent': tone.accent,
+          '--workspace-tone-bg': tone.bg,
+          '--workspace-tone-border': tone.border,
+          '--workspace-tone-active': tone.active,
+        } as CSSProperties);
 
   return (
     <Collapsible
@@ -92,8 +102,10 @@ export function WorkspaceGroupSection({
         if (!forceExpanded) setCollapsed(!nextOpen);
       }}
       data-workspace-id={ws.id}
+      data-tone={tone?.index}
       data-drop-target={isDropTarget ? 'true' : undefined}
       {...dropProps}
+      style={toneStyle}
       className={cn(
         'group/ws mb-3 transition-colors last:mb-0',
         isDropTarget ? 'rounded-lg bg-sidebar-accent/45 ring-2 ring-primary/60' : '',
@@ -102,11 +114,20 @@ export function WorkspaceGroupSection({
           : '',
       )}
     >
-      <div className="group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none">
+      <div
+        className={cn(
+          'group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none',
+          tone !== undefined &&
+            'border border-(--workspace-tone-border) bg-(--workspace-tone-bg) transition-colors hover:bg-(--workspace-tone-active)',
+        )}
+      >
         <CollapsibleTrigger className="group/ws-trigger flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9">
           <CaretRight
             size={11}
-            className="shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90"
+            className={cn(
+              'shrink-0 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90',
+              tone !== undefined ? 'text-(--workspace-tone-accent)' : 'text-muted-foreground/65',
+            )}
             aria-hidden="true"
           />
           <DisplayTarget

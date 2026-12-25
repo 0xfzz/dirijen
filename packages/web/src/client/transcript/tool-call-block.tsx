@@ -1,267 +1,285 @@
-import type { Block } from '@dirijen/web-sdk';
-import { CollapsibleContent, CollapsibleTrigger, CopyButton, StatusBadge } from '@dirijen/web-sdk/ui';
+import type { Block, ToolOperation } from '@dirijen/web-sdk';
+import {
+  AnimatedCollapsibleContent,
+  Badge,
+  CollapsibleTrigger,
+  LiveAppear,
+  StatusBadge,
+  StatusGlyph,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  CaretRight,
-  Check,
-  FilePlus,
-  FileText,
-  Globe,
-  MagnifyingGlass,
-  PencilSimple,
-  Sparkle,
-  Terminal,
-  Trash,
-  Wrench,
-} from '@phosphor-icons/react';
-import { useMemo } from 'react';
+import { CaretRight, Check, Image as ImageIcon } from '@phosphor-icons/react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
-import { DiffStats, FileChangeSurface } from './code-highlight.tsx';
-import { stringifyUnknown } from './data.ts';
-import {
-  extractFileChangesFromToolCall,
-  type FileChangeEntry,
-  isEditOrWriteTool,
-} from './file-change-parser.ts';
+import { DiffStats } from './code-highlight.tsx';
+import { LegacyToolBody, useLegacyToolModel } from './legacy-tool-presenter.tsx';
 import { toolStatus } from './status.ts';
+import { exitCodeBadgeVariant } from './tool-descriptors.ts';
 import {
-  extractReadableResult,
-  isDuplicateOutputAndResult,
-  isEmptyPlainObject,
-  resolvedKind,
-  resolveToolSummary,
+  type CanonicalToolModel,
+  resolveCanonicalToolModel,
+  TOOL_OPERATION_PRESENTERS,
   type ToolCallBlock,
-  type ToolKind,
-} from './tool-call-summary.ts';
+} from './tool-presenter.ts';
 import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
-import { useChangeExtractors } from './use-change-extractors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
-function KindIcon({
-  kind,
-  name,
-  writeMode,
-}: {
-  kind: ToolKind | undefined;
-  name: string;
-  writeMode?: 'edit' | 'write' | 'diff' | undefined;
-}) {
-  if (writeMode === 'write') {
-    return <FilePlus size={14} className="shrink-0 text-positive" aria-hidden="true" />;
-  }
-  if (writeMode === 'edit' || writeMode === 'diff') {
-    return <PencilSimple size={14} className="shrink-0 text-info" aria-hidden="true" />;
-  }
-  const k = resolvedKind(kind, name);
-  const props = { size: 14, className: 'shrink-0 text-muted-foreground', 'aria-hidden': true as const };
-  switch (k) {
-    case 'read':
-      return <FileText {...props} />;
-    case 'edit':
-    case 'move':
-      return <PencilSimple size={14} className="shrink-0 text-info" aria-hidden="true" />;
-    case 'delete':
-      return <Trash size={14} className="shrink-0 text-destructive" aria-hidden="true" />;
-    case 'search':
-      return <MagnifyingGlass {...props} />;
-    case 'execute':
-      return <Terminal {...props} />;
-    case 'think':
-      return <Sparkle {...props} />;
-    case 'fetch':
-      return <Globe {...props} />;
-    default:
-      return <Wrench {...props} />;
-  }
+function OperationIcon({ operation }: { operation: ToolOperation }) {
+  const Icon = TOOL_OPERATION_PRESENTERS[operation]?.icon ?? TOOL_OPERATION_PRESENTERS.other.icon;
+  return <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />;
 }
 
-function hasRenderableFileChange(entries: readonly FileChangeEntry[]): boolean {
-  return (
-    entries.length > 1 ||
-    entries.some(
-      (entry) => entry.content !== undefined || (entry.diffLines !== undefined && entry.diffLines.length > 0),
-    )
-  );
-}
-
-/** A labelled, monospace JSON or text payload with copy button. Rendered as a text node, never HTML. */
-function Payload({ label, value }: { label: string; value: unknown }) {
-  const text = stringifyUnknown(value);
-  if (text === '') return null;
-  return (
-    <div className="min-w-0">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-ui-xs font-medium text-muted-foreground">{label}</span>
-        <CopyButton text={text} label={`Copy ${label}`} />
-      </div>
-      <pre
-        data-no-swipe="true"
-        className="max-h-64 overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
-      >
-        {text}
-      </pre>
-    </div>
-  );
+interface ToolCardShellProps {
+  readonly block: ToolCallBlock;
+  readonly operation: ToolOperation;
+  readonly action: string;
+  readonly target?: string | undefined;
+  readonly targetTitle?: string | undefined;
+  readonly icon: ReactNode;
+  readonly metrics?: ReactNode;
+  readonly hasBody: boolean;
+  readonly showAsCard: boolean;
+  readonly dataFileTool?: string | undefined;
+  readonly children?: ReactNode;
 }
 
 /**
- * ONE card for one tool call, whose status moves `pending → in_progress → ok`.
- * Edit and write tool calls from any harness automatically surface a highlighted
- * diff / code view with line stats and file context.
+ * Shared header/body shell for canonical and legacy tool calls. The group/
+ * container chrome stays neutral; failure styling is scoped to the card itself
+ * and the failed state auto-opens its error body.
  */
-export function ToolCallBlockView({
+function ToolCardShell({
+  block,
+  operation,
+  action,
+  target,
+  targetTitle,
+  icon,
+  metrics,
+  hasBody,
+  showAsCard,
+  dataFileTool,
+  children,
+}: ToolCardShellProps) {
+  const status = toolStatus(block.status);
+  const isRunning = block.status === 'in_progress';
+  const isFailed = block.status === 'failed';
+  const [open, setOpen] = useState(isFailed);
+
+  useEffect(() => {
+    if (isFailed) setOpen(true);
+  }, [isFailed]);
+
+  return (
+    <LiveAppear live appearKey={block.id} className="min-w-0">
+      <TranscriptBlockCollapsible
+        open={hasBody ? open : false}
+        onOpenChange={(next) => {
+          if (hasBody) setOpen(next);
+        }}
+        card={showAsCard}
+        failed={isFailed}
+        data-block="tool_call"
+        data-status={block.status}
+        data-operation={operation}
+        data-file-tool={dataFileTool}
+        data-tool-card={showAsCard ? 'true' : 'false'}
+        defaultOpen={isFailed}
+      >
+        <CollapsibleTrigger
+          disabled={!hasBody}
+          className={cn(
+            'group/trig relative flex w-full items-center gap-2 overflow-hidden text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
+            showAsCard
+              ? 'px-3 py-2'
+              : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
+            hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
+          )}
+        >
+          {isRunning ? (
+            <span aria-hidden="true" className="ui-progress-sheen pointer-events-none absolute inset-0" />
+          ) : null}
+          <span key={block.status} className="ui-status-swap relative inline-flex shrink-0 items-center">
+            <StatusGlyph
+              tone={status.tone}
+              pulse={isRunning}
+              {...(block.status === 'ok' ? { icon: <Check size={13} aria-hidden="true" /> } : undefined)}
+            />
+          </span>
+          {icon}
+          <span
+            className={cn(
+              'text-ui-sm font-medium',
+              showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
+              target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
+            )}
+          >
+            {action}
+          </span>
+          {target !== undefined ? (
+            <span
+              className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
+              title={targetTitle ?? target}
+            >
+              {target}
+            </span>
+          ) : null}
+          {metrics}
+          {block.status !== 'ok' ? (
+            <StatusBadge
+              tone={status.tone}
+              size="sm"
+              pulse={isRunning}
+              showGlyph={false}
+              className="shrink-0"
+            >
+              {status.label}
+            </StatusBadge>
+          ) : null}
+          {hasBody ? (
+            <CaretRight
+              size={12}
+              className={cn(
+                'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
+                showAsCard
+                  ? 'touch-or-compact:opacity-60'
+                  : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
+              )}
+              aria-hidden="true"
+            />
+          ) : null}
+        </CollapsibleTrigger>
+        {hasBody ? (
+          <AnimatedCollapsibleContent>
+            <div className="border-t border-border p-2.5">{children}</div>
+          </AnimatedCollapsibleContent>
+        ) : null}
+      </TranscriptBlockCollapsible>
+    </LiveAppear>
+  );
+}
+
+function CanonicalMetrics({ model }: { model: CanonicalToolModel }) {
+  const hasStats = model.stats.added > 0 || model.stats.removed > 0;
+  return (
+    <>
+      {hasStats ? <DiffStats added={model.stats.added} removed={model.stats.removed} /> : null}
+      {model.imageCount > 0 ? (
+        <Badge
+          variant="outline"
+          size="sm"
+          className="shrink-0 gap-1"
+          aria-label={`${model.imageCount} images`}
+        >
+          <ImageIcon size={11} aria-hidden="true" />
+          <span>{model.imageCount}</span>
+        </Badge>
+      ) : null}
+      {model.exitCode !== undefined ? (
+        <Badge variant={exitCodeBadgeVariant(model.exitCode)} size="sm" mono className="shrink-0">
+          {`exit ${model.exitCode}`}
+        </Badge>
+      ) : null}
+    </>
+  );
+}
+
+function CanonicalToolCallView({
+  block,
+  sessionId,
+}: {
+  block: ToolCallBlock;
+  sessionId?: string | undefined;
+}) {
+  const model = useMemo(() => resolveCanonicalToolModel(block, sessionId), [block, sessionId]);
+  if (model === undefined) return null;
+  const Body = model.presenter.body;
+  return (
+    <ToolCardShell
+      block={block}
+      operation={model.operation}
+      action={model.action}
+      target={model.target}
+      targetTitle={model.targetTitle}
+      icon={<OperationIcon operation={model.operation} />}
+      metrics={<CanonicalMetrics model={model} />}
+      hasBody={model.hasBody}
+      showAsCard={model.hasChanges || block.status === 'failed'}
+      dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
+    >
+      <Body {...model.bodyProps} />
+    </ToolCardShell>
+  );
+}
+
+function LegacyToolCallView({
   block,
   linkedDiffs,
 }: {
   block: ToolCallBlock;
   linkedDiffs?: readonly DiffBlock[] | undefined;
 }) {
-  const status = toolStatus(block.status);
-  const extractors = useChangeExtractors();
-  const fileChanges = useMemo(
-    () => extractFileChangesFromToolCall(block, extractors, linkedDiffs),
-    [block, extractors, linkedDiffs],
+  const model = useLegacyToolModel(block, linkedDiffs);
+  const operation =
+    model.legacyWriteMode === 'write'
+      ? 'write'
+      : model.legacyWriteMode === 'edit' || model.legacyWriteMode === 'diff'
+        ? 'edit'
+        : model.operation;
+  const hasStats = model.totalStats.added > 0 || model.totalStats.removed > 0;
+  return (
+    <ToolCardShell
+      block={block}
+      operation={operation}
+      action={model.action}
+      target={model.target}
+      targetTitle={model.primaryChange?.path ?? model.target}
+      icon={<OperationIcon operation={operation} />}
+      metrics={
+        model.fileChanges.length > 0 || hasStats ? (
+          <DiffStats added={model.totalStats.added} removed={model.totalStats.removed} />
+        ) : null
+      }
+      hasBody={model.hasBody}
+      showAsCard={model.showAsCard}
+      dataFileTool={model.isFileChange ? (model.primaryChange?.mode ?? 'edit') : undefined}
+    >
+      <LegacyToolBody block={block} model={model} />
+    </ToolCardShell>
   );
-  const isFileChange = fileChanges.length > 0 || isEditOrWriteTool(block);
-  const primaryChange = fileChanges[0];
-  const changeItems = useMemo(
-    () => fileChanges.map((entry, seq) => ({ entry, itemKey: `${entry.mode}-${entry.path}-${seq}` })),
-    [fileChanges],
-  );
+}
 
-  const totalStats = useMemo(() => {
-    let added = 0;
-    let removed = 0;
-    for (const entry of fileChanges) {
-      added += entry.addedLines;
-      removed += entry.removedLines;
-    }
-    return { added, removed };
-  }, [fileChanges]);
-
-  const displayInput = isEmptyPlainObject(block.input) ? undefined : block.input;
-  const displayOutput = (block.output ?? '') !== '' ? block.output : undefined;
-  const normalizedResult = useMemo(() => extractReadableResult(block.result), [block.result]);
-  const displayResult =
-    normalizedResult !== undefined &&
-    (displayOutput === undefined || !isDuplicateOutputAndResult(displayOutput, normalizedResult))
-      ? normalizedResult
-      : undefined;
-
-  const hasRenderableChanges = fileChanges.length > 0 && hasRenderableFileChange(fileChanges);
-  const hasBody =
-    hasRenderableChanges ||
-    (fileChanges.length === 0 && displayInput !== undefined) ||
-    displayResult !== undefined ||
-    displayOutput !== undefined;
-  // One state, one signal: only a genuinely executing call spins, `pending` waits.
-  const isRunning = block.status === 'in_progress';
-  const isFailed = block.status === 'failed';
-  // A finished call already carries its quiet inline check; a `done` pill twice is noise.
-  const showStatusBadge = block.status !== 'ok';
-  const showAsCard = hasRenderableChanges || isFailed;
-  const { action, target } = resolveToolSummary(block, primaryChange?.path, fileChanges.length);
-
+/**
+ * ONE card for one tool call. Canonical events render through the harness-
+ * neutral presenter registry; old persisted logs/third-party adapters fall
+ * back to the legacy presenter only when `block.activity` is absent.
+ */
+export function ToolCallBlockView({
+  block,
+  linkedDiffs,
+  sessionId,
+}: {
+  block: ToolCallBlock;
+  linkedDiffs?: readonly DiffBlock[] | undefined;
+  sessionId?: string | undefined;
+}) {
   return (
     <DisplayTarget
       input={{
         id: `tool:${block.id}`,
         domain: 'tool.change',
-        kind: block.name,
+        kind: block.activity?.operation ?? block.name,
         surface: 'transcript',
         payload: block,
-        context: { compact: false },
+        context: { compact: false, ...(sessionId !== undefined ? { sessionId } : {}) },
       }}
       fallback={
-        <TranscriptBlockCollapsible
-          card={showAsCard}
-          failed={isFailed}
-          data-block="tool_call"
-          data-status={block.status}
-          data-file-tool={isFileChange ? (primaryChange?.mode ?? 'edit') : undefined}
-          defaultOpen={isFailed}
-        >
-          <CollapsibleTrigger
-            disabled={!hasBody}
-            className={cn(
-              'group/trig flex w-full items-center gap-2 text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
-              showAsCard
-                ? 'px-3 py-2'
-                : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
-              hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
-            )}
-          >
-            <KindIcon kind={block.kind} name={block.name} writeMode={primaryChange?.mode} />
-            <span
-              className={cn(
-                'text-ui-sm font-medium',
-                showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
-                target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
-              )}
-            >
-              {action}
-              {!showStatusBadge ? (
-                <Check
-                  size={12}
-                  className="ml-1 inline-block align-text-bottom text-positive"
-                  aria-label={status.label}
-                />
-              ) : null}
-            </span>
-            {target !== undefined ? (
-              <span
-                className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
-                title={primaryChange?.path ?? target}
-              >
-                {target}
-              </span>
-            ) : null}
-            {fileChanges.length > 0 ? (
-              <DiffStats added={totalStats.added} removed={totalStats.removed} />
-            ) : null}
-            {showStatusBadge ? (
-              <StatusBadge tone={status.tone} size="sm" pulse={isRunning} className="shrink-0">
-                {status.label}
-              </StatusBadge>
-            ) : null}
-            {hasBody ? (
-              <CaretRight
-                size={12}
-                className={cn(
-                  'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
-                  showAsCard
-                    ? 'touch-or-compact:opacity-60'
-                    : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
-                )}
-                aria-hidden="true"
-              />
-            ) : null}
-          </CollapsibleTrigger>
-          {hasBody ? (
-            <CollapsibleContent className="space-y-2.5 border-t border-border p-2.5">
-              {hasRenderableChanges ? (
-                <div className="space-y-2.5">
-                  {changeItems.map(({ entry, itemKey }) => (
-                    <FileChangeSurface key={itemKey} entry={entry} showHeader={changeItems.length > 1} />
-                  ))}
-                  {block.status === 'failed' && (displayResult ?? displayOutput) !== undefined ? (
-                    <Payload label="error" value={displayResult ?? displayOutput} />
-                  ) : null}
-                </div>
-              ) : (
-                <>
-                  <Payload label="input" value={displayInput} />
-                  <Payload label="output" value={displayOutput} />
-                  <Payload
-                    label={block.status === 'failed' && displayOutput === undefined ? 'error' : 'result'}
-                    value={displayResult}
-                  />
-                </>
-              )}
-            </CollapsibleContent>
-          ) : null}
-        </TranscriptBlockCollapsible>
+        block.activity !== undefined ? (
+          <CanonicalToolCallView block={block} sessionId={sessionId} />
+        ) : (
+          <LegacyToolCallView block={block} linkedDiffs={linkedDiffs} />
+        )
       }
     />
   );

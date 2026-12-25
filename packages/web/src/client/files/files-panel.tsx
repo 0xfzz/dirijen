@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { ResizableSplitPane } from '../components/resizable-split-pane.tsx';
 import { useGitApi } from '../hooks/app-context.tsx';
 import { openFileSignal, openGitDiffSignal } from '../lib/shell-signals.ts';
+import { FILES_SPLIT_STORAGE_KEY } from '../lib/storage-keys.ts';
 import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { InspectorNoSessionState } from '../panels/inspector-empty-state.tsx';
 import { FileBrowser } from './file-browser.tsx';
@@ -202,12 +203,8 @@ export function FilesPanel({ session }: FilesPanelProps) {
           }}
           fallback={() => (
             <ResizableSplitPane
-              storageKey="dirijen-web:files-split:v1"
+              storageKey={FILES_SPLIT_STORAGE_KEY}
               groupId="files-split"
-              defaultPrimaryPct={32}
-              minPrimaryPct={20}
-              maxPrimaryPct={55}
-              minSecondaryPct={35}
               primaryCollapsed={railCollapsed}
               primary={browserNode}
               secondary={previewNode}

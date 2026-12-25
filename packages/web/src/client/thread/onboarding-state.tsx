@@ -3,26 +3,11 @@ import { shouldSubmitPromptOnEnter, TextBufferCapabilityToken } from '@dirijen/w
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useProvideScopedCapability } from '@dirijen/web-sdk/client/plugins/react';
 import {
-  ActionMenuItems,
   Badge,
   Button,
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogHeader,
-  DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   IconButton,
   Input,
-  Label,
   ListFrame,
-  OptionListItem,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -30,23 +15,12 @@ import {
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
-import {
-  ArrowUp,
-  ClockCounterClockwise,
-  FolderOpen,
-  ListBullets,
-  PencilSimple,
-  PlugsConnected,
-  Plus,
-  ShieldCheck,
-  X,
-} from '@phosphor-icons/react';
+import { ArrowUp, PencilSimple, PlugsConnected, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AutocompletePopover } from '../composer/autocomplete-popover.tsx';
 import { createSlashCommandProvider } from '../composer/completion-providers.tsx';
-import { ComposerShell, useComposerAutoGrow } from '../composer/composer-shell.tsx';
-import { useProviderAutocomplete } from '../composer/use-autocomplete.ts';
-import { useTextBufferCapability } from '../composer/use-text-buffer-capability.ts';
+import { ComposerShell } from '../composer/composer-shell.tsx';
+import { useComposerInputEngine } from '../composer/use-composer-input-engine.ts';
 import { useAdapterApi, useSessionApi } from '../hooks/app-context.tsx';
 import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
@@ -55,6 +29,10 @@ import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { AssistantModelPopover } from './new-session/assistant-model-popover.tsx';
 import { saveLastTarget } from './new-session/last-target.ts';
 import { ModePill } from './new-session/mode-pill.tsx';
+import {
+  OnboardingCompactDialogs,
+  OnboardingConversationMenu,
+} from './new-session/onboarding-composer-menus.tsx';
 import { NoAssistantsEmptyState, OnboardingSubpanel } from './new-session/onboarding-subpanel.tsx';
 import { TargetSelectors } from './new-session/target-selectors.tsx';
 import { useNativeResume } from './new-session/use-native-resume.ts';
@@ -114,15 +92,11 @@ export function OnboardingState({
   const touchOrCompact = useTouchOrCompact();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const promptValueRef = useRef('');
+  const resetPromptRef = useRef<() => void>(() => {});
   const focusTextareaOnMenuCloseRef = useRef(false);
   const focusTitleOnMenuCloseRef = useRef(false);
   const submitRef = useRef<() => void>(() => {});
 
-  const [prompt, setPrompt] = useState('');
-  const [cursorPos, setCursorPos] = useState(0);
-  promptValueRef.current = prompt;
-  useComposerAutoGrow(promptRef, prompt);
   const [title, setTitle] = useState('');
   const [showTitleInput, setShowTitleInput] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -138,7 +112,7 @@ export function OnboardingState({
   const handleDraftApplied = useCallback((nextDraft: NewSessionDraft) => {
     setTitle('');
     setShowTitleInput(false);
-    setPrompt('');
+    resetPromptRef.current();
     setSubmitRefusal(null);
     setActiveSubpanel(nextDraft.tab === 'resume' ? 'resume' : null);
     if (nextDraft.tab !== 'resume') {
@@ -179,24 +153,15 @@ export function OnboardingState({
   }, [adapterApi, target.adapterId, previewCwd]);
 
   const slashProvider = useMemo(() => createSlashCommandProvider(previewCommands), [previewCommands]);
-  const focusWithCaret = useCallback((nextText: string, nextCaret: number) => {
-    promptValueRef.current = nextText;
-    setPrompt(nextText);
-    setCursorPos(nextCaret);
-    requestAnimationFrame(() => {
-      const el = promptRef.current;
-      if (el !== null) {
-        el.focus();
-        el.setSelectionRange(nextCaret, nextCaret);
-      }
-    });
-  }, []);
-  const slashMenu = useProviderAutocomplete(slashProvider, {
-    text: prompt,
-    cursorPos,
-    hideWhenEmpty: true,
-    onApply: focusWithCaret,
+  const promptInput = useComposerInputEngine<Command>({
+    surfaceRef: promptRef,
+    autoGrow: true,
+    completion: { provider: slashProvider, hideWhenEmpty: true },
+    submit: () => submitRef.current(),
   });
+  const prompt = promptInput.text;
+  const slashMenu = promptInput.completion;
+  resetPromptRef.current = () => promptInput.setText('', 0, { notify: false });
   const selectedModelWindow = useMemo(() => {
     const id = target.chosenModel;
     const match = id
@@ -211,22 +176,7 @@ export function OnboardingState({
   const { gitContext } = useSessionGitContext(matchingSession);
   const branchLabel = formatGitBranchLabel(gitContext);
 
-  const composerCapability = useTextBufferCapability({
-    text: promptValueRef.current,
-    element: promptRef.current,
-    setText: (next, caret) => {
-      promptValueRef.current = next;
-      setPrompt(next);
-      requestAnimationFrame(() => {
-        const el = promptRef.current;
-        if (el !== null) {
-          el.focus();
-          el.setSelectionRange(caret, caret);
-        }
-      });
-    },
-    submit: () => submitRef.current(),
-  });
+  const composerCapability = promptInput.capability;
 
   useProvideScopedCapability(TextBufferCapabilityToken, composerCapability, {
     surface: 'thread',
@@ -302,7 +252,7 @@ export function OnboardingState({
         opened = fresh ?? { ...created, state: accepted.state };
       }
 
-      setPrompt('');
+      promptInput.setText('', 0, { notify: false });
       setTitle('');
       setShowTitleInput(false);
       target.resetValidationAndDraftName();
@@ -318,16 +268,8 @@ export function OnboardingState({
   submitRef.current = () => void startConversation();
 
   const applyStarterPrompt = (text: string): void => {
-    promptValueRef.current = text;
-    setPrompt(text);
+    promptInput.focusWithCaret(text, text.length, { forceSelection: true });
     setActiveSubpanel(null);
-    requestAnimationFrame(() => {
-      const el = promptRef.current;
-      if (el !== null) {
-        el.focus();
-        el.setSelectionRange(text.length, text.length);
-      }
-    });
   };
 
   const refusal = submitRefusal ?? target.loadRefusal;
@@ -424,12 +366,13 @@ export function OnboardingState({
                 variant="bare"
                 value={prompt}
                 onChange={(event) => {
-                  promptValueRef.current = event.target.value;
-                  setPrompt(event.target.value);
-                  setCursorPos(event.target.selectionStart ?? event.target.value.length);
+                  promptInput.handleUserChange(
+                    event.target.value,
+                    event.target.selectionStart ?? event.target.value.length,
+                  );
                 }}
                 onSelect={(event) => {
-                  setCursorPos(event.currentTarget.selectionStart ?? promptValueRef.current.length);
+                  promptInput.setCursorPos(event.currentTarget.selectionStart ?? prompt.length);
                 }}
                 onKeyDown={(event) => {
                   if (slashMenu.handleKeyDown(event)) return;
@@ -477,146 +420,24 @@ export function OnboardingState({
 
             <div className="flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1 pb-2 @[520px]/thread:gap-2 @[520px]/thread:px-2.5">
               <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden touch-or-compact:gap-1.5 @[440px]/thread:gap-1">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant={showTitleInput ? 'secondary' : 'ghost'}
-                      size="icon-sm"
-                      shape="pill"
-                      aria-label="Conversation options"
-                      title="Conversation options"
-                      className="size-7 shrink-0 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuPortal>
-                    <DropdownMenuContent
-                      side="top"
-                      align="start"
-                      className="w-56"
-                      onCloseAutoFocus={(event) => {
-                        if (focusTitleOnMenuCloseRef.current) {
-                          focusTitleOnMenuCloseRef.current = false;
-                          event.preventDefault();
-                          titleInputRef.current?.focus();
-                          return;
-                        }
-                        if (focusTextareaOnMenuCloseRef.current) {
-                          focusTextareaOnMenuCloseRef.current = false;
-                          event.preventDefault();
-                          promptRef.current?.focus();
-                        }
-                      }}
-                    >
-                      <DropdownMenuLabel>Conversation setup</DropdownMenuLabel>
-                      <DropdownMenuItem
-                        data-ui="new-session-title-option"
-                        onSelect={() => {
-                          focusTitleOnMenuCloseRef.current = true;
-                          setShowTitleInput(true);
-                          requestAnimationFrame(() => titleInputRef.current?.focus());
-                        }}
-                      >
-                        <PencilSimple
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span>Set custom title…</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          target.folderController.onBrowserOpenChange(true);
-                          target.folderController.onPopoverOpenChange(true);
-                        }}
-                      >
-                        <FolderOpen size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span>Browse working folder…</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        data-ui="new-session-mode-option"
-                        disabled={submitting}
-                        onSelect={() => setCompactModeOpen(true)}
-                      >
-                        <ShieldCheck
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span className="flex-1">Approval mode</span>
-                        <span className="max-w-24 truncate type-identifier text-muted-foreground">
-                          {currentModeLabel}
-                        </span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        data-ui="new-session-mcp-option"
-                        onSelect={() => setCompactMcpOpen(true)}
-                      >
-                        <PlugsConnected
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span className="flex-1">MCP servers</span>
-                        <span className="type-identifier text-muted-foreground">{previewMcp.length}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        data-ui="new-session-start-blank-option"
-                        disabled={submitting || target.adapterId === ''}
-                        onSelect={() => void startConversation({ blank: true })}
-                      >
-                        <Plus size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span className="flex-1">Start blank</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() => setActiveSubpanel((prev) => (prev === 'resume' ? null : 'resume'))}
-                      >
-                        <ClockCounterClockwise
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span>Resume past conversation…</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setActiveSubpanel((prev) => (prev === 'starters' ? null : 'starters'))
-                        }
-                      >
-                        <ListBullets
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span>Starter prompts…</span>
-                      </DropdownMenuItem>
-                      {previewCommands.length > 0 ? (
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            focusTextareaOnMenuCloseRef.current = true;
-                            focusWithCaret('/', 1);
-                          }}
-                        >
-                          <span
-                            className="flex size-3.5 shrink-0 items-center justify-center type-identifier text-muted-foreground"
-                            aria-hidden="true"
-                          >
-                            /
-                          </span>
-                          <span className="flex-1">Slash commands</span>
-                          <span className="type-identifier text-muted-foreground">
-                            {previewCommands.length}
-                          </span>
-                        </DropdownMenuItem>
-                      ) : null}
-                      <ActionMenuItems location="onboarding.addMenu" scope={{ surface: 'onboarding' }} />
-                    </DropdownMenuContent>
-                  </DropdownMenuPortal>
-                </DropdownMenu>
+                <OnboardingConversationMenu
+                  target={target}
+                  showTitleInput={showTitleInput}
+                  submitting={submitting}
+                  previewCommands={previewCommands}
+                  previewMcpCount={previewMcp.length}
+                  currentModeLabel={currentModeLabel}
+                  titleInputRef={titleInputRef}
+                  promptRef={promptRef}
+                  focusTitleOnMenuCloseRef={focusTitleOnMenuCloseRef}
+                  focusTextareaOnMenuCloseRef={focusTextareaOnMenuCloseRef}
+                  onShowTitleInputChange={setShowTitleInput}
+                  onOpenModeDialog={() => setCompactModeOpen(true)}
+                  onOpenMcpDialog={() => setCompactMcpOpen(true)}
+                  onStartBlank={() => void startConversation({ blank: true })}
+                  onToggleSubpanel={(panel) => setActiveSubpanel((prev) => (prev === panel ? null : panel))}
+                  onSelectSlashCommands={() => promptInput.focusWithCaret('/', 1)}
+                />
 
                 <AssistantModelPopover
                   open={target.assistantPopoverOpen}
@@ -759,86 +580,14 @@ export function OnboardingState({
         onClose={() => setActiveSubpanel(null)}
       />
 
-      <Dialog open={compactModeOpen} onOpenChange={setCompactModeOpen} aria-label="Approval mode">
-        <DialogHeader>
-          <DialogTitle className="flex-1">Approval mode</DialogTitle>
-          <DialogClose label="Close approval mode" onClick={() => setCompactModeOpen(false)} />
-        </DialogHeader>
-        <DialogBody className="space-y-2.5">
-          {target.usesFreeMode ? (
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="new-session-compact-mode-input"
-                className="text-ui-xs font-medium text-foreground"
-              >
-                Mode id
-              </Label>
-              <div className="flex items-center gap-1.5">
-                <Input
-                  id="new-session-compact-mode-input"
-                  value={target.freeMode}
-                  onChange={(event) => target.setFreeMode(event.target.value)}
-                  placeholder="Harness default"
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
-                />
-                {target.freeMode.trim() !== '' ? (
-                  <Button type="button" variant="ghost" size="xs" onClick={() => target.setFreeMode('')}>
-                    Reset
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
-              <OptionListItem
-                label="Harness default"
-                selected={target.mode === ''}
-                onClick={() => {
-                  target.setMode('');
-                  setCompactModeOpen(false);
-                }}
-              />
-              {target.modes.map((choice) => (
-                <OptionListItem
-                  key={choice.id}
-                  label={choice.name ?? choice.id}
-                  description={choice.detail ?? undefined}
-                  selected={target.mode === choice.id}
-                  onClick={() => {
-                    target.setMode(choice.id);
-                    setCompactModeOpen(false);
-                  }}
-                />
-              ))}
-            </div>
-          )}
-        </DialogBody>
-      </Dialog>
-
-      <Dialog open={compactMcpOpen} onOpenChange={setCompactMcpOpen} aria-label="MCP servers">
-        <DialogHeader>
-          <DialogTitle className="flex-1">{`MCP servers (${previewMcp.length})`}</DialogTitle>
-          <DialogClose label="Close MCP servers" onClick={() => setCompactMcpOpen(false)} />
-        </DialogHeader>
-        <DialogBody className="space-y-2.5">
-          {previewMcp.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">No MCP servers configured for this harness.</p>
-          ) : (
-            <ListFrame as="ul" className="overflow-y-auto bg-background/50">
-              {previewMcp.map((srv) => (
-                <li key={srv.name} className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span className="truncate type-identifier text-foreground">{srv.name}</span>
-                  <Badge variant="secondary" size="sm">
-                    {srv.scope ?? srv.transport ?? 'configured'}
-                  </Badge>
-                </li>
-              ))}
-            </ListFrame>
-          )}
-        </DialogBody>
-      </Dialog>
+      <OnboardingCompactDialogs
+        target={target}
+        previewMcp={previewMcp}
+        modeDialogOpen={compactModeOpen}
+        mcpDialogOpen={compactMcpOpen}
+        onModeDialogOpenChange={setCompactModeOpen}
+        onMcpDialogOpenChange={setCompactMcpOpen}
+      />
     </div>
   );
 }

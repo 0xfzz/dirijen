@@ -1,60 +1,26 @@
 import type { Block } from '@dirijen/web-sdk';
 import { languageFromPath } from '@dirijen/web-sdk';
-import { Badge, CollapsibleContent, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
-import { CaretRight, FileMinus, FilePlus, FileText, PencilSimple } from '@phosphor-icons/react';
+import { AnimatedCollapsibleContent, Badge, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
+import { CaretRight } from '@phosphor-icons/react';
 import { useMemo } from 'react';
+import { parseUnifiedDiff, summarizeDiffLines } from './change-extractors/diff-lines.ts';
 import { DiffLinesView, DiffStats } from './code-highlight.tsx';
-import { parseUnifiedDiff } from './file-change-parser.ts';
+import { resolveFileChangeDescriptor } from './file-change-descriptors.ts';
 import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
-const CHANGE_LABEL: Record<NonNullable<DiffBlock['change']>, string> = {
-  create: 'added',
-  edit: 'edited',
-  delete: 'deleted',
-  move: 'moved',
-};
-
-const CHANGE_BADGE_VARIANT: Record<
-  NonNullable<DiffBlock['change']>,
-  'success-subtle' | 'destructive-subtle' | 'info-subtle' | 'outline'
-> = {
-  create: 'success-subtle',
-  edit: 'info-subtle',
-  delete: 'destructive-subtle',
-  move: 'outline',
-};
-
-function ChangeIcon({ change }: { change: DiffBlock['change'] }) {
-  switch (change) {
-    case 'create':
-      return <FilePlus size={14} className="shrink-0 text-positive" aria-hidden="true" />;
-    case 'delete':
-      return <FileMinus size={14} className="shrink-0 text-destructive" aria-hidden="true" />;
-    case 'edit':
-    case 'move':
-      return <PencilSimple size={14} className="shrink-0 text-info" aria-hidden="true" />;
-    default:
-      return <FileText size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
-  }
-}
-
 /** A file change rendered with syntax-colored unified diff lines and change stats. */
 export function DiffBlockView({ block }: { block: DiffBlock }) {
-  const change = block.change;
+  const changeSpec = resolveFileChangeDescriptor(block.change);
+  const ChangeIcon = changeSpec.icon;
   const unified = block.unified ?? '';
   const hasBody = unified !== '';
   const language = useMemo(() => languageFromPath(block.path), [block.path]);
   const parsedLines = useMemo(() => (hasBody ? parseUnifiedDiff(unified) : []), [hasBody, unified]);
   const stats = useMemo(() => {
-    let added = 0;
-    let removed = 0;
-    for (const line of parsedLines) {
-      if (line.kind === 'add') added += 1;
-      else if (line.kind === 'remove') removed += 1;
-    }
-    return { added, removed };
+    const summary = summarizeDiffLines(parsedLines);
+    return { added: summary.addedLines, removed: summary.removedLines };
   }, [parsedLines]);
 
   return (
@@ -63,17 +29,13 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         disabled={!hasBody}
         className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 touch-or-compact:min-h-11 focus-visible:ring-inset"
       >
-        <ChangeIcon change={change} />
+        <ChangeIcon size={14} className={`shrink-0 ${changeSpec.iconClass}`} aria-hidden />
         <span className="min-w-0 flex-1 truncate type-identifier text-ui-sm" title={block.path}>
           {block.path}
         </span>
         <DiffStats added={stats.added} removed={stats.removed} />
-        <Badge
-          variant={change === undefined ? 'outline' : CHANGE_BADGE_VARIANT[change]}
-          size="sm"
-          className="shrink-0"
-        >
-          {change === undefined ? 'changed' : CHANGE_LABEL[change]}
+        <Badge variant={changeSpec.badgeVariant} size="sm" className="shrink-0">
+          {changeSpec.label}
         </Badge>
         {hasBody ? (
           <CaretRight
@@ -84,15 +46,17 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         ) : null}
       </CollapsibleTrigger>
       {hasBody ? (
-        <CollapsibleContent className="border-t border-border">
-          <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-muted/25 px-2.5 py-1">
-            <span className="type-identifier text-muted-foreground">{language}</span>
-            <CopyButton text={unified} label="Copy diff" />
+        <AnimatedCollapsibleContent>
+          <div className="border-t border-border">
+            <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-muted/25 px-2.5 py-1">
+              <span className="type-identifier text-muted-foreground">{language}</span>
+              <CopyButton text={unified} label="Copy diff" />
+            </div>
+            <div className="p-2.5">
+              <DiffLinesView lines={parsedLines} language={language} />
+            </div>
           </div>
-          <div className="p-2.5">
-            <DiffLinesView lines={parsedLines} language={language} />
-          </div>
-        </CollapsibleContent>
+        </AnimatedCollapsibleContent>
       ) : null}
     </TranscriptBlockCollapsible>
   );

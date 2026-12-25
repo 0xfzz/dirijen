@@ -24,7 +24,7 @@ export { GalleryViewportFrame, HarnessMarksSection };
 
 export const HARNESS_MARKS_KEYWORDS = 'harness brand glyph badge alpha beta gamma delta epsilon agent';
 
-const WORKSPACE_SECTIONS: readonly {
+export const WORKSPACE_SECTIONS: readonly {
   readonly id: string;
   readonly keywords: string;
   readonly render: () => ReactNode;
@@ -66,6 +66,7 @@ const WORKSPACE_SECTIONS: readonly {
   },
 ];
 
+export const GALLERY_WORKSPACE_SECTIONS = WORKSPACE_SECTIONS.map((section) => section.id);
 export const WORKSPACE_KEYWORDS = WORKSPACE_SECTIONS.map((section) => section.keywords).join(' ');
 
 /** All live workspace surfaces under one deterministic provider stack. */

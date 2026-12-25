@@ -1,6 +1,6 @@
 import type { CatalogProfileDto, PromptReference } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { CoordinationApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
@@ -92,7 +92,7 @@ function SpawnAgentPanel({
       setQuery('');
       setActiveIndex(0);
     },
-    formatError: (caught) => errorMessage(caught, 'Could not load the Agent Catalog.'),
+    formatError: (caught) => describeError(caught, 'Could not load the Agent Catalog.'),
     load: async () => {
       const catalog = client.coordinationCatalog;
       if (catalog === undefined) return EMPTY_CATALOG_PROFILES;

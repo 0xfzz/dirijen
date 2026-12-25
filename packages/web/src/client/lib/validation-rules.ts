@@ -4,7 +4,8 @@
  * Extracted from `lib/form-validation.ts` so the rules can be imported without
  * the `@dirijen/web-sdk/ui` schema form re-exports (which pull React).
  */
-import { errorMessage } from '@dirijen/protocol';
+import { isRecord } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
 
 export function validateRequiredText(value: string, label: string): string | null {
   return value.trim() === '' ? `${label} is required.` : null;
@@ -44,13 +45,13 @@ export function validateJsonInput(
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    const detail = errorMessage(error);
+    const detail = describeError(error);
     return `Not valid JSON — ${detail}`;
   }
   if (expected === 'array' && !Array.isArray(parsed)) {
     return `${fieldLabel} must be a JSON array.`;
   }
-  if (expected === 'object' && (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))) {
+  if (expected === 'object' && !isRecord(parsed)) {
     return `${fieldLabel} must be a JSON object.`;
   }
   return null;

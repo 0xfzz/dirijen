@@ -2,24 +2,16 @@
  * Layout-follow effects for the transcript scroller: keep pinned to the bottom
  * across height/viewport changes and on first paint of a loaded thread.
  */
-import { useEffect } from 'react';
+import { type RefObject, useEffect } from 'react';
 import { pinnedForDistance } from './transcript-scroll-policy.ts';
 import { distanceFromBottom } from './transcript-view-types.ts';
-
-interface RefLike<T> {
-  current: T;
-}
+import type { TranscriptViewportStore } from './transcript-viewport-store.ts';
 
 export interface TranscriptLayoutFollowDeps {
   readonly loading: boolean;
-  readonly innerRef: RefLike<HTMLDivElement | null>;
-  readonly scrollerRef: RefLike<HTMLDivElement | null>;
-  readonly autoFollowRef: RefLike<boolean>;
-  readonly pinnedRef: RefLike<boolean>;
-  readonly isVirtualRef: RefLike<boolean>;
-  readonly metricsRef: RefLike<{ scrollTop: number; clientHeight: number; scrollHeight: number }>;
-  readonly scrollBoxRef: RefLike<{ clientHeight: number; scrollHeight: number }>;
-  readonly setPinned: (value: boolean) => void;
+  readonly innerRef: RefObject<HTMLDivElement | null>;
+  readonly scrollerRef: RefObject<HTMLDivElement | null>;
+  readonly store: TranscriptViewportStore;
   readonly detectUserScrollUp: () => boolean;
   readonly scheduleLayoutSnap: () => void;
   readonly syncVirtualWindowFromScroll: (node: HTMLElement) => void;
@@ -30,12 +22,7 @@ export function useTranscriptLayoutFollow({
   loading,
   innerRef,
   scrollerRef,
-  autoFollowRef,
-  pinnedRef,
-  isVirtualRef,
-  metricsRef,
-  scrollBoxRef,
-  setPinned,
+  store,
   detectUserScrollUp,
   scheduleLayoutSnap,
   syncVirtualWindowFromScroll,
@@ -49,47 +36,27 @@ export function useTranscriptLayoutFollow({
     const observer = new ResizeObserver(() => {
       const node = scrollerRef.current;
       if (node === null) return;
-      if (isVirtualRef.current) syncVirtualWindowFromScroll(node);
+      if (store.getIsVirtual()) syncVirtualWindowFromScroll(node);
       if (detectUserScrollUp()) return;
-      if (autoFollowRef.current) {
+      if (store.getAutoFollow()) {
         scheduleLayoutSnap();
         return;
       }
       const nextPinned = pinnedForDistance(distanceFromBottom(node));
-      if (pinnedRef.current !== nextPinned) {
-        pinnedRef.current = nextPinned;
-        setPinned(nextPinned);
-      }
-      metricsRef.current = {
-        scrollTop: node.scrollTop,
-        clientHeight: node.clientHeight,
-        scrollHeight: node.scrollHeight,
-      };
+      if (store.getPinned() !== nextPinned) store.setPinned(nextPinned);
+      store.setMetrics(node.scrollTop, node.clientHeight, node.scrollHeight);
     });
     if (inner !== null) observer.observe(inner);
     if (scroller !== null) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [
-    autoFollowRef,
-    detectUserScrollUp,
-    innerRef,
-    isVirtualRef,
-    metricsRef,
-    pinnedRef,
-    scheduleLayoutSnap,
-    scrollerRef,
-    setPinned,
-    syncVirtualWindowFromScroll,
-  ]);
+  }, [detectUserScrollUp, innerRef, scheduleLayoutSnap, scrollerRef, store, syncVirtualWindowFromScroll]);
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
-    if (!loading && autoFollowRef.current && !detectUserScrollUp()) {
+    if (!loading && store.getAutoFollow() && !detectUserScrollUp()) {
       snapToBottom();
       const node = scrollerRef.current;
-      if (node !== null) {
-        scrollBoxRef.current = { clientHeight: node.clientHeight, scrollHeight: node.scrollHeight };
-      }
+      if (node !== null) store.setScrollBox(node.clientHeight, node.scrollHeight);
     }
-  }, [autoFollowRef, detectUserScrollUp, loading, scrollBoxRef, scrollerRef, snapToBottom]);
+  }, [detectUserScrollUp, loading, scrollerRef, snapToBottom, store]);
 }

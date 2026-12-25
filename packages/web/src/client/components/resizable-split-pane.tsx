@@ -2,6 +2,12 @@ import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirije
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Group, type Layout, Panel, useGroupRef } from 'react-resizable-panels';
+import {
+  SPLIT_PANE_DEFAULT_PRIMARY_PCT,
+  SPLIT_PANE_MAX_PRIMARY_PCT,
+  SPLIT_PANE_MIN_PRIMARY_PCT,
+  SPLIT_PANE_MIN_SECONDARY_PCT,
+} from '../lib/ui-geometry.ts';
 import { ResizeHandle } from './resize-handle.tsx';
 
 const SCHEMA_VERSION = 1;
@@ -68,10 +74,10 @@ export function ResizableSplitPane({
   groupId,
   orientation = 'horizontal',
   compact = false,
-  defaultPrimaryPct = 32,
-  minPrimaryPct = 20,
-  maxPrimaryPct = 55,
-  minSecondaryPct = 35,
+  defaultPrimaryPct = SPLIT_PANE_DEFAULT_PRIMARY_PCT,
+  minPrimaryPct = SPLIT_PANE_MIN_PRIMARY_PCT,
+  maxPrimaryPct = SPLIT_PANE_MAX_PRIMARY_PCT,
+  minSecondaryPct = SPLIT_PANE_MIN_SECONDARY_PCT,
   primaryCollapsed = false,
   primary,
   secondary,

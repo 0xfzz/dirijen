@@ -28,19 +28,22 @@
  * falls back to system; stored bare/system/invalid values become no preference;
  * storage action removes for system and writes explicit values; registered
  * theme class plans remove all registered classes and add only the selected
- * existing class; service-worker registration requires browser + SW + production
+ * existing class; the theme option/prepaint contract stays single-sourced;
+ * service-worker registration requires browser + SW + production
  * + not already registered and its no-DOM entry is a safe no-throw no-op;
  * controller change adopts the first controller, skips while reloading or an
  * editable field has text, and otherwise reloads at most once; built-in
  * settings ids/orders are unique and ascending with non-empty labels, selection
- * preserves contributed entries and falls back to the first section, and the
- * selected id falls back to uncontrolled only when no sections exist.
+ * preserves contributed entries and falls back to the first section, section id
+ * constants/frame metadata agree, and the selected id falls back to uncontrolled
+ * only when no sections exist.
  * Exclusions: DOM classList/storage/matchMedia mutations, MutationObserver,
  * actual ServiceWorker registration/update timers, window reload, React
  * icon/render contributions, extension point contribution delivery, CSS.
  *
  * @covers packages/web/src/client/lib/theme-preference.ts
  * @covers packages/web/src/client/theme/index.ts
+ * @covers packages/web/src/client/theme/theme-contract.ts
  * @covers packages/web/src/client/pwa/service-worker-policy.ts
  * @covers packages/web/src/client/pwa/register.ts
  * @covers packages/web/src/client/lib/settings-sections.ts
@@ -50,6 +53,9 @@
 import {
   BUILTIN_SETTINGS_SECTION_IDS,
   BUILTIN_SETTINGS_SECTIONS,
+  DEFAULT_SETTINGS_SECTION_ID,
+  SETTINGS_SECTION_IDS,
+  settingsSectionFrameMode,
   settingsSectionSelected,
 } from '../src/client/lib/settings-sections.ts';
 import {
@@ -67,6 +73,7 @@ import {
   shouldRegisterServiceWorker,
 } from '../src/client/pwa/service-worker-policy.ts';
 import { resolveTheme as themeIndexResolveTheme } from '../src/client/theme/index.ts';
+import { PREPAINT_CONTRACT, THEME_OPTIONS, themeOptionLabel } from '../src/client/theme/theme-contract.ts';
 
 type CaseId =
   | 'theme_resolution'
@@ -88,13 +95,31 @@ const evaluate = (id: CaseId): boolean => {
   if (id === 'theme_resolution') {
     const prefs: readonly (ThemePreference | null)[] = ['light', 'dark', 'system', null];
     const systems: readonly Theme[] = ['light', 'dark'];
+    let resolutionOk = true;
     for (const pref of prefs) {
       for (const system of systems) {
         const expected = pref === 'light' || pref === 'dark' ? pref : system;
-        if (resolveTheme(pref, system) !== expected) return false;
+        if (resolveTheme(pref, system) !== expected) resolutionOk = false;
       }
     }
-    return true;
+    const optionContractOk =
+      THEME_OPTIONS.length === 3 &&
+      THEME_OPTIONS[0]?.value === 'light' &&
+      THEME_OPTIONS[0]?.label === 'Light' &&
+      THEME_OPTIONS[0]?.menuLabel === 'Light' &&
+      THEME_OPTIONS[1]?.value === 'dark' &&
+      THEME_OPTIONS[1]?.label === 'Dark' &&
+      THEME_OPTIONS[2]?.value === 'system' &&
+      THEME_OPTIONS[2]?.label === 'System' &&
+      THEME_OPTIONS[2]?.menuLabel === 'Auto' &&
+      themeOptionLabel('system', 'settings') === 'System' &&
+      themeOptionLabel('system', 'menu') === 'Auto' &&
+      PREPAINT_CONTRACT.themeStorageKey === 'dirijen-web:theme' &&
+      PREPAINT_CONTRACT.animationsStorageKey === 'dirijen-web:animations' &&
+      PREPAINT_CONTRACT.lightQuery === '(prefers-color-scheme: light)' &&
+      PREPAINT_CONTRACT.darkClass === 'dark' &&
+      PREPAINT_CONTRACT.animationsAttribute === 'data-animations';
+    return resolutionOk && optionContractOk;
   }
   if (id === 'theme_stored_parse') {
     return (
@@ -210,12 +235,21 @@ const evaluate = (id: CaseId): boolean => {
       orders.add(section.order);
       previousOrder = section.order;
     }
+    const frameContractOk =
+      DEFAULT_SETTINGS_SECTION_ID === 'general' &&
+      SETTINGS_SECTION_IDS.general === 'general' &&
+      SETTINGS_SECTION_IDS.coordinationCatalog === 'coordination-catalog' &&
+      settingsSectionFrameMode('harnesses') === 'self' &&
+      settingsSectionFrameMode('plugins') === 'self' &&
+      settingsSectionFrameMode('general') === 'overridable' &&
+      settingsSectionFrameMode('plugin:custom') === 'overridable';
     return (
       BUILTIN_SETTINGS_SECTIONS.length === 9 &&
       BUILTIN_SETTINGS_SECTION_IDS.length === 9 &&
       BUILTIN_SETTINGS_SECTION_IDS[0] === 'general' &&
       BUILTIN_SETTINGS_SECTION_IDS[8] === 'shortcuts' &&
-      ids.has('coordination-catalog')
+      ids.has('coordination-catalog') &&
+      frameContractOk
     );
   }
   if (id === 'settings_selection_fallback') {

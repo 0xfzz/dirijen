@@ -25,7 +25,8 @@ import {
 import { useMemo } from 'react';
 import { type CorrelatedActivityItem, correlateActivityItems } from './activity-model.ts';
 import { formatClockTime } from './message-text.ts';
-import type { CoordinationEventFormatter, CoordinationTone } from './registry.ts';
+import type { CoordinationEventFormatter } from './registry.ts';
+import { toneClass } from './selectors.ts';
 
 function formatValue(value: unknown): string {
   if (value === null || value === undefined) return '—';
@@ -36,14 +37,6 @@ function formatValue(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-function toneClass(tone: CoordinationTone): string {
-  if (tone === 'info') return 'text-info';
-  if (tone === 'success') return 'text-positive';
-  if (tone === 'warning') return 'text-warning';
-  if (tone === 'danger') return 'text-destructive';
-  return 'text-muted-foreground';
 }
 
 function timelineIcon(

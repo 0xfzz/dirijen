@@ -1,4 +1,5 @@
 import type { Block } from '@dirijen/web-sdk';
+import { formatTokens } from '../lib/context-usage.ts';
 
 /** The tool-call lifecycle as the wire states it. */
 export type ToolCallStatus = Extract<Block, { type: 'tool_call' }>['status'];
@@ -59,8 +60,7 @@ export function lifecycleStatus(status: LifecycleStatus): StatusPresentation {
   }
 }
 
+/** Compact token count; aliases the canonical context-usage formatter. */
 export function usageNumber(value: number): string {
-  if (value < 1000) return String(value);
-  if (value < 1_000_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}k`;
-  return `${(value / 1_000_000).toFixed(1)}M`;
+  return formatTokens(value);
 }

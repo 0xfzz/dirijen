@@ -6,6 +6,7 @@
 import type { CoordWorkspaceDiffDto } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
+import { connectCoordinationRunStore, coordinationBridgeFor } from './event-bridge.ts';
 import {
   type CoordinationRunClient,
   type CoordinationRunState,
@@ -16,8 +17,7 @@ import {
 interface SharedEntry {
   readonly store: CoordinationRunStore;
   refs: number;
-  unsubscribeEvents: (() => void) | null;
-  unsubscribeStatus: (() => void) | null;
+  disconnect: (() => void) | null;
 }
 
 const sharedByClient = new WeakMap<object, Map<string, SharedEntry>>();
@@ -84,26 +84,15 @@ export function useCoordinationRun(sessionId: string | undefined): CoordinationR
     const map = mapFor(app.client);
     let shared = map.get(sessionId);
     if (shared === undefined) {
+      const bridge = coordinationBridgeFor(app.events);
       const store = new CoordinationRunStore({
         sessionId,
         client: app.client,
+        bridge,
       });
-      shared = { store, refs: 0, unsubscribeEvents: null, unsubscribeStatus: null };
+      shared = { store, refs: 0, disconnect: null };
       map.set(sessionId, shared);
-      shared.unsubscribeEvents = app.events.subscribe((item) => {
-        if (item.stream === 'plugin' && item.pluginId === 'coordination') {
-          shared?.store.handlePluginEvent(item);
-        }
-      });
-      let wasConnected = app.events.status().connected;
-      shared.unsubscribeStatus = app.events.observeStatus(() => {
-        const connected = app.events.status().connected;
-        const reconnected = connected && !wasConnected;
-        wasConnected = connected;
-        if (reconnected) {
-          void shared?.store.refreshNow();
-        }
-      });
+      shared.disconnect = connectCoordinationRunStore(store, bridge);
       void store.load();
     }
     shared.refs += 1;
@@ -112,8 +101,7 @@ export function useCoordinationRun(sessionId: string | undefined): CoordinationR
     return () => {
       current.refs -= 1;
       if (current.refs <= 0) {
-        current.unsubscribeStatus?.();
-        current.unsubscribeEvents?.();
+        current.disconnect?.();
         current.store.dispose();
         map.delete(sessionId);
       }

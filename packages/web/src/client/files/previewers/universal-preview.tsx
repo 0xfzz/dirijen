@@ -280,7 +280,10 @@ export function UniversalPreview({
           >
             {activeEngine.render({
               url,
+              downloadUrl,
               filename: file.name,
+              path: file.path,
+              mentionLabel,
               typeOverride: probe.typeOverride,
               size: file.size,
               theme,

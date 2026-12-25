@@ -1,6 +1,7 @@
 import type { Session } from '@dirijen/web-sdk';
-import { dispatchKeybindingEvent, registerCommand, registerKeybinding } from '@dirijen/web-sdk/client';
+import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { useEffect, useRef, useState } from 'react';
+import { browserPageDom } from '../lib/page-dom.ts';
 import {
   nextShellAnnouncement,
   prunePaneLayout,
@@ -13,8 +14,7 @@ import { focusPane, type PaneLayoutState } from '../thread/panes.ts';
 /** Keep the browser tab title informative, including attention counts. */
 export function useShellTitle(session: Session | undefined, title: string, waitingCount: number): void {
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.title = shellDocumentTitle(session !== undefined, title, waitingCount);
+    browserPageDom.setDocumentTitle(shellDocumentTitle(session !== undefined, title, waitingCount));
   }, [session, title, waitingCount]);
 }
 
@@ -72,6 +72,7 @@ export function useShellShortcuts({
   onToggleSidebar: () => void;
   onOpenSettings?: () => void;
 }): void {
+  const runtime = useClientRuntime();
   const latestRef = useRef({
     currentPaneState,
     commitPaneState,
@@ -83,7 +84,7 @@ export function useShellShortcuts({
 
   useEffect(() => {
     const disposers: Array<() => void> = [
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'sidebar.focusSearch',
           title: 'Search chats',
@@ -94,7 +95,7 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin', order: 10 },
       ),
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'sidebar.toggle',
           title: 'Toggle sidebar',
@@ -105,7 +106,7 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin', order: 20 },
       ),
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'pane.focusSlot',
           title: 'Focus pane slot',
@@ -121,7 +122,7 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin', order: 30 },
       ),
-      registerKeybinding(
+      runtime.commands.registerKeybinding(
         {
           id: 'builtin:sidebar.focusSearch',
           commandId: 'sidebar.focusSearch',
@@ -130,11 +131,11 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin' },
       ),
-      registerKeybinding(
+      runtime.commands.registerKeybinding(
         { id: 'builtin:sidebar.toggle', commandId: 'sidebar.toggle', key: 'mod+b', allowInInput: true },
         { pluginId: 'host', layer: 'builtin' },
       ),
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'settings.open',
           title: 'Open settings',
@@ -145,12 +146,12 @@ export function useShellShortcuts({
         },
         { pluginId: 'host', layer: 'builtin', order: 25 },
       ),
-      registerKeybinding(
+      runtime.commands.registerKeybinding(
         { id: 'builtin:settings.open', commandId: 'settings.open', key: 'mod+,', allowInInput: true },
         { pluginId: 'host', layer: 'builtin' },
       ),
       ...[0, 1, 2, 3].map((slotIdx) =>
-        registerKeybinding(
+        runtime.commands.registerKeybinding(
           {
             id: `builtin:pane.focusSlot:${slotIdx + 1}`,
             commandId: 'pane.focusSlot',
@@ -165,7 +166,7 @@ export function useShellShortcuts({
     ];
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (dispatchKeybindingEvent(event)) {
+      if (runtime.commands.dispatchKeybindingEvent(event)) {
         event.preventDefault();
       }
     };
@@ -174,7 +175,7 @@ export function useShellShortcuts({
       window.removeEventListener('keydown', onKeyDown);
       for (const dispose of disposers.reverse()) dispose();
     };
-  }, []);
+  }, [runtime]);
 }
 
 /** Clear stale/deleted session selections once sessions finish loading. */

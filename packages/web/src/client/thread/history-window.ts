@@ -40,8 +40,23 @@ export function mergeOlderPage(
 ): { messages: Message[]; pageSizes: number[] } {
   const maxPages = Math.max(0, Math.trunc(limits.maxPages));
   const maxMessages = Math.max(0, Math.trunc(limits.maxMessages));
-  const sizes = reset ? [page.length] : [...pageSizes, page.length];
-  const messages = reset ? page.slice() : [...page, ...current];
+  // Overlapping cursors or retried pages must be idempotent: never prepend a
+  // message already retained in the window or duplicated in the page itself.
+  const retainedIds = new Set(current.map((message) => message.id));
+  const seenIds = new Set<string>();
+  const uniquePage: Message[] = [];
+  for (const message of page) {
+    if (!reset && retainedIds.has(message.id)) continue;
+    if (seenIds.has(message.id)) continue;
+    seenIds.add(message.id);
+    uniquePage.push(message);
+  }
+  if (!reset && uniquePage.length === 0) {
+    // Retried/overlapping page contributes nothing; do not consume a page slot.
+    return { messages: current.slice(), pageSizes: pageSizes.slice() };
+  }
+  const sizes = reset ? [uniquePage.length] : [...pageSizes, uniquePage.length];
+  const messages = reset ? uniquePage.slice() : [...uniquePage, ...current];
 
   // `sizes` is in fetch order (newest page first); the oldest messages sit
   // at the FRONT of `messages`, so truncation consumes `sizes` from its end.

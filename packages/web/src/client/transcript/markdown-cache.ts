@@ -1,4 +1,5 @@
-import { lexMarkdown, type MarkdownTokens } from '@/lib/engines/markdown.ts';
+import { LINK_REF_DEF_RE, lexMarkdown, type MarkdownTokens } from '@/lib/engines/markdown.ts';
+import { BoundedLruCache } from '@/lib/lru-cache.ts';
 
 /**
  * Module-level bounded LRU for the incremental markdown lex.
@@ -19,45 +20,16 @@ import { lexMarkdown, type MarkdownTokens } from '@/lib/engines/markdown.ts';
 export const MARKDOWN_LEX_CACHE_MAX_ENTRIES = 64;
 export const MARKDOWN_LEX_CACHE_MAX_CHARS = 1_000_000;
 
-const LINK_REF_DEF_RE = /^ {0,3}\[[^\]]+\]:/m;
-
 interface LexCacheEntry {
   text: string;
   tokens: MarkdownTokens;
 }
 
-/** Insertion-ordered LRU: hits are re-inserted so the front is always oldest. */
-const lexCache = new Map<string, MarkdownTokens>();
-let lexCacheChars = 0;
-
-function cacheGet(text: string): MarkdownTokens | undefined {
-  const hit = lexCache.get(text);
-  if (hit === undefined) return undefined;
-  lexCache.delete(text);
-  lexCache.set(text, hit);
-  return hit;
-}
-
-function cacheSet(text: string, tokens: MarkdownTokens): void {
-  if (text.length > MARKDOWN_LEX_CACHE_MAX_CHARS) return;
-  const prev = lexCache.get(text);
-  if (prev !== undefined) {
-    lexCache.delete(text);
-    lexCacheChars -= text.length;
-  }
-  while (
-    (lexCache.size >= MARKDOWN_LEX_CACHE_MAX_ENTRIES ||
-      lexCacheChars + text.length > MARKDOWN_LEX_CACHE_MAX_CHARS) &&
-    lexCache.size > 0
-  ) {
-    const oldest = lexCache.keys().next().value;
-    if (oldest === undefined) break;
-    lexCache.delete(oldest);
-    lexCacheChars -= oldest.length;
-  }
-  lexCache.set(text, tokens);
-  lexCacheChars += text.length;
-}
+const lexCache = new BoundedLruCache<string, MarkdownTokens>({
+  maxEntries: MARKDOWN_LEX_CACHE_MAX_ENTRIES,
+  maxWeight: MARKDOWN_LEX_CACHE_MAX_CHARS,
+  weigh: (text) => text.length,
+});
 
 /** Number of retained entries (observability + tests). */
 export function markdownLexCacheEntries(): number {
@@ -95,7 +67,7 @@ export function incrementalLex(
 /** The retained entry whose text is the longest proper prefix of `text`, if any. */
 function longestPrefixEntry(text: string): LexCacheEntry | null {
   let best: LexCacheEntry | null = null;
-  for (const [candidateText, tokens] of lexCache) {
+  for (const [candidateText, tokens] of lexCache.entries()) {
     if (candidateText.length === 0 || candidateText.length >= text.length) continue;
     if (best !== null && candidateText.length <= best.text.length) continue;
     if (text.startsWith(candidateText)) best = { text: candidateText, tokens };
@@ -109,10 +81,10 @@ function longestPrefixEntry(text: string): LexCacheEntry | null {
  * the unstable tail via the longest retained prefix.
  */
 export function lexMarkdownIncremental(text: string): MarkdownTokens {
-  const hit = cacheGet(text);
+  const hit = lexCache.get(text);
   if (hit !== undefined) return hit;
 
   const tokens = incrementalLex(longestPrefixEntry(text), text);
-  cacheSet(text, tokens);
+  lexCache.set(text, tokens);
   return tokens;
 }

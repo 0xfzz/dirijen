@@ -7,6 +7,8 @@
  */
 
 import { diffLines as jsdiffLines, parsePatch, type StructuredPatch } from 'diff';
+import { BoundedLruCache } from '../lru-cache.ts';
+import { splitDiffLines } from '../text-lines.ts';
 
 export type DiffRowKind = 'added' | 'removed' | 'context';
 
@@ -64,18 +66,8 @@ export interface DiffEngine {
   changedSpanBetween(a: string, b: string): TextSpanChange | null;
 }
 
-function splitLinesNormalized(text: string): string[] {
-  if (text === '') return [];
-  const normalized = text.replace(/\r\n?/g, '\n');
-  const lines = normalized.split('\n');
-  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
-
 function splitChangeValueLines(value: string): string[] {
-  if (value === '') return [];
-  const trimmed = value.endsWith('\n') ? value.slice(0, -1) : value;
-  return trimmed.split('\n');
+  return splitDiffLines(value);
 }
 
 function stripGitPrefix(raw: string | undefined): string {
@@ -96,7 +88,7 @@ const LOOSE_HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
  * approximate/truncated hunk count (common in LLM tool outputs or UI examples).
  */
 function parsePatchFallback(patchText: string): StructuredPatch[] {
-  const lines = splitLinesNormalized(patchText);
+  const lines = splitDiffLines(patchText);
   const patches: StructuredPatch[] = [];
   let current: StructuredPatch | null = null;
   let currentHunk: StructuredPatch['hunks'][number] | null = null;
@@ -242,36 +234,6 @@ function extractHunkContexts(patchesText: string): string[] {
 
 export const DIFF_RESULT_CACHE_MAX_ENTRIES = 32;
 
-/**
- * Bounded LRU for parse/diff results, keyed by the exact input text (the
- * `Map` hashes the key itself, and full-text keys can never collide).
- * Results are shared by reference — callers treat them as read-only.
- */
-function createBoundedResultCache<V>(maxEntries: number): {
-  get(key: string): V | undefined;
-  set(key: string, value: V): void;
-} {
-  const map = new Map<string, V>();
-  return {
-    get(key: string): V | undefined {
-      const hit = map.get(key);
-      if (hit === undefined) return undefined;
-      map.delete(key);
-      map.set(key, hit);
-      return hit;
-    },
-    set(key: string, value: V): void {
-      if (map.has(key)) map.delete(key);
-      while (map.size >= maxEntries) {
-        const oldest = map.keys().next().value;
-        if (oldest === undefined) break;
-        map.delete(oldest);
-      }
-      map.set(key, value);
-    },
-  };
-}
-
 /** Create the default `DiffEngine` powered by `diff` (`jsdiff`). */
 export function createJsDiffEngine(): DiffEngine {
   const uncached: DiffEngine = {
@@ -317,7 +279,7 @@ export function createJsDiffEngine(): DiffEngine {
 
     parseUnifiedDiff(unified: string): UnifiedDiffLine[] {
       if (unified.trim() === '') return [];
-      const lines = splitLinesNormalized(unified);
+      const lines = splitDiffLines(unified);
       const out: UnifiedDiffLine[] = [];
 
       for (const line of lines) {
@@ -366,8 +328,8 @@ export function createJsDiffEngine(): DiffEngine {
     },
 
     computeLineDiff(oldText: string, newText: string, startLine = 1): UnifiedDiffLine[] {
-      const oldLines = splitLinesNormalized(oldText);
-      const newLines = splitLinesNormalized(newText);
+      const oldLines = splitDiffLines(oldText);
+      const newLines = splitDiffLines(newText);
 
       if (oldLines.length === 0 && newLines.length === 0) return [];
       if (oldLines.length === 0) {
@@ -427,9 +389,16 @@ export function createJsDiffEngine(): DiffEngine {
   // pane switch, or git-panel refresh) is pure waste; memoize the three
   // text-keyed results in bounded LRUs. `changedSpanBetween` is a cheap
   // linear scan and stays uncached.
-  const patchCache = createBoundedResultCache<ParsedPatchFile[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
-  const unifiedCache = createBoundedResultCache<UnifiedDiffLine[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
-  const lineDiffCache = createBoundedResultCache<UnifiedDiffLine[]>(DIFF_RESULT_CACHE_MAX_ENTRIES);
+  // Bounded LRUs keyed by exact input text; results are shared read-only.
+  const patchCache = new BoundedLruCache<string, ParsedPatchFile[]>({
+    maxEntries: DIFF_RESULT_CACHE_MAX_ENTRIES,
+  });
+  const unifiedCache = new BoundedLruCache<string, UnifiedDiffLine[]>({
+    maxEntries: DIFF_RESULT_CACHE_MAX_ENTRIES,
+  });
+  const lineDiffCache = new BoundedLruCache<string, UnifiedDiffLine[]>({
+    maxEntries: DIFF_RESULT_CACHE_MAX_ENTRIES,
+  });
 
   return {
     parseGitPatches(patchesText: string): ParsedPatchFile[] {

@@ -15,6 +15,8 @@ export interface UsePaneSwipeOptions {
   readonly canPrev: boolean;
   readonly canNext: boolean;
   readonly onSwipe: (direction: SwipeDirection, variant: PaneSwipeVariant) => void;
+  /** Injectable clock for deterministic gesture timing tests. */
+  readonly now?: (() => number) | undefined;
 }
 
 export interface PaneSwipeTouchHandlers {
@@ -77,9 +79,12 @@ export function usePaneSwipe({
   canPrev,
   canNext,
   onSwipe,
+  now,
 }: UsePaneSwipeOptions): PaneSwipeTouchHandlers {
   const gestureRef = useRef<ActiveSwipeGesture | null>(null);
   const suppressNextClickAtRef = useRef<number>(0);
+  const nowRef = useRef<() => number>(now ?? Date.now);
+  nowRef.current = now ?? Date.now;
 
   const onTouchCancel = useCallback(() => {
     gestureRef.current = null;
@@ -90,7 +95,7 @@ export function usePaneSwipe({
   }, []);
 
   const onClickCapture = useCallback((event: { preventDefault: () => void; stopPropagation: () => void }) => {
-    if (Date.now() - suppressNextClickAtRef.current < 250) {
+    if (nowRef.current() - suppressNextClickAtRef.current < 250) {
       suppressNextClickAtRef.current = 0;
       event.preventDefault();
       event.stopPropagation();
@@ -107,7 +112,7 @@ export function usePaneSwipe({
       const touch = event.touches[0];
       if (!touch) return;
       gestureRef.current = {
-        samples: [{ x: touch.clientX, y: touch.clientY, time: Date.now() }],
+        samples: [{ x: touch.clientX, y: touch.clientY, time: nowRef.current() }],
         axis: 'none',
       };
     },
@@ -138,12 +143,12 @@ export function usePaneSwipe({
 
     // Keep bounded recent samples to avoid unbounded growth on very long drags.
     if (gesture.samples.length < 48) {
-      gesture.samples.push({ x: touch.clientX, y: touch.clientY, time: Date.now() });
+      gesture.samples.push({ x: touch.clientX, y: touch.clientY, time: nowRef.current() });
     } else {
       gesture.samples[gesture.samples.length - 1] = {
         x: touch.clientX,
         y: touch.clientY,
-        time: Date.now(),
+        time: nowRef.current(),
       };
     }
   }, []);
@@ -160,7 +165,7 @@ export function usePaneSwipe({
 
       const samples: SwipeSample[] = [
         ...gesture.samples,
-        { x: touch.clientX, y: touch.clientY, time: Date.now() },
+        { x: touch.clientX, y: touch.clientY, time: nowRef.current() },
       ];
       const rect = event.currentTarget.getBoundingClientRect();
       const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : rect.width;
@@ -177,7 +182,7 @@ export function usePaneSwipe({
       });
 
       if (direction !== null) {
-        suppressNextClickAtRef.current = Date.now();
+        suppressNextClickAtRef.current = nowRef.current();
         onSwipe(direction, variant);
       }
     },

@@ -1,20 +1,14 @@
 /**
- * Host DisplayRenderer adapter: wires @dirijen/web's syntax highlighting, unified
- * diff, and Markdown components into @dirijen/web-sdk/ui's canonical DisplayRenderer.
+ * Host DisplayRenderer adapter: exports the built-in enhancer bundle for the
+ * host client runtime to install, plus the SDK renderer components.
  */
 import { languageFromPath } from '@dirijen/web-sdk';
-import {
-  DisplayNodeView,
-  DisplayRenderer,
-  PluginErrorBoundary,
-  PluginRecoveryCard,
-  setDisplayRenderEnhancers,
-} from '@dirijen/web-sdk/ui';
+import type { DisplayRenderEnhancers } from '@dirijen/web-sdk/ui';
 import { DiffLinesView, tokenizeCodeLine } from '../transcript/code-highlight.tsx';
 import { computeLineDiff, parseUnifiedDiff } from '../transcript/file-change-parser.ts';
 import { Markdown } from '../transcript/markdown.tsx';
 
-setDisplayRenderEnhancers({
+export const hostDisplayRenderEnhancers: DisplayRenderEnhancers = {
   renderMarkdown: (content) => <Markdown text={content} />,
   renderCodeLine: tokenizeCodeLine,
   renderDiff: ({ patch, oldText, newText, path, compact }) => {
@@ -29,6 +23,11 @@ setDisplayRenderEnhancers({
       <DiffLinesView lines={lines} language={language} maxHeightClass={compact ? 'max-h-48' : 'max-h-96'} />
     );
   },
-});
+};
 
-export { DisplayNodeView, DisplayRenderer, PluginErrorBoundary, PluginRecoveryCard };
+export {
+  DisplayNodeView,
+  DisplayRenderer,
+  PluginErrorBoundary,
+  PluginRecoveryCard,
+} from '@dirijen/web-sdk/ui';

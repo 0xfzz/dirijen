@@ -6,6 +6,7 @@ import {
   currentShellOfflineCacheScope,
   MemoryStorageAdapter,
   OFFLINE_CACHE_DEFAULT_MAX_BYTES,
+  OFFLINE_CACHE_SCHEMA_VERSION,
   OfflineCache,
   offlineCacheScopeForSessionId,
   rotateShellOfflineCacheScope,
@@ -43,7 +44,10 @@ describe('OfflineCache', () => {
     assert.equal(await cache.get('bad-json'), undefined);
     assert.equal(await storage.get('user-a:bad-json'), undefined);
 
-    await storage.set('user-a:scalar', JSON.stringify({ v: 1, scope: 'user-a', savedAt: 1, data: 42 }));
+    await storage.set(
+      'user-a:scalar',
+      JSON.stringify({ v: OFFLINE_CACHE_SCHEMA_VERSION, scope: 'user-a', savedAt: 1, data: 42 }),
+    );
     assert.equal(await cache.get('scalar'), 42);
 
     await cache.set('wrong-shape', { rows: 'not-array' });
@@ -224,7 +228,7 @@ describe('OfflineCache', () => {
   test('hydration evicts by savedAt recency, not key enumeration order', async () => {
     const storage = new MemoryStorageAdapter();
     const envelope = (savedAt: number, data: string): string =>
-      JSON.stringify({ v: 1, scope: 'user-recency', savedAt, data });
+      JSON.stringify({ v: OFFLINE_CACHE_SCHEMA_VERSION, scope: 'user-recency', savedAt, data });
     // Storage enumerates 'newer' first: enumeration-order (lexicographic)
     // eviction would wrongly drop it; savedAt order must evict 'older'.
     await storage.set('user-recency:newer', envelope(2000, 'newer'));

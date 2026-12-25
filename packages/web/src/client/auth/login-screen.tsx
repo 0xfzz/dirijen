@@ -1,6 +1,6 @@
-import { errorMessage } from '@dirijen/web-sdk';
+import { APP_NAME } from '@dirijen/web-sdk';
 import type { AuthApi } from '@dirijen/web-sdk/client';
-import { WireError } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import {
   Alert,
   AlertDescription,
@@ -133,11 +133,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
       setAttempted(false);
       onAuthenticated();
     } catch (err) {
-      if (err instanceof WireError) {
-        setAuthError(err.hint ? `${err.message} (${err.hint})` : err.message);
-      } else {
-        setAuthError(errorMessage(err, 'Unable to sign in'));
-      }
+      setAuthError(describeError(err, 'Unable to sign in'));
     } finally {
       setSubmitting(false);
     }
@@ -156,7 +152,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
         data-slot="auth-login-screen"
         className="flex flex-1 items-center justify-center overflow-y-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
       >
-        <h1 className="sr-only">Sign in to Dirijen</h1>
+        <h1 className="sr-only">Sign in to {APP_NAME}</h1>
         <form noValidate onSubmit={(event) => void handleSubmit(event)} className="my-auto w-full max-w-sm">
           <Card variant="outlined" className="w-full">
             <CardHeader className="gap-2 pb-3">
@@ -165,7 +161,7 @@ export function LoginScreen({ authApi, sessionExpired = false, onAuthenticated }
                   <LockKey size={16} aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <CardTitle className="type-section-title">Dirijen</CardTitle>
+                  <CardTitle className="type-section-title">{APP_NAME}</CardTitle>
                   <CardDescription className="text-ui-xs">Sign in to access sessions</CardDescription>
                 </div>
               </div>

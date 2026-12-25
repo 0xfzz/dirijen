@@ -5,36 +5,8 @@
  */
 
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  Dialog,
-  DialogBody,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  IconButton,
-  Input,
-  Label,
-  Overridable,
-  ScopeProvider,
-  SegmentedControl,
-  Slot,
-  StatusBadge,
-  StatusDot,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from '@dirijen/web-sdk/ui';
-import { ArrowsClockwise, DotsThree, Plus, Robot, UserSwitch, WarningCircle } from '@phosphor-icons/react';
+import { Alert, AlertDescription, Button, Overridable, ScopeProvider } from '@dirijen/web-sdk/ui';
+import { Robot } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DelegateSessionDialog } from '../composer/delegate-session-dialog.tsx';
 import { SpawnAgentDialog } from '../composer/spawn-agent-dialog.tsx';
@@ -47,15 +19,16 @@ import { useCoordinationRun } from '../coordination/use-coordination-run.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { useEventStatus } from '../hooks/event-hub.ts';
 import { requestComposerMention } from '../lib/composer-mention.ts';
+import { SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
 import {
   agentsFocusParticipantSignal,
   agentsPanelTabSignal,
   agentsRunHintSignal,
 } from '../lib/shell-signals.ts';
+import { AgentsCancelAllDialog, AgentsCloseRunDialog } from './agents-panel-dialogs.tsx';
+import { AgentsPanelHeader, type AgentsTab } from './agents-panel-header.tsx';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
-
-type AgentsTab = 'run' | 'inbox' | 'state' | 'activity';
 
 export function AgentsPanel({
   session,
@@ -257,184 +230,31 @@ function AgentsPanelConnected({
   return (
     <ScopeProvider value={{ sessionId: session.id, ...(run.rootId !== null ? { runId: run.rootId } : {}) }}>
       <div data-ui="agents-panel" className="flex h-full min-h-0 flex-col">
-        <header className="sticky top-0 z-20 shrink-0 border-b border-sidebar-border bg-sidebar">
-          <div className="flex h-9 items-center gap-1.5 px-2.5 touch-or-compact:h-11">
-            <Tabs
-              value={tab}
-              onValueChange={(value) => setTab(value as AgentsTab)}
-              className="flex h-full min-w-0 flex-1 gap-0"
-            >
-              <TabsList
-                variant="line"
-                size="sm"
-                aria-label="Agents views"
-                data-ui="agents-view-tabs"
-                className="h-full w-full min-w-0 flex-1 flex-nowrap justify-start gap-0 overflow-x-auto border-b-0"
-              >
-                <TabsTrigger
-                  value="run"
-                  aria-label={run.participants.length > 0 ? `Run (${run.participants.length})` : 'Run'}
-                  count={run.participants.length > 0 ? run.participants.length : undefined}
-                >
-                  <span>Run</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="inbox"
-                  aria-label={counts.needsYou > 0 ? `Inbox (${counts.needsYou})` : 'Inbox'}
-                  badge={
-                    counts.needsYou > 0 ? (
-                      <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
-                        {counts.needsYou}
-                      </Badge>
-                    ) : undefined
-                  }
-                >
-                  <span>Inbox</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="state"
-                  aria-label={run.stateEntries.length > 0 ? `State (${run.stateEntries.length})` : 'State'}
-                  count={run.stateEntries.length > 0 ? run.stateEntries.length : undefined}
-                >
-                  <span>State</span>
-                </TabsTrigger>
-                <TabsTrigger value="activity">
-                  <span>Activity</span>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <div className="flex shrink-0 items-center gap-0.5">
-              {!status.connected ? (
-                <StatusBadge
-                  tone="warning"
-                  size="sm"
-                  data-ui="coordination-connection-state"
-                  title="Reconnecting live stream"
-                  icon={<StatusDot tone="warning" pulse />}
-                  className="h-7 border-warning-border px-1.5 text-ui-xs text-warning"
-                >
-                  <span className="hidden @[24rem]/inspector:inline">Reconnecting</span>
-                </StatusBadge>
-              ) : null}
-              {run.refreshing ? (
-                <span
-                  data-ui="coordination-refresh-indicator"
-                  title="Refreshing coordination run"
-                  className="inline-flex size-7 items-center justify-center text-muted-foreground"
-                >
-                  <ArrowsClockwise size={13} className="animate-spin" aria-hidden="true" />
-                  <span className="sr-only">Refreshing coordination run</span>
-                </span>
-              ) : null}
-              <Slot id="agents.run.header.actions" context={{ session, run }} />
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    data-ui="agents-add-menu"
-                    aria-label="Mention agent or session"
-                    title="Mention agent or session"
-                    className="size-7 text-muted-foreground hover:text-foreground"
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem data-ui="agents-mention-profile" onSelect={() => setSpawnAgentOpen(true)}>
-                    <Robot size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>Spawn agent…</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-ui="agents-mention-session"
-                    onSelect={() => setDelegateSessionOpen(true)}
-                  >
-                    <UserSwitch size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>Delegate to session…</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <IconButton type="button" size="icon-sm" variant="ghost" label="Agents panel actions">
-                    <DotsThree size={15} aria-hidden="true" />
-                  </IconButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem
-                    disabled={childSessionIds.length === 0 || shellActions === undefined}
-                    onSelect={() => shellActions?.openSessionsInSplit(childSessionIds)}
-                  >
-                    <span>Open all panes</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openSettings('coordination-catalog')}>
-                    <span>Open Agent Catalog settings</span>
-                  </DropdownMenuItem>
-                  {run.rootId !== null ? (
-                    <DropdownMenuItem onSelect={() => void navigator.clipboard?.writeText(run.rootId ?? '')}>
-                      <span>Copy run id</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled={run.refreshing} onSelect={() => void run.refresh()}>
-                    <ArrowsClockwise
-                      size={13}
-                      className={
-                        run.refreshing
-                          ? 'shrink-0 animate-spin text-muted-foreground'
-                          : 'shrink-0 text-muted-foreground'
-                      }
-                      aria-hidden="true"
-                    />
-                    <span>{run.refreshing ? 'Refreshing…' : 'Refresh'}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={activeDescendants.length === 0}
-                    onSelect={() => {
-                      setCancelAllError(null);
-                      setCancelAllOpen(true);
-                    }}
-                  >
-                    <span>Cancel all…</span>
-                  </DropdownMenuItem>
-                  {run.rootId !== null && (run.run === null || run.run.state === 'active') ? (
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setCloseRunError(null);
-                        setCloseRunState('cancelled');
-                        setCloseRunOpen(true);
-                      }}
-                    >
-                      <span>Close run…</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-          {showRefreshBanner ? (
-            <Alert
-              data-ui="coordination-refresh-error"
-              variant="destructive"
-              className="mx-2.5 mb-1.5 px-2.5 py-1.5 text-ui-xs"
-            >
-              <WarningCircle size={13} aria-hidden="true" />
-              <AlertDescription className="flex items-center gap-2 text-ui-xs">
-                <span className="min-w-0 flex-1 break-words">{run.error}</span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={run.refreshing}
-                  onClick={() => void run.refresh()}
-                >
-                  Retry
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-        </header>
+        <AgentsPanelHeader
+          session={session}
+          run={run}
+          connected={status.connected}
+          tab={tab}
+          onTabChange={setTab}
+          needsYouCount={counts.needsYou}
+          childSessionIds={childSessionIds}
+          canOpenAllPanes={shellActions !== undefined}
+          onOpenAllPanes={() => shellActions?.openSessionsInSplit(childSessionIds)}
+          onOpenSettings={() => openSettings(SETTINGS_SECTION_IDS.coordinationCatalog)}
+          onSpawnAgent={() => setSpawnAgentOpen(true)}
+          onDelegateSession={() => setDelegateSessionOpen(true)}
+          activeDescendantCount={activeDescendants.length}
+          onRequestCancelAll={() => {
+            setCancelAllError(null);
+            setCancelAllOpen(true);
+          }}
+          onRequestCloseRun={() => {
+            setCloseRunError(null);
+            setCloseRunState('cancelled');
+            setCloseRunOpen(true);
+          }}
+          showRefreshBanner={showRefreshBanner}
+        />
 
         <div className="flex min-h-0 flex-1 flex-col">
           {runHint !== null ? (
@@ -541,140 +361,28 @@ function AgentsPanelConnected({
           ) : null}
         </div>
 
-        <Dialog
+        <AgentsCancelAllDialog
           open={cancelAllOpen}
-          onOpenChange={(open) => {
-            if (!open && !cancellingAll) setCancelAllOpen(false);
-          }}
-        >
-          {cancelAllOpen ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{`Cancel ${activeDescendants.length} active agent${activeDescendants.length === 1 ? '' : 's'}?`}</DialogTitle>
-                <DialogDescription>
-                  Cancels every active descendant in this run, including their pending questions.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogBody className="space-y-3">
-                <div className="max-h-40 overflow-y-auto rounded-lg border border-border p-2">
-                  <ul className="m-0 list-none space-y-1 text-ui-xs">
-                    {activeDescendants.map((participant) => (
-                      <li key={participant.id} className="flex items-center justify-between gap-2">
-                        <span className="truncate">{participant.name?.trim() || participant.role}</span>
-                        <Badge variant="outline" size="sm">
-                          {participant.state}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="cancel-all-reason" className="text-ui-xs text-muted-foreground">
-                    Reason (optional)
-                  </Label>
-                  <Input
-                    id="cancel-all-reason"
-                    value={cancelAllReason}
-                    onChange={(event) => setCancelAllReason(event.target.value)}
-                    placeholder="Stopped by user"
-                    className="h-8 text-ui-xs"
-                  />
-                </div>
-                {cancelAllError !== null ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>{cancelAllError}</AlertDescription>
-                  </Alert>
-                ) : null}
-              </DialogBody>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={cancellingAll}
-                  onClick={() => setCancelAllOpen(false)}
-                >
-                  Keep running
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="destructive"
-                  disabled={cancellingAll}
-                  onClick={() => void cancelAll()}
-                >
-                  {cancellingAll ? 'Cancelling…' : 'Cancel all'}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </Dialog>
+          onOpenChange={setCancelAllOpen}
+          activeDescendants={activeDescendants}
+          reason={cancelAllReason}
+          onReasonChange={setCancelAllReason}
+          error={cancelAllError}
+          cancelling={cancellingAll}
+          onConfirm={cancelAll}
+        />
 
-        <Dialog
+        <AgentsCloseRunDialog
           open={closeRunOpen}
-          onOpenChange={(open) => {
-            if (!open && !closingRun) setCloseRunOpen(false);
-          }}
-        >
-          {closeRunOpen ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Close coordination run?</DialogTitle>
-                <DialogDescription>
-                  Marks this run finished and cancels any remaining active child agents.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogBody className="space-y-3">
-                <SegmentedControl<'cancelled' | 'completed'>
-                  aria-label="Run close state"
-                  value={closeRunState}
-                  onValueChange={setCloseRunState}
-                  options={[
-                    { value: 'cancelled', label: 'Cancel run' },
-                    { value: 'completed', label: 'Mark completed' },
-                  ]}
-                />
-                <div className="space-y-1">
-                  <Label htmlFor="close-run-reason" className="text-ui-xs text-muted-foreground">
-                    Reason (optional)
-                  </Label>
-                  <Input
-                    id="close-run-reason"
-                    value={closeRunReason}
-                    onChange={(event) => setCloseRunReason(event.target.value)}
-                    placeholder="Closed by operator"
-                    className="h-8 text-ui-xs"
-                  />
-                </div>
-                {closeRunError !== null ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>{closeRunError}</AlertDescription>
-                  </Alert>
-                ) : null}
-              </DialogBody>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={closingRun}
-                  onClick={() => setCloseRunOpen(false)}
-                >
-                  Keep active
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={closeRunState === 'cancelled' ? 'destructive' : 'default'}
-                  disabled={closingRun}
-                  onClick={() => void confirmCloseRun()}
-                >
-                  {closingRun ? 'Closing…' : closeRunState === 'cancelled' ? 'Cancel run' : 'Complete run'}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </Dialog>
+          onOpenChange={setCloseRunOpen}
+          state={closeRunState}
+          onStateChange={setCloseRunState}
+          reason={closeRunReason}
+          onReasonChange={setCloseRunReason}
+          error={closeRunError}
+          closing={closingRun}
+          onConfirm={confirmCloseRun}
+        />
 
         <SpawnAgentDialog
           open={spawnAgentOpen}
@@ -682,7 +390,7 @@ function AgentsPanelConnected({
           client={app.client}
           cwd={session.cwd}
           onAddReference={addReferenceToComposer}
-          onOpenCatalog={() => openSettings('coordination-catalog')}
+          onOpenCatalog={() => openSettings(SETTINGS_SECTION_IDS.coordinationCatalog)}
         />
         <DelegateSessionDialog
           open={delegateSessionOpen}

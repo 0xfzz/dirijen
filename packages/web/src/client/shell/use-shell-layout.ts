@@ -13,45 +13,18 @@ export interface ShellLayoutControllerOptions {
   readonly compact: boolean;
   readonly layout: ShellLayout | null;
   readonly remember: (next: ShellLayout) => void;
-  readonly dialogsOpen?: boolean;
 }
 
 /**
- * Shell layout state: desktop panel split persistence, resize clamps, keyboard
- * resize steps, and compact drawer visibility. Mutations stay out of the DOM
+ * Desktop panel split state/persistence plus compact drawer visibility. Drawer
+ * dismissal rules and dialog coordination live in `useShellChrome` so there is
+ * one owner for the modal-overlay constraints. Mutations stay out of the DOM
  * template so `WorkspaceShellTemplate` remains a pure slot composition.
  */
-export function useShellLayout({
-  compact,
-  layout,
-  remember,
-  dialogsOpen = false,
-}: ShellLayoutControllerOptions) {
+export function useShellLayout({ compact, layout, remember }: ShellLayoutControllerOptions) {
   const [sessionsOpen, setSessionsOpen] = useState(!compact);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailMaximized, setDetailMaximized] = useState(false);
-
-  // Crossing wide -> compact closes both drawers so nothing stays trapped open.
-  // Keyed on the transition rather than `compact` itself, so opening a drawer
-  // while already compact is never immediately undone.
-  const prevCompactRef = useRef(compact);
-  useEffect(() => {
-    if (compact && !prevCompactRef.current) {
-      setSessionsOpen(false);
-      setDetailOpen(false);
-      setDetailMaximized(false);
-    }
-    prevCompactRef.current = compact;
-  }, [compact]);
-
-  // Compact: drawers are modal sheets, so opening any dialog must dismiss both
-  // first — otherwise two top-layer overlays trap each other's pointer events.
-  useEffect(() => {
-    if (!compact || !dialogsOpen) return;
-    setSessionsOpen(false);
-    setDetailOpen(false);
-    setDetailMaximized(false);
-  }, [compact, dialogsOpen]);
 
   const groupRef = useGroupRef();
   const groupSig = `${sessionsOpen ? 's' : ''}-${detailOpen ? 'd' : ''}`;

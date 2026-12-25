@@ -5,31 +5,18 @@
  * calls collapse, which diff blocks belong to which tool call) are unit-testable
  * without mounting the view.
  */
-import type { Block } from '@dirijen/web-sdk';
-import { resolvedKind, type ToolKind } from '../transcript/tool-call-summary.ts';
 
-export const ACTIVITY_TYPES = new Set<Block['type']>(['tool_call', 'thinking', 'task', 'subagent']);
+import type { Block } from '@dirijen/web-sdk';
+import { isMcpToolName } from '@dirijen/web-sdk';
+import { isActiveOrFailedBlock, isActivityBlock } from '../transcript/block-metadata.ts';
+import { resolvedKind } from '../transcript/tool-catalog.ts';
+import { toolKindSummaryLabel, toolOperationSummaryLabel } from '../transcript/tool-descriptors.ts';
+
+export { isActivityBlock };
 
 export type DiffBlock = Extract<Block, { type: 'diff' }>;
 
-export function isActivityBlock(block: Block): boolean {
-  if (typeof block !== 'object' || block === null) return false;
-  if (ACTIVITY_TYPES.has(block.type)) return true;
-  // Settled attention receipts (e.g. approved permissions) are audit history
-  // like completed tool calls and should collapse with adjacent activity;
-  // unsettled requests (outcome === undefined) stay standalone so they remain prominent.
-  return block.type === 'attention' && block.outcome !== undefined;
-}
-
-export function isActiveOrFailed(block: Block): boolean {
-  if (block.type === 'tool_call') {
-    return block.status === 'pending' || block.status === 'in_progress' || block.status === 'failed';
-  }
-  if (block.type === 'task' || block.type === 'subagent') {
-    return block.status === 'running' || block.status === 'failed';
-  }
-  return false;
-}
+export const isActiveOrFailed = isActiveOrFailedBlock;
 
 export interface ActivitySummary {
   label: string;
@@ -41,22 +28,17 @@ export interface ActivitySummary {
   unsettled: boolean;
 }
 
-const TOOL_KIND_SUMMARY_LABEL: Readonly<Record<ToolKind, string>> = {
-  read: 'read',
-  edit: 'edit',
-  delete: 'delete',
-  move: 'move',
-  search: 'search',
-  execute: 'shell',
-  fetch: 'fetch',
-  think: 'plan',
-  other: 'other',
-};
-
 function formatToolBreakdown(tools: readonly Extract<Block, { type: 'tool_call' }>[]): string {
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    const label = TOOL_KIND_SUMMARY_LABEL[resolvedKind(tool.kind, tool.name)];
+    const operation = tool.activity?.operation;
+    const rawName = tool.activity?.nativeName ?? tool.name;
+    const label =
+      operation === 'mcp' || ((operation === undefined || operation === 'other') && isMcpToolName(rawName))
+        ? 'mcp'
+        : operation !== undefined
+          ? toolOperationSummaryLabel(operation)
+          : toolKindSummaryLabel(resolvedKind(tool.kind, tool.name));
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   const entries = [...counts.entries()].filter(([label]) => label !== 'other').sort((a, b) => b[1] - a[1]);

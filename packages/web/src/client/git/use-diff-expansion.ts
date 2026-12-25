@@ -1,5 +1,6 @@
 import type { GitPanelScope, GitPanelViewMode } from '@dirijen/web-sdk';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { splitRawLines } from '@/lib/text-lines.ts';
 import { useGitApi } from '../hooks/app-context.tsx';
 import {
   computeDiffSections,
@@ -63,8 +64,8 @@ export function useDiffExpansion(
       ]);
       setFull({
         path: targetPath,
-        oldLines: oldBlob.state === 'ok' ? oldBlob.text.replace(/\r\n/g, '\n').split('\n') : [],
-        newLines: newBlob.state === 'ok' ? newBlob.text.replace(/\r\n/g, '\n').split('\n') : [],
+        oldLines: oldBlob.state === 'ok' ? splitRawLines(oldBlob.text) : [],
+        newLines: newBlob.state === 'ok' ? splitRawLines(newBlob.text) : [],
       });
     },
     [client, full?.path, scope.commit, scope.mode, scope.sessionId],

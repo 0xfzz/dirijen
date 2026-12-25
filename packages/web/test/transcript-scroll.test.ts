@@ -137,7 +137,7 @@ const nativeMessage = (id: string, role: 'user' | 'assistant', text: string): Me
     blocks: [{ type: 'text', text }],
   }) as Message;
 
-test('browser e2e: load earlier messages stays visible and reveals the loaded page at the top', async (t) => {
+test('browser e2e: load earlier messages preserves the reading row and keeps loading in place', async (t) => {
   const binary = chromiumOrSkip(t);
   if (binary === null) return;
 
@@ -161,6 +161,7 @@ test('browser e2e: load earlier messages stays visible and reveals the loaded pa
           nextCursor: 'older-1',
         };
       }
+      await new Promise((resolve) => setTimeout(resolve, 120));
       return {
         messages: [
           nativeMessage('old-0', 'user', 'OLDEST PROMPT'),
@@ -226,29 +227,75 @@ test('browser e2e: load earlier messages stays visible and reveals the loaded pa
       })()`,
     );
     await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(
+          `Boolean([...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Loading earlier messages')))`,
+        ),
+      { label: 'loading state shown in place' },
+    );
+    const loadingState = await browser.evaluate<{
+      top: number | null;
+      scrollTop: number;
+    }>(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const er = el.getBoundingClientRect();
+      const row = document.querySelector('[data-message-id="new-0"]');
+      const rr = row?.getBoundingClientRect();
+      return { top: rr === undefined ? null : rr.top - er.top, scrollTop: el.scrollTop };
+    })()`);
+    assert.notEqual(loadingState.top, null, 'the old top reading row is still mounted while loading');
+
+    await browser.waitFor(
       () => browser.evaluate<boolean>(`document.body.innerText.includes('OLDEST PROMPT')`),
       { label: 'older native-history page loaded near the top' },
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     const afterLoad = await browser.evaluate<{
+      top: number | null;
       scrollTop: number;
-      oldestVisible: boolean;
+      oldRowAbove: boolean;
       loadButtonPresent: boolean;
     }>(`(() => {
       const scroller = document.querySelector('[data-slot="transcript"]');
-      const row = document.querySelector('[data-message-id="old-0"]');
       const scrollerRect = scroller.getBoundingClientRect();
+      const row = document.querySelector('[data-message-id="new-0"]');
       const rowRect = row?.getBoundingClientRect();
+      const oldRow = document.querySelector('[data-message-id="old-0"]');
+      const oldRect = oldRow?.getBoundingClientRect();
       return {
+        top: rowRect === undefined ? null : rowRect.top - scrollerRect.top,
         scrollTop: scroller.scrollTop,
-        oldestVisible: Boolean(rowRect && rowRect.bottom > scrollerRect.top && rowRect.top < scrollerRect.bottom),
+        oldRowAbove: Boolean(oldRect && oldRect.bottom <= scrollerRect.top + 1),
         loadButtonPresent: [...document.querySelectorAll('button')].some((b) => (b.textContent ?? '').includes('Load earlier messages')),
       };
     })()`);
-    assert.equal(afterLoad.scrollTop, 0, 'loading at the top reveals the prepended page');
-    assert.equal(afterLoad.oldestVisible, true, 'the newly loaded oldest row is in the viewport');
+    assert.ok(
+      afterLoad.scrollTop > loadingState.scrollTop + 100,
+      'scroll offset shifts by the prepended height instead of jumping to 0',
+    );
+    assert.ok(
+      afterLoad.top !== null && loadingState.top !== null && Math.abs(afterLoad.top - loadingState.top) <= 2,
+      `the old top row keeps its viewport offset (${loadingState.top} -> ${afterLoad.top})`,
+    );
+    assert.equal(afterLoad.oldRowAbove, true, 'the prepended page lands above the reading row');
     assert.equal(afterLoad.loadButtonPresent, false, 'no load-earlier button remains after the final page');
+    await browser.evaluate(
+      `(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        el.scrollTop = 0;
+        el.dispatchEvent(new Event('scroll'));
+      })()`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const atTop = await browser.evaluate<boolean>(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const er = el.getBoundingClientRect();
+      const row = document.querySelector('[data-message-id="old-0"]');
+      const rr = row?.getBoundingClientRect();
+      return Boolean(rr && rr.bottom > er.top && rr.top < er.bottom);
+    })()`);
+    assert.equal(atTop, true, 'scrolling up reveals the prepended oldest row');
     assert.deepEqual(calls, [undefined, 'older-1'], 'each older page is requested once');
   } finally {
     await browser.close();
@@ -269,6 +316,7 @@ test('browser e2e: older-history paging reaches the initial prompt across more t
     nativeHistory: async (opts: { cursor?: string }) => {
       calls.push(opts.cursor);
       const page = Number(opts.cursor ?? 1);
+      if (page > 1) await new Promise((resolve) => setTimeout(resolve, 60));
       const messages =
         page === 6
           ? [
@@ -330,22 +378,46 @@ test('browser e2e: older-history paging reaches the initial prompt across more t
 
     const finalState = await browser.evaluate<{
       initialVisible: boolean;
+      readingVisible: boolean;
       scrollTop: number;
       loadButtonPresent: boolean;
     }>(`(() => {
       const scroller = document.querySelector('[data-slot="transcript"]');
       const row = document.querySelector('[data-message-id="p6-initial"]');
+      const reading = document.querySelector('[data-message-id="p5-0"]');
       const scrollerRect = scroller.getBoundingClientRect();
       const rowRect = row?.getBoundingClientRect();
+      const readingRect = reading?.getBoundingClientRect();
       return {
         initialVisible: Boolean(rowRect && rowRect.bottom > scrollerRect.top && rowRect.top < scrollerRect.bottom),
+        readingVisible: Boolean(readingRect && readingRect.bottom > scrollerRect.top && readingRect.top < scrollerRect.bottom),
         scrollTop: scroller.scrollTop,
         loadButtonPresent: [...document.querySelectorAll('button')].some((b) => (b.textContent ?? '').includes('Load earlier messages')),
       };
     })()`);
-    assert.equal(finalState.initialVisible, true, 'the initial prompt from the oldest page is visible');
-    assert.equal(finalState.scrollTop, 0, 'loading at the top keeps the viewer at the top');
+    assert.equal(finalState.initialVisible, false, 'the new page lands above the old reading row');
+    assert.equal(finalState.readingVisible, true, 'the old top reading row stays visible');
+    assert.ok(
+      finalState.scrollTop > 0,
+      'loading at the top preserves the reading row instead of scrolling to 0',
+    );
     assert.equal(finalState.loadButtonPresent, false, 'paging is exhausted at the initial prompt');
+    await browser.evaluate(
+      `(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        el.scrollTop = 0;
+        el.dispatchEvent(new Event('scroll'));
+      })()`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const oldestVisible = await browser.evaluate<boolean>(`(() => {
+      const scroller = document.querySelector('[data-slot="transcript"]');
+      const row = document.querySelector('[data-message-id="p6-initial"]');
+      const scrollerRect = scroller.getBoundingClientRect();
+      const rowRect = row?.getBoundingClientRect();
+      return Boolean(rowRect && rowRect.bottom > scrollerRect.top && rowRect.top < scrollerRect.bottom);
+    })()`);
+    assert.equal(oldestVisible, true, 'scrolling up reaches the initial prompt');
     assert.deepEqual(calls, [undefined, '2', '3', '4', '5', '6']);
   } finally {
     await browser.close();
@@ -564,7 +636,7 @@ const virtualNativeMessage = (page: number, index: number): Message => {
   );
 };
 
-test('browser e2e: virtualized older-history paging stays at the top without scroll jumps or render loops', async (t) => {
+test('browser e2e: virtualized older-history paging preserves the reading row without scroll jumps or render loops', async (t) => {
   const binary = chromiumOrSkip(t);
   if (binary === null) return;
 
@@ -577,6 +649,7 @@ test('browser e2e: virtualized older-history paging stays at the top without scr
     nativeHistory: async (opts: { cursor?: string }) => {
       calls.push(opts.cursor);
       const page = Number(opts.cursor ?? 1);
+      if (page > 1) await new Promise((resolve) => setTimeout(resolve, 90));
       const messages = Array.from({ length: 60 }, (_, index) => virtualNativeMessage(page, index));
       return { messages, ...(page < 3 ? { nextCursor: String(page + 1) } : {}) };
     },
@@ -606,6 +679,7 @@ test('browser e2e: virtualized older-history paging stays at the top without scr
     );
 
     for (let page = 2; page <= 3; page += 1) {
+      const readingId = `p${page - 1}-0`;
       await browser.evaluate(
         `(() => {
           const el = document.querySelector('[data-slot="transcript"]');
@@ -615,23 +689,58 @@ test('browser e2e: virtualized older-history paging stays at the top without scr
       );
       await browser.waitFor(
         () =>
-          browser.evaluate<boolean>(`Boolean(document.querySelector('[data-virtual-row-id="p${page}-0"]'))`),
+          browser.evaluate<boolean>(`Boolean(document.querySelector('[data-message-id="${readingId}"]'))`),
+        { label: `virtualized reading row ${readingId} mounted at the wall` },
+      );
+      const before = await browser.evaluate<{ top: number; visible: boolean }>(`(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        const er = el.getBoundingClientRect();
+        const row = document.querySelector('[data-message-id="${readingId}"]');
+        const rect = row?.getBoundingClientRect();
+        return {
+          top: rect === undefined ? 0 : rect.top - er.top,
+          visible: Boolean(rect && rect.bottom > er.top && rect.top < er.bottom),
+        };
+      })()`);
+      assert.equal(before.visible, true, 'reading row is visible before the older page arrives');
+      await browser.waitFor(
+        () =>
+          browser.evaluate<boolean>(`Boolean(document.querySelector('[data-virtual-row-id^="p${page}-"]'))`),
         { label: `virtualized oldest page ${page} mounted` },
       );
       await new Promise((resolve) => setTimeout(resolve, 180));
-      const state = await browser.evaluate<{ scrollTop: number; firstRow: string | null }>(`(() => {
+      const state = await browser.evaluate<{
+        scrollTop: number;
+        readingTop: number;
+        readingVisible: boolean;
+        mountedIds: Array<string | null>;
+      }>(`(() => {
         const el = document.querySelector('[data-slot="transcript"]');
-        const rows = [...document.querySelectorAll('[data-virtual-row-id]')];
+        const er = el.getBoundingClientRect();
+        const row = document.querySelector('[data-message-id="${readingId}"]');
+        const rect = row?.getBoundingClientRect();
         return {
           scrollTop: el.scrollTop,
-          firstRow: rows[0]?.getAttribute('data-virtual-row-id') ?? null,
+          readingTop: rect === undefined ? 0 : rect.top - er.top,
+          readingVisible: Boolean(rect && rect.bottom > er.top && rect.top < er.bottom),
+          mountedIds: [...document.querySelectorAll('[data-virtual-row-id]')].map((node) =>
+            node.getAttribute('data-virtual-row-id'),
+          ),
         };
       })()`);
       assert.ok(
-        state.scrollTop <= 2,
-        `older page ${page} should reveal at the top, got scrollTop=${state.scrollTop}`,
+        state.scrollTop > 2,
+        `older page ${page} preserves the reading row rather than jumping to 0, got scrollTop=${state.scrollTop}`,
       );
-      assert.equal(state.firstRow, `p${page}-0`, 'the newly loaded oldest page is mounted at the top');
+      assert.equal(state.readingVisible, true, 'the previous oldest reading row stays visible');
+      assert.ok(
+        Math.abs(state.readingTop - before.top) <= 6,
+        `the reading row keeps its viewport offset (${before.top} -> ${state.readingTop})`,
+      );
+      assert.ok(
+        state.mountedIds.some((id) => (id ?? '').startsWith(`p${page}-`)),
+        'newly loaded older page rows are mounted above the reading row',
+      );
       assert.deepEqual(browser.errors, [], `no runtime errors while prepending page ${page}`);
     }
     assert.deepEqual(calls, [undefined, '2', '3']);
@@ -755,7 +864,7 @@ test('browser e2e: virtualized near-top prepend preserves the visible reading ro
   }
 });
 
-test('browser e2e: virtualized older-history loading blocks at the top wall without teleporting', async (t) => {
+test('browser e2e: virtualized older-history loading preserves the top row at the wall', async (t) => {
   const binary = chromiumOrSkip(t);
   if (binary === null) return;
 
@@ -803,6 +912,7 @@ test('browser e2e: virtualized older-history loading blocks at the top wall with
         scrollTop: number;
         loading: boolean;
         visibleRow: string | null;
+        cardTop: number | null;
       }>(`(() => {
         const el = document.querySelector('[data-slot="transcript"]');
         const er = el.getBoundingClientRect();
@@ -810,6 +920,7 @@ test('browser e2e: virtualized older-history loading blocks at the top wall with
           const rect = candidate.getBoundingClientRect();
           return rect.bottom > er.top && rect.top < er.bottom;
         });
+        const rect = visible?.getBoundingClientRect();
         const loading = [...document.querySelectorAll('button')].some((button) =>
           (button.textContent ?? '').includes('Loading earlier messages'),
         );
@@ -817,20 +928,25 @@ test('browser e2e: virtualized older-history loading blocks at the top wall with
           scrollTop: Math.round(el.scrollTop),
           loading,
           visibleRow: visible?.getAttribute('data-message-id') ?? null,
+          cardTop: rect === undefined ? null : Math.round(rect.top - er.top),
         };
       })()`);
 
     let sawLoadingAtWall = false;
+    let wallRow: string | null = null;
+    let wallTop: number | null = null;
     let arrived = false;
     for (let step = 0; step < 90; step += 1) {
       const state = await readState();
       if (state.loading) {
         sawLoadingAtWall = true;
         assert.equal(state.scrollTop, 0, 'loading blocks the reader at the top wall');
+        if (wallRow === null) {
+          wallRow = state.visibleRow;
+          wallTop = state.cardTop;
+        }
       }
-      if (!state.loading && state.visibleRow !== null && state.visibleRow.startsWith('p2-')) {
-        assert.equal(state.visibleRow, 'p2-0', 'the prepended page is revealed at its top');
-        assert.equal(state.scrollTop, 0, 'prepending keeps the viewport pinned at the top wall');
+      if (!state.loading && calls.length >= 2 && state.scrollTop > 0) {
         arrived = true;
         break;
       }
@@ -844,11 +960,45 @@ test('browser e2e: virtualized older-history loading blocks at the top wall with
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     assert.equal(sawLoadingAtWall, true, 'the delayed older page kept the loading wall visible');
-    assert.equal(arrived, true, 'continued wheel momentum at the wall still reveals the prepended page');
+    assert.equal(arrived, true, 'the prepended page arrives while preserving the top reading row');
+    assert.notEqual(wallRow, null, 'a reading row is visible at the wall while loading');
     await new Promise((resolve) => setTimeout(resolve, 220));
     const settled = await readState();
-    assert.equal(settled.scrollTop, 0, 'measurement settle does not move the viewport');
-    assert.equal(settled.visibleRow, 'p2-0', 'newly prepended oldest row stays visible at the top');
+    assert.equal(settled.loading, false);
+    assert.ok(settled.scrollTop > 0, 'scroll offset shifts to absorb the prepended page above');
+    const settledReading = await browser.evaluate<{ visible: boolean; top: number }>(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const er = el.getBoundingClientRect();
+      const row = document.querySelector('[data-message-id="${wallRow}"]');
+      const rect = row?.getBoundingClientRect();
+      return {
+        visible: Boolean(rect && rect.bottom > er.top && rect.top < er.bottom),
+        top: rect === undefined ? 0 : rect.top - er.top,
+      };
+    })()`);
+    assert.equal(settledReading.visible, true, 'the old top row stays visible after prepend');
+    assert.ok(
+      Math.abs(settledReading.top - (wallTop ?? 0)) <= 6,
+      `reading row drifted from ${wallTop}px to ${settledReading.top}px during prepend`,
+    );
+    await browser.evaluate(
+      `(() => {
+        const el = document.querySelector('[data-slot="transcript"]');
+        el.scrollTop = 0;
+        el.dispatchEvent(new Event('scroll'));
+      })()`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const topRow = await browser.evaluate<string | null>(`(() => {
+      const el = document.querySelector('[data-slot="transcript"]');
+      const er = el.getBoundingClientRect();
+      const visible = [...document.querySelectorAll('[data-message-id]')].find((candidate) => {
+        const rect = candidate.getBoundingClientRect();
+        return rect.bottom > er.top && rect.top < er.bottom;
+      });
+      return visible?.getAttribute('data-message-id') ?? null;
+    })()`);
+    assert.equal(topRow, 'p2-0', 'scrolling up reveals the prepended oldest row');
     assert.deepEqual(calls, [undefined, '2'], 'only the next older page is requested');
     assert.deepEqual(browser.errors, [], 'no runtime errors while loading at the top wall');
   } finally {

@@ -9,11 +9,9 @@
  */
 import type { DisplayAdapter } from '@dirijen/web-sdk/display';
 import { createDisplayAdapter } from '@dirijen/web-sdk/display';
-import { setFallbackDisplayAdapter } from './target.tsx';
 import { builtinDisplayTranslators } from './translators/index.ts';
 
 export const defaultDisplayAdapter: DisplayAdapter = createDisplayAdapter(builtinDisplayTranslators);
-setFallbackDisplayAdapter(defaultDisplayAdapter);
 
 export {
   DisplayAdapterProvider,

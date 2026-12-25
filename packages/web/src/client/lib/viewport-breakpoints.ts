@@ -6,14 +6,12 @@
  */
 import {
   COMPACT_VIEWPORT_WIDTH,
+  INSPECTOR_SPLIT_MIN_WIDTH,
   SPLIT_PANEL_VIEWPORT_WIDTH,
   WIDE_VIEWPORT_WIDTH,
 } from '@dirijen/web-sdk/client/runtime/responsive';
 
-export { WIDE_VIEWPORT_WIDTH };
-
-/** Minimum inspector container width for Files/Git to show the rail beside its preview. */
-export const INSPECTOR_SPLIT_MIN_WIDTH = 640;
+export { INSPECTOR_SPLIT_MIN_WIDTH, WIDE_VIEWPORT_WIDTH };
 
 /** `true` when the viewport width is at or above `--breakpoint-wide`. */
 export function isWideViewportWidth(width: number): boolean {

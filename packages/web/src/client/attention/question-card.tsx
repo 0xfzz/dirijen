@@ -290,7 +290,7 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
           }
         />
       </form>
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

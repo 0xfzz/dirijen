@@ -1,11 +1,8 @@
 import type { PromptReference, Session } from '@dirijen/web-sdk';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { subscribeMentionRequests, takePendingMentionRequests } from '../lib/composer-mention.ts';
-import {
-  buildAgentProfileReference,
-  buildSessionAttachReference,
-  findMentionPaletteMatch,
-} from './mention-sources.ts';
+import { findMentionPaletteMatch, insertMentionTrigger } from './mention-grammar.ts';
+import { buildAgentProfileReference, buildSessionAttachReference } from './mention-sources.ts';
 import type { PromptSurfaceHandle } from './prompt-editor.tsx';
 import type { ComposerClient } from './use-composer-controller.tsx';
 import type { usePromptDraftSync } from './use-prompt-draft-sync.ts';
@@ -41,7 +38,7 @@ export function useComposerMentionRequests({
   addPromptReference,
   updatePromptReference,
 }: MentionRequestOptions) {
-  const insertMentionTrigger = (trigger: string): void => {
+  const insertTriggerAtCursor = (trigger: string): void => {
     const surface = textareaRef.current;
     const caret = surface?.getSelectionRange().start ?? draftSync.text.length;
     if (findMentionPaletteMatch(draftSync.text, caret) !== null) {
@@ -49,31 +46,28 @@ export function useComposerMentionRequests({
       surface?.focus();
       return;
     }
-    const before = draftSync.text.slice(0, caret);
-    const after = draftSync.text.slice(caret);
-    const needsLeadingSpace = before !== '' && !/[\s([{'"`,]$/.test(before);
-    const insert = `${needsLeadingSpace ? ' ' : ''}${trigger}`;
+    const applied = insertMentionTrigger(draftSync.text, caret, trigger);
     customMenu.reset();
     mentionPalette.reset();
-    draftSync.focusWithCaret(`${before}${insert}${after}`, before.length + insert.length);
+    draftSync.focusWithCaret(applied.text, applied.caret);
   };
 
   const triggerMentionAtCursor = (): void => {
-    insertMentionTrigger('@');
+    insertTriggerAtCursor('@');
   };
 
   const [spawnAgentOpen, setSpawnAgentOpen] = useState(false);
   const [delegateSessionOpen, setDelegateSessionOpen] = useState(false);
 
-  const insertMentionTriggerRef = useRef(insertMentionTrigger);
-  insertMentionTriggerRef.current = insertMentionTrigger;
+  const insertTriggerAtCursorRef = useRef(insertTriggerAtCursor);
+  insertTriggerAtCursorRef.current = insertTriggerAtCursor;
   const sessionCwdForMentions = session?.cwd;
   useEffect(() => {
     const handleRequests = (): void => {
       const requests = takePendingMentionRequests();
       for (const request of requests) {
         if (request.kind === 'trigger') {
-          insertMentionTriggerRef.current(request.trigger ?? '@');
+          insertTriggerAtCursorRef.current(request.trigger ?? '@');
           continue;
         }
         if (request.mentionKind === 'agent-session' && request.sessionId === undefined) {

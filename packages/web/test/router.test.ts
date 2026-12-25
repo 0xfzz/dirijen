@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalHref, parseRoute, preservedSearch, routeHref } from '../src/client/router/route.ts';
-import { navigateHref } from '../src/client/router/use-route.ts';
+import { createClientRuntime } from '@dirijen/web-sdk/client';
+import {
+  builtinOverlayPageContributions,
+  ensureBuiltinOverlayPages,
+} from '../src/client/router/builtin-overlay-pages.tsx';
+import {
+  BUILTIN_PAGE_ROUTES,
+  canonicalHref,
+  isOverlayPageRoute,
+  pageIdOfRoute,
+  parseRoute,
+  preservedSearch,
+  routeHref,
+} from '../src/client/router/route.ts';
+import { navigate, navigateHref } from '../src/client/router/use-route.ts';
 
 test('parseRoute reads one entity per path segment and nothing from the query', () => {
   assert.deepEqual(parseRoute('/'), { kind: 'home' });
@@ -138,4 +151,82 @@ test('navigateHref pushes new routes, replaces on request, and ignores no-ops', 
   } finally {
     restore();
   }
+});
+
+test('built-in route specs drive both router parsing and overlay page contributions', () => {
+  const gallery = BUILTIN_PAGE_ROUTES.find((route) => route.id === 'gallery');
+  const plugins = BUILTIN_PAGE_ROUTES.find((route) => route.id === 'plugins');
+  assert.deepEqual(gallery, {
+    id: 'gallery',
+    path: '/gallery',
+    aliases: ['/__ui-gallery'],
+    legacyKind: 'gallery',
+  });
+  assert.deepEqual(plugins, { id: 'plugins', path: '/plugins', legacyKind: 'plugins' });
+
+  for (const route of BUILTIN_PAGE_ROUTES) {
+    const expected =
+      route.legacyKind === undefined
+        ? { kind: 'page' as const, pageId: route.id }
+        : { kind: route.legacyKind };
+    assert.deepEqual(parseRoute(route.path), expected);
+    assert.equal(routeHref(expected), route.path);
+    for (const alias of route.aliases ?? []) {
+      assert.deepEqual(parseRoute(alias), expected);
+      assert.equal(canonicalHref(alias, ''), route.path);
+    }
+  }
+
+  const contributions = builtinOverlayPageContributions();
+  assert.equal(contributions.length, BUILTIN_PAGE_ROUTES.length);
+  for (const route of BUILTIN_PAGE_ROUTES) {
+    const matches = contributions.filter((contribution) => contribution.id === route.id);
+    assert.equal(matches.length, 1, `exactly one overlay contribution for ${route.id}`);
+    const contribution = matches[0];
+    assert.ok(contribution !== undefined);
+    assert.equal(contribution.spec.id, route.id);
+    assert.equal(contribution.spec.path, route.path);
+    assert.deepEqual(contribution.spec.aliases, route.aliases);
+    assert.equal(contribution.spec.legacyKind, route.legacyKind);
+    assert.equal(typeof contribution.spec.render, 'function');
+  }
+});
+
+test('ensureBuiltinOverlayPages registers gallery and plugins once on the overlay point', () => {
+  const runtime = createClientRuntime();
+  const point = runtime.extensions.points.overlayPage;
+  ensureBuiltinOverlayPages(point);
+  ensureBuiltinOverlayPages(point);
+
+  assert.equal(point.resolved().length, BUILTIN_PAGE_ROUTES.length);
+  for (const route of BUILTIN_PAGE_ROUTES) {
+    const found = point.find(route.id);
+    assert.ok(found !== undefined);
+    assert.equal(found.spec.path, route.path);
+    assert.deepEqual(found.spec.aliases, route.aliases);
+    assert.equal(found.spec.legacyKind, route.legacyKind);
+    assert.equal(typeof found.spec.render, 'function');
+  }
+  assert.equal(point.resolved().filter((entry) => entry.id === 'gallery').length, 1);
+  assert.equal(point.resolved().filter((entry) => entry.id === 'plugins').length, 1);
+});
+
+test('overlay navigation maps /gallery and /plugins onto page ids', () => {
+  const { calls, restore } = installFakeBrowser('/');
+  try {
+    navigate({ kind: 'gallery' });
+    navigate({ kind: 'plugins' });
+    navigate({ kind: 'page', pageId: 'custom' });
+    assert.deepEqual(calls, ['push /gallery', 'push /plugins', 'push /custom']);
+  } finally {
+    restore();
+  }
+
+  assert.equal(pageIdOfRoute({ kind: 'gallery' }), 'gallery');
+  assert.equal(pageIdOfRoute({ kind: 'plugins' }), 'plugins');
+  assert.equal(pageIdOfRoute({ kind: 'page', pageId: 'custom' }), 'custom');
+  assert.equal(isOverlayPageRoute({ kind: 'plugins' }), true);
+  assert.equal(isOverlayPageRoute({ kind: 'page', pageId: 'custom' }), true);
+  assert.equal(isOverlayPageRoute({ kind: 'home' }), false);
+  assert.equal(isOverlayPageRoute({ kind: 'session', sessionId: 'ses_1' }), false);
 });

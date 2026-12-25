@@ -17,6 +17,7 @@ import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { CommandsList } from '../thread/controls/commands-list.tsx';
 import { ExportControl } from '../thread/controls/export-control.tsx';
 import { McpServersList } from '../thread/controls/mcp-servers-list.tsx';
+import { focusAttentionRequestInDom } from './attention-focus.ts';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 
 interface OverviewPanelProps {
@@ -30,19 +31,8 @@ interface OverviewPanelProps {
   client?: Pick<SessionApi, 'mcpServers' | 'exportSession'> | undefined;
   adapter?: AdapterInfo | undefined;
   gitContext?: SessionGitContext | null | undefined;
-}
-
-/** Scroll the live attention card in the transcript into view and focus its first control. */
-function focusAttentionRequest(requestId: string): void {
-  const escaped =
-    typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(requestId) : requestId;
-  const element = document.querySelector(`[data-attention-id="${escaped}"]`);
-  if (element === null) return;
-  element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  const focusable = element.querySelector<HTMLElement>(
-    'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-  );
-  focusable?.focus({ preventScroll: true });
+  /** Injectable attention-focus port; defaults to the transcript DOM adapter. */
+  focusAttention?: ((requestId: string) => void) | undefined;
 }
 
 /**
@@ -58,6 +48,7 @@ export function OverviewPanel({
   client: injectedClient,
   adapter: injectedAdapter,
   gitContext: injectedGitContext,
+  focusAttention = focusAttentionRequestInDom,
 }: OverviewPanelProps) {
   const { client: liveClient } = useApp();
   const client = injectedClient ?? liveClient;
@@ -143,7 +134,7 @@ export function OverviewPanel({
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      focusAttentionRequest(request.id);
+                      focusAttention(request.id);
                       onClose?.();
                     }}
                     className="h-auto w-full flex-col items-start gap-0.5 rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-left whitespace-normal hover:bg-warning-soft touch-or-compact:min-h-10"

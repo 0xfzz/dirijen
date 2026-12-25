@@ -29,6 +29,7 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { stringifyWeakCached } from '../lib/stream-helpers.ts';
 import {
   type CorrelatedActivityItem,
   type ParticipantIndex,
@@ -40,8 +41,10 @@ import {
   COORDINATION_EVENT_CATEGORIES,
   type CoordinationEventCategory,
   type CoordinationEventFormatter,
-  type CoordinationTone,
 } from './registry.ts';
+import { toneClass } from './selectors.ts';
+
+export { toneClass } from './selectors.ts';
 
 export function dayLabel(ts: number): string {
   const date = new Date(ts);
@@ -53,27 +56,8 @@ export function relativeDayLabel(ts: number): string {
   return relative === 'now' ? 'just now' : `${relative} ago`;
 }
 
-export const activityJsonCache = new WeakMap<object, string>();
-
-export function stringifyActivityData(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    try {
-      return JSON.stringify(value) ?? '';
-    } catch {
-      return String(value);
-    }
-  }
-  const cached = activityJsonCache.get(value);
-  if (cached !== undefined) return cached;
-  let text: string;
-  try {
-    text = JSON.stringify(value) ?? '';
-  } catch {
-    text = String(value);
-  }
-  activityJsonCache.set(value, text);
-  return text;
-}
+/** Back-compat alias for the shared WeakMap-cached JSON serializer. */
+export const stringifyActivityData = stringifyWeakCached;
 
 export function formatDataValue(value: unknown): string {
   if (value === null || value === undefined) return '—';
@@ -84,14 +68,6 @@ export function formatDataValue(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-export function toneClass(tone: CoordinationTone): string {
-  if (tone === 'info') return 'text-info';
-  if (tone === 'success') return 'text-positive';
-  if (tone === 'warning') return 'text-warning';
-  if (tone === 'danger') return 'text-destructive';
-  return 'text-muted-foreground';
 }
 
 export function itemIcon(

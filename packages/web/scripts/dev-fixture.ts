@@ -14,7 +14,7 @@
  * end of the pipe is `test/fixtures/agent.mjs`, which speaks the same NDJSON
  * convention a real CLI does.
  *
- *   bun scripts/dev-fixture.ts                 # http://127.0.0.1:8792
+ *   bun scripts/dev-fixture.ts                 # http://127.0.0.1:<default fixture port>
  *   bun scripts/dev-fixture.ts --port 9000
  *   bun scripts/dev-fixture.ts --no-perm       # skip the blocking permission ask
  *   bun scripts/dev-fixture.ts --ask           # ask a turn-ending question
@@ -25,7 +25,10 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_DEV_FIXTURE_PORT } from '@dirijen/platform/config';
+import { parseIntEnv } from '@dirijen/platform/env';
 import { startServer } from '../server.ts';
+import { WEB_ENV_KEYS } from '../src/server/state/server-env.ts';
 import { demoSpec } from '../test/fixtures/spec.ts';
 
 function flag(name: string): boolean {
@@ -39,7 +42,12 @@ function arg(name: string, fallback: string): string {
 }
 
 async function main(): Promise<void> {
-  const port = Number(arg('port', '8792'));
+  const port =
+    parseIntEnv(arg('port', String(DEFAULT_DEV_FIXTURE_PORT)), {
+      key: '--port',
+      min: 1,
+      max: 65_535,
+    }) ?? DEFAULT_DEV_FIXTURE_PORT;
   // A throwaway state dir unless one is named, so repeat runs start clean.
   const stateDir = process.argv.includes('--state-dir')
     ? arg('state-dir', '')
@@ -56,7 +64,7 @@ async function main(): Promise<void> {
 
   const password = process.argv.includes('--password')
     ? arg('password', '')
-    : process.env['DIRIJEN_WEB_PASSWORD'];
+    : process.env[WEB_ENV_KEYS.password];
 
   const server = await startServer({
     port,

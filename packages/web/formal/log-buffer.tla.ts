@@ -1,23 +1,32 @@
 /**
  * DIRECT — exercises `packages/web/src/server/log-buffer.ts` (`LogBuffer`
- * push/list/subscribe/eviction/filter/afterId/limit and `parseCoreLogLine`).
+ * push/list/subscribe/eviction/filter/afterId/limit with an injectable clock,
+ * `parseCoreLogLine`, and the opt-in `tapStderrLogs` adapter over an injected
+ * fake stderr port).
  *
  * State: push step 0..5, last push id, default/filtered/limited/afterId list id
- * strings, lastId, listener call count, subscribe active flag, parse scenario
- * (`lastCase`, `caseHolds`).
+ * strings, lastId, listener call count, subscribe active flag, parse/tap
+ * scenario (`lastCase`, `caseHolds`).
  * Bounds: ring capacity 3, 5 pushes alternating levels/sources with optional
- * data, one listener, fixed literal parse fixtures.
+ * data, one listener, fixed literal parse/tap fixtures, injected clocks 7/9.
  * Properties: ids start at 1 and increase by one; ring retains the newest 3 in
  * order; `lastId` equals the newest id; list preserves chronological order;
  * level/source filters narrow exactly; limit takes newest matching entries in
  * chronological order and returns no entries for zero/negative/NaN limits;
  * `afterId` is exclusive; unsubscribed listeners receive no later pushes;
  * parsed core log lines decode JSON payloads, keep a message fallback, reject
- * non-matching prefixes, and normalize empty/whitespace.
- * Exclusions: process.stderr monkey-patching, chunk carry between writes, UI
- * SSE delivery, real timestamps.
+ * non-matching prefixes, and normalize empty/whitespace; injected clocks
+ * timestamp buffer entries; the stderr tap forwards writes to the injected
+ * port, captures split lines with the injected clock, and detaches idempotently
+ * restoring the original write method without touching process.stderr.
+ * Exclusions: the default process.stderr stream binding, UI SSE delivery.
  */
-import { LogBuffer, parseCoreLogLine } from '../src/server/log-buffer.ts';
+import {
+  LogBuffer,
+  parseCoreLogLine,
+  type StderrWritePort,
+  tapStderrLogs,
+} from '../src/server/log-buffer.ts';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 type Source = 'web' | 'core';
@@ -29,7 +38,8 @@ type ParseCase =
   | 'json_no_msg'
   | 'json_extra'
   | 'bad_json'
-  | 'whitespace';
+  | 'whitespace'
+  | 'injected_clock_and_stderr_port';
 
 const buffer = new LogBuffer(3);
 let listenerCalls = 0;
@@ -129,9 +139,41 @@ const evaluateParse = (id: ParseCase): boolean => {
     const parsed = parseCoreLogLine('[dirijen:info] {bad');
     return parsed?.level === 'info' && parsed.message === '{bad' && parsed.data === undefined;
   }
+  if (id === 'whitespace') {
+    return (
+      parseCoreLogLine('[dirijen:info] {"msg":"  "}')?.message === '{"msg":"  "}' &&
+      parseCoreLogLine('[dirijen:info] []')?.message === '[]'
+    );
+  }
+  // injected_clock_and_stderr_port
+  const clocked = new LogBuffer({ maxEntries: 2, now: () => 7 });
+  if (clocked.push({ source: 'web', level: 'info', message: 'clock' }).ts !== 7) return false;
+  const forwarded: string[] = [];
+  const originalWrite = (chunk: Uint8Array | string): boolean => {
+    forwarded.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    return true;
+  };
+  const stream: StderrWritePort = {
+    write(chunk, encodingOrCb, cb) {
+      void encodingOrCb;
+      void cb;
+      return originalWrite(chunk);
+    },
+  };
+  const originalMethod = stream.write;
+  const tapped = new LogBuffer({ now: () => 9 });
+  const detach = tapStderrLogs(tapped, { stderr: stream, now: () => 9 });
+  stream.write('[dirijen:info] {"msg":"tap ');
+  stream.write('line"}\n');
+  detach();
+  detach();
+  const captured = tapped.list();
   return (
-    parseCoreLogLine('[dirijen:info] {"msg":"  "}')?.message === '{"msg":"  "}' &&
-    parseCoreLogLine('[dirijen:info] []')?.message === '[]'
+    stream.write === originalMethod &&
+    forwarded.join('') === '[dirijen:info] {"msg":"tap line"}\n' &&
+    captured.length === 1 &&
+    captured[0]?.message === 'tap line' &&
+    captured[0]?.ts === 9
   );
 };
 

@@ -1,76 +1,46 @@
 import type { LogEntry, LogLevel, LogSource, StreamItem } from '@dirijen/web-sdk';
 import { Badge, Button, CopyButton, SearchInput, SegmentedControl, StatusDot } from '@dirijen/web-sdk/ui';
 import { Trash } from '@phosphor-icons/react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useEventsApi, useLogsApi } from '../hooks/app-context.tsx';
+import {
+  formatClock,
+  formatEventSummary,
+  stringifyWeakCached,
+  useCappedStream,
+} from '../lib/stream-helpers.ts';
+import {
+  LOG_LEVEL_OPTIONS,
+  LOG_SOURCE_OPTIONS,
+  levelVariant,
+  MAX_LOG_DISPLAY_ITEMS,
+} from './logs-helpers.ts';
+
+export {
+  formatClock,
+  formatEventSummary,
+  MAX_LOG_DISPLAY_ITEMS,
+  stringifyWeakCached,
+} from './logs-helpers.ts';
 
 export interface LogsPanelProps {
   /** Stream live only while the Logs tab and Inspector pane are actually visible. */
   active: boolean;
+  /** Injectable timestamp formatter for deterministic SSR/tests. */
+  formatTimestamp?: ((ts: number) => string) | undefined;
 }
 
-const MAX_DISPLAY_ITEMS = 500;
+const LEVEL_OPTIONS = LOG_LEVEL_OPTIONS;
+const SOURCE_OPTIONS = LOG_SOURCE_OPTIONS;
 
-const LEVEL_OPTIONS = ['all', 'debug', 'info', 'warn', 'error'] as const satisfies readonly (
-  | 'all'
-  | LogLevel
-)[];
-const SOURCE_OPTIONS = ['all', 'core', 'web'] as const satisfies readonly ('all' | LogSource)[];
-
-function formatClock(ts: number): string {
-  const date = new Date(ts);
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  const ss = String(date.getSeconds()).padStart(2, '0');
-  const ms = String(date.getMilliseconds()).padStart(3, '0');
-  return `${hh}:${mm}:${ss}.${ms}`;
-}
-
-function levelVariant(level: LogLevel): 'outline' | 'secondary' | 'warning-subtle' | 'destructive-subtle' {
-  switch (level) {
-    case 'error':
-      return 'destructive-subtle';
-    case 'warn':
-      return 'warning-subtle';
-    case 'info':
-      return 'secondary';
-    case 'debug':
-      return 'outline';
-  }
-}
-
-const serializedObjectCache = new WeakMap<object, string>();
-const eventSummaryCache = new WeakMap<object, string>();
-
-function stringifyCached(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? '';
-  const cached = serializedObjectCache.get(value);
-  if (cached !== undefined) return cached;
-  let text: string;
-  try {
-    text = JSON.stringify(value) ?? '';
-  } catch {
-    text = String(value);
-  }
-  serializedObjectCache.set(value, text);
-  return text;
-}
-
-function formatEventSummary(item: StreamItem): string {
-  const eventObject = item.event as object;
-  const cached = eventSummaryCache.get(eventObject);
-  if (cached !== undefined) return cached;
-  const evt: Record<string, unknown> = { ...item.event };
-  const type = typeof evt['type'] === 'string' ? evt['type'] : item.stream;
-  const { type: _ignored, ...rest } = evt;
-  const keys = Object.keys(rest);
-  const summary = keys.length === 0 ? type : `${type} ${stringifyCached(rest)}`;
-  eventSummaryCache.set(eventObject, summary);
-  return summary;
-}
-
-const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }) {
+const RuntimeLogRow = memo(function RuntimeLogRow({
+  entry,
+  formatTimestamp,
+}: {
+  entry: LogEntry;
+  formatTimestamp: (ts: number) => string;
+}) {
   return (
     <div className="[content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
       <DisplayTarget
@@ -87,7 +57,7 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
           <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">
-                {formatClock(entry.ts)}
+                {formatTimestamp(entry.ts)}
               </span>
               <Badge variant={levelVariant(entry.level)} size="xs" className="shrink-0">
                 {entry.level}
@@ -99,7 +69,7 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
             <div className="break-words text-foreground">{entry.message}</div>
             {entry.data === undefined ? null : (
               <div className="break-words text-ui-xs text-muted-foreground">
-                {stringifyCached(entry.data)}
+                {stringifyWeakCached(entry.data)}
               </div>
             )}
           </div>
@@ -109,12 +79,20 @@ const RuntimeLogRow = memo(function RuntimeLogRow({ entry }: { entry: LogEntry }
   );
 });
 
-const EventLogRow = memo(function EventLogRow({ item }: { item: StreamItem }) {
+const EventLogRow = memo(function EventLogRow({
+  item,
+  formatTimestamp,
+}: {
+  item: StreamItem;
+  formatTimestamp: (ts: number) => string;
+}) {
   return (
     <div className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-accent/40 [content-visibility:auto] [contain-intrinsic-size:auto_2.5rem]">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">#{item.seq}</span>
-        <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">{formatClock(item.at)}</span>
+        <span className="shrink-0 text-ui-xs tabular-nums text-muted-foreground">
+          {formatTimestamp(item.at)}
+        </span>
         <Badge variant="secondary" size="xs" mono className="shrink-0">
           {item.stream}
         </Badge>
@@ -130,13 +108,11 @@ const EventLogRow = memo(function EventLogRow({ item }: { item: StreamItem }) {
 /**
  * Live Web & Core log pane rendered inside the right-side Inspector panel.
  */
-export function LogsPanel({ active }: LogsPanelProps) {
+export function LogsPanel({ active, formatTimestamp = formatClock }: LogsPanelProps) {
   const logsApi = useLogsApi();
   const eventsApi = useEventsApi();
 
   const [sourceMode, setSourceMode] = useState<'runtime' | 'events'>('runtime');
-  const [entries, setEntries] = useState<LogEntry[]>([]);
-  const [eventsLog, setEventsLog] = useState<StreamItem[]>([]);
   const [levelFilter, setLevelFilter] = useState<'all' | LogLevel>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | LogSource>('all');
   const [query, setQuery] = useState('');
@@ -144,49 +120,27 @@ export function LogsPanel({ active }: LogsPanelProps) {
 
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!active) return;
+  const openLogStream = useCallback(
+    (emit: (entry: LogEntry) => void) => logsApi.logStream({ limit: 400, onEntry: emit }),
+    [logsApi],
+  );
+  const openEventStream = useCallback(
+    (emit: (item: StreamItem) => void) => eventsApi.events({ backfill: true, onItem: emit }),
+    [eventsApi],
+  );
 
-    const seen = new Set<number>();
-    setEntries([]);
-    const stream = logsApi.logStream({
-      limit: 400,
-      onEntry: (entry) => {
-        if (seen.has(entry.id)) return;
-        seen.add(entry.id);
-        setEntries((current) => {
-          const next = [...current, entry];
-          return next.length > MAX_DISPLAY_ITEMS ? next.slice(next.length - MAX_DISPLAY_ITEMS) : next;
-        });
-      },
-    });
-
-    return () => {
-      stream.close();
-    };
-  }, [active, logsApi]);
-
-  useEffect(() => {
-    if (!active || sourceMode !== 'events') return;
-
-    const seen = new Set<number>();
-    setEventsLog([]);
-    const stream = eventsApi.events({
-      backfill: true,
-      onItem: (item) => {
-        if (seen.has(item.seq)) return;
-        seen.add(item.seq);
-        setEventsLog((current) => {
-          const next = [...current, item];
-          return next.length > MAX_DISPLAY_ITEMS ? next.slice(next.length - MAX_DISPLAY_ITEMS) : next;
-        });
-      },
-    });
-
-    return () => {
-      stream.close();
-    };
-  }, [active, eventsApi, sourceMode]);
+  const { items: entries, clear: clearEntries } = useCappedStream<LogEntry>({
+    active,
+    maxItems: MAX_LOG_DISPLAY_ITEMS,
+    open: openLogStream,
+    keyOf: (entry) => entry.id,
+  });
+  const { items: eventsLog, clear: clearEvents } = useCappedStream<StreamItem>({
+    active: active && sourceMode === 'events',
+    maxItems: MAX_LOG_DISPLAY_ITEMS,
+    open: openEventStream,
+    keyOf: (item) => item.seq,
+  });
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -197,7 +151,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
         if (sourceFilter !== 'all' && entry.source !== sourceFilter) return false;
         if (normalizedQuery === '') return true;
         const hay =
-          `${entry.level} ${entry.source} ${entry.message} ${entry.data === undefined ? '' : stringifyCached(entry.data)}`.toLowerCase();
+          `${entry.level} ${entry.source} ${entry.message} ${entry.data === undefined ? '' : stringifyWeakCached(entry.data)}`.toLowerCase();
         return hay.includes(normalizedQuery);
       }),
     [entries, levelFilter, normalizedQuery, sourceFilter],
@@ -207,7 +161,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
     () =>
       eventsLog.filter((item) => {
         if (normalizedQuery === '') return true;
-        const hay = `${item.stream} ${item.sessionId ?? ''} ${stringifyCached(item.event)}`.toLowerCase();
+        const hay = `${item.stream} ${item.sessionId ?? ''} ${stringifyWeakCached(item.event)}`.toLowerCase();
         return hay.includes(normalizedQuery);
       }),
     [eventsLog, normalizedQuery],
@@ -225,13 +179,13 @@ export function LogsPanel({ active }: LogsPanelProps) {
       sourceMode === 'runtime'
         ? filteredEntries.map(
             (entry) =>
-              `${formatClock(entry.ts)} [${entry.source}:${entry.level}] ${entry.message}${entry.data === undefined ? '' : ` ${stringifyCached(entry.data)}`}`,
+              `${formatTimestamp(entry.ts)} [${entry.source}:${entry.level}] ${entry.message}${entry.data === undefined ? '' : ` ${stringifyWeakCached(entry.data)}`}`,
           )
         : filteredEvents.map(
             (item) =>
-              `#${item.seq} ${formatClock(item.at)} [${item.stream}] ${item.sessionId ?? '-'} ${formatEventSummary(item)}`,
+              `#${item.seq} ${formatTimestamp(item.at)} [${item.stream}] ${item.sessionId ?? '-'} ${formatEventSummary(item)}`,
           ),
-    [filteredEntries, filteredEvents, sourceMode],
+    [filteredEntries, filteredEvents, formatTimestamp, sourceMode],
   );
 
   return (
@@ -264,7 +218,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
             size="xs"
             aria-label="Clear view"
             title="Clear displayed logs"
-            onClick={() => (sourceMode === 'runtime' ? setEntries([]) : setEventsLog([]))}
+            onClick={() => (sourceMode === 'runtime' ? clearEntries() : clearEvents())}
             className="h-7 gap-1 text-muted-foreground hover:text-foreground touch-or-compact:h-9"
           >
             <Trash size={12} aria-hidden="true" />
@@ -364,7 +318,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
           ) : (
             <div className="space-y-1">
               {filteredEntries.map((entry) => (
-                <RuntimeLogRow key={entry.id} entry={entry} />
+                <RuntimeLogRow key={entry.id} entry={entry} formatTimestamp={formatTimestamp} />
               ))}
             </div>
           )
@@ -394,7 +348,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
         ) : (
           <div className="space-y-1">
             {filteredEvents.map((item) => (
-              <EventLogRow key={item.seq} item={item} />
+              <EventLogRow key={item.seq} item={item} formatTimestamp={formatTimestamp} />
             ))}
           </div>
         )}

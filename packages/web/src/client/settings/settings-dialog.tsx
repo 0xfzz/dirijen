@@ -13,15 +13,16 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { PuzzlePiece } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { settingsSectionSelected } from '../lib/settings-sections.ts';
+import {
+  DEFAULT_SETTINGS_SECTION_ID,
+  type SettingsSectionId,
+  settingsSectionSelected,
+} from '../lib/settings-sections.ts';
 import { ensureBuiltinSettingsSections } from './sections.tsx';
 import { SettingsHostProvider } from './settings-host.tsx';
 
+export type { SettingsSectionId } from '../lib/settings-sections.ts';
 export type { BuiltinSettingsSectionId } from './sections.tsx';
-
-import type { BuiltinSettingsSectionId } from './sections.tsx';
-
-export type SettingsSectionId = BuiltinSettingsSectionId | (string & {});
 
 interface SettingsDialogProps {
   readonly open: boolean;
@@ -54,7 +55,7 @@ export function SettingsDialog({
   onOpenGallery,
 }: SettingsDialogProps) {
   const sections = useExtensionContributions(settingsSectionExtensionPoint);
-  const [uncontrolled, setUncontrolled] = useState<SettingsSectionId>('general');
+  const [uncontrolled, setUncontrolled] = useState<SettingsSectionId>(DEFAULT_SETTINGS_SECTION_ID);
 
   const resolved = settingsSectionSelected(sections, activeSection);
   const resolvedId: SettingsSectionId = resolved?.id ?? uncontrolled;
@@ -64,15 +65,13 @@ export function SettingsDialog({
     onSectionChange(id);
   };
   const bodyScrollRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLElement>(null);
+  const navButtonsRef = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
     void resolvedId;
     if (bodyScrollRef.current !== null) {
       bodyScrollRef.current.scrollTop = 0;
     }
-    navRef.current
-      ?.querySelector<HTMLElement>('[aria-current="page"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    navButtonsRef.current.get(resolvedId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [resolvedId]);
 
   return (
@@ -102,7 +101,6 @@ export function SettingsDialog({
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden compact:flex-row">
             <nav
-              ref={navRef}
               aria-label="Settings categories"
               data-ui="settings-nav"
               onKeyDown={(event) => {
@@ -114,10 +112,12 @@ export function SettingsDialog({
                 ) {
                   return;
                 }
-                const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+                const buttons = sections
+                  .map((entry) => navButtonsRef.current.get(entry.id))
+                  .filter((button): button is HTMLButtonElement => button !== undefined && !button.disabled);
                 if (buttons.length === 0) return;
                 event.preventDefault();
-                const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                const currentIndex = buttons.indexOf(event.target as HTMLButtonElement);
                 let nextIndex = 0;
                 if (event.key === 'Home') nextIndex = 0;
                 else if (event.key === 'End') nextIndex = buttons.length - 1;
@@ -137,6 +137,10 @@ export function SettingsDialog({
                 return (
                   <Button
                     key={entry.id}
+                    ref={(node) => {
+                      if (node === null) navButtonsRef.current.delete(entry.id);
+                      else navButtonsRef.current.set(entry.id, node);
+                    }}
                     type="button"
                     variant="ghost"
                     size="xs"
@@ -170,6 +174,7 @@ export function SettingsDialog({
                   value={{
                     sessionId,
                     onClose: () => onOpenChange(false),
+                    openSettings: choose,
                     ...(onLogout === undefined ? {} : { onLogout }),
                     ...(onOpenGallery === undefined ? {} : { onOpenGallery }),
                   }}

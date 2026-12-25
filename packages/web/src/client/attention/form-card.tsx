@@ -14,7 +14,6 @@
  */
 
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable pre regions are keyboard reachable
-import { isRecord } from '@dirijen/web-sdk';
 import {
   Badge,
   Button,
@@ -35,13 +34,27 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
-import { type FormEvent, type KeyboardEvent, type RefObject, useId, useRef, useState } from 'react';
 import {
-  type SchemaFieldConstraints,
-  shouldShowFieldError,
-  validateJsonInput,
-  validateSchemaValue,
-} from '../lib/form-validation.ts';
+  type ComponentType,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import {
+  DEFAULT_FIELD_KIND_REGISTRY,
+  type FieldControlSpec,
+  type FieldKindRegistry,
+  type FieldRenderProps,
+  type FieldValue,
+  parseForm,
+  type SchemaField,
+  toSubmittedValues,
+} from '../display/form-field-descriptors.ts';
+import { shouldShowFieldError, validateJsonInput } from '../lib/form-validation.ts';
 import { modKeyLabel } from '../lib/platform.ts';
 import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { canOffer } from './capabilities.ts';
@@ -54,291 +67,318 @@ import {
   standardDecisions,
 } from './card-shell.tsx';
 
-type FieldKind = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multi-enum' | 'array';
+export type {
+  FieldControlSpec,
+  FieldKind,
+  FieldKindRegistry,
+  FieldKindSpec,
+  FieldRenderProps,
+  FieldSubmit,
+  FieldValue,
+  ParsedForm,
+  SchemaField,
+} from '../display/form-field-descriptors.ts';
+export {
+  createFieldKindRegistry,
+  DEFAULT_FIELD_KIND_REGISTRY,
+  FIELD_KIND_DESCRIPTORS,
+  fieldKindSpec,
+  parseForm,
+} from '../display/form-field-descriptors.ts';
 
-interface SchemaField {
-  key: string;
-  label: string;
-  description: string | undefined;
-  required: boolean;
-  kind: FieldKind;
-  options: string[];
-  defaultValue: unknown;
-  placeholder: string | undefined;
-  minLength: number | undefined;
-  maxLength: number | undefined;
-  minimum: number | undefined;
-  maximum: number | undefined;
-  pattern: string | undefined;
-  format: string | undefined;
+type StandardControl = Extract<
+  FieldControlSpec,
+  { readonly kind: 'select' | 'input' | 'string' | 'textarea' }
+>;
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled form control: ${String(value)}`);
 }
 
-interface ParsedForm {
-  fields: SchemaField[];
+function StandardField({
+  field,
+  controlId,
+  shownError,
+  children,
+}: Pick<FieldRenderProps, 'field' | 'controlId' | 'shownError'> & { readonly children: ReactNode }) {
+  return (
+    <Field
+      label={field.label}
+      htmlFor={controlId}
+      required={field.required}
+      hint={field.description}
+      error={shownError}
+    >
+      {children}
+    </Field>
+  );
 }
 
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-}
-
-function finiteNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-/** Read a JSON Schema defensively. Anything unrecognisable returns null → JSON mode. */
-function parseForm(schema: unknown): ParsedForm | null {
-  if (!isRecord(schema)) return null;
-  if (schema['type'] !== undefined && schema['type'] !== 'object') return null;
-  const properties = schema['properties'];
-  if (!isRecord(properties)) return null;
-
-  const required = new Set(stringList(schema['required']));
-  const fields: SchemaField[] = [];
-
-  for (const [key, raw] of Object.entries(properties)) {
-    if (!isRecord(raw)) continue;
-    const label = typeof raw['title'] === 'string' && raw['title'].trim() !== '' ? raw['title'] : key;
-    const description = typeof raw['description'] === 'string' ? raw['description'] : undefined;
-    const declaredType = typeof raw['type'] === 'string' ? raw['type'] : undefined;
-    const enumValues = stringList(raw['enum']);
-    const items = isRecord(raw['items']) ? raw['items'] : undefined;
-    const itemEnum = items === undefined ? [] : stringList(items['enum']);
-    const examples = Array.isArray(raw['examples']) ? raw['examples'] : undefined;
-    const firstExample =
-      examples !== undefined && (typeof examples[0] === 'string' || typeof examples[0] === 'number')
-        ? `e.g. ${String(examples[0])}`
-        : undefined;
-
-    let kind: FieldKind;
-    let options: string[] = [];
-    if (enumValues.length > 0) {
-      kind = 'enum';
-      options = enumValues;
-    } else if (declaredType === 'boolean') {
-      kind = 'boolean';
-    } else if (declaredType === 'integer') {
-      kind = 'integer';
-    } else if (declaredType === 'number') {
-      kind = 'number';
-    } else if (declaredType === 'array' && itemEnum.length > 0) {
-      kind = 'multi-enum';
-      options = itemEnum;
-    } else if (declaredType === 'array') {
-      kind = 'array';
-    } else {
-      kind = 'string';
-    }
-
-    fields.push({
-      key,
-      label,
-      description,
-      required: required.has(key),
-      kind,
-      options,
-      defaultValue: raw['default'],
-      placeholder: firstExample,
-      minLength: finiteNumber(raw['minLength']),
-      maxLength: finiteNumber(raw['maxLength']),
-      minimum: finiteNumber(raw['minimum']),
-      maximum: finiteNumber(raw['maximum']),
-      pattern: typeof raw['pattern'] === 'string' ? raw['pattern'] : undefined,
-      format: typeof raw['format'] === 'string' ? raw['format'] : undefined,
-    });
-  }
-
-  return fields.length === 0 ? null : { fields };
-}
-
-type FieldValue = string | boolean | string[];
-
-function initialValue(field: SchemaField): FieldValue {
-  switch (field.kind) {
-    case 'boolean':
-      return typeof field.defaultValue === 'boolean' ? field.defaultValue : false;
-    case 'multi-enum':
-      return Array.isArray(field.defaultValue)
-        ? field.defaultValue.filter(
-            (item): item is string => typeof item === 'string' && field.options.includes(item),
-          )
-        : [];
-    case 'array':
-      return Array.isArray(field.defaultValue) ? stringList(field.defaultValue).join('\n') : '';
-    case 'number':
-    case 'integer':
-      return typeof field.defaultValue === 'number' && Number.isFinite(field.defaultValue)
-        ? String(field.defaultValue)
-        : '';
-    case 'enum':
-      return typeof field.defaultValue === 'string' && field.options.includes(field.defaultValue)
-        ? field.defaultValue
-        : '';
-    default:
-      return typeof field.defaultValue === 'string' ? field.defaultValue : '';
-  }
-}
-
-function constraintsFor(field: SchemaField): SchemaFieldConstraints {
-  return {
-    kind: field.kind,
-    required: field.required,
-    // A boolean key in JSON Schema `required` means "the key must be present",
-    // not "the value must be true" — `false` is a perfectly good answer.
-    requireTrueBoolean: false,
-    minLength: field.minLength,
-    maxLength: field.maxLength,
-    minimum: field.minimum,
-    maximum: field.maximum,
-    pattern: field.pattern,
-    format: field.format,
-  };
-}
-
-function toSubmitted(
-  fields: readonly SchemaField[],
-  values: Record<string, FieldValue>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const field of fields) {
-    const value = values[field.key];
-    switch (field.kind) {
-      case 'boolean':
-        out[field.key] = value === true;
-        break;
-      case 'number':
-      case 'integer': {
-        if (typeof value === 'string' && value.trim() !== '') {
-          const parsed = Number(value);
-          out[field.key] = Number.isFinite(parsed) ? parsed : value;
-        }
-        break;
-      }
-      case 'multi-enum':
-        out[field.key] = Array.isArray(value) ? value : [];
-        break;
-      case 'array':
-        out[field.key] =
-          typeof value === 'string'
-            ? value
-                .split('\n')
-                .map((line) => line.trim())
-                .filter((line) => line !== '')
-            : [];
-        break;
-      default:
-        if (typeof value === 'string' && value !== '') out[field.key] = value;
-    }
-  }
-  return out;
-}
-
-function inputTypeForField(field: SchemaField): string {
-  if (field.kind === 'number' || field.kind === 'integer') return 'number';
+function stringInputType(field: SchemaField): string {
   if (field.format === 'email') return 'email';
   if (field.format === 'uri' || field.format === 'url') return 'url';
   if (field.format === 'password') return 'password';
   return 'text';
 }
 
-function usesSingleLineInput(field: SchemaField): boolean {
-  if (field.kind === 'number' || field.kind === 'integer') return true;
-  if (field.kind !== 'string') return false;
-  if (field.format === 'textarea') return false;
-  // Ordinary strings are single-line inputs (like `SchemaSettingsForm`);
-  // only a long-form field earns a textarea.
-  return !(field.maxLength !== undefined && field.maxLength > 160);
-}
-
 function FieldControl({
-  controlId,
+  control,
   field,
+  controlId,
   value,
   disabled,
-  invalid,
+  shownError,
   onChange,
   onBlur,
-}: {
-  controlId: string;
-  field: SchemaField;
-  value: FieldValue | undefined;
-  disabled: boolean;
-  invalid: boolean;
-  onChange: (next: FieldValue) => void;
-  onBlur: () => void;
-}) {
+}: FieldRenderProps & { readonly control: StandardControl }) {
   const fieldControl = useFieldControl();
-  const ariaInvalid = fieldControl?.['aria-invalid'] ?? (invalid ? true : undefined);
+  const ariaInvalid = fieldControl?.['aria-invalid'] ?? (shownError !== null ? true : undefined);
   const ariaDescribedBy = fieldControl?.['aria-describedby'];
-
-  if (field.kind === 'enum') {
-    return (
-      <Select
-        id={controlId}
-        value={typeof value === 'string' ? value : ''}
-        disabled={disabled}
-        required={field.required}
-        placeholder="Select an option…"
-        aria-label={field.label}
-        aria-invalid={ariaInvalid}
-        aria-describedby={ariaDescribedBy}
-        onValueChange={(next) => {
-          onChange(next);
-          onBlur();
-        }}
-      >
-        {field.options.map((option) => (
-          <SelectItem key={option} value={option}>
-            {option}
-          </SelectItem>
-        ))}
-      </Select>
-    );
+  const textValue = typeof value === 'string' ? value : '';
+  switch (control.kind) {
+    case 'select':
+      return (
+        <Select
+          id={controlId}
+          value={textValue}
+          disabled={disabled}
+          required={field.required}
+          placeholder="Select an option…"
+          aria-label={field.label}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+          onValueChange={(next) => {
+            onChange(next);
+            onBlur();
+          }}
+        >
+          {field.options.map((option) => (
+            <SelectItem key={option} value={option}>
+              {option}
+            </SelectItem>
+          ))}
+        </Select>
+      );
+    case 'input':
+      return (
+        <Input
+          id={controlId}
+          type={typeof control.type === 'function' ? control.type(field) : control.type}
+          inputMode={control.inputMode}
+          step={control.step}
+          min={field.minimum}
+          max={field.maximum}
+          minLength={field.minLength}
+          maxLength={field.maxLength}
+          required={field.required}
+          value={textValue}
+          disabled={disabled}
+          placeholder={field.placeholder}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+        />
+      );
+    case 'string':
+      if (field.format === 'textarea' || (field.maxLength !== undefined && field.maxLength > 160)) {
+        return (
+          <Textarea
+            id={controlId}
+            value={textValue}
+            aria-describedby={ariaDescribedBy}
+            disabled={disabled}
+            required={field.required}
+            aria-invalid={ariaInvalid}
+            placeholder={field.placeholder ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={onBlur}
+          />
+        );
+      }
+      return (
+        <Input
+          id={controlId}
+          type={stringInputType(field)}
+          min={field.minimum}
+          max={field.maximum}
+          minLength={field.minLength}
+          maxLength={field.maxLength}
+          required={field.required}
+          value={textValue}
+          disabled={disabled}
+          placeholder={field.placeholder}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+        />
+      );
+    case 'textarea':
+      return (
+        <Textarea
+          id={controlId}
+          value={textValue}
+          aria-describedby={ariaDescribedBy}
+          disabled={disabled}
+          required={field.required}
+          aria-invalid={ariaInvalid}
+          placeholder={control.placeholder(field)}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+        />
+      );
+    default:
+      return assertNever(control);
   }
+}
 
-  if (field.kind === 'number' || field.kind === 'integer' || usesSingleLineInput(field)) {
-    return (
-      <Input
-        id={controlId}
-        type={inputTypeForField(field)}
-        inputMode={field.kind === 'integer' ? 'numeric' : field.kind === 'number' ? 'decimal' : undefined}
-        step={field.kind === 'integer' ? 1 : undefined}
-        min={field.minimum}
-        max={field.maximum}
-        minLength={field.minLength}
-        maxLength={field.maxLength}
-        required={field.required}
-        value={typeof value === 'string' ? value : ''}
-        disabled={disabled}
-        placeholder={field.placeholder}
-        aria-invalid={ariaInvalid}
-        aria-describedby={ariaDescribedBy}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-      />
-    );
-  }
-
+function BooleanField({ field, controlId, value, disabled, shownError, onChange, onBlur }: FieldRenderProps) {
+  const descId = field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
   return (
-    <Textarea
-      id={controlId}
-      value={typeof value === 'string' ? value : ''}
-      aria-describedby={ariaDescribedBy}
-      disabled={disabled}
-      required={field.required}
-      aria-invalid={ariaInvalid}
-      placeholder={field.kind === 'array' ? 'One item per line' : (field.placeholder ?? '')}
-      onChange={(event) => onChange(event.target.value)}
-      onBlur={onBlur}
-    />
+    <div className="space-y-1">
+      <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <Label htmlFor={controlId} className="cursor-pointer text-ui-sm font-medium">
+            {field.label}
+            {field.required ? (
+              <span aria-hidden="true" className="ml-1 text-destructive">
+                *
+              </span>
+            ) : null}
+          </Label>
+          {field.description === undefined ? null : (
+            <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs">
+              {field.description}
+            </SafeText>
+          )}
+        </div>
+        <Switch
+          id={controlId}
+          checked={value === true}
+          disabled={disabled}
+          aria-invalid={shownError !== null ? true : undefined}
+          aria-describedby={descId}
+          aria-required={field.required || undefined}
+          aria-label={field.label}
+          className="mt-0.5 shrink-0"
+          onCheckedChange={(checked) => {
+            onChange(checked);
+            onBlur();
+          }}
+        />
+      </div>
+      {shownError === null ? null : (
+        <p id={descId} role="alert" className="text-ui-xs text-destructive">
+          {shownError}
+        </p>
+      )}
+    </div>
   );
+}
+
+function MultiEnumField({
+  field,
+  controlId,
+  value,
+  disabled,
+  shownError,
+  onChange,
+  onBlur,
+}: FieldRenderProps) {
+  const selected = Array.isArray(value) ? (value as string[]) : [];
+  const labelId = `${controlId}-label`;
+  const errorId = shownError === null ? undefined : `${controlId}-error`;
+  return (
+    <fieldset aria-labelledby={labelId} aria-describedby={errorId} className="m-0 space-y-1.5 border-0 p-0">
+      <div id={labelId} className="flex items-center gap-1 text-ui-sm font-medium">
+        <span>{field.label}</span>
+        {field.required ? (
+          <span aria-hidden="true" className="text-destructive">
+            *
+          </span>
+        ) : null}
+      </div>
+      {field.description === undefined ? null : <SafeText>{field.description}</SafeText>}
+      <div className="space-y-1.5">
+        {field.options.map((option, idx) => {
+          const isChecked = selected.includes(option);
+          const optionId = `${controlId}-opt-${idx}`;
+          return (
+            <Label
+              key={option}
+              htmlFor={optionId}
+              className={cn(
+                'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color] duration-(--duration-fast) coarse:min-h-11',
+                isChecked ? 'bg-accent/65' : 'hover:bg-muted/40',
+              )}
+            >
+              <Checkbox
+                id={optionId}
+                checked={isChecked}
+                disabled={disabled}
+                aria-invalid={shownError !== null ? true : undefined}
+                onCheckedChange={(checked) => {
+                  onChange(checked ? [...selected, option] : selected.filter((item) => item !== option));
+                  onBlur();
+                }}
+              />
+              <span className="text-ui-sm wrap-anywhere">{option}</span>
+            </Label>
+          );
+        })}
+      </div>
+      {shownError === null ? null : (
+        <p id={errorId} role="alert" className="text-ui-xs text-destructive">
+          {shownError}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** Default descriptor interpreter: control shape selects the layout; no per-kind switches. */
+function FieldKindField(props: FieldRenderProps) {
+  const control = props.spec.control;
+  if (control === undefined) {
+    throw new Error(`Field kind "${props.spec.kind}" has no control descriptor or renderer`);
+  }
+  switch (control.kind) {
+    case 'boolean':
+      return <BooleanField {...props} />;
+    case 'multi-enum':
+      return <MultiEnumField {...props} />;
+    case 'select':
+    case 'input':
+    case 'string':
+    case 'textarea':
+      return (
+        <StandardField {...props}>
+          <FieldControl {...props} control={control} />
+        </StandardField>
+      );
+    default:
+      return assertNever(control);
+  }
 }
 
 /** A starting JSON document for the raw fallback: a schema example/default if the harness sent one, else `{}`. */
 export function initialRawJson(schema: unknown): string {
-  if (isRecord(schema)) {
-    if (isRecord(schema['default'])) return JSON.stringify(schema['default'], null, 2);
-    const examples = schema['examples'];
-    if (Array.isArray(examples) && isRecord(examples[0])) return JSON.stringify(examples[0], null, 2);
+  if (schema !== null && typeof schema === 'object' && !Array.isArray(schema)) {
+    const root = schema as Record<string, unknown>;
+    const defaultVal = root['default'];
+    if (defaultVal !== null && typeof defaultVal === 'object' && !Array.isArray(defaultVal)) {
+      return JSON.stringify(defaultVal, null, 2);
+    }
+    const examples = root['examples'];
+    if (
+      Array.isArray(examples) &&
+      examples[0] !== null &&
+      typeof examples[0] === 'object' &&
+      !Array.isArray(examples[0])
+    ) {
+      return JSON.stringify(examples[0], null, 2);
+    }
   }
   return '{\n  \n}';
 }
@@ -432,8 +472,15 @@ function RawJsonControl({
   );
 }
 
-export function FormCard({ request, gates, answer, busy }: KindCardProps) {
-  const parsed = parseForm(request.schema);
+export function FormCard({
+  request,
+  gates,
+  answer,
+  busy,
+  fieldRegistry = DEFAULT_FIELD_KIND_REGISTRY,
+}: KindCardProps & { readonly fieldRegistry?: FieldKindRegistry }) {
+  const registry = fieldRegistry;
+  const parsed = parseForm(request.schema, registry);
   const canSubmit = canOffer(gates, 'submitted');
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -441,19 +488,20 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
   const [values, setValues] = useState<Record<string, FieldValue>>(() => {
     const initial: Record<string, FieldValue> = {};
-    for (const field of parsed?.fields ?? []) initial[field.key] = initialValue(field);
+    for (const field of parsed?.fields ?? []) {
+      initial[field.key] = registry.descriptor(field.kind).initialValue(field);
+    }
     return initial;
   });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attempted, setAttempted] = useState(false);
-
   const [raw, setRaw] = useState(() => initialRawJson(request.schema));
   const [rawTouched, setRawTouched] = useState(false);
 
   const fieldErrors = new Map<string, string | null>();
   if (parsed !== null) {
     for (const field of parsed.fields) {
-      fieldErrors.set(field.key, validateSchemaValue(constraintsFor(field), values[field.key]));
+      fieldErrors.set(field.key, registry.descriptor(field.kind).validate(field, values[field.key]));
     }
   }
 
@@ -477,15 +525,13 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
 
     const firstInvalid = parsed.fields.find((field) => fieldErrors.get(field.key) !== null);
     if (firstInvalid !== undefined) {
-      focusField(
-        firstInvalid.kind === 'multi-enum'
-          ? `${formId}-${firstInvalid.key}-opt-0`
-          : `${formId}-${firstInvalid.key}`,
-      );
+      const controlId = `${formId}-${firstInvalid.key}`;
+      const descriptor = registry.descriptor(firstInvalid.kind);
+      focusField(descriptor.focusId?.(controlId, firstInvalid) ?? controlId);
       return;
     }
 
-    answer({ kind: 'submitted', values: toSubmitted(parsed.fields, values) });
+    answer({ kind: 'submitted', values: toSubmittedValues(parsed.fields, values, registry) });
   };
 
   return (
@@ -554,136 +600,22 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
               const controlId = `${formId}-${field.key}`;
               const rawError = fieldErrors.get(field.key) ?? null;
               const shownError = shouldShowFieldError(touched[field.key] === true, attempted, rawError);
-              const markTouched = (): void =>
-                setTouched((prev) => (prev[field.key] ? prev : { ...prev, [field.key]: true }));
-              const updateValue = (next: FieldValue): void =>
-                setValues((previous) => ({ ...previous, [field.key]: next }));
-
-              if (field.kind === 'boolean') {
-                const descId =
-                  field.description !== undefined || shownError !== null ? `${controlId}-desc` : undefined;
-                return (
-                  <div key={field.key} className="space-y-1">
-                    <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <Label htmlFor={controlId} className="cursor-pointer text-ui-sm font-medium">
-                          {field.label}
-                          {field.required ? (
-                            <span aria-hidden="true" className="ml-1 text-destructive">
-                              *
-                            </span>
-                          ) : null}
-                        </Label>
-                        {field.description === undefined ? null : (
-                          <SafeText id={shownError === null ? descId : undefined} className="text-ui-xs">
-                            {field.description}
-                          </SafeText>
-                        )}
-                      </div>
-                      <Switch
-                        id={controlId}
-                        checked={values[field.key] === true}
-                        disabled={busy || !canSubmit}
-                        aria-invalid={shownError !== null ? true : undefined}
-                        aria-describedby={descId}
-                        aria-required={field.required || undefined}
-                        aria-label={field.label}
-                        className="mt-0.5 shrink-0"
-                        onCheckedChange={(checked) => {
-                          updateValue(checked);
-                          markTouched();
-                        }}
-                      />
-                    </div>
-                    {shownError === null ? null : (
-                      <p id={descId} role="alert" className="text-ui-xs text-destructive">
-                        {shownError}
-                      </p>
-                    )}
-                  </div>
-                );
-              }
-
-              if (field.kind === 'multi-enum') {
-                const selected = Array.isArray(values[field.key]) ? (values[field.key] as string[]) : [];
-                const labelId = `${controlId}-label`;
-                const errorId = shownError === null ? undefined : `${controlId}-error`;
-                return (
-                  <fieldset
-                    key={field.key}
-                    aria-labelledby={labelId}
-                    aria-describedby={errorId}
-                    className="m-0 space-y-1.5 border-0 p-0"
-                  >
-                    <div id={labelId} className="flex items-center gap-1 text-ui-sm font-medium">
-                      <span>{field.label}</span>
-                      {field.required ? (
-                        <span aria-hidden="true" className="text-destructive">
-                          *
-                        </span>
-                      ) : null}
-                    </div>
-                    {field.description === undefined ? null : <SafeText>{field.description}</SafeText>}
-                    <div className="space-y-1.5">
-                      {field.options.map((option, idx) => {
-                        const isChecked = selected.includes(option);
-                        const optionId = `${controlId}-opt-${idx}`;
-                        return (
-                          <Label
-                            key={option}
-                            htmlFor={optionId}
-                            className={cn(
-                              'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color] duration-(--duration-fast) coarse:min-h-11',
-                              isChecked ? 'bg-accent/65' : 'hover:bg-muted/40',
-                            )}
-                          >
-                            <Checkbox
-                              id={optionId}
-                              checked={isChecked}
-                              disabled={busy || !canSubmit}
-                              aria-invalid={shownError !== null ? true : undefined}
-                              onCheckedChange={(checked) => {
-                                updateValue(
-                                  checked
-                                    ? [...selected, option]
-                                    : selected.filter((item) => item !== option),
-                                );
-                                markTouched();
-                              }}
-                            />
-                            <span className="text-ui-sm wrap-anywhere">{option}</span>
-                          </Label>
-                        );
-                      })}
-                    </div>
-                    {shownError === null ? null : (
-                      <p id={errorId} role="alert" className="text-ui-xs text-destructive">
-                        {shownError}
-                      </p>
-                    )}
-                  </fieldset>
-                );
-              }
-
+              const descriptor = registry.descriptor(field.kind);
+              const FieldRenderer: ComponentType<FieldRenderProps> = descriptor.render ?? FieldKindField;
               return (
-                <Field
+                <FieldRenderer
                   key={field.key}
-                  label={field.label}
-                  htmlFor={controlId}
-                  required={field.required}
-                  hint={field.description}
-                  error={shownError}
-                >
-                  <FieldControl
-                    controlId={controlId}
-                    field={field}
-                    value={values[field.key]}
-                    disabled={busy || !canSubmit}
-                    invalid={shownError !== null}
-                    onChange={updateValue}
-                    onBlur={markTouched}
-                  />
-                </Field>
+                  spec={descriptor}
+                  field={field}
+                  controlId={controlId}
+                  value={values[field.key]}
+                  disabled={busy || !canSubmit}
+                  shownError={shownError}
+                  onChange={(next) => setValues((previous) => ({ ...previous, [field.key]: next }))}
+                  onBlur={() =>
+                    setTouched((prev) => (prev[field.key] ? prev : { ...prev, [field.key]: true }))
+                  }
+                />
               );
             })}
           </div>
@@ -708,7 +640,7 @@ export function FormCard({ request, gates, answer, busy }: KindCardProps) {
           }
         />
       </form>
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

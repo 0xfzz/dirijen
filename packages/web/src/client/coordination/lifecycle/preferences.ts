@@ -11,8 +11,9 @@ import {
   writeJsonStorage,
 } from '@dirijen/web-sdk/client';
 import { useSyncExternalStore } from 'react';
+import { CREW_PREFERENCES_STORAGE_KEY } from '../../lib/storage-keys.ts';
 
-export const CREW_PREFERENCES_STORAGE_KEY = 'dirijen.crew.lifecycle.v1';
+export { CREW_PREFERENCES_STORAGE_KEY };
 
 export type CrewVisibleMode = 'pill' | 'dock' | 'stage';
 export type CrewMode = CrewVisibleMode | 'off';

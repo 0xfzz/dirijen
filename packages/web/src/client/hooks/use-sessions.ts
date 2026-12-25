@@ -1,6 +1,6 @@
 import type { AdapterSummary, Pane, Session, StreamItem, Workspace } from '@dirijen/web-sdk';
 import type { AdapterApi, PaneApi, SessionApi, SystemApi, WorkspaceApi } from '@dirijen/web-sdk/client';
-import { bootstrapDecoder, describeError } from '@dirijen/web-sdk/client';
+import { type BootstrapResponse, bootstrapDecoder } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { adapterMetaRegistry } from '../lib/harness-meta.tsx';
 import { shellOfflineCache } from '../lib/offline-cache.ts';
@@ -12,14 +12,17 @@ import {
   upsertRowById,
 } from '../lib/session-event-fold.ts';
 import { SessionsStore } from '../lib/sessions-store.ts';
+import { useObjectIdentityKey } from '../lib/use-object-identity-key.ts';
 import { forgetSessionTitle } from '../sidebar/session-title.ts';
+import { type StreamLoaderToken, useStreamLoader } from '../thread/use-stream-loader.ts';
 import type { EventHub } from './event-hub.ts';
 
 export { patchSessionFromEvent, sessionNeedsWarmup } from '../lib/session-event-fold.ts';
 export { SessionsStore, useSession, useSessionIds, useSessionList } from '../lib/sessions-store.ts';
 
-export type SessionsClient = Pick<SystemApi, 'info' | 'bootstrap'> &
-  Pick<SessionApi, 'sessions' | 'session'> &
+export type SessionsClient = Pick<SystemApi, 'info' | 'bootstrap'> & {
+  systemBootstrap?: SystemApi['bootstrap'];
+} & Pick<SessionApi, 'sessions' | 'session'> &
   Pick<WorkspaceApi, 'workspaces'> &
   Pick<PaneApi, 'panes'> &
   Pick<AdapterApi, 'adapters'>;
@@ -45,13 +48,25 @@ export interface SessionsState {
   removePane: (paneId: string) => void;
 }
 
+interface BootSnapshot {
+  readonly info: BootstrapResponse['info'];
+  readonly all: BootstrapResponse['sessions'];
+  readonly spaces: BootstrapResponse['workspaces'];
+  readonly topPanes: BootstrapResponse['panes'];
+}
+
+function isRuntimeLagged(item: StreamItem): boolean {
+  return item.stream === 'runtime' && item.event.type === 'stream.lagged';
+}
+
 /**
  * The conversation list, its workspaces and the installed adapters.
  *
  * Loaded once, then patched synchronously on every live SSE frame (both
  * `runtime` and `agent` events) and on direct mutation responses, so state,
  * title, model, mode, config, and commands update immediately with zero
- * debounce or polling roundtrips.
+ * debounce or polling roundtrips. Generation/buffering/lagged reload are owned
+ * by the shared `useStreamLoader` state machine.
  */
 export function useSessions(client: SessionsClient, events: EventHub): SessionsState {
   // Normalized collection (roadmap 1.4.2): SSE patches mutate one map entry
@@ -68,15 +83,16 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
   const [panes, setPanes] = useState<Pane[]>([]);
   const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
   const [serverCwd, setServerCwd] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [bootSettled, setBootSettled] = useState(false);
+  const streamKey = useObjectIdentityKey(client, events);
 
-  const generationRef = useRef(0);
   // Panes reconcile from snapshots (boot load + SSE-reconnect refresh) and
   // live frames; sequence stamps keep a slow snapshot response from
   // overwriting a fresher frame/refresh that landed while it was in flight.
   const panesFetchSeqRef = useRef(0);
   const appliedPanesSeqRef = useRef(0);
+  const bootPanesSeqRef = useRef(0);
+  const networkSettledRef = useRef(false);
   const applyPanesSnapshot = useCallback((seq: number, next: Pane[]): void => {
     if (seq < appliedPanesSeqRef.current) return;
     appliedPanesSeqRef.current = seq;
@@ -85,8 +101,6 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
   const invalidatePanesSnapshots = useCallback((): void => {
     appliedPanesSeqRef.current = ++panesFetchSeqRef.current;
   }, []);
-  const loadingRef = useRef(false);
-  const bufferedRef = useRef<StreamItem[]>([]);
   const workspacesRef = useRef<Workspace[]>([]);
   workspacesRef.current = workspaces;
 
@@ -229,105 +243,162 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     [fetchCreated, sessionsStore],
   );
 
-  const load = useCallback(async (): Promise<void> => {
-    const generation = generationRef.current + 1;
-    generationRef.current = generation;
-    loadingRef.current = true;
-    bufferedRef.current = [];
+  const fetchBoot = useCallback(async (): Promise<BootSnapshot> => {
+    const systemBootstrap = client.systemBootstrap;
     try {
-      // Start the network FIRST so IndexedDB latency never serializes ahead
-      // of bootstrap. The cache seed below only paints if it lands while the
-      // network request is still in flight (its storage timeout bounds a
-      // blocked IndexedDB); the network snapshot always wins, via the
-      // generation guard and the panes sequence stamps below.
-      const panesSeq = ++panesFetchSeqRef.current;
-      const fetchBoot = async () => {
-        try {
-          const boot = await client.bootstrap();
-          return { info: boot.info, all: boot.sessions, spaces: boot.workspaces, topPanes: boot.panes };
-        } catch {
-          const [info, all, spaces, topPanes] = await Promise.all([
-            client.info(),
-            client.sessions(),
-            client.workspaces(),
-            client.panes(),
-          ]);
-          return { info, all, spaces, topPanes };
-        }
-      };
-      const networkBootPromise = fetchBoot();
-      let networkSettled = false;
-      void networkBootPromise.then(
-        () => {
-          networkSettled = true;
-        },
-        () => {
-          networkSettled = true;
-        },
-      );
-      // Local-first seed: paint the last boot snapshot immediately (zero
-      // network on the paint path), then revalidate below. A superseded
-      // generation (or a network result that already landed) bails.
-      const cachedBoot = await shellOfflineCache().get('boot', bootstrapDecoder);
-      if (!networkSettled && cachedBoot !== undefined && generation === generationRef.current) {
-        sessionsStore.setAll(cachedBoot.sessions);
-        setAdapters(cachedBoot.info.adapters);
-        adapterMetaRegistry.hydrate(
-          cachedBoot.info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })),
-        );
-        setServerCwd(cachedBoot.info.cwd);
-        setWorkspaces(cachedBoot.workspaces);
-        applyPanesSnapshot(0, cachedBoot.panes);
-      }
-      const { info, all, spaces, topPanes } = await networkBootPromise;
-      if (generation !== generationRef.current) return;
+      const boot = systemBootstrap !== undefined ? await systemBootstrap() : await client.bootstrap();
+      return { info: boot.info, all: boot.sessions, spaces: boot.workspaces, topPanes: boot.panes };
+    } catch {
+      const [info, all, spaces, topPanes] = await Promise.all([
+        client.info(),
+        client.sessions(),
+        client.workspaces(),
+        client.panes(),
+      ]);
+      return { info, all, spaces, topPanes };
+    }
+  }, [client]);
 
-      // A lagged gap anywhere in the buffer invalidates the fetched snapshot
-      // (same rule as before): drop it and reload instead of merging onto it.
-      if (
-        bufferedRef.current.some((item) => item.stream === 'runtime' && item.event.type === 'stream.lagged')
-      ) {
-        bufferedRef.current = [];
-        void load();
+  const loadBoot = useCallback(
+    (_key: string, token: StreamLoaderToken): Promise<BootSnapshot> => {
+      const pending = fetchBoot();
+      const markSettled = (): void => {
+        if (token.isCurrent()) networkSettledRef.current = true;
+      };
+      void pending.then(markSettled, markSettled);
+      return pending;
+    },
+    [fetchBoot],
+  );
+
+  const readSeed = useCallback(
+    (): Promise<BootstrapResponse | undefined> => shellOfflineCache().get('boot', bootstrapDecoder),
+    [],
+  );
+
+  const paintSeed = useCallback(
+    (_key: string, seed: unknown, token: StreamLoaderToken): void => {
+      if (!token.isCurrent() || networkSettledRef.current) return;
+      let cachedBoot: BootstrapResponse;
+      try {
+        cachedBoot = bootstrapDecoder(seed);
+      } catch {
         return;
       }
+      // Local-first seed: paint the last boot snapshot immediately (zero
+      // network on the paint path); the authoritative snapshot always wins.
+      sessionsStore.setAll(cachedBoot.sessions);
+      setAdapters(cachedBoot.info.adapters);
+      adapterMetaRegistry.hydrate(
+        cachedBoot.info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })),
+      );
+      setServerCwd(cachedBoot.info.cwd);
+      setWorkspaces(cachedBoot.workspaces);
+      applyPanesSnapshot(0, cachedBoot.panes);
+    },
+    [applyPanesSnapshot, sessionsStore],
+  );
+
+  const beginLoad = useCallback((): void => {
+    networkSettledRef.current = false;
+    bootPanesSeqRef.current = ++panesFetchSeqRef.current;
+  }, []);
+
+  const applyBoot = useCallback(
+    (_key: string, boot: BootSnapshot, buffered: readonly StreamItem[]): 'commit' | 'reload' => {
+      // A lagged gap anywhere in the buffer invalidates the fetched snapshot:
+      // drop it and reload instead of merging onto it.
+      if (buffered.some(isRuntimeLagged)) return 'reload';
       // One notification round for the snapshot + buffered replay, however
       // many frames buffered while the fetch was in flight.
       sessionsStore.batch(() => {
-        sessionsStore.setAll(all);
-        for (const item of bufferedRef.current) {
+        sessionsStore.setAll(boot.all);
+        for (const item of buffered) {
           applyEvent(item);
         }
       });
-      bufferedRef.current = [];
-      loadingRef.current = false;
 
-      setAdapters(info.adapters);
+      setAdapters(boot.info.adapters);
       // Paint labels immediately from the info frame, then refine with icons.
-      adapterMetaRegistry.hydrate(info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })));
+      adapterMetaRegistry.hydrate(
+        boot.info.adapters.map((adapter) => ({ id: adapter.id, label: adapter.name })),
+      );
       void refreshAdapters();
-      setServerCwd(info.cwd);
-      setWorkspaces(spaces);
-      applyPanesSnapshot(panesSeq, topPanes);
-      setError(null);
+      setServerCwd(boot.info.cwd);
+      setWorkspaces(boot.spaces);
+      applyPanesSnapshot(bootPanesSeqRef.current, boot.topPanes);
+      setBootSettled(true);
       // Write-through: the next cold load seeds from this snapshot instantly.
-      void shellOfflineCache().set('boot', { info, sessions: all, workspaces: spaces, panes: topPanes });
-    } catch (caught) {
-      if (generation !== generationRef.current) return;
-      loadingRef.current = false;
-      bufferedRef.current = [];
-      setError(describeError(caught));
-    } finally {
-      if (generation === generationRef.current) {
-        loadingRef.current = false;
-        setLoading(false);
-      }
-    }
-  }, [applyEvent, applyPanesSnapshot, client, refreshAdapters, sessionsStore]);
+      void shellOfflineCache().set('boot', {
+        info: boot.info,
+        sessions: boot.all,
+        workspaces: boot.spaces,
+        panes: boot.topPanes,
+      });
+      return 'commit';
+    },
+    [applyEvent, applyPanesSnapshot, refreshAdapters, sessionsStore],
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const handleLiveItem = useCallback(
+    (item: StreamItem): void => {
+      if (item.stream === 'runtime' && item.event.type === 'session.created') {
+        const createdId = item.event.sessionId;
+        if (!sessionsStore.has(createdId)) {
+          forgetSessionTitle(createdId);
+          fetchCreated(createdId);
+        }
+        return;
+      }
+      if (item.stream === 'runtime' && item.event.type === 'session.deleted') {
+        forgetSessionTitle(item.event.sessionId);
+      }
+      applyEvent(item);
+    },
+    [applyEvent, fetchCreated, sessionsStore],
+  );
+
+  const subscribeStream = useCallback(
+    (listener: (item: StreamItem) => void): (() => void) => {
+      return events.subscribe((item: StreamItem) => {
+        // Pane frames are live-only and global: apply them immediately, even while a
+        // session reload is in flight, so an open `/pane/<id>` view follows every
+        // mutation from other tabs, devices, or plugins.
+        if (item.stream === 'pane') {
+          if (item.event.type === 'pane.deleted') removePane(item.paneId);
+          else upsertPane(item.event.pane);
+          return;
+        }
+        // A harness installed, reloaded, or removed anywhere: its glyph, label, and
+        // picker row follow immediately, with no reload and no restart.
+        if (
+          item.stream === 'runtime' &&
+          (item.event.type === 'adapter.registered' || item.event.type === 'adapter.unregistered')
+        ) {
+          if (item.event.type === 'adapter.unregistered') {
+            adapterMetaRegistry.remove(item.event.adapterId);
+          }
+          void refreshAdapters();
+          return;
+        }
+        listener(item);
+      });
+    },
+    [events, refreshAdapters, removePane, upsertPane],
+  );
+
+  const loader = useStreamLoader<BootSnapshot>({
+    key: `boot:${streamKey}`,
+    subscribe: subscribeStream,
+    load: loadBoot,
+    apply: applyBoot,
+    seed: readSeed,
+    onSeed: paintSeed,
+    onItem: handleLiveItem,
+    onBeforeLoad: beginLoad,
+    onError: () => setBootSettled(true),
+  });
+  const { reload, error } = loader;
 
   // Pane frames are live-only and never replayed: anything published while
   // this tab's SSE was down — or had not yet connected (fast local-first
@@ -349,60 +420,11 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     });
   }, [applyPanesSnapshot, client, events]);
 
-  useEffect(() => {
-    return events.subscribe((item: StreamItem) => {
-      // Pane frames are live-only and global: apply them immediately, even while a
-      // session reload is in flight, so an open `/pane/<id>` view follows every
-      // mutation from other tabs, devices, or plugins.
-      if (item.stream === 'pane') {
-        if (item.event.type === 'pane.deleted') removePane(item.paneId);
-        else upsertPane(item.event.pane);
-        return;
-      }
-      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-        void load();
-        return;
-      }
-      // A harness installed, reloaded, or removed anywhere: its glyph, label, and
-      // picker row follow immediately, with no reload and no restart.
-      if (
-        item.stream === 'runtime' &&
-        (item.event.type === 'adapter.registered' || item.event.type === 'adapter.unregistered')
-      ) {
-        if (item.event.type === 'adapter.unregistered') {
-          adapterMetaRegistry.remove(item.event.adapterId);
-        }
-        void refreshAdapters();
-        return;
-      }
-      if (loadingRef.current) {
-        bufferedRef.current.push(item);
-        return;
-      }
-      if (item.stream === 'runtime' && item.event.type === 'session.created') {
-        const createdId = item.event.sessionId;
-        if (!sessionsStore.has(createdId)) {
-          forgetSessionTitle(createdId);
-          fetchCreated(createdId);
-        }
-        return;
-      }
-      if (item.stream === 'runtime' && item.event.type === 'session.deleted') {
-        forgetSessionTitle(item.event.sessionId);
-      }
-      applyEvent(item);
-    });
-  }, [applyEvent, events, fetchCreated, load, refreshAdapters, removePane, sessionsStore, upsertPane]);
-
   // Same derived shape as the old `useMemo` over the cloned array: live and
   // archived partitions, newest first (the arrays are the store's cached
   // snapshots, rebuilt lazily after a change and then ref-stable).
   const sessions = partitions.sessions as Session[];
   const archivedSessions = partitions.archivedSessions as Session[];
-
-  const refresh = useCallback((): void => {
-    void load();
-  }, [load]);
 
   return {
     sessions,
@@ -411,9 +433,9 @@ export function useSessions(client: SessionsClient, events: EventHub): SessionsS
     panes,
     adapters,
     serverCwd,
-    loading,
+    loading: loader.loading || !bootSettled,
     error,
-    refresh,
+    refresh: reload,
     upsertSession,
     removeSession,
     upsertWorkspace,

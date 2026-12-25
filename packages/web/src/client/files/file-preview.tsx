@@ -1,5 +1,6 @@
 import type { SessionFilesTextData } from '@dirijen/web-sdk';
-import { buildPromptReference, errorMessage, referencePath } from '@dirijen/web-sdk';
+import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Alert,
@@ -15,7 +16,7 @@ import {
   Slot,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import { copyToClipboard, formatFileSize } from '@dirijen/web-sdk/ui/format';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -31,6 +32,7 @@ import {
 import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { formatMiddlePath } from '@/lib/path-format.ts';
+import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useFilesApi } from '../hooks/app-context.tsx';
 import { useFilePreviewRegistry } from './previewers/registry.tsx';
@@ -79,7 +81,7 @@ export function FilePreview({
   const [textData, setTextData] = useState<SessionFilesTextData | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
   const [readNonce, setReadNonce] = useState(0);
-  const [copiedPath, setCopiedPath] = useState(false);
+  const { copied: copiedPath, copy: copyText } = useCopyFeedback();
 
   const adapter = registry.resolve(file);
   const wantsText = adapter.wantsText;
@@ -101,7 +103,7 @@ export function FilePreview({
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setTextError(errorMessage(error, 'Unable to read file'));
+          setTextError(describeError(error, 'Unable to read file'));
         }
       });
     return () => {
@@ -114,13 +116,7 @@ export function FilePreview({
   const size = textData !== null ? textData.size : file.size;
   const mtime = textData !== null ? textData.mtimeMs : file.mtimeMs;
 
-  const copyPath = (): void => {
-    void copyToClipboard(file.path).then((ok) => {
-      if (!ok) return;
-      setCopiedPath(true);
-      setTimeout(() => setCopiedPath(false), 1500);
-    });
-  };
+  const copyPath = (): void => copyText(file.path);
 
   const previewContext = { sessionId, file, inlineUrl, downloadUrl, mentionLabel, textData };
 

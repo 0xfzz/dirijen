@@ -19,26 +19,23 @@ import {
   focusSettleScrollTop,
   planAnchorRestore,
   prependedCount,
+  revealAnchorSnapshot,
+  revealRowViewOffset,
   shouldSuppressAnchor,
 } from '../src/client/thread/transcript-anchor.ts';
 import {
   autoFollowForDistance,
   autoFollowOnScroll,
-  clearsRevealOlderAtTop,
   detectUserScrollUpDecision,
   JUMP_MAX_ATTEMPTS,
   jumpSettleStep,
   layoutGrowthSnapDecision,
   layoutSettlingScrollDecision,
-  marksRevealOlderAtTop,
   pinnedForDistance,
   SCROLL_OLDER_TOP_PX,
   shouldLoadOlderAtScroll,
-  shouldRevealOlderAtTop,
   shouldShowEarlierAtScroll,
-  touchMoveClearsRevealOlderAtTop,
   touchMoveDecision,
-  wheelClearsRevealOlderAtTop,
   wheelScrollDecision,
 } from '../src/client/thread/transcript-scroll-policy.ts';
 import {
@@ -292,10 +289,6 @@ test('near-top older-page and show-earlier triggers', () => {
   );
   assert.equal(shouldShowEarlierAtScroll({ isVirtual: false, scrollTop: 139, hiddenCount: 1 }), true);
   assert.equal(shouldShowEarlierAtScroll({ isVirtual: true, scrollTop: 139, hiddenCount: 1 }), false);
-  assert.equal(marksRevealOlderAtTop(4), true);
-  assert.equal(marksRevealOlderAtTop(5), false);
-  assert.equal(clearsRevealOlderAtTop(17), true);
-  assert.equal(clearsRevealOlderAtTop(16), false);
 });
 
 test('jump settlement is bounded and stops after settled frames or attempts', () => {
@@ -356,6 +349,37 @@ test('history window caps are injectable and preserve truncation rules', () => {
     ['e'],
   );
   assert.deepEqual(reset.pageSizes, [1]);
+});
+
+test('mergeOlderPage is idempotent for overlapping/retried pages and drops in-page duplicates', () => {
+  const first = mergeOlderPage([], [message('b', 2), message('a', 1), message('b', 2)], true, []);
+  assert.deepEqual(
+    first.messages.map((m) => m.id),
+    ['b', 'a'],
+    'duplicate ids inside one page are kept once',
+  );
+  assert.deepEqual(first.pageSizes, [2]);
+
+  const next = mergeOlderPage(
+    first.messages,
+    [message('c', 3), message('b', 2), message('d', 4), message('c', 3)],
+    false,
+    first.pageSizes,
+  );
+  assert.deepEqual(
+    next.messages.map((m) => m.id),
+    ['c', 'd', 'b', 'a'],
+    'messages already retained are not prepended again',
+  );
+  assert.deepEqual(next.pageSizes, [2, 2]);
+
+  // Retrying the exact same page must not duplicate messages or consume a page slot.
+  const retry = mergeOlderPage(next.messages, [message('c', 3), message('d', 4)], false, next.pageSizes);
+  assert.deepEqual(
+    retry.messages.map((m) => m.id),
+    ['c', 'd', 'b', 'a'],
+  );
+  assert.deepEqual(retry.pageSizes, [2, 2]);
 });
 
 test('truncated snapshot keeps only older non-local prefix messages', () => {
@@ -459,19 +483,20 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
   assert.equal(prependedCount(messages, null), -1);
   assert.equal(prependedCount(messages, 'missing'), -1);
 
+  // A prepended older page never jumps to the top: the old reading row's
+  // viewport offset is restored by shifting scrollTop to absorb the insert.
   assert.deepEqual(
     planAnchorRestore({
       anchor: { id: 'm1', viewOffset: 0, modelOffset: 0 },
       messages,
       effectiveHeights: heights,
       scrollerTop: 0,
-      rowTop: 0,
+      rowTop: 20,
       bodyTop: 0,
       isVirtual: true,
       prepended: 1,
-      revealOlderAtTop: true,
     }),
-    { kind: 'reveal_top' },
+    { kind: 'row', delta: 20, sync: true, after: 'sync' },
   );
   assert.deepEqual(
     planAnchorRestore({
@@ -483,7 +508,6 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
       bodyTop: 0,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     }),
     { kind: 'row', delta: 20, sync: true, after: 'sync' },
   );
@@ -497,7 +521,6 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
       bodyTop: null,
       isVirtual: false,
       prepended: 0,
-      revealOlderAtTop: false,
     }),
     { kind: 'row', delta: 20, sync: false, after: 'capture' },
   );
@@ -511,7 +534,6 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
       bodyTop: 5,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     }),
     { kind: 'model', delta: -5 },
   );
@@ -525,7 +547,6 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
       bodyTop: 0,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     }),
     { kind: 'sync' },
   );
@@ -539,7 +560,6 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
       bodyTop: 0,
       isVirtual: true,
       prepended: 0,
-      revealOlderAtTop: false,
     }),
     { kind: 'capture' },
   );
@@ -547,20 +567,14 @@ test('anchor suppression, prepend count, restore plan and focus centering', () =
   assert.equal(focusSettleScrollTop(heights, 0, 100), 0);
 });
 
-test('reveal-at-top bookkeeping survives wall momentum and detects the top at commit', () => {
-  assert.equal(shouldRevealOlderAtTop(true, 100), true);
-  assert.equal(shouldRevealOlderAtTop(false, 0), true);
-  assert.equal(shouldRevealOlderAtTop(false, 4), true);
-  assert.equal(shouldRevealOlderAtTop(false, 5), false);
-  assert.equal(shouldRevealOlderAtTop(false, 100), false);
-
-  assert.equal(wheelClearsRevealOlderAtTop({ deltaY: -30, scrollTop: 0 }), false);
-  assert.equal(wheelClearsRevealOlderAtTop({ deltaY: -30, scrollTop: 2 }), false);
-  assert.equal(wheelClearsRevealOlderAtTop({ deltaY: 30, scrollTop: 0 }), true);
-  assert.equal(wheelClearsRevealOlderAtTop({ deltaY: -30, scrollTop: 40 }), true);
-
-  assert.equal(touchMoveClearsRevealOlderAtTop({ deltaFromStart: 25, scrollTop: 0 }), false);
-  assert.equal(touchMoveClearsRevealOlderAtTop({ deltaFromStart: 0, scrollTop: 2 }), false);
-  assert.equal(touchMoveClearsRevealOlderAtTop({ deltaFromStart: -10, scrollTop: 0 }), true);
-  assert.equal(touchMoveClearsRevealOlderAtTop({ deltaFromStart: 25, scrollTop: 40 }), true);
+test('explicit reveal helpers place the boundary row below the top edge and lock model offset', () => {
+  assert.equal(revealRowViewOffset(0), 24);
+  assert.equal(revealRowViewOffset(686), 240);
+  assert.equal(revealRowViewOffset(48), 24, 'tiny viewports stay clamped to the minimum top inset');
+  assert.deepEqual(revealAnchorSnapshot('m1', 240, true), {
+    id: 'm1',
+    viewOffset: 240,
+    modelOffset: -240,
+  });
+  assert.deepEqual(revealAnchorSnapshot('m1', 240, false), { id: 'm1', viewOffset: 240 });
 });

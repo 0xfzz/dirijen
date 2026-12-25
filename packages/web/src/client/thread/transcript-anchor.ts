@@ -126,7 +126,6 @@ export function prependedCount(messages: readonly Message[], previousFirstId: st
 }
 
 export type AnchorRestorePlan =
-  | { readonly kind: 'reveal_top' }
   | {
       readonly kind: 'row';
       readonly delta: number;
@@ -148,16 +147,15 @@ export interface AnchorRestoreInput {
   readonly bodyTop: number | null;
   readonly isVirtual: boolean;
   readonly prepended: number;
-  readonly revealOlderAtTop: boolean;
 }
 
 /**
- * Decide how to restore the captured reading row after a commit: reveal a
- * freshly prepended older page at the top, correct a mounted row's delta, use
- * the unclamped model offset when the row is unmounted, or recapture.
+ * Decide how to restore the captured reading row after a commit: correct a
+ * mounted row's delta, use the unclamped model offset when the row is
+ * unmounted, or recapture. Prepends are never revealed by jumping to the top;
+ * the old reading row keeps its viewport offset while new content lands above.
  */
 export function planAnchorRestore(input: AnchorRestoreInput): AnchorRestorePlan {
-  if (input.prepended > 0 && input.revealOlderAtTop) return { kind: 'reveal_top' };
   const anchor = input.anchor;
   if (anchor === null) return { kind: 'capture' };
   const index = input.messages.findIndex((message) => message.id === anchor.id);
@@ -186,6 +184,45 @@ export function planAnchorRestore(input: AnchorRestoreInput): AnchorRestorePlan 
     }
   }
   return { kind: 'capture' };
+}
+
+/**
+ * Bounded settle window after anchor correction: browser scroll events and
+ * ResizeObserver measurement land asynchronously, and their side effects must
+ * not unpin/trigger more loads while the reading row is being restored.
+ */
+export const ANCHOR_SETTLE_MAX_FRAMES = 4;
+export const ANCHOR_SETTLE_EPSILON_PX = 0.5;
+
+/**
+ * Explicit older-history actions ("Load earlier messages" / "Show earlier
+ * messages") move the viewport to reveal newly prepended/revealed rows instead
+ * of preserving the old reading offset. The target row is placed below the top
+ * edge so the tail of the newly loaded page is immediately visible above it.
+ */
+export type PrependRevealRequest =
+  | { readonly kind: 'older'; readonly rowId: string }
+  | { readonly kind: 'earlier'; readonly rowId: string };
+
+export const REVEAL_VIEWPORT_FRACTION = 0.35;
+export const REVEAL_MIN_TOP_PX = 24;
+export const REVEAL_BOTTOM_RESERVE_PX = 120;
+
+/** Viewport offset for the boundary row revealed by an explicit older action. */
+export function revealRowViewOffset(viewportHeight: number): number {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return REVEAL_MIN_TOP_PX;
+  const scaled = Math.round(viewportHeight * REVEAL_VIEWPORT_FRACTION);
+  const maxTop = Math.max(REVEAL_MIN_TOP_PX, viewportHeight - REVEAL_BOTTOM_RESERVE_PX);
+  return Math.max(REVEAL_MIN_TOP_PX, Math.min(scaled, maxTop));
+}
+
+/** Lock the revealed boundary row in place across measurement/async layout settle. */
+export function revealAnchorSnapshot(
+  rowId: string,
+  viewOffset: number,
+  isVirtual: boolean,
+): ScrollAnchorSnapshot {
+  return isVirtual ? { id: rowId, viewOffset, modelOffset: -viewOffset } : { id: rowId, viewOffset };
 }
 
 /** Scroll position that centres a focus target in the viewport. */

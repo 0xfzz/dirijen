@@ -5,18 +5,17 @@
 
 import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type Session } from '@dirijen/web-sdk';
 import {
-  provideScopedCapability,
-  resolveScopedCapability,
   ShellActionCapabilityToken,
   TextBufferCapabilityToken,
   type WireClient,
 } from '@dirijen/web-sdk/client';
+import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import type { useToast } from '@dirijen/web-sdk/ui';
 import { useEffect } from 'react';
 import { requestComposerMention } from '../lib/composer-mention.ts';
+import { DEFAULT_SETTINGS_SECTION_ID, type SettingsSectionId } from '../lib/settings-sections.ts';
 import { planOpenSessionsInSplit } from '../lib/shell-capabilities-logic.ts';
 import type { InspectorTab } from '../panels/detail-panel.tsx';
-import type { SettingsSectionId } from '../settings/settings-dialog.tsx';
 import { refusalOf } from '../thread/controls/refusal.tsx';
 import {
   defaultTemplateForCount,
@@ -24,7 +23,6 @@ import {
   type PaneLayoutState,
   paneNameFromSessions,
 } from '../thread/panes.ts';
-import type { SettingsDialogState } from './use-shell-dialogs.ts';
 
 export interface ShellCapabilityDeps {
   readonly client: WireClient;
@@ -36,7 +34,7 @@ export interface ShellCapabilityDeps {
   readonly onSelect: (sessionId: string | null) => void;
   readonly openDetailDrawer: (tab: InspectorTab) => void;
   readonly inspectorStateRef: { current: { open: boolean; tab: InspectorTab } };
-  readonly setSettingsDialog: (next: SettingsDialogState) => void;
+  readonly openSettingsSection: (section?: SettingsSectionId) => void;
 }
 
 export function useShellCapabilities({
@@ -49,8 +47,9 @@ export function useShellCapabilities({
   onSelect,
   openDetailDrawer,
   inspectorStateRef,
-  setSettingsDialog,
+  openSettingsSection,
 }: ShellCapabilityDeps): void {
+  const runtime = useClientRuntime();
   useEffect(() => {
     const openSessionsInSplit = (sessionIds: readonly string[]): void => {
       const plan = planOpenSessionsInSplit(sessionIds, new Set(sessionById.keys()));
@@ -83,7 +82,7 @@ export function useShellCapabilities({
           toast.push(refusalOf(error).message, 'destructive');
         });
     };
-    return provideScopedCapability(
+    return runtime.scopes.provide(
       ShellActionCapabilityToken,
       {},
       {
@@ -97,10 +96,10 @@ export function useShellCapabilities({
         },
         openSessionsInSplit,
         openSettingsSection: (section) => {
-          setSettingsDialog({ open: true, tab: section as SettingsSectionId });
+          openSettingsSection(section === '' ? DEFAULT_SETTINGS_SECTION_ID : (section as SettingsSectionId));
         },
         focusComposer: () => {
-          resolveScopedCapability(TextBufferCapabilityToken)?.focus();
+          runtime.scopes.resolve(TextBufferCapabilityToken)?.focus();
         },
         insertComposerMention: (kind, payload) => {
           requestComposerMention(kind, payload);
@@ -114,8 +113,9 @@ export function useShellCapabilities({
     inspectorStateRef,
     onSelect,
     openDetailDrawer,
+    openSettingsSection,
     sessionById,
-    setSettingsDialog,
+    runtime,
     toast,
     upsertPane,
   ]);

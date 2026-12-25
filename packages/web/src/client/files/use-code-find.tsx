@@ -1,11 +1,27 @@
+import { matchesKeybinding } from '@dirijen/web-sdk/client';
 import { Button, Input } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { scheduleFrame } from '../thread/frame-port.ts';
+import { createKeyboardPort, type KeyboardPort } from '../thread/keyboard-port.ts';
 import { type FindLinesResult, findMatchingLines, findMatchingLinesChunked } from './code-preview-perf.ts';
 
 /** Above this many lines the find scan runs chunked (yielding) instead of sync. */
 const CHUNKED_FIND_MIN_LINES = 5_000;
 const EMPTY_FIND_RESULT: FindLinesResult = { lineNumbers: [], capped: false };
+
+export function isFindShortcut(event: Parameters<typeof matchesKeybinding>[0]): boolean {
+  return matchesKeybinding(event, 'mod+f');
+}
+
+/** Bind the shared mod+f chord to an injected keyboard port. */
+export function bindCodeFindShortcut(keyboard: KeyboardPort, onOpen: () => void): () => void {
+  return keyboard.bindKeydown((event) => {
+    if (!isFindShortcut(event)) return;
+    event.preventDefault();
+    onOpen();
+  });
+}
 
 /**
  * In-file find state, deferred match computation, and scroll-to-match synchronization.
@@ -13,9 +29,11 @@ const EMPTY_FIND_RESULT: FindLinesResult = { lineNumbers: [], capped: false };
 export function useCodeFind({
   lines,
   scrollToLine,
+  keyboard,
 }: {
   lines: readonly string[];
   scrollToLine: (lineNum: number) => void;
+  keyboard?: KeyboardPort | undefined;
 }) {
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -47,7 +65,7 @@ export function useCodeFind({
   useEffect(() => {
     if (findOpen) {
       pendingFocusFindRef.current = false;
-      requestAnimationFrame(() => findInputRef.current?.focus());
+      scheduleFrame(() => findInputRef.current?.focus());
     }
   }, [findOpen]);
 
@@ -57,23 +75,15 @@ export function useCodeFind({
   }, [activeMatchLine, scrollToLine]);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.key.toLowerCase() !== 'f' ||
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.shiftKey
-      ) {
-        return;
-      }
+    const keyboardPort = keyboard ?? createKeyboardPort();
+    return keyboardPort.bindKeydown((event) => {
+      if (!isFindShortcut(event)) return;
       event.preventDefault();
       setFindOpen(true);
       pendingFocusFindRef.current = true;
-      requestAnimationFrame(() => findInputRef.current?.focus());
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+      scheduleFrame(() => findInputRef.current?.focus());
+    });
+  }, [keyboard]);
 
   const toggleFind = useCallback((): void => {
     setFindOpen((prev) => {
@@ -104,7 +114,7 @@ export function useCodeFind({
     if (!pendingFocusFindRef.current) return;
     event.preventDefault();
     pendingFocusFindRef.current = false;
-    requestAnimationFrame(() => findInputRef.current?.focus());
+    scheduleFrame(() => findInputRef.current?.focus());
   }, []);
 
   return {

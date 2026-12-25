@@ -1,6 +1,7 @@
 import type { SessionDirEntry, SessionFilesListData } from '@dirijen/web-sdk';
-import { buildPromptReference, classifyFile, errorMessage, referencePath } from '@dirijen/web-sdk';
+import { buildPromptReference, classifyFile, referencePath } from '@dirijen/web-sdk';
 import type { FilesApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import {
   Alert,
   AlertDescription,
@@ -94,7 +95,7 @@ export function FileBrowser({
       const res = await client.sessionFilesList(sessionId, { path, hidden });
       setListing(res);
     } catch (err: unknown) {
-      setError(errorMessage(err, 'Unable to list files'));
+      setError(describeError(err, 'Unable to list files'));
       setListing(null);
     } finally {
       setLoading(false);
@@ -112,7 +113,7 @@ export function FileBrowser({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(errorMessage(err, 'Unable to list files'));
+          setError(describeError(err, 'Unable to list files'));
           setListing(null);
         }
       })

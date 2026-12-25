@@ -2,8 +2,12 @@
  * Tiny typed in-process signal used by cross-tree shell signals.
  *
  * Extracted from `lib/shell-signals.ts` so emit/iterate-snapshot/subscribe/
- * unsubscribe behavior can be modeled without browser events.
+ * unsubscribe behavior can be modeled without browser events. Backed by the
+ * shared observable event bus (Set-style dedupe, snapshot fan-out, isolated
+ * listener failures).
  */
+import { createEventBus } from '@dirijen/web-sdk';
+
 type Listener<T> = (value: T) => void;
 
 export interface TypedSignal<T> {
@@ -12,17 +16,13 @@ export interface TypedSignal<T> {
 }
 
 export function createTypedSignal<T>(): TypedSignal<T> {
-  const listeners = new Set<Listener<T>>();
+  const bus = createEventBus<T>({ dedupe: true });
   return {
     emit(value: T): void {
-      // Snapshot so a listener unsubscribing during delivery cannot skip peers.
-      for (const listener of [...listeners]) listener(value);
+      bus.publish(value);
     },
     subscribe(listener: Listener<T>): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return bus.subscribe(listener);
     },
   };
 }

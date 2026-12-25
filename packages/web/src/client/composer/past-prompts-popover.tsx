@@ -1,6 +1,6 @@
 import type { PromptHistoryEntry, Session } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
   Alert,
@@ -57,7 +57,7 @@ function PastPromptsPanel({
     initialData: EMPTY_PROMPTS,
     resetOnError: true,
     onSuccess: () => setActiveIndex(0),
-    formatError: (err) => errorMessage(err, 'Could not load past prompts.'),
+    formatError: (err) => describeError(err, 'Could not load past prompts.'),
     load: () => {
       const trimmed = query.trim();
       return client.promptHistory({

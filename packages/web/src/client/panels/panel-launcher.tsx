@@ -15,7 +15,11 @@ export function RightPanelIcon({
 }) {
   const liveRegistry = useInspectorPanelRegistry();
   const registry = explicitRegistry ?? liveRegistry;
-  return <>{registry.get(id)?.renderIcon(size) ?? null}</>;
+  const panel = registry.get(id);
+  // Unknown/contributed-without-metadata panel ids still get a visible glyph
+  // instead of silently collapsing the launcher button.
+  if (panel === undefined) return <SidebarSimple size={size} aria-hidden="true" />;
+  return <>{panel.renderIcon(size)}</>;
 }
 
 interface PanelLauncherProps {

@@ -11,6 +11,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { DotsThree, GearSix, PuzzlePiece, ShieldCheck, SignOut, Swatches } from '@phosphor-icons/react';
 import { modKeyLabel } from '../lib/platform.ts';
+import { DEFAULT_SETTINGS_SECTION_ID } from '../lib/settings-sections.ts';
 import type { SidebarActions } from './sidebar-context.tsx';
 
 export type SidebarFooterMenuProps = Pick<
@@ -49,7 +50,7 @@ export function SidebarFooterMenu({
           data-ui="sidebar-settings-button"
           onClick={() => {
             onNavigated?.();
-            onOpenSettings?.('general');
+            onOpenSettings?.(DEFAULT_SETTINGS_SECTION_ID);
           }}
           className="min-w-0 flex-1 justify-between gap-2 text-muted-foreground touch-or-compact:h-9 hover:text-foreground"
         >
@@ -78,7 +79,7 @@ export function SidebarFooterMenu({
                 data-ui="sidebar-menu-settings"
                 onSelect={() => {
                   onNavigated?.();
-                  onOpenSettings('general');
+                  onOpenSettings(DEFAULT_SETTINGS_SECTION_ID);
                 }}
               >
                 <GearSix size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />

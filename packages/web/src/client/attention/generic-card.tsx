@@ -43,7 +43,7 @@ export function GenericCard({ request, gates, answer, busy }: KindCardProps) {
       </p>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />
       <AttentionActionFooter request={request} gates={gates} answer={answer} busy={busy} specs={specs} />
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

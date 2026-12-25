@@ -8,6 +8,7 @@ import { Button, Overridable, StatusDot } from '@dirijen/web-sdk/ui';
 import { UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { useShellActions } from '../lib/shell-actions.ts';
 import { agentsPanelTabSignal } from '../lib/shell-signals.ts';
+import { pendingMessages } from './selectors.ts';
 import { useCoordinationRun } from './use-coordination-run.ts';
 
 export interface ThreadHeaderCoordinationPillViewProps {
@@ -84,11 +85,7 @@ export function ThreadHeaderCoordinationPill({ session }: { readonly session: Se
   if (participants.length === 0) return null;
   const running = participants.filter((participant) => participant.state === 'running').length;
   const blocked = participants.filter((participant) => participant.state === 'blocked').length;
-  const pending = run.messages.filter(
-    (message) =>
-      (message.kind === 'question' || message.kind === 'escalation') &&
-      (message.status === 'pending' || message.status === 'delivered'),
-  ).length;
+  const pending = pendingMessages(run.messages).length;
 
   const openPanel = (tab: 'run' | 'inbox'): void => {
     agentsPanelTabSignal.emit(tab);

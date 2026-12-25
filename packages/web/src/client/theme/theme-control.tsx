@@ -1,9 +1,4 @@
 import {
-  getRegisteredThemes,
-  getThemeRegistrySnapshot,
-  subscribeThemeRegistry,
-} from '@dirijen/web-sdk/client';
-import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -16,26 +11,12 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Check, Monitor, Moon, Sun } from '@phosphor-icons/react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  applyRegisteredThemeClasses,
-  setRegisteredTheme,
-  setThemePreference,
-  storedRegisteredThemeId,
-  storedThemePreference,
-  type ThemePreference,
-} from './index.ts';
-
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; hint: string }> = [
-  { value: 'light', label: 'Light', hint: 'Bright background' },
-  { value: 'dark', label: 'Dark', hint: 'Dark background' },
-  { value: 'system', label: 'Auto', hint: 'Match your device' },
-];
+import type { ThemePreference } from '../lib/theme-preference.ts';
+import { THEME_OPTIONS, themeOptionLabel } from './theme-contract.ts';
+import { useThemeController } from './theme-controller.ts';
 
 function themeLabel(preference: ThemePreference): string {
-  if (preference === 'light') return 'Light';
-  if (preference === 'dark') return 'Dark';
-  return 'Auto';
+  return themeOptionLabel(preference, 'menu');
 }
 
 function ThemeIcon({ preference, size = 14 }: { preference: ThemePreference; size?: number }) {
@@ -55,30 +36,14 @@ export function ThemeControl({
   labelClassName?: string;
   triggerClassName?: string;
 } = {}) {
-  const [preference, setPreference] = useState<ThemePreference>(() => storedThemePreference() ?? 'system');
-  const [registeredThemeId, setRegisteredThemeId] = useState<string | null>(() => storedRegisteredThemeId());
-  const themeVersion = useSyncExternalStore(
-    subscribeThemeRegistry,
-    getThemeRegistrySnapshot,
-    getThemeRegistrySnapshot,
-  );
-
-  useEffect(() => {
-    void themeVersion;
-    applyRegisteredThemeClasses(registeredThemeId);
-  }, [registeredThemeId, themeVersion]);
-
-  const registeredThemes = getRegisteredThemes();
-
-  const choose = (next: ThemePreference): void => {
-    setThemePreference(next);
-    setPreference(next);
-  };
-
-  const chooseRegistered = (themeId: string | null): void => {
-    setRegisteredTheme(themeId);
-    setRegisteredThemeId(themeId);
-  };
+  const controller = useThemeController();
+  const {
+    preference,
+    registeredThemeId,
+    registeredThemes,
+    setPreference: choose,
+    setRegisteredTheme: chooseRegistered,
+  } = controller;
 
   return (
     <DropdownMenu>
@@ -115,7 +80,7 @@ export function ThemeControl({
                 <ThemeIcon preference={option.value} size={15} />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-ui-sm font-medium">{option.label}</div>
+                <div className="text-ui-sm font-medium">{option.menuLabel}</div>
                 <div className="text-ui-xs text-muted-foreground">{option.hint}</div>
               </div>
               {preference === option.value ? (

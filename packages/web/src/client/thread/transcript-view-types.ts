@@ -4,11 +4,35 @@
 
 import type { Message, Session } from '@dirijen/web-sdk';
 import type { RefObject } from 'react';
+import { FALLBACK_VIEWPORT_HEIGHT_PX } from '../lib/ui-geometry.ts';
 import { VIRTUAL_TRANSCRIPT_THRESHOLD } from './virtual-transcript.ts';
+
+export { FALLBACK_VIEWPORT_HEIGHT_PX };
+
+export interface TranscriptScrollTarget {
+  scrollIntoView(options?: ScrollIntoViewOptions): void;
+}
+
+/**
+ * Narrow DOM viewport port used by the transcript handle. Tests can inject a
+ * fake port; the browser adapter is the only place that queries transcript rows.
+ */
+export interface TranscriptDomPort {
+  findTask(taskId: string, messageId: string): TranscriptScrollTarget | null;
+  findMessage(messageId: string): TranscriptScrollTarget | null;
+}
+
+export interface TranscriptViewportPorts {
+  readonly now?: (() => number) | undefined;
+  readonly scheduleFrame?: ((callback: () => void) => void) | undefined;
+  readonly domPort?: TranscriptDomPort | null | undefined;
+}
 
 export interface TranscriptViewportHandle {
   scrollToBottom(): void;
   scrollToMessage(messageId: string): void;
+  /** Scroll to the latest unresolved inline attention block from the message model. */
+  scrollToAttention(): void;
   /** Scroll a background task block into view, opening its folded activity group first. */
   scrollToBackgroundTask(taskId: string): void;
 }
@@ -26,6 +50,8 @@ export interface TranscriptViewProps {
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
   /** Session context for the blank-thread canvas; omitted in standalone renders. */
   session?: Session | undefined;
+  /** Optional injected clock/frame/DOM ports for deterministic tests/embedding. */
+  viewportPorts?: TranscriptViewportPorts | undefined;
   /** Live git branch for the blank-thread canvas context row. */
   emptyBranchLabel?: string | null | undefined;
   /** Uncommitted change count; ranks the diff starter first when dirty. */
@@ -51,7 +77,6 @@ export const VISIBLE_WINDOW_STEP = 60;
  * size-independent and already battle-tested on longer lists.
  */
 export const VIRTUALIZE_MESSAGE_THRESHOLD = VIRTUAL_TRANSCRIPT_THRESHOLD;
-export const FALLBACK_VIEWPORT_HEIGHT_PX = 600;
 
 export function distanceFromBottom(node: HTMLElement): number {
   return node.scrollHeight - node.scrollTop - node.clientHeight;

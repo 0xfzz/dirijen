@@ -1,9 +1,8 @@
 import type { PromptReference } from '@dirijen/web-sdk';
 import { Button, useToast } from '@dirijen/web-sdk/ui';
-import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { ArrowsOutLineVertical, At, Check, Copy, X } from '@phosphor-icons/react';
-import { useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
+import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 
 interface SelectionMentionBarProps {
   readonly reference: PromptReference | null;
@@ -34,7 +33,7 @@ export function SelectionMentionBar({
   floating = false,
 }: SelectionMentionBarProps) {
   const toast = useToast();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
 
   if (reference === null) return null;
 
@@ -76,14 +75,7 @@ export function SelectionMentionBar({
             variant="ghost"
             size="icon-sm"
             aria-label="Copy selected lines"
-            onClick={() => {
-              void copyToClipboard(selectedText).then((ok) => {
-                if (!ok) return;
-                setCopied(true);
-                toast.push('Copied selected lines', 'info');
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
+            onClick={() => copy(selectedText, () => toast.push('Copied selected lines', 'info'))}
             className="size-9 text-muted-foreground hover:text-foreground"
           >
             {copied ? (

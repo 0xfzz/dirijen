@@ -23,6 +23,8 @@ import { type AnswerFeedback, describeAcceptance, failureMessage } from '../atte
 import type { AttentionCapabilities } from '../attention/capabilities.ts';
 import type { AttentionRequestView } from '../attention/types.ts';
 import { applyAttentionEvent, replayAttentionEvents } from '../lib/attention-event-fold.ts';
+import { useObjectIdentityKey } from '../lib/use-object-identity-key.ts';
+import { useStreamLoader } from '../thread/use-stream-loader.ts';
 import type { EventHub } from './event-hub.ts';
 
 export interface AttentionState {
@@ -48,62 +50,26 @@ export function useAttention(
 ): AttentionState {
   const [pending, setPending] = useState<AttentionRequest[]>([]);
   const [feedback, setFeedback] = useState<Record<string, AnswerFeedback>>({});
-  const [error, setError] = useState<string | null>(null);
-  const generationRef = useRef(0);
-  const loadingRef = useRef(false);
-  const bufferedRef = useRef<StreamItem[]>([]);
+  const streamKey = useObjectIdentityKey(client, events);
 
-  const load = useCallback(async (): Promise<void> => {
-    const generation = generationRef.current + 1;
-    generationRef.current = generation;
-    loadingRef.current = true;
-    bufferedRef.current = [];
-
-    try {
-      const base = await client.attention({ pending: true });
-      if (generation !== generationRef.current) return;
-
-      const replayed = replayAttentionEvents(base, bufferedRef.current);
-      if (replayed.reload) {
-        bufferedRef.current = [];
-        void load();
-        return;
-      }
-      bufferedRef.current = [];
-      loadingRef.current = false;
-
+  const loader = useStreamLoader<AttentionRequest[]>({
+    key: `attention:${streamKey}`,
+    subscribe: (listener) => events.subscribe(listener),
+    load: () => client.attention({ pending: true }),
+    apply: (_key, base, buffered) => {
+      const replayed = replayAttentionEvents(base, buffered);
+      if (replayed.reload) return 'reload';
       setPending(replayed.next);
-      setError(null);
-    } catch (caught) {
-      if (generation !== generationRef.current) return;
-      loadingRef.current = false;
-      bufferedRef.current = [];
-      setError(describeError(caught));
-    } finally {
-      if (generation === generationRef.current) loadingRef.current = false;
-    }
-  }, [client]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    return events.subscribe((item: StreamItem) => {
-      if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
-        void load();
-        return;
-      }
-      if (loadingRef.current) {
-        bufferedRef.current.push(item);
-        return;
-      }
+      return 'commit';
+    },
+    onItem: (item: StreamItem) => {
       setPending((prev) => {
         const applied = applyAttentionEvent(prev, item);
         return applied.changed ? applied.next : prev;
       });
-    });
-  }, [events, load]);
+    },
+  });
+  const { reload, error } = loader;
 
   /** sessionId → the attention abilities of the adapter running that session. */
   const capabilitiesBySession = useMemo(() => {
@@ -159,7 +125,7 @@ export function useAttention(
         if (result.acceptance === 'accepted' || result.acceptance === 'already_answered') {
           setPending((previous) => previous.filter((request) => request.id !== requestId));
         } else {
-          await load();
+          reload();
         }
         return result.acceptance;
       } catch (caught) {
@@ -172,7 +138,7 @@ export function useAttention(
         throw caught;
       }
     },
-    [client, load],
+    [client, reload],
   );
 
   return {
@@ -183,7 +149,7 @@ export function useAttention(
     error,
     answer,
     refresh: () => {
-      void load();
+      reload();
     },
   };
 }

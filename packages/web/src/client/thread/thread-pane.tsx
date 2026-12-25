@@ -22,8 +22,9 @@ export function ThreadPane({
   actions,
   layoutRenderer: LayoutRenderer = PaneResizableGrid,
   onActiveSnapshotChange,
+  ports,
 }: ThreadPaneProps) {
-  const model = useThreadPaneState({ paneState, shellState, actions, onActiveSnapshotChange });
+  const model = useThreadPaneState({ paneState, shellState, actions, onActiveSnapshotChange, ports });
 
   if (model.normalizedCells.length === 0) {
     return <ThreadPaneEmpty model={model} onboarding={onboarding} />;

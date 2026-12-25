@@ -3,12 +3,14 @@
  * (`createFolder`, `mergeOlderMessages`, `maxMessageSeq`) over bounded stream
  * items and seed transcripts.
  *
- * State: `lastCase` selects one of 30 fold scenarios and `caseHolds` records
- * the evaluated result in the action; `ops` is an explored sequence (<=2) of
- * fold operations over a small event alphabet (prompt/steer/delta/tool/
- * rollback/local append/reconcile/discard).
+ * State: `lastCase` selects one of 30 fold scenarios plus the injected
+ * clock/id port scenario (`injected_ports`); `caseHolds` records the evaluated
+ * result in the action; `ops` is an explored sequence (<=2) of fold operations
+ * over a small event alphabet (prompt/steer/delta/tool/rollback/local append/
+ * reconcile/discard).
  * Bounds: fixed sessions/turns/tool/request/task ids, literal transcripts for
- * overlap merging; `Date.now` pinned to 0 for local echoes; at most 2 explored
+ * overlap merging; `Date.now` pinned to 0 for default local echoes; injected
+ * clock/id ports return fixed values in `injected_ports`; at most 2 explored
  * ops.
  * Properties: prompt/steer folds are idempotent by seq; deltas adopt the
  * trailing assistant message and coalesce by kind; tool call/progress/result
@@ -69,7 +71,8 @@ type CaseId =
   | 'merge_older_prefix_corroborated'
   | 'merge_older_latest_corroborated'
   | 'merge_older_no_anchor'
-  | 'merge_older_native_suffix';
+  | 'merge_older_native_suffix'
+  | 'injected_ports';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -234,6 +237,28 @@ const evaluate = (id: CaseId): boolean => {
     const folder = createFolder([userMsg(1, 't1', 'hi')]);
     folder.apply(runtime(2, { type: 'session.created', sessionId: 's1' }));
     return folder.messages().length === 0;
+  }
+  if (id === 'injected_ports') {
+    let counter = 0;
+    const nextId = (): string => {
+      counter += 1;
+      return `local_fixed_${counter}`;
+    };
+    const folder = createFolder([], {
+      now: () => 1234,
+      nextId,
+    });
+    const first = folder.appendLocalUserMessage('s1', 'first');
+    const second = folder.appendLocalUserMessage('s1', 'second');
+    const messages = folder.messages();
+    return (
+      first === 'local_fixed_1' &&
+      second === 'local_fixed_2' &&
+      messages.length === 2 &&
+      messages[0]?.id === 'local_fixed_1' &&
+      messages[0]?.at === 1234 &&
+      messages[1]?.at === 1234
+    );
   }
   if (id === 'local_echo_client_id') {
     const folder = createFolder([]);

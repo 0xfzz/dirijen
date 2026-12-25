@@ -17,10 +17,12 @@ import {
 } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { Badge, PluginErrorBoundary, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { folderName } from '@dirijen/web-sdk/ui/format';
 import { ChatCircle, Code, FolderSimple, GitDiff, UserSwitch } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { lazy, Suspense } from 'react';
 import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
+import { splitRawLines } from '../lib/text-lines.ts';
 
 const LazyTargetConfigFields = lazy(() =>
   import('../coordination/target-config-popover.tsx').then((m) => ({ default: m.TargetConfigFields })),
@@ -175,8 +177,7 @@ for (const spec of BUILTIN_PRESENTATIONS) {
 }
 
 export function referenceFileLeaf(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part !== '');
-  return parts[parts.length - 1] ?? path;
+  return folderName(path);
 }
 
 function rangeSuffixText(reference: Pick<PromptReference, 'range'>): string {
@@ -282,7 +283,7 @@ export function GenericPromptReferencePreview({
     reference.range !== undefined
       ? reference.range.end - reference.range.start + 1
       : reference.snippet !== undefined
-        ? reference.snippet.split('\n').length
+        ? splitRawLines(reference.snippet).length
         : 0;
   return (
     <div className="space-y-2.5">

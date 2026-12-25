@@ -2,6 +2,7 @@ import { CopyButton } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Fragment, type ReactNode } from 'react';
 import { highlightEngine } from '@/lib/engines/highlight.ts';
+import { splitTextLines } from '@/lib/text-lines.ts';
 import type { DiffLine, FileChangeEntry } from './file-change-parser.ts';
 
 /** Skip per-token regex syntax highlighting on ultra-long lines (e.g. minified JSON). */
@@ -155,8 +156,7 @@ export function CodeWriteView({
   maxHeightClass?: string | undefined;
   attached?: boolean | undefined;
 }) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  const lines = splitTextLines(content);
   const hiddenLines = Math.max(0, lines.length - MAX_RENDERED_CODE_LINES);
   const rows = lines.slice(0, MAX_RENDERED_CODE_LINES).map((text, pos) => ({ lineNumber: pos + 1, text }));
 

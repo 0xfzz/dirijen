@@ -1,8 +1,7 @@
 import type { Command, FsFileEntry, Session } from '@dirijen/web-sdk';
-import type { SystemApi } from '@dirijen/web-sdk/client';
+import type { InputCompletionProvider, SystemApi } from '@dirijen/web-sdk/client';
 import { Badge, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { FolderSimple } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
 import {
   type CompletionApplyResult,
   type CompletionMatch,
@@ -20,8 +19,8 @@ export { findMentionMatch, findSlashMatch, parentDirOf };
 /**
  * Pluggable autocomplete provider for the composer input (e.g. `/` commands, `@` files).
  */
-export interface CompletionProvider<TItem> extends CompletionProviderLogic<TItem> {
-  readonly renderItem: (item: TItem) => ReactNode;
+export interface CompletionProvider<TItem> extends InputCompletionProvider<TItem> {
+  readonly onAccept?: (item: TItem, match: CompletionMatch) => void;
 }
 
 export function createSlashCommandProvider(commands: readonly Command[]): CompletionProvider<Command> {

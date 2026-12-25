@@ -6,6 +6,8 @@ import { getRegisteredPaneTemplates } from '@dirijen/web-sdk/client';
  * and `PaneResizableGrid` interpret this table uniformly so new or plugin-provided
  * layouts never require hardcoded conditional branches.
  */
+export const DEFAULT_PANE_MIN_SIZE = 18;
+
 export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
   {
     id: 'single',
@@ -28,8 +30,8 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
       id: 'pane-group:h2',
       orientation: 'horizontal',
       children: [
-        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-        { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+        { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
       ],
     },
   },
@@ -45,8 +47,8 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
       id: 'pane-group:v2',
       orientation: 'vertical',
       children: [
-        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-        { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+        { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
       ],
     },
   },
@@ -67,13 +69,13 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
           id: 'row-top',
           orientation: 'horizontal',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
-        { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
       ],
     },
   },
@@ -89,16 +91,16 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
       id: 'pane-group:top-1-bottom-2',
       orientation: 'vertical',
       children: [
-        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
         {
           type: 'split',
           id: 'row-bottom',
           orientation: 'horizontal',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
       ],
@@ -121,13 +123,13 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
           id: 'col-left',
           orientation: 'vertical',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
-        { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
       ],
     },
   },
@@ -143,16 +145,16 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
       id: 'pane-group:left-1-right-2',
       orientation: 'horizontal',
       children: [
-        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
+        { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
         {
           type: 'split',
           id: 'col-right',
           orientation: 'vertical',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
       ],
@@ -193,10 +195,10 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
           id: 'row-top',
           orientation: 'horizontal',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-0', slotIndex: 0, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-1', slotIndex: 1, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
         {
@@ -204,10 +206,10 @@ export const BUILTIN_PANE_TEMPLATES: readonly PaneTemplateSpec[] = [
           id: 'row-bottom',
           orientation: 'horizontal',
           defaultSize: 50,
-          minSize: 18,
+          minSize: DEFAULT_PANE_MIN_SIZE,
           children: [
-            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: 18 },
-            { type: 'slot', id: 'slot-3', slotIndex: 3, defaultSize: 50, minSize: 18 },
+            { type: 'slot', id: 'slot-2', slotIndex: 2, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
+            { type: 'slot', id: 'slot-3', slotIndex: 3, defaultSize: 50, minSize: DEFAULT_PANE_MIN_SIZE },
           ],
         },
       ],

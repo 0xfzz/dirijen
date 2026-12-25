@@ -1,0 +1,65 @@
+import type { ToolFact } from '@dirijen/web-sdk';
+import { isExitFact } from '../tool-descriptors.ts';
+import { ToolText } from './parts.tsx';
+
+export interface ShellBodyProps {
+  readonly command?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly output: string | undefined;
+  readonly streaming: boolean;
+  readonly facts: readonly ToolFact[];
+  readonly error?: string | undefined;
+}
+
+/** Shell call body: command block, tail-following streaming output, and facts. */
+export function ShellBody({ command, cwd, output, streaming, facts, error }: ShellBodyProps) {
+  const extraFacts = facts.filter((fact) => fact !== undefined && !isExitFact(fact));
+  return (
+    <div className="min-w-0 space-y-2.5" data-block="tool-body-shell">
+      {command !== undefined ? (
+        <div className="space-y-1">
+          <span className="type-overline text-muted-foreground">Command</span>
+          <pre
+            data-no-swipe="true"
+            className="overflow-auto rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
+          >
+            {cwd !== undefined ? `# cwd: ${cwd}\n` : ''}
+            {`$ ${command}`}
+          </pre>
+        </div>
+      ) : null}
+      {output !== undefined && output !== '' ? (
+        <ToolText
+          text={output}
+          label="Output"
+          maxLines={30}
+          autoFollowTail
+          streaming={streaming}
+          maxHeightClass="max-h-72"
+        />
+      ) : streaming ? (
+        <div className="rounded-md border border-border bg-code p-2.5 text-ui-xs text-muted-foreground">
+          Waiting for output…
+        </div>
+      ) : null}
+      {error !== undefined && error !== '' ? (
+        <pre
+          data-no-swipe="true"
+          className="overflow-auto rounded-md border border-destructive-border bg-destructive-soft p-2.5 type-code whitespace-pre-wrap wrap-anywhere text-destructive"
+        >
+          {error}
+        </pre>
+      ) : null}
+      {extraFacts.length > 0 ? (
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
+          {extraFacts.map((fact) => (
+            <div key={fact.label} className="flex items-center gap-1.5">
+              <dt>{fact.label}</dt>
+              <dd className="text-foreground">{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </div>
+  );
+}

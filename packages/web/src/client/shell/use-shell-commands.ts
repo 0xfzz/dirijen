@@ -3,7 +3,8 @@
  */
 
 import type { Session } from '@dirijen/web-sdk';
-import { InspectorCapabilityToken, provideScopedCapability, registerCommand } from '@dirijen/web-sdk/client';
+import { InspectorCapabilityToken } from '@dirijen/web-sdk/client';
+import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { useEffect } from 'react';
 import { toggleCrewStripVisible } from '../coordination/lifecycle/preferences.ts';
 import type { InspectorTab } from '../panels/detail-panel.tsx';
@@ -21,6 +22,7 @@ export interface ShellCommandDeps {
 }
 
 export function useShellCommands(deps: ShellCommandDeps): void {
+  const runtime = useClientRuntime();
   const {
     session,
     inspectorStateRef,
@@ -33,7 +35,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
     onOpenGallery,
   } = deps;
   useEffect(() => {
-    const inspectorRef = provideScopedCapability(
+    const inspectorRef = runtime.scopes.provide(
       InspectorCapabilityToken,
       { surface: 'inspector', sessionId: session?.id, workspaceId: session?.workspaceId },
       {
@@ -52,7 +54,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
     );
     const disposers = [
       inspectorRef,
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'inspector.openPanel',
           title: 'Open inspector panel',
@@ -68,7 +70,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
         },
         { pluginId: 'host', layer: 'builtin', order: 40 },
       ),
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'crew.toggleStrip',
           title: 'Toggle agent strip',
@@ -79,7 +81,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
         },
         { pluginId: 'host', layer: 'builtin', order: 42 },
       ),
-      registerCommand(
+      runtime.commands.register(
         {
           id: 'inspector.close',
           title: 'Close inspector panel',
@@ -94,7 +96,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
       ),
       ...(hasOpenPlugins
         ? [
-            registerCommand(
+            runtime.commands.register(
               {
                 id: 'nav.openPlugins',
                 title: 'Open plugins manager',
@@ -107,7 +109,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
         : []),
       ...(hasOpenGallery
         ? [
-            registerCommand(
+            runtime.commands.register(
               {
                 id: 'nav.openGallery',
                 title: 'Open UI components gallery',
@@ -131,8 +133,8 @@ export function useShellCommands(deps: ShellCommandDeps): void {
     setDetailOpen,
     setDetailMaximized,
     onOpenGallery,
-    inspectorStateRef.current,
-    inspectorStateRef,
     openPluginsSettings,
+    runtime,
+    inspectorStateRef,
   ]);
 }

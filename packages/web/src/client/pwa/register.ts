@@ -13,9 +13,8 @@
  * Everything here is an enhancement; failures must never break the app.
  * `dispose()` removes every listener/timer for hot reload or SPA teardown.
  */
+import { PWA_UPDATE_INTERVAL_MS } from '@dirijen/web-sdk/client';
 import { controllerChangeDecision, shouldRegisterServiceWorker } from './service-worker-policy.ts';
-
-const UPDATE_INTERVAL_MS = 60_000;
 
 let teardown: (() => void) | null = null;
 
@@ -86,7 +85,7 @@ export function registerServiceWorker(): void {
           if (document.visibilityState === 'visible') check();
         };
         check();
-        interval = window.setInterval(check, UPDATE_INTERVAL_MS);
+        interval = window.setInterval(check, PWA_UPDATE_INTERVAL_MS);
         window.addEventListener('focus', check);
         document.addEventListener('visibilitychange', onVisibility);
         removers.push(() => {

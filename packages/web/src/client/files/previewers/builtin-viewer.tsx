@@ -1,3 +1,4 @@
+import { classifyFile } from '@dirijen/web-sdk';
 import type { ReactNode } from 'react';
 import { ArchivePreview } from './archive-preview.tsx';
 import { BinaryHexPreview } from './binary-preview.tsx';
@@ -9,35 +10,21 @@ import type { UniversalViewerEngine, UniversalViewerRenderProps } from './univer
 
 type BuiltinCategory = 'pdf' | 'image' | 'archive' | 'email' | 'binary';
 
-const EXTENSION_CATEGORY: Readonly<Record<string, BuiltinCategory>> = {
-  '.pdf': 'pdf',
-  '.png': 'image',
-  '.jpg': 'image',
-  '.jpeg': 'image',
-  '.gif': 'image',
-  '.webp': 'image',
-  '.avif': 'image',
-  '.bmp': 'image',
-  '.ico': 'image',
-  '.svg': 'image',
-  '.zip': 'archive',
-  '.tar': 'archive',
-  '.tgz': 'archive',
-  '.gz': 'archive',
-  '.eml': 'email',
-  '.bin': 'binary',
-  '.wasm': 'binary',
-  '.exe': 'binary',
-  '.so': 'binary',
-  '.dylib': 'binary',
-  '.dll': 'binary',
-  '.o': 'binary',
-  '.a': 'binary',
-  '.class': 'binary',
-  '.pyc': 'binary',
-  '.dat': 'binary',
-  '.raw': 'binary',
-};
+/** Explicit binary formats the built-in hex inspector accepts without sniffing. */
+const BINARY_EXTENSIONS = new Set([
+  '.bin',
+  '.wasm',
+  '.exe',
+  '.so',
+  '.dylib',
+  '.dll',
+  '.o',
+  '.a',
+  '.class',
+  '.pyc',
+  '.dat',
+  '.raw',
+]);
 
 function resolveBuiltinCategory(filename: string, typeOverride?: string): BuiltinCategory | null {
   if (typeOverride === 'binary') return 'binary';
@@ -45,31 +32,37 @@ function resolveBuiltinCategory(filename: string, typeOverride?: string): Builti
   if (lower.endsWith('.tar.gz')) return 'archive';
   const dot = lower.lastIndexOf('.');
   if (dot <= 0) return null;
-  return EXTENSION_CATEGORY[lower.slice(dot)] ?? null;
+  const ext = lower.slice(dot);
+  const kind = classifyFile(filename);
+  if (kind === 'pdf' || kind === 'image' || kind === 'archive') return kind;
+  if (ext === '.svg') return 'image';
+  if (ext === '.eml') return 'email';
+  return BINARY_EXTENSIONS.has(ext) ? 'binary' : null;
 }
 
 const CATEGORY_RENDERERS: Readonly<
-  Record<
-    BuiltinCategory,
-    (
-      props: UniversalViewerRenderProps & { readonly fileRef: FileRef; readonly mentionLabel: string },
-    ) => ReactNode
-  >
+  Record<BuiltinCategory, (props: UniversalViewerRenderProps & { readonly fileRef: FileRef }) => ReactNode>
 > = {
-  pdf: ({ fileRef, url, mentionLabel }) => (
-    <PdfPreview file={fileRef} url={url} downloadUrl={url} mentionLabel={mentionLabel} />
+  pdf: ({ fileRef, url, downloadUrl, mentionLabel }) => (
+    <PdfPreview file={fileRef} url={url} downloadUrl={downloadUrl} mentionLabel={mentionLabel} />
   ),
-  image: ({ fileRef, url, filename, mentionLabel }) => (
-    <ImagePreview file={fileRef} url={url} name={filename} downloadUrl={url} mentionLabel={mentionLabel} />
+  image: ({ fileRef, url, filename, downloadUrl, mentionLabel }) => (
+    <ImagePreview
+      file={fileRef}
+      url={url}
+      name={filename}
+      downloadUrl={downloadUrl}
+      mentionLabel={mentionLabel}
+    />
   ),
-  archive: ({ fileRef, url, mentionLabel }) => (
-    <ArchivePreview file={fileRef} url={url} downloadUrl={url} mentionLabel={mentionLabel} />
+  archive: ({ fileRef, url, downloadUrl, mentionLabel }) => (
+    <ArchivePreview file={fileRef} url={url} downloadUrl={downloadUrl} mentionLabel={mentionLabel} />
   ),
-  email: ({ fileRef, url, mentionLabel }) => (
-    <EmailPreview file={fileRef} url={url} downloadUrl={url} mentionLabel={mentionLabel} />
+  email: ({ fileRef, url, downloadUrl, mentionLabel }) => (
+    <EmailPreview file={fileRef} url={url} downloadUrl={downloadUrl} mentionLabel={mentionLabel} />
   ),
-  binary: ({ fileRef, url, mentionLabel }) => (
-    <BinaryHexPreview file={fileRef} url={url} downloadUrl={url} mentionLabel={mentionLabel} />
+  binary: ({ fileRef, url, downloadUrl, mentionLabel }) => (
+    <BinaryHexPreview file={fileRef} url={url} downloadUrl={downloadUrl} mentionLabel={mentionLabel} />
   ),
 };
 
@@ -88,11 +81,11 @@ export const builtinUniversalViewerEngine: UniversalViewerEngine = {
 
     const fileRef: FileRef = {
       name: props.filename,
-      path: props.filename,
+      path: props.path,
       size: props.size,
-      fileKind: category === 'pdf' ? 'pdf' : category === 'image' ? 'image' : 'binary',
+      fileKind: classifyFile(props.path),
     };
     const renderCategory = CATEGORY_RENDERERS[category];
-    return renderCategory({ ...props, fileRef, mentionLabel: props.filename });
+    return renderCategory({ ...props, fileRef });
   },
 };

@@ -3,9 +3,9 @@
  * pending questions/escalations and resolved message history.
  */
 
-import { errorMessage } from '@dirijen/protocol';
 import { channelSlug, isChannelAddress } from '@dirijen/web-sdk';
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
+import { describeError } from '@dirijen/web-sdk/client';
 import { Alert, AlertDescription, Button, CopyButton, Input, Slot, StatusBadge } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -15,6 +15,7 @@ import { DisplayTarget } from '../display/adapter.tsx';
 import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
 import { coordinationErrorCopy } from './coordination-target-errors.ts';
 import { messageKindMeta } from './registry.ts';
+import { isAttentionMessageKind, isPendingMessage } from './selectors.ts';
 
 export function participantLabel(
   address: string,
@@ -59,13 +60,9 @@ export function CoordMessageCard({
   const meta = messageKindMeta(message.kind);
   const fromLabel = participantLabel(message.from, byAddress);
   const toLabel = participantLabel(message.to, byAddress);
-  const canReply =
-    onReply !== undefined &&
-    (message.kind === 'question' || message.kind === 'escalation') &&
-    (message.status === 'pending' || message.status === 'delivered');
+  const canReply = onReply !== undefined && isPendingMessage(message);
   const canOpenChat = from?.sessionId !== null && from?.sessionId !== undefined && onOpenChat !== undefined;
-  const canOpenInbox =
-    (message.kind === 'question' || message.kind === 'escalation') && onOpenInbox !== undefined;
+  const canOpenInbox = isAttentionMessageKind(message.kind) && onOpenInbox !== undefined;
   const avatarId = from !== undefined ? participantAvatarId(from) : message.from;
 
   const submitAnswer = async (payload: {
@@ -80,7 +77,7 @@ export function CoordMessageCard({
       setReplyText('');
       setJustAnswered(true);
     } catch (caught) {
-      const text = errorMessage(caught);
+      const text = describeError(caught);
       if (/already (answered|resolved)|\bINVALID_STATE\b/i.test(text)) {
         setError('Already answered — refreshed.');
       } else {

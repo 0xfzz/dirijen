@@ -48,7 +48,7 @@ export function PermissionCard({ request, gates, answer, busy }: KindCardProps) 
         </p>
       ) : null}
 
-      <CardLifecycleFooter request={request} now={Date.now()} />
+      <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );
 }

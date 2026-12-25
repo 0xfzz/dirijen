@@ -384,6 +384,26 @@
     scroll-behavior: auto;
   }
 
+  html,
+  html *,
+  html *::before,
+  html *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* The autofill background-color delay is a functional workaround, not
+   * motion; keep it while still disabling real animations/transitions. */
+  html input:-webkit-autofill,
+  html input:-webkit-autofill:hover,
+  html input:-webkit-autofill:focus,
+  html textarea:-webkit-autofill,
+  html textarea:-webkit-autofill:hover,
+  html textarea:-webkit-autofill:focus {
+    transition: background-color 5000s ease-in-out 0s !important;
+  }
+
   .pi-halo,
   .loading-spinner-icon,
   .animate-pulse,
@@ -411,6 +431,44 @@
   dialog[data-slot="sheet"]::backdrop {
     transition-duration: 0ms;
   }
+}
+
+/* Persisted "Animations: off" preference, applied pre-paint as
+ * html[data-animations="off"] by theme/prepaint.js. Gates every CSS animation
+ * and transition in the app and plugin surfaces, not only transcript motion. */
+html[data-animations="off"] {
+  --duration-instant: 0ms;
+  --duration-fast: 0ms;
+  --duration-normal: 0ms;
+  --duration-slow: 0ms;
+  --duration-spinner: 0ms;
+  --duration-ambient: 0ms;
+  scroll-behavior: auto;
+}
+
+html[data-animations="off"],
+html[data-animations="off"] *,
+html[data-animations="off"] *::before,
+html[data-animations="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* Preserve the functional autofill background-color delay workaround. */
+html[data-animations="off"] input:-webkit-autofill,
+html[data-animations="off"] input:-webkit-autofill:hover,
+html[data-animations="off"] input:-webkit-autofill:focus,
+html[data-animations="off"] textarea:-webkit-autofill,
+html[data-animations="off"] textarea:-webkit-autofill:hover,
+html[data-animations="off"] textarea:-webkit-autofill:focus {
+  transition: background-color 5000s ease-in-out 0s !important;
+}
+
+/* SVG SMIL motion is not reachable by CSS animation; hide the arc spark when
+ * motion is off (its CSS-animated line already stops via the global gate). */
+html[data-animations="off"] .crew-arc-spark-svg {
+  display: none !important;
 }
 
 @keyframes pi-spin {
@@ -2032,6 +2090,10 @@ body:has([data-ui="composer-shell"]:focus-within)
     animation: none !important;
   }
 
+  .crew-arc-spark-svg {
+    display: none;
+  }
+
   .crew-creature-control:hover .crew-creature-body,
   .crew-creature-control[aria-expanded="true"] .crew-creature-body,
   .crew-creature-control:active .crew-creature-body {
@@ -2232,4 +2294,136 @@ body:has([data-ui="composer-shell"]:focus-within)
       line-height: var(--ui-leading-tight);
       font-variant-numeric: tabular-nums;
   }
+}
+
+/* ─── Tool call & transcript motion (token-driven, reduced-motion safe) ─── */
+.ui-collapsible-animated {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.ui-collapsible-animated[data-state="closed"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  animation: ui-disclosure-close var(--duration-normal) var(--ease-exit) both;
+  pointer-events: none;
+}
+
+.ui-collapsible-animated[data-state="open"][data-entering="true"] {
+  animation: ui-disclosure-open var(--duration-normal) var(--ease-enter) both;
+}
+
+@keyframes ui-disclosure-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@keyframes ui-disclosure-close {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes ui-live-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ui-live-enter {
+  animation: ui-live-enter var(--duration-normal) var(--ease-enter) both;
+}
+
+@keyframes ui-status-swap {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ui-status-swap {
+  animation: ui-status-swap var(--duration-fast) var(--ease-enter) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-collapsible-animated,
+  .ui-collapsible-animated[data-state="closed"],
+  .ui-collapsible-animated[data-state="open"][data-entering="true"],
+  .ui-live-enter,
+  .ui-status-swap {
+    animation: none;
+    transition: none;
+  }
+}
+
+html[data-animations="off"] .ui-collapsible-animated,
+html[data-animations="off"] .ui-collapsible-animated[data-state="closed"],
+html[data-animations="off"] .ui-collapsible-animated[data-state="open"][data-entering="true"],
+html[data-animations="off"] .ui-live-enter,
+html[data-animations="off"] .ui-status-swap {
+  animation: none !important;
+  transition: none !important;
+}
+
+.ui-media-fade {
+  transition: opacity var(--duration-normal) var(--ease-enter);
+}
+
+@keyframes ui-progress-sheen {
+  0% {
+    background-position: 140% 0;
+  }
+  100% {
+    background-position: -40% 0;
+  }
+}
+
+.ui-progress-sheen {
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in oklab, var(--info) 9%, transparent) 50%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: ui-progress-sheen calc(var(--duration-ambient) * 1.4) var(--ease-standard) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-progress-sheen {
+    animation: none;
+    background-image: none;
+  }
+  .ui-media-fade {
+    transition: none;
+  }
+}
+
+html[data-animations="off"] .ui-progress-sheen {
+  animation: none !important;
+  background-image: none !important;
+}
+
+html[data-animations="off"] .ui-media-fade {
+  transition: none !important;
 }

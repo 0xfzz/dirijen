@@ -15,7 +15,7 @@ export interface ParticipantStateMetaCore {
   readonly sortRank: number;
 }
 
-export const PARTICIPANT_STATE_META: Readonly<Record<string, ParticipantStateMetaCore>> = {
+export const PARTICIPANT_STATE_META = {
   queued: {
     label: 'Queued',
     tone: 'neutral',
@@ -58,11 +58,13 @@ export const PARTICIPANT_STATE_META: Readonly<Record<string, ParticipantStateMet
     description: 'Cancelled before completion',
     sortRank: 7,
   },
-};
+} as const satisfies Record<string, ParticipantStateMetaCore>;
+
+export type ParticipantStateId = keyof typeof PARTICIPANT_STATE_META;
 
 export function participantStateMetaCore(state: string): ParticipantStateMetaCore {
   return (
-    PARTICIPANT_STATE_META[state] ?? {
+    (PARTICIPANT_STATE_META as Readonly<Record<string, ParticipantStateMetaCore>>)[state] ?? {
       label: state === '' ? 'Unknown' : state,
       tone: 'neutral',
       description: '',
@@ -75,13 +77,16 @@ export interface CoordinationMessageKindMetaCore {
   readonly label: string;
   readonly tone: CoordinationTone;
   readonly description: string;
+  /** Inbox history group this kind rolls up into (e.g. updates). */
+  readonly inboxGroup?: 'update' | undefined;
 }
 
-export const COORD_MESSAGE_KIND_META: Readonly<Record<string, CoordinationMessageKindMetaCore>> = {
+export const COORD_MESSAGE_KIND_META = {
   instruction: {
     label: 'Instruction',
     tone: 'info',
     description: 'Direct instruction',
+    inboxGroup: 'update',
   },
   question: {
     label: 'Question',
@@ -97,11 +102,13 @@ export const COORD_MESSAGE_KIND_META: Readonly<Record<string, CoordinationMessag
     label: 'Progress',
     tone: 'neutral',
     description: 'Progress update',
+    inboxGroup: 'update',
   },
   report: {
     label: 'Report',
     tone: 'success',
     description: 'Final outcome report',
+    inboxGroup: 'update',
   },
   escalation: {
     label: 'Escalation',
@@ -112,12 +119,22 @@ export const COORD_MESSAGE_KIND_META: Readonly<Record<string, CoordinationMessag
     label: 'Notice',
     tone: 'neutral',
     description: 'General notice',
+    inboxGroup: 'update',
   },
-};
+} as const satisfies Record<string, CoordinationMessageKindMetaCore>;
+
+export type CoordinationMessageKindId = keyof typeof COORD_MESSAGE_KIND_META;
+
+/** Inbox "updates" filter kinds derived from kind metadata, never a separate list. */
+const MESSAGE_KIND_META_BY_ID: Readonly<Record<string, CoordinationMessageKindMetaCore>> =
+  COORD_MESSAGE_KIND_META;
+export const COORD_UPDATE_MESSAGE_KINDS: readonly string[] = Object.entries(MESSAGE_KIND_META_BY_ID)
+  .filter(([, meta]) => meta.inboxGroup === 'update')
+  .map(([kind]) => kind);
 
 export function messageKindMetaCore(kind: string): CoordinationMessageKindMetaCore {
   return (
-    COORD_MESSAGE_KIND_META[kind] ?? {
+    (COORD_MESSAGE_KIND_META as Readonly<Record<string, CoordinationMessageKindMetaCore>>)[kind] ?? {
       label: kind === '' ? 'Message' : kind,
       tone: 'neutral',
       description: '',
@@ -182,7 +199,7 @@ function titleCaseRecipe(type: string, data?: Readonly<Record<string, unknown>>)
   return subject === '' ? type : `${subject.charAt(0).toUpperCase()}${subject.slice(1)}`;
 }
 
-export const COORD_JOURNAL_FORMATTERS: readonly CoordinationEventFormatterCore[] = [
+export const COORD_JOURNAL_FORMATTERS = [
   {
     id: 'run.created',
     category: 'lifecycle',
@@ -423,7 +440,9 @@ export const COORD_JOURNAL_FORMATTERS: readonly CoordinationEventFormatterCore[]
     summary: (ctx) => textField(ctx.data, 'updatedBy'),
     tone: 'neutral',
   },
-];
+] as const satisfies readonly CoordinationEventFormatterCore[];
+
+export type CoordinationJournalFormatterId = (typeof COORD_JOURNAL_FORMATTERS)[number]['id'];
 
 export function coordinationEventFormatterForCore(
   type: string,

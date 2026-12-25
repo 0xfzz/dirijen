@@ -1,7 +1,8 @@
-import { isVisualSourceFilename } from '@dirijen/web-sdk';
+import { isVisualSourceFilename, TEXT_PREVIEW_MAX_BYTES } from '@dirijen/web-sdk';
 import { type FilePreviewContributionSpec, filePreviewerExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { Alert, AlertDescription, PluginErrorBoundary } from '@dirijen/web-sdk/ui';
+import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { type ReactNode, useMemo } from 'react';
 import { CodePreview } from '../code-preview.tsx';
 import { CsvPreview } from './csv-preview.tsx';
@@ -23,7 +24,9 @@ function renderWithTruncationBanner(truncated: boolean, children: ReactNode): Re
     <div className="flex min-h-0 flex-1 flex-col">
       {truncated ? (
         <Alert variant="warning" size="strip">
-          <AlertDescription className="text-ui-xs">File is large; showing the first 2 MiB.</AlertDescription>
+          <AlertDescription className="text-ui-xs">
+            {`File is large; showing the first ${formatFileSize(TEXT_PREVIEW_MAX_BYTES, { empty: '—' }) ?? '—'}.`}
+          </AlertDescription>
         </Alert>
       ) : null}
       {children}

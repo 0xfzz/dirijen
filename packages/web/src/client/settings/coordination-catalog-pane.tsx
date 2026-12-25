@@ -28,7 +28,9 @@ import { coordinationErrorCopy } from '../coordination/coordination-target-error
 import { useApp } from '../hooks/app-context.tsx';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
+import { useFieldFocus } from '../lib/use-field-focus.ts';
 import { SettingsPaneTemplate } from '../templates/index.ts';
+import { scheduleFrame } from '../thread/frame-port.ts';
 import { useSettingsHost } from './settings-host.tsx';
 
 const COST_OPTIONS: readonly { readonly value: CatalogCostTier; readonly label: string }[] = [
@@ -87,6 +89,7 @@ export function CoordinationCatalogPane() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const focusField = useFieldFocus(formRef);
   const goodForRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -150,7 +153,7 @@ export function CoordinationCatalogPane() {
     setAttempted(true);
     if (saving) return;
     if (!adapterId.trim()) {
-      formRef.current?.querySelector<HTMLElement>('[data-slot="select-trigger"]')?.focus();
+      focusField('catalog-harness-select');
       return;
     }
     if (!goodFor.trim()) {
@@ -192,7 +195,7 @@ export function CoordinationCatalogPane() {
     setError(null);
     setRemovingId(entry.id);
     try {
-      const scope = entry.source === 'user' || entry.source === 'workspace' ? entry.source : 'db';
+      const scope = entry.source === '' ? 'db' : entry.source;
       await client.removeCoordinationCatalog(entry.id, {
         scope,
         ...(cwd !== undefined ? { cwd } : {}),
@@ -218,7 +221,7 @@ export function CoordinationCatalogPane() {
     setAvoidFor(entry.avoidFor ?? '');
     setEffort(entry.effort ?? '');
     setShowMore(true);
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       formRef.current?.scrollIntoView({ block: 'nearest' });
       goodForRef.current?.focus();
     });
@@ -253,6 +256,7 @@ export function CoordinationCatalogPane() {
           <div className="space-y-1">
             <span className="block text-ui-xs font-medium text-muted-foreground">Harness</span>
             <Select
+              id="catalog-harness-select"
               aria-label="Harness"
               searchable
               searchPlaceholder="Search harnesses…"

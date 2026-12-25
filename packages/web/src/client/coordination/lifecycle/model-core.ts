@@ -16,6 +16,7 @@ import type {
 } from '@dirijen/web-sdk/client';
 import { capitalize } from '@dirijen/web-sdk/ui/format';
 import { participantAvatarId } from '../participant-avatar-id.ts';
+import { isPendingMessage } from '../selectors.ts';
 
 import {
   ARC_WINDOW_MS,
@@ -61,8 +62,7 @@ export function pendingAskFor(
 ): CrewPendingAsk | undefined {
   const own = messages
     .filter((message) => {
-      if (message.kind !== 'question' && message.kind !== 'escalation') return false;
-      if (message.status !== 'pending' && message.status !== 'delivered') return false;
+      if (!isPendingMessage(message)) return false;
       if (message.from === participant.address) return true;
       const from = byAddress.get(message.from);
       return from?.id === participant.id;

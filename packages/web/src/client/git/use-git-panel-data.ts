@@ -6,7 +6,7 @@ import type {
   GitPanelScope,
   Session,
 } from '@dirijen/web-sdk';
-import { errorMessage } from '@dirijen/web-sdk';
+import { describeError, GIT_PANEL_POLL_INTERVAL_MS } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGitApi } from '../hooks/app-context.tsx';
 import {
@@ -98,7 +98,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
       setHistory({
         commits: [],
         loading: false,
-        message: errorMessage(err, 'Unable to load git history'),
+        message: describeError(err, 'Unable to load git history'),
       });
     }
   }, [client, sessionId]);
@@ -166,7 +166,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
         patches: '',
         fragments: [],
         loading: false,
-        message: errorMessage(err, 'Unable to load git status'),
+        message: describeError(err, 'Unable to load git status'),
       });
     }
   }, [client, scope, sessionId]);
@@ -189,7 +189,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
     };
     const timer = window.setInterval(() => {
       void loadSnapshot();
-    }, 30_000);
+    }, GIT_PANEL_POLL_INTERVAL_MS);
     window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);
@@ -288,7 +288,7 @@ export function useGitPanelData(session: Session | undefined, active: boolean) {
           ...mergeOnDemandPatch(prev, targetPath, {
             state: 'error',
             code: 'transport',
-            message: errorMessage(err, 'Unable to load file diff'),
+            message: describeError(err, 'Unable to load file diff'),
           }),
         }));
       })

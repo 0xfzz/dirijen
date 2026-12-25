@@ -1,4 +1,5 @@
 import type { Session } from '@dirijen/web-sdk';
+import { createEventBus, type EventBus } from '@dirijen/web-sdk';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -55,9 +56,11 @@ export class SessionsStore {
   readonly #byId = new Map<string, Session>();
   #orderedIds: string[] = [];
   readonly #versions = new Map<string, number>();
-  readonly #listListeners = new Set<Listener>();
-  readonly #anyListeners = new Set<Listener>();
-  readonly #sessionListeners = new Map<string, Set<Listener>>();
+  // Per-session versions are a public keyed counter with eviction (0 when
+  // absent), not a subscribe snapshot; they stay in a plain map by design.
+  readonly #listBus = createEventBus<void>({ dedupe: true });
+  readonly #anyBus = createEventBus<void>({ dedupe: true });
+  readonly #sessionBuses = new Map<string, EventBus<void>>();
 
   #idsSnapshot: readonly string[] | null = null;
   #listSnapshot: readonly Session[] | null = null;
@@ -286,31 +289,27 @@ export class SessionsStore {
 
   /** List/membership listeners: setAll, insert, remove, order/partition change. */
   subscribe(listener: Listener): () => void {
-    this.#listListeners.add(listener);
-    return () => {
-      this.#listListeners.delete(listener);
-    };
+    return this.#listBus.subscribe(listener);
   }
 
   /** Any-content bridge: every session change. For the root hook; prefer per-id. */
   subscribeAnySession(listener: Listener): () => void {
-    this.#anyListeners.add(listener);
-    return () => {
-      this.#anyListeners.delete(listener);
-    };
+    return this.#anyBus.subscribe(listener);
   }
 
   /** Per-session listeners: only this id's patch / insert / remove fires them. */
   subscribeSession(id: string, listener: Listener): () => void {
-    let set = this.#sessionListeners.get(id);
-    if (set === undefined) {
-      set = new Set();
-      this.#sessionListeners.set(id, set);
+    let bus = this.#sessionBuses.get(id);
+    if (bus === undefined) {
+      bus = createEventBus<void>({ dedupe: true });
+      this.#sessionBuses.set(id, bus);
     }
-    set.add(listener);
+    const unsubscribe = bus.subscribe(listener);
     return () => {
-      set?.delete(listener);
-      if (set?.size === 0) this.#sessionListeners.delete(id);
+      unsubscribe();
+      if (bus.listenerCount() === 0 && this.#sessionBuses.get(id) === bus) {
+        this.#sessionBuses.delete(id);
+      }
     };
   }
 
@@ -347,16 +346,10 @@ export class SessionsStore {
     this.#pendingList = false;
     this.#pendingAny = false;
     this.#pendingSessionIds.clear();
-    if (list) {
-      for (const listener of [...this.#listListeners]) listener();
-    }
-    if (any) {
-      for (const listener of [...this.#anyListeners]) listener();
-    }
+    if (list) this.#listBus.publish(undefined);
+    if (any) this.#anyBus.publish(undefined);
     for (const id of sessionIds) {
-      const set = this.#sessionListeners.get(id);
-      if (set === undefined) continue;
-      for (const listener of [...set]) listener();
+      this.#sessionBuses.get(id)?.publish(undefined);
     }
   }
 
@@ -365,7 +358,7 @@ export class SessionsStore {
       this.#pendingList = true;
       return;
     }
-    for (const listener of [...this.#listListeners]) listener();
+    this.#listBus.publish(undefined);
   }
 
   #notifyAny(): void {
@@ -373,7 +366,7 @@ export class SessionsStore {
       this.#pendingAny = true;
       return;
     }
-    for (const listener of [...this.#anyListeners]) listener();
+    this.#anyBus.publish(undefined);
   }
 
   #notifySession(id: string): void {
@@ -381,9 +374,7 @@ export class SessionsStore {
       this.#pendingSessionIds.add(id);
       return;
     }
-    const set = this.#sessionListeners.get(id);
-    if (set === undefined) return;
-    for (const listener of [...set]) listener();
+    this.#sessionBuses.get(id)?.publish(undefined);
   }
 }
 

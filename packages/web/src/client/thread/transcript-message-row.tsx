@@ -8,11 +8,11 @@ import {
 } from '@dirijen/web-sdk';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
+  AnimatedCollapsibleContent,
   AttachmentStrip,
   Badge,
   Button,
   Collapsible,
-  CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
   Popover,
@@ -40,11 +40,13 @@ import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
 import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
 import { parseCoordinationWakeup } from '../coordination/wakeup-notice.tsx';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { formatUsageSummary } from '../lib/context-usage.ts';
 import { displayModelName } from '../lib/live-values.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
+import { splitRawLines } from '../lib/text-lines.ts';
 import { navigate } from '../router/use-route.ts';
 import { BlockView } from '../transcript/block-view.tsx';
-import { usageNumber } from '../transcript/status.ts';
+import { registerActivityGroupReveal } from './activity-group-reveal.ts';
 import {
   type DiffBlock,
   foldLinkedDiffs,
@@ -69,6 +71,7 @@ function ActivityGroup({
   sessionId?: string | undefined;
 }) {
   const hasAttention = blocks.some(isActiveOrFailed);
+  const taskIds = blocks.flatMap((block) => (block.type === 'task' ? [block.taskId] : []));
   const [open, setOpen] = useState(hasAttention);
   const [showThoughts, setShowThoughts] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(ACTIVITY_WINDOW_SIZE);
@@ -77,30 +80,48 @@ function ActivityGroup({
     if (hasAttention) setOpen(true);
   }, [hasAttention]);
 
+  const taskIdsKey = taskIds.join(' ');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: taskIdsKey captures the task id list contents
+  useEffect(() => {
+    if (taskIds.length === 0) return;
+    return registerActivityGroupReveal({
+      taskIds,
+      open: () => setOpen(true),
+    });
+  }, [taskIdsKey]);
+
   const summary = summarizeActivityGroup(blocks);
   const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
   const canFilterThoughts = thinkingCount >= 3 && toolCount > 0;
   const filteredBlocks =
     open && canFilterThoughts && !showThoughts ? blocks.filter((b) => b.type !== 'thinking') : blocks;
-  const renderedBlocks = open ? filteredBlocks.slice(0, visibleLimit) : [];
-  const remainingCount = open ? Math.max(0, filteredBlocks.length - visibleLimit) : 0;
+  // One failed/active child must never hide behind "Show more": extend the
+  // rendered window through the furthest relevant block.
+  const furthestRelevant = filteredBlocks.reduce(
+    (furthest, block, index) => (isActiveOrFailed(block) ? Math.max(furthest, index) : furthest),
+    -1,
+  );
+  const effectiveLimit = Math.max(visibleLimit, furthestRelevant + 1);
+  const renderedBlocks = open ? filteredBlocks.slice(0, effectiveLimit) : [];
+  const remainingCount = open ? Math.max(0, filteredBlocks.length - effectiveLimit) : 0;
+  const activeGroup = running || unsettled || failed > 0;
 
   return (
     <Collapsible
       open={open}
       onOpenChange={setOpen}
       data-block="activity_group"
+      data-task-ids={taskIds.length > 0 ? taskIds.join(' ') : undefined}
+      data-status={activeGroup ? (running ? 'running' : failed > 0 ? 'failed' : 'unsettled') : 'settled'}
       className={cn(
         'overflow-hidden transition-colors',
-        running || failed > 0
-          ? cn('rounded-xl border bg-card', failed > 0 ? 'border-destructive/35' : 'border-border')
-          : 'min-w-0',
+        activeGroup ? 'rounded-xl border border-border bg-card' : 'min-w-0',
       )}
     >
       <CollapsibleTrigger
         className={cn(
           'group/trig flex w-full items-center gap-2 text-left transition-colors',
-          running || failed > 0
+          activeGroup
             ? 'px-3 py-2 hover:bg-accent/40'
             : 'rounded-md px-1 py-1 text-muted-foreground hover:bg-muted/35 hover:text-foreground',
         )}
@@ -117,7 +138,7 @@ function ActivityGroup({
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-ui-sm',
-            running || failed > 0 || unsettled ? 'font-medium text-foreground' : 'font-normal',
+            activeGroup ? 'font-medium text-foreground' : 'font-normal',
           )}
         >
           {summary.label}
@@ -128,64 +149,70 @@ function ActivityGroup({
           </Badge>
         ) : null}
       </CollapsibleTrigger>
-      <CollapsibleContent
-        className={cn(
-          running || failed > 0
-            ? 'space-y-1.5 border-t border-border-subtle p-2'
-            : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
-        )}
-      >
-        {canFilterThoughts ? (
-          <div className="flex items-center justify-between pb-1 text-ui-xs text-subtle-foreground">
-            <span>
-              {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => setShowThoughts((prev) => !prev)}
-              className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            >
-              {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
-            </Button>
-          </div>
-        ) : null}
-        {renderedBlocks.map((block, offset) => (
-          <BlockView
-            // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
-            key={offset}
-            block={block}
-            linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
-            startedAt={startedAt}
-            sessionId={sessionId}
-          />
-        ))}
-        {remainingCount > 0 ? (
-          <div className="flex items-center gap-2 pt-1 text-ui-xs">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => setVisibleLimit((prev) => prev + ACTIVITY_WINDOW_SIZE)}
-              className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            >
-              Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
-            </Button>
-            {remainingCount > ACTIVITY_WINDOW_SIZE ? (
+      <AnimatedCollapsibleContent>
+        <div
+          className={cn(
+            activeGroup
+              ? 'space-y-1.5 border-t border-border-subtle p-2'
+              : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
+          )}
+        >
+          {canFilterThoughts ? (
+            <div className="flex items-center justify-between pb-1 text-ui-xs text-subtle-foreground">
+              <span>
+                {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
+              </span>
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
-                onClick={() => setVisibleLimit(filteredBlocks.length)}
-                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                onClick={() => setShowThoughts((prev) => !prev)}
+                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
-                Show all
+                {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
               </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </CollapsibleContent>
+            </div>
+          ) : null}
+          {renderedBlocks.map((block, offset) => (
+            <BlockView
+              // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
+              key={offset}
+              block={block}
+              linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
+              startedAt={startedAt}
+              sessionId={sessionId}
+            />
+          ))}
+          {remainingCount > 0 ? (
+            <div className="flex items-center gap-2 pt-1 text-ui-xs">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() =>
+                  setVisibleLimit((prev) =>
+                    Math.max(prev + ACTIVITY_WINDOW_SIZE, effectiveLimit + ACTIVITY_WINDOW_SIZE),
+                  )
+                }
+                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              >
+                Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
+              </Button>
+              {remainingCount > ACTIVITY_WINDOW_SIZE ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setVisibleLimit(filteredBlocks.length)}
+                  className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                >
+                  Show all
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </AnimatedCollapsibleContent>
     </Collapsible>
   );
 }
@@ -196,22 +223,6 @@ function messagePlainText(message: Message): string {
     .map((b) => b.text)
     .join('\n\n')
     .trim();
-}
-
-function formatUsageSummary(block: Extract<Block, { type: 'usage' }>): string | null {
-  const parts: string[] = [];
-  if (block.inputTokens !== undefined) parts.push(`in ${usageNumber(block.inputTokens)}`);
-  if (block.outputTokens !== undefined) parts.push(`out ${usageNumber(block.outputTokens)}`);
-  if (block.cachedInputTokens !== undefined) parts.push(`cached ${usageNumber(block.cachedInputTokens)}`);
-  if (block.contextTokens !== undefined) {
-    parts.push(
-      block.contextWindow === undefined
-        ? `ctx ${usageNumber(block.contextTokens)}`
-        : `ctx ${usageNumber(block.contextTokens)}/${usageNumber(block.contextWindow)}`,
-    );
-  }
-  if (block.costUsd !== undefined) parts.push(`$${block.costUsd.toFixed(4)}`);
-  return parts.length === 0 ? null : parts.join(' · ');
 }
 
 function TranscriptPromptReferenceChip({
@@ -226,7 +237,7 @@ function TranscriptPromptReferenceChip({
   const presentation = presentations.get(reference.kind);
   const spec = presentation?.spec;
   const snippetLines =
-    reference.snippet !== undefined && reference.snippet !== '' ? reference.snippet.split('\n').length : 0;
+    reference.snippet !== undefined && reference.snippet !== '' ? splitRawLines(reference.snippet).length : 0;
   const renderContext = { reference, layout: 'bar' as const, resolveUrl };
   const preview =
     spec?.renderPreview !== undefined
@@ -384,7 +395,8 @@ export const MessageRow = memo(function MessageRow({
     ? { blocks: rawDisplayBlocks, diffsByToolId: EMPTY_DIFFS_MAP }
     : foldLinkedDiffs(rawDisplayBlocks);
   const segments = isUser ? null : segmentBlocks(displayBlocks);
-  const usageText = trailingUsage === null ? null : formatUsageSummary(trailingUsage);
+  const usageSummary = trailingUsage === null ? '' : formatUsageSummary(trailingUsage);
+  const usageText = usageSummary === '' ? null : usageSummary;
   const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
   const cleanModel = message.model !== undefined ? displayModelName(message.model) : null;
   const detailsTooltip = [cleanModel, usageText].filter(Boolean).join(' · ');
@@ -396,8 +408,8 @@ export const MessageRow = memo(function MessageRow({
       data-agent-id={message.agentId ?? undefined}
       className={
         isUser && coordinationWakeup === null
-          ? 'group flex min-w-0 justify-end [content-visibility:auto] [contain-intrinsic-size:auto_96px]'
-          : 'group flex min-w-0 justify-start [content-visibility:auto] [contain-intrinsic-size:auto_96px]'
+          ? 'group flex min-w-0 justify-end'
+          : 'group flex min-w-0 justify-start'
       }
     >
       <DisplayTarget

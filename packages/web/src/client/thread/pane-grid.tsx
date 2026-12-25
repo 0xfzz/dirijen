@@ -4,7 +4,11 @@ import { Fragment, type ReactNode, useEffect, useRef, useState, useSyncExternalS
 import { Group, type Layout, type LayoutChangedMeta, Panel, useGroupRef } from 'react-resizable-panels';
 import { ResizeHandle } from '../components/resize-handle.tsx';
 import type { GridSlotEntry } from './pane-slot-cell.tsx';
-import { defaultTemplateForCount, findPaneTemplate } from './pane-template-registry.ts';
+import {
+  DEFAULT_PANE_MIN_SIZE,
+  defaultTemplateForCount,
+  findPaneTemplate,
+} from './pane-template-registry.ts';
 
 export interface PaneLayoutRendererProps {
   readonly cells: readonly GridSlotEntry[];
@@ -147,8 +151,8 @@ function SplitGroup({
     const curPrev = current[prevChild.id] ?? defaults[prevChild.id] ?? 50;
     const curNext = current[nextChild.id] ?? defaults[nextChild.id] ?? 50;
     const pairTotal = curPrev + curNext;
-    const prevMin = prevChild.minSize ?? 18;
-    const nextMin = nextChild.minSize ?? 18;
+    const prevMin = prevChild.minSize ?? DEFAULT_PANE_MIN_SIZE;
+    const nextMin = nextChild.minSize ?? DEFAULT_PANE_MIN_SIZE;
     const nextPrev = Math.max(
       prevMin,
       Math.min(pairTotal - nextMin, Math.round((curPrev + deltaPct) * 100) / 100),
@@ -175,7 +179,7 @@ function SplitGroup({
       onLayoutChanged={handleChanged}
     >
       {activeChildren.map((child, idx) => {
-        const minSize = String(child.minSize ?? 18);
+        const minSize = String(child.minSize ?? DEFAULT_PANE_MIN_SIZE);
         const previous = idx > 0 ? activeChildren[idx - 1] : undefined;
         const before =
           previous?.type === 'slot'

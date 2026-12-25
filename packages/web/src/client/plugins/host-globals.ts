@@ -10,6 +10,8 @@
  */
 
 import * as WebSdk from '@dirijen/web-sdk';
+import { APP_VERSION } from '@dirijen/web-sdk';
+import * as WebSdkAdapters from '@dirijen/web-sdk/adapters';
 import * as WebSdkClient from '@dirijen/web-sdk/client';
 import * as WebSdkClientHooks from '@dirijen/web-sdk/client/hooks';
 import * as WebSdkHookCompactViewport from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
@@ -53,6 +55,7 @@ export function ensureHostGlobals(): void {
     },
     '@phosphor-icons/react/lib/context': { IconContext },
     '@dirijen/web-sdk': WebSdk,
+    '@dirijen/web-sdk/adapters': WebSdkAdapters,
     '@dirijen/web-sdk/contracts': WebSdkContracts,
     '@dirijen/web-sdk/plugins': WebSdkPlugins,
     '@dirijen/web-sdk/display': WebSdkDisplay,
@@ -71,7 +74,7 @@ export function ensureHostGlobals(): void {
   };
 
   Reflect.set(window, '__DIRIJEN_HOST__', {
-    version: '0.1.0',
+    version: APP_VERSION,
     modules: hostModules,
     resolve(specifier: string) {
       return hostModules[specifier] ?? null;
