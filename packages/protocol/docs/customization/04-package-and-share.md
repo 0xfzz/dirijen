@@ -40,7 +40,7 @@ two copies of core would mean two session stores. (For a private prototype,
 
 ---
 
-## 2. The only import you are allowed
+## 2. The core import you build against
 
 ```ts
 import { defineAdapter, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
@@ -53,7 +53,11 @@ import type {
 `@dirijen/protocol/adapter` exports `contract/*` (minus `api.ts`), `defineAdapter`,
 the `AdapterCtx` interface (its implementation is `createCtx` in
 `@dirijen/platform`), typed errors, and `PERMISSION_MODE_IDS` — no runtime,
-no transport builders, no sessions, no store. So:
+no transport builders, no sessions, no store. A wrapper that needs OS/SQLite binding,
+a shared normalizer, or an exec/ACP transport may also import `@dirijen/platform`,
+`@dirijen/harness-kit`, `@dirijen/exec`, or `@dirijen/acp`; never import
+`@dirijen/runtime` in a wrapper's `src/`, and never use any `@dirijen/protocol/src/...` deep
+path. So:
 
 - importing it can never create a cycle back into the protocol;
 - you cannot reach a private hook, by construction;
@@ -229,14 +233,16 @@ export is accepted as a fallback.
 ### Discovery roots and precedence
 
 ```
-cli  →  workspace  →  npm  →  user  →  builtin
+cli  →  workspace  →  user / npm  →  plugin  →  builtin
 ```
 
 `cli` is an explicit `--adapter <path|package>`; `workspace` is
-`<cwd>/adapters` and `<cwd>/.dirijen/adapters`; `npm` is an installed
-`node_modules/@dirijen/adapter-*`; `user` is `~/.dirijen/adapters` (where installs
-land); `builtin` is the installed/workspace wrappers discovered by convention. A lower id wins the
-earlier tier, so a local BYO harness overrides an installed wrapper of the same id.
+`<cwd>/adapters` and `<cwd>/.ansambel/adapters`; `user` is `~/.dirijen/adapters` (where UI
+installs land) and `npm` is an installed `node_modules/@dirijen/adapter-*` (tied with user
+at the same rank); `plugin` is a harness contributed by a plugin; `builtin` is the
+installed/workspace wrappers discovered by convention. A higher-precedence tier wins the
+same id (`cli` outranks `workspace`, which outranks `user`/`npm`), so a local BYO harness
+overrides an installed wrapper of the same id.
 
 ### Install at runtime (no restart)
 

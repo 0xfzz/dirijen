@@ -247,9 +247,10 @@ Guidance that matters:
 - **Always `stop()` in `finally`**, so a thrown error or an early `return` does not
   leak a process.
 - **Set `PWD` to `cwd`** if your CLI resolves its project root from the
-  environment. `spawn({ cwd })` changes the working directory but leaves the
-  inherited `PWD` pointing at *your* directory — a real bug found in `opencode`
-  ([08](../08-field-notes.md)).
+  environment. `AdapterCtx.spawn` (and `withSyncedPwd`) does this for non-empty
+  `cwd`; a raw `node:child_process` spawn changes the working directory but
+  leaves the inherited `PWD` pointing at *your* directory — a real bug found in
+  `opencode` ([08](../08-field-notes.md)).
 
 ---
 

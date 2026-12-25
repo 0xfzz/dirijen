@@ -19,5 +19,5 @@ The detail lives here. The [README](../README.md) is the concept and
 
 - **Verified** means it was run against the real binary and the version is named.
 - Paths are relative to `packages/protocol/` unless a doc names another package
-  (`packages/runtime/` for the engine and `packages/platform/` for OS/SQLite bindings).
+  (`packages/runtime/` for the engine, `packages/platform/` for OS/SQLite/media bindings).
 - `ch. N §N` refers to the design PRDs, which are kept outside this repository.

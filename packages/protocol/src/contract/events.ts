@@ -17,8 +17,16 @@ import type { AdapterSource, PermissionMode, ProbeResult } from './adapter.ts';
 import type { AttentionOutcome, AttentionRequest } from './attention.ts';
 import type { Command } from './commands.ts';
 import type { McpServerStatus } from './mcp.ts';
+import type {
+  CompactionStatus,
+  FileChangeKind,
+  NoticeLevel,
+  TaskCompletionStatus,
+  TaskKind,
+} from './primitives.ts';
 import type { RecallAppliedEvent, RecallSkippedEvent } from './recall.ts';
 import type { HarnessState } from './state.ts';
+import type { ToolActivityInput } from './tool.ts';
 
 export interface PlanStep {
   id?: string;
@@ -160,6 +168,8 @@ export type AgentEvent =
       title?: string;
       kind?: ToolKind;
       locations?: ToolLocation[];
+      /** Normalized harness-neutral display details, merged field-wise across events. */
+      activity?: ToolActivityInput;
       agentId?: string;
     }
   /** Streaming output for a call still in flight (a shell's stdout, a download). */
@@ -180,6 +190,7 @@ export type AgentEvent =
       input?: unknown;
       kind?: ToolKind;
       locations?: ToolLocation[];
+      activity?: ToolActivityInput;
       agentId?: string;
     }
   /**
@@ -192,13 +203,13 @@ export type AgentEvent =
       /** The tool call that made the change, when known. */
       toolId?: string;
       path: string;
-      change?: 'create' | 'edit' | 'delete' | 'move';
+      change?: FileChangeKind;
       unified?: string;
       agentId?: string;
     }
   /** A subagent (a child agent working for the main one) started, linked to the tool call that spawned it. */
   | { type: 'subagent.started'; agentId: string; parentToolId?: string; title?: string }
-  | { type: 'subagent.finished'; agentId: string; status: 'ok' | 'failed' | 'cancelled' }
+  | { type: 'subagent.finished'; agentId: string; status: TaskCompletionStatus }
   | {
       type: 'plan';
       /**
@@ -235,18 +246,18 @@ export type AgentEvent =
       type: 'task.started';
       taskId: string;
       title?: string;
-      kind?: 'shell' | 'agent' | 'monitor' | 'other';
+      kind?: TaskKind;
       agentId?: string;
     }
   | { type: 'task.updated'; taskId: string; title?: string; output?: string }
-  | { type: 'task.finished'; taskId: string; status: 'ok' | 'failed' | 'cancelled' }
+  | { type: 'task.finished'; taskId: string; status: TaskCompletionStatus }
   /**
    * The context was compacted (summarised to free window space). `started` may be
    * followed by `completed` or `failed`; the token counts are when the harness has them.
    */
   | {
       type: 'compaction';
-      status: 'started' | 'completed' | 'failed';
+      status: CompactionStatus;
       tokensBefore?: number;
       tokensAfter?: number;
     }
@@ -286,7 +297,7 @@ export type AgentEvent =
       failureClass?: FailureClass;
     }
   /** Something the user should know that is not an error: a fallback, a deprecation, a setting. */
-  | { type: 'notice'; level: 'info' | 'warning'; message: string; code?: string }
+  | { type: 'notice'; level: NoticeLevel; message: string; code?: string }
   /**
    * The harness is retrying a failed request. `willRetry: false` means this was
    * the last attempt and the failure that follows is final.
@@ -351,6 +362,34 @@ export const AGENT_EVENT_TYPES = [
   'quota',
   'raw',
 ] as const satisfies readonly AgentEventType[];
+
+/** Agent events whose payload declares an `agentId` field. */
+type EventWithAgentId<E> = E extends unknown ? ('agentId' extends keyof E ? E : never) : never;
+export type AgentIdEvent = EventWithAgentId<AgentEvent>;
+export type AgentIdEventType = AgentIdEvent['type'];
+
+/** Event kinds that can carry a child agent's `agentId`, aligned with the union. */
+export const AGENT_ID_EVENT_TYPES = [
+  'text.delta',
+  'thinking.delta',
+  'tool.call',
+  'tool.progress',
+  'tool.result',
+  'diff',
+  'task.started',
+  'subagent.started',
+  'subagent.finished',
+] as const satisfies readonly AgentIdEventType[];
+
+const AGENT_ID_EVENT_TYPE_SET: ReadonlySet<string> = new Set(AGENT_ID_EVENT_TYPES);
+/** True when `type` names an agent event whose payload can carry `agentId`. */
+export function isAgentIdEventType(type: string): type is AgentIdEventType {
+  return AGENT_ID_EVENT_TYPE_SET.has(type);
+}
+/** Narrow an event to the variants whose payload can carry `agentId`. */
+export function carriesAgentId(event: AgentEvent): event is AgentIdEvent {
+  return isAgentIdEventType(event.type);
+}
 
 /**
  * Things *we* know that no harness ever told us — chiefly the prompt, which is

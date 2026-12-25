@@ -43,15 +43,16 @@ await dirijen.close();
 | Package | Role |
 |---|---|
 | **`@dirijen/protocol`** | the protocol: the pure contract — types, constants, errors, pure helpers; zero deps, zero I/O |
-| `@dirijen/platform` | concrete `createCtx`, `SqlDriver`, and runtime-portable SQLite drivers |
-| `@dirijen/harness-kit` | shared helper utilities and `BaseSpec` types for wrappers and toolkits |
-| `@dirijen/runtime` | the harness-agnostic engine (`createDirijen`, sessions, FSM, bus, attention, policy, transcript, store, recall) |
+| `@dirijen/platform` | concrete `createCtx`, `SqlDriver`, and runtime-portable SQLite drivers, plus content-addressed media store |
+| `@dirijen/harness-kit` | shared helper utilities, `BaseSpec` types, transports, and canonical tool-activity normalizer for wrappers and toolkits |
+| `@dirijen/runtime` | the harness-agnostic engine (`createDirijen`, sessions, FSM, bus, attention, policy, transcript, media ingestion, store, recall) |
 | `@dirijen/coordination` | composable multi-agent coordination primitives |
 | `@dirijen/exec` | wrapper-side toolkit and `defineExecAdapter` builder for stdio/NDJSON CLIs |
 | `@dirijen/acp` | wrapper-side toolkit for harnesses that speak ACP. **Not** part of the protocol |
 | `@dirijen/cli` | CLI client (`dirijen`), `runOnce`, and contract conformance runner |
 | `@dirijen/web` | web chat UI (`dirijen-web`), HTTP + SSE server, and React app |
 | `@dirijen/web-sdk` | shared contracts, Display IR, UI kit, and plugin SDK for `@dirijen/web` |
+| `@dirijen/plugin-annotation` | optional plugin-side image-annotation toolkit (geometry, editor, prompt serialization) |
 | `@dirijen/adapter-claude` | wraps Claude Code (exec spec + stdio control channel) |
 | `@dirijen/adapter-codex` | wraps Codex (`codex app-server` and one-shot `codex exec`) |
 | `@dirijen/adapter-opencode` | wraps OpenCode (`opencode acp` and one-shot `opencode run`) |
@@ -106,8 +107,11 @@ wrapper and nowhere else, and tests enforce that.
 Two habits matter just as much. **Data over code**: supporting a harness is a
 wrapper, not a PR to the protocol. **Capabilities injected, not imported**: all I/O
 goes through the `AdapterCtx` interface defined here (implemented by
-`@dirijen/platform`'s `createCtx`), so tests run the real runtime code with a
-fake harness and a temp dir, with no mocking library.
+`@dirijen/platform`'s `createCtx`), including one canonical `FileSystem` port
+(`src/contract/fs.ts`) and an optional injectable `fetch`, so tests run the real
+runtime code with a fake harness and a temp dir, with no mocking library.
+`withSyncedPwd(env, cwd)` is the shared pure helper that aligns child `PWD` when a
+command is spawned with a non-empty `cwd`.
 
 ## Three things worth knowing
 
@@ -122,6 +126,14 @@ the two cannot drift.
 *nobody is reading*, so unanswered attention resolves at once instead of hanging.
 A client with a UI sets `true` and waits for a human.
 
+**Tool activity is normalized once; media is transient.** `tool.call` / `tool.result`
+events may carry canonical `activity?: ToolActivity` (operation, subject, facts,
+changes, content, error), attached by wrappers through `@dirijen/harness-kit` /
+`@dirijen/exec` / `@dirijen/acp`. Inline tool images are converted by the runtime into
+content-addressed `ToolMediaRef`s under `<stateDir>/media`; persisted events,
+transcripts, snapshots, and exports never contain inline base64. Old logs and
+third-party adapters without `activity` keep rendering through the legacy fallback.
+
 ## Run it
 
 Zero build step, zero dependencies. Bun 1.5+ runs TypeScript directly.
@@ -129,13 +141,13 @@ Zero build step, zero dependencies. Bun 1.5+ runs TypeScript directly.
 ```bash
 bun ../runtime/examples/demo.ts       # the whole loop via @dirijen/runtime, no CLI installed
 bun ../runtime/examples/demo.ts --attention      # + the attention round-trip
-bun run test                          # this package: tsc (strict) + the protocol's purity tests
+bun run test                          # this package: tsc (strict) + the protocol's tests
 bun run --cwd ../runtime test         # engine tests live in @dirijen/runtime
 bun ../cli/src/cli.ts adapters --adapter @dirijen/adapter-claude   # load a wrapper, probe it
 DIRIJEN_ADAPTERS=@dirijen/adapter-codex,@dirijen/adapter-agy bun ../cli/src/cli.ts adapters
 ```
 
-The `packages/runtime/test/*.property.test.ts` files are executable invariants, not proofs: [fast-check](https://fast-check.dev/) (a **dev** dependency only — the protocol stays zero-dependency, and the runtime depends only on `@dirijen/protocol`) generates rule sets, state pairs, and event streams and asserts the claims the module headers make — most-restrictive-wins policy resolution in any order, wildcard allows never stretching over compound commands or escaping paths, FSM reachability, and transcript projection (delta concatenation, tool folding, rollback/session cuts, replay determinism). They complement, and do not replace, the example-based tests. On failure fast-check prints a shrunk counterexample with a `seed`; reproduce a found case by passing that seed to `fc.assert`.
+The `packages/runtime/test/*.property.test.ts` files are executable invariants, not proofs: [fast-check](https://fast-check.dev/) (a **dev** dependency only — the protocol stays zero-dependency, and the runtime depends on `@dirijen/protocol`, `@dirijen/platform`, and generic `effect`/`valibot` helpers) generates rule sets, state pairs, and event streams and asserts the claims the module headers make — most-restrictive-wins policy resolution in any order, wildcard allows never stretching over compound commands or escaping paths, FSM reachability, and transcript projection (delta concatenation, tool folding, rollback/session cuts, replay determinism). They complement, and do not replace, the example-based tests. On failure fast-check prints a shrunk counterexample with a `seed`; reproduce a found case by passing that seed to `fc.assert`.
 
 ## Documentation
 
@@ -158,5 +170,5 @@ This is a prototype. The runtime (over wrapper adapters) supports long-lived ses
 rollback, native session import and history paging (`nativeHistory`), config options
 (`setConfig`), user shell commands (`shell`), background tasks (`stopTask`), and session
 deletion (`delete`). `claude`, `codex` (app server), `opencode` (ACP), `agy` (ACP),
-and `pi` (RPC) run as long-lived sessions. The full list is in
+`commandcode` (ACP), and `pi` (RPC) run as long-lived sessions. The full list is in
 [07 — Operations §7](./docs/07-operations.md#7-honest-limitations).

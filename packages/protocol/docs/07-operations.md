@@ -14,18 +14,17 @@ typecheck, and `bun run test` runs the typecheck first.
 ```bash
 bun ../runtime/examples/demo.ts       # the whole loop via @dirijen/runtime, no CLI installed
 bun ../runtime/examples/demo.ts --attention      # + the attention round-trip
-bun run test                          # this package: tsc (strict) + the protocol's tests (5 files)
-bun run --cwd ../runtime test         # engine tests (39 files, table below)
+bun run test                          # this package: tsc (strict) + the protocol's tests
+bun run --cwd ../runtime test         # engine tests (representative suites below)
 export DIRIJEN_ADAPTERS=@dirijen/adapter-opencode,@dirijen/adapter-agy   # the protocol ships none
 bun ../cli/src/cli.ts adapters        # probes the loaded wrappers' harnesses
 bun ../cli/src/cli.ts run opencode "hello"  # one turn against a real CLI
 bun ../cli/src/cli.ts models agy      # the models a harness offers
 ```
 
-Test layout (engine tests in `packages/runtime/test/`, 39 files; protocol purity
-tests in `packages/protocol/test/`;
-process-tree, spec/data, and agnosticism AST tests live in `packages/exec/test/`,
-and harness fixture tests live in `packages/adapter-*/test/`):
+Representative engine suites (in `packages/runtime/test/`; protocol purity tests live in
+`packages/protocol/test/`, process-tree/spec/agnosticism tests in `packages/exec/test/`, and
+harness fixture tests in `packages/adapter-*/test/`):
 
 | File | Covers |
 |---|---|
@@ -42,17 +41,19 @@ and harness fixture tests live in `packages/adapter-*/test/`):
 | `store.test.ts` | persistence, lock, append-only bounded log |
 | `history.test.ts` | replay half: `history` vs `subscribe`, backfill joins, `nativeHistory` |
 | `session-modules.test.ts` | session helper modules (queue, reducer, models, guards, turn) |
-| `ctx-modules.test.ts` | `AdapterCtx` env, fs, process helpers (in `packages/runtime/test/`) |
+| `ctx-modules.test.ts` | `AdapterCtx` env, fs, process helpers (`packages/platform/test/`) |
 | `exit-and-prompt.test.ts` | exit handling & prompt submission guards |
 | `boundaries.test.ts` | package dependency DAG and the runtime's boundary rules |
 | `public-surface.test.ts` | `@dirijen/protocol` and `@dirijen/protocol/adapter` export invariants |
 | `third-party-adapter.test.ts` | an adapter in its own package using `@dirijen/protocol/adapter` |
+| `media.test.ts` | tool-event media ingestion, content-addressed refs, inline-binary redaction |
+| `views-recall.test.ts` | compiled transcript views/pointers and recall runtime |
 
 ---
 
 ## 2. Persistence and locking
 
-State lives in `stateDir` (default `<cwd>/.dirijen`, or `DIRIJEN_STATE_DIR` resolved against `cwd`).
+State lives in `stateDir` (default `<home>/.dirijen`; `DIRIJEN_STATE_DIR` overrides it, resolved against `cwd`).
 The runtime persists state in a WAL-mode SQLite database (`<stateDir>/dirijen.db` via `bun:sqlite` and `@dirijen/platform`'s `SqlDriver`):
 
 | Table | Shape |
@@ -61,7 +62,7 @@ The runtime persists state in a WAL-mode SQLite database (`<stateDir>/dirijen.db
 | `core_attention` | pending attention requests |
 | `core_events` | the **append-only** event log — the source of truth |
 
-Legacy JSON/NDJSON files (`sessions.json`, `attention.json`, `events.ndjson`) are migrated once on startup by `packages/runtime/src/store-migrate.ts` when initializing a fresh SQLite store.
+Legacy JSON/NDJSON files (`sessions.json`, `attention.json`, `events.ndjson`) are migrated once on startup by `packages/runtime/src/store-migrate.ts` when initializing a fresh SQLite store. Tool images referenced by events are stored as content-addressed files under `<stateDir>/media` (managed by `@dirijen/platform`'s `MediaStorePort`); events and transcripts persist only `ToolMediaRef` metadata.
 
 Three guarantees:
 
@@ -116,7 +117,7 @@ protocol, platform, runtime, or `@dirijen/exec`. Enforced by
 `packages/exec/test/agnostic.test.ts` (walking the TypeScript AST **and**
 scanning comments under `packages/protocol/src/`, `packages/runtime/src/`,
 `packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`,
-`packages/protocol/test/`, and `packages/runtime/test/`, so `'cla' + 'ude'` and vendor
+`packages/harness-kit/src/`, `packages/protocol/test/`, and `packages/runtime/test/`, so `'cla' + 'ude'` and vendor
 comments are caught), `packages/protocol/test/purity.test.ts`,
 `packages/runtime/test/boundaries.test.ts`, and
 `packages/runtime/test/third-party-adapter.test.ts`. Full detail:
@@ -154,14 +155,15 @@ forever.* Recordings belong to the harness, so they live **with its wrapper**:
 | `claude-run`, `claude-thinking`, `claude-multitool`, `claude-control-question`, `claude-transcript.jsonl` | `adapter-claude` | `claude 2.1.332` |
 | `opencode-run`, `opencode-read`, `opencode-multistep`, `acp-opencode-session`, `acp-opencode-child-session.ndjson`, `acp-opencode-compact.ndjson`, `acp-opencode-form.ndjson`, `opencode-acp-permission`, `opencode-server-question` | `adapter-opencode` | `opencode 1.18.35` & `2.4.3` |
 | `acp-agy-permission`, `acp-agy-question` | `adapter-agy` | `agy 1.5.19` (ACP) |
+| `acp-commandcode.ndjson` | `adapter-commandcode` | synthetic neutral fixtures |
 
 Exec fixtures replay through `@dirijen/exec`'s `replayMapLine`, the **same `compileRules` the
 live transport uses**, against the **unmodified wrapper spec**, so a fixture is
 not a parallel implementation that can drift from the real path. Core's own tests
 use only synthetic harnesses.
 
-`@dirijen/cli`'s `dirijen conformance --adapter <module>` runs the offline C1/C8/C11
-checks (and reports live checks as honest `skip`s): [03 §6](./03-adapter-contract.md#6-conformance-dirijencli).
+`@dirijen/cli`'s `dirijen conformance --adapter <module>` runs the offline C1/C8/C11/C19
+checks (and reports live and grouped checks as honest `skip`s): [03 §6](./03-adapter-contract.md#6-conformance-dirijencli).
 
 ---
 
@@ -171,13 +173,13 @@ checks (and reports live checks as honest `skip`s): [03 §6](./03-adapter-contra
 |---|---|
 | **Wrappers** | Core ships none. Of the wrapper packages, `agy` (ACP), `opencode` (ACP v2.4.3 & exec), `claude` (long-lived stdio), and `codex` (`codex app-server`) have live/fixture or pure mapping suites in their own packages; only legacy `codexSpec` (`codex exec --json`) is **not fixture-verified**. |
 | **ACP transport** (`@dirijen/acp`, outside core) | **Implemented and verified** against `agy 1.5.19` and `opencode 2.4.3`: `initialize` → `session/new` → `session/prompt`, `session/update` notifications, `session/set_mode`, `session/fork`, and `session/request_permission`. Unknown updates become `raw`. |
-| **Attention over exec vs long-lived** | Non-structured exec mode declares `structured = false` and resolves via policy / `onNoAnswer`. Long-lived adapters (`agy` ACP, `opencode` ACP, `claude` stdio control, `codex` app-server) declare `structured = true` and ask mid-turn. |
-| **Long-lived sessions** | A wrapper that implements `openSession` keeps one harness process across turns. Core reuses it, reopens with `resume` when needed, and closes it on `close()` or shutdown. `claude` (stream-json), `codex` (app-server), `opencode` (`opencode acp`), `agy` (`agy acp`), and `pi` (`pi --mode rpc`) implement it; `opencodeSpec` and `codexSpec` remain per-turn. |
-| **`steer`** | Works through a live session's `steer` (`codex` app-server implements it). Wrappers without `steer` refuse with `INVALID_STATE` and suggest `onBusy: 'queue'`. |
+| **Attention over exec vs long-lived** | Non-structured exec mode declares `structured = false` and resolves via policy / `onNoAnswer`. Long-lived adapters (`agy` ACP, `opencode` ACP, `commandcode` ACP, `claude` stdio control, `codex` app-server, `pi` RPC) declare `structured = true` and ask mid-turn where their harness supports it. |
+| **Long-lived sessions** | A wrapper that implements `openSession` keeps one harness process across turns. Core reuses it, reopens with `resume` when needed, and closes it on `close()` or shutdown. `claude` (stream-json), `codex` (app-server), `opencode` (`opencode acp`), `agy` (`agy acp`), `commandcode` (`command-code acp`), and `pi` (`pi --mode rpc`) implement it; `opencodeSpec` and `codexSpec` remain per-turn. |
+| **`steer`** | Works through a live session's `steer` where the wrapper supports it (for example `codex` app-server and `pi` RPC); wrappers without `steer` refuse with `INVALID_STATE` and suggest `onBusy: 'queue'`. |
 | **One-shot resume** | Session ids from a one-shot run are checked against the store so colliding ids do not adopt an unrelated session. |
 | **Model lists** | Cached in memory per adapter; first list after a restart re-runs `models()`. A model change does not affect an already-running turn. |
 | **`codexSpec` models** | Legacy `codexSpec` passes any model id unvalidated; `createCodexAppServer()` (`model/list`), `claudeSpec` (`models.known`), `agy`, and `opencode` provide known lists. |
-| **Conformance** | `@dirijen/cli` verifies **C1**, **C8**, **C11** offline and skips live checks unless exercised by wrapper suites (`C2–C5, C9` in wrapper fixtures; `C12–C17` in `packages/runtime/test/attention.test.ts`). |
+| **Conformance** | `@dirijen/cli` verifies **C1**, **C8**, **C11** and **C19** offline and skips live/grouped checks (`C2–C5, C9` in wrapper fixtures; `C12–C18` group in `packages/runtime/test/attention.test.ts`). |
 | **Clients** | [`@dirijen/web`](../../web/README.md) (React + Vite-free Bun.build/Tailwind UI, HTTP/SSE server, and Chromium E2E) builds directly on `@dirijen/protocol` and `@dirijen/exec`. |
 | **No server, by design** | Core opens no listeners. `@dirijen/web` owns HTTP/SSE; `@dirijen/cli` owns the CLI. |
 

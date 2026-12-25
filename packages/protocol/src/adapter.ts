@@ -15,13 +15,16 @@ export * from './contract/events.ts';
 export * from './contract/integrations.ts';
 export * from './contract/mcp.ts';
 export * from './contract/message.ts';
+export * from './contract/primitives.ts';
 export * from './contract/state.ts';
+export * from './contract/tool.ts';
 export * from './contract/version.ts';
 
 import type { AgentAdapter, Capabilities } from './contract/adapter.ts';
 import type { AttentionCapabilities } from './contract/attention.ts';
 import type { AdapterCtx } from './contract/ctx.ts';
 import { CONTRACT_VERSION } from './contract/version.ts';
+import { AdapterInvalidError } from './errors.ts';
 
 /** Defaults an adapter may omit. Everything required is required. */
 export interface AdapterDefinition
@@ -69,16 +72,17 @@ const ATTENTION_DEFAULTS: AttentionCapabilities = {
  */
 export function defineAdapter(definition: AdapterDefinition): AgentAdapter {
   if (!definition.id || !/^[a-z0-9][a-z0-9-]*$/.test(definition.id)) {
-    throw new Error(
-      `defineAdapter: 'id' must be a lowercase slug (got ${JSON.stringify(definition.id)}) — ` +
+    throw new AdapterInvalidError(
+      'defineAdapter.id',
+      `must be a lowercase slug (got ${JSON.stringify(definition.id)}) — ` +
         'it is the binary name, lowercased (e.g. "mytool", not "MyTool CLI")',
     );
   }
   if (typeof definition.run !== 'function') {
-    throw new Error(`defineAdapter(${definition.id}): 'run' is required`);
+    throw new AdapterInvalidError(`defineAdapter(${definition.id}).run`, "'run' is required");
   }
   if (typeof definition.probe !== 'function') {
-    throw new Error(`defineAdapter(${definition.id}): 'probe' is required`);
+    throw new AdapterInvalidError(`defineAdapter(${definition.id}).probe`, "'probe' is required");
   }
 
   const attention = { ...ATTENTION_DEFAULTS, ...definition.attention };
@@ -101,11 +105,27 @@ export type {
   ByteStream,
   Child,
   CtxOptions,
+  FetchInit,
+  FetchLike,
+  FetchResponse,
   ProcessSignal,
   SpawnOpts,
 } from './contract/ctx.ts';
+export { withSyncedPwd } from './contract/ctx.ts';
+export type {
+  CpOptions,
+  FileEncoding,
+  FileEntry,
+  FileHandlePort,
+  FileStat,
+  FileSystem,
+  MkdirOptions,
+  RmOptions,
+  WriteFileOptions,
+} from './contract/fs.ts';
 export { AdapterInvalidError, DirijenError, type DirijenErrorCode, ModelError } from './errors.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './permissions.ts';
+export { escapeRegex, fnv1a32, fnv1a32Hex, isRecord, parseJson } from './pure.ts';
 
 /**
  * The options a host passes to an adapter package's `createAdapter()`.
@@ -176,44 +196,63 @@ export function withLaunchEnv(
     ...fixed,
   });
 
-  const {
-    openSession,
-    models,
-    quota,
-    login,
-    listNativeSessions,
-    readNativeHistory,
-    listMcpServers,
-    listCommands,
-    inspectIntegrations,
-    installIntegration,
-  } = adapter;
+  const openSession = adapter.openSession;
+  const models = adapter.models;
+  const quota = adapter.quota;
+  const login = adapter.login;
+  const listNativeSessions = adapter.listNativeSessions;
+  const readNativeHistory = adapter.readNativeHistory;
+  const listMcpServers = adapter.listMcpServers;
+  const listCommands = adapter.listCommands;
+  const inspectIntegrations = adapter.inspectIntegrations;
+  const installIntegration = adapter.installIntegration;
 
+  // Invoke every wrapped method through the original adapter receiver so a
+  // class-based adapter keeps its `this` for every method, not just probe/run.
   return {
     ...adapter,
     probe: (callerEnv) => adapter.probe(mergeEnv(callerEnv)),
     run: (opts) => adapter.run({ ...opts, env: mergeEnv(opts.env) }),
     ...(openSession
-      ? { openSession: (launch) => openSession({ ...launch, env: mergeEnv(launch.env) }) }
+      ? {
+          openSession: (launch) => openSession.call(adapter, { ...launch, env: mergeEnv(launch.env) }),
+        }
       : {}),
-    ...(models ? { models: (callerEnv) => models(mergeEnv(callerEnv)) } : {}),
-    ...(quota ? { quota: (callerEnv) => quota(mergeEnv(callerEnv)) } : {}),
-    ...(login ? { login: (opts) => login({ ...opts, env: mergeEnv(opts?.env) }) } : {}),
+    ...(models ? { models: (callerEnv) => models.call(adapter, mergeEnv(callerEnv)) } : {}),
+    ...(quota ? { quota: (callerEnv) => quota.call(adapter, mergeEnv(callerEnv)) } : {}),
+    ...(login ? { login: (opts) => login.call(adapter, { ...opts, env: mergeEnv(opts?.env) }) } : {}),
     ...(listNativeSessions
-      ? { listNativeSessions: (opts) => listNativeSessions({ ...opts, env: mergeEnv(opts.env) }) }
+      ? {
+          listNativeSessions: (opts) =>
+            listNativeSessions.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
       : {}),
     ...(readNativeHistory
-      ? { readNativeHistory: (opts) => readNativeHistory({ ...opts, env: mergeEnv(opts.env) }) }
+      ? {
+          readNativeHistory: (opts) => readNativeHistory.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
       : {}),
     ...(listMcpServers
-      ? { listMcpServers: (opts) => listMcpServers({ ...opts, env: mergeEnv(opts.env) }) }
+      ? {
+          listMcpServers: (opts) => listMcpServers.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
       : {}),
-    ...(listCommands ? { listCommands: (opts) => listCommands({ ...opts, env: mergeEnv(opts.env) }) } : {}),
+    ...(listCommands
+      ? {
+          listCommands: (opts) => listCommands.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
+      : {}),
     ...(inspectIntegrations
-      ? { inspectIntegrations: (opts) => inspectIntegrations({ ...opts, env: mergeEnv(opts.env) }) }
+      ? {
+          inspectIntegrations: (opts) =>
+            inspectIntegrations.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
       : {}),
     ...(installIntegration
-      ? { installIntegration: (opts) => installIntegration({ ...opts, env: mergeEnv(opts.env) }) }
+      ? {
+          installIntegration: (opts) =>
+            installIntegration.call(adapter, { ...opts, env: mergeEnv(opts.env) }),
+        }
       : {}),
   };
 }

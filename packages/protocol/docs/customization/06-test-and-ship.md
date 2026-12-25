@@ -14,7 +14,7 @@ place.
 
 | Level | Catches | Cost |
 |---|---|---|
-| **conformance** (`C1–C18`) | structural mistakes: no probe, bad footer, no `onNoAnswer` | seconds |
+| **conformance** (offline `C1`, `C8`, `C11`, `C19`; live/grouped checks report `skip`) | structural mistakes: no probe, bad footer, no `onNoAnswer`, inline tool binary | seconds |
 | **a fake harness** | your `run()` logic, without a real CLI in CI | minutes to write |
 | **a recorded fixture** | mapping drift when the CLI changes its output | one recording |
 | **a live run** | process-level bugs (cwd, `PWD`, ids, EPIPE) | a real binary |
@@ -22,8 +22,9 @@ place.
 
 The last one is not optional in this repo — `packages/exec/test/agnostic.test.ts`
 walks the AST (and checks comments) and fails if a harness name appears anywhere in
-`packages/protocol/src/`, `packages/runtime/src/`, or
-`packages/exec/src/`. It is why an adapter cannot quietly special-case itself in
+`packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`,
+`packages/coordination/src/`, `packages/acp/src/`, `packages/harness-kit/src/`, `packages/protocol/test/`, or
+`packages/runtime/test/`. It is why an adapter cannot quietly special-case itself in
 the protocol or runtime.
 
 ---
@@ -40,30 +41,30 @@ Representative output:
 ```
 ok   C1    probe() resolves a binary and version
 ok   C8    auth footer present and well-formed
-skip C11   non-structured adapter declares onNoAnswer
-        structured: false declares onNoAnswer
+ok   C11   structured adapter may ask (no onNoAnswer required)
 skip C2–C5, C9 event contract and fixture replay
-        needs a live run; record real output and replay with replayMapLine
-skip C12–C17 attention and lifecycle
-        covered by packages/runtime/test/attention.test.ts (run `bun run test`)
+        needs a live run; record a fixture with `dirijen run` and commit it to test/fixtures/
+skip C12–C18 attention and lifecycle
+        covered by test/attention.test.ts (run `bun test`)
+ok   C19   tool events carry canonical activity and no inline base64
 
-2/2 passed, 3 skipped
+4/4 passed, 2 skipped
 ```
 
 A check that needs a live harness reports an honest **skip**, never a silent pass —
-and the count excludes the skips, so a green `2/2` never hides work that did not run.
+and the count excludes the skips, so a green `4/4` never hides work that did not run.
 Full list: [03 §6](../03-adapter-contract.md#6-conformance-dirijencli).
 
 > Pass wrapper modules explicitly with `--adapter <module>` or
-> `DIRIJEN_ADAPTERS=<module>,...` (or call `runConformance()` / `createDirijen`
-> in-process with your constructed adapters).
+> `DIRIJEN_ADAPTERS=<module>,...` (or call `runConformance(dirijen, adapterId)` /
+> `createDirijen` in-process with your constructed adapters).
 
 ---
 
 ## 3. A fake harness (for your `run()`)
 
 For a T2 adapter, test the generator against a script, not a real CLI. This is the
-pattern `test/harness/fake-agent.mjs` uses: a **real child process** and a temp
+pattern `packages/runtime/test/harness/fake-agent.mjs` uses: a **real child process** and a temp
 directory, no mocking library.
 
 ```ts

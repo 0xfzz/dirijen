@@ -206,9 +206,9 @@ model for `turn.model`, and omits it rather than guessing.
 ## 6. CLI (`@dirijen/cli`)
 
 ```bash
-dirijen --adapter ./muse-spec.ts models muse            # your list, default marked with *
-dirijen --adapter ./muse-spec.ts model <session> fast-1 # select for future turns
-dirijen --adapter ./muse-spec.ts model <session> default
+dirijen models muse --adapter ./muse-spec.ts            # your list, default marked with *
+dirijen model <session> fast-1 --adapter ./muse-spec.ts # select for future turns
+dirijen model <session> default --adapter ./muse-spec.ts
 ```
 
 ---

@@ -297,11 +297,51 @@ everything else follows from what you declare here.
 | Static model catalogue | `models.known: [...]` (alongside or instead of `models.list`) | `adapters.models()` |
 | Native sessions & history | `nativeSessions` / `nativeHistory` | `session.importable` / `session.history` |
 | Long-lived stdio session | `session: ExecSessionSpec` (`promptFrame`, `control`, `setModel`, `setMode`, `interrupt`) | `session.longLived` (`openExecSession`) |
+| Canonical tool activity | `tools: ToolNormalizerSpec` (from `@dirijen/harness-kit`) | normalized `activity` on `tool.call` / `tool.result` |
 
 Also on `launch`: `cwd: { flag }` passes working directory explicitly when a CLI does
 not inherit `cwd`, and `interactive: [...]` appends flags only when running
 interactively or in a long-lived session. Data flags (`mcpConfig`, `outputSchema`)
 accept either inline JSON or staged temp files (`file`).
+
+### Tool normalization
+
+`tools` maps harness-specific tool names and payloads onto the protocol's canonical
+`ToolActivity` vocabulary once, in the wrapper, so clients never parse vendor shapes:
+
+```ts
+import type { ToolNormalizerSpec } from '@dirijen/harness-kit';
+
+const tools: ToolNormalizerSpec = {
+  classify: ({ name, kind }) => {
+    if (name === 'list_files') return { operation: 'list', label: 'List files' };
+    if (name === 'run_shell') return { operation: 'shell', label: 'Shell' };
+    return kind === undefined ? undefined : { operation: kind === 'execute' ? 'shell' : kind };
+  },
+  describeInput: (input, classified) => {
+    const record = input as Record<string, unknown> | undefined;
+    const command = typeof record?.['command'] === 'string' ? record['command'] : undefined;
+    return classified.operation === 'shell' && command !== undefined
+      ? { subject: { type: 'command', command } }
+      : {};
+  },
+  describeResult: (result, _input, classified) => {
+    if (classified.operation !== 'read') return {};
+    // Return canonical text/facts/changes or transient media content:
+    // { content: [{ type: 'media', media: { mediaType: 'image/png', data, name } }] }
+    return {};
+  },
+};
+```
+
+`classify` runs first (falling back to `kind` mapping and finally `other`);
+`describeInput` / `describeResult` may add `subject`, `facts`, `changes`, `content`,
+and `error`. Generic extraction already covers common path/command/query input keys,
+text/diff results, unified-diff parsing, and image/media content (`extractToolContent`).
+`@dirijen/exec` and `@dirijen/acp` normalize every `tool.call`/`tool.result` event with
+`normalizeToolEvent` before emitting, and the runtime ingests any transient
+`ToolActivityInput` media into content-addressed references before persistence. See
+[`@dirijen/harness-kit`](../../harness-kit/README.md) for the full helper barrel.
 
 ### Commands
 

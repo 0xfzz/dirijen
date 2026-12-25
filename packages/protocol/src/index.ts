@@ -57,13 +57,8 @@ export type {
   PromptOpts,
   RequestId,
   Session,
-  SessionDigest,
-  SessionDigestOpts,
   SessionFilter,
   SessionId,
-  SessionSearchHit,
-  SessionSearchQuery,
-  SessionSnippet,
   TaskId,
   Turn,
   TurnId,
@@ -78,6 +73,7 @@ export type {
   AttentionOutcomeType,
   AttentionPolicy,
   AttentionRequest,
+  OnNoAnswer,
   PendingAttention,
   Question,
 } from './contract/attention.ts';
@@ -85,6 +81,7 @@ export {
   ATTENTION_KINDS,
   ATTENTION_OPTION_KINDS,
   ATTENTION_OUTCOMES,
+  ON_NO_ANSWER_VALUES,
   toAttentionOptionKind,
 } from './contract/attention.ts';
 export type { Command, CommandInput } from './contract/commands.ts';
@@ -94,12 +91,18 @@ export type {
   ByteStream,
   Child,
   CtxOptions,
+  FetchInit,
+  FetchLike,
+  FetchResponse,
   ProcessSignal,
   SpawnOpts,
 } from './contract/ctx.ts';
+export { withSyncedPwd } from './contract/ctx.ts';
 export type {
   AgentEvent,
   AgentEventType,
+  AgentIdEvent,
+  AgentIdEventType,
   ConfigOption,
   DirijenEvent,
   EventFilter,
@@ -114,7 +117,25 @@ export type {
   ToolStatus,
   Usage,
 } from './contract/events.ts';
-export { AGENT_EVENT_TYPES, TOOL_KINDS, toDirijenEvent } from './contract/events.ts';
+export {
+  AGENT_EVENT_TYPES,
+  AGENT_ID_EVENT_TYPES,
+  carriesAgentId,
+  isAgentIdEventType,
+  TOOL_KINDS,
+  toDirijenEvent,
+} from './contract/events.ts';
+export type {
+  CpOptions,
+  FileEncoding,
+  FileEntry,
+  FileHandlePort,
+  FileStat,
+  FileSystem,
+  MkdirOptions,
+  RmOptions,
+  WriteFileOptions,
+} from './contract/fs.ts';
 export type {
   IntegrationInspectOptions,
   IntegrationInstallOptions,
@@ -129,6 +150,7 @@ export type {
 } from './contract/mcp.ts';
 export { mergeMcpStatus } from './contract/mcp.ts';
 export type { Block, MessageRole } from './contract/message.ts';
+export * from './contract/primitives.ts';
 export type {
   MessageRecall,
   PointerResolution,
@@ -147,6 +169,11 @@ export type {
   RecallSkippedEvent,
   RecallSource,
   RecallStats,
+  SessionDigest,
+  SessionDigestOpts,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionSnippet,
   SessionView,
   SessionViewKind,
   SessionViewOptions,
@@ -159,6 +186,26 @@ export {
   isReportedState,
   REPORTED_STATES,
 } from './contract/state.ts';
+export type {
+  McpToolNameParts,
+  ToolActivity,
+  ToolActivityInput,
+  ToolContent,
+  ToolContentInput,
+  ToolFact,
+  ToolFileChange,
+  ToolMediaInput,
+  ToolMediaRef,
+  ToolOperation,
+  ToolSubject,
+} from './contract/tool.ts';
+export {
+  formatMcpToolName,
+  isMcpToolName,
+  mergeToolActivity,
+  parseMcpToolName,
+  TOOL_OPERATIONS,
+} from './contract/tool.ts';
 export type { ContractVersion } from './contract/version.ts';
 export { CONTRACT_VERSION } from './contract/version.ts';
 export {
@@ -188,10 +235,10 @@ export {
   asTurnId,
   isAdapterId,
   isAgentId,
-  isRecord,
   isRequestId,
   isSessionId,
   isTaskId,
   isTurnId,
 } from './ids.ts';
 export { type CanonicalPermissionModeId, PERMISSION_MODE_IDS } from './permissions.ts';
+export { escapeRegex, fnv1a32, fnv1a32Hex, isRecord, parseJson } from './pure.ts';

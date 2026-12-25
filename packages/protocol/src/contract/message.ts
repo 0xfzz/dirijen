@@ -10,7 +10,9 @@
  */
 import type { AttentionKind, AttentionOption, AttentionOutcome, Question } from './attention.ts';
 import type { FailureClass, ToolKind, ToolLocation, ToolStatus, Usage } from './events.ts';
+import type { CompactionStatus, FileChangeKind, NoticeLevel, TaskKind, TaskStatus } from './primitives.ts';
 import type { MessageRecall } from './recall.ts';
+import type { ToolActivity } from './tool.ts';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 
@@ -31,6 +33,8 @@ export type Block =
       title?: string;
       kind?: ToolKind;
       locations?: ToolLocation[];
+      /** Canonical harness-neutral activity (media content is references only). */
+      activity?: ToolActivity;
       /** Adapter hint: hide this internal/bookkeeping call from brief outlines. */
       briefHidden?: boolean;
       /** Streamed output for the call, in arrival order. */
@@ -41,7 +45,7 @@ export type Block =
       type: 'diff';
       toolId?: string;
       path: string;
-      change?: 'create' | 'edit' | 'delete' | 'move';
+      change?: FileChangeKind;
       unified?: string;
     }
   /** A subagent's lifetime, linked to the tool call that spawned it. Its own messages carry `agentId`. */
@@ -50,24 +54,24 @@ export type Block =
       agentId: string;
       parentToolId?: string;
       title?: string;
-      status: 'running' | 'ok' | 'failed' | 'cancelled';
+      status: TaskStatus;
     }
   /** A background task, with its output as it arrives. */
   | {
       type: 'task';
       taskId: string;
       title?: string;
-      kind?: 'shell' | 'agent' | 'monitor' | 'other';
-      status: 'running' | 'ok' | 'failed' | 'cancelled';
+      kind?: TaskKind;
+      status: TaskStatus;
       output?: string;
     }
   | {
       type: 'compaction';
-      status: 'started' | 'completed' | 'failed';
+      status: CompactionStatus;
       tokensBefore?: number;
       tokensAfter?: number;
     }
-  | { type: 'notice'; level: 'info' | 'warning'; message: string }
+  | { type: 'notice'; level: NoticeLevel; message: string }
   | { type: 'retry'; attempt: number; reason: string; willRetry: boolean }
   | {
       type: 'attention';

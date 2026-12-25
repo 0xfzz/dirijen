@@ -9,7 +9,13 @@
  * A `PR` that branches on `adapter.id` inside `@dirijen/protocol` or
  * `@dirijen/runtime` is rejected in review.
  */
-import type { Acceptance, AttentionCapabilities, AttentionOutcome, AttentionRequest } from './attention.ts';
+import type {
+  Acceptance,
+  AttentionCapabilities,
+  AttentionOutcome,
+  AttentionRequest,
+  OnNoAnswer,
+} from './attention.ts';
 import type { Command } from './commands.ts';
 import type { AgentEvent, QuotaWindow } from './events.ts';
 import type {
@@ -34,8 +40,8 @@ import type { ContractVersion } from './version.ts';
  *     These describe the transport (tier), not an action, so there is nothing to
  *     refuse.
  *
- * Every gating flag must be read somewhere; `test/contract.test.ts` asserts that,
- * because a declared capability no code honours is a lie in the public surface.
+ * Keep gating flags honest: a declared capability is either read by core to gate
+ * work, or explicitly documented as descriptive above.
  */
 export interface Capabilities {
   /** Descriptive: emits incremental deltas rather than whole messages. */
@@ -172,7 +178,7 @@ export interface AttentionBinding {
   /** Native allow/deny lists, when `policyBinding`. */
   preAuthorize?: { allow: string[]; deny: string[] };
   /** What to do with no answer. Never hang. */
-  onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer: OnNoAnswer;
   timeoutMs?: number;
 }
 
@@ -371,7 +377,7 @@ export interface AgentAdapter {
   /** Optional neutral one-line summary of the wrapper/harness, for a manage UI. */
   description?: string;
   /** Where a decision landed, if the harness persists one. */
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer?: OnNoAnswer;
 
   probe(env?: Record<string, string>): Promise<ProbeResult>;
 
@@ -493,7 +499,7 @@ export interface AdapterInfo {
   auth: AuthProfile;
   attention: AttentionCapabilities;
   /** What the adapter declares for an unanswered request; required when it cannot ask. */
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer?: OnNoAnswer;
   probe: ProbeResult | null;
   /** Every adapter is installed by the caller; core ships none. */
   source: AdapterSource;

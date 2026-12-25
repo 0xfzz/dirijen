@@ -241,6 +241,8 @@ That is how `agy` is supported (`packages/adapter-agy/src/agy.ts`), verified by
 | C14 | a stale `generation` → `stale_generation` |
 | C15 | an answer from inside the session is rejected |
 | C16 | `cancelled` and `rejected` stay distinguishable |
+| C17 | a pending request expires rather than staying actionable |
 
-`packages/runtime/test/attention.test.ts` drives C12–C16 against a fake harness. A worked,
+`packages/runtime/test/attention.test.ts` drives the C12–C17 checks against a fake harness
+(the conformance runner reports the `C12–C18` group as one skip). A worked,
 **verified** live loop (agy) is in [`@dirijen/adapter-agy`'s README](../../../adapter-agy/README.md).

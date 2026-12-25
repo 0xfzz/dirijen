@@ -169,7 +169,15 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
 
   fc.assert(
     fc.property(invalidSlugArb, (badId) => {
-      assert.throws(() => defineAdapter(makeMinimalDefinition({ id: badId })), /lowercase slug/);
+      assert.throws(
+        () => defineAdapter(makeMinimalDefinition({ id: badId })),
+        (error: unknown) =>
+          error instanceof AdapterInvalidError &&
+          error.code === 'ADAPTER_INVALID' &&
+          error.name === 'AdapterInvalidError' &&
+          /lowercase slug/.test(error.message) &&
+          error.message.startsWith('defineAdapter.id:'),
+      );
     }),
     fcParams,
   );
@@ -181,7 +189,10 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
         // @ts-expect-error runtime authoring guard receives an invalid value
         run: null,
       }),
-    /'run' is required/,
+    (error: unknown) =>
+      error instanceof AdapterInvalidError &&
+      error.code === 'ADAPTER_INVALID' &&
+      /'run' is required/.test(error.message),
   );
   assert.throws(
     () =>
@@ -190,7 +201,10 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
         // @ts-expect-error runtime authoring guard receives an invalid value
         probe: null,
       }),
-    /'probe' is required/,
+    (error: unknown) =>
+      error instanceof AdapterInvalidError &&
+      error.code === 'ADAPTER_INVALID' &&
+      /'probe' is required/.test(error.message),
   );
 });
 

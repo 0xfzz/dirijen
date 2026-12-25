@@ -58,6 +58,47 @@ export interface PointerResolution {
   redactionCount?: number;
 }
 
+/** One transcript excerpt anchored to an event or view line, used by search and previews. */
+export interface SessionSnippet {
+  seq: number;
+  role: string;
+  excerpt: string;
+  pointer?: ViewPointer;
+  blockType?: string;
+  line?: number;
+}
+
+export interface SessionSearchQuery {
+  q: string;
+  adapterId?: string;
+  cwd?: string;
+  limit?: number;
+  /** Default keyword/FTS; regex runs safe VCC-style grep over compiled IR. */
+  mode?: 'keyword' | 'regex';
+  pattern?: string;
+  scope?: RecallScope;
+  excludeSessionId?: string;
+  minScore?: number;
+  now?: number;
+}
+
+export interface SessionSearchHit {
+  sessionId: string;
+  adapterId: string;
+  title: string | null;
+  cwd: string;
+  updatedAt: number;
+  nativeId: string | null;
+  score: number;
+  snippets: SessionSnippet[];
+}
+
+export type PromptContextReference = Pick<SessionViewOptions, 'view' | 'grep' | 'query' | 'maxTokens'> & {
+  sessionId: string;
+  title?: string;
+  adapterId?: string;
+};
+
 export interface RecallConfig {
   scope?: RecallScope;
   maxSessions?: number;
@@ -71,16 +112,6 @@ export interface RecallConfig {
 
 export type PromptRecallOption = RecallConfig;
 
-export interface PromptContextReference {
-  sessionId: string;
-  view?: SessionViewKind;
-  grep?: string;
-  query?: string;
-  maxTokens?: number;
-  title?: string;
-  adapterId?: string;
-}
-
 export interface RecallReference {
   sessionId: string;
   title?: string;
@@ -93,6 +124,16 @@ export interface RecallReference {
   truncated: boolean;
   source: RecallSource;
 }
+
+/** A bounded recall digest of one session, reusing canonical view/reference fields. */
+export type SessionDigestOpts = Pick<
+  SessionViewOptions,
+  'view' | 'grep' | 'query' | 'lines' | 'maxTokens'
+> & { aroundSeq?: number; maxChars?: number; lastTurns?: number };
+
+export type SessionDigest = Pick<SessionView, 'sessionId' | 'markdown' | 'truncated'> &
+  Partial<Pick<SessionView, 'view' | 'pointers' | 'projectionHeadSeq' | 'tokens' | 'redactionCount'>> &
+  Pick<RecallReference, 'title' | 'adapterId' | 'updatedAt'> & { chars: number };
 
 export interface RecallAppliedEvent {
   type: 'recall.applied';
@@ -132,7 +173,7 @@ export interface RecallPreviewCandidate {
   updatedAt: number;
   score: number;
   reason: string;
-  snippets: Array<{ seq: number; role: string; excerpt: string; pointer?: ViewPointer }>;
+  snippets: SessionSnippet[];
   view?: SessionView;
 }
 

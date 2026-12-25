@@ -10,49 +10,35 @@
 
 import type { AdapterId, AgentId, RequestId, SessionId, TaskId, TurnId } from './contract/api.ts';
 
+export { isRecord } from './pure.ts';
+
+type BrandedIdGuard<Id extends string> = (value: unknown) => value is Id;
+type BrandedIdCaster<Id extends string> = (value: string) => Id;
+
 /**
  * Branded-id constructors: the caller vouches the string is that kind of id
  * (it minted it, or read it from a trusted field). The matching guards check
  * only that a value is a non-empty string — runtime cannot tell brands apart.
  */
-export function asSessionId(value: string): SessionId {
-  return value as SessionId;
-}
-export function asTurnId(value: string): TurnId {
-  return value as TurnId;
-}
-export function asAdapterId(value: string): AdapterId {
-  return value as AdapterId;
-}
-export function asRequestId(value: string): RequestId {
-  return value as RequestId;
-}
-export function asTaskId(value: string): TaskId {
-  return value as TaskId;
-}
-export function asAgentId(value: string): AgentId {
-  return value as AgentId;
-}
+const brandedIdCaster =
+  <Id extends string>(): BrandedIdCaster<Id> =>
+  (value: string): Id =>
+    value as Id;
+const brandedIdGuard =
+  <Id extends string>(): BrandedIdGuard<Id> =>
+  (value: unknown): value is Id =>
+    typeof value === 'string' && value.length > 0;
 
-export function isSessionId(value: unknown): value is SessionId {
-  return typeof value === 'string' && value.length > 0;
-}
-export function isTurnId(value: unknown): value is TurnId {
-  return typeof value === 'string' && value.length > 0;
-}
-export function isAdapterId(value: unknown): value is AdapterId {
-  return typeof value === 'string' && value.length > 0;
-}
-export function isRequestId(value: unknown): value is RequestId {
-  return typeof value === 'string' && value.length > 0;
-}
-export function isTaskId(value: unknown): value is TaskId {
-  return typeof value === 'string' && value.length > 0;
-}
-export function isAgentId(value: unknown): value is AgentId {
-  return typeof value === 'string' && value.length > 0;
-}
+export const asSessionId = brandedIdCaster<SessionId>();
+export const asTurnId = brandedIdCaster<TurnId>();
+export const asAdapterId = brandedIdCaster<AdapterId>();
+export const asRequestId = brandedIdCaster<RequestId>();
+export const asTaskId = brandedIdCaster<TaskId>();
+export const asAgentId = brandedIdCaster<AgentId>();
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export const isSessionId = brandedIdGuard<SessionId>();
+export const isTurnId = brandedIdGuard<TurnId>();
+export const isAdapterId = brandedIdGuard<AdapterId>();
+export const isRequestId = brandedIdGuard<RequestId>();
+export const isTaskId = brandedIdGuard<TaskId>();
+export const isAgentId = brandedIdGuard<AgentId>();

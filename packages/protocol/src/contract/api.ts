@@ -9,10 +9,27 @@
  * want HTTP, use `@dirijen/web` or write ~200 lines over this.
  */
 
-import type { AdapterInfo, Attachment, EffortLevel, McpServerSpec, PermissionMode } from './adapter.ts';
-import type { Acceptance, AttentionKind, AttentionOutcome, AttentionRequest } from './attention.ts';
+import type {
+  AdapterInfo,
+  AdapterSource,
+  AgentAdapter,
+  Attachment,
+  EffortLevel,
+  McpServerSpec,
+  Model,
+  NativeHistoryPage,
+  NativeSessionInfo,
+  PermissionMode,
+} from './adapter.ts';
+import type {
+  Acceptance,
+  AttentionKind,
+  AttentionOutcome,
+  AttentionRequest,
+  OnNoAnswer,
+} from './attention.ts';
 import type { Command } from './commands.ts';
-import type { ConfigOption, DirijenEvent, EventFilter, QuotaWindow, Usage } from './events.ts';
+import type { ConfigOption, DirijenEvent, EventFilter, QuotaWindow, StreamItem, Usage } from './events.ts';
 import type {
   IntegrationInspectOptions,
   IntegrationInstallOptions,
@@ -30,14 +47,24 @@ import type {
   RecallRanker,
   RecallScope,
   RecallStats,
+  SessionDigest,
+  SessionDigestOpts,
+  SessionSearchHit,
+  SessionSearchQuery,
   SessionView,
-  SessionViewKind,
   SessionViewOptions,
   ViewPointer,
 } from './recall.ts';
 import type { HarnessState } from './state.ts';
 
 export type { Message, MessageOpts } from './message.ts';
+export type {
+  SessionDigest,
+  SessionDigestOpts,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionSnippet,
+} from './recall.ts';
 
 /**
  * Branded (nominal) ids for new code. Existing contract fields stay plain
@@ -172,7 +199,7 @@ export interface Session {
   /** True when the harness could not ask and we pre-authorised (ch. 9 §9.3). */
   preAuthorized: boolean;
   /** Per-session override of the no-answer policy (ch. 9 §9.7). */
-  onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer: OnNoAnswer;
   /** What the adapter granted up front, when it cannot ask. */
   preAuthorize: { allow: string[]; deny: string[] } | null;
   /** The configuration options the harness advertised (a replacement list). */
@@ -220,7 +247,7 @@ export interface CreateSession {
    * Resolve attention at launch when the adapter cannot ask (ch. 9 §9.3).
    * Required for a non-structured adapter — silence is not an answer.
    */
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer?: OnNoAnswer;
 }
 
 export interface PromptOpts {
@@ -309,67 +336,6 @@ export interface SessionFilter {
   needingAttention?: boolean;
 }
 
-export interface SessionSearchQuery {
-  q: string;
-  adapterId?: string;
-  cwd?: string;
-  limit?: number;
-  /** Default keyword/FTS; regex runs safe VCC-style grep over compiled IR. */
-  mode?: 'keyword' | 'regex';
-  pattern?: string;
-  scope?: RecallScope;
-  excludeSessionId?: string;
-  minScore?: number;
-  now?: number;
-}
-
-export interface SessionSnippet {
-  seq: number;
-  role: string;
-  excerpt: string;
-  pointer?: ViewPointer;
-  blockType?: string;
-  line?: number;
-}
-
-export interface SessionSearchHit {
-  sessionId: string;
-  adapterId: string;
-  title: string | null;
-  cwd: string;
-  updatedAt: number;
-  nativeId: string | null;
-  score: number;
-  snippets: SessionSnippet[];
-}
-
-export interface SessionDigestOpts {
-  query?: string;
-  aroundSeq?: number;
-  maxChars?: number;
-  lastTurns?: number;
-  view?: SessionViewKind;
-  grep?: string;
-  maxTokens?: number;
-  lines?: { start: number; end: number };
-}
-
-export interface SessionDigest {
-  sessionId: string;
-  title?: string;
-  adapterId: string;
-  cwd: string;
-  updatedAt: number;
-  markdown: string;
-  chars: number;
-  truncated: boolean;
-  view?: SessionViewKind;
-  pointers?: ViewPointer[];
-  projectionHeadSeq?: number;
-  tokens?: number;
-  redactionCount?: number;
-}
-
 export interface AttentionFilter {
   sessionId?: string;
   kind?: AttentionKind;
@@ -397,7 +363,7 @@ export interface DirijenOptions {
   // Core ships no harness. Every harness arrives through a wrapper package,
   // constructed as an `AgentAdapter`.
   /** Wrapped harnesses, already constructed (`defineAdapter`, or a wrapper builder like `@dirijen/exec` / `@dirijen/acp`). */
-  adapters?: import('./adapter.ts').AgentAdapter[];
+  adapters?: AgentAdapter[];
   /** Where session state and the event log persist. */
   stateDir?: string;
   /**
@@ -411,7 +377,7 @@ export interface DirijenOptions {
   /** Dev: illegal lifecycle transitions throw instead of logging. Default true. */
   strict?: boolean;
   /** Default no-answer policy when a session does not set one (ch. 9 §9.7). */
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer?: OnNoAnswer;
   /** Cross-session recall configuration (explicit mentions only). */
   recall?: RecallConfig;
   /** Optional plugin recall candidate providers (run alongside local search). */
@@ -482,8 +448,8 @@ export interface Dirijen {
      * `adapter.registered` is published on the runtime stream.
      */
     register(
-      adapter: import('./adapter.ts').AgentAdapter,
-      opts?: { source?: import('./adapter.ts').AdapterSource; replaceActive?: boolean },
+      adapter: AgentAdapter,
+      opts?: { source?: AdapterSource; replaceActive?: boolean },
     ): Promise<void>;
     /**
      * Remove an adapter. Refuses while it has `starting`/`working`/`blocked`
@@ -498,7 +464,7 @@ export interface Dirijen {
      * its handshake reported during an earlier turn. Cached; `refresh` re-lists.
      * `[]` means "unknown", not "none".
      */
-    models(id: string, opts?: { refresh?: boolean }): Promise<import('./adapter.ts').Model[]>;
+    models(id: string, opts?: { refresh?: boolean }): Promise<Model[]>;
     /**
      * Quota windows this adapter can report WITHOUT running a turn (its own
      * `quota()` port). `[]` means "cannot / did not report", never a guess.
@@ -513,7 +479,7 @@ export interface Dirijen {
      * Sessions the harness already has for `cwd`. Gated by an adapter that can list
      * them (`session.importable`); anything else is a typed refusal.
      */
-    listNative(id: string, opts?: { cwd?: string }): Promise<import('./adapter.ts').NativeSessionInfo[]>;
+    listNative(id: string, opts?: { cwd?: string }): Promise<NativeSessionInfo[]>;
     /**
      * Offline-discoverable slash commands and skills for `cwd` before a session exists.
      */
@@ -627,10 +593,7 @@ export interface Dirijen {
      * session with a `nativeId` may use it to backfill turns the bounded core log
      * has pruned.
      */
-    nativeHistory(
-      id: string,
-      opts?: { cursor?: string; limit?: number },
-    ): Promise<import('./adapter.ts').NativeHistoryPage>;
+    nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryPage>;
     /**
      * Set one configuration option, by its id, from `configOptions`. Validated
      * against the option's choices. Gated by `capabilities.config`; needs an idle
@@ -695,7 +658,7 @@ export interface Dirijen {
     explain(intent: PolicyIntent): Promise<Decision>;
   };
   events: {
-    subscribe(filter?: EventFilter): AsyncIterable<import('./events.ts').StreamItem>;
+    subscribe(filter?: EventFilter): AsyncIterable<StreamItem>;
     /**
      * Replay the persisted log — the same items, the same filter and the same order
      * as `subscribe`, so `history({ since })` then a live `subscribe({ since })` is
@@ -705,7 +668,7 @@ export interface Dirijen {
      * log too, so a reconnect rebuilds the *session*, not just the conversation
      * (FR-9).
      */
-    history(filter?: EventFilter): Promise<import('./events.ts').StreamItem[]>;
+    history(filter?: EventFilter): Promise<StreamItem[]>;
     /** `history()`, flattened to the agent events a `RunResult` wants. */
     agentHistory(filter?: EventFilter): Promise<DirijenEvent[]>;
     /** The newest retained sequence (for one session, when given). */

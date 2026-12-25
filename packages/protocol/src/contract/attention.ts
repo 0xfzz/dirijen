@@ -19,6 +19,10 @@ export const ATTENTION_KINDS = [
   'limit',
 ] as const satisfies readonly AttentionKind[];
 
+/** What to do when nobody answers (ch. 9 §9.7); the rest resolve so core never hangs. */
+export const ON_NO_ANSWER_VALUES = ['deny', 'cancel', 'defer', 'allow_once'] as const;
+export type OnNoAnswer = (typeof ON_NO_ANSWER_VALUES)[number];
+
 /** The protocol's option vocabulary (ch. 9 §9.2); wrappers map their harness's onto it. */
 export type AttentionOptionKind =
   | 'allow_once'
@@ -32,23 +36,21 @@ export type AttentionOptionKind =
   | 'reject_always'
   | 'other';
 
-const OPTION_KIND_SET: Record<AttentionOptionKind, true> = {
-  allow_once: true,
-  allow_always: true,
-  allow_session: true,
-  reject_once: true,
-  reject_always: true,
-  other: true,
-};
+/** Every option kind, in canonical order. */
+export const ATTENTION_OPTION_KINDS = [
+  'allow_once',
+  'allow_always',
+  'allow_session',
+  'reject_once',
+  'reject_always',
+  'other',
+] as const satisfies readonly AttentionOptionKind[];
 
-/** Every option kind. Keyed by the union so a new kind fails the build here. */
-export const ATTENTION_OPTION_KINDS = Object.keys(OPTION_KIND_SET) as readonly AttentionOptionKind[];
+const OPTION_KIND_SET: ReadonlySet<string> = new Set(ATTENTION_OPTION_KINDS);
 
 /** Narrow a harness-supplied string to an option kind; anything unknown is `other`. */
 export const toAttentionOptionKind = (value: unknown): AttentionOptionKind =>
-  typeof value === 'string' && (ATTENTION_OPTION_KINDS as readonly string[]).includes(value)
-    ? (value as AttentionOptionKind)
-    : 'other';
+  typeof value === 'string' && OPTION_KIND_SET.has(value) ? (value as AttentionOptionKind) : 'other';
 
 export interface AttentionOption {
   /** Harness-native id, preserved so the adapter can round-trip it. */
@@ -180,7 +182,7 @@ export interface AttentionCapabilities {
 /** What to do when nobody answers (ch. 9 §9.7). */
 export interface AttentionPolicy {
   /** Default: 'deny'. Never hang (ch. 9 §9.3). */
-  onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
+  onNoAnswer: OnNoAnswer;
   timeoutMs?: number;
 }
 

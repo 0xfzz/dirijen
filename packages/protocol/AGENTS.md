@@ -44,7 +44,7 @@ No harness names, flags, wire formats, version quirks or vendor workarounds go i
 `@dirijen/protocol`. That covers code, types, comments, tests and fixtures. If you need
 to write `claude`, `codex`, `opencode`, `agy` or any other product name to make
 something work, the code belongs in a wrapper package. `packages/exec/test/agnostic.test.ts` scans `packages/protocol/src/`, `packages/runtime/src/`,
-`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+`packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/harness-kit/src/`, `packages/protocol/test/`,
 and `packages/runtime/test/` — AST identifiers, strings, and comments — and fails if a
 harness is named anywhere there. (The guard test's own word list is excluded.)
 
@@ -66,10 +66,11 @@ When a harness can't express something the protocol needs, there are two options
 | The frozen `AgentEvent` vocabulary and its version (`CONTRACT_VERSION`) | Mapping a harness's lines or frames into those events |
 | Consumer types (`Dirijen`, `Session`, `Turn`, `Message`, …) and the session/attention *shapes* | Running sessions, turns, interrupt, resume or fork — that is `@dirijen/runtime` |
 | Attention kinds/outcomes and policy *types* | The attention router and policy engine — `@dirijen/runtime` |
-| Constants, branded-id guards (`as*`/`is*`), permission-mode ids, typed errors (`DirijenError` family), `assertNever` | Persistence, the ordered bus, SQLite, recall, and SQLite drivers — `@dirijen/runtime` |
-| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, and SQLite drivers — `@dirijen/platform` |
-| The `AdapterCtx` *interface* used for injection | Shared adapter utilities (`@dirijen/harness-kit`), transport builders (`@dirijen/exec`, `@dirijen/acp`), and wrapper packaging |
-| — | Dirijen prompt-block format/parser (runtime prompt decoration), UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
+| Constants, branded-id guards (`as*`/`is*`), permission-mode ids, typed errors (`DirijenError` family), `assertNever` | Persistence, the ordered event bus, SQLite, recall, SQLite drivers, and tool-media ingestion/transcode (`@dirijen/runtime`, `@dirijen/platform`) |
+| Canonical tool-activity contract (`ToolActivity`, `ToolContent`, `ToolMediaRef`, `TOOL_OPERATIONS`, `mergeToolActivity`) and pure prompt-block builder/parser (`src/prompt-block.ts`, `@dirijen/protocol/prompt-block`) | Harness-specific tool-name/payload normalization (`@dirijen/harness-kit` + wrappers), media bytes/transcoding/store (`@dirijen/platform`), and actual prompt decoration (`@dirijen/runtime`) |
+| Pure helpers: `defineAdapter`, `normalizeLaunchEnv`, `withLaunchEnv`, `withSyncedPwd`, `mergeMcpStatus`, `toAttentionOptionKind`, `isCommandName`, `validCommands`, `toDirijenEvent` | The `AdapterCtx` *implementation* (`createCtx`), `SqlDriver` port, SQLite drivers, and media store — `@dirijen/platform` |
+| The `AdapterCtx` *interface* and single canonical `FileSystem` port (`src/contract/fs.ts`) used for injection | Shared adapter utilities (`@dirijen/harness-kit`), transport builders (`@dirijen/exec`, `@dirijen/acp`), and wrapper packaging |
+| — | UI, HTTP servers, listeners, CLI/conformance runner, orchestration (`@dirijen/web`, `@dirijen/cli`) |
 
 **Transports.** The protocol keeps **zero** transport builders. NDJSON-over-stdio (`defineExecAdapter`,
 `runExec`, `replayMapLine`, field readers) lives in `@dirijen/exec`, and ACP lives in
@@ -78,10 +79,11 @@ app-server, or custom transport goes in the wrapper that needs it (or in a toolk
 beside it).
 
 **Engine vs. contract.** `createDirijen`, `createDirijenReadOnly`, `project`,
-`redactSecrets`/`REDACTED` live in `@dirijen/runtime`; `createCtx` and the SQLite
-drivers (`createBunSqliteDriver`, `createDefaultSqlDriver`,
-`openSqlDatabase`, and `SqlDriver`) live in `@dirijen/platform` (and are re-exported
-from `@dirijen/runtime` for host convenience), not here.
+`redactSecrets`/`REDACTED`, `ingestToolEvent`/`mediaIdsFromStreamItem`, and compiled-view helpers
+live in `@dirijen/runtime`; `createCtx`, the SQLite drivers (`createBunSqliteDriver`,
+`createDefaultSqlDriver`, `openSqlDatabase`, `SqlDriver`), and the content-addressed media store
+(`createStateMediaStore`, `MediaStorePort`) live in `@dirijen/platform` (and OS/SQLite helpers are
+re-exported from `@dirijen/runtime` for host convenience), not here.
 If importing `@dirijen/protocol` gives you behaviour, something has leaked in — see
 `test/purity.test.ts`.
 
@@ -89,14 +91,14 @@ If importing `@dirijen/protocol` gives you behaviour, something has leaked in �
 
 | Import | Who uses it | Contents |
 |---|---|---|
-| `@dirijen/protocol` | consumers (clients, plugins, hosts) | `Dirijen`, `DirijenReadOnly`, `Session`, `Turn`, `Message`, `AgentEvent`, `AttentionRequest`, …; `CONTRACT_VERSION`, `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `PERMISSION_MODE_IDS`; branded-id guards, typed errors, and pure helpers (`isCommandName`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`) |
-| `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter` (+ `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, `AdapterLaunchOptions`), the adapter contract types, the `AdapterCtx` interface, typed errors (`DirijenError`, `AdapterInvalidError`, `ModelError`), `PERMISSION_MODE_IDS` |
+| `@dirijen/protocol` | consumers (clients, plugins, hosts) | `Dirijen`, `DirijenReadOnly`, `Session`, `Turn`, `Message`, `AgentEvent`, `AttentionRequest`, `ToolActivity`/`ToolContent`/`ToolMediaRef`, `FileSystem`/`FileStat`/`FileHandlePort`, `withSyncedPwd`, `FetchLike`, …; `CONTRACT_VERSION`, `AGENT_EVENT_TYPES`, `AGENT_ID_EVENT_TYPES`, `ATTENTION_KINDS`, `ON_NO_ANSWER_VALUES`, `PERMISSION_MODE_IDS`, `TOOL_OPERATIONS`; branded-id guards, typed errors, and pure helpers (`isCommandName`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `mergeToolActivity`, `isRecord`, `parseJson`, `escapeRegex`, `fnv1a32`/`fnv1a32Hex`, `carriesAgentId`/`isAgentIdEventType`) |
+| `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter` (+ `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, `AdapterLaunchOptions`), `withSyncedPwd`, the adapter contract types, the `AdapterCtx` interface + `FileSystem` port, `FetchLike`, typed errors (`DirijenError`, `AdapterInvalidError`, `ModelError`), `PERMISSION_MODE_IDS`, canonical pure helpers, `OnNoAnswer`/`ON_NO_ANSWER_VALUES` |
+| `@dirijen/protocol/prompt-block` | browser-safe consumers (web-sdk contracts, plugins, coordination) | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports |
 
-There are no other entrypoints: the old `./contract` subpath is gone, and consumers
-never need a deep import. (Shared helpers like `get`/`str`/`num` live in `@dirijen/harness-kit`;
-exec spec helpers like `defineExecAdapter`, `replayMapLine` live in `@dirijen/exec`;
-`runOnce` and conformance checks live in `@dirijen/cli`; `createCtx` and SQLite drivers
-live in `@dirijen/platform`.)
+The old `./contract` subpath is gone, and consumers never need a deep import. (Shared helpers
+like `get`/`str`/`num` live in `@dirijen/harness-kit`; exec spec helpers like
+`defineExecAdapter`, `replayMapLine` live in `@dirijen/exec`; `runOnce` and conformance checks
+live in `@dirijen/cli`; `createCtx`, SQLite drivers, and media store live in `@dirijen/platform`.)
 
 The protocol registers **no** adapter and runs **no** runtime. A host passes
 already-built `AgentAdapter` instances to the runtime:
@@ -109,9 +111,9 @@ The `@dirijen/cli` binary loads them with `--adapter <module>` or `DIRIJEN_ADAPT
 | Package | What it is |
 |---|---|
 | `packages/protocol` | **the protocol** (this package): the pure contract, zero deps, zero I/O |
-| `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite driver (`bun:sqlite`) |
-| `packages/harness-kit` | `@dirijen/harness-kit`: transport-neutral helpers & `BaseSpec` types for wrappers and toolkits |
-| `packages/runtime` | `@dirijen/runtime`: the harness-agnostic engine (sessions, bus, FSM, policy, attention, transcript, store, recall) |
+| `packages/platform` | `@dirijen/platform`: concrete `createCtx` + `SqlDriver` + SQLite driver (`bun:sqlite`) + media store |
+| `packages/harness-kit` | `@dirijen/harness-kit`: transport-neutral helpers, `BaseSpec` types, and canonical tool normalizer for wrappers and toolkits |
+| `packages/runtime` | `@dirijen/runtime`: the harness-agnostic engine (sessions, bus, FSM, policy, attention, transcript, media ingestion, store, recall) |
 | `packages/coordination` | `@dirijen/coordination`: composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, catalog) |
 | `packages/exec` | `@dirijen/exec`: exec/NDJSON wrapper builder (`defineExecAdapter`) and shared adapter helpers |
 | `packages/acp` | `@dirijen/acp`: ACP toolkit for wrappers. Not part of the protocol |
@@ -168,7 +170,7 @@ to *run* anything, it belongs in `@dirijen/runtime`, with types here.
 ```bash
 bun run test                                                # this package: tsc (strict) + bun test test/*.test.ts
 bun run --cwd ../runtime test                               # engine tests (sessions, store, bus, …) live in @dirijen/runtime
-bun run test                                                # from the repo root: biome + every package's tests
+bun run verify                                              # from the repo root: check + typecheck + every package's tests
 bun --cwd ../cli run conformance -- --adapter @dirijen/adapter-claude   # contract battery in @dirijen/cli
 ```
 
@@ -185,5 +187,5 @@ packages (`@dirijen/web`), not in the protocol or the runtime.
 
 Every wrapper depends on `contract/` and `@dirijen/protocol/adapter`. A change there
 must keep all of `packages/*` green, so run the root
-`bun run test`, not just this package's. Removing or renaming a field is a contract
+`bun run verify`, not just this package's. Removing or renaming a field is a contract
 change: say so in the PR, and consider `CONTRACT_VERSION`.

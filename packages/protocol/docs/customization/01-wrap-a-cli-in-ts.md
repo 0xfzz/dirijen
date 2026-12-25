@@ -5,7 +5,7 @@ read its output; core supplies the session, transcript, attention, policy and
 persistence.
 
 We wrap a fictional CLI called **`muse`** that prints one JSON object per line. By
-the end, `dirijen --adapter ./muse-spec.ts run muse "hello"` works and `muse` has a
+the end, `dirijen run muse "hello" --adapter ./muse-spec.ts` works and `muse` has a
 session, a transcript and resume — from ~40 lines of TypeScript.
 
 > The full field reference is [04 — Exec specs](../04-adapters.md). This page is the
@@ -196,6 +196,17 @@ await dirijen.sessions.prompt(session.id, 'again');
 
 Anything unmapped becomes a `raw` block in the transcript — never dropped, never a
 crash. That is also the fastest way to find the field you missed.
+
+### Tool activity
+
+`tool.call` / `tool.result` events already receive a generic canonical `activity` from
+`kind` and `locations`. If your CLI names tools or shapes inputs differently, add a
+`tools: ToolNormalizerSpec` (from `@dirijen/harness-kit`) to the spec with `classify`
+and optional `describeInput` / `describeResult` so the UI gets the right operation,
+subject, facts, file changes, and content. Image results use transient
+`{ type: 'media', media: { mediaType, data, name? } }` content; the runtime compresses
+and stores it as a media reference before persistence. Full reference:
+[04 §10](../04-adapters.md#tool-normalization).
 
 ---
 

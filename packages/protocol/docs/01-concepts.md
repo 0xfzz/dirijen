@@ -89,9 +89,10 @@ Plus two habits that matter as much as the patterns:
 
 - **Data over code.** Supporting a harness is a wrapper, not a PR to the protocol.
 - **Capabilities injected, not imported.** All I/O goes through the injected
-  `AdapterCtx` port defined here (`spawn`, `fs`, `clock`, `log`), implemented by
-  `@dirijen/platform`'s `createCtx` by default, so tests run the **real** runtime
-  code with a fake harness and a temp directory — no mocking library.
+  `AdapterCtx` port defined here (`spawn`, `fs`, `fetch`, `clock`, `log`),
+  implemented by `@dirijen/platform`'s `createCtx` by default, so tests run the
+  **real** runtime code with a fake harness and a temp directory — no mocking library.
+  `fs` is the single canonical `FileSystem` port (`contract/fs.ts`).
 
 ## 5. The boundary rule that keeps this small
 
@@ -143,7 +144,7 @@ src/
 ├─ contract/           interface A & B — types only, no logic, no deps
 │   adapter.ts          AgentAdapter port, Capabilities, AuthProfile, AdapterInfo, NativeHistoryPage
 │   api.ts              interface B — the Dirijen interface
-│   attention.ts        AttentionRequest / 7 kinds / 8 outcomes / Acceptance
+│   attention.ts        AttentionRequest / 7 kinds / 8 outcomes / OnNoAnswer / Acceptance
 │   commands.ts         slash commands as metadata + name validation
 │   ctx.ts              AdapterCtx *interface* (the injected-I/O port)
 │   events.ts           the 29 frozen AgentEvent types & 20 RuntimeEvent types
@@ -151,25 +152,29 @@ src/
 │   integrations.ts     built-in harness integration types
 │   mcp.ts              McpServerStatus + mergeMcpStatus
 │   message.ts          the transcript shapes (Message / 13-variant Block)
-│   recall.ts           session recall/search/view types
+│   primitives.ts       shared event/transcript/tool literal unions
+│   recall.ts           session recall/search/view/digest types
 │   state.ts            the 8-state HarnessState union
+│   tool.ts             canonical ToolActivity / ToolContent / ToolMediaRef + mergeToolActivity + MCP name parsing
 │   version.ts          CONTRACT_VERSION
 │
 ├─ adapter.ts          `@dirijen/protocol/adapter` — `defineAdapter` + contract types + AdapterCtx types + errors
 ├─ errors.ts           DirijenError codes and typed classes
-├─ ids.ts              branded-id guards (`as*`/`is*`) + `isRecord`
+├─ ids.ts              branded-id guards/constructors (`as*`/`is*`)
 ├─ permissions.ts      the canonical permission-mode catalog
+├─ prompt-block.ts     `@dirijen/protocol/prompt-block` — pure prompt-block builder/parser
+├─ pure.ts             canonical pure helpers (`isRecord`, `parseJson`, `escapeRegex`, `fnv1a32`)
 └─ index.ts            interface B types (what clients import)
 ```
 
 The lifecycle that *runs* this contract — sessions, the FSM, the bus, the store,
-`project`, attention routing, policy, recall — lives in
+`project`, attention routing, policy, recall, tool-media ingestion — lives in
 [`packages/runtime/src/`](../../runtime/src): `sessions/`, `views/`, `fsm.ts`, `bus.ts`,
-`store.ts`, `store-migrate.ts`, `store-validators.ts`, `transcript.ts`, `policy.ts`,
+`store.ts`, `store-migrate.ts`, `store-validators.ts`, `transcript.ts`, `media.ts`, `policy.ts`,
 `attention.ts`, `recall.ts`, `recall-runtime.ts`, `redact.ts`, `ring-buffer.ts`,
 `defaults.ts`, `runtime.ts`, `facade.ts`, and `registry.ts`. The concrete `AdapterCtx` implementation
-(`createCtx`, `ctx/{env,fs,process,process-info}.ts`) and the SQLite drivers
-behind the interfaces above live in
+(`createCtx`, `ctx/{env,fs,process,process-info}.ts`), the SQLite drivers, and the
+content-addressed media store behind the interfaces above live in
 [`packages/platform/src/`](../../platform/src).
 
 Transport builders (`@dirijen/exec`, `@dirijen/acp`) and the CLI/conformance runner

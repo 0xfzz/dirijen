@@ -169,10 +169,12 @@ not optional. With grandchildren, spawn `detached: true` and kill the group
 event**, so no `try`/`catch` around `write()` sees it.
 
 **My CLI reads the wrong directory**
-→ `spawn({ cwd })` changes the working directory but leaves the inherited `PWD`
-pointing at the *parent's* directory. If your CLI resolves its project root from
-`PWD`, set it: `env: { ...process.env, PWD: opts.cwd }`. Real bug, found in
-`opencode`.
+→ `@dirijen/platform`'s `AdapterCtx.spawn` / `createCtx().spawn` sets `PWD` to
+match a non-empty `cwd` (via the shared `withSyncedPwd` helper). If you spawn
+children directly with `node:child_process` instead of `AdapterCtx.spawn`,
+`spawn({ cwd })` only changes the working directory and leaves the inherited
+`PWD` pointing at the *parent's* directory; set `PWD` yourself (or call
+`withSyncedPwd(env, cwd)`). Real bug, found in `opencode`.
 
 **A one-shot run continued an old conversation**
 → Session-id collisions. Core now checks a new id against the store, but if your

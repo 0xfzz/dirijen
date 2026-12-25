@@ -1,17 +1,62 @@
 /**
- * The injectable I/O context — interfaces only.
+ * The injectable I/O context — interfaces and tiny pure helpers only.
  *
  * A wrapper or the runtime receives an `AdapterCtx` (spawn, fs, env, clock,
  * log) and never imports a concrete OS implementation. The concrete binding
  * lives in `@dirijen/platform`; tests pass fakes. This module is pure types:
  * no `node:*` imports, no state.
  */
+import type { FileSystem } from './fs.ts';
 
 /** Runtime-neutral readable byte or text stream accepted by `AdapterCtx.lines`. */
 export type ByteStream = AsyncIterable<Uint8Array | string>;
 
 /** Supported POSIX termination signals accepted by `Child.kill`. */
 export type ProcessSignal = 'SIGTERM' | 'SIGKILL' | 'SIGINT' | 'SIGHUP';
+
+const EMPTY_ENV: Record<string, string> = {};
+
+/**
+ * Return a child-process environment with `PWD` aligned to a non-empty `cwd`.
+ * An absent or empty `cwd` leaves the environment untouched (including identity).
+ */
+export function withSyncedPwd(
+  env: Record<string, string> | undefined,
+  cwd: string | undefined,
+): Record<string, string> | undefined;
+export function withSyncedPwd(
+  env: Record<string, string | undefined> | undefined,
+  cwd: string | undefined,
+): Record<string, string | undefined> | undefined;
+export function withSyncedPwd(
+  env: Record<string, string | undefined> | undefined,
+  cwd: string | undefined,
+): Record<string, string | undefined> | undefined {
+  if (cwd === undefined || cwd === '') return env;
+  return { ...(env ?? EMPTY_ENV), PWD: cwd };
+}
+
+/** Minimal request-init shape for an injectable HTTP fetch capability. */
+export interface FetchInit {
+  method?: string;
+  headers?: Record<string, string> | [string, string][] | Headers;
+  body?: string | Uint8Array;
+  signal?: AbortSignal;
+  redirect?: 'follow' | 'error' | 'manual';
+}
+
+/** Minimal response shape returned by an injectable HTTP fetch capability. */
+export interface FetchResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly statusText: string;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/** Injectable HTTP client used by adapters instead of calling global `fetch`. */
+export type FetchLike = (url: string | URL, init?: FetchInit) => Promise<FetchResponse>;
 
 export interface SpawnOpts {
   cwd?: string;
@@ -44,26 +89,7 @@ export interface Child {
 export interface AdapterCtx {
   spawn(cmd: string, args: string[], opts: SpawnOpts): Child;
   lines(stream: ByteStream): AsyncIterable<string>;
-  fs: {
-    read(path: string): Promise<string>;
-    write(path: string, data: string): Promise<void>;
-    append(path: string, data: string): Promise<void>;
-    mkdir(path: string): Promise<void>;
-    exists(path: string): Promise<boolean>;
-    list(path: string): Promise<string[]>;
-    /** Size in bytes, or 0 when missing. */
-    size(path: string): Promise<number>;
-    /** Stream a file line by line, without loading it whole. */
-    readLines(path: string): AsyncIterable<string>;
-    remove(path: string): Promise<void>;
-    /**
-     * Exclusively create `path` with `content`. Returns false if it already
-     * exists (no overwrite). The primitive a lock file is built on.
-     */
-    createExclusive(path: string, content: string): Promise<boolean>;
-    /** Set permissions if `path` exists; a missing path is not an error. */
-    chmodIfExists(path: string, mode: number): Promise<void>;
-  };
+  fs: FileSystem;
   /** Process identity and the in-process lock registry, so lock logic is testable with fakes. */
   process: {
     readonly pid: number;
@@ -95,6 +121,8 @@ export interface AdapterCtx {
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Where we are running from — the default workspace and `.dirijen` state root. */
   cwd(): string;
+  /** Injectable HTTP fetch; adapters use this instead of global `fetch` when present. */
+  fetch?: FetchLike;
 }
 
 export interface CtxOptions {

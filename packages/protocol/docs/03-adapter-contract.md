@@ -22,7 +22,7 @@ interface AgentAdapter {
   auth: AuthProfile;           // the compliance footer — MANDATORY
   attention: AttentionCapabilities;
   tier: 'T0' | 'T1' | 'T2';    // for diagnostics
-  onNoAnswer?: 'deny' | 'cancel' | 'defer' | 'allow_once';  // where a decision landed
+  onNoAnswer?: OnNoAnswer;     // where a decision landed
 
   probe(env?): Promise<ProbeResult>;
 
@@ -160,9 +160,9 @@ This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contr
 | `turn.started` | `turnId?` |
 | `text.delta` | `text`, `agentId?` |
 | `thinking.delta` | `text`, `agentId?` |
-| `tool.call` | `id`, `name`, `input?`, `title?`, `kind?`, `locations?`, `agentId?` |
+| `tool.call` | `id`, `name`, `input?`, `title?`, `kind?`, `locations?`, `activity?: ToolActivityInput`, `agentId?` |
 | `tool.progress` | `id`, `output` |
-| `tool.result` | `id`, `status: 'ok' \| 'failed' \| 'declined'`, `result?`, `title?`, `name?`, `input?`, `kind?`, `locations?`, `agentId?` |
+| `tool.result` | `id`, `status: 'ok' \| 'failed' \| 'declined'`, `result?`, `title?`, `name?`, `input?`, `kind?`, `locations?`, `activity?: ToolActivityInput`, `agentId?` |
 | `diff` | `toolId?`, `path`, `change?`, `unified?` |
 | `subagent.started` | `agentId`, `parentToolId?`, `title?` |
 | `subagent.finished` | `agentId`, `status` |
@@ -186,8 +186,10 @@ This is the whole vocabulary a harness speaks (`AGENT_EVENT_TYPES` in `src/contr
 | `quota` | ONE billing window: `status`, `limitType?`, `windowSeconds?`, `usedPercent?` (0–100), `resetsAt?` (epoch ms) |
 | `raw` | `transport: string`, `payload` |
 
-`AGENT_EVENT_TYPES` is exported so a consumer (and the conformance suite) can
-check membership.
+`AGENT_EVENT_TYPES` is exported so a consumer (and wrapper fixture checks) can
+check membership. `AGENT_ID_EVENT_TYPES` is the canonical list of event kinds whose
+payload can carry `agentId`; `isAgentIdEventType(type)` and `carriesAgentId(event)`
+let transports stamp a child agent's owner without keeping a second list.
 
 Three of those events are **partial by design**, and all are folded rather than
 appended:
@@ -204,6 +206,37 @@ appended:
 - `compaction` is ONE story: a `started` frame, then a `completed` or `failed` one
   that lands on the same transcript block. A harness that never sends the closing
   frame leaves the block open, which is honest — the thread is still compacting.
+
+### Canonical tool activity
+
+`tool.call` and `tool.result` carry a harness-neutral `activity?: ToolActivityInput`
+alongside the legacy raw fields. The persisted `activity: ToolActivity` is:
+
+```
+{ operation, label?, subject?, facts?, changes?, content?, error?, nativeName? }
+```
+
+- **One normalization point.** Adapter wrappers map native tool names/kinds/inputs/
+  results through `ToolNormalizerSpec` from `@dirijen/harness-kit`; `normalizeToolEvent`
+  attaches the canonical activity while keeping `kind`, `title`, `input`, and `result`
+  for old clients and search. `@dirijen/exec` and `@dirijen/acp` run this automatically
+  from the wrapper's `tools` spec. Unknown tools still get `{ operation: kind | 'other',
+  subject, nativeName }`.
+- **Partial merge.** `mergeToolActivity(existing, patch)` (protocol) merges fields
+  field-wise across call/progress/result frames; an `other` fallback never erases a
+  more specific earlier operation. `nativeName` is for debugging/plugins only.
+- **Media is transient at the event boundary.** Image tool results use
+  `content: [{ type: 'media', media: { mediaType, data, name? } }]`, where `data` is
+  base64 or a `data:` URL. The runtime decodes, transcodes, cap-checks and
+  content-addresses the bytes under `<stateDir>/media`, replaces the entry with
+  `{ type: 'media', mediaId, mediaType, name?, width?, height?, bytes? }`, and redacts
+  inline binary blobs from raw `input`/`result`/`output` before the event reaches the
+  bus, SQLite log, SSE, or transcript projection. Persisted events/snapshots/exports
+  never contain inline base64. Conformance C19's shared validator
+  (`validateToolEventHygiene`, exported from `@dirijen/cli`) fails a
+  tool event containing inline media or a malformed media reference.
+- **Fallback is additive.** Old logs and third-party adapters without `activity` keep
+  rendering through the legacy presenter; no breaking flag is required.
 
 **Anything unmappable becomes `raw` — never dropped, never a crash.** That is C5,
 and it is why an unknown event is a normal occurrence rather than a bug.
@@ -244,8 +277,9 @@ export const exampleAdapter = defineAdapter({
 
 `defineAdapter` **stamps the contract version** and fills the capability/attention
 defaults (`tier: 'T2'`, `streaming: true`, `structured: false`, …), so an author
-writes only what makes their harness different. Authoring mistakes throw **at
-import time**, not at the first turn:
+writes only what makes their harness different. Authoring mistakes throw a typed
+`AdapterInvalidError` (`code: 'ADAPTER_INVALID'`, naming the field) **at import
+time**, not at the first turn:
 
 - `id` must be a lowercase slug (it is the binary name).
 - `run` and `probe` are required at runtime (and `auth` is required by TypeScript).
@@ -282,7 +316,8 @@ The port's hardest rule:
 
 `attention.structured === true` means a real request/response channel exists. When
 it is `false`, the adapter declares `onNoAnswer` and is pre-authorised or denied —
-conformance C11 enforces this.
+spec validation and conformance C11 enforce the declaration, and wrapper fixtures cover
+non-emission of `permission.request`.
 
 ```ts
 interface AttentionBinding {
@@ -290,7 +325,7 @@ interface AttentionBinding {
   interactive: boolean;            // is anyone able to answer? (human OR policy)
   onRequest?: (draft) => Promise<AttentionOutcome>;  // the intercept channel, when canAsk
   preAuthorize?: { allow: string[]; deny: string[] }; // native allow/deny, when policyBinding
-  onNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';  // never hang
+  onNoAnswer: OnNoAnswer;          // never hang
   timeoutMs?: number;
 }
 ```
@@ -314,9 +349,10 @@ against any adapter — spec or code. Checks that need a live harness report an
 honest `skip`, never a silent pass: *a green tick that never ran is worse than an
 honest gap.*
 
-`packages/cli/src/conformance/suite.ts` checks **C1**, **C8**, **C11** offline (and
-reports C2–C5/C9 as honest `skip`s pending a live harness run), while
-`packages/runtime/test/attention.test.ts` and wrapper fixture suites cover the rest:
+`packages/cli/src/conformance/suite.ts` checks **C1**, **C8**, **C11** and **C19** offline (and
+reports `C2–C5, C9` and the `C12–C18` attention group as honest `skip`s pending a live harness
+or the runtime suite), while `packages/runtime/test/attention.test.ts` and wrapper fixture suites
+cover the rest:
 
 | # | Check | Where it runs |
 |---|---|---|
@@ -329,11 +365,13 @@ reports C2–C5/C9 as honest `skip`s pending a live harness run), while
 | **C8** | the `auth` footer is present and well-formed | conformance offline ✅ |
 | C9 | a fixture replay produces **byte-identical** normalized output via `replayMapLine` | `packages/adapter-*/test/fixture-*.test.ts` |
 | C10 | `--permission ask` with no answerer **denies rather than hangs** | live runs |
-| **C11** | `structured === false` ⇒ a required `onNoAnswer` is declared, and it never emits `permission.request` | conformance offline ✅ |
-| C12–C17 | no-hang defaults, idempotency (`already_answered`), `stale_generation`, no self-answering, `cancelled ≠ rejected`, restart restores pending asks as expired | `packages/runtime/test/attention.test.ts` |
+| **C11** | `structured === false` ⇒ a required `onNoAnswer` is declared (non-emission of `permission.request` is covered by wrapper fixtures) | conformance offline ✅ |
+| C12–C18 | attention/lifecycle group: no-hang defaults (C12), `already_answered` (C13), `stale_generation` (C14), no self-answering (C15), `cancelled ≠ rejected` (C16), expiry (C17); reported as one skip group by the conformance runner | `packages/runtime/test/attention.test.ts` |
+| **C19** | tool events carry canonical activity and no inline base64 / malformed media reference (`validateToolEventHygiene`) | conformance offline ✅ |
 
-(Historical note: **C6** (`resumeArgv` shape) and **C18** (`--status-osc` / `status-osc.ts`)
-were removed from the contract when `resumeArgv` and OSC emission left the protocol.)
+(Historical note: **C6** (`resumeArgv` shape) and the original **C18** (`--status-osc` /
+`status-osc.ts`) were removed from the contract when `resumeArgv` and OSC emission left the
+protocol; the runner keeps the `C12–C18` group label for the attention skip.)
 
 **C9 is the anti-drift mechanism.** Record the harness's real output once, replay
 it forever. The recordings live **with each wrapper** (`packages/adapter-*/test/fixtures/`)
@@ -351,10 +389,10 @@ protocol, runtime, platform, or `@dirijen/exec`. That is not a promise, it is th
 |---|---|
 | **`packages/exec/test/agnostic.test.ts` A** | A harness with a *different envelope* (`kind` not `type`, nested `body`), a *different resume flag* (`--continue-with`), and *JSON-encoded stdin* runs correctly, declared **only** in the spec. |
 | **`packages/exec/test/agnostic.test.ts` E** | A hand-written `AgentAdapter` (T2) registers and runs with no spec, producing the **same** normalized transcript. |
-| **`packages/exec/test/agnostic.test.ts` C** | No code under `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`, or `packages/runtime/test/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. |
-| **`packages/exec/test/agnostic.test.ts` C1** | Not even a **comment** in those 7 directories may name a harness. |
+| **`packages/exec/test/agnostic.test.ts` C** | No code under `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`, `packages/coordination/src/`, `packages/acp/src/`, `packages/harness-kit/src/`, `packages/protocol/test/`, or `packages/runtime/test/` may name a harness. Walks the **TypeScript AST**, so identifiers (`isClaude`), template parts and folded concatenation (`'cla' + 'ude'`) are caught. |
+| **`packages/exec/test/agnostic.test.ts` C1** | Not even a **comment** in those 8 directories may name a harness. |
 | **`packages/protocol/test/purity.test.ts`** | `protocol/src/` has no `node:*`/`bun:*`/package imports, no side-effect globals, no stateful classes outside `errors.ts`, and no `EventEmitter`/`any` in `contract/`; it typechecks with `"types": []`. |
-| **`packages/runtime/test/boundaries.test.ts`** | The runtime never imports wrappers or `@dirijen/exec` / `@dirijen/acp` / `@dirijen/cli`; the protocol has zero dependencies, `platform` depends only on `@dirijen/protocol`, `runtime` depends only on `@dirijen/protocol` + `@dirijen/platform`, and wrappers/toolkits never depend on or import `@dirijen/runtime` in `src/`. |
+| **`packages/runtime/test/boundaries.test.ts`** | The runtime never imports wrappers or `@dirijen/exec` / `@dirijen/acp` / `@dirijen/cli`; the protocol has zero dependencies, `platform` depends on `@dirijen/protocol` at the workspace level (and lazy `@napi-rs/canvas` for image transcoding), `runtime` depends on `@dirijen/protocol` + `@dirijen/platform` (plus `effect`/`valibot`), and wrappers/toolkits never depend on or import `@dirijen/runtime` in `src/`. |
 | **`packages/runtime/test/third-party-adapter.test.ts`** | An adapter in a **separate package** imports only `@dirijen/protocol/adapter` and runs unchanged. |
 
 Audited result:
@@ -365,7 +403,7 @@ hardcoded CLI flags in generic code:  (none)
 ```
 
 All of `packages/protocol/src/`, `packages/runtime/src/`, `packages/exec/src/`,
-`packages/coordination/src/`, `packages/acp/src/`, `packages/protocol/test/`,
+`packages/coordination/src/`, `packages/acp/src/`, `packages/harness-kit/src/`, `packages/protocol/test/`,
 and `packages/runtime/test/` is generic. A harness name
 may appear **only** in its wrapper's package.
 

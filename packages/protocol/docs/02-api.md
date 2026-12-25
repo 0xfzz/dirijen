@@ -10,14 +10,15 @@ import { createDirijen } from '@dirijen/runtime';            // the engine
 import type { Session, Message, AttentionRequest } from '@dirijen/protocol';
 ```
 
-The package exports two entrypoints (listed alongside the companion runtime and platform packages):
+The package exports three entrypoints (listed alongside the companion runtime and platform packages):
 
 | Import | For | Contents |
 |---|---|---|
-| `@dirijen/protocol` | clients | all consumer types (`Dirijen`, `Session`, …), `AGENT_EVENT_TYPES`, `ATTENTION_KINDS`, `CONTRACT_VERSION`, `isCommandName`, `validCommands`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId`, branded-id guards, typed errors |
-| `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter`, `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, the adapter contract types (except `api.ts`), the `AdapterCtx` interface, typed errors, `PERMISSION_MODE_IDS` |
-| `@dirijen/platform` | hosts & wrappers | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase` |
-| `@dirijen/runtime` | hosts | `createDirijen`, `createDirijenReadOnly`, `project`, `redactSecrets`/`REDACTED`, `DirijenRuntimeOptions`, plus `@dirijen/platform` re-exports |
+| `@dirijen/protocol` | clients | all consumer types (`Dirijen`, `Session`, `FileSystem`, …), `AGENT_EVENT_TYPES`, `AGENT_ID_EVENT_TYPES`, `ATTENTION_KINDS`, `ON_NO_ANSWER_VALUES`, `CONTRACT_VERSION`, `TOOL_OPERATIONS`, `ToolActivity`/`ToolContent`/`ToolMediaRef`, `isCommandName`, `validCommands`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `mergeToolActivity`, `carriesAgentId`/`isAgentIdEventType`, `parseMcpToolName`/`formatMcpToolName`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId`, branded-id guards, typed errors, canonical pure helpers (`isRecord`, `parseJson`, `escapeRegex`, `fnv1a32`/`fnv1a32Hex`) |
+| `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter`, `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, `withSyncedPwd`, the adapter contract types (except `api.ts`), the `AdapterCtx` interface + canonical `FileSystem` port, `FetchLike`, typed errors (`DirijenError`, `AdapterInvalidError`, `ModelError`), `PERMISSION_MODE_IDS`, canonical pure helpers |
+| `@dirijen/protocol/prompt-block` | browser-safe consumers | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports (`@dirijen/runtime/prompt-block` is a compatibility re-export) |
+| `@dirijen/platform` | hosts & wrappers | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`, `MediaStorePort`/`createStateMediaStore`, JSON/git/workspace-fs helpers |
+| `@dirijen/runtime` | hosts | `createDirijen`, `createDirijenReadOnly`, `project`, `redactSecrets`/`REDACTED`, `ingestToolEvent`, `mediaIdsFromStreamItem`, compiled-view helpers, `DirijenRuntimeOptions`, plus `@dirijen/platform` and `@dirijen/protocol/prompt-block` re-exports |
 
 (`defineExecAdapter`, `replayMapLine`, and `get`/`str`/`num`/`obj` live in `@dirijen/exec`; `runOnce` and the `dirijen` CLI live in `@dirijen/cli`.)
 
@@ -51,7 +52,7 @@ const dirijen = await createDirijen({
 | Option | Default | Meaning |
 |---|---|---|
 | `adapters` | `[]` | Constructed `AgentAdapter`s (from `@dirijen/exec`'s `defineExecAdapter`, `@dirijen/acp`'s `defineAcpAdapter`, or `@dirijen/protocol/adapter`'s `defineAdapter`). |
-| `stateDir` | `<cwd>/.dirijen` | Where state and the log persist (overridable via `DIRIJEN_STATE_DIR`). **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
+| `stateDir` | `<home>/.dirijen` | Where state and the log persist (`DIRIJEN_STATE_DIR` overrides it and resolves relative to `cwd`; see `@dirijen/platform`'s `resolveStateDir`). **One runtime per `stateDir`** — see [07](./07-operations.md#2-persistence-and-locking). |
 | `interactive` | `false` | **The honest switch.** `false` = nobody is reading: unanswered attention resolves at once via `onNoAnswer`. A UI sets `true`. |
 | `strict` | `true` | Illegal lifecycle transitions throw (dev) instead of logging (prod). |
 | `onNoAnswer` | `deny` | Default no-answer policy when a session does not set one. |
@@ -114,8 +115,9 @@ claude.permissions.modes.map((m) => m.id);   // ['ask', 'accept-edits', 'plan', 
 free text rather than inventing a vocabulary; core passes an unknown value through
 unvalidated. The canonical ids live in one place (`ask`, `accept-edits`, `plan`,
 `bypass`); a mode an adapter declares that we never anticipated is kept and named by
-its id. `agy` and `opencode` report `[]` on purpose: neither has a mode our transport
-can actually set, and advertising one would be a promise that fails at launch.
+its id. An adapter with no mode its transport can actually set reports `[]`, and each
+wrapper's own spec declares its real mode mapping (for example `agy` and `opencode`
+map `session/set_mode`).
 
 ---
 
@@ -248,6 +250,20 @@ whose `status` moves `pending → in_progress → ok | failed | declined`), `dif
 `subagent`, `task`, `compaction`, `notice`, `retry`, `attention`, `plan`, `usage`,
 `error`. A tool call is **one** block whose status changes — that is the difference
 between a readable thread and a dump.
+
+`tool_call` blocks may carry the optional canonical `activity?: ToolActivity` (also
+exported from `@dirijen/protocol`): `{ operation, label?, subject?, facts?, changes?,
+content?, error?, nativeName? }`. `operation` is one of `read | write | edit | delete |
+move | list | search | shell | fetch | web_search | plan | question | agent | media | mcp
+| other`. Persisted media inside `content` is always a reference (`ToolMediaRef`:
+`mediaId`, `mediaType`, `name?`, `width?`, `height?`, `bytes?`) — never inline base64
+or a data URL. `mergeToolActivity(existing, patch)` merges partial events field-wise:
+earlier facts/changes/content survive and a repeated fact label, file change, or
+media id supersedes the previous entry in place. `parseMcpToolName` /
+`formatMcpToolName` derive a human `server / tool` label from raw
+`mcp__<server>__<tool>` or `mcp:<server>:<tool>` identifiers without a fixed
+server/tool list. Old snapshots without `activity`
+still decode; clients fall back to legacy heuristics until re-normalized.
 
 ---
 
@@ -404,7 +420,7 @@ catch (e) { if (e.code === 'MODEL_UNKNOWN') console.log(e.message); }
 Core opens no listeners and ships no CLI. Those consumers live in dedicated
 workspace packages built on `@dirijen/protocol`:
 
-- **`@dirijen/cli`** (`packages/cli`): `runOnce(opts)`, `runConformance()`, and the
+- **`@dirijen/cli`** (`packages/cli`): `runOnce(opts)`, `runConformance(dirijen, adapterId)`, and the
   `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `recall`, `read`,
   `skills install`, `attention`, `answer`, `agent`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
   or `DIRIJEN_ADAPTERS=<module>,<module>`.

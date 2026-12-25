@@ -1,14 +1,17 @@
 /**
  * DIRECT — exercises the pure contract surface in `@dirijen/protocol`:
- * ids guards/constructors, typed errors and helpers, permission vocabulary,
- * attention/commands/events vocabularies, MCP status merge, contract version,
- * `defineAdapter` defaults/validation and launch-env normalization/folding.
+ * ids guards/constructors, typed errors and helpers, canonical pure helpers,
+ * permission/attention/commands/events vocabularies, canonical agentId event
+ * types, MCP status merge, contract version, `defineAdapter` defaults/validation
+ * (typed `AdapterInvalidError`), launch-env normalization/folding and
+ * receiver-preserving wrapper calls, and `withSyncedPwd` env construction.
  *
  * @covers packages/protocol/src/adapter.ts
  * @covers packages/protocol/src/errors.ts
  * @covers packages/protocol/src/ids.ts
  * @covers packages/protocol/src/index.ts
  * @covers packages/protocol/src/permissions.ts
+ * @covers packages/protocol/src/pure.ts
  * @covers packages/protocol/src/contract/adapter.ts
  * @covers packages/protocol/src/contract/api.ts
  * @covers packages/protocol/src/contract/attention.ts
@@ -19,6 +22,7 @@
  * @covers packages/protocol/src/contract/integrations.ts
  * @covers packages/protocol/src/contract/mcp.ts
  * @covers packages/protocol/src/contract/message.ts
+ * @covers packages/protocol/src/contract/primitives.ts
  * @covers packages/protocol/src/contract/recall.ts
  * @covers packages/protocol/src/contract/version.ts
  *
@@ -39,7 +43,9 @@ import {
   AdapterInvalidError,
   AdapterNotFoundError,
   AGENT_EVENT_TYPES,
+  AGENT_ID_EVENT_TYPES,
   type AgentAdapter,
+  type AgentEvent,
   ATTENTION_KINDS,
   ATTENTION_OPTION_KINDS,
   ATTENTION_OUTCOMES,
@@ -48,11 +54,16 @@ import {
   assertNever,
   CONTRACT_VERSION,
   ContractMismatchError,
+  carriesAgentId,
   DirijenError,
   errorMessage,
+  escapeRegex,
+  fnv1a32,
+  fnv1a32Hex,
   InvalidStateError,
   isAdapterId,
   isAgentId,
+  isAgentIdEventType,
   isCommandName,
   isRecord,
   isReportedState,
@@ -64,7 +75,9 @@ import {
   ModelError,
   mergeMcpStatus,
   never,
+  ON_NO_ANSWER_VALUES,
   PolicyRequiredError,
+  parseJson,
   SessionNotFoundError,
   StateLockedError,
   TOOL_KINDS,
@@ -72,6 +85,7 @@ import {
   toDirijenEvent,
   toError,
   validCommands,
+  withSyncedPwd,
 } from '../src/index.ts';
 
 type Probe =
@@ -84,7 +98,8 @@ type Probe =
   | 'mcp_merge'
   | 'adapter_defaults'
   | 'adapter_invalid'
-  | 'launch_env';
+  | 'launch_env'
+  | 'pure_helpers';
 
 let probe: Probe = 'ids_valid';
 
@@ -231,6 +246,8 @@ export const attentionVocabularyIsCanonical = () => {
   if (toAttentionOptionKind('unknown') !== 'other') return false;
   if (toAttentionOptionKind(undefined) !== 'other') return false;
   if (toAttentionOptionKind(12) !== 'other') return false;
+  if (!sameList(ON_NO_ANSWER_VALUES, ['deny', 'cancel', 'defer', 'allow_once'])) return false;
+  if (!unique(ON_NO_ANSWER_VALUES)) return false;
   return true;
 };
 
@@ -273,6 +290,28 @@ export const eventVocabularyAndStreamProjection = () => {
   ]) {
     if (!(AGENT_EVENT_TYPES as readonly string[]).includes(required)) return false;
   }
+  if (!unique(AGENT_ID_EVENT_TYPES)) return false;
+  if (
+    !sameList(AGENT_ID_EVENT_TYPES, [
+      'text.delta',
+      'thinking.delta',
+      'tool.call',
+      'tool.progress',
+      'tool.result',
+      'diff',
+      'task.started',
+      'subagent.started',
+      'subagent.finished',
+    ])
+  ) {
+    return false;
+  }
+  for (const type of AGENT_ID_EVENT_TYPES) {
+    if (!isAgentIdEventType(type)) return false;
+    if (!carriesAgentId({ type } as AgentEvent)) return false;
+  }
+  if (isAgentIdEventType('turn.completed') || isAgentIdEventType('session.created')) return false;
+  if (carriesAgentId({ type: 'turn.started' } as AgentEvent)) return false;
   const runtimeItem = {
     stream: 'runtime' as const,
     seq: 1,
@@ -393,8 +432,8 @@ export const adapterDefaultsAndValidationHold = () => {
     let threw = false;
     try {
       defineAdapter(bad as never);
-    } catch {
-      threw = true;
+    } catch (error) {
+      threw = error instanceof AdapterInvalidError && error.code === 'ADAPTER_INVALID';
     }
     if (!threw) return false;
   }
@@ -427,5 +466,44 @@ export const launchEnvNormalizationAndFoldHold = () => {
   (folded.probe as (env?: Record<string, string>) => unknown)({ X: 'caller', Z: 'caller' });
   if (box.env === undefined) return false;
   if (box.env['X'] !== 'adapter' || box.env['Y'] !== '2' || box.env['Z'] !== 'caller') return false;
+
+  if (withSyncedPwd(undefined, undefined) !== undefined) return false;
+  const staleEnv = { KEEP: '1', PWD: '/old' };
+  if (withSyncedPwd(staleEnv, '') !== staleEnv) return false;
+  const synced = withSyncedPwd(staleEnv, '/workspace');
+  if (synced === undefined || synced['KEEP'] !== '1' || synced['PWD'] !== '/workspace') return false;
+  if (staleEnv['PWD'] !== '/old') return false;
+
+  const receivers: Array<unknown> = [];
+  const methodAdapter = {
+    ...baseAdapter(),
+    probe: function (this: unknown, _env?: Record<string, string>) {
+      receivers.push(this);
+      return { installed: true };
+    },
+    models: function (this: unknown, _env?: Record<string, string>) {
+      receivers.push(this);
+      return [] as never;
+    },
+  } as unknown as AgentAdapter;
+  const wrappedMethod = withLaunchEnv(methodAdapter, { M: '1' });
+  void wrappedMethod.probe({ A: 'caller' });
+  void wrappedMethod.models?.({ A: 'caller' });
+  if (receivers.length !== 2) return false;
+  if (receivers[0] !== methodAdapter || receivers[1] !== methodAdapter) return false;
+  return true;
+};
+
+export const canonicalPureHelpersHold = () => {
+  if (probe !== 'pure_helpers') return true;
+  if (!isRecord({ a: 1 }) || isRecord(null) || isRecord([]) || isRecord('a')) return false;
+  const parsed = parseJson('{"a":1}');
+  if (!isRecord(parsed) || parsed['a'] !== 1) return false;
+  if (parseJson('{bad') !== undefined || parseJson(42) !== undefined) return false;
+  if (parseJson('null') !== null) return false;
+  if (escapeRegex('a.b*c?') !== 'a\\.b\\*c\\?') return false;
+  if (fnv1a32('') !== 0x811c9dc5 || fnv1a32('a') !== 0xe40c292c) return false;
+  if (fnv1a32('foobar') !== 0xbf9cf968 || fnv1a32Hex('foobar') !== 'bf9cf968') return false;
+  if (fnv1a32Hex('') !== '811c9dc5') return false;
   return true;
 };
