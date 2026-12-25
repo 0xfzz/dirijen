@@ -19,9 +19,10 @@
  * Properties: raw `{tag, harnessName, label, timeoutMs}` control failures map
  * to the exact public timeout/refused messages; non-matching/unknown failure
  * tags are not misreported; representative exec-spec fixtures satisfy the
- * required launch/rules/session/control/arg contracts (compile-time `satisfies`
- * checks); barrel exports retain the documented names indirectly through the
- * models listed above.
+ * required launch/rules/session/control/arg contracts plus optional
+ * `controlTimeoutMs`/`limits` fields (compile-time `satisfies` checks); barrel
+ * exports retain the documented names indirectly through the models listed
+ * above.
  * Exclusions: runtime Effect error-class construction/tagging internals,
  * TypeScript type identity beyond representative fixtures, module loader.
  *
@@ -94,6 +95,8 @@ const minimalSpec: ExecAdapterSpec = {
   auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
   launch: launchFixture,
   rules: [ruleFixture],
+  controlTimeoutMs: 10_000,
+  limits: { transport: { killGraceMs: 2_000, lineCleanupTimeoutMs: 50 } },
 };
 const aliasSpec: AdapterSpec = minimalSpec;
 
@@ -122,7 +125,13 @@ export const execContractHold = () => {
     return publicFailureMessage({ _tag: 'Other' } as unknown as ExecControlFailure) === 'unexpected';
   }
   if (scenario === 'spec_minimal_fixture') {
-    return aliasSpec.launch.argv[0] === 'tool' && aliasSpec.rules.length === 1 && minimalSpec.id === 'demo';
+    return (
+      aliasSpec.launch.argv[0] === 'tool' &&
+      aliasSpec.rules.length === 1 &&
+      minimalSpec.id === 'demo' &&
+      minimalSpec.controlTimeoutMs === 10_000 &&
+      minimalSpec.limits?.transport?.killGraceMs === 2_000
+    );
   }
   if (scenario === 'spec_arg_variants') {
     return (

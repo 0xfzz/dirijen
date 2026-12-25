@@ -22,6 +22,7 @@ import type {
   PermissionsSpec,
   ProbeAuthSpec,
   ProbeSpec,
+  ToolNormalizerSpec,
 } from '@dirijen/harness-kit';
 import type { AgentEventType, Command, McpServerStatus, QuotaWindow, Usage } from '@dirijen/protocol/adapter';
 
@@ -38,6 +39,7 @@ export type {
   PermissionsSpec,
   ProbeAuthSpec,
   ProbeSpec,
+  ToolNormalizerSpec,
 };
 
 /** A launch flag: `--flag value`, a bare literal, repeated per element, or stdin. */
@@ -182,6 +184,8 @@ export interface ExecAdapterSpec extends BaseSpec {
   launch: LaunchSpec;
   /** The mapping rules, in order. This is the part that used to be `stream.map`. */
   rules: StreamRule[];
+  /** Override the control-request reply timeout (ms). Default 10000. */
+  controlTimeoutMs?: number;
   /**
    * Encode the prompt as a stdin frame, when the prompt goes over
    * `launch.prompt.via: 'stdin'` and `format: 'json'`.

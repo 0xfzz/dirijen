@@ -6,6 +6,7 @@
  * compiled per turn so each turn carries its own attention binding.
  */
 import { isRecord } from '@dirijen/harness-kit';
+import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import {
   type AdapterCtx,
   type AgentEvent,
@@ -19,14 +20,22 @@ import { type ExecControlFailure, ExecControlRefusedError, ExecControlTimeoutErr
 import type { ExecAdapterSpec, Line } from '../spec.ts';
 import { type ExecProcess, openExecProcess } from '../transport/exec-process.ts';
 import { safeMapLine } from '../transport/spawn-exec.ts';
-import { buildLaunch, compileRules, mcpServerConfig, removeStagedFiles, stageJsonFile } from './common.ts';
+import {
+  buildLaunch,
+  compileRulesForSpec,
+  mcpServerConfig,
+  removeStagedFiles,
+  stageJsonFile,
+} from './common.ts';
 
 /** How long a control request waits for its answer before the operation fails. */
-const CONTROL_REPLY_MS = 10_000;
+export const DEFAULT_CONTROL_REPLY_MS = 10_000;
 
 export interface OpenExecSessionOptions {
   /** Override how long control requests (`setModel`, `setMode`) wait for a reply. */
   controlTimeoutMs?: number;
+  /** Optional grace period forwarded to ctx.spawn tree termination. */
+  killGraceMs?: number;
 }
 
 export async function openExecSession(
@@ -68,6 +77,7 @@ export async function openExecSession(
             argv: built.argv,
             cwd: launch.cwd,
             ...(launch.env !== undefined ? { env: launch.env } : {}),
+            ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
             onStderr: (line) => ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
           }),
         ),
@@ -86,7 +96,7 @@ export async function openExecSession(
     return `dirijen-${spec.id}-${requestSeq}`;
   };
   const reply = (data: string): void => process.write(data);
-  const controlTimeoutMs = opts.controlTimeoutMs ?? CONTROL_REPLY_MS;
+  const controlTimeoutMs = resolveTimeoutMs(opts.controlTimeoutMs, DEFAULT_CONTROL_REPLY_MS);
 
   // Share one in-flight `process.next()` promise so a timed-out `control()` race
   // never leaves a competing `lines.next()` waiter behind.
@@ -173,17 +183,10 @@ export async function openExecSession(
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       const resume = turn.resume ?? nativeId ?? undefined;
-      const mapLine = compileRules(spec.rules, {
-        format: 'ndjson',
-        structured: spec.attention?.structured === true,
+      const mapLine = compileRulesForSpec(spec, {
         attention: turn.attention,
         cwd: turn.cwd,
         ...(resume !== undefined ? { resume } : {}),
-        ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
-        ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
-        ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
-        ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
-        ...(spec.control !== undefined ? { control: spec.control } : {}),
       });
       process.write(JSON.stringify(frames.turnFrame(turn.prompt)));
 

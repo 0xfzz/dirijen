@@ -1,5 +1,5 @@
 /** The stdio attention convention and the line -> event rule engine. Pure and replayable. */
-import { isRecord } from '@dirijen/harness-kit';
+import { isRecord, normalizeToolEvent, type ToolNormalizerSpec } from '@dirijen/harness-kit';
 import {
   AGENT_EVENT_TYPES,
   type AgentEvent,
@@ -16,7 +16,7 @@ import {
   type Usage,
   validCommands,
 } from '@dirijen/protocol/adapter';
-import type { ControlSpec, Line, StreamRule } from '../../spec.ts';
+import type { ControlSpec, ExecAdapterSpec, Line, StreamRule } from '../../spec.ts';
 
 function parseQuestions(raw: unknown): Question[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -91,6 +91,39 @@ export function draftFromLine(payload: Record<string, unknown>): AttentionReques
 
 // --- mapping ----------------------------------------------------------------
 
+export interface CompileRulesTurnOptions {
+  attention: RunOptions['attention'];
+  cwd?: string;
+  resume?: string;
+}
+
+/**
+ * Compile one spec's rules with its declared framing, attention mode, and
+ * side-band hooks.
+ *
+ * Every exec path (one-shot `run`, long-lived session `send`, and offline
+ * `replayMapLine`) goes through this single wiring function so format and
+ * side-band behavior cannot drift between them.
+ */
+export function compileRulesForSpec(
+  spec: ExecAdapterSpec,
+  turn: CompileRulesTurnOptions,
+): (line: string, reply?: (data: string) => void) => Promise<AgentEvent[]> {
+  return compileRules(spec.rules, {
+    format: spec.streamFormat ?? 'ndjson',
+    structured: spec.attention?.structured === true,
+    attention: turn.attention,
+    ...(turn.cwd !== undefined ? { cwd: turn.cwd } : {}),
+    ...(turn.resume !== undefined ? { resume: turn.resume } : {}),
+    ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
+    ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
+    ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
+    ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
+    ...(spec.control !== undefined ? { control: spec.control } : {}),
+    ...(spec.tools !== undefined ? { tools: spec.tools } : {}),
+  });
+}
+
 /** Build the per-line mapper. Pure: no process, no filesystem, replayable. */
 export function compileRules(
   rules: StreamRule[],
@@ -130,6 +163,8 @@ export function compileRules(
      * vocabulary lives in the spec; this layer only knows a frame may be an ask.
      */
     control?: ControlSpec;
+    /** Canonical tool-activity mapping supplied by the adapter spec. */
+    tools?: ToolNormalizerSpec;
   },
 ): (line: string, reply?: (data: string) => void) => Promise<AgentEvent[]> {
   const state = { sessionId: opts.resume, cwd: opts.cwd, announced: false };
@@ -256,7 +291,8 @@ export function compileRules(
       if (typeof eventType !== 'string' || !(AGENT_EVENT_TYPES as readonly string[]).includes(eventType)) {
         return [{ type: 'raw', transport: 'exec', payload }, ...sidebandEvents(payload)];
       }
-      return [event as AgentEvent, ...sidebandEvents(payload)];
+      const normalized = normalizeToolEvent(event as AgentEvent, opts.tools);
+      return [normalized, ...sidebandEvents(payload)];
     }
 
     // Never drop, never crash.

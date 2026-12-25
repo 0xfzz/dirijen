@@ -1,20 +1,23 @@
 /**
  * MODELED — mirrors the `replayMapLine` / `REPLAY_ATTENTION` seam in
  * `packages/exec/src/adapters/replay.ts`: replay compiles the exact runtime
- * rule engine with a non-interactive attention binding (`canAsk: false`,
- * `interactive: false`, `onNoAnswer: deny`), forwards optional cwd/resume and
- * side-band callbacks (commands/mcp/usage/quota/control), defaults NDJSON vs
- * text stream format, and returns a line mapper that forwards replies to
- * `onReply`. The module imports `./common.ts` -> `@dirijen/harness-kit` whose
- * Node/platform dependencies TLA-ts cannot load, so the wiring is replicated.
+ * rule engine through the shared `compileRulesForSpec` wiring with a
+ * non-interactive attention binding (`canAsk: false`, `interactive: false`,
+ * `onNoAnswer: deny`), forwards optional cwd/resume and side-band callbacks
+ * (commands/mcp/usage/quota/control/tools), defaults NDJSON vs text stream
+ * format, and returns a line mapper that forwards replies to `onReply`. The
+ * module imports `./common.ts` -> `@dirijen/harness-kit` whose Node/platform
+ * dependencies TLA-ts cannot load, so the wiring is replicated.
  *
  * State: `scenario` selects one representative replay configuration/event.
  * Bounds: literal scenario enum; fixed line/spec fixtures.
  * No constraints or symmetry reductions.
  * Properties: `REPLAY_ATTENTION` can never ask, is non-interactive, and denies
- * when nobody answers; replay passes `spec.streamFormat ?? 'ndjson'` and
- * `structured: spec.attention?.structured === true`; optional callbacks and
- * cwd/resume are omitted when undefined and forwarded verbatim when present;
+ * when nobody answers; replay uses the shared spec-wiring mirror (same
+ * `streamFormat ?? 'ndjson'`, structured flag from attention, and undefined
+ * hooks omitted / present hooks forwarded including tools) and text framing
+ * emits `text.delta`; optional callbacks and cwd/resume are omitted when
+ * undefined and forwarded verbatim when present;
  * non-structured permission asks become `raw`; control asks still encode a
  * reply through `onReply`; drops emit only side-band events; unparseable lines
  * become `raw` even with side-band callbacks.
@@ -55,6 +58,7 @@ interface ReplaySpec {
   usage?: boolean;
   quota?: boolean;
   control?: { ask: boolean; reply: (outcome: string) => unknown };
+  tools?: boolean;
 }
 
 interface CompileOpts {
@@ -68,9 +72,10 @@ interface CompileOpts {
   usage?: boolean;
   quota?: boolean;
   control?: { ask: boolean; reply: (outcome: string) => unknown };
+  tools?: boolean;
 }
 
-const compileOptsMirror = (spec: ReplaySpec, opts: { cwd?: string; resume?: string }): CompileOpts => ({
+const compileForSpecMirror = (spec: ReplaySpec, opts: { cwd?: string; resume?: string }): CompileOpts => ({
   format: spec.streamFormat ?? 'ndjson',
   structured: spec.attention?.structured === true,
   attention: REPLAY_ATTENTION,
@@ -81,6 +86,7 @@ const compileOptsMirror = (spec: ReplaySpec, opts: { cwd?: string; resume?: stri
   ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
   ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
   ...(spec.control !== undefined ? { control: spec.control } : {}),
+  ...(spec.tools !== undefined ? { tools: spec.tools } : {}),
 });
 
 const sideband = (spec: ReplaySpec, payload: Record<string, unknown>): Array<Record<string, unknown>> => {
@@ -98,7 +104,7 @@ const mapReplayMirror = (
   line: string,
   replies: string[],
 ): Array<Record<string, unknown>> => {
-  const compile = compileOptsMirror(spec, opts);
+  const compile = compileForSpecMirror(spec, opts);
   if (compile.format === 'text') return line.trim() ? [{ type: 'text.delta', text: line }] : [];
   let payload: unknown;
   try {
@@ -135,28 +141,34 @@ export const replayRulesHold = () => {
     );
   }
   if (scenario === 'format_default_ndjson') {
-    const c = compileOptsMirror({}, {});
+    const c = compileForSpecMirror({}, {});
     return c.format === 'ndjson' && c.structured === false && c.cwd === undefined && c.resume === undefined;
   }
   if (scenario === 'format_text') {
-    const c = compileOptsMirror({ streamFormat: 'text' }, {});
-    return c.format === 'text';
+    const c = compileForSpecMirror({ streamFormat: 'text' }, {});
+    const events = mapReplayMirror({ streamFormat: 'text' }, {}, 'plain words', []);
+    return (
+      c.format === 'text' &&
+      events.length === 1 &&
+      events[0]?.['type'] === 'text.delta' &&
+      events[0]?.['text'] === 'plain words'
+    );
   }
   if (scenario === 'structured_flag_from_attention') {
     return (
-      compileOptsMirror({ attention: { structured: true } }, {}).structured === true &&
-      compileOptsMirror({ attention: { structured: false } }, {}).structured === false &&
-      compileOptsMirror({ attention: {} }, {}).structured === false
+      compileForSpecMirror({ attention: { structured: true } }, {}).structured === true &&
+      compileForSpecMirror({ attention: { structured: false } }, {}).structured === false &&
+      compileForSpecMirror({ attention: {} }, {}).structured === false
     );
   }
   if (scenario === 'options_omitted') {
-    const c = compileOptsMirror({}, {});
-    return !('cwd' in c) && !('resume' in c) && !('commands' in c) && !('control' in c);
+    const c = compileForSpecMirror({}, {});
+    return !('cwd' in c) && !('resume' in c) && !('commands' in c) && !('control' in c) && !('tools' in c);
   }
   if (scenario === 'options_forwarded') {
     const reply = (outcome: string) => ({ reply: outcome });
-    const c = compileOptsMirror(
-      { commands: true, mcp: true, usage: true, quota: true, control: { ask: true, reply } },
+    const c = compileForSpecMirror(
+      { commands: true, mcp: true, usage: true, quota: true, control: { ask: true, reply }, tools: true },
       { cwd: '/workspace', resume: 'r1' },
     );
     return (
@@ -167,7 +179,8 @@ export const replayRulesHold = () => {
       c.usage === true &&
       c.quota === true &&
       c.control?.ask === true &&
-      c.control.reply('rejected') !== undefined
+      c.control.reply('rejected') !== undefined &&
+      c.tools === true
     );
   }
   if (scenario === 'permission_ask_unstructured_raw') {

@@ -2,10 +2,12 @@
  * MODELED — mirrors the exec adapter builder and one-shot lifecycle in
  * `packages/exec/src/adapters/exec.ts` (`defineExecAdapter`):
  * `validateSpec` + `checkRules` ordering, `selectModel` capability gating,
- * staged MCP/output-schema temp files and their `finally` cleanup on success
- * and failure, launch construction, rule compilation wiring (format,
- * structured attention, commands/mcp/usage/quota/control), `runExec` forwarding,
- * optional long-lived `openSession` wiring, and passthrough of native
+ * neutral adapter assembly delegated to harness-kit's `assembleAdapter` (tier
+ * default T1, metadata/attention/permission modes/effort/models/login/probe and
+ * optional hooks), shared `compileRulesForSpec` streamFormat/structured/side-band
+ * wiring, staged MCP/output-schema temp files and their `finally` cleanup on
+ * success and failure, launch construction, `runExec` forwarding, optional
+ * long-lived `openSession` wiring, and passthrough of native
  * session/history/MCP/command/integration hooks. The module imports the
  * platform/harness-kit/protocol runtime whose Node/Effect dependencies TLA-ts
  * cannot load, so the builder and cleanup sequence are abstracted here.
@@ -19,13 +21,17 @@
  * MCP JSON only when `mcpConfig.file === 'json'` and servers are present, and
  * output schema JSON only when `outputSchema.file === 'json'` and schema is
  * defined; staged files are removed on normal completion and when staging the
- * second payload, launch building, rule compilation, or `runExec` throws; open
- * sessions exist only when `spec.session` is declared and forward the spec to
+ * second payload, launch building, rule compilation, or `runExec` throws;
+ * `run()` compiles rules with `spec.streamFormat ?? 'ndjson'`, structured
+ * attention from `spec.attention`, and only present side-band/tool hooks and
+ * transport limits; open sessions exist only when `spec.session` is declared
+ * and forward the spec's `controlTimeoutMs` and transport kill grace to
  * `openExecSession`; native/hook surfaces are included only when declared;
  * default tier is `T1` and explicit tier is preserved.
  * Exclusions: real `AdapterCtx`/process/FS I/O, `validateSpec` internals
- * (harness-kit model), `checkRules`/`compileRules` decision details
- * (`validate.tla.ts`, `compile-rules.tla.ts`), `buildLaunch` argv details
+ * (harness-kit model), `assembleAdapter` internals, `checkRules`/`compileRules`
+ * decision details (`validate.tla.ts`, `compile-rules.tla.ts`), unified spec
+ * wiring internals (`compile-rules.tla.ts`), `buildLaunch` argv details
  * (`launch.tla.ts`), Effect runtime, registration in core.
  *
  * @covers packages/exec/src/adapters/exec.ts
@@ -48,6 +54,11 @@ type Scenario =
   | 'run_compile_throw_cleans_staged'
   | 'run_exec_throw_cleans_staged'
   | 'run_forwards_options_and_callbacks'
+  | 'run_format_default_ndjson'
+  | 'run_format_text_from_spec'
+  | 'run_structured_from_attention'
+  | 'run_sideband_and_tools_forwarded'
+  | 'run_transport_and_control_limits'
   | 'open_session_declared'
   | 'open_session_absent'
   | 'hooks_passthrough_declared'
@@ -59,12 +70,24 @@ export const chooseScenario = (next: Scenario) => {
   scenario = next;
 };
 
+interface CompiledMirror {
+  format: 'ndjson' | 'text';
+  structured: boolean;
+  commands?: boolean;
+  mcp?: boolean;
+  usage?: boolean;
+  quota?: boolean;
+  control?: boolean;
+  tools?: boolean;
+}
+
 interface StepResult {
   built: boolean;
   cleanupCalls: string[];
   stagedWrites: string[];
   openedSession: boolean;
   runArgs: Record<string, unknown> | null;
+  compiled: CompiledMirror | null;
   adapter: Record<string, unknown>;
 }
 
@@ -84,6 +107,12 @@ const buildAdapterMirror = (
     failRun?: boolean;
     session?: boolean;
     hooks?: boolean;
+    streamFormat?: 'ndjson' | 'text';
+    attentionStructured?: boolean;
+    sideband?: 'all' | 'none';
+    controlTimeoutMs?: number;
+    killGraceMs?: number;
+    lineCleanupTimeoutMs?: number;
   },
   runMode: 'ok' | 'compile_throw' | 'exec_throw' = 'ok',
 ): StepResult => {
@@ -93,6 +122,7 @@ const buildAdapterMirror = (
     stagedWrites: [],
     openedSession: false,
     runArgs: null,
+    compiled: null,
     adapter: {},
   };
   if (config.specValid === false) return out;
@@ -115,11 +145,27 @@ const buildAdapterMirror = (
       throw new Error('schema stage failed');
     }
     if (config.failCompile || runMode === 'compile_throw') throw new Error('compile failed');
+    // Mirrors `compileRulesForSpec(spec, turn)` inside `run()`.
+    out.compiled = {
+      format: config.streamFormat ?? 'ndjson',
+      structured: config.attentionStructured === true,
+      ...(config.sideband === 'all'
+        ? {
+            commands: true,
+            mcp: true,
+            usage: true,
+            quota: true,
+            control: true,
+            tools: true,
+          }
+        : {}),
+    };
     if (config.failRun || runMode === 'exec_throw') throw new Error('run failed');
     out.runArgs = {
       stagedCount: stagedPaths.length,
       mcpStageEnabled: config.mcpFile === 'json' && config.mcpServers === true,
       schemaStageEnabled: config.schemaFile === 'json' && config.schemaDefined === true,
+      ...(config.killGraceMs !== undefined ? { killGraceMs: config.killGraceMs } : {}),
     };
   } catch {
     out.runArgs = null;
@@ -130,6 +176,14 @@ const buildAdapterMirror = (
     tier: config.tier ?? 'T1',
     selectModel: config.launchModel === true || config.capabilitySelectModel === true,
     hasOpenSession: config.session === true,
+    ...(config.session
+      ? {
+          openSessionOptions: {
+            ...(config.controlTimeoutMs !== undefined ? { controlTimeoutMs: config.controlTimeoutMs } : {}),
+            ...(config.killGraceMs !== undefined ? { killGraceMs: config.killGraceMs } : {}),
+          },
+        }
+      : {}),
     ...(config.hooks
       ? {
           listNativeSessions: true,
@@ -227,6 +281,52 @@ export const execAdapterRulesHold = () => {
       out.runArgs?.['mcpStageEnabled'] === true &&
       out.runArgs?.['schemaStageEnabled'] === true &&
       out.cleanupCalls.length === 2
+    );
+  }
+  if (scenario === 'run_format_default_ndjson') {
+    const out = buildAdapterMirror({});
+    return out.compiled !== null && out.compiled.format === 'ndjson' && out.compiled.structured === false;
+  }
+  if (scenario === 'run_format_text_from_spec') {
+    const out = buildAdapterMirror({ streamFormat: 'text' });
+    return out.compiled !== null && out.compiled.format === 'text';
+  }
+  if (scenario === 'run_structured_from_attention') {
+    const out = buildAdapterMirror({ attentionStructured: true });
+    return out.compiled !== null && out.compiled.structured === true;
+  }
+  if (scenario === 'run_sideband_and_tools_forwarded') {
+    const all = buildAdapterMirror({ sideband: 'all' }).compiled;
+    const none = buildAdapterMirror({ sideband: 'none' }).compiled;
+    return (
+      all !== null &&
+      none !== null &&
+      all.commands === true &&
+      all.mcp === true &&
+      all.usage === true &&
+      all.quota === true &&
+      all.control === true &&
+      all.tools === true &&
+      !('commands' in none) &&
+      !('mcp' in none) &&
+      !('usage' in none) &&
+      !('quota' in none) &&
+      !('control' in none) &&
+      !('tools' in none)
+    );
+  }
+  if (scenario === 'run_transport_and_control_limits') {
+    const out = buildAdapterMirror({
+      session: true,
+      controlTimeoutMs: 25,
+      killGraceMs: 4321,
+      lineCleanupTimeoutMs: 15,
+    });
+    const options = out.adapter['openSessionOptions'] as Record<string, unknown> | undefined;
+    return (
+      out.runArgs?.['killGraceMs'] === 4321 &&
+      options?.['controlTimeoutMs'] === 25 &&
+      options?.['killGraceMs'] === 4321
     );
   }
   if (scenario === 'open_session_declared') {

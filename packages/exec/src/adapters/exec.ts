@@ -8,28 +8,23 @@
  * without a parser or a path language.
  */
 
-import { permissionModesFrom } from '@dirijen/harness-kit';
+import { assembleAdapter } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
-import {
-  type AdapterCtx,
-  type AgentAdapter,
-  type AgentEvent,
-  CONTRACT_VERSION,
-  type RunOptions,
-  type SessionLaunch,
+import type {
+  AdapterCtx,
+  AgentAdapter,
+  AgentEvent,
+  RunOptions,
+  SessionLaunch,
 } from '@dirijen/protocol/adapter';
 import type { ExecAdapterSpec } from '../spec.ts';
 import { runExec } from '../transport/exec.ts';
 import {
-  attentionFor,
   buildLaunch,
   capabilitiesFor,
   checkRules,
-  compileRules,
-  loginWith,
+  compileRulesForSpec,
   mcpServerConfig,
-  modelsWith,
-  probeWith,
   removeStagedFiles,
   stageJsonFile,
   validateSpec,
@@ -47,33 +42,14 @@ export function defineExecAdapter(
   validateSpec(spec);
   checkRules(spec.rules, `adapters.${spec.id}`);
 
-  const format = spec.streamFormat ?? 'ndjson';
-  const structured = spec.attention?.structured === true;
   // A model is selectable iff the spec says HOW: a launch flag (or an explicit
   // capability for a spec that builds its own argv in `run`).
   const selectModel = spec.launch.model !== undefined || spec.capabilities?.selectModel === true;
-  const models = modelsWith(deps.ctx, spec.probe, spec.models);
-  const login = spec.login ? loginWith(deps.ctx, spec.login) : undefined;
 
-  const adapter: AgentAdapter = {
-    contract: CONTRACT_VERSION,
-    id: spec.id,
-    name: spec.name,
-    ...(spec.description ? { description: spec.description } : {}),
-    ...(spec.homepage !== undefined ? { homepage: spec.homepage } : {}),
-    tier: spec.tier ?? 'T1',
+  return assembleAdapter(spec, {
+    ctx: deps.ctx,
     capabilities: capabilitiesFor(spec, { selectModel }),
-    auth: spec.auth,
-    attention: attentionFor(spec.attention),
-    ...(spec.attention?.onNoAnswer !== undefined ? { onNoAnswer: spec.attention.onNoAnswer } : {}),
-    // Declared by the spec, so every adapter exposes
-    // its real modes with no per-adapter code.
-    permissionModes: () => permissionModesFrom(spec.permissions?.modes),
-    effortLevels: () => spec.effortLevels ?? [],
-    probe: probeWith(deps.ctx, spec.probe, spec.auth),
-    ...(models ? { models } : {}),
-    ...(login !== undefined ? { login } : {}),
-
+    defaultTier: 'T1',
     async *run(opts: RunOptions): AsyncIterable<AgentEvent> {
       // A payload flag that takes a FILE is staged before the argv is built and
       // removed afterwards however the turn ends. Doing it here keeps
@@ -95,17 +71,10 @@ export function defineExecAdapter(
         }
 
         const launch = buildLaunch(spec, opts, staged);
-        const mapLine = compileRules(spec.rules, {
-          format,
-          structured,
+        const mapLine = compileRulesForSpec(spec, {
           attention: opts.attention,
           cwd: opts.cwd,
           ...(opts.resume !== undefined ? { resume: opts.resume } : {}),
-          ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
-          ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
-          ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
-          ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
-          ...(spec.control !== undefined ? { control: spec.control } : {}),
         });
 
         yield* runExec(deps.ctx, {
@@ -115,6 +84,9 @@ export function defineExecAdapter(
           ...(launch.stdin !== undefined ? { stdinPayload: launch.stdin } : {}),
           keepStdinOpen: launch.keepStdinOpen,
           ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+          ...(spec.limits?.transport?.killGraceMs !== undefined
+            ? { killGraceMs: spec.limits.transport.killGraceMs }
+            : {}),
           mapLine,
           onStderr: (line) => deps.ctx.log.debug({ msg: 'stderr', adapter: spec.id, line }),
         });
@@ -122,20 +94,17 @@ export function defineExecAdapter(
         await removeStagedFiles(deps.ctx, stagedPaths);
       }
     },
-
     // A spec that declares a session gets one; the same process then serves every turn.
     ...(spec.session
       ? {
-          openSession: async (launch: SessionLaunch) => openExecSession(deps.ctx, spec, launch),
+          openSession: async (launch: SessionLaunch) =>
+            openExecSession(deps.ctx, spec, launch, {
+              ...(spec.controlTimeoutMs !== undefined ? { controlTimeoutMs: spec.controlTimeoutMs } : {}),
+              ...(spec.limits?.transport?.killGraceMs !== undefined
+                ? { killGraceMs: spec.limits.transport.killGraceMs }
+                : {}),
+            }),
         }
       : {}),
-    ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
-    ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
-    ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
-    ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),
-    ...(spec.inspectIntegrations ? { inspectIntegrations: spec.inspectIntegrations } : {}),
-    ...(spec.installIntegration ? { installIntegration: spec.installIntegration } : {}),
-  };
-
-  return adapter;
+  });
 }

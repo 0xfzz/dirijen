@@ -1,16 +1,19 @@
 /**
  * MODELED — mirrors the shared exec line-rule engine in
- * `packages/exec/src/adapters/common/rules.ts` (`compileRules`,
- * `draftFromLine`, `assignNested`, and the `settle` attention bridge). The
- * module imports `@dirijen/harness-kit`/protocol whose Node/platform imports
- * TLA-ts cannot load, so representative inputs over the real decision tree are
- * reproduced here. Used by every exec-spec wrapper.
+ * `packages/exec/src/adapters/common/rules.ts` (`compileRulesForSpec`,
+ * `compileRules`, `draftFromLine`, `assignNested`, and the `settle` attention
+ * bridge). The module imports `@dirijen/harness-kit`/protocol whose Node/platform
+ * imports TLA-ts cannot load, so representative inputs over the real decision
+ * tree are reproduced here. Used by every exec-spec wrapper.
  *
  * State: `scenario` selects one representative input/sequence.
- * Bounds: 23 representative branches covering parse failures, permission and
+ * Bounds: 31 representative branches covering parse failures, permission and
  * native-control asks, fallback answers, drop/sideband rules, session.started
  * latch/fallback/nested fields/undefined fields, invalid event type, raw
- * fallback and rule ordering.
+ * fallback, rule ordering, and unified spec rule compilation: streamFormat
+ * defaulting/text framing, structured attention, side-band/tool hook forwarding
+ * with undefined hooks omitted, turn cwd/resume forwarding, long-lived session
+ * resume fallback, and exec/replay/session path consistency.
  * No constraints or symmetry reductions.
  * Properties: malformed/non-object lines become raw; unstructured asks stay raw;
  * structured asks route through onRequest or answer with the harness fallback
@@ -18,9 +21,12 @@
  * and acks are dropped; drop rules emit only sideband events; session.started
  * fires at most once per mapper and fills sessionId fallback; nested fields set
  * only defined leaves; unknown/invalid events become raw with sideband intact;
- * first matching rule wins.
- * Exclusions: real spec rule tables (`adapter-*` models), async safeMapLine
- * wrapping, process I/O, answer encoding specifics.
+ * first matching rule wins; `compileRulesForSpec` reads `spec.streamFormat ??
+ * 'ndjson'`, derives structured attention from the spec, forwards spec side-band
+ * hooks (commands/mcp/usage/quota/control/tools) and turn cwd/resume only when
+ * defined, and all three exec paths compile identical framing/wiring.
+ * Exclusions: real spec rule tables (`adapter-*` models), tool normalization
+ * internals, async safeMapLine wrapping, process I/O, answer encoding specifics.
  *
  * @covers packages/exec/src/adapters/common/rules.ts
  */
@@ -47,7 +53,15 @@ type Scenario =
   | 'undefined_field_omitted'
   | 'invalid_event_type'
   | 'no_match_raw_sideband'
-  | 'rule_order_first_wins';
+  | 'rule_order_first_wins'
+  | 'spec_format_default_ndjson'
+  | 'spec_format_text_framing'
+  | 'spec_structured_from_attention'
+  | 'spec_sideband_forwarded'
+  | 'spec_sideband_omitted'
+  | 'spec_turn_options_forwarded'
+  | 'spec_session_format_text'
+  | 'spec_paths_consistent';
 
 let scenario: Scenario = 'first_init';
 
@@ -232,6 +246,82 @@ function mapDemo(
 
   return { events: [{ type: 'raw', transport: 'exec', payload }, ...sideband(payload)], replies };
 }
+
+interface SpecMirror {
+  streamFormat?: 'ndjson' | 'text';
+  attention?: { structured?: boolean };
+  commands?: boolean;
+  mcp?: boolean;
+  usage?: boolean;
+  quota?: boolean;
+  control?: boolean;
+  tools?: boolean;
+}
+
+interface TurnMirror {
+  attention: {
+    canAsk: boolean;
+    interactive: boolean;
+    onNoAnswer: 'allow_once' | 'reject' | 'deny';
+    hasOnRequest?: boolean;
+  };
+  cwd?: string;
+  resume?: string;
+}
+
+interface CompileSpecOpts {
+  format: 'ndjson' | 'text';
+  structured: boolean;
+  attention: TurnMirror['attention'];
+  cwd?: string;
+  resume?: string;
+  commands?: boolean;
+  mcp?: boolean;
+  usage?: boolean;
+  quota?: boolean;
+  control?: boolean;
+  tools?: boolean;
+}
+
+// Mirrors `compileRulesForSpec` in `src/adapters/common/rules.ts`: the one
+// spec -> compileRules wiring shared by exec, long-lived session, and replay.
+const compileForSpec = (spec: SpecMirror, turn: TurnMirror): CompileSpecOpts => ({
+  format: spec.streamFormat ?? 'ndjson',
+  structured: spec.attention?.structured === true,
+  attention: turn.attention,
+  ...(turn.cwd !== undefined ? { cwd: turn.cwd } : {}),
+  ...(turn.resume !== undefined ? { resume: turn.resume } : {}),
+  ...(spec.commands !== undefined ? { commands: spec.commands } : {}),
+  ...(spec.mcp !== undefined ? { mcp: spec.mcp } : {}),
+  ...(spec.usage !== undefined ? { usage: spec.usage } : {}),
+  ...(spec.quota !== undefined ? { quota: spec.quota } : {}),
+  ...(spec.control !== undefined ? { control: spec.control } : {}),
+  ...(spec.tools !== undefined ? { tools: spec.tools } : {}),
+});
+
+type ExecPath = 'exec' | 'replay' | 'session';
+
+const compileForPath = (
+  path: ExecPath,
+  spec: SpecMirror,
+  turn: TurnMirror,
+  nativeId?: string,
+): CompileSpecOpts => {
+  if (path === 'session' && turn.resume === undefined && nativeId !== undefined) {
+    return compileForSpec(spec, { ...turn, resume: nativeId });
+  }
+  return compileForSpec(spec, turn);
+};
+
+const mapCompiled = (compiled: CompileSpecOpts, line: string, state: MapState): MapResult =>
+  mapDemo(line, state, {
+    format: compiled.format,
+    structured: compiled.structured,
+    canAsk: compiled.attention.canAsk,
+    hasOnRequest: compiled.attention.hasOnRequest === true,
+    onNoAnswer: compiled.attention.onNoAnswer === 'allow_once' ? 'allow_once' : 'reject',
+    onRequestOutcome: 'approved',
+  });
 
 const baseOpts = {
   format: 'ndjson' as const,
@@ -457,6 +547,179 @@ export const compileRulesHold = () => {
       },
     );
     return r.events.length === 0 && r.replies.length === 0;
+  }
+  if (scenario === 'spec_format_default_ndjson') {
+    const compiled = compileForSpec(
+      {},
+      { attention: { canAsk: false, interactive: false, onNoAnswer: 'deny' } },
+    );
+    const r = mapCompiled(compiled, JSON.stringify({ type: 'assistant', text: 'hi' }), { announced: false });
+    return (
+      compiled.format === 'ndjson' &&
+      compiled.structured === false &&
+      r.events.length === 1 &&
+      r.events[0]?.['type'] === 'text.delta' &&
+      r.events[0]?.['text'] === 'hi'
+    );
+  }
+  if (scenario === 'spec_format_text_framing') {
+    const compiled = compileForSpec(
+      { streamFormat: 'text' },
+      { attention: { canAsk: false, interactive: false, onNoAnswer: 'deny' } },
+    );
+    const r = mapCompiled(compiled, ' plain frame ', { announced: false });
+    return (
+      compiled.format === 'text' &&
+      r.events.length === 1 &&
+      r.events[0]?.['type'] === 'text.delta' &&
+      r.events[0]?.['text'] === ' plain frame '
+    );
+  }
+  if (scenario === 'spec_structured_from_attention') {
+    const structured = compileForSpec(
+      { attention: { structured: true } },
+      {
+        attention: {
+          canAsk: true,
+          interactive: true,
+          onNoAnswer: 'deny',
+          hasOnRequest: true,
+        },
+      },
+    );
+    const unstructured = compileForSpec(
+      {},
+      {
+        attention: { canAsk: true, interactive: true, onNoAnswer: 'deny', hasOnRequest: true },
+      },
+    );
+    const ask = JSON.stringify({ type: 'permission_request', id: 'p1', title: 'Run?' });
+    const structuredResult = mapCompiled(structured, ask, { announced: false });
+    const unstructuredResult = mapCompiled(unstructured, ask, { announced: false });
+    return (
+      structured.structured === true &&
+      unstructured.structured === false &&
+      structuredResult.events.length === 0 &&
+      structuredResult.replies.length === 1 &&
+      unstructuredResult.events.length === 1 &&
+      unstructuredResult.events[0]?.['type'] === 'raw' &&
+      unstructuredResult.replies.length === 0
+    );
+  }
+  if (scenario === 'spec_sideband_forwarded') {
+    const compiled = compileForSpec(
+      { commands: true, mcp: true, usage: true, quota: true, control: true, tools: true },
+      { attention: { canAsk: false, interactive: false, onNoAnswer: 'deny' } },
+    );
+    return (
+      compiled.commands === true &&
+      compiled.mcp === true &&
+      compiled.usage === true &&
+      compiled.quota === true &&
+      compiled.control === true &&
+      compiled.tools === true
+    );
+  }
+  if (scenario === 'spec_sideband_omitted') {
+    const compiled = compileForSpec(
+      {},
+      { attention: { canAsk: false, interactive: false, onNoAnswer: 'deny' } },
+    );
+    return (
+      !('commands' in compiled) &&
+      !('mcp' in compiled) &&
+      !('usage' in compiled) &&
+      !('quota' in compiled) &&
+      !('control' in compiled) &&
+      !('tools' in compiled)
+    );
+  }
+  if (scenario === 'spec_turn_options_forwarded') {
+    const attention = { canAsk: false, interactive: false, onNoAnswer: 'deny' as const };
+    const forwarded = compileForSpec({}, { attention, cwd: '/workspace', resume: 'r1' });
+    const omitted = compileForSpec({}, { attention });
+    return (
+      forwarded.attention.canAsk === false &&
+      forwarded.attention.interactive === false &&
+      forwarded.attention.onNoAnswer === 'deny' &&
+      forwarded.cwd === '/workspace' &&
+      forwarded.resume === 'r1' &&
+      omitted.attention.canAsk === false &&
+      omitted.attention.onNoAnswer === 'deny' &&
+      !('cwd' in omitted) &&
+      !('resume' in omitted)
+    );
+  }
+  if (scenario === 'spec_session_format_text') {
+    const attention = { canAsk: false, interactive: false, onNoAnswer: 'deny' as const };
+    const compiled = compileForPath('session', { streamFormat: 'text' }, { attention }, 'native-1');
+    const r = mapCompiled(compiled, 'session frame', { announced: false });
+    return (
+      compiled.format === 'text' &&
+      compiled.resume === 'native-1' &&
+      r.events.length === 1 &&
+      r.events[0]?.['type'] === 'text.delta' &&
+      r.events[0]?.['text'] === 'session frame'
+    );
+  }
+  if (scenario === 'spec_paths_consistent') {
+    const attention = { canAsk: false, interactive: false, onNoAnswer: 'deny' as const };
+    const spec: SpecMirror = {
+      streamFormat: 'text',
+      attention: { structured: true },
+      commands: true,
+      mcp: true,
+      usage: true,
+      quota: true,
+      control: true,
+      tools: true,
+    };
+    const turn: TurnMirror = { attention, cwd: '/workspace', resume: 'r1' };
+    const execOpts = compileForPath('exec', spec, turn);
+    const replayOpts = compileForPath('replay', spec, turn);
+    const sessionOpts = compileForPath('session', spec, turn, 'native-1');
+    const sameWiring =
+      execOpts.format === 'text' &&
+      replayOpts.format === 'text' &&
+      sessionOpts.format === 'text' &&
+      execOpts.structured === true &&
+      replayOpts.structured === true &&
+      sessionOpts.structured === true &&
+      execOpts.commands === true &&
+      replayOpts.commands === true &&
+      sessionOpts.commands === true &&
+      execOpts.mcp === true &&
+      replayOpts.mcp === true &&
+      sessionOpts.mcp === true &&
+      execOpts.usage === true &&
+      replayOpts.usage === true &&
+      sessionOpts.usage === true &&
+      execOpts.quota === true &&
+      replayOpts.quota === true &&
+      sessionOpts.quota === true &&
+      execOpts.control === true &&
+      replayOpts.control === true &&
+      sessionOpts.control === true &&
+      execOpts.tools === true &&
+      replayOpts.tools === true &&
+      sessionOpts.tools === true &&
+      execOpts.cwd === '/workspace' &&
+      replayOpts.cwd === '/workspace' &&
+      sessionOpts.cwd === '/workspace' &&
+      execOpts.resume === 'r1' &&
+      replayOpts.resume === 'r1' &&
+      sessionOpts.resume === 'r1';
+    const execResult = mapCompiled(execOpts, 'same wire', { announced: false });
+    const replayResult = mapCompiled(replayOpts, 'same wire', { announced: false });
+    const sessionResult = mapCompiled(sessionOpts, 'same wire', { announced: false });
+    const sameTextFraming =
+      execResult.events[0]?.['type'] === 'text.delta' &&
+      execResult.events[0]?.['text'] === 'same wire' &&
+      replayResult.events[0]?.['type'] === 'text.delta' &&
+      replayResult.events[0]?.['text'] === 'same wire' &&
+      sessionResult.events[0]?.['type'] === 'text.delta' &&
+      sessionResult.events[0]?.['text'] === 'same wire';
+    return sameWiring && sameTextFraming;
   }
   return true;
 };

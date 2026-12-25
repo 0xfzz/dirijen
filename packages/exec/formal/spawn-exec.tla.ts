@@ -1,7 +1,7 @@
 /**
  * MODELED — mirrors the shared exec process primitives in
- * `packages/exec/src/transport/spawn-exec.ts` (`spawnExecChild` and
- * `safeMapLine`). The module imports `@dirijen/protocol/adapter`, whose runtime
+ * `packages/exec/src/transport/spawn-exec.ts` (`spawnExecChild` delegating to
+ * `@dirijen/harness-kit`'s shared stdio process helper and `safeMapLine`). The module imports `@dirijen/protocol/adapter`, whose runtime
  * dependencies pull Node/platform modules TLA-ts cannot load, so the spawn
  * wiring and line-mapper failure boundary are abstracted over fixtures.
  *

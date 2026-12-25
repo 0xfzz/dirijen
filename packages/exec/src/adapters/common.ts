@@ -3,13 +3,12 @@
  * wrapper writes for its own protocol.
  *
  * Every "read this field" is a function from the spec and every "declare this" is
- * a typed object. The code lives in `common/`, one module per concern:
+ * a typed object. Shared spec helpers live in `@dirijen/harness-kit`; the exec
+ * package's own modules under `common/` are:
  *
  *   launch        argv building
  *   rules         the stdio attention convention and the line -> event mapper
- *   probe         probing, model listing, login
  *   validate      what must hold before anything runs
- *   capabilities  capabilities and attention, derived from the spec
  *
  * This file only re-exports them, so callers keep one import path.
  */

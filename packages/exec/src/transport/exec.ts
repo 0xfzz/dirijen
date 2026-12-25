@@ -31,6 +31,8 @@ export interface ExecOptions {
    */
   keepStdinOpen?: boolean;
   signal?: AbortSignal;
+  /** Optional grace period forwarded to ctx.spawn tree termination. */
+  killGraceMs?: number;
   /**
    * Map one output line to zero or more events. May `await` attention — which is
    * exactly how the intercept path blocks a turn without blocking the process.
@@ -47,7 +49,14 @@ export interface ExecOptions {
 const exitStopReason = (code: number): string => (code === 0 ? 'end_turn' : 'error');
 
 export async function* runExec(ctx: AdapterCtx, opts: ExecOptions): AsyncIterable<AgentEvent> {
-  const { command, child, stderrDone, writeLine } = spawnExecChild(ctx, opts);
+  const { command, child, stderrDone, writeLine } = spawnExecChild(ctx, {
+    argv: opts.argv,
+    cwd: opts.cwd,
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
+    ...(opts.onStderr !== undefined ? { onStderr: opts.onStderr } : {}),
+  });
 
   let sawTurnEnd = false;
   let exited = false;

@@ -14,6 +14,8 @@ export interface ExecProcessOptions {
   env?: Record<string, string>;
   /** stderr is diagnostic only, never parsed into events. */
   onStderr?: (line: string) => void;
+  /** Optional grace period forwarded to ctx.spawn tree termination. */
+  killGraceMs?: number;
 }
 
 export interface ExecProcess {

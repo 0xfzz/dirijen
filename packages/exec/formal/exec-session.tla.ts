@@ -13,9 +13,10 @@
  * Bounds: literal enums; one in-flight line at a time.
  * No constraints or symmetry reductions.
  * Exclusions: staged MCP config/process spawn/failure cleanup, real
- * `safeMapLine` mapping rules, timers/Effect interruptions, `setMode` mode
- * translation, close semantics (separate model), concurrent send/control
- * (source notes a turn never runs during a control operation).
+ * `safeMapLine` mapping rules, streamFormat/rule compilation wiring (shared
+ * `compileRulesForSpec` mirror in `compile-rules.tla.ts`), timers/Effect
+ * interruptions, `setMode` mode translation, close semantics (separate model),
+ * concurrent send/control (source notes a turn never runs during a control operation).
  */
 type SendOutcome = 'none' | 'completed' | 'fatal_error' | 'eof' | 'aborted';
 type SendEventEffect =

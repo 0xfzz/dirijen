@@ -1,15 +1,20 @@
 /**
  * Shared process-launch and line-mapping primitives for exec transports.
+ *
+ * Spawn env/PWD sync, newline framing, and stderr draining delegate to
+ * `@dirijen/harness-kit`'s shared stdio process helper.
  */
 
+import { spawnStdioProcess } from '@dirijen/harness-kit';
 import type { AdapterCtx, AgentEvent, Child } from '@dirijen/protocol/adapter';
-import { DirijenError } from '@dirijen/protocol/adapter';
 
 export interface SpawnExecOptions {
   argv: string[];
   cwd: string;
   env?: Record<string, string>;
   signal?: AbortSignal;
+  /** Optional grace period forwarded to ctx.spawn tree termination. */
+  killGraceMs?: number;
   /** stderr is diagnostic only. Never parsed into events. */
   onStderr?: (line: string) => void;
 }
@@ -26,34 +31,20 @@ export interface SpawnedExec {
  * draining, and newline-terminated `writeLine`.
  */
 export function spawnExecChild(ctx: AdapterCtx, opts: SpawnExecOptions): SpawnedExec {
-  const [command, ...args] = opts.argv;
-  if (!command) throw new DirijenError('ADAPTER_INVALID', 'launch.argv is empty');
-
-  // `spawn(cwd:)` moves the child but does NOT update the inherited `PWD` env
-  // var, which harnesses that resolve their project root from `PWD` rely on.
-  const env = opts.cwd ? { ...opts.env, PWD: opts.cwd } : opts.env;
-  const child = ctx.spawn(command, args, {
+  const spawned = spawnStdioProcess(ctx, {
+    argv: opts.argv,
     cwd: opts.cwd,
-    ...(env !== undefined ? { env } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
+    emptyArgvMessage: 'launch.argv is empty',
+    ...(opts.onStderr !== undefined ? { onStderr: opts.onStderr } : {}),
   });
-
-  const stderrDone = (async () => {
-    if (!opts.onStderr) return;
-    try {
-      for await (const line of ctx.lines(child.stderr)) opts.onStderr(line);
-    } catch {
-      /* the pipe closed with the process */
-    }
-  })();
-
   return {
-    command,
-    child,
-    stderrDone,
-    writeLine: (data: string) => {
-      child.write(data.endsWith('\n') ? data : `${data}\n`);
-    },
+    command: spawned.command,
+    child: spawned.child,
+    stderrDone: spawned.stderrDone,
+    writeLine: spawned.writeLine,
   };
 }
 
