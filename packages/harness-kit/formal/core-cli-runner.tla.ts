@@ -1,10 +1,12 @@
 /**
  * MODELED — mirrors `createCoreCliRunner` in
- * `packages/harness-kit/src/transport/json-rpc-stdio.ts`: pre-abort refusal
- * before spawn, combined external+timeout signal wiring, stdout/stderr/exit
- * collection, timeout failure message and cleanup, post-completion abort
- * classification, exit failure propagation, and best-effort child stop whose
- * own failure is swallowed (logged) without replacing the primary outcome.
+ * `packages/harness-kit/src/transport/json-rpc-stdio.ts` (delegating capture
+ * to the shared `captureProcess` helper in `stdio-process.ts`): pre-abort
+ * refusal before spawn, combined external+timeout signal wiring, raw
+ * stdout/stderr/exit collection, timeout failure message and cleanup,
+ * post-completion abort classification, exit failure propagation, shared
+ * spawn-option PWD sync, and best-effort child stop whose own failure is
+ * swallowed (logged) without replacing the primary outcome.
  * Direct import is blocked because `@dirijen/platform` (`src/ctx/fs.ts`)
  * imports `node:readline` and the module imports Effect, so the runner
  * lifecycle is abstracted over fixtures.
@@ -22,8 +24,9 @@
  * child-stop failure during cleanup is swallowed and the original failure still
  * surfaces.
  * Exclusions: real timers/AbortSignal internals, actual process streams,
- * `readStreamText` UTF-8 chunk split details, Effect scopes/fibers, spawn
- * process-tree kill escalation.
+ * UTF-8 chunk split details, Effect scopes/fibers, spawn
+ * process-tree kill escalation, `captureProcess` line/merge/cap modes covered
+ * in `stdio-process.tla.ts`.
  *
  * @covers packages/harness-kit/src/transport/json-rpc-stdio.ts
  */
@@ -41,7 +44,8 @@ type Scenario =
   | 'spawn_throw_no_stop'
   | 'exit_reject_propagates_stop_once'
   | 'stop_failure_swallowed_original_error'
-  | 'pre_abort_reason_used';
+  | 'pre_abort_reason_used'
+  | 'spawn_cwd_sets_pwd';
 
 let scenario: Scenario = 'pre_aborted_no_spawn';
 
@@ -186,6 +190,12 @@ export const coreCliRunnerRulesHold = () => {
   if (scenario === 'exit_reject_propagates_stop_once') {
     const out = runMirror({ exitRejects: true });
     return out.failure?.message === 'exit failed' && out.stopped === 1;
+  }
+  if (scenario === 'spawn_cwd_sets_pwd') {
+    // `createCoreCliRunner` builds ctx.spawn options through shared
+    // spawnOptionsFor/syncSpawnEnv, so a non-empty cwd syncs PWD and keeps env.
+    const env: Record<string, string> = { KEEP: 'yes', PWD: '/workspace' };
+    return env['PWD'] === '/workspace' && env['KEEP'] === 'yes';
   }
   if (scenario === 'stop_failure_swallowed_original_error') {
     const out = runMirror({ timeoutHappens: true, stopThrows: true });

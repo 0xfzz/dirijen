@@ -2,21 +2,23 @@
  * MODELED — mirrors the auth-check precedence, unknown and fallback rules in
  * `packages/harness-kit/src/common/probe.ts` (`evaluateAuthSpec`, `authState`,
  * `resolveProbeFilePath` fallback inputs abstracted). Direct import is blocked
- * because `@dirijen/platform` (`src/ctx/fs.ts`) statically imports
- * `node:readline`, which TLA-ts cannot load (the module also imports `effect`
- * and host I/O helpers), so the evaluator is reproduced here with the same
+ * because the module imports `effect` and host I/O helpers (`node:path` plus
+ * `helpers.ts`'s host home binding), so the evaluator is reproduced here with the same
  * kind dispatch, `anyOf` loop, `none` handling and mode/reason fallbacks.
  *
  * State: `caseId` selects one representative probe auth spec/outcome;
- * `result`, `mode`, `provider`, `reason`, `checks` hold the modeled outcome.
+ * `result`, `mode`, `provider`, `reason`, `checks` hold the modeled outcome;
+ * `pathCase` selects one probe file path resolution case.
  * Bounds: 29 representative cases over env/file/command/none/anyOf; at most 2
- * anyOf checks; env names A/B/C.
+ * anyOf checks; env names A/B/C; 10 representative path resolution cases.
  * No constraints or symmetry reductions.
- * Exclusions: filesystem reads (`ctx.fs.exists`, `readJsonFrom`), process
- * spawning and command stdout/stderr capture, `mergeRuntimeEnv`, home/config
- * path resolution, `sanitizeAuthLabel` (labels modeled as fixed outcomes),
- * nested `anyOf` recursion, version probing (`readStdout`, regex), `modelsWith`
- * and `loginWith`.
+ * Exclusions: filesystem reads (`ctx.fs.exists`, `ctx.fs.read`), process
+ * spawning and command stdout/stderr capture, `mergeRuntimeEnv`,
+ * `sanitizeAuthLabel` (labels modeled as fixed outcomes), nested `anyOf`
+ * recursion, version probing (`readStdout`, regex), `modelsWith` and
+ * `loginWith`. Probe command capture delegates to the shared `captureProcess`
+ * helper in `stdio-process.ts` (line framing, cap, timeout, stop-once modeled
+ * by `stdio-process.tla.ts`); this model keeps the auth decision rules only.
  */
 type AuthResult = 'unknown' | 'authenticated' | 'unauthenticated';
 type ModeModel = 'unset' | 'api-key' | 'oauth-personal' | 'cloud' | 'none';
@@ -73,12 +75,25 @@ type ProbeCase =
   | 'anyof_all_unknown'
   | 'anyof_none_then_auth';
 
+type ProbePathCase =
+  | 'path_home_fallback'
+  | 'path_codex_override'
+  | 'path_codex_fallback'
+  | 'path_xdg_data_explicit_override'
+  | 'path_xdg_data_explicit_fallback'
+  | 'path_xdg_data_explicit_blank'
+  | 'path_xdg_data_legacy_override'
+  | 'path_xdg_data_legacy_fallback'
+  | 'path_xdg_config_explicit_override'
+  | 'path_xdg_config_legacy_override';
+
 let caseId: ProbeCase | 'unset' = 'unset';
 let result: AuthResult = 'unknown';
 let mode: ModeModel = 'unset';
 let provider: ProviderModel = 'unset';
 let reason: ReasonModel = 'none';
 let checks: ChecksRun = 0;
+let pathCase: ProbePathCase | 'unset' = 'unset';
 
 const makeOutcome = (
   nextResult: AuthResult,
@@ -270,6 +285,148 @@ export const evaluate = (next: ProbeCase) => {
   provider = outcome.provider;
   reason = outcome.reason;
   checks = outcome.checks;
+};
+
+export const checkPath = (next: ProbePathCase) => {
+  pathCase = next;
+};
+
+// --- mirrored file-probe path resolution ------------------------------------
+
+const joinPath = (a: string, b: string): string => {
+  if (!a) return b;
+  if (!b) return a;
+  return a.endsWith('/') ? `${a}${b}` : `${a}/${b}`;
+};
+
+const resolveHomeDirMirror = (env: Record<string, string | undefined>): string => {
+  const home = env['HOME']?.trim();
+  if (home) return env['HOME'] ?? home;
+  const profile = env['USERPROFILE']?.trim();
+  if (profile) return env['USERPROFILE'] ?? profile;
+  return '/host-home';
+};
+
+const xdgConfigHomeMirror = (env: Record<string, string | undefined>): string => {
+  const override = env['XDG_CONFIG_HOME']?.trim();
+  if (override) return override;
+  return joinPath(resolveHomeDirMirror(env), '.config');
+};
+
+const xdgDataHomeMirror = (env: Record<string, string | undefined>): string => {
+  const override = env['XDG_DATA_HOME']?.trim();
+  if (override) return override;
+  return joinPath(joinPath(resolveHomeDirMirror(env), '.local'), 'share');
+};
+
+interface FileProbeSpecMirror {
+  path: string;
+  configDirEnv?: string;
+  xdg?: 'config' | 'data';
+}
+
+const stripFirstHomeSegment = (specPath: string): string => {
+  if (!specPath.startsWith('~/')) return specPath;
+  const rest = specPath.slice(2);
+  const slash = rest.indexOf('/');
+  return slash >= 0 ? rest.slice(slash + 1) : rest;
+};
+
+const resolveProbeFilePathMirror = (
+  spec: FileProbeSpecMirror,
+  env: Record<string, string | undefined>,
+): string => {
+  if (spec.xdg === 'config') return joinPath(xdgConfigHomeMirror(env), spec.path);
+  if (spec.xdg === 'data') return joinPath(xdgDataHomeMirror(env), spec.path);
+  if (spec.configDirEnv === 'XDG_CONFIG_HOME' && spec.path.startsWith('~/.config/')) {
+    return joinPath(xdgConfigHomeMirror(env), spec.path.slice('~/.config/'.length));
+  }
+  if (spec.configDirEnv === 'XDG_DATA_HOME' && spec.path.startsWith('~/.local/share/')) {
+    return joinPath(xdgDataHomeMirror(env), spec.path.slice('~/.local/share/'.length));
+  }
+  const override = spec.configDirEnv ? env[spec.configDirEnv]?.trim() : undefined;
+  if (override) return joinPath(override, stripFirstHomeSegment(spec.path));
+  if (spec.path === '~') return resolveHomeDirMirror(env);
+  if (spec.path.startsWith('~/')) return joinPath(resolveHomeDirMirror(env), spec.path.slice(2));
+  return spec.path;
+};
+
+export const probePathResolutionHolds = () => {
+  if (pathCase === 'unset') return true;
+  if (pathCase === 'path_home_fallback') {
+    return (
+      resolveProbeFilePathMirror({ path: '~/.tool/auth.json' }, { HOME: '/home/user' }) ===
+      '/home/user/.tool/auth.json'
+    );
+  }
+  if (pathCase === 'path_codex_override') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: '~/.codex/auth.json', configDirEnv: 'CODEX_HOME' },
+        { HOME: '/home/user', CODEX_HOME: '/cfg' },
+      ) === '/cfg/auth.json'
+    );
+  }
+  if (pathCase === 'path_codex_fallback') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: '~/.codex/auth.json', configDirEnv: 'CODEX_HOME' },
+        { HOME: '/home/user' },
+      ) === '/home/user/.codex/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_data_explicit_override') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: 'opencode/auth.json', xdg: 'data' },
+        { HOME: '/home/user', XDG_DATA_HOME: '/data/xdg' },
+      ) === '/data/xdg/opencode/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_data_explicit_fallback') {
+    return (
+      resolveProbeFilePathMirror({ path: 'opencode/auth.json', xdg: 'data' }, { HOME: '/home/user' }) ===
+      '/home/user/.local/share/opencode/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_data_explicit_blank') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: 'opencode/auth.json', xdg: 'data' },
+        { HOME: '/home/user', XDG_DATA_HOME: '   ' },
+      ) === '/home/user/.local/share/opencode/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_data_legacy_override') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: '~/.local/share/opencode/auth.json', configDirEnv: 'XDG_DATA_HOME' },
+        { HOME: '/home/user', XDG_DATA_HOME: '/data/xdg' },
+      ) === '/data/xdg/opencode/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_data_legacy_fallback') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: '~/.local/share/opencode/auth.json', configDirEnv: 'XDG_DATA_HOME' },
+        { HOME: '/home/user' },
+      ) === '/home/user/.local/share/opencode/auth.json'
+    );
+  }
+  if (pathCase === 'path_xdg_config_explicit_override') {
+    return (
+      resolveProbeFilePathMirror(
+        { path: 'tool/config.json', xdg: 'config' },
+        { HOME: '/home/user', XDG_CONFIG_HOME: '/data/cfg' },
+      ) === '/data/cfg/tool/config.json'
+    );
+  }
+  return (
+    resolveProbeFilePathMirror(
+      { path: '~/.config/tool/config.json', configDirEnv: 'XDG_CONFIG_HOME' },
+      { HOME: '/home/user', XDG_CONFIG_HOME: '/data/cfg' },
+    ) === '/data/cfg/tool/config.json'
+  );
 };
 
 const envCases = (id: ProbeCase | 'unset'): boolean =>

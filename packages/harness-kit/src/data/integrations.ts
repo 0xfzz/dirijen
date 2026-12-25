@@ -17,26 +17,23 @@ import type {
   McpServerSpec,
   McpServerStatus,
 } from '@dirijen/protocol/adapter';
-import * as v from 'valibot';
-import { jsonObjectSchema } from './get.ts';
+import { resolveHomeDir } from './helpers.ts';
 import {
   assertSafeIntegrationName,
-  globalSkillsRoot,
+  type IntegrationSkillDirs,
   inspectMcpTarget,
   skillFileFor,
 } from './integrations-pure.ts';
-import { stripJsonc } from './mcp.ts';
+import { parseConfigObjectText } from './mcp-pure.ts';
 
 export {
   assertSafeIntegrationName,
-  globalSkillsRoot,
+  type IntegrationSkillDirs,
   inspectMcpTarget,
   mcpEnvRecord,
   skillDirFor,
   skillFileFor,
 } from './integrations-pure.ts';
-
-export type IntegrationSkillDirs = readonly string[];
 
 export interface AdapterIntegrationMethods {
   inspectIntegrations(opts: IntegrationInspectOptions): Promise<IntegrationStatus[]>;
@@ -54,6 +51,11 @@ export interface AdapterIntegrationHandlers {
     cwd?: string;
     env?: Record<string, string>;
   }): Promise<{ location?: string }>;
+}
+
+/** Host-bound skills root: uses injected env/home, then `os.homedir()`. */
+export function globalSkillsRoot(env?: Record<string, string>, homeDir?: string): string {
+  return join(resolveHomeDir(env, homeDir), '.agents', 'skills');
 }
 
 export async function inspectSkillTarget(
@@ -209,23 +211,43 @@ export function createAdapterIntegrationMethods(
   };
 }
 
+/** Injectable FS slice for config read/write helpers. */
+export interface MutableConfigFs {
+  read(path: string): Promise<string>;
+  write?(path: string, data: string): Promise<void>;
+}
+
+export interface MutableConfigOptions {
+  allowJsonc?: boolean;
+  readText?: (filePath: string) => Promise<string>;
+  fs?: MutableConfigFs;
+  ctx?: { fs?: MutableConfigFs | undefined };
+  /** Override how the updated object is persisted (defaults to atomic JSON write). */
+  writeJson?: (filePath: string, data: Record<string, unknown>) => Promise<void>;
+}
+
+async function readConfigText(filePath: string, opts: MutableConfigOptions): Promise<string> {
+  const fsReader = opts.fs ?? opts.ctx?.fs;
+  const reader = opts.readText ?? (fsReader ? (p: string) => fsReader.read(p) : undefined);
+  return reader ? reader(filePath) : readFile(filePath, 'utf8');
+}
+
 /** Read a JSON/JSONC config object, creating `{}` only when the file is absent. */
 export async function readMutableConfigObject(
   filePath: string,
-  opts: { allowJsonc?: boolean } = {},
+  opts: MutableConfigOptions = {},
 ): Promise<Record<string, unknown>> {
   let raw: string;
   try {
-    raw = await readFile(filePath, 'utf8');
+    raw = await readConfigText(filePath, opts);
   } catch (error) {
     if ((error as { code?: string }).code === 'ENOENT') return {};
     throw new Error('cannot read existing harness config');
   }
   try {
-    const parsed: unknown = JSON.parse(opts.allowJsonc ? stripJsonc(raw) : raw);
-    const object = v.safeParse(jsonObjectSchema, parsed);
-    if (!object.success) throw new Error('not an object');
-    return object.output;
+    const object = parseConfigObjectText(raw, opts.allowJsonc === true);
+    if (object === undefined) throw new Error('not an object');
+    return object;
   } catch {
     throw new Error('existing harness config is not a valid JSON object');
   }
@@ -235,9 +257,16 @@ export async function readMutableConfigObject(
 export async function updateJsonConfigObject(
   filePath: string,
   mutate: (data: Record<string, unknown>) => void,
-  opts: { allowJsonc?: boolean } = {},
+  opts: MutableConfigOptions = {},
 ): Promise<void> {
   const data = await readMutableConfigObject(filePath, opts);
   mutate(data);
-  await writeJsonAtomic(filePath, data);
+  const fsWriter = opts.fs ?? opts.ctx?.fs;
+  if (opts.writeJson !== undefined) {
+    await opts.writeJson(filePath, data);
+  } else if (fsWriter?.write !== undefined) {
+    await fsWriter.write(filePath, `${JSON.stringify(data, null, 2)}\n`);
+  } else {
+    await writeJsonAtomic(filePath, data);
+  }
 }

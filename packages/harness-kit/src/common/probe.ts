@@ -1,18 +1,27 @@
 /** Talking to the installed binary: probing, listing models, logging in. */
 import { join } from 'node:path';
-import { readJsonFrom } from '@dirijen/platform';
-import type {
-  AdapterCtx,
-  AgentAdapter,
-  AuthState,
-  ByteStream,
-  Model,
-  ProbeResult,
-} from '@dirijen/protocol/adapter';
-import { Cause, Duration, Effect } from 'effect';
-import { mergeRuntimeEnv, resolveHomeDir, sanitizeAuthLabel } from '../data/helpers.ts';
+import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
+import type { AdapterCtx, AgentAdapter, AuthState, Model, ProbeResult } from '@dirijen/protocol/adapter';
+import {
+  mergeRuntimeEnv,
+  resolveHomeDir,
+  sanitizeAuthLabel,
+  xdgConfigHome,
+  xdgDataHome,
+} from '../data/helpers.ts';
 import { uniqueModels } from '../data/models-spec.ts';
-import type { AuthSpec, LoginSpec, ModelsSpec, ProbeAuthSpec, ProbeSpec } from '../spec.ts';
+import {
+  type AuthSpec,
+  DEFAULT_PROBE_LIMITS,
+  type LoginSpec,
+  type ModelsSpec,
+  type ProbeAuthSpec,
+  type ProbeSpec,
+  type SpecLimits,
+} from '../spec.ts';
+import { captureProcess, spawnStdioProcess } from '../transport/stdio-process.ts';
+
+type ProbeLimits = NonNullable<SpecLimits['probe']>;
 
 function compactEnv(env: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -22,61 +31,6 @@ function compactEnv(env: Record<string, string | undefined>): Record<string, str
   return out;
 }
 
-function stopChild(ctx: AdapterCtx, spawned: { stop(): Promise<number> }): Effect.Effect<void> {
-  return Effect.promise(() => spawned.stop()).pipe(
-    Effect.asVoid,
-    Effect.catchCause((cause) => {
-      if (!Cause.hasInterruptsOnly(cause)) {
-        ctx.log.debug({ msg: 'stopping probe child failed', error: String(Cause.squash(cause)) });
-      }
-      return Effect.void;
-    }),
-  );
-}
-
-function collectLines(
-  ctx: AdapterCtx,
-  stream: ByteStream,
-  onLine: (line: string) => void,
-  stop?: () => boolean,
-  onError?: (error: unknown) => void,
-): Effect.Effect<void> {
-  let iterator: AsyncIterator<string> | undefined;
-  return Effect.gen(function* () {
-    iterator = ctx.lines(stream)[Symbol.asyncIterator]();
-    const activeIterator = iterator;
-    for (;;) {
-      const next = yield* Effect.tryPromise({
-        try: () => activeIterator.next(),
-        catch: (error) => error,
-      }).pipe(
-        Effect.catchCause((cause) => {
-          if (!Cause.hasInterruptsOnly(cause)) onError?.(Cause.squash(cause));
-          return Effect.succeed({ done: true, value: undefined } as IteratorResult<string>);
-        }),
-      );
-      if (next.done) return;
-      yield* Effect.sync(() => onLine(next.value));
-      if (stop?.()) return;
-    }
-  }).pipe(
-    Effect.ensuring(
-      Effect.promise(() =>
-        Promise.resolve(iterator?.return?.()).then(
-          () => undefined,
-          (error: unknown) => onError?.(error),
-        ),
-      ).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(50),
-          orElse: () => Effect.sync(() => onError?.(new Error('probe stream iterator cleanup timed out'))),
-        }),
-        Effect.asVoid,
-      ),
-    ),
-  );
-}
-
 async function readStdout(
   ctx: AdapterCtx,
   binary: string,
@@ -84,41 +38,18 @@ async function readStdout(
   env: Record<string, string> | undefined,
   opts: { timeoutMs?: number; cap?: number } = {},
 ): Promise<string> {
-  const timeoutSignal = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined;
-  const cap = opts.cap ?? 1_048_576;
-  let text = '';
-  const program = Effect.gen(function* () {
-    const child = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        ctx.spawn(binary, args, {
-          ...(env !== undefined ? { env } : {}),
-          ...(timeoutSignal !== undefined ? { signal: timeoutSignal } : {}),
-        }),
-      ),
-      (spawned) => stopChild(ctx, spawned),
-    );
-    const collect = collectLines(
-      ctx,
-      child.stdout,
-      (line) => {
-        text += `${line}\n`;
-      },
-      () => text.length > cap,
-      (error) => ctx.log.debug({ msg: 'probe stdout read failed', error: String(error) }),
-    );
-    if (opts.timeoutMs !== undefined && opts.timeoutMs > 0) {
-      yield* collect.pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(opts.timeoutMs),
-          orElse: () => Effect.void,
-        }),
-      );
-    } else {
-      yield* collect;
-    }
+  const result = await captureProcess(ctx, {
+    argv: [binary, ...args],
+    ...(env !== undefined ? { env } : {}),
+    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+    capture: 'lines',
+    captureStderr: false,
+    waitForExit: false,
+    maxChars: opts.cap ?? 1_048_576,
+    label: 'probe',
+    onReadError: (_stream, error) => ctx.log.debug({ msg: 'probe stdout read failed', error: String(error) }),
   });
-  await Effect.runPromise(Effect.scoped(program));
-  return text;
+  return result.stdout;
 }
 
 async function runCommandCapture(
@@ -126,68 +57,70 @@ async function runCommandCapture(
   binary: string,
   args: readonly string[],
   env: Record<string, string>,
-  timeoutMs = 3_000,
+  timeoutMs = DEFAULT_PROBE_LIMITS.commandTimeoutMs,
+  maxChars = DEFAULT_PROBE_LIMITS.commandMaxChars,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const cap = 65_536;
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  let stdout = '';
-  let stderr = '';
-  const program = Effect.gen(function* () {
-    const child = yield* Effect.acquireRelease(
-      Effect.sync(() => ctx.spawn(binary, [...args], { env, signal: timeoutSignal })),
-      (spawned) => stopChild(ctx, spawned),
-    );
-    const work = Effect.all(
-      [
-        collectLines(
-          ctx,
-          child.stdout,
-          (line) => {
-            if (stdout.length < cap) stdout += `${line}\n`;
-          },
-          undefined,
-          (error) => ctx.log.debug({ msg: 'probe command stdout read failed', error: String(error) }),
-        ),
-        collectLines(
-          ctx,
-          child.stderr,
-          (line) => {
-            if (stderr.length < cap) stderr += `${line}\n`;
-          },
-          undefined,
-          (error) => ctx.log.debug({ msg: 'probe command stderr read failed', error: String(error) }),
-        ),
-        Effect.promise(() => child.exited),
-      ],
-      { concurrency: 'unbounded' },
-    );
-    const result = yield* work.pipe(
-      Effect.timeoutOrElse({
-        duration: Duration.millis(timeoutMs),
-        orElse: () => Effect.succeed(null),
-      }),
-    );
-    return {
-      stdout,
-      stderr,
-      exitCode: result === null ? -1 : result[2],
-    };
+  const result = await captureProcess(ctx, {
+    argv: [binary, ...args],
+    env,
+    timeoutMs,
+    capture: 'lines',
+    maxChars,
+    label: 'probe',
+    onReadError: (stream, error) =>
+      ctx.log.debug({ msg: `probe command ${stream} read failed`, error: String(error) }),
   });
-  return Effect.runPromise(Effect.scoped(program));
+  return {
+    stdout: result.stdout,
+    stderr: result.stderr,
+    exitCode: result.timedOut || result.aborted ? -1 : (result.exitCode ?? -1),
+  };
 }
 
-function resolveProbeFilePath(
-  specPath: string,
-  configDirEnv: string | undefined,
+type FileProbeSpec = Extract<ProbeAuthSpec, { kind: 'file' }>;
+
+const XDG_DEFAULT_PREFIX = {
+  config: '~/.config/',
+  data: '~/.local/share/',
+} as const;
+
+function xdgScopeForEnv(envVar: string | undefined): 'config' | 'data' | undefined {
+  if (envVar === 'XDG_CONFIG_HOME') return 'config';
+  if (envVar === 'XDG_DATA_HOME') return 'data';
+  return undefined;
+}
+
+function xdgBase(
+  scope: 'config' | 'data',
   mergedEnv: Record<string, string | undefined>,
   home: string,
 ): string {
-  const override = configDirEnv ? mergedEnv[configDirEnv]?.trim() : undefined;
+  return scope === 'config' ? xdgConfigHome(mergedEnv, home) : xdgDataHome(mergedEnv, home);
+}
+
+function resolveProbeFilePath(
+  spec: FileProbeSpec,
+  mergedEnv: Record<string, string | undefined>,
+  home: string,
+): string {
+  if (spec.xdg !== undefined) {
+    return join(xdgBase(spec.xdg, mergedEnv, home), spec.path);
+  }
+  // Preserve the legacy `configDirEnv` XDG shape (`~/.local/share/...` or
+  // `~/.config/...`) while resolving two-level XDG roots correctly.
+  const xdgScope = xdgScopeForEnv(spec.configDirEnv);
+  if (xdgScope !== undefined) {
+    const prefix = XDG_DEFAULT_PREFIX[xdgScope];
+    if (spec.path.startsWith(prefix)) {
+      return join(xdgBase(xdgScope, mergedEnv, home), spec.path.slice(prefix.length));
+    }
+  }
+  const override = spec.configDirEnv ? mergedEnv[spec.configDirEnv]?.trim() : undefined;
   if (override) {
-    const rel = specPath.replace(/^~\/[^/]+\//, '').replace(/^~\//, '');
+    const rel = spec.path.replace(/^~\/[^/]+\//, '').replace(/^~\//, '');
     return join(override, rel);
   }
-  return specPath.replace(/^~/, home);
+  return spec.path.replace(/^~/, home);
 }
 
 async function evaluateAuthSpec(
@@ -196,6 +129,7 @@ async function evaluateAuthSpec(
   spec: ProbeAuthSpec,
   auth: AuthSpec,
   mergedEnv: Record<string, string | undefined>,
+  limits?: ProbeLimits,
 ): Promise<AuthState> {
   if (spec.kind === 'none') return { state: 'unknown' };
   const defaultMode = auth.allowed[0] ?? 'api-key';
@@ -219,13 +153,13 @@ async function evaluateAuthSpec(
 
   if (spec.kind === 'file') {
     const home = resolveHomeDir(mergedEnv, ctx.homeDir());
-    const path = resolveProbeFilePath(spec.path, spec.configDirEnv, mergedEnv, home);
+    const path = resolveProbeFilePath(spec, mergedEnv, home);
     if (!(await ctx.fs.exists(path))) {
       return { state: 'unauthenticated', reason: `no credentials at ${spec.path}` };
     }
     if (spec.nonEmptyJson) {
       try {
-        const parsed = await readJsonFrom(ctx.fs, path);
+        const parsed: unknown = JSON.parse(await ctx.fs.read(path));
         const empty =
           parsed === null ||
           typeof parsed !== 'object' ||
@@ -248,7 +182,11 @@ async function evaluateAuthSpec(
         binary,
         spec.args,
         compactEnv(mergedEnv),
-        spec.timeoutMs ?? 3_000,
+        resolveTimeoutMs(spec.timeoutMs, limits?.commandTimeoutMs ?? DEFAULT_PROBE_LIMITS.commandTimeoutMs),
+        Math.max(
+          1,
+          Math.floor(spec.maxChars ?? limits?.commandMaxChars ?? DEFAULT_PROBE_LIMITS.commandMaxChars),
+        ),
       );
       const parsed = spec.parse(result);
       if (!parsed) return { state: 'unknown' };
@@ -270,7 +208,7 @@ async function evaluateAuthSpec(
 
   let firstUnauthenticated: AuthState | null = null;
   for (const check of spec.checks) {
-    const state = await evaluateAuthSpec(ctx, binary, check, auth, mergedEnv);
+    const state = await evaluateAuthSpec(ctx, binary, check, auth, mergedEnv, limits);
     if (state.state === 'authenticated') return state;
     if (state.state === 'unauthenticated' && !firstUnauthenticated) {
       firstUnauthenticated = state;
@@ -285,24 +223,35 @@ async function authState(
   probe: ProbeSpec,
   auth: AuthSpec,
   env?: Record<string, string>,
+  limits?: ProbeLimits,
 ): Promise<AuthState> {
   const spec = probe.auth;
   if (!spec || spec.kind === 'none') return { state: 'unknown' };
   const mergedEnv = mergeRuntimeEnv(ctx, env);
-  return evaluateAuthSpec(ctx, binary, spec, auth, mergedEnv);
+  return evaluateAuthSpec(ctx, binary, spec, auth, mergedEnv, limits);
 }
 
-export function probeWith(ctx: AdapterCtx, probe: ProbeSpec, auth: AuthSpec) {
+export function probeWith(ctx: AdapterCtx, probe: ProbeSpec, auth: AuthSpec, limits?: SpecLimits) {
   return async (env?: Record<string, string>): Promise<ProbeResult> => {
     const binary = await ctx.which(probe.binary);
     if (!binary) return { installed: false, reason: `'${probe.binary}' is not on PATH` };
     let version = 'unknown';
     if (probe.version) {
-      const text = await readStdout(ctx, binary, probe.version.args, env, { cap: 8192 });
+      const text = await readStdout(ctx, binary, probe.version.args, env, {
+        cap: Math.max(1, Math.floor(limits?.probe?.versionMaxChars ?? DEFAULT_PROBE_LIMITS.versionMaxChars)),
+        ...(limits?.probe?.versionTimeoutMs !== undefined
+          ? { timeoutMs: resolveTimeoutMs(limits.probe.versionTimeoutMs, 0) }
+          : {}),
+      });
       const match = probe.version.regex.exec(text);
       version = match?.[1] ?? match?.[0] ?? 'unknown';
     }
-    return { installed: true, binary, version, auth: await authState(ctx, binary, probe, auth, env) };
+    return {
+      installed: true,
+      binary,
+      version,
+      auth: await authState(ctx, binary, probe, auth, env, limits?.probe),
+    };
   };
 }
 
@@ -310,6 +259,7 @@ export function modelsWith(
   ctx: AdapterCtx,
   probe: ProbeSpec,
   models: ModelsSpec | undefined,
+  limits?: SpecLimits,
 ): AgentAdapter['models'] {
   const list = models?.list;
   const known = models?.known;
@@ -324,11 +274,28 @@ export function modelsWith(
   return async (env?: Record<string, string>): Promise<Model[]> => {
     const binary = (await ctx.which(probe.binary)) ?? probe.binary;
     const stdout = await readStdout(ctx, binary, list.args, env, {
-      timeoutMs: list.timeoutMs ?? 30_000,
+      timeoutMs: resolveTimeoutMs(
+        list.timeoutMs,
+        limits?.probe?.modelListTimeoutMs ?? DEFAULT_PROBE_LIMITS.modelListTimeoutMs,
+      ),
+      cap: Math.max(
+        1,
+        Math.floor(
+          list.maxChars ?? limits?.probe?.modelListMaxChars ?? DEFAULT_PROBE_LIMITS.modelListMaxChars,
+        ),
+      ),
     });
     return uniqueModels(list.parse(stdout));
   };
 }
+
+/** Injectable TTY capability for login mode selection (defaults to process streams). */
+export interface LoginStreams {
+  readonly stdin?: { readonly isTTY?: boolean } | undefined;
+  readonly stdout?: { readonly isTTY?: boolean } | undefined;
+}
+
+type LoginCtx = AdapterCtx & { readonly tty?: LoginStreams | undefined };
 
 /**
  * Run the harness's own login.
@@ -340,81 +307,64 @@ export function loginWith(
   ctx: AdapterCtx,
   login: LoginSpec | undefined,
   defaultEnv?: Record<string, string>,
+  streams?: LoginStreams,
+  limits?: SpecLimits,
 ): AgentAdapter['login'] {
   if (!login) return undefined;
   return async (opts = {}) => {
-    const [command, ...args] = login.argv;
+    const [command] = login.argv;
     if (!command) return { ok: false, detail: 'login.argv is empty' };
     const merged = compactEnv(mergeRuntimeEnv(ctx, { ...defaultEnv, ...opts.env }));
-    const interactiveTty = Boolean(process.stdin?.isTTY && process.stdout?.isTTY) && !opts.signal;
+    const tty = streams ?? (ctx as LoginCtx).tty ?? { stdin: process.stdin, stdout: process.stdout };
+    const interactiveTty = Boolean(tty.stdin?.isTTY && tty.stdout?.isTTY) && !opts.signal;
     if (interactiveTty) {
-      const program = Effect.gen(function* () {
-        const child = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            ctx.spawn(command, args, {
-              env: merged,
-              ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-              stdio: 'inherit',
-            }),
-          ),
-          (spawned) => stopChild(ctx, spawned),
-        );
-        return yield* Effect.promise(() => child.exited);
+      const spawned = spawnStdioProcess(ctx, {
+        argv: login.argv,
+        env: merged,
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        stdio: 'inherit',
       });
-      const code = await Effect.runPromise(Effect.scoped(program));
-      return {
-        ok: code === 0,
-        detail: code === 0 ? 'login completed' : `login exited with ${code}`,
-      };
+      try {
+        const code = await spawned.child.exited;
+        return {
+          ok: code === 0,
+          detail: code === 0 ? 'login completed' : `login exited with ${code}`,
+        };
+      } finally {
+        try {
+          await spawned.child.stop();
+        } catch (error) {
+          ctx.log.debug({ msg: 'stopping probe child failed', error: String(error) });
+        }
+      }
     }
 
     // Headless context (e.g. @dirijen/web HTTP request): pipe stdio with bounded
     // output capture and a bounded timeout (default 60s) so OAuth URLs / device
     // codes surface in `detail` instead of hanging on unread stdin.
-    const timeoutMs = login.timeoutMs ?? 60_000;
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = opts.signal !== undefined ? AbortSignal.any([opts.signal, timeout]) : timeout;
-    let output = '';
-    const program = Effect.gen(function* () {
-      const child = yield* Effect.acquireRelease(
-        Effect.sync(() => ctx.spawn(command, args, { env: merged, signal, stdio: 'pipe' })),
-        (spawned) => stopChild(ctx, spawned),
-      );
-      child.end();
-      const work = Effect.all(
-        [
-          collectLines(
-            ctx,
-            child.stdout,
-            (line) => {
-              if (output.length < 4096) output += `${line}\n`;
-            },
-            undefined,
-            (error) => ctx.log.debug({ msg: 'probe login stdout read failed', error: String(error) }),
-          ),
-          collectLines(
-            ctx,
-            child.stderr,
-            (line) => {
-              if (output.length < 4096) output += `${line}\n`;
-            },
-            undefined,
-            (error) => ctx.log.debug({ msg: 'probe login stderr read failed', error: String(error) }),
-          ),
-          Effect.promise(() => child.exited),
-        ],
-        { concurrency: 'unbounded' },
-      );
-      const result = yield* work.pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () => Effect.succeed(null),
-        }),
-      );
-      return result === null ? -1 : result[2];
+    const timeoutMs = resolveTimeoutMs(
+      login.timeoutMs,
+      limits?.probe?.loginTimeoutMs ?? DEFAULT_PROBE_LIMITS.loginTimeoutMs,
+    );
+    const result = await captureProcess(ctx, {
+      argv: login.argv,
+      env: merged,
+      closeStdin: true,
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      timeoutMs,
+      capture: 'lines',
+      mergeStreams: true,
+      stdio: 'pipe',
+      maxChars: Math.max(
+        1,
+        Math.floor(login.maxChars ?? limits?.probe?.loginMaxChars ?? DEFAULT_PROBE_LIMITS.loginMaxChars),
+      ),
+      label: 'probe',
+      onReadError: (stream, error) =>
+        ctx.log.debug({ msg: `probe login ${stream} read failed`, error: String(error) }),
     });
-    const code = await Effect.runPromise(Effect.scoped(program));
-    const detailText = output.trim();
+    const code = result.timedOut || result.aborted ? -1 : (result.exitCode ?? -1);
+    const detailText = result.stdout.trim();
     return {
       ok: code === 0,
       detail: detailText !== '' ? detailText : code === 0 ? 'login completed' : `login exited with ${code}`,

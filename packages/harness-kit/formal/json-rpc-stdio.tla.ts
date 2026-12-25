@@ -1,13 +1,16 @@
 /**
- * MODELED — mirrors the pending-request cleanup rules in
- * `packages/harness-kit/src/transport/json-rpc-stdio.ts`
- * (`startJsonRpcStdioTransport`: `request`, `resolvePending`, `rejectPending`,
- * `rejectAll`, `close`, the timeout/abort cleanup finalizer, and the send
- * failure cleanup). Direct import is blocked because `@dirijen/platform`
- * (`src/ctx/fs.ts`) statically imports `node:readline`, which TLA-ts cannot
- * load, and the module also imports `effect` (over TLA-ts's program-size limit)
- * with async `Deferred`/`Scope`/`Fiber` lifetimes, so the registry lifecycle
- * is abstracted here.
+ * This harness-kit transport delegates pending/timeout/abort/close latches to
+ * the shared `src/transport/json-rpc-registry.ts` primitive and spawn/PWD/env
+ * framing to `src/transport/stdio-process.ts` (modeled by `stdio-process.tla.ts`).
+ * Modeled — mirrors the pending-request cleanup rules in
+ * `src/transport/json-rpc-registry.ts` used by
+ * `startJsonRpcStdioTransport` (`request`, `resolvePending`, `rejectPending`,
+ * `rejectAll`/`latchClosed`, `latchEnded`, the timeout/abort cleanup finalizer,
+ * and the send failure cleanup). Direct import is blocked because
+ * `@dirijen/platform` (`src/ctx/fs.ts`) statically imports `node:readline`, which
+ * TLA-ts cannot load, and the module also imports `effect` (over TLA-ts's
+ * program-size limit) with async `Deferred`/`Fiber` lifetimes, so the registry
+ * lifecycle is abstracted here.
  *
  * State: `closed`, `ended` (stdout EOF or child exit), two pending slots
  * `p1`/`p2` (keys `k1`/`k2`), `lastEvent`, `lastKey`, `lastResult`.

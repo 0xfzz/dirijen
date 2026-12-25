@@ -1,158 +1,99 @@
 /**
- * Declarative offline discovery of slash commands and skills from directories.
+ * Pure offline discovery of slash commands and skills from directories.
  *
  * Scans skill folders (`<dir>/<name>/SKILL.md`) and markdown command folders
  * (`<dir>/*.md` or `<dir>/<namespace>/*.md`) into `Command[]` using a uniform
- * `CommandDirectorySource` spec.
+ * `CommandDirectorySource` spec. The scanning rules live in `commands-pure.ts`
+ * over an injected filesystem port; this module adds the default host FS binding.
  */
-
-import { basename, join } from 'node:path';
 import { readdir, readFile } from '@dirijen/platform/fs';
-import { type Command, validCommands } from '@dirijen/protocol/adapter';
+import type { Command } from '@dirijen/protocol/adapter';
+import {
+  type CommandDirEntry,
+  type CommandDirectorySource,
+  type CommandFsPort,
+  discoverCommandsWithFs,
+} from './commands-pure.ts';
 
-export interface CommandDirectorySource {
-  readonly dir: string;
-  readonly kind: 'skills' | 'markdown';
-  /** Optional prefix prepended to discovered names (e.g. `'skill:'`). */
-  readonly prefix?: string;
+export {
+  type CommandDirEntry,
+  type CommandDirectorySource,
+  type CommandFsPort,
+  parseCommandMarkdownSummary,
+} from './commands-pure.ts';
+
+/** Structural FS shapes accepted as an injected command-discovery source. */
+export interface CommandFsLike {
+  readDir?: (dir: string) => Promise<readonly CommandDirEntry[]>;
+  readFile?: (path: string, encoding?: string) => Promise<string | Uint8Array>;
+  readdir?: (path: string, options: { withFileTypes: true }) => Promise<readonly CommandDirEntry[]>;
+  list?: (path: string) => Promise<string[]>;
+  read?: (path: string) => Promise<string>;
 }
 
-interface FrontmatterSummary {
-  name?: string;
-  description?: string;
-  hint?: string;
+export interface CommandDiscoveryOptions {
+  /** Inject a command FS port, an AdapterCtx FileSystem, or a legacy read/list port. */
+  fs?: CommandFsLike | undefined;
+  /** Inject an AdapterCtx (or any object exposing `fs`). */
+  ctx?: { readonly fs?: CommandFsLike | undefined } | undefined;
 }
 
-function unquote(value: string): string {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
+const hostCommandFs: CommandFsPort = {
+  readDir: async (dir): Promise<readonly CommandDirEntry[]> => readdir(dir, { withFileTypes: true }),
+  readFile: (filePath) => readFile(filePath, 'utf8'),
+};
+
+function commandFsPortFrom(input: CommandFsLike): CommandFsPort | undefined {
+  const { readDir, readdir: readDirWithTypes, readFile: read, list, read: readText } = input;
+  if (typeof readDir === 'function' && typeof read === 'function') {
+    return {
+      readDir: (dir) => readDir.call(input, dir),
+      readFile: async (path) => String(await read.call(input, path)),
+    };
   }
-  return trimmed;
-}
-
-/**
- * Extract lightweight `name`, `description`, and `argument-hint`/`hint` fields
- * from optional YAML frontmatter, falling back to the first non-heading line.
- */
-export function parseCommandMarkdownSummary(content: string): FrontmatterSummary {
-  const normalized = content.replace(/\r\n/g, '\n');
-  let body = normalized;
-  const summary: FrontmatterSummary = {};
-
-  if (normalized.startsWith('---\n')) {
-    const end = normalized.indexOf('\n---', 4);
-    if (end !== -1) {
-      const frontmatter = normalized.slice(4, end);
-      body = normalized.slice(end + 4);
-      for (const line of frontmatter.split('\n')) {
-        const colon = line.indexOf(':');
-        if (colon <= 0) continue;
-        const key = line.slice(0, colon).trim().toLowerCase();
-        const rawVal = line.slice(colon + 1).trim();
-        if (!rawVal || rawVal === '|' || rawVal === '>') continue;
-        const val = unquote(rawVal);
-        if (!val) continue;
-        if (key === 'name') summary.name = val;
-        else if (key === 'description') summary.description = val;
-        else if (key === 'argument-hint' || key === 'hint') summary.hint = val;
-      }
-    }
+  if (typeof readDirWithTypes === 'function' && typeof read === 'function') {
+    return {
+      readDir: (dir) => readDirWithTypes.call(input, dir, { withFileTypes: true }),
+      readFile: async (path) => {
+        const text = await read.call(input, path, 'utf8');
+        return typeof text === 'string' ? text : new TextDecoder().decode(text);
+      },
+    };
   }
-
-  if (!summary.description) {
-    for (const line of body.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#') || trimmed === '---') continue;
-      summary.description = trimmed.length > 160 ? `${trimmed.slice(0, 159)}…` : trimmed;
-      break;
-    }
+  if (typeof list === 'function' && typeof readText === 'function') {
+    return {
+      // Legacy `list` exposes names without types; treating each as both lets
+      // the pure scanner probe files/directories safely (missing reads skip).
+      readDir: async (dir) =>
+        (await list.call(input, dir)).map(
+          (name): CommandDirEntry => ({
+            name,
+            isDirectory: () => true,
+            isFile: () => true,
+            isSymbolicLink: () => false,
+          }),
+        ),
+      readFile: (path) => readText.call(input, path),
+    };
   }
-
-  return summary;
-}
-
-async function safeReadDir(dir: string) {
-  try {
-    return await readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
-async function safeReadText(filePath: string): Promise<string | undefined> {
-  try {
-    return await readFile(filePath, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-async function scanSkillsDir(source: CommandDirectorySource): Promise<Command[]> {
-  const entries = await safeReadDir(source.dir);
-  const found: Command[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    const content = await safeReadText(join(source.dir, entry.name, 'SKILL.md'));
-    if (content === undefined) continue;
-    const meta = parseCommandMarkdownSummary(content);
-    const rawName = (meta.name ?? entry.name).trim();
-    if (!rawName) continue;
-    const name = source.prefix ? `${source.prefix}${rawName}` : rawName;
-    found.push({
-      name,
-      description: meta.description ?? '',
-      ...(meta.hint ? { input: { hint: meta.hint } } : {}),
-    });
-  }
-  return found;
-}
-
-async function scanMarkdownDir(source: CommandDirectorySource, namespace?: string): Promise<Command[]> {
-  const dir = namespace ? join(source.dir, namespace) : source.dir;
-  const entries = await safeReadDir(dir);
-  const found: Command[] = [];
-  for (const entry of entries) {
-    if (entry.isDirectory() && !namespace) {
-      found.push(...(await scanMarkdownDir(source, entry.name)));
-      continue;
-    }
-    if ((!entry.isFile() && !entry.isSymbolicLink()) || !entry.name.endsWith('.md')) continue;
-    const content = await safeReadText(join(dir, entry.name));
-    if (content === undefined) continue;
-    const stem = basename(entry.name, '.md').trim();
-    if (!stem) continue;
-    const meta = parseCommandMarkdownSummary(content);
-    const rawName = namespace ? `${namespace}:${stem}` : stem;
-    const name = source.prefix ? `${source.prefix}${rawName}` : rawName;
-    found.push({
-      name,
-      description: meta.description ?? '',
-      ...(meta.hint ? { input: { hint: meta.hint } } : {}),
-    });
-  }
-  return found;
+  return undefined;
 }
 
 /**
  * Scan all configured `sources` in priority order and merge optional `builtIn`
- * commands, deduplicating by `name` (first-seen wins).
+ * commands, deduplicating by `name` (first-seen wins). Pass `opts.fs` or
+ * `opts.ctx` to run against a virtual filesystem without touching the host.
  */
 export async function discoverCommandsFromSources(
   sources: readonly CommandDirectorySource[],
   builtIn: readonly Command[] = [],
+  opts: CommandDiscoveryOptions = {},
 ): Promise<Command[]> {
-  const scanned = await Promise.all(
-    sources.map((source) => (source.kind === 'skills' ? scanSkillsDir(source) : scanMarkdownDir(source))),
-  );
-  const byName = new Map<string, Command>();
-  for (const list of [...scanned, builtIn]) {
-    for (const cmd of validCommands(list)) {
-      if (!byName.has(cmd.name)) byName.set(cmd.name, cmd);
-    }
+  const injected = opts.fs ?? opts.ctx?.fs;
+  if (injected === undefined) return discoverCommandsWithFs(sources, builtIn, hostCommandFs);
+  const port = commandFsPortFrom(injected);
+  if (port === undefined) {
+    throw new Error('command discovery FS must expose readDir/readFile, readdir/readFile, or list/read');
   }
-  return [...byName.values()];
+  return discoverCommandsWithFs(sources, builtIn, port);
 }

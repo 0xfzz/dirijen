@@ -19,17 +19,85 @@ import type {
   NativeHistoryRequest,
   NativeSessionInfo,
 } from '@dirijen/protocol/adapter';
+import type { ToolNormalizerSpec } from './tools/mappers.ts';
 
 /** A line/payload as parsed from the harness. Deliberately untrusted JSON. */
 export type Line = Record<string, unknown>;
+
+/**
+ * Optional spec-level probe/model/login limits. Omitted fields use the
+ * documented harness-kit defaults; explicit per-spec fields (`ProbeAuthSpec.timeoutMs`,
+ * `ModelListSpec.timeoutMs`, `LoginSpec.timeoutMs`, etc.) take precedence.
+ */
+export interface ProbeLimitsSpec {
+  readonly commandTimeoutMs?: number;
+  readonly commandMaxChars?: number;
+  /** Version probe timeout; omitted by default (no timeout). */
+  readonly versionTimeoutMs?: number;
+  readonly versionMaxChars?: number;
+  readonly modelListTimeoutMs?: number;
+  readonly modelListMaxChars?: number;
+  readonly loginTimeoutMs?: number;
+  readonly loginMaxChars?: number;
+}
+
+/** Optional spec-level stdio transport limits. */
+export interface TransportLimitsSpec {
+  /** Grace period passed to ctx.spawn's kill escalation (ms). */
+  readonly killGraceMs?: number;
+  /** Grace wait after stdin EOF before forcing termination in JSON-RPC close (ms). */
+  readonly gracefulExitMs?: number;
+  /** Default `createCoreCliRunner` timeout (ms). */
+  readonly cliTimeoutMs?: number;
+  /** Optional char cap for `createCoreCliRunner` capture. */
+  readonly cliMaxChars?: number;
+  /** Line-reader iterator cleanup timeout (ms). */
+  readonly lineCleanupTimeoutMs?: number;
+}
+
+export interface SpecLimits {
+  readonly probe?: ProbeLimitsSpec;
+  readonly transport?: TransportLimitsSpec;
+}
+
+export const DEFAULT_PROBE_LIMITS: Required<Omit<ProbeLimitsSpec, 'versionTimeoutMs'>> = Object.freeze({
+  commandTimeoutMs: 3_000,
+  commandMaxChars: 65_536,
+  versionMaxChars: 8_192,
+  modelListTimeoutMs: 30_000,
+  modelListMaxChars: 1_048_576,
+  loginTimeoutMs: 60_000,
+  loginMaxChars: 4_096,
+});
+
+export const DEFAULT_TRANSPORT_LIMITS = Object.freeze({
+  cliTimeoutMs: 3_000,
+  lineCleanupTimeoutMs: 50,
+} as const);
+
+export const DEFAULT_SPEC_LIMITS: SpecLimits = Object.freeze({
+  probe: DEFAULT_PROBE_LIMITS,
+  transport: DEFAULT_TRANSPORT_LIMITS,
+});
 
 export type ProbeAuthSpec =
   | { kind: 'none' }
   | { kind: 'env'; name?: string; names?: readonly string[]; mode?: AuthMode }
   | {
       kind: 'file';
+      /**
+       * Credentials file. When `xdg` is set, a path relative to that XDG base
+       * directory; otherwise absolute or `~/...`.
+       */
       path: string;
+      /** Legacy single-root env override (replaces the `~/<segment>` prefix when set). */
       configDirEnv?: string;
+      /**
+       * Resolve `path` beneath `$XDG_CONFIG_HOME`/`$HOME/.config` (`config`) or
+       * `$XDG_DATA_HOME`/`$HOME/.local/share` (`data`). Takes precedence over
+       * `configDirEnv`.
+       */
+      xdg?: 'config' | 'data';
       nonEmptyJson?: boolean;
       mode?: AuthMode;
     }
@@ -37,6 +105,7 @@ export type ProbeAuthSpec =
       kind: 'command';
       args: readonly string[];
       timeoutMs?: number;
+      maxChars?: number;
       parse: (result: { stdout: string; stderr: string; exitCode: number }) => AuthState | null;
     }
   | { kind: 'anyOf'; checks: readonly ProbeAuthSpec[] };
@@ -68,6 +137,8 @@ export interface ModelListSpec {
   /** Parse the command's stdout. Return `[]` when it cannot be read. */
   parse: (stdout: string) => Model[];
   timeoutMs?: number;
+  /** Optional max stdout chars captured (default 1 MiB). */
+  maxChars?: number;
 }
 
 /**
@@ -87,6 +158,8 @@ export interface ModelsSpec {
 export interface LoginSpec {
   argv: string[];
   timeoutMs?: number;
+  /** Optional max output chars captured (default 4096). */
+  maxChars?: number;
 }
 
 export interface AttentionSpec {
@@ -126,6 +199,8 @@ export interface BaseSpec {
   models?: ModelsSpec;
   /** How the harness authenticates itself, when it can. */
   login?: LoginSpec;
+  /** Optional spec-level probe/model/login and transport limits. */
+  limits?: SpecLimits;
   /**
    * The sessions the harness already has, from its own store, so a client can offer
    * to import one. Omit: the adapter reports `importable: false`.
@@ -140,6 +215,12 @@ export interface BaseSpec {
   inspectIntegrations?: (opts: IntegrationInspectOptions) => Promise<IntegrationStatus[]>;
   /** Persist one host integration into this harness's user-level config. */
   installIntegration?: (opts: IntegrationInstallOptions) => Promise<IntegrationStatus>;
+  /**
+   * Native tool-name/kind mapping onto the canonical `ToolActivity` vocabulary.
+   * Transport builders normalize `tool.call`/`tool.result` events with this
+   * before they reach clients.
+   */
+  tools?: ToolNormalizerSpec;
 }
 
 export type { AttentionKind, AttentionRequestDraft };

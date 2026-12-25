@@ -37,6 +37,7 @@ import {
   mergeRuntimeEnv,
   modelsWith,
   normalizeMcpStatus,
+  type ProbeAuthSpec,
   pageNewestFirst,
   parseCommandMarkdownSummary,
   probeWith,
@@ -52,6 +53,8 @@ import {
   stripJsonc,
   truncateSessionTitle,
   validateSpec,
+  xdgConfigHome,
+  xdgDataHome,
 } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
@@ -91,7 +94,7 @@ function makeFakeCtx(overrides: Partial<AdapterCtx> = {}): AdapterCtx {
       createExclusive: async () => false,
       exists: async () => false,
       list: async () => [],
-    },
+    } as unknown as AdapterCtx['fs'],
     process: {
       pid: 1,
       platform: process.platform,
@@ -1286,4 +1289,116 @@ test('regression: normalizeMcpStatus falls back for Object.prototype keys', () =
   assert.equal(normalizeMcpStatus('constructor'), 'configured');
   assert.equal(normalizeMcpStatus('__proto__'), 'configured');
   assert.equal(normalizeMcpStatus('toString'), 'configured');
+});
+
+test('probeWith resolves XDG file auth paths and preserves legacy config dirs', async () => {
+  const authPolicy = {
+    allowed: ['api-key' as const],
+    orchestratorConsumerOAuth: 'allowed' as const,
+    requiresUnmodifiedBinary: false,
+  };
+  const checkedPaths: string[] = [];
+  const ctxFor = (env: Record<string, string>, existing: readonly string[]): AdapterCtx =>
+    makeFakeCtx({
+      which: async () => '/usr/bin/tool',
+      env: () => env,
+      fs: {
+        ...makeFakeCtx().fs,
+        exists: async (path) => {
+          checkedPaths.push(path);
+          return existing.includes(path);
+        },
+        read: async (path) => {
+          if (!existing.includes(path)) throw new Error('ENOENT');
+          return '{"token":"x"}';
+        },
+      },
+    });
+  const fileSpec = (extra: {
+    path: string;
+    configDirEnv?: string;
+    xdg?: 'config' | 'data';
+  }): ProbeAuthSpec => ({
+    kind: 'file',
+    nonEmptyJson: true,
+    ...extra,
+  });
+  const probe = (ctx: AdapterCtx, auth: ProbeAuthSpec) =>
+    probeWith(ctx, { binary: 'tool', auth }, authPolicy)();
+
+  const explicitXdg = await probe(
+    ctxFor({ HOME: '/home/user', XDG_DATA_HOME: '/data/xdg' }, ['/data/xdg/opencode/auth.json']),
+    fileSpec({ path: 'opencode/auth.json', xdg: 'data' }),
+  );
+  assert.equal(explicitXdg.installed, true);
+  if (explicitXdg.installed) {
+    assert.deepEqual(explicitXdg.auth, { state: 'authenticated', mode: 'api-key' });
+  }
+  assert.ok(checkedPaths.includes('/data/xdg/opencode/auth.json'));
+  assert.equal(
+    checkedPaths.some((path) => path.includes('/share/opencode/auth.json')),
+    false,
+  );
+
+  checkedPaths.length = 0;
+  const isolated = await probe(
+    ctxFor({ HOME: '/home/user', XDG_DATA_HOME: '/data/xdg' }, [
+      '/home/user/.local/share/opencode/auth.json',
+      '/data/xdg/share/opencode/auth.json',
+    ]),
+    fileSpec({ path: 'opencode/auth.json', xdg: 'data' }),
+  );
+  assert.equal(isolated.installed, true);
+  if (isolated.installed) assert.equal(isolated.auth.state, 'unauthenticated');
+  assert.deepEqual(checkedPaths, ['/data/xdg/opencode/auth.json']);
+
+  checkedPaths.length = 0;
+  const homeFallback = await probe(
+    ctxFor({ HOME: '/home/user' }, ['/home/user/.local/share/opencode/auth.json']),
+    fileSpec({ path: 'opencode/auth.json', xdg: 'data' }),
+  );
+  assert.equal(homeFallback.installed, true);
+  if (homeFallback.installed) assert.equal(homeFallback.auth.state, 'authenticated');
+  assert.deepEqual(checkedPaths, ['/home/user/.local/share/opencode/auth.json']);
+
+  checkedPaths.length = 0;
+  const blankXdg = await probe(
+    ctxFor({ HOME: '/home/user', XDG_DATA_HOME: '   ' }, ['/home/user/.local/share/opencode/auth.json']),
+    fileSpec({ path: 'opencode/auth.json', xdg: 'data' }),
+  );
+  assert.equal(blankXdg.installed, true);
+  if (blankXdg.installed) assert.equal(blankXdg.auth.state, 'authenticated');
+  assert.deepEqual(checkedPaths, ['/home/user/.local/share/opencode/auth.json']);
+
+  checkedPaths.length = 0;
+  const legacyXdg = await probe(
+    ctxFor({ HOME: '/home/user', XDG_DATA_HOME: '/data/xdg' }, ['/data/xdg/opencode/auth.json']),
+    fileSpec({ path: '~/.local/share/opencode/auth.json', configDirEnv: 'XDG_DATA_HOME' }),
+  );
+  assert.equal(legacyXdg.installed, true);
+  if (legacyXdg.installed) assert.equal(legacyXdg.auth.state, 'authenticated');
+  assert.deepEqual(checkedPaths, ['/data/xdg/opencode/auth.json']);
+
+  checkedPaths.length = 0;
+  const xdgConfig = await probe(
+    ctxFor({ HOME: '/home/user', XDG_CONFIG_HOME: '/data/cfg' }, ['/data/cfg/tool/auth.json']),
+    fileSpec({ path: 'tool/auth.json', xdg: 'config' }),
+  );
+  assert.equal(xdgConfig.installed, true);
+  if (xdgConfig.installed) assert.equal(xdgConfig.auth.state, 'authenticated');
+  assert.deepEqual(checkedPaths, ['/data/cfg/tool/auth.json']);
+
+  checkedPaths.length = 0;
+  const legacyConfig = await probe(
+    ctxFor({ HOME: '/home/user', TOOL_HOME: '/custom/tool' }, ['/custom/tool/auth.json']),
+    fileSpec({ path: '~/.tool/auth.json', configDirEnv: 'TOOL_HOME' }),
+  );
+  assert.equal(legacyConfig.installed, true);
+  if (legacyConfig.installed) assert.equal(legacyConfig.auth.state, 'authenticated');
+  assert.deepEqual(checkedPaths, ['/custom/tool/auth.json']);
+
+  assert.equal(xdgConfigHome({ XDG_CONFIG_HOME: ' /data/cfg ' }, '/home/user'), '/data/cfg');
+  assert.equal(xdgConfigHome({}, '/home/user'), join('/home/user', '.config'));
+  assert.equal(xdgDataHome({ XDG_DATA_HOME: '  ' }, '/home/user'), join('/home/user', '.local', 'share'));
+  assert.equal(xdgDataHome({ HOME: '/env/home' }), join('/env/home', '.local', 'share'));
 });

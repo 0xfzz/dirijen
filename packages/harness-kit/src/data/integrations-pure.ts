@@ -1,18 +1,20 @@
 /**
  * Pure integration rules shared by harness adapters: safe names, portable skill
- * paths, MCP status matching, and MCP env normalization. Kept free of the
- * platform file-system binding so transports and formal models can import the
- * decision rules without loading OS adapters.
+ * paths, MCP status matching, and MCP env normalization.
+ *
+ * Import closure is free of `node:*`, `@dirijen/platform`, process, and FS
+ * bindings so transports and formal models can import the decision rules
+ * without loading OS adapters. Home fallback injection stays in `integrations.ts`.
  */
-import { join } from 'node:path';
 import type {
   IntegrationStatus,
   IntegrationTarget,
   McpServerSpec,
   McpServerStatus,
 } from '@dirijen/protocol/adapter';
-import { resolveHomeDir } from './helpers.ts';
-import { sanitizeMcpTarget } from './mcp.ts';
+import { resolveHomeDirFromEnv } from './helpers-pure.ts';
+import { sanitizeMcpTarget } from './mcp-pure.ts';
+import { joinPath } from './path.ts';
 
 export type IntegrationSkillDirs = readonly string[];
 
@@ -24,18 +26,30 @@ export function assertSafeIntegrationName(name: string): void {
   }
 }
 
-/** Root where portable skills are installed for the current user. */
-export function globalSkillsRoot(env?: Record<string, string>): string {
-  return join(resolveHomeDir(env), '.agents', 'skills');
+/**
+ * Root where portable skills are installed, from injected env/home only.
+ * Host callers use the `globalSkillsRoot` wrapper in `integrations.ts`, which
+ * supplies the OS home fallback when none was given.
+ */
+export function globalSkillsRoot(
+  env?: Record<string, string>,
+  homeDir?: string,
+  fallbackHome?: string,
+): string {
+  const home = resolveHomeDirFromEnv(env, homeDir) ?? fallbackHome;
+  if (home === undefined) {
+    throw new Error('globalSkillsRoot requires HOME/USERPROFILE, homeDir, or fallbackHome');
+  }
+  return joinPath(home, '.agents', 'skills');
 }
 
 export function skillDirFor(root: string, name: string): string {
   assertSafeIntegrationName(name);
-  return join(root, name);
+  return joinPath(root, name);
 }
 
 export function skillFileFor(root: string, name: string): string {
-  return join(skillDirFor(root, name), 'SKILL.md');
+  return joinPath(skillDirFor(root, name), 'SKILL.md');
 }
 
 export function inspectMcpTarget(

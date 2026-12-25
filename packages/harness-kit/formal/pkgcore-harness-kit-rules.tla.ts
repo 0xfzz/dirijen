@@ -2,8 +2,14 @@
  * DIRECT — exercises the pure helper layer of `@dirijen/harness-kit`:
  * capabilities/attention derivation, spec validation, data readers, model
  * dedupe, permission-mode ordering, command frontmatter/discovery merge, pure
- * text/failure/env helpers, MCP status/target/config normalization, and the
- * extracted pure integration rules (`integrations-pure.ts`).
+ * text/failure/env helpers, MCP status/target/config normalization, the
+ * extracted pure integration rules (`integrations-pure.ts`), pure unified-diff
+ * line counting (`tools/diff-lines.ts`, used by `tools/content.ts`),
+ * `normalizeToolEvent` result-change extraction (`tools/mappers.ts`), and the
+ * default/custom payload-format extraction hooks (`tools/formats.ts` +
+ * `tools/changes.ts`). Common adapter assembly (`common/assemble.ts`) and
+ * `captureProcess` (`transport/stdio-process.ts`) are plain data/wiring covered
+ * by unit/characterization tests and the stdio-process formal model.
  *
  * @covers packages/harness-kit/src/common/capabilities.ts
  * @covers packages/harness-kit/src/common/validate.ts
@@ -17,18 +23,22 @@
  * @covers packages/harness-kit/src/data/permissions.ts
  * @covers packages/harness-kit/src/index.ts
  * @covers packages/harness-kit/src/spec.ts
+ * @covers packages/harness-kit/src/tools/changes.ts
+ * @covers packages/harness-kit/src/tools/diff-lines.ts
+ * @covers packages/harness-kit/src/tools/formats.ts
+ * @covers packages/harness-kit/src/tools/mappers.ts
  *
  * State: `lastCase` selects a scenario; `caseHolds` records its evaluation.
  * Bounds: fixed literal fixtures, finite status/transport cases, 2-3 field
  * records; no unbounded inputs.
  * No constraints or symmetry reductions.
- * Exclusions: `readJsonConfig`'s JSONC path (`Bun.JSONC.parse`, unavailable in
- * the TLA-ts Node realm) and host file reads (covered through injected
- * `readText`), `sanitizeMcpTarget` URL-origin branch and `inspectMcpTarget`
- * URL comparison (host `URL` unavailable in JS.tla), `inspectSkillTarget` /
- * `installSkillTarget` / `createAdapterIntegrationMethods` / JSON config file
- * I/O in `integrations.ts`, Effect-based `probeWith`/`modelsWith`/`loginWith`,
- * and host `process.env`/`homedir()` fallbacks (tests inject env).
+ * Exclusions: host file reads in `readJsonConfig` (tested through the pure
+ * `parseConfigObjectText` path here), `sanitizeMcpTarget` URL-origin branch
+ * and `inspectMcpTarget` URL comparison (host `URL` unavailable in JS.tla),
+ * `inspectSkillTarget` / `installSkillTarget` /
+ * `createAdapterIntegrationMethods` / mutable JSON config write I/O in
+ * `integrations.ts`, Effect-based `probeWith`/`modelsWith`/`loginWith`, and
+ * host `process.env`/`homedir()` fallbacks (tests inject env/home/fallback).
  * `index.ts` and `spec.ts` are pure barrels/types whose exports are the modules
  * exercised here.
  */
@@ -38,23 +48,21 @@ import { AdapterInvalidError } from '@dirijen/protocol/adapter';
 import * as v from 'valibot';
 import { attentionFor, type CapabilityInput, capabilitiesFor } from '../src/common/capabilities.ts';
 import { validateSpec } from '../src/common/validate.ts';
-import { discoverCommandsFromSources, parseCommandMarkdownSummary } from '../src/data/commands.ts';
+import { discoverCommandsWithFs, parseCommandMarkdownSummary } from '../src/data/commands-pure.ts';
 import { get, isRecord, jsonObjectSchema, num, obj, str } from '../src/data/get.ts';
+import { mergeRuntimeEnv, resolveConfigDir, resolveHomeDir } from '../src/data/helpers.ts';
 import {
   classifyFailureMessage,
   classifyResumeError,
   epochMillis,
   extractTextBlocks,
   formatQuestionsDetail,
-  mergeRuntimeEnv,
   quotaStatus,
   quotaStatusForPercent,
-  resolveConfigDir,
-  resolveHomeDir,
   sanitizeAuthLabel,
   truncateSessionTitle,
   truncateText,
-} from '../src/data/helpers.ts';
+} from '../src/data/helpers-pure.ts';
 import {
   assertSafeIntegrationName,
   globalSkillsRoot,
@@ -66,12 +74,15 @@ import {
 import {
   mcpStatusesFromRecord,
   normalizeMcpStatus,
-  readJsonConfig,
+  parseConfigObjectText,
   sanitizeMcpTarget,
   stripJsonc,
-} from '../src/data/mcp.ts';
+} from '../src/data/mcp-pure.ts';
 import { uniqueModels } from '../src/data/models-spec.ts';
 import { permissionModesFrom } from '../src/data/permissions.ts';
+import { toolFileChangesFromInput } from '../src/tools/changes.ts';
+import { changeFromUnifiedDiff, summarizeUnifiedDiff } from '../src/tools/diff-lines.ts';
+import { normalizeToolEvent } from '../src/tools/mappers.ts';
 
 type CaseId =
   | 'get_and_guards'
@@ -91,7 +102,9 @@ type CaseId =
   | 'mcp_record_and_jsonc'
   | 'mcp_read_json_config'
   | 'integration_names_paths'
-  | 'integration_inspect_mcp';
+  | 'integration_inspect_mcp'
+  | 'tools_diff_counts'
+  | 'tools_normalize_result_changes';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -271,11 +284,41 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       { name: 'a', description: 'A1' },
       { name: 'b', description: 'duplicate' },
     ];
-    const merged = await discoverCommandsFromSources([], builtIn);
+    const fakeFs = {
+      readDir: async (): Promise<never[]> => [],
+      readFile: async (): Promise<string> => '',
+    };
+    const merged = await discoverCommandsWithFs([], builtIn, fakeFs);
     if (merged.length !== 2) return false;
     if (merged[0]?.name !== 'b' || merged[0]?.description !== 'one') return false;
     if (merged[1]?.name !== 'a' || merged[1]?.description !== 'A1') return false;
-    return true;
+    const discoveryFs = {
+      readDir: async (dir: string) =>
+        dir === '/skills'
+          ? [
+              {
+                name: 'alpha',
+                isDirectory: () => true,
+                isFile: () => false,
+                isSymbolicLink: () => false,
+              },
+            ]
+          : [],
+      readFile: async (path: string) =>
+        path === '/skills/alpha/SKILL.md'
+          ? '---\nname: alpha\ndescription: Alpha\n---\nBody'
+          : Promise.reject(new Error('ENOENT')),
+    };
+    const discovered = await discoverCommandsWithFs(
+      [{ dir: '/skills', kind: 'skills', prefix: 'skill:' }],
+      [],
+      discoveryFs,
+    );
+    return (
+      discovered.length === 1 &&
+      discovered[0]?.name === 'skill:alpha' &&
+      discovered[0]?.description === 'Alpha'
+    );
   }
   if (id === 'helpers_text') {
     if (truncateText('hello', 10) !== 'hello') return false;
@@ -338,6 +381,16 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (resolveHomeDir({ HOME: '/home/a', USERPROFILE: '/w' }) !== '/home/a') return false;
     if (resolveHomeDir({ HOME: '  ', USERPROFILE: '/w' }) !== '/w') return false;
     if (resolveHomeDir({}, '/fallback') !== '/fallback') return false;
+    if (resolveHomeDir({}, undefined, '/fallback-two') !== '/fallback-two') return false;
+    if (
+      mergeRuntimeEnv(undefined, { CALLER: 'y' }, { HOST: 'x' })['HOST'] !== 'x' ||
+      mergeRuntimeEnv(undefined, { CALLER: 'y' }, { HOST: 'x' })['CALLER'] !== 'y'
+    ) {
+      return false;
+    }
+    if (resolveConfigDir({ defaultSubpath: 'cfg', env: {}, fallbackHome: '/fb' }) !== '/fb/cfg') {
+      return false;
+    }
     if (
       resolveConfigDir({
         explicit: '  /x  ',
@@ -446,21 +499,13 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     return true;
   }
   if (id === 'mcp_read_json_config') {
-    const objOk = await readJsonConfig('x', { readText: async () => '{"a":1}' });
+    const objOk = parseConfigObjectText('{"a":1}', false);
     if (objOk === undefined || objOk['a'] !== 1) return false;
-    if ((await readJsonConfig('x', { readText: async () => '[1]' })) !== undefined) return false;
-    if ((await readJsonConfig('x', { readText: async () => '{bad' })) !== undefined) return false;
-    if (
-      (await readJsonConfig('x', {
-        readText: async () => {
-          throw new Error('no');
-        },
-      })) !== undefined
-    ) {
-      return false;
-    }
-    const injectedFs = await readJsonConfig('x', { fs: { read: async () => '{"b":2}' } });
-    return injectedFs !== undefined && injectedFs['b'] === 2;
+    if (parseConfigObjectText('[1]', false) !== undefined) return false;
+    if (parseConfigObjectText('{bad', false) !== undefined) return false;
+    if (parseConfigObjectText('', false) !== undefined) return false;
+    const jsonc = parseConfigObjectText('{\n // comment\n "a": 1, /* inline */\n "c": [1,2,],\n}\n', true);
+    return jsonc !== undefined && jsonc['a'] === 1 && Array.isArray(jsonc['c']) && jsonc['c'].length === 2;
   }
   if (id === 'integration_names_paths') {
     assertSafeIntegrationName('dirijen');
@@ -476,6 +521,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       if (!threw) return false;
     }
     if (globalSkillsRoot({ HOME: '/home/user' }) !== '/home/user/.agents/skills') return false;
+    if (globalSkillsRoot({}, undefined, '/fallback') !== '/fallback/.agents/skills') return false;
     if (skillDirFor('/root', 'skill') !== '/root/skill') return false;
     if (skillFileFor('/root', 'skill') !== '/root/skill/SKILL.md') return false;
     let skillThrew = false;
@@ -537,6 +583,103 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const noTarget = forServer(server('github', 'configured', 'config'));
     if (noTarget.upToDate !== undefined) return false;
     return true;
+  }
+  if (id === 'tools_diff_counts') {
+    const mixed = [
+      '--- a/src/app.ts',
+      '+++ b/src/app.ts',
+      '@@ -1,3 +1,4 @@',
+      ' keep',
+      '-old line',
+      '+new line',
+      '+extra line',
+    ].join('\n');
+    const addedOnly = ['--- /dev/null', '+++ b/new.ts', '@@ -0,0 +1,2 @@', '+one', '+two'].join('\n');
+    const removedOnly = ['--- a/old.ts', '+++ /dev/null', '@@ -1,2 +0,0 @@', '-one', '-two'].join('\n');
+    const contextOnly = ['--- a/same.ts', '+++ b/same.ts', '@@ -1,2 +1,2 @@', ' one', ' two'].join('\n');
+    const crlf = mixed.replace(/\n/g, '\r\n');
+    const mixedCounts = summarizeUnifiedDiff(mixed);
+    if (mixedCounts.addedLines !== 2 || mixedCounts.removedLines !== 1) return false;
+    const addedCounts = summarizeUnifiedDiff(addedOnly);
+    if (addedCounts.addedLines !== 2 || addedCounts.removedLines !== 0) return false;
+    const removedCounts = summarizeUnifiedDiff(removedOnly);
+    if (removedCounts.addedLines !== 0 || removedCounts.removedLines !== 2) return false;
+    const contextCounts = summarizeUnifiedDiff(contextOnly);
+    if (contextCounts.addedLines !== 0 || contextCounts.removedLines !== 0) return false;
+    const crlfCounts = summarizeUnifiedDiff(crlf);
+    if (crlfCounts.addedLines !== 2 || crlfCounts.removedLines !== 1) return false;
+
+    // The fallback branch builds the canonical change through the same pure
+    // helper used by diffContent for marker-less diff snippets.
+    const snippet = '+added one\n+added two\n-removed one\n context';
+    const change = changeFromUnifiedDiff('/workspace/src/app.ts', snippet);
+    return (
+      change.path === '/workspace/src/app.ts' &&
+      change.change === 'edit' &&
+      change.unified === snippet &&
+      change.addedLines === 2 &&
+      change.removedLines === 1
+    );
+  }
+  if (id === 'tools_normalize_result_changes') {
+    const unified = ['--- a/src/app.ts', '+++ b/src/app.ts', '@@ -1,2 +1,2 @@', '-old', '+new'].join('\n');
+    const normalized = normalizeToolEvent({
+      type: 'tool.result',
+      id: 't1',
+      status: 'ok',
+      title: 'work/.env',
+      result: { type: 'diff', path: '/work/.env', unified },
+    });
+    if (normalized.type !== 'tool.result') return false;
+    const changes = normalized.activity?.changes;
+    if (changes === undefined || changes.length !== 1) return false;
+    const change = changes[0];
+    if (
+      change === undefined ||
+      change.path !== '/work/.env' ||
+      change.change !== 'edit' ||
+      change.unified !== unified ||
+      change.addedLines !== 1 ||
+      change.removedLines !== 1
+    ) {
+      return false;
+    }
+    const defaultPatch = [
+      '*** Begin Patch',
+      '*** Update File: src/a.ts',
+      '@@',
+      '-x',
+      '+y',
+      '*** End Patch',
+    ].join('\n');
+    const defaultChanges = toolFileChangesFromInput(defaultPatch);
+    if (
+      defaultChanges.length !== 1 ||
+      defaultChanges[0]?.path !== 'src/a.ts' ||
+      defaultChanges[0]?.addedLines !== 1 ||
+      defaultChanges[0]?.removedLines !== 1
+    ) {
+      return false;
+    }
+    const customChanges = toolFileChangesFromInput('CUSTOM', {
+      formats: [
+        {
+          parsePatchText: (text) =>
+            text === 'CUSTOM'
+              ? [
+                  {
+                    path: 'custom.ts',
+                    change: 'edit',
+                    unified: 'CUSTOM',
+                    addedLines: 1,
+                    removedLines: 0,
+                  },
+                ]
+              : [],
+        },
+      ],
+    });
+    return customChanges.length === 1 && customChanges[0]?.path === 'custom.ts';
   }
   return false;
 };
