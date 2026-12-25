@@ -9,10 +9,10 @@
  *   - `installOpencodeMcpServer` preserving unrelated config fields and existing
  *     `mcp` entries while replacing/inserting the target server;
  *   - `createOpencodeIntegrationMethods` skill dir order and option forwarding.
- * The module imports `@dirijen/exec`/`@dirijen/platform/fs` and
+ * The module imports `@dirijen/exec`/`@dirijen/platform` and
  * `@dirijen/protocol`, whose Node built-ins TLA-ts cannot load, so the pure rules
  * (including the minimal `mcpStatusesFromRecord`/`mergeMcpStatus` wiring used by
- * this adapter) are replicated.
+ * this adapter) are replicated over the injected `AdapterCtx.fs` port.
  *
  * State: `scenario` selects one representative config/entry/install branch.
  * Bounds: bounded literal scenario enum; fixture config maps and arrays are
@@ -41,6 +41,7 @@ type Scenario =
   | 'list_project_merges_json_jsonc'
   | 'list_xdg_override'
   | 'list_home_userprofile'
+  | 'list_home_dir_isolated_from_ctx_env'
   | 'path_prefers_json_when_both_files'
   | 'path_jsonc_only'
   | 'path_none_defaults_json'
@@ -440,10 +441,49 @@ const integrationWiringMirror = (
 
 const at = (items: string[], index: number): string => items[index] ?? '';
 
+const listHomeMirror = (opts: {
+  ctxEnv?: Record<string, string>;
+  env?: Record<string, string>;
+  homeDir?: string;
+  ctxHomeDir?: string;
+}): string => {
+  const rawEnv = { ...(opts.ctxEnv ?? {}), ...(opts.env ?? {}) };
+  const isolated = opts.homeDir !== undefined && opts.env === undefined;
+  const env = isolated
+    ? Object.fromEntries(
+        Object.entries(rawEnv).filter(
+          ([key]) =>
+            key !== 'HOME' && key !== 'USERPROFILE' && key !== 'XDG_CONFIG_HOME' && key !== 'XDG_DATA_HOME',
+        ),
+      )
+    : rawEnv;
+  return resolveHomeDirMirror(env, opts.homeDir ?? opts.ctxHomeDir);
+};
+
 // --- invariants --------------------------------------------------------------
 
 export const mcpPathRulesHold = () => {
-  if (!scenario.startsWith('home_') && !scenario.startsWith('xdg_')) return true;
+  if (
+    !scenario.startsWith('home_') &&
+    !scenario.startsWith('xdg_') &&
+    scenario !== 'list_home_dir_isolated_from_ctx_env'
+  ) {
+    return true;
+  }
+  if (scenario === 'list_home_dir_isolated_from_ctx_env') {
+    return (
+      listHomeMirror({
+        ctxEnv: { HOME: '/ambient' },
+        homeDir: '/isolated',
+      }) === '/isolated' &&
+      listHomeMirror({
+        ctxEnv: { HOME: '/ambient' },
+        env: { HOME: '/explicit' },
+        homeDir: '/isolated',
+      }) === '/explicit' &&
+      listHomeMirror({ ctxHomeDir: '/ctx/home' }) === '/ctx/home'
+    );
+  }
   if (scenario === 'home_env_precedence') {
     return (
       resolveHomeDirMirror({ HOME: '/home/a', USERPROFILE: '/w' }) === '/home/a' &&

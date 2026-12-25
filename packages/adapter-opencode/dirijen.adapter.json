@@ -46,7 +46,7 @@
       "dataDir": {
         "type": "string",
         "title": "XDG data directory",
-        "description": "Optional XDG_DATA_HOME override to isolate OpenCode auth and session storage."
+        "description": "Optional XDG_DATA_HOME override to isolate OpenCode auth and session storage; the auth probe reads <dataDir>/opencode/auth.json."
       }
     },
     "additionalProperties": false

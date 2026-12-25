@@ -365,8 +365,8 @@ test('property: opencodeProbeAuth differs only in command args/timeout and OPENC
       });
       assert.deepEqual(file, {
         kind: 'file',
-        path: '~/.local/share/opencode/auth.json',
-        configDirEnv: 'XDG_DATA_HOME',
+        path: 'opencode/auth.json',
+        xdg: 'data',
         nonEmptyJson: true,
         mode: 'api-key',
       });

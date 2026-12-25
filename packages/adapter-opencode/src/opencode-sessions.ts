@@ -9,13 +9,15 @@
  * `_meta['opencode/child-session']` so we can exclude them cleanly.
  */
 
-import { isRecord, type JsonRpcStdioTransport, startJsonRpcStdioTransport } from '@dirijen/exec';
+import { acpInitializeParams, acpSessionListParams } from '@dirijen/acp';
+import { isRecord, type JsonRpcStdioTransport, startJsonRpcStdioTransport } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, NativeSessionInfo } from '@dirijen/protocol/adapter';
+import { opencodeDescriptor } from './descriptor.ts';
 
-const LIST_LIMIT = 200;
-const MAX_PAGES = 10;
-const LIST_TIMEOUT_MS = 30_000;
+const LIST_LIMIT = opencodeDescriptor.limits.listLimit;
+const MAX_PAGES = opencodeDescriptor.limits.maxPages;
+const LIST_TIMEOUT_MS = opencodeDescriptor.timeouts.listMs;
 
 function parseUpdatedAt(raw: unknown): number | undefined {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -69,7 +71,7 @@ export async function listOpencodeSessions(opts: {
   /** Cancels the listing and stops the whole process tree. */
   signal?: AbortSignal;
 }): Promise<NativeSessionInfo[]> {
-  const binary = opts.binary ?? 'opencode';
+  const binary = opts.binary ?? opencodeDescriptor.binary;
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   let transport: JsonRpcStdioTransport | undefined;
   // Replies are matched by JSON-RPC id; the transport also drains stderr and fails
@@ -79,7 +81,7 @@ export async function listOpencodeSessions(opts: {
     transport?.resolvePending(String(msg['id']), msg);
   };
   // `opencode acp` does not accept `--standalone` and runs standalone over stdio.
-  const argv = [binary, 'acp'];
+  const argv = [binary, ...opencodeDescriptor.acpArgs];
   const started = startJsonRpcStdioTransport({
     ctx,
     argv,
@@ -109,7 +111,7 @@ export async function listOpencodeSessions(opts: {
   if (timeout.aborted) onTimeout();
 
   try {
-    const init = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const init = await request('initialize', acpInitializeParams());
     if (isRecord(init['error'])) return [];
 
     const out: NativeSessionInfo[] = [];
@@ -117,11 +119,13 @@ export async function listOpencodeSessions(opts: {
     let cursor: string | undefined;
 
     for (let page = 0; page < MAX_PAGES && out.length < LIST_LIMIT; page++) {
-      const params: Record<string, unknown> = {};
-      if (opts.cwd !== undefined) params['cwd'] = opts.cwd;
-      if (cursor !== undefined) params['cursor'] = cursor;
-
-      const reply = await request('session/list', params);
+      const reply = await request(
+        'session/list',
+        acpSessionListParams({
+          ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+      );
       if (isRecord(reply['error']) || !isRecord(reply['result'])) break;
 
       for (const item of sessionsFromAcpList(reply['result']['sessions'], opts.cwd)) {

@@ -24,6 +24,14 @@ const session = await dirijen.sessions.create({ adapterId: 'opencode', cwd: proc
 
 From the CLI, the one-shot exec spec: `dirijen adapters --adapter @dirijen/adapter-opencode`.
 
+## Isolation
+
+`createAdapter({ configDir, dataDir })` sets `XDG_CONFIG_HOME` and `XDG_DATA_HOME` on every
+spawned OpenCode process and on probes. The auth file probe resolves
+`$XDG_DATA_HOME/opencode/auth.json` (falling back to
+`$HOME/.local/share/opencode/auth.json` when `XDG_DATA_HOME` is unset or blank), so a custom
+`dataDir` does not read the host account's credentials.
+
 ## Verified
 
 `opencode` **2.4.3** (and earlier **1.18.35**), live (`DIRIJEN_LIVE_OPENCODE=1`):
@@ -63,6 +71,17 @@ Captured live: `test/fixtures/acp-opencode-child-session.ndjson` is one prompt t
 `test/fixtures/acp-opencode-form.ndjson` is the `question` tool's form request.
 
 The exec spec (`opencode run --format json`) handles v2's `part.id`, `part.state.title`, and `error.message` alongside v1 fixtures.
+
+Both the ACP spec and the exec spec use `opencodeTools` (`src/opencode-tools.ts`) to normalize
+OpenCode's native tool names (`read`, `write`, `edit`/`patch`, `bash`/`shell`, `grep`/`glob`,
+`webfetch`, `task`, `todowrite`, `question`, …) onto canonical `ToolActivity` before events are
+emitted (see [`@dirijen/harness-kit`](../harness-kit/README.md)).
+The spec's `ToolPayloadFormat` carries OpenCode's camelCase file aliases (`filePath`,
+`oldString`, `newString`) and `metadata.filediff` result shape, while MCP names classify
+through `@dirijen/protocol`'s canonical helpers. Launch names, XDG paths, timeouts, list
+limits, and manifest metadata live in `src/descriptor.ts` (pinned by a parity test). Vendor
+markers share `textsFromAcpUpdate` from `@dirijen/acp` instead of copying update-text
+walking.
 
 The ACP path is replayed offline from `test/fixtures/acp-opencode-session.ndjson` (two turns and
 the permission ask) by `test/fixture-acp-session.test.ts`; compaction is replayed from

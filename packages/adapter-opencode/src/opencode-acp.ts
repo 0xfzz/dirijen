@@ -25,21 +25,32 @@
 
 import {
   type AcpAdapterSpec,
+  acpModelConfigOption,
+  acpModelConfigSetParams,
+  acpModeSetParams,
   compactionEvents,
   defineAcpAdapter,
   eventsFromUpdate,
   type SubagentFrame,
+  textsFromAcpUpdate,
 } from '@dirijen/acp';
-import { get, obj, str } from '@dirijen/exec';
-import { isProcessAlive } from '@dirijen/platform';
-
-export { isProcessAlive };
-
+import { get, obj, str } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
+
+/**
+ * Default process-liveness probe for callers using the static spec directly.
+ * Adapter instances bind `ctx.process.isAlive` instead of this default.
+ */
+export const isProcessAlive = (pid: number, ctx?: AdapterCtx): boolean =>
+  (ctx ?? createCtx({ quiet: true })).process.isAlive(pid);
+
+import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
+import { opencodeTools } from './opencode-tools.ts';
 
 /**
  * Agents that don't report ACP's `compaction_update` (and opencode for child
@@ -50,12 +61,6 @@ function compactionFromMarker(update: Record<string, unknown>): AgentEvent[] | n
   const marker = meta ? obj(meta['opencode/compaction']) : undefined;
   if (!marker) return null;
   return compactionEvents(marker);
-}
-
-function modelConfigOption(result: unknown): unknown {
-  const options = get(result, 'configOptions');
-  if (!Array.isArray(options)) return undefined;
-  return options.find((opt) => get(opt, 'id') === 'model' || get(opt, 'category') === 'model');
 }
 
 /**
@@ -104,7 +109,7 @@ export function opencodeChildFrame(params: unknown): SubagentFrame | null {
     // The nested update is an ordinary `session/update`, so it goes through the
     // same handlers and vendor markers as a main-thread frame. The transport
     // stamps `agentId` onto the events that carry one.
-    events: eventsFromUpdate(update, childSessionMarker),
+    events: eventsFromUpdate(update, childSessionMarker, undefined, opencodeTools),
   };
 }
 
@@ -147,30 +152,6 @@ function retryFromMarker(update: Record<string, unknown>): AgentEvent[] | null {
  * The reply is a flat `{ field: value }` record, exactly the shape a `submitted`
  * outcome holds, so the answer needs no reshaping on the way out.
  */
-/** Every text a tool/message update carries, in ACP's wrapped and bare shapes. */
-function updateTexts(record: Record<string, unknown>): string[] {
-  const texts: string[] = [];
-  const push = (value: unknown): void => {
-    const text = str(value);
-    if (text) texts.push(text);
-    const rec = obj(value);
-    if (rec) {
-      const own = str(rec['text']) ?? str(obj(rec['content'])?.['text']) ?? str(rec['output']);
-      if (own) texts.push(own);
-    }
-  };
-  if (Array.isArray(record['content'])) {
-    for (const item of record['content']) {
-      push(item);
-      push(obj(item)?.['content']);
-    }
-  } else {
-    push(record['content']);
-  }
-  push(record['rawOutput']);
-  return texts;
-}
-
 /**
  * opencode's backgrounded shell (verified live, `opencode acp` 2.4.3).
  *
@@ -212,7 +193,7 @@ export function backgroundFromMarker(update: Record<string, unknown>): AgentEven
     ) {
       return null;
     }
-    const texts = updateTexts(update);
+    const texts = textsFromAcpUpdate(update);
     const joined = texts.join('\n');
     const shellIdFromMeta = str(meta?.['status']) === 'running' ? str(meta?.['shellID']) : undefined;
     const shellId = shellIdFromMeta ?? /shell ID:\s*([A-Za-z0-9_-]+)/.exec(joined)?.[1];
@@ -223,7 +204,7 @@ export function backgroundFromMarker(update: Record<string, unknown>): AgentEven
     return null;
   }
   if (kind === 'agent_message_chunk' || kind === 'user_message_chunk') {
-    const text = updateTexts(update).join('').trim();
+    const text = textsFromAcpUpdate(update).join('').trim();
     const match = /^Background command (completed|failed|finished|exited)\b/.exec(text);
     if (!match) return null;
     return [{ type: 'task.finished', taskId: '', status: match[1] === 'failed' ? 'failed' : 'ok' }];
@@ -280,13 +261,13 @@ function choiceAsEnum(field: unknown): unknown {
 }
 
 export const opencodeAcpSpec: AcpAdapterSpec = {
-  id: 'opencode',
-  name: 'OpenCode',
-  homepage: 'https://opencode.ai',
+  id: opencodeDescriptor.id,
+  name: opencodeDescriptor.name,
+  homepage: opencodeDescriptor.homepage,
   tier: 'T0',
 
   probe: {
-    binary: 'opencode',
+    binary: opencodeDescriptor.binary,
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
     auth: OPENCODE_PROBE_AUTH,
   },
@@ -299,7 +280,9 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   capabilities: { streaming: true, resume: true, login: true, effort: true, config: true },
 
   // `opencode acp` always runs over stdio directly and rejects `--standalone`.
-  argv: ['opencode', 'acp'],
+  argv: [opencodeDescriptor.binary, ...opencodeDescriptor.acpArgs],
+
+  tools: opencodeTools,
 
   // ACP has no session/compact method: a `/compact` prompt is how opencode asks
   // its own server to summarise the session. It reports the result back as a
@@ -364,7 +347,7 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   modes: {
     set: {
       method: 'session/set_mode',
-      params: ({ session, mode }) => ({ sessionId: session, modeId: mode }),
+      params: (vars) => acpModeSetParams(vars),
     },
   },
 
@@ -377,27 +360,23 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
     list: opencodeModels,
     session: {
       list: (result) => {
-        const list = get(modelConfigOption(result), 'options');
+        const list = get(acpModelConfigOption(result), 'options');
         return Array.isArray(list) ? list : undefined;
       },
       id: (element) => str(get(element, 'value')),
       name: (element) => str(get(element, 'name')),
-      current: (result) => str(get(modelConfigOption(result), 'currentValue')),
+      current: (result) => str(get(acpModelConfigOption(result), 'currentValue')),
     },
     // v2 moved model selection onto ACP Config Options (`session/set_model` is Method not found).
     set: {
       method: 'session/set_config_option',
-      params: ({ session, model }) => ({ sessionId: session, configId: 'model', value: model }),
+      params: (vars) => acpModelConfigSetParams(vars),
     },
   },
 
-  auth: {
-    allowed: ['api-key', 'oauth-personal', 'cloud'],
-    orchestratorConsumerOAuth: 'allowed',
-    requiresUnmodifiedBinary: true,
-  },
+  auth: OPENCODE_AUTH,
 
-  login: { argv: ['opencode', 'auth', 'login'] },
+  login: { argv: [opencodeDescriptor.binary, ...opencodeDescriptor.loginArgs] },
 
   // Its own sessions via `opencode acp` `session/list` (`opencode db` was removed
   // in v2), and history via `opencode session export`.
@@ -412,5 +391,31 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
  * The `opencode` adapter over ACP: runs and long-lived sessions, with live model and
  * mode changes and permission asks. Pass a context to share the runtime's logging or fakes.
  */
-export const createOpencodeAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter =>
-  defineAcpAdapter(opencodeAcpSpec, deps);
+export function bindOpencodeAcpSpec(
+  spec: AcpAdapterSpec,
+  ctx: AdapterCtx,
+  opts: { binary?: string } = {},
+): AcpAdapterSpec {
+  const binary = opts.binary ?? spec.argv[0] ?? opencodeDescriptor.binary;
+  return {
+    ...spec,
+    nativeSessions: (listOpts) => listOpencodeSessions({ ...listOpts, binary, ctx }),
+    nativeHistory: (historyOpts) => readOpencodeHistory({ ...historyOpts, binary, ctx }),
+    mcpServers: (mcpOpts) => listOpencodeMcpServers({ ...mcpOpts, ctx }),
+    listCommands: (cmdOpts) => listOpencodeCommands({ ...cmdOpts, ctx }),
+    ...createOpencodeIntegrationMethods(ctx),
+    ...(spec.taskLiveness
+      ? {
+          taskLiveness: {
+            ...spec.taskLiveness,
+            isAlive: (pid) => ctx.process.isAlive(pid),
+          },
+        }
+      : {}),
+  };
+}
+
+export const createOpencodeAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter => {
+  const ctx = deps.ctx ?? createCtx({ quiet: true });
+  return defineAcpAdapter(bindOpencodeAcpSpec(opencodeAcpSpec, ctx), { ctx });
+};

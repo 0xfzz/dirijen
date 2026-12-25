@@ -12,14 +12,16 @@
  * @dirijen/adapter-opencode` silently loaded the DEGRADED one-shot wrapper.
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
+import { createCtx } from '@dirijen/platform';
 import {
   type AdapterLaunchOptions,
   type AgentAdapter,
   normalizeLaunchEnv,
   withLaunchEnv,
 } from '@dirijen/protocol/adapter';
+import { opencodeDescriptor } from './descriptor.ts';
 import { opencodeProbeAuth } from './opencode.ts';
-import { opencodeAcpSpec } from './opencode-acp.ts';
+import { bindOpencodeAcpSpec, opencodeAcpSpec } from './opencode-acp.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
@@ -36,15 +38,14 @@ export interface OpencodeAdapterOptions extends AdapterLaunchOptions {
 }
 
 /** The spec with the caller's launch settings folded into argv, probe and login. */
-function opencodeAcpSpecFor(options: OpencodeAdapterOptions): AcpAdapterSpec {
-  const binary = options.binary ?? opencodeAcpSpec.argv[0] ?? 'opencode';
+function opencodeAcpSpecFor(options: OpencodeAdapterOptions, binary: string): AcpAdapterSpec {
   const extra = options.extraArgs ?? [];
   const standalone = options.standalone !== false;
   const login = opencodeAcpSpec.login;
   return {
     ...opencodeAcpSpec,
     // `opencode acp` rejects `--standalone` and already runs standalone over stdio.
-    argv: [binary, ...opencodeAcpSpec.argv.slice(1), ...extra],
+    argv: [binary, ...opencodeDescriptor.acpArgs, ...extra],
     probe: { ...opencodeAcpSpec.probe, binary, auth: opencodeProbeAuth(standalone) },
     ...(login ? { login: { ...login, argv: [binary, ...login.argv.slice(1)] } } : {}),
     ...(options.binary
@@ -58,12 +59,16 @@ function opencodeAcpSpecFor(options: OpencodeAdapterOptions): AcpAdapterSpec {
 
 /** BYOH factory: the long-lived ACP adapter, with the host's launch settings. */
 export function createAdapter(options: OpencodeAdapterOptions = {}): AgentAdapter {
-  const spec = opencodeAcpSpecFor(options);
-  const adapter = defineAcpAdapter(spec, options.ctx ? { ctx: options.ctx } : {});
-  const baseEnv = normalizeLaunchEnv(options.env) ?? {};
+  const ctx = options.ctx ?? createCtx({ quiet: true });
+  const binary = options.binary ?? opencodeDescriptor.binary;
+  const spec = bindOpencodeAcpSpec(opencodeAcpSpecFor(options, binary), ctx, { binary });
+  const adapter = defineAcpAdapter(spec, { ctx });
+  const baseEnv = normalizeLaunchEnv(options.env);
   const env: Record<string, string> = { ...baseEnv };
-  if (options.configDir?.trim()) env['XDG_CONFIG_HOME'] = options.configDir.trim();
-  if (options.dataDir?.trim()) env['XDG_DATA_HOME'] = options.dataDir.trim();
+  if (options.configDir?.trim()) {
+    env[opencodeDescriptor.configDir.envVar] = options.configDir.trim();
+  }
+  if (options.dataDir?.trim()) env[opencodeDescriptor.dataDir.envVar] = options.dataDir.trim();
   return withLaunchEnv(adapter, Object.keys(env).length > 0 ? env : undefined);
 }
 

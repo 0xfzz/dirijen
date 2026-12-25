@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   backgroundFromMarker,
+  bindOpencodeAcpSpec,
   isProcessAlive,
   opencodeAcpSpec,
   opencodeTaskPid,
 } from '../src/opencode-acp.ts';
+import { createFakeCtx } from './fake-ctx.ts';
 
 test('a shell moved to the background opens its task from the running metadata', () => {
   const events = backgroundFromMarker({
@@ -166,4 +168,25 @@ test('isProcessAlive detects current process as alive and bogus/exited PIDs as d
   assert.equal(isProcessAlive(-5), false);
   assert.equal(isProcessAlive(Number.NaN), false);
   assert.equal(isProcessAlive(999_999_999), false);
+});
+
+test('isProcessAlive and bindOpencodeAcpSpec delegate to injected ctx.process.isAlive', () => {
+  const seen: number[] = [];
+  const base = createFakeCtx({ homeDir: '/fake/home', env: { HOME: '/fake/home' } });
+  const ctx = {
+    ...base,
+    process: {
+      ...base.process,
+      isAlive: (pid: number) => {
+        seen.push(pid);
+        return pid === 4242;
+      },
+    },
+  };
+  assert.equal(isProcessAlive(4242, ctx), true);
+  assert.equal(isProcessAlive(9999, ctx), false);
+  const bound = bindOpencodeAcpSpec(opencodeAcpSpec, ctx);
+  assert.equal(bound.taskLiveness?.isAlive(4242), true);
+  assert.equal(bound.taskLiveness?.isAlive(7777), false);
+  assert.deepEqual(seen, [4242, 9999, 4242, 7777]);
 });

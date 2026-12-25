@@ -9,7 +9,8 @@
  *   - `attention.permission` detail/command/path projections and
  *     `permissions.modes` canonical mapping;
  *   - static spec wiring (capabilities, argv, probe, compact, markers,
- *     task liveness, subagents, elicitations, attention, models/auth/login,
+ *     task liveness default + ctx-bound override from `bindOpencodeAcpSpec`,
+ *     subagents, elicitations, attention, models/auth/login,
  *     native/integration method presence).
  * The module imports `@dirijen/acp`/`@dirijen/exec`/`@dirijen/platform` and its
  * sibling modules, whose transitive Node/Effect dependencies TLA-ts cannot
@@ -20,8 +21,9 @@
  * Bounds: bounded literal scenario enum; fixture arrays are length ≤3.
  * No constraints or symmetry reductions.
  * Exclusions: ACP JSON-RPC transport, defineAcpAdapter execution, live session
- * lifecycle, process liveness (`isProcessAlive`), and marker/form/frame behavior
- * covered by `session.tla.ts`.
+ * lifecycle, actual process liveness probes (`isProcessAlive` now delegates to
+ * `createCtx().process.isAlive`, and bound adapters call `ctx.process.isAlive`),
+ * and marker/form/frame behavior covered by `session.tla.ts`.
  *
  * @covers packages/adapter-opencode/src/opencode-acp.ts
  */
@@ -146,6 +148,7 @@ const ACP_SPEC_MIRROR = {
   compact: { prompt: '/compact', holdPromptUsage: true, hasMarker: true },
   markers: ['retry', 'background'],
   taskLiveness: { hasPidFromUpdate: true, isAlive: 'isProcessAlive' },
+  boundTaskLiveness: { hasPidFromUpdate: true, isAlive: 'ctx.process.isAlive' },
   clientMeta: { childKey: 'opencode/child-session-updates', childValue: true },
   subagents: { method: 'opencode/session/child_update', hasFrame: true },
   elicitations: { hasFormCapability: true, hasAsk: true },
@@ -430,6 +433,8 @@ export const acpSpecWiringRulesHold = () => {
       spec.markers[1] === 'background' &&
       spec.taskLiveness.hasPidFromUpdate &&
       spec.taskLiveness.isAlive === 'isProcessAlive' &&
+      spec.boundTaskLiveness.hasPidFromUpdate &&
+      spec.boundTaskLiveness.isAlive === 'ctx.process.isAlive' &&
       spec.clientMeta.childKey === 'opencode/child-session-updates' &&
       spec.clientMeta.childValue &&
       spec.subagents.method === 'opencode/session/child_update' &&

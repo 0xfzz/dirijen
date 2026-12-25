@@ -3,7 +3,8 @@
  * behavior not covered by `spec.tla.ts` (auth/probe/models/stream rules):
  *   - `listOpencodeCommands` discovery-source construction and priority order
  *     (project `.opencode/commands` -> `.opencode/command` -> skills dirs, then
- *     user XDG config command/skill dirs and `~/.agents/skills`);
+ *     user XDG config command/skill dirs and `~/.agents/skills`) with directory
+ *     reads delegated to the injected `AdapterCtx.fs` command-fs port;
  *   - `opencodeSpec` static wiring (capabilities, launch flags/argv, ordered
  *     rules event list, attention, models/login/auth, native/integration
  *     method presence).

@@ -2,7 +2,9 @@
  * MODELED — mirrors `packages/adapter-opencode/src/opencode.ts`:
  *   - `parseOpencodeAuthList` (JSON array/object provider shapes, oauth mode,
  *     dedupe/order, label sanitisation);
- *   - `opencodeProbeAuth` / `OPENCODE_PROBE_AUTH` (args, timeout, check order);
+ *   - `opencodeProbeAuth` / `OPENCODE_PROBE_AUTH` (args, timeout, check order,
+ *     and XDG-data auth file declaration `path: 'opencode/auth.json'`,
+ *     `xdg: 'data'`);
  *   - `opencodeModels.parse` (line filtering, ids with spaces, CRLF/trim);
  *   - the ordered exec-spec stream rules (`step_start` session announce once,
  *     `text`, completed-vs-other `tool_use`, narrow `step_finish` stop before
@@ -246,8 +248,8 @@ const probeAuth = (standalone = true): Record<string, unknown> => {
       },
       {
         kind: 'file',
-        path: '~/.local/share/opencode/auth.json',
-        configDirEnv: 'XDG_DATA_HOME',
+        path: 'opencode/auth.json',
+        xdg: 'data',
         nonEmptyJson: true,
         mode: 'api-key',
       },
@@ -757,8 +759,9 @@ export const probeRulesHold = () => {
       obj(checks[1])?.['kind'] === 'env' &&
       obj(checks[1])?.['mode'] === 'api-key' &&
       obj(checks[2])?.['kind'] === 'file' &&
-      obj(checks[2])?.['path'] === '~/.local/share/opencode/auth.json' &&
-      obj(checks[2])?.['configDirEnv'] === 'XDG_DATA_HOME' &&
+      obj(checks[2])?.['path'] === 'opencode/auth.json' &&
+      obj(checks[2])?.['xdg'] === 'data' &&
+      !('configDirEnv' in (obj(checks[2]) ?? {})) &&
       obj(checks[2])?.['nonEmptyJson'] === true
     );
   }

@@ -11,21 +11,22 @@
  * for exports created before v2.
  */
 
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isRecord, num, pageNewestFirst } from '@dirijen/exec';
-import { createCtx, readJsonFile } from '@dirijen/platform';
-import { mkdtemp, open, rm } from '@dirijen/platform/fs';
-import { toError } from '@dirijen/protocol';
-import type {
-  AdapterCtx,
-  Block,
-  Message,
-  NativeHistoryPage,
-  NativeHistoryRequest,
+import { isRecord, normalizeToolEvent, num, pageNewestFirst } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import { mergeToolActivity, toError } from '@dirijen/protocol';
+import {
+  type AdapterCtx,
+  type Block,
+  DirijenError,
+  type Message,
+  type NativeHistoryPage,
+  type NativeHistoryRequest,
 } from '@dirijen/protocol/adapter';
+import { opencodeDescriptor } from './descriptor.ts';
+import { opencodeTools } from './opencode-tools.ts';
 
-const EXPORT_TIMEOUT_MS = 60_000;
+const EXPORT_TIMEOUT_MS = opencodeDescriptor.timeouts.exportMs;
 
 /** A history request plus the runtime it runs on. */
 export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
@@ -87,7 +88,7 @@ function blocksFromParts(parts: unknown[]): Block[] {
             : undefined;
       const meta = isRecord(state['metadata']) ? state['metadata'] : undefined;
       const filediff = meta && isRecord(meta['filediff']) ? meta['filediff'] : undefined;
-      blocks.push({
+      const toolBlock: Extract<Block, { type: 'tool_call' }> = {
         type: 'tool_call',
         id,
         name,
@@ -96,7 +97,41 @@ function blocksFromParts(parts: unknown[]): Block[] {
         ...(title !== undefined ? { title } : {}),
         ...(output !== undefined ? { output } : {}),
         ...(filediff !== undefined ? { result: { metadata: { filediff } } } : {}),
-      });
+      };
+      const callEvent = normalizeToolEvent(
+        {
+          type: 'tool.call',
+          id,
+          name,
+          ...(state['input'] !== undefined ? { input: state['input'] } : {}),
+          ...(title !== undefined ? { title } : {}),
+        },
+        opencodeTools,
+      );
+      if (callEvent.type === 'tool.call') {
+        const merged = mergeToolActivity(undefined, callEvent.activity);
+        if (merged !== undefined) toolBlock.activity = merged;
+      }
+      const resultActivityValue = filediff !== undefined ? { metadata: { filediff } } : output;
+      if (status !== 'in_progress') {
+        const resultEvent = normalizeToolEvent(
+          {
+            type: 'tool.result',
+            id,
+            name,
+            status,
+            ...(state['input'] !== undefined ? { input: state['input'] } : {}),
+            ...(title !== undefined ? { title } : {}),
+            ...(resultActivityValue !== undefined ? { result: resultActivityValue } : {}),
+          },
+          opencodeTools,
+        );
+        if (resultEvent.type === 'tool.result') {
+          const merged = mergeToolActivity(toolBlock.activity, resultEvent.activity);
+          if (merged !== undefined) toolBlock.activity = merged;
+        }
+      }
+      blocks.push(toolBlock);
     }
   }
   return blocks;
@@ -232,7 +267,7 @@ async function runToFile(
   const stderrDrain = drainStream(child.stderr);
   try {
     try {
-      const handle = await open(file, 'w');
+      const handle = await ctx.fs.open(file, 'w');
       try {
         for await (const chunk of child.stdout) {
           const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
@@ -266,25 +301,25 @@ export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Pro
   // The id is passed as one argv element, but an id that is not a plain token is not ours.
   if (!/^[A-Za-z0-9_-]+$/.test(opts.nativeId)) return { messages: [] };
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const dir = await mkdtemp(join(tmpdir(), 'opencode-export-'));
+  const dir = await ctx.fs.mkdtemp(join(ctx.tmpDir(), 'opencode-export-'));
   const file = join(dir, 'export.json');
   try {
     const status = await runToFile(
       ctx,
-      opts.binary ?? 'opencode',
+      opts.binary ?? opencodeDescriptor.binary,
       ['session', 'export', opts.nativeId],
       file,
       opts.env,
       opts.signal,
     );
     if (status !== 0) {
-      throw new Error(`opencode session export failed (exit status ${status})`);
+      throw new DirijenError('ADAPTER_FAILED', `opencode session export failed (exit status ${status})`);
     }
-    const doc: unknown = await readJsonFile(file);
+    const doc: unknown = JSON.parse(await ctx.fs.readFile(file, 'utf8'));
     return pageNewestFirst(messagesFromExport(doc, opts.nativeId), opts.cursor, opts.limit);
   } catch (caught) {
     throw toError(caught);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await ctx.fs.rm(dir, { recursive: true, force: true });
   }
 }

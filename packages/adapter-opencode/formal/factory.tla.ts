@@ -5,7 +5,8 @@
  *     nativeHistory binary wrappers);
  *   - `createAdapter` launch-env folding (`normalizeLaunchEnv`, trimmed
  *     `configDir`/`dataDir` -> XDG_* overrides, `withLaunchEnv` only when the
- *     fixed env map is non-empty) and ctx forwarding.
+ *     fixed env map is non-empty), ctx creation/forwarding, and binding of the
+ *     spec's task liveness to `ctx.process.isAlive` via `bindOpencodeAcpSpec`.
  * The module imports `@dirijen/acp`, `@dirijen/protocol`, and its sibling
  * modules, whose transitive Node/Effect dependencies TLA-ts cannot load, so
  * the pure option/env rules are replicated.
@@ -161,10 +162,12 @@ const createAdapterMirror = (
 ): {
   spec: SpecOut;
   ctxPassed: boolean;
+  boundLiveness: 'ctx.process.isAlive';
   launchEnv: Record<string, string> | undefined;
 } => ({
   spec: specForMirror(options),
   ctxPassed: options.ctx !== undefined,
+  boundLiveness: 'ctx.process.isAlive',
   launchEnv: launchEnvPassedMirror(options),
 });
 
@@ -382,6 +385,7 @@ export const factoryAdapterWiringHold = () => {
     const built = createAdapterMirror({ ctx: 'shared-ctx' });
     return (
       built.ctxPassed &&
+      built.boundLiveness === 'ctx.process.isAlive' &&
       built.launchEnv === undefined &&
       built.spec.argv[0] === 'opencode' &&
       built.spec.argv[1] === 'acp'
@@ -390,6 +394,7 @@ export const factoryAdapterWiringHold = () => {
   const built = createAdapterMirror({});
   return (
     !built.ctxPassed &&
+    built.boundLiveness === 'ctx.process.isAlive' &&
     built.launchEnv === undefined &&
     built.spec.argv.length === 2 &&
     built.spec.argv[0] === 'opencode' &&

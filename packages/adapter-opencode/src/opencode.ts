@@ -20,9 +20,9 @@
  * `"tool-calls"` means another step follows.
  */
 import { join } from 'node:path';
+import type { ExecAdapterSpec } from '@dirijen/exec';
 import {
   discoverCommandsFromSources,
-  type ExecAdapterSpec,
   get,
   type Line,
   num,
@@ -31,11 +31,14 @@ import {
   resolveHomeDir,
   sanitizeAuthLabel,
   str,
-} from '@dirijen/exec';
-import type { AuthState, Command } from '@dirijen/protocol/adapter';
+} from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
+import type { AdapterCtx, AuthState, Command } from '@dirijen/protocol/adapter';
+import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
+import { opencodeTools } from './opencode-tools.ts';
 
 export function parseOpencodeAuthList(result: {
   stdout: string;
@@ -83,7 +86,7 @@ export function parseOpencodeAuthList(result: {
 /** Build auth probe checks; `--standalone` honors `XDG_DATA_HOME` overrides cleanly. */
 export function opencodeProbeAuth(standalone = true): ProbeAuthSpec {
   const args = standalone
-    ? ['auth', 'list', '--format', 'json', '--standalone']
+    ? ['auth', 'list', '--format', 'json', opencodeDescriptor.standaloneFlag]
     : ['auth', 'list', '--format', 'json'];
   return {
     kind: 'anyOf',
@@ -92,7 +95,9 @@ export function opencodeProbeAuth(standalone = true): ProbeAuthSpec {
         kind: 'command',
         args,
         // Standalone auth listing boots OpenCode's server (~6s on some setups); exceed 3s default.
-        timeoutMs: standalone ? 15_000 : 5_000,
+        timeoutMs: standalone
+          ? opencodeDescriptor.timeouts.standaloneProbeMs
+          : opencodeDescriptor.timeouts.probeMs,
         parse: parseOpencodeAuthList,
       },
       {
@@ -102,8 +107,10 @@ export function opencodeProbeAuth(standalone = true): ProbeAuthSpec {
       },
       {
         kind: 'file',
-        path: '~/.local/share/opencode/auth.json',
-        configDirEnv: 'XDG_DATA_HOME',
+        // XDG data root is `$XDG_DATA_HOME` (default `~/.local/share`), with the
+        // harness directory directly beneath it: `$XDG_DATA_HOME/opencode/auth.json`.
+        path: opencodeDescriptor.authFile,
+        xdg: 'data',
         nonEmptyJson: true,
         mode: 'api-key',
       },
@@ -170,13 +177,15 @@ export const opencodeModels = {
 };
 
 export const opencodeSpec: ExecAdapterSpec = {
-  id: 'opencode',
-  name: 'OpenCode',
-  homepage: 'https://opencode.ai',
+  id: opencodeDescriptor.id,
+  name: opencodeDescriptor.name,
+  homepage: opencodeDescriptor.homepage,
   tier: 'T1',
 
+  tools: opencodeTools,
+
   probe: {
-    binary: 'opencode',
+    binary: opencodeDescriptor.binary,
     version: { args: ['--version'], regex: /(\d+\.\d+\.\d+)/ },
     auth: OPENCODE_PROBE_AUTH,
   },
@@ -186,7 +195,7 @@ export const opencodeSpec: ExecAdapterSpec = {
   capabilities: { streaming: true, resume: true },
 
   launch: {
-    argv: ['opencode', 'run', '--format', 'json'],
+    argv: [opencodeDescriptor.binary, ...opencodeDescriptor.execArgs],
     // `opencode run [message..]` takes the prompt as a positional argument.
     prompt: {},
     resume: { flag: '--session' },
@@ -284,13 +293,9 @@ export const opencodeSpec: ExecAdapterSpec = {
   // the id — a stricter pattern silently dropped 113 of 2075 real models.
   models: { list: opencodeModels },
 
-  login: { argv: ['opencode', 'auth', 'login'] },
+  login: { argv: [opencodeDescriptor.binary, ...opencodeDescriptor.loginArgs] },
 
-  auth: {
-    allowed: ['api-key', 'oauth-personal', 'cloud'],
-    orchestratorConsumerOAuth: 'allowed',
-    requiresUnmodifiedBinary: true,
-  },
+  auth: OPENCODE_AUTH,
 
   // Its own sessions via `opencode acp` `session/list` (`opencode db` and `opencode
   // session list` are absent or project-scoped in v2), and history via
@@ -303,23 +308,35 @@ export const opencodeSpec: ExecAdapterSpec = {
 };
 
 export async function listOpencodeCommands(
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
 ): Promise<Command[]> {
-  const home = resolveHomeDir(opts.env);
-  const xdgConfig = opts.env?.['XDG_CONFIG_HOME'] ?? join(home, '.config');
-  const userDir = join(xdgConfig, 'opencode');
-  return discoverCommandsFromSources([
-    ...(opts.cwd
-      ? [
-          { dir: join(opts.cwd, '.opencode', 'commands'), kind: 'markdown' as const },
-          { dir: join(opts.cwd, '.opencode', 'command'), kind: 'markdown' as const },
-          { dir: join(opts.cwd, '.opencode', 'skills'), kind: 'skills' as const },
-          { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
-        ]
-      : []),
-    { dir: join(userDir, 'commands'), kind: 'markdown' as const },
-    { dir: join(userDir, 'command'), kind: 'markdown' as const },
-    { dir: join(userDir, 'skills'), kind: 'skills' as const },
-    { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
-  ]);
+  const ctx = opts.ctx ?? createCtx({ quiet: true });
+  const home = resolveHomeDir(opts.env, ctx.homeDir());
+  const xdgConfig =
+    opts.env?.[opencodeDescriptor.configDir.envVar] ??
+    join(home, opencodeDescriptor.configDir.defaultSubpath);
+  const userDir = join(xdgConfig, opencodeDescriptor.appDir);
+  return discoverCommandsFromSources(
+    [
+      ...(opts.cwd
+        ? [
+            { dir: join(opts.cwd, '.opencode', 'commands'), kind: 'markdown' as const },
+            { dir: join(opts.cwd, '.opencode', 'command'), kind: 'markdown' as const },
+            { dir: join(opts.cwd, '.opencode', 'skills'), kind: 'skills' as const },
+            { dir: join(opts.cwd, '.agents', 'skills'), kind: 'skills' as const },
+          ]
+        : []),
+      { dir: join(userDir, 'commands'), kind: 'markdown' as const },
+      { dir: join(userDir, 'command'), kind: 'markdown' as const },
+      { dir: join(userDir, 'skills'), kind: 'skills' as const },
+      { dir: join(home, '.agents', 'skills'), kind: 'skills' as const },
+    ],
+    [],
+    {
+      fs: {
+        readDir: (dir) => ctx.fs.readdir(dir, { withFileTypes: true }),
+        readFile: (file) => ctx.fs.readFile(file, 'utf8'),
+      },
+    },
+  );
 }
