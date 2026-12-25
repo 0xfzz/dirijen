@@ -1,9 +1,4 @@
-/**
- * Generic annotation editor for plugins. It renders a captured screenshot plus
- * marks on a source-pixel canvas, exports a PNG, and hands the snapshot back to
- * the plugin for host attachment + prompt context injection.
- */
-
+/** Tool/color/stroke specs and shared editor helpers for the annotation canvas. */
 import {
   ArrowUpRight,
   Circle,
@@ -15,6 +10,20 @@ import {
 } from '@phosphor-icons/react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { mapDisplayPointToSource } from './geometry.ts';
+import {
+  drawArrowHead as drawArrowHeadShape,
+  drawMarkKind,
+  markLabel,
+  markMeaningful,
+} from './mark-kinds.ts';
+import type {
+  AnnotationEditorPorts,
+  CanvasLike,
+  ColorResolverPort,
+  IdGeneratorPort,
+  LoadedAnnotationImage,
+  MeasurableCanvas,
+} from './ports.ts';
 import type {
   AnnotationColor,
   AnnotationMark,
@@ -23,7 +32,15 @@ import type {
   AnnotationSnapshot,
 } from './types.ts';
 
-export type ToolId = 'select' | 'arrow' | 'rect' | 'ellipse' | 'freehand' | 'text';
+export type MarkToolId = AnnotationMark['type'];
+export type ToolId = 'select' | MarkToolId;
+
+export const DEFAULT_ANNOTATION_TOOL: ToolId = 'arrow';
+export const DEFAULT_ANNOTATION_COLOR: AnnotationColor = 'red';
+export const DEFAULT_ANNOTATION_STROKE_WIDTH = 4;
+/** Shared class applied to every annotation editor canvas. */
+export const ANNOTATION_CANVAS_CLASS = 'dirijen-annotation-canvas';
+export { DEFAULT_TEXT_MARK_LABEL } from './mark-kinds.ts';
 
 export interface ToolSpec {
   readonly id: ToolId;
@@ -67,19 +84,8 @@ export function colorClass(color: AnnotationColor): string {
   return COLOR_SPECS.find((spec) => spec.id === color)?.className ?? 'bg-muted-foreground';
 }
 
-export function markTypeLabel(type: AnnotationMark['type']): string {
-  switch (type) {
-    case 'arrow':
-      return 'Arrow';
-    case 'rect':
-      return 'Rectangle';
-    case 'ellipse':
-      return 'Ellipse';
-    case 'freehand':
-      return 'Freehand';
-    case 'text':
-      return 'Text';
-  }
+export function markTypeLabel(type: string): string {
+  return markLabel(type);
 }
 
 export type PreviewState = {
@@ -97,20 +103,22 @@ export type DragState =
   | {
       readonly kind: 'draw';
       readonly id: string;
-      readonly tool: 'arrow' | 'rect' | 'ellipse' | 'freehand';
+      readonly tool: MarkToolId;
       readonly start: AnnotationPoint;
       points: AnnotationPoint[];
+      readonly mark: AnnotationMark;
     };
 
-export function makeMarkId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export function makeMarkId(prefix: string, ids: IdGeneratorPort): string {
+  return ids.nextId(prefix);
 }
 
-export function resolveColor(canvas: HTMLCanvasElement, color: AnnotationColor): string {
-  const spec = COLOR_SPECS.find((entry) => entry.id === color);
-  const style = getComputedStyle(canvas);
-  const token = spec === undefined ? '' : style.getPropertyValue(spec.cssVar).trim();
-  return token || style.color || 'CanvasText';
+export function resolveAnnotationColor(
+  colors: ColorResolverPort,
+  color: AnnotationColor,
+  canvas?: CanvasLike,
+): string {
+  return colors.resolve(color, canvas);
 }
 
 export function drawArrowHead(
@@ -119,82 +127,34 @@ export function drawArrowHead(
   from: AnnotationPoint,
   strokeWidth: number,
 ): void {
-  const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const length = Math.max(10, strokeWidth * 3.5);
-  ctx.beginPath();
-  ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - Math.cos(angle - Math.PI / 7) * length, to.y - Math.sin(angle - Math.PI / 7) * length);
-  ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - Math.cos(angle + Math.PI / 7) * length, to.y - Math.sin(angle + Math.PI / 7) * length);
-  ctx.stroke();
+  drawArrowHeadShape(ctx, to, from, strokeWidth);
 }
 
 export function drawMark(
   ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
+  canvas: CanvasLike | undefined,
   mark: AnnotationMark,
   selected: boolean,
+  colors: ColorResolverPort,
 ): void {
-  const color = resolveColor(canvas, mark.color);
+  const color = resolveAnnotationColor(colors, mark.color, canvas);
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = mark.strokeWidth + (selected ? 2 : 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  switch (mark.type) {
-    case 'arrow':
-      ctx.beginPath();
-      ctx.moveTo(mark.from.x, mark.from.y);
-      ctx.lineTo(mark.to.x, mark.to.y);
-      ctx.stroke();
-      drawArrowHead(ctx, mark.to, mark.from, mark.strokeWidth);
-      break;
-    case 'rect':
-      ctx.strokeRect(mark.x, mark.y, mark.width, mark.height);
-      break;
-    case 'ellipse':
-      ctx.beginPath();
-      ctx.ellipse(
-        mark.x + mark.width / 2,
-        mark.y + mark.height / 2,
-        Math.max(0.5, mark.width / 2),
-        Math.max(0.5, mark.height / 2),
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.stroke();
-      break;
-    case 'freehand': {
-      const first = mark.points[0];
-      if (first === undefined) break;
-      ctx.beginPath();
-      ctx.moveTo(first.x, first.y);
-      for (let index = 1; index < mark.points.length; index += 1) {
-        const point = mark.points[index] as AnnotationPoint;
-        ctx.lineTo(point.x, point.y);
-      }
-      ctx.stroke();
-      break;
-    }
-    case 'text': {
-      const fontSize = Math.max(14, mark.strokeWidth * 5);
-      ctx.font = `${fontSize}px ui-sans-serif, system-ui, sans-serif`;
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(mark.text, mark.x, mark.y);
-      break;
-    }
-  }
+  drawMarkKind(ctx, mark);
   ctx.restore();
 }
 
 export function renderCanvas(
   canvas: HTMLCanvasElement,
-  image: HTMLImageElement,
+  image: LoadedAnnotationImage,
   marks: readonly AnnotationMark[],
   size: AnnotationSize,
   selectedId: string | null,
+  colors: ColorResolverPort,
 ): void {
   const width = Math.max(1, Math.round(size.width));
   const height = Math.max(1, Math.round(size.height));
@@ -203,26 +163,16 @@ export function renderCanvas(
   const ctx = canvas.getContext('2d');
   if (ctx === null) return;
   ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(image, 0, 0, width, height);
-  for (const mark of marks) drawMark(ctx, canvas, mark, mark.id === selectedId);
+  ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
+  for (const mark of marks) drawMark(ctx, canvas, mark, mark.id === selectedId, colors);
 }
 
 export function markIsMeaningful(mark: AnnotationMark): boolean {
-  switch (mark.type) {
-    case 'arrow':
-      return Math.hypot(mark.to.x - mark.from.x, mark.to.y - mark.from.y) > 3;
-    case 'rect':
-    case 'ellipse':
-      return mark.width > 3 && mark.height > 3;
-    case 'freehand':
-      return mark.points.length > 1;
-    case 'text':
-      return mark.text.trim() !== '';
-  }
+  return markMeaningful(mark);
 }
 
 export function sourcePointFromClient(
-  canvas: HTMLCanvasElement,
+  canvas: MeasurableCanvas,
   clientX: number,
   clientY: number,
   size: AnnotationSize,
@@ -270,6 +220,8 @@ export interface AnnotationEditorProps<TTarget, TSurface extends string = string
   readonly initialMarks?: readonly AnnotationMark[] | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
+  /** Inject browser/ID/canvas ports; defaults to the DOM adapter. */
+  readonly ports?: Partial<AnnotationEditorPorts> | undefined;
   readonly onCancel: () => void;
   readonly onApply: (input: AnnotationApplyInput<TTarget, TSurface>) => void | Promise<void>;
 }

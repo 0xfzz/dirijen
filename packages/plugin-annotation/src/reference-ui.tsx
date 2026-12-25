@@ -9,7 +9,15 @@ import { Badge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ImageSquare } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-import { type AnnotationReferenceInfo, annotationReferenceInfoOf } from './reference.ts';
+import { createRefCountedRegistration } from './plugin-runtime.ts';
+import {
+  ANNOTATION_REFERENCE_LIMITS,
+  type AnnotationReferenceInfo,
+  annotationReferenceInfoOf,
+  annotationSurfaceLabel,
+} from './reference.ts';
+
+export { annotationSurfaceLabel };
 
 export interface AnnotationReferenceDisplay {
   readonly name: string;
@@ -17,21 +25,6 @@ export interface AnnotationReferenceDisplay {
   readonly data?: PromptReference['data'];
   /** Legacy payload shape tolerated for historical persisted references. */
   readonly annotation?: unknown;
-}
-
-function formatIdentifierLabel(value: string): string {
-  return value
-    .trim()
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
-}
-
-export function annotationSurfaceLabel(surface: string): string {
-  const label = formatIdentifierLabel(surface);
-  if (label === '') return 'Annotation';
-  return /\bannotation$/i.test(label) ? label : `${label} annotation`;
 }
 
 export function annotationMarkBadge(info: AnnotationReferenceInfo | undefined): string | null {
@@ -114,7 +107,7 @@ export function AnnotationReferencePreview({
   }
   const preview = annotationPreviewUrl(info, resolveUrl);
   const notes = Array.from(new Set(info.notes ?? []));
-  const visibleNotes = notes.slice(0, 4);
+  const visibleNotes = notes.slice(0, ANNOTATION_REFERENCE_LIMITS.visibleNotes);
   const dimensions =
     info.image !== undefined ? `${Math.round(info.image.width)} × ${Math.round(info.image.height)}` : null;
   const target = info.target?.trim() || reference.name;
@@ -213,10 +206,21 @@ export const annotationPromptReferencePresentation: PromptReferencePresentationS
   ),
 };
 
-/** Register the annotation reference UI contribution from an annotation plugin. */
+let registerReferenceUiShared: ((sdk: Pick<ClientPluginSdk, 'extensions'>) => () => void) | null = null;
+
+/**
+ * Register the annotation reference UI contribution from an annotation plugin.
+ * Shared ref-counted across active plugins so the global id owns one live
+ * registration and each plugin lifecycle can dispose independently.
+ */
 export function registerAnnotationReferenceUi(sdk: Pick<ClientPluginSdk, 'extensions'>): () => void {
-  return sdk.extensions.contribute<PromptReferencePresentationSpec>('composer.promptReference', {
-    id: 'kind:annotation',
-    spec: annotationPromptReferencePresentation,
-  });
+  registerReferenceUiShared ??= createRefCountedRegistration<Pick<ClientPluginSdk, 'extensions'>>(
+    (target) =>
+      target.extensions.contribute<PromptReferencePresentationSpec>('composer.promptReference', {
+        id: 'kind:annotation',
+        spec: annotationPromptReferencePresentation,
+      }),
+    { sharedKey: 'annotationReferenceUi' },
+  );
+  return registerReferenceUiShared(sdk);
 }

@@ -3,8 +3,6 @@
  * marks on a source-pixel canvas, exports a PNG, and hands the snapshot back to
  * the plugin for host attachment + prompt context injection.
  */
-
-import { errorMessage } from '@dirijen/web-sdk';
 import {
   Alert,
   AlertDescription,
@@ -26,43 +24,24 @@ import {
   SpinnerGap,
   WarningCircle,
 } from '@phosphor-icons/react';
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef } from 'react';
+import { AnnotationCanvasOverlay } from './canvas-overlay.tsx';
+import { resolveAnnotationEditorPorts } from './dom-ports.ts';
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { AnnotationCanvasOverlay, type AnnotationDisplaySize } from './canvas-overlay.tsx';
-import {
+  ANNOTATION_CANVAS_CLASS,
   type AnnotationEditorProps,
-  type DragState,
-  makeMarkId,
-  markIsMeaningful,
-  type PreviewState,
-  renderCanvas,
-  sourcePointFromClient,
-  sourcePointFromPointer,
-  TOOL_BY_SHORTCUT,
   TOOL_SPECS,
   type ToolId,
 } from './editor-helpers.ts';
 import { AnnotationDesignPanel } from './editor-panel.tsx';
-import {
-  type AnnotationHistory,
-  commitAnnotationHistory,
-  createAnnotationHistory,
-  hitTestAnnotationMarks,
-  normalizeAnnotationMark,
-  rectangleFromPoints,
-  redoAnnotationHistory,
-  translateAnnotationMark,
-  undoAnnotationHistory,
-} from './geometry.ts';
-import type { AnnotationColor, AnnotationMark, AnnotationSnapshot } from './types.ts';
+import type { AnnotationColor } from './types.ts';
+import { useAnnotationEditorState } from './use-annotation-editor-state.ts';
+import { useAnnotationImage } from './use-annotation-image.ts';
+import { useAnnotationPointer } from './use-annotation-pointer.ts';
+import { useAnnotationShortcuts } from './use-annotation-shortcuts.ts';
+import { useCanvasMeasurement } from './use-canvas-measurement.ts';
+import { useCanvasRenderer } from './use-canvas-renderer.ts';
+import { usePngExport } from './use-png-export.ts';
 
 export function AnnotationEditor<TTarget, TSurface extends string = string>({
   open,
@@ -77,412 +56,132 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
   initialMarks,
   busy = false,
   error,
+  ports,
   onCancel,
   onApply,
 }: AnnotationEditorProps<TTarget, TSurface>) {
-  const [history, setHistory] = useState<AnnotationHistory<readonly AnnotationMark[]>>(() =>
-    createAnnotationHistory(initialMarks ?? []),
-  );
-  const historyRef = useRef(history);
-  historyRef.current = history;
-  const [tool, setTool] = useState<ToolId>('arrow');
-  const [color, setColor] = useState<AnnotationColor>('red');
-  const [strokeWidth, setStrokeWidth] = useState<number>(4);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedIdRef = useRef<string | null>(selectedId);
-  selectedIdRef.current = selectedId;
-  const [noteEditorId, setNoteEditorId] = useState<string | null>(null);
-  const noteEditorIdRef = useRef<string | null>(noteEditorId);
-  noteEditorIdRef.current = noteEditorId;
-  const [generalNote, setGeneralNote] = useState('');
-  const [preview, setPreview] = useState<PreviewState | null>(null);
-  const previewRef = useRef<PreviewState | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
-  const [loadingImage, setLoadingImage] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [canvasDisplay, setCanvasDisplay] = useState<AnnotationDisplaySize>({ width: 0, height: 0 });
+  const editorPorts = useMemo(() => resolveAnnotationEditorPorts(ports), [ports]);
+  const { state, stateRef, previewRef, effectiveMarks, selectedMark, showPreview, dispatch } =
+    useAnnotationEditorState(open, initialMarks);
+  const marks = state.history.present;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const image = useAnnotationImage({ open, imageSrc, loader: editorPorts.images });
+  const { loadedImage, loadingImage } = image;
+  const canvasDisplay = useCanvasMeasurement({
+    open,
+    loadedImage,
+    canvasRef,
+    measurement: editorPorts.measurement,
+  });
+  useCanvasRenderer({
+    open,
+    canvasRef,
+    loadedImage,
+    renderer: editorPorts.renderer,
+    marks: effectiveMarks,
+    imageSize,
+    selectedId: state.selectedId,
+  });
+  const getMarks = useCallback(() => stateRef.current.history.present, [stateRef]);
+  const pngExport = usePngExport({
+    png: editorPorts.png,
+    loadedImage,
+    canvasRef,
+    imageSize,
+    surface,
+    target,
+    busy,
+    generalNote: state.generalNote,
+    getMarks,
+    onApply,
+  });
+  const { exporting } = pngExport;
+  const pointer = useAnnotationPointer({
+    open,
+    busy,
+    exporting,
+    loadedImage,
+    imageSize,
+    ids: editorPorts.ids,
+    stateRef,
+    previewRef,
+    showPreview,
+    dispatch,
+    resetKey: initialMarks,
+  });
 
-  const marks = history.present;
-  const effectiveMarks = useMemo(() => {
-    if (preview === null) return marks;
-    if (preview.replaceId === undefined) return [...marks, preview.mark];
-    return marks.map((mark) => (mark.id === preview.replaceId ? preview.mark : mark));
-  }, [marks, preview]);
-  const selectedMark = useMemo(
-    () => (selectedId === null ? null : (effectiveMarks.find((mark) => mark.id === selectedId) ?? null)),
-    [effectiveMarks, selectedId],
-  );
-
-  const showPreview = useCallback((next: PreviewState | null): void => {
-    previewRef.current = next;
-    setPreview(next);
-  }, []);
-
-  const commitMarks = useCallback((next: readonly AnnotationMark[]): void => {
-    const committed = commitAnnotationHistory(historyRef.current, next);
-    historyRef.current = committed;
-    setHistory(committed);
-    const selected = selectedIdRef.current;
-    if (selected !== null && !next.some((mark) => mark.id === selected)) setSelectedId(null);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const reset = createAnnotationHistory<readonly AnnotationMark[]>(initialMarks ?? []);
-    historyRef.current = reset;
-    setHistory(reset);
-    setSelectedId(null);
-    setNoteEditorId(null);
-    setGeneralNote('');
-    setLocalError(null);
-    setPreview(null);
-    previewRef.current = null;
-    dragRef.current = null;
-    setTool('arrow');
-    setColor('red');
-    setStrokeWidth(4);
-    setCanvasDisplay({ width: 0, height: 0 });
-  }, [open, initialMarks]);
-
-  useEffect(() => {
-    if (!open) {
-      setLoadedImage(null);
-      setCanvasDisplay({ width: 0, height: 0 });
-      return;
-    }
-    let cancelled = false;
-    setLoadingImage(true);
-    setLoadedImage(null);
-    setLocalError(null);
-    const image = new Image();
-    image.onload = (): void => {
-      if (cancelled) return;
-      setLoadedImage(image);
-      setLoadingImage(false);
-    };
-    image.onerror = (): void => {
-      if (cancelled) return;
-      setLoadingImage(false);
-      setLocalError('Could not load the captured screenshot for annotation.');
-    };
-    image.src = imageSrc;
-    return () => {
-      cancelled = true;
-      image.onload = null;
-      image.onerror = null;
-    };
-  }, [imageSrc, open]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!open || canvas === null || loadedImage === null) return;
-    renderCanvas(canvas, loadedImage, effectiveMarks, imageSize, selectedId);
-  }, [effectiveMarks, imageSize, loadedImage, open, selectedId]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!open || canvas === null || loadedImage === null) {
-      setCanvasDisplay({ width: 0, height: 0 });
-      return;
-    }
-    const measure = (): void => {
-      const rect = canvas.getBoundingClientRect();
-      const width = Math.round(rect.width * 100) / 100;
-      const height = Math.round(rect.height * 100) / 100;
-      setCanvasDisplay((current) =>
-        current.width === width && current.height === height ? current : { width, height },
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [loadedImage, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    if (selectedId !== null && !marks.some((mark) => mark.id === selectedId)) setSelectedId(null);
-    if (noteEditorId !== null && !marks.some((mark) => mark.id === noteEditorId)) setNoteEditorId(null);
-  }, [marks, noteEditorId, open, selectedId]);
-
-  const undo = useCallback((): void => {
-    const next = undoAnnotationHistory(historyRef.current);
-    historyRef.current = next;
-    setHistory(next);
-  }, []);
-
-  const redo = useCallback((): void => {
-    const next = redoAnnotationHistory(historyRef.current);
-    historyRef.current = next;
-    setHistory(next);
-  }, []);
-
-  const deleteMark = useCallback(
-    (markId: string): void => {
-      const present = historyRef.current.present;
-      if (!present.some((mark) => mark.id === markId)) return;
-      commitMarks(present.filter((mark) => mark.id !== markId));
-      setNoteEditorId((current) => (current === markId ? null : current));
-    },
-    [commitMarks],
-  );
-
-  const deleteSelected = useCallback((): void => {
-    const id = selectedIdRef.current;
-    if (id !== null) deleteMark(id);
-  }, [deleteMark]);
-
-  const clearMarks = useCallback((): void => {
-    commitMarks([]);
-    setNoteEditorId(null);
-  }, [commitMarks]);
-
-  const openNoteEditor = useCallback((markId: string): void => {
-    setSelectedId(markId);
-    setTool('select');
-    setNoteEditorId(markId);
-  }, []);
-
-  const closeNoteEditor = useCallback((): void => {
-    setNoteEditorId(null);
-  }, []);
-
-  const selectMark = useCallback((markId: string): void => {
-    setSelectedId(markId);
-    setTool('select');
-    setNoteEditorId((current) => (current === markId ? current : null));
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (noteEditorIdRef.current !== null) {
-          setNoteEditorId(null);
-          return;
-        }
-        if (!busy && !exporting) onCancel();
-        return;
-      }
-      const targetElement = event.target;
-      if (targetElement instanceof HTMLInputElement || targetElement instanceof HTMLTextAreaElement) return;
-      if (targetElement instanceof HTMLSelectElement) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) redo();
-        else undo();
-        return;
-      }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIdRef.current !== null) {
-        event.preventDefault();
-        deleteSelected();
-        return;
-      }
-      if (!event.metaKey && !event.ctrlKey && !event.altKey) {
-        const nextTool = TOOL_BY_SHORTCUT.get(event.key.toLowerCase());
-        if (nextTool !== undefined && !busy && !exporting) {
-          event.preventDefault();
-          setTool(nextTool);
-          setNoteEditorId(null);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, deleteSelected, exporting, onCancel, open, redo, undo]);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    if (busy || exporting || loadedImage === null) return;
-    const point = sourcePointFromPointer(event, imageSize);
-    if (point === null) return;
-    event.currentTarget.focus({ preventScroll: true });
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer capture is best-effort.
-    }
-    const present = historyRef.current.present;
-    if (tool === 'select') {
-      const hit = hitTestAnnotationMarks(present, point, 8);
-      setSelectedId(hit?.id ?? null);
-      if (hit === null) {
-        setNoteEditorId(null);
-        return;
-      }
-      setNoteEditorId((current) => (current === hit.id ? current : null));
-      dragRef.current = { kind: 'move', id: hit.id, start: point, original: hit };
-      return;
-    }
-    setNoteEditorId(null);
-    if (tool === 'text') {
-      const mark: AnnotationMark = {
-        id: makeMarkId('text'),
-        type: 'text',
-        x: point.x,
-        y: point.y,
-        text: 'Label',
-        color,
-        strokeWidth,
-      };
-      commitMarks([...present, normalizeAnnotationMark(mark, imageSize)]);
-      setSelectedId(mark.id);
-      setTool('select');
-      return;
-    }
-    const id = makeMarkId(tool);
-    dragRef.current = { kind: 'draw', id, tool, start: point, points: [point] };
-    let initial: AnnotationMark;
-    if (tool === 'freehand') {
-      initial = { id, type: 'freehand', points: [point], color, strokeWidth };
-    } else if (tool === 'arrow') {
-      initial = { id, type: 'arrow', from: point, to: point, color, strokeWidth };
-    } else {
-      initial = { id, type: tool, x: point.x, y: point.y, width: 0, height: 0, color, strokeWidth };
-    }
-    showPreview({ mark: normalizeAnnotationMark(initial, imageSize) });
+  const undo = (): void => {
+    dispatch({ type: 'undo' });
   };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    const drag = dragRef.current;
-    if (drag === null) return;
-    const point = sourcePointFromPointer(event, imageSize);
-    if (point === null) return;
-    if (drag.kind === 'move') {
-      const moved = normalizeAnnotationMark(
-        translateAnnotationMark(drag.original, point.x - drag.start.x, point.y - drag.start.y),
-        imageSize,
-      );
-      showPreview({ mark: moved, replaceId: drag.id });
-      return;
-    }
-    let next: AnnotationMark;
-    if (drag.tool === 'freehand') {
-      drag.points = [...drag.points, point];
-      next = { id: drag.id, type: 'freehand', points: drag.points, color, strokeWidth };
-    } else if (drag.tool === 'arrow') {
-      next = { id: drag.id, type: 'arrow', from: drag.start, to: point, color, strokeWidth };
-    } else {
-      const rect = rectangleFromPoints(drag.start, point, imageSize);
-      next = { id: drag.id, type: drag.tool, ...rect, color, strokeWidth };
-    }
-    showPreview({ mark: normalizeAnnotationMark(next, imageSize) });
+  const redo = (): void => {
+    dispatch({ type: 'redo' });
   };
-
-  const finishPointer = (): void => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    if (drag === null) return;
-    const currentPreview = previewRef.current;
-    showPreview(null);
-    if (currentPreview === null) return;
-    const finalMark = normalizeAnnotationMark(currentPreview.mark, imageSize);
-    if (!markIsMeaningful(finalMark)) return;
-    const present = historyRef.current.present;
-    if (drag.kind === 'move') {
-      commitMarks(present.map((mark) => (mark.id === drag.id ? finalMark : mark)));
-      return;
-    }
-    commitMarks([...present, finalMark]);
-    setSelectedId(finalMark.id);
+  const deleteSelected = (): void => {
+    dispatch({ type: 'delete-selected' });
   };
-
-  const onDoubleClick = (event: ReactMouseEvent<HTMLCanvasElement>): void => {
-    if (busy || exporting || loadedImage === null) return;
-    const point = sourcePointFromClient(event.currentTarget, event.clientX, event.clientY, imageSize);
-    if (point === null) return;
-    const hit = hitTestAnnotationMarks(historyRef.current.present, point, 8);
-    if (hit === null) return;
-    event.preventDefault();
-    openNoteEditor(hit.id);
+  const deleteMark = (markId: string): void => {
+    dispatch({ type: 'delete-mark', markId });
   };
-
+  const clearMarks = (): void => {
+    dispatch({ type: 'clear-marks' });
+  };
+  const openNoteEditor = (markId: string): void => {
+    dispatch({ type: 'open-note', markId });
+  };
+  const closeNoteEditor = (): void => {
+    dispatch({ type: 'close-note' });
+  };
+  const selectMark = (markId: string): void => {
+    dispatch({ type: 'select-mark', markId });
+  };
+  const chooseTool = (nextTool: ToolId): void => {
+    dispatch({ type: 'choose-tool', tool: nextTool });
+  };
+  const setGeneralNote = (note: string): void => {
+    dispatch({ type: 'set-general-note', note });
+  };
   const updateTextMark = (markId: string, text: string): void => {
-    const present = historyRef.current.present;
-    const current = present.find((mark) => mark.id === markId);
-    if (current === undefined || current.type !== 'text' || current.text === text) return;
-    commitMarks(
-      present.map((mark) => (mark.id === markId && mark.type === 'text' ? { ...mark, text } : mark)),
-    );
+    dispatch({ type: 'update-text-mark', markId, text });
   };
-
   const updateMarkNote = (markId: string, note: string): void => {
-    const present = historyRef.current.present;
-    const current = present.find((mark) => mark.id === markId);
-    if (current === undefined) return;
-    const nextNote = note.trim() === '' ? undefined : note;
-    if (current.note === nextNote) return;
-    commitMarks(
-      present.map((mark) =>
-        mark.id === markId
-          ? { ...mark, ...(nextNote === undefined ? { note: undefined } : { note: nextNote }) }
-          : mark,
-      ),
-    );
+    dispatch({ type: 'update-mark-note', markId, note });
   };
-
   const updateSelectedColor = (nextColor: AnnotationColor): void => {
-    setColor(nextColor);
-    const id = selectedIdRef.current;
-    if (id === null) return;
-    const present = historyRef.current.present;
-    const current = present.find((mark) => mark.id === id);
-    if (current === undefined || current.color === nextColor) return;
-    commitMarks(present.map((mark) => (mark.id === id ? { ...mark, color: nextColor } : mark)));
+    dispatch({ type: 'update-selected-color', color: nextColor });
   };
-
   const updateSelectedStroke = (nextWidth: number): void => {
-    setStrokeWidth(nextWidth);
-    const id = selectedIdRef.current;
-    if (id === null) return;
-    const present = historyRef.current.present;
-    const current = present.find((mark) => mark.id === id);
-    if (current === undefined || current.strokeWidth === nextWidth) return;
-    commitMarks(present.map((mark) => (mark.id === id ? { ...mark, strokeWidth: nextWidth } : mark)));
+    dispatch({ type: 'update-selected-stroke', width: nextWidth });
   };
 
-  const apply = async (): Promise<void> => {
-    const canvas = canvasRef.current;
-    if (canvas === null || loadedImage === null || busy || exporting) return;
-    setExporting(true);
-    setLocalError(null);
-    try {
-      const exportCanvas = document.createElement('canvas');
-      renderCanvas(exportCanvas, loadedImage, historyRef.current.present, imageSize, null);
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        exportCanvas.toBlob((result) => {
-          if (result === null) reject(new Error('Could not export the annotated PNG.'));
-          else resolve(result);
-        }, 'image/png');
-      });
-      const snapshot: AnnotationSnapshot<TTarget, TSurface> = {
-        surface,
-        target,
-        image: imageSize,
-        marks: historyRef.current.present,
-        ...(generalNote.trim() !== '' ? { generalNote: generalNote.trim() } : {}),
-      };
-      await onApply({ blob, snapshot });
-    } catch (applyError) {
-      setLocalError(errorMessage(applyError));
-    } finally {
-      setExporting(false);
-    }
-  };
+  useAnnotationShortcuts({
+    open,
+    busy,
+    exporting,
+    noteEditorOpen: state.noteEditorId !== null,
+    hasSelection: state.selectedId !== null,
+    keyboard: editorPorts.keyboard,
+    handlers: {
+      closeNote: closeNoteEditor,
+      cancel: onCancel,
+      undo,
+      redo,
+      deleteSelected,
+      selectTool: chooseTool,
+    },
+  });
 
-  const shownError = localError ?? error ?? null;
+  useEffect(() => {
+    if (!open) return;
+    image.clearError();
+    pngExport.clearError();
+  }, [image.clearError, open, pngExport.clearError]);
+
+  const shownError = pngExport.error ?? image.error ?? error ?? null;
   const headerInfo = header(target);
   const noteCount = marks.filter((mark) => (mark.note?.trim() ?? '') !== '').length;
   const dimensions = `${Math.round(imageSize.width)} × ${Math.round(imageSize.height)} px`;
-  const selectedColor = selectedMark?.color ?? color;
-  const selectedStroke = selectedMark?.strokeWidth ?? strokeWidth;
+  const selectedColor = selectedMark?.color ?? state.color;
+  const selectedStroke = selectedMark?.strokeWidth ?? state.strokeWidth;
 
   return (
     <Dialog
@@ -510,7 +209,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
             label="Undo"
             variant="ghost"
             size="icon-sm"
-            disabled={history.past.length === 0}
+            disabled={state.history.past.length === 0}
             onClick={undo}
           >
             <ArrowCounterClockwise size={15} aria-hidden="true" />
@@ -519,7 +218,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
             label="Redo"
             variant="ghost"
             size="icon-sm"
-            disabled={history.future.length === 0}
+            disabled={state.history.future.length === 0}
             onClick={redo}
           >
             <ArrowClockwise size={15} aria-hidden="true" />
@@ -555,12 +254,11 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
                 <IconButton
                   key={spec.id}
                   label={spec.label}
-                  variant={tool === spec.id ? 'default' : 'ghost'}
+                  variant={state.tool === spec.id ? 'default' : 'ghost'}
                   size="icon-sm"
-                  aria-pressed={tool === spec.id}
+                  aria-pressed={state.tool === spec.id}
                   onClick={() => {
-                    setTool(spec.id);
-                    setNoteEditorId(null);
+                    chooseTool(spec.id);
                   }}
                 >
                   <ToolIcon size={16} aria-hidden="true" />
@@ -586,12 +284,16 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
                     tabIndex={0}
                     data-slot={canvasDataSlot}
                     aria-label={canvasAriaLabel}
-                    className={cn(canvasClassName, 'block max-w-full rounded-lg shadow-elev-2')}
-                    onPointerDown={onPointerDown}
-                    onPointerMove={onPointerMove}
-                    onPointerUp={finishPointer}
-                    onPointerCancel={finishPointer}
-                    onDoubleClick={onDoubleClick}
+                    className={cn(
+                      ANNOTATION_CANVAS_CLASS,
+                      'block max-h-[min(64vh,640px)] max-w-full touch-none rounded-lg shadow-elev-2 select-none',
+                      canvasClassName,
+                    )}
+                    onPointerDown={pointer.onPointerDown}
+                    onPointerMove={pointer.onPointerMove}
+                    onPointerUp={pointer.finishPointer}
+                    onPointerCancel={pointer.finishPointer}
+                    onDoubleClick={pointer.onDoubleClick}
                     onKeyDown={(event: ReactKeyboardEvent<HTMLCanvasElement>) => {
                       if (event.key === 'Enter' && selectedMark !== null) {
                         event.preventDefault();
@@ -605,7 +307,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
                       display={canvasDisplay}
                       marks={effectiveMarks}
                       selectedMark={selectedMark}
-                      noteEditorId={noteEditorId}
+                      noteEditorId={state.noteEditorId}
                       onOpenNote={openNoteEditor}
                       onCloseNote={closeNoteEditor}
                       onDeleteMark={deleteMark}
@@ -618,21 +320,25 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
           </div>
 
           <AnnotationDesignPanel
-            marks={marks}
-            selectedMark={selectedMark}
-            selectedColor={selectedColor}
-            selectedStroke={selectedStroke}
-            generalNote={generalNote}
-            onGeneralNoteChange={setGeneralNote}
-            onUpdateTextMark={updateTextMark}
-            onUpdateMarkNote={updateMarkNote}
-            onUpdateSelectedColor={updateSelectedColor}
-            onUpdateSelectedStroke={updateSelectedStroke}
-            onDeleteSelected={deleteSelected}
-            onOpenNoteEditor={openNoteEditor}
-            onClearMarks={clearMarks}
-            onSelectMark={selectMark}
-            onDeleteMark={deleteMark}
+            panel={{
+              marks,
+              selectedMark,
+              selectedColor,
+              selectedStroke,
+              generalNote: state.generalNote,
+            }}
+            actions={{
+              onGeneralNoteChange: setGeneralNote,
+              onUpdateTextMark: updateTextMark,
+              onUpdateMarkNote: updateMarkNote,
+              onUpdateSelectedColor: updateSelectedColor,
+              onUpdateSelectedStroke: updateSelectedStroke,
+              onDeleteSelected: deleteSelected,
+              onOpenNoteEditor: openNoteEditor,
+              onClearMarks: clearMarks,
+              onSelectMark: selectMark,
+              onDeleteMark: deleteMark,
+            }}
           />
         </div>
       </DialogBody>
@@ -653,7 +359,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
             type="button"
             size="xs"
             disabled={busy || exporting || loadedImage === null}
-            onClick={() => void apply()}
+            onClick={() => void pngExport.apply()}
           >
             {exporting || busy ? (
               <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />

@@ -7,12 +7,15 @@
  * never imported by `@dirijen/web` or `@dirijen/web-sdk`.
  */
 import {
-  createDirijenBlockPrompt,
-  createDirijenCustomBlock,
+  ATTACHMENT_WORKSPACE_DIR,
   normalizeWorkspaceAttachmentPath,
   type PromptReference,
 } from '@dirijen/web-sdk';
+import { buildAnnotationBlock } from './annotation-block.ts';
+import { describeMark, markAttrs } from './mark-kinds.ts';
+import type { TimestampFormatterPort } from './ports.ts';
 import { type AnnotationReferenceInfo, buildAnnotationReference } from './reference.ts';
+import { defaultTimestampFormatter } from './timestamp.ts';
 
 export interface AnnotationSize {
   readonly width: number;
@@ -99,75 +102,20 @@ export interface AnnotationSurfaceAdapter<TTarget> {
   readonly promptAttributes: (target: TTarget) => Record<string, string | undefined>;
 }
 
-function formatNumber(value: number): string {
-  if (!Number.isFinite(value)) return '0';
-  return String(Math.round(value * 100) / 100);
-}
-
-function formatPoint(point: AnnotationPoint): string {
-  return `${formatNumber(point.x)},${formatNumber(point.y)}`;
-}
-
-function escapeText(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function markAttributes(mark: AnnotationMark): Record<string, string | number> {
-  const attrs: Record<string, string | number> = {
-    type: mark.type,
-    color: mark.color,
-    'stroke-width': formatNumber(mark.strokeWidth),
-  };
-  if (mark.note !== undefined && mark.note.trim() !== '') attrs['note'] = mark.note.trim();
-  switch (mark.type) {
-    case 'arrow':
-      attrs['from'] = formatPoint(mark.from);
-      attrs['to'] = formatPoint(mark.to);
-      break;
-    case 'rect':
-    case 'ellipse':
-      attrs['x'] = formatNumber(mark.x);
-      attrs['y'] = formatNumber(mark.y);
-      attrs['width'] = formatNumber(mark.width);
-      attrs['height'] = formatNumber(mark.height);
-      break;
-    case 'freehand':
-      attrs['points'] = mark.points.map(formatPoint).join(' ');
-      break;
-    case 'text':
-      attrs['x'] = formatNumber(mark.x);
-      attrs['y'] = formatNumber(mark.y);
-      attrs['text'] = mark.text;
-      break;
-  }
-  return attrs;
-}
-
 export function assertAnnotationAttachmentPath(path: string, label = 'Annotation'): string {
   const normalized = normalizeWorkspaceAttachmentPath(path);
   if (normalized !== null) return normalized;
   const candidate = path.trim().replace(/\\/g, '/');
   if (candidate.includes('/../') || candidate.endsWith('/..')) {
-    throw new Error(`${label} attachment path cannot escape .ansambel/attachments/.`);
+    throw new Error(`${label} attachment path cannot escape ${ATTACHMENT_WORKSPACE_DIR}/.`);
   }
   throw new Error(
-    `${label} context requires an attachment stored under .ansambel/attachments/. Upload it through the host first.`,
+    `${label} context requires an attachment stored under ${ATTACHMENT_WORKSPACE_DIR}/. Upload it through the host first.`,
   );
 }
 
 export function describeAnnotationMark(mark: AnnotationMark): string {
-  switch (mark.type) {
-    case 'arrow':
-      return `Arrow from ${formatPoint(mark.from)} to ${formatPoint(mark.to)}`;
-    case 'rect':
-      return `Rectangle at ${formatPoint({ x: mark.x, y: mark.y })}, ${formatNumber(mark.width)}×${formatNumber(mark.height)}`;
-    case 'ellipse':
-      return `Ellipse at ${formatPoint({ x: mark.x, y: mark.y })}, ${formatNumber(mark.width)}×${formatNumber(mark.height)}`;
-    case 'freehand':
-      return `Freehand stroke with ${mark.points.length} points`;
-    case 'text':
-      return `Text "${mark.text}" at ${formatPoint({ x: mark.x, y: mark.y })}`;
-  }
+  return describeMark(mark);
 }
 
 /** Render the shared `<dirijen_annotation>` block from a host-uploaded attachment. */
@@ -175,6 +123,7 @@ export function renderAnnotationContext<TTarget, TSurface extends string>(
   snapshot: AnnotationSnapshot<TTarget, TSurface>,
   attachment: AnnotationAttachment,
   adapter: AnnotationSurfaceAdapter<TTarget>,
+  timestamps: TimestampFormatterPort = defaultTimestampFormatter,
 ): string {
   const path = assertAnnotationAttachmentPath(attachment.path, adapter.label);
   const name = attachment.name.trim();
@@ -189,31 +138,29 @@ export function renderAnnotationContext<TTarget, TSurface extends string>(
   for (const [key, value] of Object.entries(adapter.promptAttributes(snapshot.target))) {
     if (value !== undefined && value !== '') attributes[key] = value;
   }
-  attributes['captured-at'] = new Date(adapter.capturedAt(snapshot.target)).toISOString();
-  const block = createDirijenBlockPrompt('annotation', {
+  const block = buildAnnotationBlock({
+    surface: snapshot.surface,
+    imageName: name,
+    capturedAt: timestamps.toIsoString(adapter.capturedAt(snapshot.target)),
     attributes,
-    indent: '  ',
-  });
-  createDirijenCustomBlock(block, 'annotated-image', {
-    attributes: {
+    attachment: {
       name,
       path,
-      'attachment-id': attachmentId,
-      'media-type': attachment.mediaType.trim() || 'image/png',
+      attachmentId,
+      mediaType: attachment.mediaType.trim() || 'image/png',
     },
+    marks: snapshot.marks.map((mark) => markAttrs(mark)),
+    note: snapshot.generalNote?.trim(),
   });
-  for (const mark of snapshot.marks) {
-    createDirijenCustomBlock(block, 'mark', { attributes: markAttributes(mark) });
-  }
-  if (snapshot.generalNote !== undefined && snapshot.generalNote.trim() !== '') {
-    createDirijenCustomBlock(block, 'note', { body: escapeText(snapshot.generalNote.trim()) });
-  }
   return block.render();
 }
 
 /** Timestamp fragment used by surface-specific annotation filenames. */
-export function annotationFileStamp(capturedAt: number): string {
-  return new Date(capturedAt).toISOString().replace(/[:.]/g, '-');
+export function annotationFileStamp(
+  capturedAt: number,
+  timestamps: TimestampFormatterPort = defaultTimestampFormatter,
+): string {
+  return timestamps.toFileStamp(capturedAt);
 }
 
 export interface AnnotationMentionOptions {

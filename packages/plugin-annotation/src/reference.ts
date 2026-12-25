@@ -5,15 +5,20 @@
  * registers this spec through `ctx.promptReferences.register(...)`.
  */
 import {
+  attachmentPreviewUrl,
   buildPromptReference,
   type DirijenPromptBlockData,
+  formatIdentifierLabel,
   isRecord,
+  normalizeAttachmentId,
   normalizeWorkspaceAttachmentPath,
   type PromptReference,
   type PromptReferenceBlockRecovery,
   type PromptReferenceData,
   type PromptReferenceKindSpec,
 } from '@dirijen/web-sdk';
+import { ANNOTATION_BLOCK_SCHEMA, parseAnnotationBlock } from './annotation-block.ts';
+import { createRefCountedRegistration } from './plugin-runtime.ts';
 
 export interface AnnotationReferenceImage {
   readonly width: number;
@@ -48,26 +53,47 @@ export interface AnnotationReferenceInput {
   readonly id?: string | undefined;
 }
 
-const ANNOTATION_ATTACHMENT_ID_RE = /^att_[a-f0-9-]+$/i;
+/** Validation caps shared by wire sanitization, block recovery, and reference UI. */
+export const ANNOTATION_REFERENCE_LIMITS = {
+  surface: 64,
+  markCount: 9999,
+  target: 240,
+  url: 2048,
+  note: 1000,
+  notes: 12,
+  visibleNotes: 4,
+} as const;
+
+/** Format a surface identifier consistently for annotation labels and recovery. */
+export function annotationSurfaceLabel(surface: string): string {
+  const label = formatIdentifierLabel(surface);
+  if (label === '') return 'Annotation';
+  return /\bannotation$/i.test(label) ? label : `${label} annotation`;
+}
 
 function sanitizeAnnotationReferenceInfo(
   raw: unknown,
   options: { readonly trustPreviewUrl: boolean },
 ): AnnotationReferenceInfo | undefined {
   if (!isRecord(raw)) return undefined;
-  const surface = typeof raw['surface'] === 'string' ? raw['surface'].trim().slice(0, 64) : '';
+  const surface =
+    typeof raw['surface'] === 'string'
+      ? raw['surface'].trim().slice(0, ANNOTATION_REFERENCE_LIMITS.surface)
+      : '';
   if (surface === '') return undefined;
   const rawMarkCount = raw['markCount'];
   const markCount =
     typeof rawMarkCount === 'number' && Number.isFinite(rawMarkCount)
-      ? Math.max(0, Math.min(9999, Math.trunc(rawMarkCount)))
+      ? Math.max(0, Math.min(ANNOTATION_REFERENCE_LIMITS.markCount, Math.trunc(rawMarkCount)))
       : 0;
   const target =
     typeof raw['target'] === 'string' && raw['target'].trim() !== ''
-      ? raw['target'].trim().slice(0, 240)
+      ? raw['target'].trim().slice(0, ANNOTATION_REFERENCE_LIMITS.target)
       : undefined;
   const url =
-    typeof raw['url'] === 'string' && raw['url'].trim() !== '' ? raw['url'].trim().slice(0, 2048) : undefined;
+    typeof raw['url'] === 'string' && raw['url'].trim() !== ''
+      ? raw['url'].trim().slice(0, ANNOTATION_REFERENCE_LIMITS.url)
+      : undefined;
   let image: AnnotationReferenceInfo['image'];
   if (isRecord(raw['image'])) {
     const width = raw['image']['width'];
@@ -86,21 +112,21 @@ function sanitizeAnnotationReferenceInfo(
   const notes = Array.isArray(raw['notes'])
     ? raw['notes']
         .filter((note): note is string => typeof note === 'string')
-        .map((note) => note.trim().slice(0, 1000))
+        .map((note) => note.trim().slice(0, ANNOTATION_REFERENCE_LIMITS.note))
         .filter((note) => note !== '')
-        .slice(0, 12)
+        .slice(0, ANNOTATION_REFERENCE_LIMITS.notes)
     : [];
   const rawAttachmentId = typeof raw['attachmentId'] === 'string' ? raw['attachmentId'].trim() : '';
-  const attachmentId = ANNOTATION_ATTACHMENT_ID_RE.test(rawAttachmentId) ? rawAttachmentId : undefined;
+  const attachmentId = normalizeAttachmentId(rawAttachmentId);
   const rawPreviewUrl =
     options.trustPreviewUrl && typeof raw['previewUrl'] === 'string' && raw['previewUrl'].trim() !== ''
-      ? raw['previewUrl'].trim().slice(0, 2048)
+      ? raw['previewUrl'].trim().slice(0, ANNOTATION_REFERENCE_LIMITS.url)
       : undefined;
   const previewUrl =
     options.trustPreviewUrl && rawPreviewUrl !== undefined
       ? rawPreviewUrl
       : attachmentId !== undefined
-        ? `/api/attachments/${attachmentId}`
+        ? attachmentPreviewUrl(attachmentId)
         : undefined;
   return {
     surface,
@@ -196,29 +222,28 @@ function hostnameOf(value: string): string {
 export function recoverAnnotationReferenceFromBlock(
   block: DirijenPromptBlockData,
 ): PromptReferenceBlockRecovery | null {
-  if (block.slug !== 'annotation') return null;
-  const surface = block.attributes['surface']?.trim() ?? '';
-  if (surface === '') return null;
-  const imageChild = block.children.find((child) => child.tag === 'annotated-image');
-  const path = normalizeWorkspaceAttachmentPath(imageChild?.attributes['path'] ?? '');
+  const parsed = parseAnnotationBlock(block);
+  if (parsed === null) return null;
+  const path = normalizeWorkspaceAttachmentPath(parsed.image.path);
   if (path === null) return null;
+  const attrs = parsed.attributes;
   const imageName =
-    imageChild?.attributes['name']?.trim() ||
-    block.attributes['image']?.trim() ||
+    parsed.image.name?.trim() ||
+    attrs[ANNOTATION_BLOCK_SCHEMA.attrs.image]?.trim() ||
     path.slice(path.lastIndexOf('/') + 1);
-  const attachmentId = imageChild?.attributes['attachment-id']?.trim() || undefined;
-  const title = block.attributes['title']?.trim() || block.attributes['target']?.trim() || '';
-  const url = block.attributes['url']?.trim() || '';
-  const model = block.attributes['model']?.trim() || '';
-  const serial = block.attributes['serial']?.trim() || '';
+  const attachmentId = parsed.image.attachmentId?.trim() || undefined;
+  const title =
+    attrs[ANNOTATION_BLOCK_SCHEMA.attrs.title]?.trim() ||
+    attrs[ANNOTATION_BLOCK_SCHEMA.attrs.target]?.trim() ||
+    '';
+  const url = attrs[ANNOTATION_BLOCK_SCHEMA.attrs.url]?.trim() || '';
+  const model = attrs[ANNOTATION_BLOCK_SCHEMA.attrs.model]?.trim() || '';
+  const serial = attrs[ANNOTATION_BLOCK_SCHEMA.attrs.serial]?.trim() || '';
   const androidVersion =
-    block.attributes['android']?.trim() || block.attributes['android-version']?.trim() || '';
-  const surfaceLabel = surface
-    .trim()
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+    attrs[ANNOTATION_BLOCK_SCHEMA.attrs.android]?.trim() ||
+    attrs[ANNOTATION_BLOCK_SCHEMA.attrs.androidVersion]?.trim() ||
+    '';
+  const surfaceLabel = formatIdentifierLabel(parsed.surface);
   const label = title || model || serial || hostnameOf(url) || imageName || surfaceLabel || 'Annotation';
   const detail =
     title !== '' && url !== ''
@@ -228,24 +253,23 @@ export function recoverAnnotationReferenceFromBlock(
         : [serial, androidVersion !== '' ? `Android ${androidVersion}` : ''].filter(Boolean).join(' · ') ||
           label;
   const image =
-    parseDimensionPair(block.attributes['viewport']) ?? parseDimensionPair(block.attributes['resolution']);
-  const marks = block.children.filter((child) => child.tag === 'mark');
+    parseDimensionPair(attrs[ANNOTATION_BLOCK_SCHEMA.attrs.viewport]) ??
+    parseDimensionPair(attrs[ANNOTATION_BLOCK_SCHEMA.attrs.resolution]);
   const notes: string[] = [];
-  for (const mark of marks) {
-    const note = mark.attributes['note']?.trim();
+  for (const mark of parsed.marks) {
+    const note = mark.attributes[ANNOTATION_BLOCK_SCHEMA.attrs.note]?.trim();
     if (note !== undefined && note !== '') notes.push(note);
   }
-  for (const child of block.children) {
-    if (child.tag !== 'note') continue;
-    const note = child.body?.trim();
-    if (note !== undefined && note !== '') notes.push(note);
+  for (const rawNote of parsed.notes) {
+    const note = rawNote.trim();
+    if (note !== '') notes.push(note);
   }
   const info: AnnotationReferenceInfo = {
-    surface,
+    surface: parsed.surface,
     target: label,
     ...(url !== '' ? { url } : {}),
     ...(image !== undefined ? { image } : {}),
-    markCount: marks.length,
+    markCount: parsed.marks.length,
     ...(notes.length > 0 ? { notes } : {}),
     ...(attachmentId !== undefined && attachmentId !== '' ? { attachmentId } : {}),
   };
@@ -266,7 +290,7 @@ export function recoverAnnotationReferenceFromBlock(
 export const annotationPromptReferenceKind: PromptReferenceKindSpec = {
   kind: 'annotation',
   label: 'Annotation',
-  blockSlug: 'annotation',
+  blockSlug: ANNOTATION_BLOCK_SCHEMA.slug,
   normalizePath: normalizeWorkspaceAttachmentPath,
   parseData: (rawData, rawReference) => {
     const info = parseAnnotationReferenceData(rawData, rawReference);
@@ -281,3 +305,24 @@ export const annotationPromptReferenceKind: PromptReferenceKindSpec = {
     },
   },
 };
+
+/** Narrow prompt-reference registry port accepted by annotation server plugins. */
+export interface AnnotationPromptReferenceRegistry {
+  register(spec: PromptReferenceKindSpec, options?: { readonly priority?: number | undefined }): () => void;
+}
+
+let registerPromptKindShared: ((registry: AnnotationPromptReferenceRegistry) => () => void) | null = null;
+
+/**
+ * Register the shared annotation prompt-reference kind once across active
+ * annotation plugins; disposal is ref-counted per plugin lifecycle.
+ */
+export function registerAnnotationPromptReferenceKind(
+  registry: AnnotationPromptReferenceRegistry,
+): () => void {
+  registerPromptKindShared ??= createRefCountedRegistration<AnnotationPromptReferenceRegistry>(
+    (target) => target.register(annotationPromptReferenceKind),
+    { sharedKey: 'annotationPromptReferenceKind' },
+  );
+  return registerPromptKindShared(registry);
+}

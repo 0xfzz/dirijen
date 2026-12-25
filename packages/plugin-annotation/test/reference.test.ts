@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ATTACHMENT_WORKSPACE_DIR,
+  attachmentPreviewUrl,
   formatPromptReferencesContext,
   getPromptReferenceKind,
+  isAttachmentId,
+  isWorkspaceAttachmentPath,
+  normalizeAttachmentId,
   orderPromptReferences,
   parsePromptReferenceWire,
   recoverPromptReferencesFromText,
@@ -14,6 +19,17 @@ import {
   buildAnnotationReference,
 } from '../src/reference.ts';
 import { annotationPromptReferencePresentation } from '../src/reference-ui.tsx';
+
+test('generic attachment helpers own ids, preview URLs, and workspace containment', () => {
+  assert.equal(isAttachmentId('att_6afa8c2e-4f63'), true);
+  assert.equal(isAttachmentId('bad id'), false);
+  assert.equal(normalizeAttachmentId(' att_ab-12 '), 'att_ab-12');
+  assert.equal(normalizeAttachmentId('tmp/shot.png'), undefined);
+  assert.equal(attachmentPreviewUrl('att_ab-12'), '/api/attachments/att_ab-12');
+  assert.equal(ATTACHMENT_WORKSPACE_DIR, '.ansambel/attachments');
+  assert.equal(isWorkspaceAttachmentPath(`${ATTACHMENT_WORKSPACE_DIR}/att_1-shot.png`), true);
+  assert.equal(isWorkspaceAttachmentPath(`${ATTACHMENT_WORKSPACE_DIR}/../shot.png`), false);
+});
 
 test('annotation kind spec is plugin-registered and sanitizes wire payloads', () => {
   const dispose = registerPromptReferenceKind(annotationPromptReferenceKind, {

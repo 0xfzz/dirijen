@@ -7,14 +7,18 @@ import { Badge, Button, IconButton, Input, ScrollArea, Textarea } from '@dirijen
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Cursor, Note, NotePencil, Stack, Trash } from '@phosphor-icons/react';
 import { COLOR_SPECS, colorClass, markTypeLabel, STROKE_WIDTHS } from './editor-helpers.ts';
+import { markText } from './mark-kinds.ts';
 import { type AnnotationColor, type AnnotationMark, describeAnnotationMark } from './types.ts';
 
-export interface AnnotationDesignPanelProps {
+export interface AnnotationDesignPanelModel {
   readonly marks: readonly AnnotationMark[];
   readonly selectedMark: AnnotationMark | null;
   readonly selectedColor: AnnotationColor;
   readonly selectedStroke: number;
   readonly generalNote: string;
+}
+
+export interface AnnotationDesignPanelActions {
   readonly onGeneralNoteChange: (note: string) => void;
   readonly onUpdateTextMark: (markId: string, text: string) => void;
   readonly onUpdateMarkNote: (markId: string, note: string) => void;
@@ -27,23 +31,26 @@ export interface AnnotationDesignPanelProps {
   readonly onDeleteMark: (markId: string) => void;
 }
 
-export function AnnotationDesignPanel({
-  marks,
-  selectedMark,
-  selectedColor,
-  selectedStroke,
-  generalNote,
-  onGeneralNoteChange,
-  onUpdateTextMark,
-  onUpdateMarkNote,
-  onUpdateSelectedColor,
-  onUpdateSelectedStroke,
-  onDeleteSelected,
-  onOpenNoteEditor,
-  onClearMarks,
-  onSelectMark,
-  onDeleteMark,
-}: AnnotationDesignPanelProps) {
+export interface AnnotationDesignPanelProps {
+  readonly panel: AnnotationDesignPanelModel;
+  readonly actions: AnnotationDesignPanelActions;
+}
+
+export function AnnotationDesignPanel({ panel, actions }: AnnotationDesignPanelProps) {
+  const { marks, selectedMark, selectedColor, selectedStroke, generalNote } = panel;
+  const {
+    onGeneralNoteChange,
+    onUpdateTextMark,
+    onUpdateMarkNote,
+    onUpdateSelectedColor,
+    onUpdateSelectedStroke,
+    onDeleteSelected,
+    onOpenNoteEditor,
+    onClearMarks,
+    onSelectMark,
+    onDeleteMark,
+  } = actions;
+  const selectedText = selectedMark === null ? undefined : markText(selectedMark);
   return (
     <aside className="flex max-h-64 shrink-0 flex-col border-t border-border bg-card sm:max-h-none sm:w-72 sm:border-t-0 sm:border-l">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -83,11 +90,11 @@ export function AnnotationDesignPanel({
                     </div>
                   </div>
                 </div>
-                {selectedMark.type === 'text' ? (
+                {selectedMark !== null && selectedText !== undefined ? (
                   <div className="space-y-1">
                     <div className="text-ui-xs font-medium text-muted-foreground">Text</div>
                     <Input
-                      value={selectedMark.text}
+                      value={selectedText}
                       aria-label="Annotation text"
                       placeholder="Annotation text"
                       size="xs"
