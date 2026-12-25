@@ -6,7 +6,7 @@ This document explains the system one part at a time.
 
 ## 1. The big picture
 
-There are three roles:
+There are four roles:
 
 - **Harnesses** are external coding-agent CLIs (Claude Code, Codex, OpenCode, Antigravity, Pi, Command Code, and others).
 - **Adapters** know how to talk to one harness.
@@ -66,7 +66,7 @@ flowchart BT
 
   subgraph E["Engine & Coordination"]
     R["@dirijen/runtime<br/>sessions, events, transcripts, recall"]
-    CO["@dirijen/coordination<br/>P1-P9 multi-agent coordination primitives"]
+    CO["@dirijen/coordination<br/>P1-P10 multi-agent coordination primitives"]
   end
 
   subgraph H["Harness layer"]
@@ -80,7 +80,7 @@ flowchart BT
     CLI["@dirijen/cli"]
     WEB["@dirijen/web"]
     SDK["@dirijen/web-sdk"]
-    EXT["plugins/*"]
+    EXT["plugins/* · plugin-annotation"]
   end
 
   F --> E
@@ -94,10 +94,10 @@ flowchart BT
 
 | Layer | Packages | Purpose |
 |---|---|---|
-| Foundation | `@dirijen/protocol`, `@dirijen/platform` | The contract plus the small OS/SQLite layer used to run it. |
+| Foundation | `@dirijen/protocol`, `@dirijen/platform` | The contract plus the OS/SQLite/media-store binding layer used to run it. |
 | Harness layer | `@dirijen/adapter-*`, `@dirijen/exec`, `@dirijen/acp`, `@dirijen/harness-kit` | One adapter per harness, plus shared helpers for exec-based and ACP-based adapters. |
 | Engine | `@dirijen/runtime`, `@dirijen/coordination` | Runs sessions, turns, events, attention, transcripts, storage, search, recall, and multi-agent coordination primitives. |
-| Apps and extensions | `@dirijen/cli`, `@dirijen/web`, `@dirijen/web-sdk`, `plugins/*` | User-facing products and extensions built on the layers below. |
+| Apps and extensions | `@dirijen/cli`, `@dirijen/web`, `@dirijen/web-sdk`, `@dirijen/plugin-annotation`, `plugins/*` | User-facing products, the shared web/plugin SDK, optional plugin annotation UI infrastructure, and workspace plugins built on the layers below. |
 
 ## 3. The adapter boundary
 
@@ -140,6 +140,21 @@ What belongs in the runtime:
 - The ordered event bus.
 - Attention routing and policy.
 - Transcript projection and persistence.
+- Tool-event media ingestion (`ingestToolEvent`): transient inline image payloads are stored
+  through `@dirijen/platform`'s content-addressed media store and replaced with `ToolMediaRef`s
+  before the event reaches the bus, SQLite, SSE, or transcript.
+
+### Canonical tool activity
+
+`@dirijen/protocol` owns the harness-neutral `ToolActivity` contract
+(`operation`, `subject`, `facts`, `changes`, `content`, `error`, `nativeName`).
+`@dirijen/harness-kit` provides the shared `ToolNormalizerSpec` / `normalizeToolEvent`
+machinery that `@dirijen/exec` and `@dirijen/acp` run automatically for every
+`tool.call` / `tool.result`; adapter packages may add a harness-specific `tools` table for
+native names and payloads. The legacy raw `kind`/`title`/`input`/`result` fields stay on events
+so old logs and third-party adapters without `activity` keep rendering through the client's
+legacy fallback. Persisted media content is always a `ToolMediaRef` — never inline base64 or a
+data URL.
 
 The protocol package contains no concrete adapter and no I/O. This separation is enforced by boundary tests.
 
@@ -209,6 +224,8 @@ In plain terms:
 - **The projector** turns the event log into messages and blocks for the UI.
 - **Attention** handles permission prompts and questions from the agent.
 - **Recall** builds read-only transcript views for past sessions.
+- **Media ingestion** converts transient tool-image payloads into content-addressed
+  `ToolMediaRef`s on disk before events are persisted or streamed.
 
 ## 6. Session recall (on demand)
 
@@ -281,7 +298,7 @@ flowchart LR
   ROUTES -.-> WSDK
 ```
 
-The web server is the composition root: it creates the runtime, opens the database, starts plugins, mounts routes, and serves the built UI. Plugins extend it through `@dirijen/web-sdk` without importing the host implementation.
+The web server is the composition root: it creates the runtime, opens the database, starts plugins, mounts routes, and serves the built UI. Plugins extend it through `@dirijen/web-sdk` without importing the host implementation. Tool images stored by the runtime are served through the auth-protected, immutable `/api/media/:id` route; transcript tool blocks render canonical `ToolActivity` with a legacy fallback for older logs.
 
 ## 8. Extending Dirijen
 
@@ -312,8 +329,9 @@ If a feature needs a new contract type, it starts in `@dirijen/protocol` and the
 
 | Kind of state | Owner | Location |
 |---|---|---|
-| Session events, transcripts, search index | `@dirijen/runtime` | Local SQLite state store |
-| Workspaces, panes, drafts, prompt history | `@dirijen/web` client state | Local SQLite state store |
+| Session events, transcripts, search index | `@dirijen/runtime` | Local SQLite state store (`<stateDir>/dirijen.db`, default `<home>/.dirijen`) |
+| Tool media (images) | `@dirijen/runtime` + `@dirijen/platform` | Content-addressed files under `<stateDir>/media`; events/transcripts hold `ToolMediaRef` metadata only |
+| Workspaces, panes, drafts, prompt history | `@dirijen/web` client state | Local SQLite state store (same `<stateDir>/dirijen.db`) |
 | Harness configuration | Adapter packages | Each harness's own config |
 | Plugin settings and scoped key-value data | `@dirijen/web-sdk` | Host SQLite store |
 
@@ -326,14 +344,21 @@ Runtime data stays out of source control. State directories, databases, logs, an
 - **No harness names in the core:** enforced by tests.
 - **One event stream:** everything observable is derived from ordered events.
 - **Transcripts are projections:** the UI can reopen a thread without rerunning the harness.
-- **Recall is explicit:** mentioning a session is the only way to recall another session.
+- **Canonical tool activity:** wrappers normalize native tool calls into `ToolActivity` once at
+  the boundary; legacy raw fields stay for old logs and third-party adapters.
+- **Transient media at the boundary:** inline image payloads are ingested into
+  content-addressed `ToolMediaRef`s; inline base64/data URLs never persist, stream, or enter the
+  offline cache.
+- **Recall is explicit:** mentioning a session (or running an explicit recall/search) is the only way to recall another session; nothing is injected automatically.
 - **Injected I/O:** processes, files, clocks, and SQLite go through explicit ports.
 - **Open extension surface:** plugins extend UI, routes, hooks, and harness providers through `@dirijen/web-sdk`.
 
 ## Further reading
 
 - [`README.md`](README.md): project overview and quick start
-- [`packages/protocol/docs/01-concepts.md`](packages/protocol/docs/01-concepts.md): protocol concepts
-- [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md): runtime boundaries
-- [`packages/web/docs/01-architecture.md`](packages/web/docs/01-architecture.md): web host details
+- [`packages/protocol/README.md`](packages/protocol/README.md) and [`docs/01-concepts.md`](packages/protocol/docs/01-concepts.md): protocol concepts
+- [`packages/runtime/README.md`](packages/runtime/README.md) and [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md): engine and boundaries
+- [`packages/platform/README.md`](packages/platform/README.md): OS, SQLite, and media-store bindings
+- [`packages/web/README.md`](packages/web/README.md) and [`docs/01-architecture.md`](packages/web/docs/01-architecture.md): web host details
 - [`packages/web-sdk/docs/01-plugin-architecture.md`](packages/web-sdk/docs/01-plugin-architecture.md): plugin architecture
+- [`plugins/README.md`](plugins/README.md): workspace plugin index

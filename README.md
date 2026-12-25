@@ -6,19 +6,19 @@
 
 Dirijen lets one app talk to many coding-agent harnesses through a single, consistent interface. Claude Code, Codex, OpenCode, Antigravity (`agy`), Pi (`pi`), and Command Code all work differently under the hood; Dirijen wraps each one so your client can create sessions, send prompts, stream events, and read transcripts the same way.
 
-Each harness has its own small adapter package. The rest of Dirijen doesn't need to know which harness is behind a session.
+Each harness has its own small adapter package. The rest of Dirijen doesn't need to know which harness is behind a session. Tool calls are normalized once at each wrapper boundary into a harness-neutral `ToolActivity` shape, and inline image results become content-addressed media references before persistence — so transcripts render consistently across harnesses without parsing vendor payloads in clients.
 
 ## What's inside
 
 | Package | What it does |
 |---|---|
 | [`@dirijen/protocol`](packages/protocol) | The shared contract and types every other package depends on. No I/O or runtime logic. |
-| [`@dirijen/platform`](packages/platform) | OS and SQLite bindings for Bun. |
+| [`@dirijen/platform`](packages/platform) | OS, SQLite, and media-store bindings for Bun. |
 | [`@dirijen/harness-kit`](packages/harness-kit) | Shared transport-neutral toolkit for harness adapters and toolkits (probe, event queue, JSON-RPC stdio, MCP, integrations, commands). |
 | [`@dirijen/exec`](packages/exec) | The exec (NDJSON/stdio) wrapper builder and adapter helper toolkit. |
 | [`@dirijen/acp`](packages/acp) | The Agent Client Protocol (ACP) toolkit for wrapper authors. |
 | [`@dirijen/plugin-annotation`](packages/plugin-annotation) | Optional image-annotation toolkit for plugins (geometry, history, canvas editor, prompt serialization). |
-| [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcripts, persistence, search, and recall. |
+| [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcript projection, tool-media ingestion, persistence, search, and recall. |
 | [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
 | [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, Pi, and Command Code. |
 | [`@dirijen/cli`](packages/cli) | The `dirijen` terminal client, one-shot runner, and recall tools. |
@@ -39,7 +39,7 @@ bun run --cwd packages/web start   # open http://127.0.0.1:8788
 Useful commands:
 
 ```bash
-bun run check   # lint, format, UI rules, and strict TypeScript checks
+bun run check   # Biome lint/format check, shadcn/UI rules, and static guard scripts
 bun run verify  # check, all package/plugin typechecks, and all tests
 bun run formal  # bounded TLA-ts model checks (requires Node 26; see FORMAL.md)
 ```
@@ -84,23 +84,27 @@ Then open **Settings → Harnesses → Install**.
 
 ## Plugins
 
-Workspace plugins live under [`plugins/`](plugins), including `aquarium`, `example-stats`, `pickaxe-hammer`, `quick-prompt`, and `virtual-browser`. Scaffold a new one with:
+Workspace plugins live under [`plugins/`](plugins), including `aquarium`, `example-stats`, `pickaxe-hammer`, `quick-prompt`, `virtual-android`, and `virtual-browser`. See the [plugin index](plugins/README.md) for the full list and common commands. Scaffold a new one with:
 
 ```bash
 bun run plugin:create -- <id>
 bun run plugin:dev -- --root plugins/<id> --watch
 ```
 
-## More documentation
+## Documentation map
 
-- [`ARCHITECTURE.md`](ARCHITECTURE.md): how the pieces fit together, with diagrams
-- [`packages/protocol/AGENTS.md`](packages/protocol/AGENTS.md): protocol boundaries and rules
-- [`packages/protocol/docs/00-index.md`](packages/protocol/docs/00-index.md): protocol guide
-- [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md): runtime boundaries and rules
-- [`packages/web/README.md`](packages/web/README.md): web server and UI details
-- [`packages/web-sdk/README.md`](packages/web-sdk/README.md): plugin and UI SDK details
-- [`FORMAL.md`](FORMAL.md): TLA-ts formal verification guide, bounds, model catalog, and violation workflow
-- [`AGENTS.md`](AGENTS.md): repository contribution and hygiene rules
+| Area | Start here |
+|---|---|
+| Architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) — how the pieces fit together, with diagrams |
+| Protocol & concepts | [`packages/protocol/README.md`](packages/protocol/README.md), [`docs/00-index.md`](packages/protocol/docs/00-index.md), [`packages/protocol/AGENTS.md`](packages/protocol/AGENTS.md) |
+| Runtime & OS bindings | [`packages/runtime/README.md`](packages/runtime/README.md), [`packages/runtime/AGENTS.md`](packages/runtime/AGENTS.md), [`packages/platform/README.md`](packages/platform/README.md) |
+| Web host & UI | [`packages/web/README.md`](packages/web/README.md), [`packages/web/docs/00-index.md`](packages/web/docs/00-index.md) |
+| Plugins & SDK | [`packages/web-sdk/README.md`](packages/web-sdk/README.md), [`packages/web-sdk/docs/00-index.md`](packages/web-sdk/docs/00-index.md), [`plugins/README.md`](plugins/README.md), [`packages/plugin-annotation/README.md`](packages/plugin-annotation/README.md) |
+| Multi-agent coordination | [`packages/coordination/README.md`](packages/coordination/README.md), [`docs/00-index.md`](packages/coordination/docs/00-index.md) |
+| Verification & contribution | [`FORMAL.md`](FORMAL.md) (TLA-ts models, bounds, violation workflow), [`AGENTS.md`](AGENTS.md) (engineering & docs rules) |
+
+For prompt-block consumers, `@dirijen/protocol/prompt-block` is the browser-safe builder/parser
+(`@dirijen/runtime/prompt-block` is a compatibility re-export).
 
 ## Status
 

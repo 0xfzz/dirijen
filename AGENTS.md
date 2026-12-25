@@ -49,3 +49,29 @@ bun run verify
 Formal verification models live under `packages/*/formal/*.tla.ts`; run `bun run formal` (Node 26 required) when touching modeled state machines or protocols. See [`FORMAL.md`](FORMAL.md).
 
 Follow any package-level `AGENTS.md` and `README.md` instructions when working inside a specific workspace package.
+
+## 5. Documentation
+
+Every code directory (package, plugin, app) has a `README.md`; keep documentation scannable for
+both humans and AI agents, and truthful against the current tree.
+
+- **One canonical home per fact.** Root `README.md` is the human front door (what/why, quick
+  start, navigation). `AGENTS.md` files are the agent-facing rules and boundaries. Package
+  `README.md` files cover purpose, public surface, quick start, tests, and links. Deep reference
+  lives in `docs/` behind an index; choose the right Diátaxis role (tutorial, how-to, reference,
+  explanation) and link instead of duplicating.
+- **Progressive disclosure.** Lead with a one-paragraph purpose and quick start; use sentence-case
+  headings, short paragraphs, tables/bullets for lookups, and outbound links for depth. One
+  primary job per page; no walls of stale prose.
+- **Verify claims against source.** Commands, paths, scripts, APIs, and counts must match the
+  current code. Update docs in the same change as behavior, and recheck relative links/anchors.
+  Prefer wording that will not rot over exhaustive counters when a source pointer is clearer.
+- **Examples stay synthetic.** Use neutral placeholders (`/workspace`, `/home/user/...`,
+  `example.com`), never local machine paths, usernames, emails, private project names, or
+  secrets.
+
+External conventions this repository follows: [Diátaxis](https://diataxis.fr/), [AGENTS.md](https://agents.md/),
+[llms.txt-style Markdown indexes](https://llmstxt.org/) (docs indexes here serve the same
+progressive-disclosure purpose), and the [Google](https://developers.google.com/style) /
+[Microsoft](https://learn.microsoft.com/en-us/style-guide/scannable-content/) developer style
+guides.

@@ -137,7 +137,7 @@ attached anything yet. Prepare each entry with the CLI before relying on it:
 ## Notes
 
 - All commands accept `--json`; use it when parsing output.
-- Exit codes: `0` ok, `2` invalid/missing model or catalog match, `3` timeout, `4` unauthorized/cap/cost exceeded, `5` worktree conflict or target in another run.
+- Exit codes: `0` ok, `2` invalid/missing model or catalog match, `3` timeout, `4` unauthorized/cap/cost exceeded, `5` worktree conflict, CAS version conflict, or target in another run.
 - `dirijen agent guide --role coordinator|participant` prints the exact
   version-matched command reference for the active CLI binary, including this
   mention-block template for coordinators.

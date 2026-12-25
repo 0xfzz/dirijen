@@ -23,7 +23,7 @@ pointers with the CLI/MCP tools.
 ## Steps
 
 1. Search across all harnesses and repositories (including imported native
-   sessions from `opencode`, `claude`, `codex`, `pi`, and `agy`), or list
+   sessions from `opencode`, `claude`, `codex`, `command-code`, `pi`, and `agy`), or list
    sessions when looking up a mentioned title/id across folders:
 
    ```bash
