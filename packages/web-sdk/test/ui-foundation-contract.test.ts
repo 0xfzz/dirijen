@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Window } from 'happy-dom';
-import { createElement as h, type ReactNode, act, createRef } from 'react';
+import { act, createRef, createElement as h, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 
 import {
@@ -67,7 +67,12 @@ async function render(win: Window, createRootFn: (c: Element | DocumentFragment)
   await act(async () => {
     root.render(node);
   });
-  return { host, root, button: host.querySelector('button') as HTMLButtonElement, element: host.firstElementChild };
+  return {
+    host,
+    root,
+    button: host.querySelector('button') as HTMLButtonElement,
+    element: host.firstElementChild,
+  };
 }
 
 test('mergeRefs forwards values to object and callback refs', () => {
@@ -114,7 +119,11 @@ test('Button asChild keeps child element and forwards aria-label', async () => {
     const { root, element } = await render(
       win,
       createRootFn,
-      h(Button, { asChild: true, size: 'icon-sm', 'aria-label': 'Open docs' }, h('a', { href: '/docs' }, 'Docs')),
+      h(
+        Button,
+        { asChild: true, size: 'icon-sm', 'aria-label': 'Open docs' },
+        h('a', { href: '/docs' }, 'Docs'),
+      ),
     );
     const anchor = element;
     assert.ok(anchor);

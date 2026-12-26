@@ -218,8 +218,32 @@ const toolFileChangeSchema = v.object({
   addedLines: v.exactOptional(num),
   removedLines: v.exactOptional(num),
 });
+const toolChecklistItemSchema = v.object({
+  label: str,
+  status: v.picklist(['pending', 'in_progress', 'done', 'failed', 'skipped']),
+  detail: v.exactOptional(str),
+});
 const toolContentSchema = v.variant('type', [
-  v.object({ type: v.literal('text'), text: str }),
+  v.object({ type: v.literal('text'), text: str, label: v.exactOptional(str) }),
+  v.object({ type: v.literal('markdown'), markdown: str, label: v.exactOptional(str) }),
+  v.object({
+    type: v.literal('code'),
+    code: str,
+    language: v.exactOptional(str),
+    filename: v.exactOptional(str),
+    label: v.exactOptional(str),
+  }),
+  v.object({
+    type: v.literal('checklist'),
+    items: v.array(toolChecklistItemSchema),
+    label: v.exactOptional(str),
+  }),
+  v.object({
+    type: v.literal('table'),
+    columns: strArray,
+    rows: v.array(strArray),
+    label: v.exactOptional(str),
+  }),
   v.object({ type: v.literal('diff'), change: toolFileChangeSchema }),
   v.object({
     type: v.literal('media'),
@@ -235,6 +259,7 @@ const toolActivitySchema = v.object({
   operation: toolOperationSchema,
   label: v.exactOptional(str),
   subject: v.exactOptional(toolSubjectSchema),
+  input: v.exactOptional(v.unknown()),
   facts: v.exactOptional(v.array(toolFactSchema)),
   changes: v.exactOptional(v.array(toolFileChangeSchema)),
   content: v.exactOptional(v.array(toolContentSchema)),
@@ -484,6 +509,15 @@ export const compactionOutcomeSchema = v.object({
   message: v.exactOptional(str),
 });
 
+export const sessionViewChunkSchema = v.object({
+  index: num,
+  startLine: num,
+  endLine: num,
+  lineCount: num,
+  wordCount: num,
+  cursor: str,
+});
+
 export const sessionViewSchema = v.object({
   sessionId: str,
   view: viewKindSchema,
@@ -497,6 +531,9 @@ export const sessionViewSchema = v.object({
   truncated: boolean,
   compactSummary: v.exactOptional(boolean),
   redactionCount: v.exactOptional(num),
+  chunks: v.exactOptional(v.array(sessionViewChunkSchema)),
+  cursor: v.exactOptional(str),
+  nextCursor: v.exactOptional(str),
 });
 
 export const pointerResolutionSchema = v.object({
@@ -540,6 +577,9 @@ const recallCandidateSchema = v.object({
       role: str,
       excerpt: str,
       pointer: v.exactOptional(viewPointerSchema),
+      blockType: v.exactOptional(str),
+      line: v.exactOptional(num),
+      blockRange: v.exactOptional(v.object({ startLine: num, endLine: num })),
     }),
   ),
   view: v.exactOptional(sessionViewSchema),

@@ -42,6 +42,7 @@ import type {
 import type { PluginKvScope } from '../contracts/plugins.ts';
 import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
 import type { HttpError } from '../shared/http-error.ts';
+import type { PluginAgentToolsAccess } from './agent-tools.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
 export type {
@@ -522,6 +523,13 @@ export interface PluginServerContext {
    * runs automatically when the plugin stops/reloads.
    */
   readonly promptReferences: PluginPromptReferenceRegistry;
+  /**
+   * Agent-callable tool/guide registry (`agent:tools` capability). Tools are
+   * callable by agents through the host `plugin_execute` dispatcher with only
+   * this plugin's scoped KV/settings/log context; disposal runs automatically
+   * on disable/reload/stop.
+   */
+  readonly agentTools: PluginAgentToolsAccess;
   /** Route registrar; the web kernel always provides one. */
   readonly routes?: PluginRouteMount;
 }

@@ -6,14 +6,16 @@
  * (`validateAdapterManifest`, `isAdapterManifest`, `defineDirijenAdapterManifest`,
  * `ADAPTER_SOURCE_RANK`).
  *
- * State: `lastCase` selects one of 23 fixture scenarios; `caseHolds` records
+ * State: `lastCase` selects one of 25 fixture scenarios; `caseHolds` records
  * the evaluated result.
  * Bounds: fixed literal fixtures and manifest objects.
  * Properties: clamp bounds/non-finite fallback, identifier label title-casing,
  * record guard, HttpError field/name preservation, manifest identity helper,
  * discovery rank ordering (cli < workspace < user === npm < plugin < builtin),
  * valid adapter manifest acceptance, non-object/field/path/icon/settingsSchema
- * rejection with every problem reported.
+ * rejection with every problem reported, and the shared plugin manifest
+ * vocabulary accepts non-privileged `agent:tools` while rejecting unknown
+ * capabilities.
  * Exclusions: `sleep` timer behavior (TLA-ts models cannot keep pending timers;
  * the export is a thin re-export of `@dirijen/platform/sleep`), manifest file
  * discovery/I/O, adapter hot-loading.
@@ -26,6 +28,8 @@ import {
   isAdapterManifest,
   validateAdapterManifest,
 } from '../src/adapters/manifest.ts';
+import { PLUGIN_CAPABILITIES, validatePluginManifest } from '../src/plugins/manifest.ts';
+import { grantedCapabilities } from '../src/plugins/trust.ts';
 import { HttpError } from '../src/shared/http-error.ts';
 import { clamp, fnv1a32, fnv1a32Hex, formatIdentifierLabel, isRecord } from '../src/shared/primitives.ts';
 
@@ -53,7 +57,8 @@ type CaseId =
   | 'bad_homepage'
   | 'bad_icons'
   | 'settings_schema_invalid'
-  | 'settings_schema_valid';
+  | 'settings_schema_valid'
+  | 'plugin_agent_tools_vocabulary';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -220,6 +225,24 @@ const evaluate = (id: CaseId): boolean => {
       hasProblem(nonObject, 'icons must be an object') &&
       hasProblem(escaping, 'icons.light must not escape') &&
       hasProblem(absolute, 'icons.dark must be relative')
+    );
+  }
+  if (id === 'plugin_agent_tools_vocabulary') {
+    const manifest = {
+      id: 'agent-tools-plugin',
+      displayName: 'Agent Tools Plugin',
+      apiVersion: '*',
+      capabilities: ['agent:tools'] as const,
+    };
+    const grants = grantedCapabilities({ layer: 'user', source: 'user', manifest }, undefined);
+    const problems = validatePluginManifest(manifest);
+    const bad = validatePluginManifest({ ...manifest, capabilities: ['unknown:cap'] });
+    return (
+      PLUGIN_CAPABILITIES.includes('agent:tools') &&
+      grants.length === 1 &&
+      grants[0] === 'agent:tools' &&
+      problems.length === 0 &&
+      bad.some((problem) => problem.includes('unknown capabilities: unknown:cap'))
     );
   }
   if (id === 'settings_schema_invalid') {

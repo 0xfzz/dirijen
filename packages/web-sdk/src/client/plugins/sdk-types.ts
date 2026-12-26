@@ -37,6 +37,7 @@ import type { SessionFilterExtension, SessionSortExtension } from './session-ext
 import type { PluginSettingsAccess, PluginStorageAccess } from './storage.ts';
 import type { DirijenTheme } from './theme-registry.ts';
 import type { ThreadEventFolderReducer, ThreadEventFolderRegistration } from './thread-events.ts';
+import type { ToolRendererSpec } from './tool-renderers-core.ts';
 
 export type PluginSessionPort = Pick<WireClient, keyof SessionApi>;
 export type PluginWorkspacePort = Pick<WireClient, keyof WorkspaceApi>;
@@ -242,6 +243,10 @@ export interface ClientPluginSdk {
   readonly transcript: {
     registerChangeExtractor: (
       extractor: PluginChangeExtractor,
+      options?: { readonly id?: string; readonly priority?: number },
+    ) => () => void;
+    registerToolRenderer: (
+      spec: ToolRendererSpec,
       options?: { readonly id?: string; readonly priority?: number },
     ) => () => void;
   };

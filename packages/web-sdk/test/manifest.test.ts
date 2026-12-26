@@ -36,7 +36,7 @@ test('validatePluginManifest checks version, tier, priority, and capability voca
       version: '1.2.3',
       layer: 'builtin',
       priority: 2,
-      capabilities: ['ui:slots', 'wire:override'],
+      capabilities: ['ui:slots', 'wire:override', 'agent:tools'],
     }),
     [],
   );

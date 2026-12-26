@@ -27,6 +27,7 @@ export const SDK_FEATURE_CAPABILITIES = {
   'sessions.extendFilter': ['ui:slots'],
   'sessions.extendSort': ['ui:slots'],
   'transcript.registerChangeExtractor': ['display:translate'],
+  'transcript.registerToolRenderer': ['display:translate', 'ui:contribute'],
   'theme.registerTheme': ['theme:register'],
   'theme.injectCssLayer': ['theme:register'],
   'panes.registerTemplate': ['ui:slots', 'ui:override'],

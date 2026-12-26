@@ -5,7 +5,15 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
 import { cn, resolvePortalContainer } from "../../lib/utils.ts";
 
-const TooltipProvider = TooltipPrimitive.Provider;
+const TooltipProviderPresence = React.createContext(false);
+
+function TooltipProvider(props: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
+  return (
+    <TooltipProviderPresence.Provider value={true}>
+      <TooltipPrimitive.Provider {...props} />
+    </TooltipProviderPresence.Provider>
+  );
+}
 
 interface TooltipAnchorContextValue {
   anchor: HTMLElement | null;
@@ -16,12 +24,14 @@ const TooltipAnchorContext = React.createContext<TooltipAnchorContextValue | nul
 
 function Tooltip(props: React.ComponentProps<typeof TooltipPrimitive.Root>) {
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
+  const hasProvider = React.useContext(TooltipProviderPresence);
   const value = React.useMemo(() => ({ anchor, setAnchor }), [anchor]);
-  return (
+  const content = (
     <TooltipAnchorContext.Provider value={value}>
       <TooltipPrimitive.Root {...props} />
     </TooltipAnchorContext.Provider>
   );
+  return hasProvider ? content : <TooltipPrimitive.Provider>{content}</TooltipPrimitive.Provider>;
 }
 
 function TooltipTrigger({

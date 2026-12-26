@@ -20,3 +20,4 @@ export * from './session-ext.ts';
 export * from './storage.ts';
 export * from './theme-registry.ts';
 export * from './thread-events.ts';
+export * from './tool-renderers.ts';

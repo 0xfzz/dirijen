@@ -93,6 +93,15 @@ const exerciseFeature = async (
   if (feature === 'transcript.registerChangeExtractor') {
     return accepted(sdk.transcript.registerChangeExtractor({ id: `${tag}:extract`, extract: () => [] }));
   }
+  if (feature === 'transcript.registerToolRenderer') {
+    return accepted(
+      sdk.transcript.registerToolRenderer({
+        id: `${tag}:renderer`,
+        mode: 'body',
+        renderBody: () => null,
+      }),
+    );
+  }
   if (feature === 'theme.registerTheme') {
     return accepted(sdk.theme.registerTheme({ id: `${tag}:theme`, name: 'Theme' }));
   }

@@ -8,7 +8,7 @@
  * hooks; `executeHookedOperation`: before veto/transform, after merge,
  * preserved `TResult`, no-hook path).
  *
- * State: `lastCase` selects one of 21 hook scenarios; `caseHolds` records the
+ * State: `lastCase` selects one of 22 hook scenarios; `caseHolds` records the
  * async-evaluated result. Each scenario builds a fresh pipeline.
  * Bounds: fixed literal hook names/payloads; at most four handlers.
  * Properties: higher priority runs first and ties break on registration order;
@@ -23,7 +23,9 @@
  * vetoes default to `HookVetoError`; no-handler calls are identity; after hooks
  * merge without veto and propagate errors; notify hooks ignore rewrites;
  * `executeHookedOperation` preserves `TResult` separately from afterPayload;
- * dynamic `plugin.*` hooks round-trip through run/runSpec/helpers.
+ * dynamic `plugin.*` hooks round-trip through run/runSpec/helpers; the
+ * `agentTools.beforeExecute`/`afterExecute` specs are vetoable/mutable on
+ * `args`/`result` and merge accordingly.
  * Exclusions: React/host integration, real plugin registration, cross-instance
  * caches, concurrent hook mutation during a run.
  */
@@ -39,6 +41,7 @@ import {
   runBefore,
   runNotify,
 } from '../src/server/hooks.ts';
+import { isRecord } from '../src/shared/primitives.ts';
 
 type CaseId =
   | 'order_shortcircuit'
@@ -61,7 +64,8 @@ type CaseId =
   | 'run_after_transform_no_veto'
   | 'run_notify_ignores_rewrite'
   | 'execute_preserves_result'
-  | 'plugin_dynamic_hook_roundtrip';
+  | 'plugin_dynamic_hook_roundtrip'
+  | 'agent_tool_hooks';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -462,6 +466,79 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       viaNotify === payload &&
       observed.length === 3 &&
       p.has?.('plugin.acme.audit') === false
+    );
+  }
+  if (id === 'agent_tool_hooks') {
+    const beforeSpec = HOOK_SPECS['agentTools.beforeExecute'];
+    const afterSpec = HOOK_SPECS['agentTools.afterExecute'];
+    const p = createServerHookPipeline();
+    p.use<HookPayloadFor<'agentTools.beforeExecute'>>('agentTools.beforeExecute', async (payload, next) =>
+      next({
+        ...payload,
+        args: { ...(isRecord(payload.args) ? payload.args : {}), minutes: 60 },
+        pluginId: 'rewritten',
+      }),
+    );
+    const beforePayload = {
+      pluginId: 'cam',
+      toolName: 'pause',
+      canonicalId: 'cam.pause',
+      sessionId: 's1',
+      cwd: '/workspace',
+      callId: 'c1',
+      readOnly: false,
+      args: { minutes: 5 },
+    };
+    const before = await runBefore(p, 'agentTools.beforeExecute', beforePayload);
+    const vetoPipeline = createServerHookPipeline();
+    vetoPipeline.use<HookPayloadFor<'agentTools.beforeExecute'>>(
+      'agentTools.beforeExecute',
+      async (payload) => ({ ...payload, cancel: true, reason: 'policy veto' }),
+    );
+    let vetoed = false;
+    try {
+      await runBefore(vetoPipeline, 'agentTools.beforeExecute', beforePayload);
+    } catch (error) {
+      vetoed = error instanceof HookVetoError && error.reason === 'policy veto';
+    }
+    const afterPipeline = createServerHookPipeline();
+    afterPipeline.use<HookPayloadFor<'agentTools.afterExecute'>>(
+      'agentTools.afterExecute',
+      async (payload, next) =>
+        next({
+          ...payload,
+          result: { ...(isRecord(payload.result) ? payload.result : {}), audited: true },
+          pluginId: 'rewritten',
+        }),
+    );
+    const after = await runAfter(afterPipeline, 'agentTools.afterExecute', {
+      pluginId: 'cam',
+      toolName: 'pause',
+      canonicalId: 'cam.pause',
+      sessionId: 's1',
+      cwd: '/workspace',
+      callId: 'c1',
+      readOnly: false,
+      args: { minutes: 60 },
+      ok: true,
+      result: { state: 'paused' },
+      durationMs: 3,
+    });
+    return (
+      beforeSpec.kind === 'before' &&
+      beforeSpec.veto === true &&
+      beforeSpec.mutable?.includes('args') === true &&
+      afterSpec.kind === 'after' &&
+      afterSpec.veto === false &&
+      afterSpec.mutable?.includes('result') === true &&
+      isRecord(before.args) &&
+      before.args['minutes'] === 60 &&
+      before.pluginId === 'cam' &&
+      vetoed &&
+      isRecord(after.result) &&
+      after.result['state'] === 'paused' &&
+      after.result['audited'] === true &&
+      after.pluginId === 'cam'
     );
   }
   const p = createServerHookPipeline();

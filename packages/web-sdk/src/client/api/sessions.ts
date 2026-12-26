@@ -120,6 +120,8 @@ export interface SessionApi {
       grep?: string;
       query?: string;
       lines?: string;
+      contextLines?: number;
+      cursor?: string;
       maxTokens?: number;
     },
   ): Promise<SessionViewResponse>;
@@ -337,6 +339,8 @@ export function createSessionApi(transport: HttpTransport): SessionApi {
           grep: opts.grep,
           query: opts.query,
           lines: opts.lines,
+          contextLines: opts.contextLines,
+          cursor: opts.cursor,
           maxTokens: opts.maxTokens,
         },
         decode: viewDecoder,

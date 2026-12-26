@@ -12,7 +12,13 @@
 import type { PluginCapability, PluginLayer, PluginSourceType } from './manifest.ts';
 import { PLUGIN_SOURCE_RANK } from './manifest.ts';
 
-/** Capabilities that let a plugin act outside its own namespace. */
+/**
+ * Capabilities that let a plugin act outside its own namespace.
+ *
+ * `agent:tools` is intentionally absent here: agent-callable tools receive only
+ * the owning plugin's scoped KV/settings/log context and never raw kernel DB or
+ * host I/O unless the plugin separately holds those privileged capabilities.
+ */
 const PRIVILEGED_CAPABILITIES: ReadonlySet<PluginCapability> = new Set<PluginCapability>([
   'hooks:core',
   'wire:override',
@@ -44,9 +50,12 @@ export interface GrantSubject {
 }
 
 /**
- * Compute the effective grants. Persisted grants are re-filtered on every boot
- * so a capability obtained while a plugin was trusted is not retained after its
- * source changes to an untrusted tier.
+ * Compute the effective grants. Persisted grants, when explicitly supplied by
+ * host policy, override the manifest declaration and are re-filtered on every
+ * boot so a capability obtained while a plugin was trusted is not retained
+ * after its source changes to an untrusted tier. The lifecycle manager always
+ * derives grants from the current manifest instead of reading back its own
+ * persisted snapshot, so manifest capability updates take effect on restart.
  */
 export function grantedCapabilities(
   plugin: GrantSubject,

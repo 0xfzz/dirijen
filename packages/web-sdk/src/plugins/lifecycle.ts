@@ -32,7 +32,7 @@ import {
   pluginVersionOf,
   safeModeExcludes,
 } from './lifecycle-types.ts';
-import type { PluginCapability, PluginLifecycleState } from './manifest.ts';
+import type { DirijenPluginManifest, PluginCapability, PluginLifecycleState } from './manifest.ts';
 import { pluginAssetUrl } from './plugin-paths.ts';
 import type { ResolvedPlugin } from './resolver.ts';
 import { grantedCapabilities } from './trust.ts';
@@ -72,6 +72,8 @@ export class PluginLifecycleManager {
   private readonly safeMode: boolean;
   private readonly log: LifecycleManagerOptions['log'];
   private readonly onSettingsUpdated: LifecycleManagerOptions['onSettingsUpdated'];
+  private readonly onActivationStart: LifecycleManagerOptions['onActivationStart'];
+  private readonly onDeactivation: LifecycleManagerOptions['onDeactivation'];
 
   constructor(resolvedPlugins: readonly ResolvedPlugin[], options: LifecycleManagerOptions) {
     this.contextFor =
@@ -85,6 +87,8 @@ export class PluginLifecycleManager {
     this.safeMode = options.safeMode ?? false;
     this.log = options.log;
     this.onSettingsUpdated = options.onSettingsUpdated;
+    this.onActivationStart = options.onActivationStart;
+    this.onDeactivation = options.onDeactivation;
     this.loadServerModule = options.loadServerModule ?? (async () => null);
 
     let fallbackOrder = 0;
@@ -99,7 +103,10 @@ export class PluginLifecycleManager {
         enabled: persisted?.enabled !== false,
         loadOrder: persisted?.loadOrder ?? fallbackOrder,
         priorityOverride: persisted?.priorityOverride ?? null,
-        grantedCaps: grantedCapabilities(plugin, persisted?.grantedCaps),
+        // Derive grants from the current manifest and discovery trust tier;
+        // persisted grants are only a previous boot snapshot and would keep
+        // stale capabilities after a plugin manifest updates.
+        grantedCaps: grantedCapabilities(plugin),
         lastError: plugin.status === 'error' ? (plugin.error ?? 'quarantined during resolution') : null,
         module: null,
         context: null,
@@ -145,6 +152,11 @@ export class PluginLifecycleManager {
 
   get(pluginId: string): PluginSnapshot {
     return this.snapshot(this.require(pluginId));
+  }
+
+  /** Resolved manifest for a known plugin (description/settings schema for host discovery). */
+  manifestOf(pluginId: string): DirijenPluginManifest {
+    return this.require(pluginId).resolved.manifest;
   }
 
   /** Only `active` plugins boot in the browser, in load order. */
@@ -241,6 +253,7 @@ export class PluginLifecycleManager {
     const id = entry.resolved.id;
     try {
       this.setStatus(entry, 'resolved');
+      this.onActivationStart?.(id);
 
       const module = await this.loadServerModule(entry.resolved);
       entry.module = module;
@@ -265,6 +278,7 @@ export class PluginLifecycleManager {
       }
       entry.module = null;
       entry.context = null;
+      this.onDeactivation?.(id);
       this.setStatus(entry, 'error', message);
       this.log?.('error', `plugin '${id}' failed to start`, { error: message });
     }
@@ -401,6 +415,7 @@ export class PluginLifecycleManager {
 
   private async stop(entry: Entry): Promise<void> {
     this.setStatus(entry, 'stopping');
+    this.onDeactivation?.(entry.resolved.id);
     const context = entry.context ?? this.contextFor(entry.resolved.id);
     try {
       await entry.module?.onStop?.(context);

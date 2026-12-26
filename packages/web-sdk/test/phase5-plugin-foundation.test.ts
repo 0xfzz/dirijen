@@ -18,6 +18,7 @@ import {
   isRunning,
   PLUGIN_DIST_DIR,
   PluginLifecycleManager,
+  type PluginStateRecord,
   PROTECTED_API_PREFIXES,
   pluginApiBase,
   pluginAssetUrl,
@@ -479,6 +480,72 @@ test('lifecycle guards cover boot, enable, and registerPlugin with safe mode and
   );
   assert.equal(isRunning({ status: 'active' }), true);
   assert.equal(isRunning('disabled'), false);
+});
+
+test('boot derives grants from the current manifest instead of stale persisted capabilities', async () => {
+  const records = new Map<string, PluginStateRecord>();
+  records.set('virtual-browser', {
+    id: 'virtual-browser',
+    sourceType: 'builtin',
+    sourcePath: '/tmp/virtual-browser',
+    version: '1.0.0',
+    enabled: true,
+    loadOrder: 0,
+    priorityOverride: null,
+    grantedCaps: ['ui:contribute', 'wire:override'],
+    status: 'active',
+    lastError: null,
+    updatedAt: 0,
+  });
+  const store = {
+    load: (id: string) => records.get(id),
+    save: (record: PluginStateRecord) => {
+      records.set(record.id, record);
+    },
+    remove: (id: string) => {
+      records.delete(id);
+    },
+  };
+  const builtinPlugin: ResolvedPlugin = {
+    id: 'virtual-browser',
+    layer: 'builtin',
+    layerRank: 1,
+    priority: 100,
+    root: '/tmp/virtual-browser',
+    source: 'builtin',
+    status: 'ok',
+    manifest: {
+      id: 'virtual-browser',
+      displayName: 'Virtual Browser',
+      apiVersion: '^2.0.0',
+      capabilities: ['ui:contribute', 'host:process'],
+    },
+  };
+  const manager = new PluginLifecycleManager([builtinPlugin], {
+    store,
+    contextFor: () => stubContext(),
+    loadServerModule: async () => null,
+  });
+  assert.deepEqual(manager.get('virtual-browser').grantedCaps, ['ui:contribute', 'host:process']);
+  await manager.boot();
+  assert.deepEqual(manager.get('virtual-browser').grantedCaps, ['ui:contribute', 'host:process']);
+  assert.deepEqual(records.get('virtual-browser')?.grantedCaps, ['ui:contribute', 'host:process']);
+
+  const untrustedPlugin: ResolvedPlugin = {
+    ...builtinPlugin,
+    id: 'untrusted-host',
+    layer: 'user',
+    layerRank: 3,
+    root: '/tmp/untrusted-host',
+    source: 'user',
+    manifest: { ...builtinPlugin.manifest, id: 'untrusted-host' },
+  };
+  const untrustedManager = new PluginLifecycleManager([untrustedPlugin], {
+    store: memoryStore(),
+    contextFor: () => stubContext(),
+    loadServerModule: async () => null,
+  });
+  assert.deepEqual(untrustedManager.get('untrusted-host').grantedCaps, ['ui:contribute']);
 });
 
 test('plugin path helpers, protected route registry, and wire error serializer are canonical', () => {

@@ -229,7 +229,7 @@ function PopoverContent({
     >
       {children}
     </div>,
-    resolvePortalContainer(anchorEl),
+    resolvePortalContainer(anchorEl) ?? document.body,
   );
 }
 

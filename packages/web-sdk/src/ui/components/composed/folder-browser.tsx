@@ -27,6 +27,93 @@ export interface FolderBrowserProps {
   className?: string | undefined;
 }
 
+function handleFolderListKeyDown(
+  event: React.KeyboardEvent<HTMLElement>,
+  parent: string | null | undefined,
+  visit: (target?: string) => void,
+): void {
+  if (event.key === 'Backspace' && parent) {
+    event.preventDefault();
+    visit(parent);
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-folder-open="true"]'),
+  );
+  if (items.length === 0) return;
+  const currentIndex =
+    document.activeElement instanceof HTMLButtonElement ? items.indexOf(document.activeElement) : -1;
+  event.preventDefault();
+  if (event.key === 'Home') {
+    items[0]?.focus();
+    return;
+  }
+  if (event.key === 'End') {
+    items[items.length - 1]?.focus();
+    return;
+  }
+  const delta = event.key === 'ArrowDown' ? 1 : -1;
+  const nextIndex =
+    currentIndex === -1
+      ? delta > 0
+        ? 0
+        : items.length - 1
+      : (currentIndex + delta + items.length) % items.length;
+  items[nextIndex]?.focus();
+}
+
+interface FolderEntryRowProps {
+  readonly entry: FsDirsResponse['entries'][number];
+  readonly isPicked: boolean;
+  readonly onOpen: (path: string) => void;
+  readonly onSelect: (path: string) => void;
+}
+
+function FolderEntryRow({ entry, isPicked, onOpen, onSelect }: FolderEntryRowProps) {
+  return (
+    <li key={entry.path} className="flex items-center gap-1.5 px-2 py-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-folder-open="true"
+        onClick={() => onOpen(entry.path)}
+        title={`Open ${entry.path}`}
+        className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
+      >
+        {entry.isWorktree ? (
+          <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        ) : (
+          <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
+        <span className="min-w-0 flex-1 truncate text-foreground type-label">{entry.name}</span>
+        {entry.isWorktree ? (
+          <Badge variant="outline" size="sm" className="shrink-0">
+            worktree
+          </Badge>
+        ) : entry.isGitRepo ? (
+          <Badge variant="secondary" size="sm" className="shrink-0">
+            git
+          </Badge>
+        ) : null}
+      </Button>
+      <IconButton
+        label={isPicked ? `${entry.name} already added` : `Add ${entry.name}`}
+        size="icon-sm"
+        aria-pressed={isPicked}
+        onClick={() => onSelect(entry.path)}
+        className={cn(
+          'shrink-0',
+          isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+        )}
+      >
+        {isPicked ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+      </IconButton>
+    </li>
+  );
+}
+
 /**
  * Interactive server-side directory browser built from shadcn primitives so users
  * can visually pick single or multiple folders (and spot git repos/worktrees)
@@ -271,95 +358,17 @@ export function FolderBrowser({
           <ListFrame
             as="ul"
             variant="bare"
-            onKeyDown={(event) => {
-              if (event.key === 'Backspace' && data?.parent) {
-                event.preventDefault();
-                visit(data.parent);
-                return;
-              }
-              if (
-                event.key !== 'ArrowDown' &&
-                event.key !== 'ArrowUp' &&
-                event.key !== 'Home' &&
-                event.key !== 'End'
-              ) {
-                return;
-              }
-              const items = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-folder-open="true"]'),
-              );
-              if (items.length === 0) return;
-              const currentIndex =
-                document.activeElement instanceof HTMLButtonElement
-                  ? items.indexOf(document.activeElement)
-                  : -1;
-              event.preventDefault();
-              if (event.key === 'Home') {
-                items[0]?.focus();
-                return;
-              }
-              if (event.key === 'End') {
-                items[items.length - 1]?.focus();
-                return;
-              }
-              const delta = event.key === 'ArrowDown' ? 1 : -1;
-              const nextIndex =
-                currentIndex === -1
-                  ? delta > 0
-                    ? 0
-                    : items.length - 1
-                  : (currentIndex + delta + items.length) % items.length;
-              items[nextIndex]?.focus();
-            }}
+            onKeyDown={(event) => handleFolderListKeyDown(event, data?.parent, visit)}
           >
-            {visibleEntries.map((entry) => {
-              const isPicked = selectedSet.has(entry.path);
-              return (
-                <li key={entry.path} className="flex items-center gap-1.5 px-2 py-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    data-folder-open="true"
-                    onClick={() => visit(entry.path)}
-                    title={`Open ${entry.path}`}
-                    className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
-                  >
-                    {entry.isWorktree ? (
-                      <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    ) : (
-                      <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate text-foreground type-label">{entry.name}</span>
-                    {entry.isWorktree ? (
-                      <Badge variant="outline" size="sm" className="shrink-0">
-                        worktree
-                      </Badge>
-                    ) : entry.isGitRepo ? (
-                      <Badge variant="secondary" size="sm" className="shrink-0">
-                        git
-                      </Badge>
-                    ) : null}
-                  </Button>
-                  <IconButton
-                    label={isPicked ? `${entry.name} already added` : `Add ${entry.name}`}
-                    size="icon-sm"
-                    aria-pressed={isPicked}
-                    onClick={() => onSelect(entry.path)}
-                    className={cn(
-                      'shrink-0',
-                      isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {isPicked ? (
-                      <Check size={13} aria-hidden="true" />
-                    ) : (
-                      <Plus size={13} aria-hidden="true" />
-                    )}
-                  </IconButton>
-                </li>
-              );
-            })}
+            {visibleEntries.map((entry) => (
+              <FolderEntryRow
+                key={entry.path}
+                entry={entry}
+                isPicked={selectedSet.has(entry.path)}
+                onOpen={visit}
+                onSelect={onSelect}
+              />
+            ))}
           </ListFrame>
         </ScrollArea>
       )}

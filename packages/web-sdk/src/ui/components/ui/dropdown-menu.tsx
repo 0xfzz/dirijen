@@ -47,7 +47,7 @@ const Trigger = React.forwardRef<
     (node: React.ComponentRef<typeof DropdownMenuPrimitive.Trigger> | null) => {
       assignRef(forwardedRef, node);
       if (setContainer === null || node === null) return;
-      const resolved = resolvePortalContainer(node);
+      const resolved = resolvePortalContainer(node) ?? document.body;
       setContainer((prev) => (prev === resolved ? prev : resolved));
     },
     [forwardedRef, setContainer],

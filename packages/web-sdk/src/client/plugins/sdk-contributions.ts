@@ -55,6 +55,19 @@ export function createTranscriptApi(ctx: SdkFactoryContext): TranscriptApi {
         ),
       );
     },
+    registerToolRenderer: (spec, opts) => {
+      if (!gate.requireFeature('transcript.registerToolRenderer')) return gate.withheld;
+      return track(
+        runtime.toolRenderers.register(
+          {
+            ...spec,
+            id: opts?.id ?? spec.id ?? runtime.nextId(`${pluginId}:tool-renderer`),
+            ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
+          },
+          { pluginId, layer },
+        ),
+      );
+    },
   };
 }
 

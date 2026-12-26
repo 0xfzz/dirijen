@@ -18,6 +18,7 @@ import {
   pluginBootstrapDecoder,
   pluginKvGetDecoder,
   pluginListDecoder,
+  viewDecoder,
 } from '../src/client/runtime/wire-domain-schemas.ts';
 import {
   coordinationCatalogDecoder,
@@ -322,6 +323,49 @@ test('coordination wire schemas accept canonical cost tiers, workspace modes, an
       }),
     WireDecodeError,
   );
+});
+
+test('view wire decoder accepts additive chunk/paging metadata and rejects malformed chunks', () => {
+  const baseView = {
+    sessionId: 's1',
+    view: 'full',
+    source: 'dirijen-log',
+    projectionHeadSeq: 4,
+    markdown: 'line1\nline2',
+    lines: ['line1', 'line2'],
+    pointers: [],
+    totalLines: 2,
+    tokens: 2,
+    truncated: false,
+  };
+  const decoded = viewDecoder({
+    ...baseView,
+    chunks: [
+      {
+        index: 1,
+        startLine: 1,
+        endLine: 2,
+        lineCount: 2,
+        wordCount: 2,
+        cursor: 'chunk:1',
+      },
+    ],
+    cursor: 'chunk:1',
+    nextCursor: 'chunk:2',
+  });
+  assert.equal(decoded.chunks?.[0]?.cursor, 'chunk:1');
+  assert.equal(decoded.cursor, 'chunk:1');
+  assert.equal(decoded.nextCursor, 'chunk:2');
+  assert.equal(viewDecoder(baseView).chunks, undefined);
+  assert.throws(
+    () =>
+      viewDecoder({
+        ...baseView,
+        chunks: [{ index: 1, startLine: 1, endLine: 2, lineCount: 2, wordCount: 2 }],
+      }),
+    WireDecodeError,
+  );
+  assert.throws(() => viewDecoder({ ...baseView, cursor: 1 }), WireDecodeError);
 });
 
 test('plugin and adapter wire schemas enforce the shared plugin/protocol vocabularies', () => {

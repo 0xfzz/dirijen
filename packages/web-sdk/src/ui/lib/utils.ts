@@ -47,8 +47,9 @@ export function cn(...inputs: ClassValue[]): string {
  * open must mount inside that modal element rather than `document.body`; otherwise
  * browser modal inertness blocks clicks and focus on every menu option.
  */
-export function resolvePortalContainer(anchor?: Element | null): HTMLElement {
+export function resolvePortalContainer(anchor?: Element | null): HTMLElement | undefined {
+  if (typeof document === 'undefined') return undefined;
   const modalRoot = anchor?.closest('[data-modal-root]');
-  if (modalRoot instanceof HTMLElement) return modalRoot;
+  if (typeof HTMLElement !== 'undefined' && modalRoot instanceof HTMLElement) return modalRoot;
   return document.body;
 }

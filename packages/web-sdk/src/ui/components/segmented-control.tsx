@@ -22,6 +22,23 @@ export interface SegmentedControlProps<T extends string> {
   className?: string | undefined;
 }
 
+const SEGMENTED_NAV_KEYS = new Set(['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End']);
+
+function segmentedNavIndex(key: string, currentIndex: number, length: number): number | null {
+  if (!SEGMENTED_NAV_KEYS.has(key) || length === 0) return null;
+  if (key === 'Home') return 0;
+  if (key === 'End') return length - 1;
+  const forward = key === 'ArrowRight' || key === 'ArrowDown';
+  if (currentIndex === -1) return forward ? 0 : length - 1;
+  return (currentIndex + (forward ? 1 : -1) + length) % length;
+}
+
+function segmentedTabStop(active: boolean, hasMatch: boolean, index: number, itemDisabled: boolean): boolean {
+  if (active) return true;
+  if (hasMatch) return false;
+  return index === 0 && !itemDisabled;
+}
+
 /**
  * Compact segmented pill toggle built on the shadcn `Button` primitive
  * with WAI-ARIA radiogroup arrow-key navigation.
@@ -53,33 +70,11 @@ export function SegmentedControl<T extends string>({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (
-      event.key !== 'ArrowLeft' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'ArrowRight' &&
-      event.key !== 'ArrowDown' &&
-      event.key !== 'Home' &&
-      event.key !== 'End'
-    ) {
-      return;
-    }
-    if (options.length === 0) return;
-
     const currentIndex = options.findIndex((option) => option.value === value);
-    let nextIndex = 0;
-    if (event.key === 'Home') {
-      nextIndex = 0;
-    } else if (event.key === 'End') {
-      nextIndex = options.length - 1;
-    } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % options.length;
-    } else {
-      nextIndex =
-        currentIndex === -1 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
-    }
-
+    const nextIndex = segmentedNavIndex(event.key, currentIndex, options.length);
+    if (nextIndex === null || disabled) return;
     const nextOption = options[nextIndex];
-    if (nextOption === undefined || nextOption.disabled || disabled) return;
+    if (nextOption === undefined || nextOption.disabled) return;
     event.preventDefault();
     selectValue(nextOption.value);
     const radios = groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
@@ -107,7 +102,20 @@ export function SegmentedControl<T extends string>({
       {options.map((option, index) => {
         const active = option.value === value;
         const itemDisabled = disabled || option.disabled === true;
-        const tabStop = active || (!hasMatch && index === 0 && !itemDisabled);
+        const tabStop = segmentedTabStop(active, hasMatch, index, itemDisabled);
+        const typeClass = size === 'xs' ? 'type-control-compact' : 'type-control';
+        const heightClass = size === 'xs' ? 'h-7 coarse:h-9 py-0.5' : 'h-8 coarse:h-10 py-1';
+        const paddingClass = fullWidth
+          ? size === 'xs'
+            ? 'px-1.5'
+            : 'px-2'
+          : size === 'xs'
+            ? 'px-2.5'
+            : 'px-3';
+        const widthClass = fullWidth ? 'w-full' : '';
+        const stateClass = active
+          ? 'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border hover:bg-control dark:hover:bg-secondary'
+          : 'text-muted-foreground hover:bg-transparent hover:text-foreground';
         return (
           <Button
             key={option.value}
@@ -122,13 +130,11 @@ export function SegmentedControl<T extends string>({
             onClick={() => selectValue(option.value)}
             className={cn(
               'min-h-0 min-w-0 rounded-md transition-[color,background-color,box-shadow]',
-              size === 'xs' ? 'type-control-compact' : 'type-control',
-              size === 'xs' ? 'h-7 coarse:h-9 py-0.5' : 'h-8 coarse:h-10 py-1',
-              size === 'xs' ? (fullWidth ? 'px-1.5' : 'px-2.5') : fullWidth ? 'px-2' : 'px-3',
-              fullWidth ? 'w-full' : '',
-              active
-                ? 'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border hover:bg-control dark:hover:bg-secondary'
-                : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
+              typeClass,
+              heightClass,
+              paddingClass,
+              widthClass,
+              stateClass,
             )}
           >
             {/* Long labels (file names, branch names) must ellipsize, never spill past the pill. */}

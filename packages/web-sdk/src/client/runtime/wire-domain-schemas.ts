@@ -21,7 +21,14 @@ import {
   strArray,
 } from './wire-primitives.ts';
 
-export { loginResultDecoder } from './wire-core-schemas.ts';
+export {
+  loginResultDecoder,
+  pointerResolutionDecoder,
+  recallPreviewDecoder,
+  sessionViewChunkSchema,
+  sessionViewSchema,
+  viewDecoder,
+} from './wire-core-schemas.ts';
 
 const integrationStatusSchema = v.object({
   id: str,

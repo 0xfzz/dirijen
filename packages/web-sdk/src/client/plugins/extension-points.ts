@@ -28,6 +28,7 @@ import { paneTemplateExtensionPoint } from './pane-templates.ts';
 import { sessionFilterExtensionPoint, sessionSortExtensionPoint } from './session-ext.ts';
 import { themeExtensionPoint } from './theme-registry.ts';
 import { threadEventFolderExtensionPoint } from './thread-events.ts';
+import { toolRendererExtensionPoint } from './tool-renderers.ts';
 
 export * from './extension-points-core.ts';
 export {
@@ -145,6 +146,9 @@ export const ExtensionPoints = {
   },
   get changeExtractor() {
     return changeExtractorExtensionPoint;
+  },
+  get toolRenderer() {
+    return toolRendererExtensionPoint;
   },
   get crewWorld() {
     return crewWorldExtensionPoint;

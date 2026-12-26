@@ -49,6 +49,7 @@ import {
   createThreadEventFolderExtensionPoint,
   type ThreadEventFolderRegistration,
 } from './thread-events-core.ts';
+import { createToolRendererExtensionPoint, type ToolRendererSpec } from './tool-renderers-core.ts';
 
 /** Declarative specification for an overlay page rendered at `/<path>`. */
 export interface OverlayPageSpec {
@@ -464,6 +465,7 @@ export interface ClientExtensionPoints {
   readonly keybinding: ExtensionPoint<KeybindingRegistration>;
   readonly action: ExtensionPoint<ActionContributionSpec>;
   readonly changeExtractor: ExtensionPoint<PluginChangeExtractor<unknown, unknown>>;
+  readonly toolRenderer: ExtensionPoint<ToolRendererSpec>;
   readonly crewWorld: ExtensionPoint<CrewWorldSpec>;
   readonly crewBadge: ExtensionPoint<CrewBadgeSpec>;
   readonly avatarPack: ExtensionPoint<AgentAvatarPackSpec>;
@@ -491,6 +493,7 @@ export function createClientExtensionPoints(registry: ExtensionPointRegistry): C
     keybinding: createKeybindingExtensionPoint(registry),
     action: createActionExtensionPoint(registry),
     changeExtractor: createChangeExtractorExtensionPoint(registry),
+    toolRenderer: createToolRendererExtensionPoint(registry),
     crewWorld: createCrewWorldExtensionPoint(registry),
     crewBadge: createCrewBadgeExtensionPoint(registry),
     avatarPack: createAvatarPackExtensionPoint(registry),

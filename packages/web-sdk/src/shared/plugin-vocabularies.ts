@@ -69,6 +69,7 @@ export const PLUGIN_CAPABILITIES = [
   'harness:provider',
   'db:own-tables',
   'events:publish',
+  'agent:tools',
   'host:process',
   'host:fs',
   'host:net',

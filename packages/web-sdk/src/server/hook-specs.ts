@@ -46,9 +46,26 @@ import type {
   CoordParticipantDto,
   CoordRunDto,
   CoordStateEntryDto,
-  CoordWorkspaceDto,
 } from '../contracts/coordination.ts';
 import type { PromptReference } from '../contracts/prompt-reference.ts';
+import type {
+  AgentToolsAfterExecutePayload,
+  AgentToolsBeforeExecutePayload,
+  CoordAfterIntegratePayload,
+  CoordBeforeCancelPayload,
+  CoordBeforeCatalogRemovePayload,
+  CoordBeforeCatalogUpsertPayload,
+  CoordBeforeEscalatePayload,
+  CoordBeforeIntegratePayload,
+  CoordBeforeMessagePayload,
+  CoordBeforeRunCreatePayload,
+  CoordBeforeSpawnPayload,
+  CoordBeforeStateDeletePayload,
+  CoordBeforeStateWritePayload,
+  CoordCatalogEntryPayload,
+} from './hook-coord-payloads.ts';
+
+export type * from './hook-coord-payloads.ts';
 /** How a hook participates in an operation: pre-transform/veto, post-transform, or observe-only. */
 export type HookKind = 'before' | 'after' | 'notify';
 export type HookSpec<TPayload extends object = Record<string, unknown>> = {
@@ -423,99 +440,6 @@ export type EventsOnPublishPayload = {
   cancel?: boolean;
   reason?: string;
 };
-export type CoordBeforeSpawnPayload = {
-  input: Record<string, unknown>;
-  resolved: {
-    profileId?: string;
-    adapterId: string;
-    model: string | null;
-    costTier: string;
-    effort?: string;
-  };
-  rootId: string;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeMessagePayload = {
-  input: Record<string, unknown>;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeIntegratePayload = {
-  participant: CoordParticipantDto;
-  lease: CoordWorkspaceDto;
-  strategy: string;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordAfterIntegratePayload = {
-  participant: CoordParticipantDto;
-  lease: CoordWorkspaceDto;
-  strategy: string;
-  status: string;
-};
-export type CoordBeforeCancelPayload = {
-  participant: CoordParticipantDto;
-  reason?: string;
-  cascade?: boolean;
-  cancel?: boolean;
-};
-export type CoordBeforeEscalatePayload = {
-  participant: CoordParticipantDto;
-  request: unknown;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeRunCreatePayload = {
-  input: Record<string, unknown>;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeStateWritePayload = {
-  rootId: string;
-  key: string;
-  value: unknown;
-  updatedBy?: string;
-  expectedVersion?: number;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeStateDeletePayload = {
-  rootId: string;
-  key: string;
-  expectedVersion?: number;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordCatalogEntryPayload = {
-  id: string;
-  title: string;
-  adapterId: string;
-  model: string | null;
-  effort?: string;
-  permissionMode?: string;
-  costTier: string;
-  capabilities: readonly string[];
-  goodFor: string;
-  avoidFor?: string;
-  priority: number;
-  enabled: boolean;
-  source: string;
-  updatedAt: number;
-};
-export type CoordBeforeCatalogUpsertPayload = {
-  id: string;
-  body: Record<string, unknown>;
-  cancel?: boolean;
-  reason?: string;
-};
-export type CoordBeforeCatalogRemovePayload = {
-  id: string;
-  scope?: string;
-  cwd?: string;
-  cancel?: boolean;
-  reason?: string;
-};
 export const HOOK_SPECS = {
   'session.beforeCreate': defineHook<SessionBeforeCreatePayload>({ kind: 'before' }),
   'session.afterCreate': defineHook<SessionAfterCreatePayload>({ kind: 'after' }),
@@ -676,6 +600,14 @@ export const HOOK_SPECS = {
   'coord.afterCatalogUpsert': defineHook<{ entry: CoordCatalogEntryPayload }>({ kind: 'after' }),
   'coord.beforeCatalogRemove': defineHook<CoordBeforeCatalogRemovePayload>({ kind: 'before' }),
   'coord.afterCatalogRemove': defineHook<{ id: string; removed: boolean }>({ kind: 'after' }),
+  'agentTools.beforeExecute': defineHook<AgentToolsBeforeExecutePayload>({
+    kind: 'before',
+    mutable: ['args'],
+  }),
+  'agentTools.afterExecute': defineHook<AgentToolsAfterExecutePayload>({
+    kind: 'after',
+    mutable: ['result'],
+  }),
 } as const satisfies Record<string, HookSpec<object>>;
 export type BuiltinHookName = keyof typeof HOOK_SPECS;
 export type PluginHookName = `plugin.${string}`;

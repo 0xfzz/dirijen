@@ -61,6 +61,7 @@ import {
 import { createSessionExtensionRuntime, type SessionExtensionRuntime } from './session-ext-core.ts';
 import { createPluginSettingsStore, type PluginSettingsStore } from './storage-core.ts';
 import { createThemeRuntime, type StyleLayerPort, type ThemeRuntime } from './theme-registry-core.ts';
+import { createToolRendererRuntime, type ToolRendererRuntime } from './tool-renderers-core.ts';
 
 export interface ClientExtensionRuntime {
   readonly registry: ExtensionPointRegistry;
@@ -138,6 +139,7 @@ export interface ClientRuntime {
   readonly actions: ActionsRuntime;
   readonly commands: CommandRuntime;
   readonly changeExtractors: ChangeExtractorRuntime;
+  readonly toolRenderers: ToolRendererRuntime;
   readonly sessionExtensions: SessionExtensionRuntime;
   readonly ui: PluginUiRegistry;
   readonly display: DisplayRuntime;
@@ -186,6 +188,7 @@ export function createClientRuntime(options: CreateClientRuntimeOptions = {}): C
     scopes,
   });
   const changeExtractors = createChangeExtractorRuntime(points.changeExtractor);
+  const toolRenderers = createToolRendererRuntime(points.toolRenderer);
   const sessionExtensions = createSessionExtensionRuntime(points.sessionFilter, points.sessionSort);
   const ui = createPluginUiRegistry();
   const display = createDisplayRuntime({
@@ -262,6 +265,7 @@ export function createClientRuntime(options: CreateClientRuntimeOptions = {}): C
         void error;
       }
     };
+    run('toolRenderers', () => toolRenderers.dispose());
     run('changeExtractors', () => changeExtractors.dispose());
     run('composer', () => composer.dispose());
     run('sessionExtensions', () => sessionExtensions.dispose());
@@ -287,6 +291,7 @@ export function createClientRuntime(options: CreateClientRuntimeOptions = {}): C
     actions,
     commands,
     changeExtractors,
+    toolRenderers,
     sessionExtensions,
     ui,
     display,

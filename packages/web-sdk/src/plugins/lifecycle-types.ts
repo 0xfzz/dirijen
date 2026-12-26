@@ -70,6 +70,10 @@ export interface LifecycleManagerOptions {
     data?: Record<string, unknown>,
   ) => void;
   readonly onSettingsUpdated?: (pluginId: string, settings: unknown) => void;
+  /** Host lifecycle seam: start a fresh activation generation before `contextFor`. */
+  readonly onActivationStart?: (pluginId: string) => void;
+  /** Host lifecycle seam: retire the active activation generation on stop/failure. */
+  readonly onDeactivation?: (pluginId: string) => void;
 }
 
 const ALLOWED_TRANSITIONS: Readonly<Record<PluginLifecycleState, readonly PluginLifecycleState[]>> = {

@@ -3,18 +3,24 @@
  * (`settingsSchemaProblems`, `nonEmptyStringArraySchema`, and the canonical
  * `ALLOWED_SETTING_TYPES`/`PLUGIN_SETTING_TYPES` single source) via valibot.
  *
- * State: `lastCase` selects one of 12 schema/array fixtures; `caseHolds`
- * records the evaluated result in the action.
+ * State: `lastCase` selects one of 13 schema/array/capability fixtures;
+ * `caseHolds` records the evaluated result in the action.
  * Bounds: fixed literal fixtures; no generated combinations.
  * Properties: valid object settings schemas return no problems; non-object
  * roots/properties and unsupported property types report issues; array
  * properties require `items`; enum must be an array; every canonical setting
  * type is accepted; non-empty string array schema accepts arrays of non-empty
- * strings only.
- * Exclusions: manifest file I/O/cross-field rules beyond settingsSchema,
- * valibot locale/message wording, plugin resolver/trust checks.
+ * strings only; `agent:tools` is a valid non-privileged manifest capability.
+ * Exclusions: manifest file I/O/cross-field rules beyond settingsSchema and
+ * capability vocabulary, valibot locale/message wording, plugin resolver/trust
+ * checks.
  */
 import { safeParse } from 'valibot';
+import {
+  hasGrantedCapability,
+  PLUGIN_CAPABILITIES,
+  validatePluginManifest,
+} from '../src/plugins/manifest.ts';
 import {
   ALLOWED_SETTING_TYPES,
   nonEmptyStringArraySchema,
@@ -34,7 +40,8 @@ type CaseId =
   | 'enum_not_array'
   | 'canonical_setting_types'
   | 'array_schema_valid'
-  | 'array_schema_invalid';
+  | 'array_schema_invalid'
+  | 'capability_agent_tools';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -93,6 +100,26 @@ const evaluate = (id: CaseId): boolean => {
       }
     }
     return true;
+  }
+  if (id === 'capability_agent_tools') {
+    const valid = validatePluginManifest({
+      id: 'agent-tools-plugin',
+      displayName: 'Agent Tools Plugin',
+      apiVersion: '*',
+      capabilities: ['agent:tools'],
+    });
+    const invalid = validatePluginManifest({
+      id: 'agent-tools-plugin',
+      displayName: 'Agent Tools Plugin',
+      apiVersion: '*',
+      capabilities: ['agent:shell'],
+    });
+    return (
+      PLUGIN_CAPABILITIES.includes('agent:tools') &&
+      hasGrantedCapability(['agent:tools'], 'agent:tools') &&
+      valid.length === 0 &&
+      invalid.some((problem) => problem.includes('unknown capabilities: agent:shell'))
+    );
   }
   const schema = nonEmptyStringArraySchema('requires');
   if (id === 'array_schema_valid') {

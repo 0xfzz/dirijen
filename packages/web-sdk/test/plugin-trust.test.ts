@@ -28,14 +28,17 @@ test('untrusted sources cannot self-grant privilege-bearing capabilities', () =>
     'host:process',
     'host:fs',
     'host:net',
+    'agent:tools',
   ];
   assert.deepEqual(grantedCapabilities(discovered('p', 'user', 'user', all)), [
     'display:translate',
     'ui:slots',
+    'agent:tools',
   ]);
   assert.deepEqual(grantedCapabilities(discovered('p', 'npm', 'user', all)), [
     'display:translate',
     'ui:slots',
+    'agent:tools',
   ]);
   assert.deepEqual(
     grantedCapabilities(discovered('p', 'workspace', 'user', all)),

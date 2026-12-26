@@ -665,7 +665,7 @@ function Select({
               </div>
               </div>
             </>,
-            resolvePortalContainer(triggerRef.current),
+            resolvePortalContainer(triggerRef.current) ?? document.body,
           )
         : null}
     </div>

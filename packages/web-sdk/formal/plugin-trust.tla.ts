@@ -7,9 +7,9 @@
  * `persisted` capability presets, `granted` result list, `trusted` result, and
  * `evaluated` flag.
  * Actions: choose layer/source/declared/persisted, evaluate.
- * Bounds: 5 layers x 5 sources x 5 declared presets x 5 persisted modes;
- * capability presets hold at most 2 capabilities (host preset exercises host
- * port caps).
+ * Bounds: 5 layers x 5 sources x 6 declared presets x 6 persisted modes;
+ * capability presets hold at most 2 capabilities (agent and host presets
+ * exercise non-privileged agent:tools and host port caps).
  * Properties: trust comes only from trusted layers (kernel/builtin) or trusted
  * sources (rank <= workspace); trusted subjects keep every effective grant;
  * untrusted subjects lose every privileged capability; persisted grants
@@ -20,17 +20,19 @@
 import type { PluginCapability, PluginLayer, PluginSourceType } from '../src/plugins/manifest.ts';
 import { grantedCapabilities, isTrustedSource } from '../src/plugins/trust.ts';
 
-type CapPreset = 'none' | 'public' | 'privileged' | 'mixed' | 'host';
-type PersistedMode = 'none' | 'empty' | 'public' | 'privileged' | 'host';
+type CapPreset = 'none' | 'public' | 'privileged' | 'mixed' | 'host' | 'agent';
+type PersistedMode = 'none' | 'empty' | 'public' | 'privileged' | 'host' | 'agent';
 
 const PUBLIC_CAP: PluginCapability = 'ui:contribute';
 const PRIVILEGED_CAP: PluginCapability = 'wire:override';
+const AGENT_TOOL_CAP: PluginCapability = 'agent:tools';
 
 const capabilitiesOf = (preset: CapPreset): PluginCapability[] => {
   if (preset === 'public') return [PUBLIC_CAP];
   if (preset === 'privileged') return [PRIVILEGED_CAP];
   if (preset === 'mixed') return ['hooks:core', PUBLIC_CAP];
   if (preset === 'host') return ['host:fs', PUBLIC_CAP];
+  if (preset === 'agent') return [AGENT_TOOL_CAP, PUBLIC_CAP];
   return [];
 };
 
@@ -39,6 +41,7 @@ const persistedCapabilities = (mode: PersistedMode): PluginCapability[] | null =
   if (mode === 'public') return [PUBLIC_CAP];
   if (mode === 'privileged') return [PRIVILEGED_CAP];
   if (mode === 'host') return ['host:process'];
+  if (mode === 'agent') return [AGENT_TOOL_CAP];
   return null;
 };
 

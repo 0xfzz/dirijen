@@ -25,6 +25,7 @@ A plugin server entry exports optional lifecycle hooks:
 | `harness` | Registered `PluginHarnessProvider`s + `registerProvider(provider)` (requires `harness:provider`); `createAdapterSpecs()` returns the structural `PluginHarnessAdapterSpec` contract |
 | `events` | `publish(type, data, { sessionId? })` forwarding into `/api/events` SSE (requires `events:publish`) |
 | `promptReferences` | `register(spec, options?)` to register a plugin-owned prompt-reference kind validated and formatted by the shared runtime registry (disposed automatically on stop/reload) |
+| `agentTools` | Non-privileged `agent:tools` capability: `registerTool({ name, description, inputSchema, readOnly?, timeoutMs? }, handler)` and `registerGuide(markdown, metadata?)`; canonical ids are `<pluginId>.<name>`, args validate against a bounded safe JSON-Schema subset, handlers get `{ pluginId, toolName, sessionId, workspaceId?, cwd, callId, settings, log, signal, state: { global, workspace?, session } }`, read-only tools cannot mutate state, and disposers run automatically on disable/reload/stop |
 | `wire` | Structural wire metadata (`version`, `startedAt`, `cwd`, `defaultTurnTimeoutMs`, `dirijen`, `clientState`, `logBuffer`, `auth`) |
 | `host` | Capability-gated host ports (`process`/env `host:process`, `fs` `host:fs`, `net` `host:net`; `clock`/`scheduler`/`ids` ungated). Ungranted ports throw `CAPABILITY_DENIED` instead of exposing host I/O. |
 
@@ -58,6 +59,7 @@ Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(mod
 | `sessions.beforeSearch`, `sessions.afterSearch`, `sessions.beforeRecall`, `sessions.afterRecall`, `sessions.beforeView`, `sessions.afterView`, `recall.beforeInject`, `recall.afterInject` | Session search, recall, view shaping, and prompt-recall injection (`routes/sessions.ts`, `routes/recall.ts`) |
 | `coord.before*`, `coord.after*` (`Spawn`, `Message`, `Integrate`, `Cancel`, `RunCreate`, `StateWrite`, `StateDelete`, `CatalogUpsert`, `CatalogRemove`), `coord.onSettled`, `coord.beforeEscalate`, `coord.onRunClosed` | Multi-agent coordination lifecycle (`routes/coordination.ts`) |
 | `messages.beforeRespond` | Message list response shaping (`GET /api/sessions/:id/messages`) |
+| `agentTools.beforeExecute`, `agentTools.afterExecute` | Host plugin agent-tool dispatch: before can veto or rewrite `args`; after observes completion and may rewrite `result` |
 | `events.onPublish` | SSE stream item publication (`GET /api/events`) |
 | `plugin.<id>.<event>` | Plugin-defined namespaced custom hooks |
 

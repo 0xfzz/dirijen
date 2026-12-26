@@ -65,7 +65,7 @@ function ToastViewport({ inline = false, className, ref: forwardedRef, ...props 
           ? "flex w-full flex-col gap-2"
           : // Bottom-right clears the transcript head and sidebar navigation while
             // staying anchored inside safe-area insets.
-            "pointer-events-none fixed bottom-[max(16px,calc(env(safe-area-inset-bottom)+16px))] right-[max(16px,calc(env(safe-area-inset-right)+16px))] z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] flex-col items-end gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
+            "pointer-events-none fixed top-auto left-auto bottom-[max(16px,calc(env(safe-area-inset-bottom)+16px))] right-[max(16px,calc(env(safe-area-inset-right)+16px))] z-(--z-toast) m-0 flex w-auto max-w-[min(22rem,calc(100vw-2rem))] flex-col items-end gap-2 border-0 bg-transparent p-0 [&>[data-slot=toast]]:pointer-events-auto",
         className,
       )}
       {...props}

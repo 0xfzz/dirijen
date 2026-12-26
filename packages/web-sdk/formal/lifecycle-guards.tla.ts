@@ -11,9 +11,10 @@
  *
  * State: `checked` flag, `transitionPairs`/`capabilityPairs`/`semverCases`
  * counters, and the `failures` list (empty on success).
- * Bounds: all 11 x 11 lifecycle state pairs; 5 capability-grant presets x all
- * 18 capabilities; 13 fixed semver/guard fixtures. One guarded action checks
- * every pair once. No constraints or symmetry reductions.
+ * Bounds: all 11 x 11 lifecycle state pairs; 6 capability-grant presets
+ * (including non-privileged `agent:tools`) x all 19 capabilities; 13 fixed
+ * semver/guard fixtures. One guarded action checks every pair once. No
+ * constraints or symmetry reductions.
  * Exclusions: manager hook/persistence behavior (see plugin-manager.tla.ts).
  */
 import {
@@ -63,6 +64,7 @@ const CAPABILITY_GRANTS: readonly (readonly PluginCapability[])[] = [
   ['ui:slots'],
   ['ui:override'],
   ['commands:register'],
+  ['agent:tools'],
 ];
 
 let checked = false;
