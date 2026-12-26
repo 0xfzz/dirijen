@@ -9,7 +9,8 @@
     "bun": ">=1.5.0"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./normalize": "./src/data/transcript-normalize.ts"
   },
   "files": [
     "src"

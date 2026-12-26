@@ -10,6 +10,7 @@ import type { AdapterCtx, AgentAdapter } from '@dirijen/protocol/adapter';
 import { CONTRACT_VERSION } from '@dirijen/protocol/adapter';
 import { permissionModesFrom } from '../data/permissions.ts';
 import type { BaseSpec } from '../spec.ts';
+import { reconcileToolHistoryBlock } from '../tools/mappers.ts';
 import { attentionFor } from './capabilities.ts';
 import { loginWith, modelsWith, probeWith } from './probe.ts';
 
@@ -34,6 +35,7 @@ export function assembleAdapter(spec: BaseSpec, opts: AssembleAdapterOptions): A
   const models = modelsWith(ctx, spec.probe, spec.models, spec.limits);
   const login = spec.login ? loginWith(ctx, spec.login, undefined, undefined, spec.limits) : undefined;
 
+  const tools = spec.tools;
   return {
     contract: CONTRACT_VERSION,
     id: spec.id,
@@ -53,6 +55,7 @@ export function assembleAdapter(spec: BaseSpec, opts: AssembleAdapterOptions): A
     run,
     ...(openSession !== undefined ? { openSession } : {}),
     ...(spec.nativeHistory ? { readNativeHistory: spec.nativeHistory } : {}),
+    ...(tools ? { normalizeToolBlock: (block) => reconcileToolHistoryBlock(block, tools) } : {}),
     ...(spec.nativeSessions ? { listNativeSessions: spec.nativeSessions } : {}),
     ...(spec.mcpServers ? { listMcpServers: spec.mcpServers } : {}),
     ...(spec.listCommands ? { listCommands: spec.listCommands } : {}),

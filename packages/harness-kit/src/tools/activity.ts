@@ -12,6 +12,7 @@ import type {
   ToolOperation,
   ToolSubject,
 } from '@dirijen/protocol/adapter';
+import { isMeaningfulToolValue } from '@dirijen/protocol/adapter';
 
 const OPERATION_BY_KIND: Readonly<Record<ToolKind, ToolOperation>> = {
   read: 'read',
@@ -50,6 +51,7 @@ export function buildToolActivity(parts: {
   label?: string | undefined;
   nativeName?: string | undefined;
   subject?: ToolSubject | undefined;
+  input?: unknown;
   facts?: ToolFact[] | undefined;
   changes?: ToolFileChange[] | undefined;
   content?: ToolActivity['content'] | undefined;
@@ -60,6 +62,9 @@ export function buildToolActivity(parts: {
     ...(parts.label !== undefined && parts.label !== '' ? { label: parts.label } : {}),
     ...(parts.nativeName !== undefined && parts.nativeName !== '' ? { nativeName: parts.nativeName } : {}),
     ...(parts.subject !== undefined && parts.subject.type !== 'none' ? { subject: parts.subject } : {}),
+    ...(parts.input !== undefined && isMeaningfulToolValue(parts.input, { emptyArrayIsMeaningful: true })
+      ? { input: parts.input }
+      : {}),
     ...(parts.facts !== undefined && parts.facts.length > 0 ? { facts: parts.facts } : {}),
     ...(parts.changes !== undefined && parts.changes.length > 0 ? { changes: parts.changes } : {}),
     ...(parts.content !== undefined && parts.content.length > 0 ? { content: parts.content } : {}),

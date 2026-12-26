@@ -69,11 +69,28 @@ export {
 } from './data/mcp.ts';
 export { uniqueModels } from './data/models-spec.ts';
 export { permissionModesFrom } from './data/permissions.ts';
+export {
+  isPureMarkupText,
+  mediaPlaceholder,
+  normalizeTranscriptEvent,
+  normalizeTranscriptEvents,
+  normalizeTranscriptText,
+  normalizeTranscriptToolOutput,
+  normalizeTranscriptUserText,
+  replaceTranscriptMediaText,
+  sanitizeTranscriptMedia,
+  sanitizeTranscriptText,
+  stripTranscriptLinePrefixes,
+  stripTranscriptNoise,
+  withNormalizedTranscriptEvents,
+} from './data/transcript-normalize.ts';
 export * from './spec.ts';
 export {
   buildToolActivity,
   type ClassifiedTool,
+  checklistFromItems,
   classifyTool,
+  codeBlockFromInput,
   containsInlineMedia,
   DEFAULT_TOOL_FORMATS,
   DIFF_TEXT_KEYS,
@@ -81,10 +98,12 @@ export {
   NEW_TEXT_KEYS,
   normalizeToolEvent,
   normalizeToolEvents,
+  normalizeToolHistoryBlock,
   OLD_TEXT_KEYS,
   operationForKind,
   PATH_KEYS,
   readableContentText,
+  reconcileToolHistoryBlock,
   redactInlineBinary,
   subjectFromLocations,
   summarizeUnifiedDiff,

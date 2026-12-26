@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type AgentEvent, mergeToolActivity } from '@dirijen/protocol';
 import {
+  checklistFromItems,
   classifyTool,
+  codeBlockFromInput,
   extractToolContent,
   normalizeToolEvent,
+  reconcileToolHistoryBlock,
   redactInlineBinary,
   summarizeUnifiedDiff,
   type ToolNormalizerSpec,
@@ -39,8 +42,37 @@ test('normalizeToolEvent attaches canonical activity for generic and spec-mapped
   const normalizedResult = normalizeToolEvent(result, spec);
   if (normalizedResult.type === 'tool.result') {
     assert.deepEqual(normalizedResult.activity?.content, [{ type: 'text', text: 'hello' }]);
+    assert.deepEqual(normalizedResult.activity?.facts, [{ label: 'Exit code', value: '0', mono: true }]);
+    assert.equal(normalizedResult.activity?.nativeName, undefined, 'title must not pollute nativeName');
   }
-  assert.equal(classifyTool({ name: 'unknown', kind: 'execute' }).operation, 'shell');
+  assert.equal(classifyTool({ name: 'unknown', kind: 'execute' }).operation, 'other');
+  assert.equal(
+    classifyTool({ name: 'unknown', kind: 'execute', input: { command: 'ls' } }).operation,
+    'shell',
+  );
+  assert.equal(classifyTool({ name: 'shell', kind: 'execute' }).operation, 'shell');
+
+  // Standalone tool.result runs describeInput/subject/input normalization symmetrically.
+  const standaloneResult = normalizeToolEvent(
+    {
+      type: 'tool.result',
+      id: 'c_sym',
+      name: 'read',
+      title: 'Read a.ts',
+      status: 'ok',
+      input: { file_path: '/workspace/a.ts' },
+      result: 'file body',
+    },
+    spec,
+  );
+  assert.equal(standaloneResult.type, 'tool.result');
+  if (standaloneResult.type === 'tool.result') {
+    assert.equal(standaloneResult.activity?.operation, 'read');
+    assert.equal(standaloneResult.activity?.nativeName, 'read');
+    assert.deepEqual(standaloneResult.activity?.subject, { type: 'file', path: '/workspace/a.ts' });
+    assert.deepEqual(standaloneResult.activity?.input, { file_path: '/workspace/a.ts' });
+    assert.deepEqual(standaloneResult.activity?.content, [{ type: 'text', text: 'file body' }]);
+  }
 });
 
 test('tool content extraction converts image blocks to transient media inputs', () => {
@@ -363,4 +395,81 @@ test('default payload formats keep legacy patch/filediff shapes while specs can 
     assert.equal(structured.activity?.changes?.[0]?.addedLines, 1);
     assert.equal(structured.activity?.changes?.[0]?.removedLines, 1);
   }
+});
+
+test('reconcileToolHistoryBlock repairs stale persisted activity while preserving media and changes', () => {
+  const spec: ToolNormalizerSpec = {
+    classify: ({ name }) => (name === 'mcp_wrapper' ? { operation: 'mcp' } : undefined),
+    describeInput: (input) => {
+      if (typeof input !== 'object' || input === null) return {};
+      const rec = input as Record<string, unknown>;
+      return {
+        label: `${String(rec['server'])} / ${String(rec['tool'])}`,
+        input: rec['args'],
+        facts: [
+          { label: 'Server', value: String(rec['server']), mono: true },
+          { label: 'Tool', value: String(rec['tool']), mono: true },
+        ],
+      };
+    },
+  };
+  const repaired = reconcileToolHistoryBlock(
+    {
+      type: 'tool_call',
+      id: 'tc_stale',
+      name: 'mcp_wrapper',
+      kind: 'execute',
+      status: 'ok',
+      input: { server: 'svc', tool: 'spawn', args: { role: 'worker' } },
+      output: 'done',
+      activity: {
+        operation: 'shell',
+        nativeName: 'mcp_wrapper',
+        changes: [{ path: '/workspace/out.ts', change: 'edit', addedLines: 1, removedLines: 0 }],
+        content: [{ type: 'media', mediaId: 'm1', mediaType: 'image/png' }],
+      },
+    },
+    spec,
+  );
+  assert.equal(repaired.operation, 'mcp');
+  assert.equal(repaired.label, 'svc / spawn');
+  assert.deepEqual(repaired.input, { role: 'worker' });
+  assert.deepEqual(repaired.facts, [
+    { label: 'Server', value: 'svc', mono: true },
+    { label: 'Tool', value: 'spawn', mono: true },
+  ]);
+  assert.equal(repaired.changes?.length, 1);
+  assert.ok(repaired.content?.some((item) => item.type === 'media' && item.mediaId === 'm1'));
+  assert.ok(repaired.content?.some((item) => item.type === 'text' && item.text === 'done'));
+
+  // Empty unwrapped args do not revert to the outer wrapper envelope.
+  const emptyArgs = reconcileToolHistoryBlock(
+    {
+      type: 'tool_call',
+      id: 'tc_empty',
+      name: 'mcp_wrapper',
+      status: 'ok',
+      input: { server: 'svc', tool: 'status', args: {} },
+      activity: { operation: 'shell', nativeName: 'mcp_wrapper' },
+    },
+    spec,
+  );
+  assert.equal(emptyArgs.operation, 'mcp');
+  assert.equal(emptyArgs.input, undefined);
+
+  // Shared declarative block helpers.
+  const checklist = checklistFromItems(
+    [
+      { title: 'Step 1', status: 'completed' },
+      { content: 'Step 2', status: 'in_progress', activeForm: 'Working' },
+    ],
+    'Steps',
+  );
+  assert.deepEqual(checklist.subject, { type: 'text', text: '1/2 done' });
+  assert.equal(checklist.content?.[0]?.type, 'checklist');
+
+  const code = codeBlockFromInput({ code: 'const x = 1;' }, 'code', 'Code', 'typescript');
+  assert.deepEqual(code.content, [
+    { type: 'code', label: 'Code', code: 'const x = 1;', language: 'typescript' },
+  ]);
 });
