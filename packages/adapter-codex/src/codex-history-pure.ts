@@ -7,6 +7,14 @@
 
 import type { Block, Message } from '@dirijen/protocol/adapter';
 import { isRecord } from '@dirijen/protocol/adapter';
+import {
+  codexMediaPlaceholder,
+  isInternalCodexTool,
+  normalizeCodexAssistantText,
+  normalizeCodexToolOutput,
+  normalizeCodexUserText,
+  sanitizeCodexValue,
+} from './codex-normalize.ts';
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -34,18 +42,32 @@ function stringArrayText(raw: unknown): string {
     .join('\n');
 }
 
+const PLAN_ITEM_TYPES = new Set([
+  'update_plan',
+  'plan',
+  'todo_write',
+  'todoWrite',
+  'tool_search',
+  'toolSearch',
+  'toolsearch',
+]);
+
 function userTextFromItem(item: Record<string, unknown>): string {
   const content = item['content'];
   if (!Array.isArray(content)) return str(item['text']) ?? '';
-  return content
-    .map((part) => {
-      const record = obj(part);
-      if (!record) return '';
-      if (record['type'] === 'text' || record['type'] === 'input_text') return str(record['text']) ?? '';
-      return '';
-    })
-    .filter(Boolean)
-    .join('\n');
+  const parts: string[] = [];
+  for (const part of content) {
+    const record = obj(part);
+    if (!record) continue;
+    if (record['type'] === 'text' || record['type'] === 'input_text') {
+      const text = str(record['text']);
+      if (text !== undefined) parts.push(text);
+      continue;
+    }
+    const placeholder = codexMediaPlaceholder(record);
+    if (placeholder !== undefined) parts.push(placeholder);
+  }
+  return parts.join('\n');
 }
 
 function commandString(raw: unknown): string {
@@ -64,17 +86,38 @@ function assistantBlocksFromItem(item: Record<string, unknown>): Block[] {
   const type = str(item['type']);
   const id = str(item['id']) ?? 'item';
   if (type === 'agentMessage') {
-    const text = str(item['text']);
-    return text ? [{ type: 'text', text }] : [];
+    const raw = str(item['text']);
+    if (raw === undefined) return [];
+    const text = normalizeCodexAssistantText(raw);
+    return text !== '' ? [{ type: 'text', text }] : [];
   }
   if (type === 'reasoning') {
-    const text = stringArrayText(item['summary']) || stringArrayText(item['content']);
-    return text ? [{ type: 'thinking', text }] : [];
+    const raw = stringArrayText(item['summary']) || stringArrayText(item['content']);
+    if (raw === '') return [];
+    const text = normalizeCodexAssistantText(raw);
+    return text !== '' ? [{ type: 'thinking', text }] : [];
+  }
+  if (type !== undefined && PLAN_ITEM_TYPES.has(type)) {
+    const name = type === 'plan' ? 'update_plan' : type;
+    const rawInput = item['arguments'] ?? item['input'] ?? item['plan'] ?? item['steps'];
+    const input = rawInput === undefined ? undefined : sanitizeCodexValue(rawInput);
+    return [
+      {
+        type: 'tool_call',
+        id,
+        name,
+        ...(input !== undefined ? { input } : {}),
+        kind: 'think',
+        status: 'ok',
+        briefHidden: true,
+      },
+    ];
   }
   if (type === 'commandExecution') {
-    const command = commandString(item['command']);
+    const command = normalizeCodexAssistantText(commandString(item['command']));
     const exitCode = num(item['exitCode']);
-    const output = str(item['aggregatedOutput']);
+    const rawOutput = str(item['aggregatedOutput']);
+    const output = rawOutput === undefined ? undefined : normalizeCodexToolOutput(rawOutput, 'shell');
     const failed = item['status'] === 'failed' || (exitCode !== undefined && exitCode !== 0);
     return [
       {
@@ -84,7 +127,7 @@ function assistantBlocksFromItem(item: Record<string, unknown>): Block[] {
         input: { command },
         ...(command ? { title: command } : {}),
         status: toolStatus(item['status'], failed),
-        ...(output !== undefined ? { output } : {}),
+        ...(output !== undefined && output !== '' ? { output } : {}),
       },
     ];
   }
@@ -114,29 +157,32 @@ function assistantBlocksFromItem(item: Record<string, unknown>): Block[] {
     const rawOutput = item['result'] ?? item['contentItems'] ?? (failed ? item['error'] : undefined);
     const output =
       typeof rawOutput === 'string'
-        ? rawOutput
+        ? normalizeCodexToolOutput(rawOutput, name)
         : rawOutput !== undefined
-          ? JSON.stringify(rawOutput)
+          ? JSON.stringify(sanitizeCodexValue(rawOutput))
           : undefined;
+    const input = item['arguments'] === undefined ? undefined : sanitizeCodexValue(item['arguments']);
     return [
       {
         type: 'tool_call',
         id,
         name,
-        ...(item['arguments'] !== undefined ? { input: item['arguments'] } : {}),
+        ...(input !== undefined ? { input } : {}),
         status: toolStatus(item['status'], failed),
         ...(output !== undefined ? { output } : {}),
+        ...(isInternalCodexTool(name) ? { briefHidden: true } : {}),
       },
     ];
   }
   if (type === 'webSearch') {
     const query = str(item['query']);
+    const normalizedQuery = query === undefined ? undefined : normalizeCodexAssistantText(query);
     return [
       {
         type: 'tool_call',
         id,
         name: 'web_search',
-        ...(query !== undefined ? { input: { query } } : {}),
+        ...(normalizedQuery !== undefined ? { input: { query: normalizedQuery } } : {}),
         status: 'ok',
       },
     ];
@@ -178,15 +224,15 @@ export function messagesFromCodexThread(thread: unknown, sessionId: string): Mes
       if (!item) continue;
       if (item['type'] === 'userMessage') {
         flushAssistant();
-        const text = userTextFromItem(item).trim();
-        if (text !== '') {
+        const text = normalizeCodexUserText(userTextFromItem(item));
+        if (text !== undefined) {
           out.push({
             id: `native_${seq}`,
             sessionId,
             seq,
             at,
             role: 'user',
-            blocks: [{ type: 'text', text }],
+            blocks: [{ type: 'text', text: text.trim() }],
           });
           seq += 1;
         }
@@ -196,8 +242,9 @@ export function messagesFromCodexThread(thread: unknown, sessionId: string): Mes
     }
 
     const turnErr = obj(turn['error']);
-    const errMsg = str(turnErr?.['message']);
-    if (errMsg) {
+    const rawErr = str(turnErr?.['message']);
+    const errMsg = rawErr === undefined ? '' : normalizeCodexAssistantText(rawErr);
+    if (errMsg !== '') {
       assistantBlocks.push({ type: 'error', message: errMsg });
     }
     flushAssistant();

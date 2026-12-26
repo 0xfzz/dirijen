@@ -5,7 +5,7 @@
  * directly by `formal/app-server.tla.ts`; `app-server.ts` delegates here.
  */
 
-import type { Model, NativeSessionInfo } from '@dirijen/protocol/adapter';
+import type { McpServerSpec, Model, NativeSessionInfo } from '@dirijen/protocol/adapter';
 import { isRecord } from '@dirijen/protocol/adapter';
 
 const str = (value: unknown): string | undefined =>
@@ -45,4 +45,58 @@ export function modelsFromModelList(page: unknown): Model[] {
     .map((row) => ({ id: str(row['model']) ?? str(row['id']) ?? '', name: str(row['displayName']) }))
     .filter((model) => model.id !== '')
     .map((model) => (model.name === undefined ? { id: model.id } : { id: model.id, name: model.name }));
+}
+
+function envConfig(
+  entries: readonly { name: string; value: string }[] | undefined,
+): Record<string, string> | undefined {
+  if (entries === undefined || entries.length === 0) return undefined;
+  const env: Record<string, string> = {};
+  let count = 0;
+  for (const entry of entries) {
+    if (entry.name === '') continue;
+    Object.defineProperty(env, entry.name, {
+      value: entry.value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    count += 1;
+  }
+  return count > 0 ? env : undefined;
+}
+
+/**
+ * Session MCP specs -> Codex thread `config.mcp_servers` overrides.
+ *
+ * Codex merges this partial config over the user's config for that thread only
+ * and never writes it to `config.toml`. Returns `undefined` when there is
+ * nothing to override.
+ */
+export function codexThreadMcpConfig(
+  servers: readonly McpServerSpec[] | undefined,
+): Record<string, unknown> | undefined {
+  if (servers === undefined || servers.length === 0) return undefined;
+  const out: Record<string, unknown> = {};
+  let count = 0;
+  for (const server of servers) {
+    if (server.name === '') continue;
+    const env = server.transport === 'stdio' ? envConfig(server.env) : undefined;
+    const entry =
+      server.transport === 'stdio'
+        ? {
+            command: server.command ?? '',
+            ...(server.args !== undefined && server.args.length > 0 ? { args: [...server.args] } : {}),
+            ...(env === undefined ? {} : { env }),
+          }
+        : { url: server.url ?? '' };
+    Object.defineProperty(out, server.name, {
+      value: entry,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
 }

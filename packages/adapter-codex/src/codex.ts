@@ -22,6 +22,11 @@ import {
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, AuthState, Command } from '@dirijen/protocol/adapter';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
+import {
+  normalizeCodexAssistantText,
+  normalizeCodexToolOutput,
+  sanitizeCodexValue,
+} from './codex-normalize.ts';
 import { codexTools } from './codex-tools.ts';
 import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
 
@@ -128,7 +133,8 @@ const commandResultStatus = (line: Line): 'ok' | 'failed' | 'declined' => {
 
 const commandResultOf = (line: Line): { exitCode?: number; output?: string } | undefined => {
   const exitCode = num(get(item(line), 'exit_code')) ?? num(get(item(line), 'exitCode'));
-  const output = str(get(item(line), 'aggregated_output')) ?? str(get(item(line), 'aggregatedOutput'));
+  const rawOutput = str(get(item(line), 'aggregated_output')) ?? str(get(item(line), 'aggregatedOutput'));
+  const output = rawOutput === undefined ? undefined : normalizeCodexToolOutput(rawOutput, 'shell');
   if (exitCode === undefined && output === undefined) return undefined;
   return {
     ...(exitCode !== undefined ? { exitCode } : {}),
@@ -179,7 +185,14 @@ export const codexSpec: ExecAdapterSpec = {
     {
       event: 'text.delta',
       when: (l) => l['type'] === 'item.completed' && itemType(l) === 'agent_message',
-      set: { text: (l) => str(get(item(l), 'text')) },
+      set: {
+        text: (l) => {
+          const raw = str(get(item(l), 'text'));
+          if (raw === undefined) return undefined;
+          const normalized = normalizeCodexAssistantText(raw);
+          return normalized === '' ? undefined : normalized;
+        },
+      },
     },
     {
       event: 'tool.call',
@@ -189,9 +202,12 @@ export const codexSpec: ExecAdapterSpec = {
         name: () => 'shell',
         input: (l) => {
           const command = commandStringOf(l);
-          return command === undefined ? undefined : { command };
+          return command === undefined ? undefined : { command: normalizeCodexAssistantText(command) };
         },
-        title: (l) => commandStringOf(l),
+        title: (l) => {
+          const command = commandStringOf(l);
+          return command === undefined ? undefined : normalizeCodexAssistantText(command);
+        },
         kind: () => 'execute',
       },
     },
@@ -201,20 +217,31 @@ export const codexSpec: ExecAdapterSpec = {
       set: {
         id: (l) => str(get(item(l), 'id')),
         status: (l) => commandResultStatus(l),
-        result: (l) => commandResultOf(l),
+        result: (l) => {
+          const result = commandResultOf(l);
+          return result === undefined ? undefined : sanitizeCodexValue(result);
+        },
         name: () => 'shell',
         kind: () => 'execute',
         input: (l) => {
           const command = commandStringOf(l);
-          return command === undefined ? undefined : { command };
+          return command === undefined ? undefined : { command: normalizeCodexAssistantText(command) };
         },
-        title: (l) => commandStringOf(l),
+        title: (l) => {
+          const command = commandStringOf(l);
+          return command === undefined ? undefined : normalizeCodexAssistantText(command);
+        },
       },
     },
     {
       event: 'error',
       when: (l) => l['type'] === 'turn.failed',
-      set: { message: (l) => str(get(l, 'error', 'message')) ?? 'codex reported a failed turn' },
+      set: {
+        message: (l) => {
+          const raw = str(get(l, 'error', 'message')) ?? 'codex reported a failed turn';
+          return normalizeCodexAssistantText(raw);
+        },
+      },
     },
     {
       event: 'turn.completed',

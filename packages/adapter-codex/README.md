@@ -34,6 +34,7 @@ compliance footer, so choosing the exec fallback never changes compliance metada
 | Protocol | Codex |
 |---|---|
 | session | one `thread` (`thread/start`, `thread/resume` or `thread/fork`) |
+| MCP servers | per-session `config.mcp_servers` override on `thread/start`/`thread/resume`/`thread/fork`; merged over Codex config without editing `config.toml` (`capabilities.mcp: true`) |
 | turn | `turn/start`; events until `turn/completed` |
 | steer / interrupt | `turn/steer` (to the active turn) / `turn/interrupt` |
 | compact / rollback | `thread/compact/start` / `thread/revert` |
@@ -59,6 +60,11 @@ background task blocks instead of failing the turn.
 
 - **Live** (`DIRIJEN_LIVE_CODEX=1`): two turns in one thread, the second remembers
   the first, and an interrupt stops a running turn in well under the grace period.
+- **Session-scoped MCP** (codex-cli `0.162.1`): `thread/start` accepts
+  `config.mcp_servers`, merges the override with existing Codex MCP config for that
+  thread, connects the injected server (visible via `mcpServerStatus/list` with
+  `threadId`), and leaves `config.toml` untouched. `codexSpec` (`codex exec`) stays
+  config-only (`capabilities.mcp: false`) because exec has no launch flag for MCP.
 - **Live approval** (`DIRIJEN_LIVE_CODEX=1`, 2026-11-29): a write outside the workspace
   raised `item/commandExecution/requestApproval`, with `accept`, `acceptForSession`,
   `decline` and `cancel` options. Approving it wrote the file.
@@ -75,11 +81,11 @@ the request, not on the wording.
 
 - The CLI's own default model can be one the account cannot use. Pass `model`
   explicitly (the live test uses `gpt-6-luna`).
-- On `createCodexAppServer()`, `mcp`, `images`, `modes`, `commands`, `login`,
+- On `createCodexAppServer()`, `images`, `modes`, `commands`, `login`,
   `nativeHistory`, `effort`, and `structuredOutput` are not wired (only `streaming`,
-  `resume`, `fork`, `selectModel`, `compact`, `rollback`, `listNativeSessions`, and
-  `permission` approvals). `setModel()` is a no-op because `turn/start` sends `turn.model`
-  each turn.
+  `resume`, `fork`, `mcp`, `selectModel`, `compact`, `rollback`, `listNativeSessions`,
+  and `permission` approvals). `setModel()` is a no-op because `turn/start` sends
+  `turn.model` each turn.
 
 ## Tests
 

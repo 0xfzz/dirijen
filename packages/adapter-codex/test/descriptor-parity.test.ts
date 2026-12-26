@@ -89,6 +89,12 @@ test('Codex MCP classification and apply_patch format preserve behavior', () => 
     operation: 'mcp',
     label: 'server/tool',
   });
+  assert.equal(codexTools.classify({ name: 'src/app.ts' }), undefined);
+  assert.equal(codexTools.classify({ name: 'src/components', kind: 'edit' }), undefined);
+  assert.deepEqual(codexTools.classify({ name: 'server/tool', kind: 'other' }), {
+    operation: 'mcp',
+    label: 'server/tool',
+  });
 
   const patch = [
     '*** Begin Patch',

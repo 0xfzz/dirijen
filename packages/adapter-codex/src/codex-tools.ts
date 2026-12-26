@@ -5,6 +5,7 @@
  * declared here as a `ToolPayloadFormat` rather than a shared-kit default.
  */
 import {
+  checklistFromItems,
   isRecord,
   type ToolNormalizerSpec,
   type ToolPayloadFormat,
@@ -118,10 +119,15 @@ export const codexToolFormat: ToolPayloadFormat = {
 
 export const codexToolFormats: readonly ToolPayloadFormat[] = [codexToolFormat];
 
+const CODEX_SLASH_MCP = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
+
 export const codexTools: ToolNormalizerSpec = {
-  classify({ name }) {
+  classify({ name, kind }) {
     if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name];
-    if (isMcpToolName(name) || name.includes('/')) {
+    if (
+      isMcpToolName(name) ||
+      ((kind === undefined || kind === 'other') && CODEX_SLASH_MCP.test(name.trim()))
+    ) {
       return { operation: 'mcp', label: formatMcpToolName(name) ?? name };
     }
     return undefined;
@@ -148,6 +154,9 @@ export const codexTools: ToolNormalizerSpec = {
       const raw = rec['command'];
       const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.join(' ') : undefined;
       if (command !== undefined && command !== '') return { subject: { type: 'command', command } };
+    }
+    if (classified.operation === 'plan') {
+      return checklistFromItems(rec['plan'] ?? rec['steps'] ?? rec['todos'], 'Plan');
     }
     if (classified.operation === 'web_search' || classified.operation === 'search') {
       return typeof rec['query'] === 'string' ? { subject: { type: 'search', query: rec['query'] } } : {};

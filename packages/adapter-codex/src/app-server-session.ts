@@ -24,7 +24,9 @@ import {
   SILENT_NOTIFICATIONS,
   threadOf,
 } from './app-server-events.ts';
+import { codexThreadMcpConfig } from './codex-app-server-pure.ts';
 import { applyMcpStartupUpdate, mcpStatusesFromListResponse } from './codex-mcp.ts';
+import { normalizeCodexEvent } from './codex-normalize.ts';
 import { CODEX_THREAD_POLICY_BY_MODE, codexDescriptor } from './descriptor.ts';
 import { type RpcClient, startRpc } from './rpc.ts';
 
@@ -64,10 +66,12 @@ function codexThreadPolicy(permissionMode: string | undefined): {
 }
 
 async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promise<string> {
+  const mcpServers = codexThreadMcpConfig(launch.mcpServers);
   const threadParams = {
     cwd: launch.cwd,
     ...(launch.model ? { model: launch.model } : {}),
     ...codexThreadPolicy(launch.permissionMode),
+    ...(mcpServers === undefined ? {} : { config: { mcp_servers: mcpServers } }),
   };
   let thread: unknown;
   try {
@@ -110,7 +114,7 @@ export async function openThread(
   const next = async (): Promise<AgentEvent> => {
     const event = await queue.next();
     if (!event) throw new DirijenError('INVALID_STATE', 'codex app-server event stream closed');
-    return event;
+    return normalizeCodexEvent(event);
   };
 
   // The attention channel and turn id of the turn running now, if any.
@@ -145,7 +149,7 @@ export async function openThread(
     try {
       const response = await rpc.request(
         'mcpServerStatus/list',
-        { detail: 'toolsAndAuthOnly' },
+        { detail: 'toolsAndAuthOnly', threadId },
         { timeoutMs },
       );
       currentMcp = mergeMcpStatus(currentMcp, mcpStatusesFromListResponse(response));
@@ -257,7 +261,7 @@ export async function openThread(
         events.push({ type: 'mcp.servers', servers: liveMcp });
       }
       events.push(...(await reconcileBackgroundTerminals()));
-      return events;
+      return events.map(normalizeCodexEvent);
     },
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
@@ -285,7 +289,7 @@ export async function openThread(
         for (;;) {
           const event = await next();
           if (event.type === 'turn.completed') {
-            for (const extra of await reconcileBackgroundTerminals()) yield extra;
+            for (const extra of await reconcileBackgroundTerminals()) yield normalizeCodexEvent(extra);
           }
           yield event;
           if (event.type === 'turn.completed') return;

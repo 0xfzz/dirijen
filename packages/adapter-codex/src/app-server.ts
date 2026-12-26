@@ -12,7 +12,7 @@
  * this package.
  */
 
-import { loginWith, permissionModesFrom, probeWith } from '@dirijen/harness-kit';
+import { loginWith, permissionModesFrom, probeWith, reconcileToolHistoryBlock } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -28,10 +28,12 @@ import {
 } from '@dirijen/protocol/adapter';
 import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
+import { codexTools } from './codex-tools.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
 import { modelsFromModelList, threadsFromThreadList } from './codex-app-server-pure.ts';
 import { readCodexHistory } from './codex-history.ts';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
+import { withCodexNormalization } from './codex-normalize.ts';
 import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
 
 export {
@@ -110,7 +112,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
   const login = loginWith(ctx, {
     argv: [argv[0] ?? codexDescriptor.binary, ...codexDescriptor.loginArgs],
   });
-  return defineAdapter({
+  const adapter = defineAdapter({
     id: codexDescriptor.id,
     name: codexDescriptor.name,
     homepage: codexDescriptor.homepage,
@@ -119,6 +121,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
       streaming: true,
       resume: true,
       fork: true,
+      mcp: true,
       selectModel: true,
       modes: true,
       commands: true,
@@ -152,6 +155,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     openSession: (launch: SessionLaunch) => openThread(ctx, argv, launch),
     listNativeSessions: (listOpts) => listThreads(ctx, argv, listOpts.cwd, listOpts.env),
     readNativeHistory: (historyOpts: NativeHistoryRequest) => readCodexHistory(ctx, argv, historyOpts),
+    normalizeToolBlock: (block) => reconcileToolHistoryBlock(block, codexTools),
     listMcpServers: (listOpts) =>
       listCodexMcpServers({
         binary: argv[0] ?? codexDescriptor.binary,
@@ -169,4 +173,5 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     models: (env) => listModels(ctx, argv, env),
     quota: (env) => readQuota(ctx, argv, env),
   });
+  return withCodexNormalization(adapter);
 }

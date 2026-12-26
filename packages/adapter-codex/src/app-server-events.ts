@@ -132,15 +132,28 @@ const ITEM_START_HANDLERS: Readonly<Record<string, ItemHandler>> = {
       .map((path) => ({ path }));
     return [{ type: 'tool.call', id, name: 'apply_patch', kind: 'edit' as ToolKind, locations }];
   },
-  mcpToolCall: (item, id) => [
-    {
-      type: 'tool.call',
-      id,
-      name: `${str(item['server']) ?? 'mcp'}/${str(item['tool']) ?? 'tool'}`,
-      input: item['arguments'],
-      kind: 'other',
-    },
-  ],
+  mcpToolCall: (item, id) => {
+    const server = str(item['server']) ?? 'mcp';
+    const tool = str(item['tool']) ?? 'tool';
+    return [
+      {
+        type: 'tool.call',
+        id,
+        name: `${server}/${tool}`,
+        input: item['arguments'],
+        kind: 'other',
+        activity: {
+          operation: 'mcp',
+          label: `${server} / ${tool}`,
+          ...(item['arguments'] !== undefined ? { input: item['arguments'] } : {}),
+          facts: [
+            { label: 'Server', value: server, mono: true },
+            { label: 'Tool', value: tool, mono: true },
+          ],
+        },
+      },
+    ];
+  },
   dynamicToolCall: (item, id) => [
     { type: 'tool.call', id, name: str(item['tool']) ?? 'tool', input: item['arguments'], kind: 'other' },
   ],
@@ -187,7 +200,12 @@ const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
         type: 'tool.result',
         id,
         status,
-        activity: { operation: 'shell' },
+        activity: {
+          operation: 'shell',
+          ...(exitCode !== undefined
+            ? { facts: [{ label: 'Exit code', value: String(exitCode), mono: true }] }
+            : {}),
+        },
         result: { exitCode, output: str(item['aggregatedOutput']) },
       },
     ];

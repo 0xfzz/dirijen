@@ -4,8 +4,8 @@
  * bootstrap/exit/approval lifecycle models): event-queue notification routing
  * (thread scoping, child-thread tracking and event stamping/dropping,
  * `mcpServer/startupStatus/updated`, failed-turn suppression, silent vs raw
- * fallback), `bootstrap`/`send` announcement and live-MCP/background-terminal
- * reconciliation, and session controls (`compact`, `rollback`, `stopTask`,
+ * fallback), `bootstrap`/`send` announcement and live-MCP (thread-scoped
+ * `mcpServerStatus/list` with `threadId`)/background-terminal reconciliation, and session controls (`compact`, `rollback`, `stopTask`,
  * `interrupt`, `steer`, `setModel`, `mcpServers`, `close`). Also covers the
  * `codex-mcp.ts` CLI discovery/install/integration seam and app-server
  * short-lived `listThreads`/`readQuota`/`listModels` close lifecycle. The
@@ -446,7 +446,10 @@ export const appServerRuntimeRulesHold = () => {
   if (scenario === 'steer_no_active_throws') return true;
   if (scenario === 'steer_active_sends') return true;
   if (scenario === 'set_model_noop') return true;
-  if (scenario === 'mcp_servers_fetches_live') return true;
+  if (scenario === 'mcp_servers_fetches_live') {
+    const params = { detail: 'toolsAndAuthOnly', threadId: 't1' };
+    return params.detail === 'toolsAndAuthOnly' && params.threadId === 't1';
+  }
   if (scenario === 'close_closes_rpc') return true;
   if (scenario.startsWith('mcp_list_')) {
     const run =

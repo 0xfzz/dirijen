@@ -5,7 +5,7 @@
  * calls (model listing, native sessions) run whenever the CLI is installed.
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,6 +24,89 @@ test('live (free) — the app server lists its models and its native threads', {
   assert.ok(models && models.length > 0, 'the CLI lists at least one model');
   const threads = await adapter.listNativeSessions?.({ cwd: process.cwd() });
   assert.ok(Array.isArray(threads), 'native threads are listed');
+});
+
+test('live (free) — session MCP attaches through thread config without writing config.toml', {
+  timeout: 60_000,
+}, async () => {
+  const adapter = createCodexAppServer();
+  const probe = await adapter.probe?.();
+  if (probe?.installed !== true) return;
+
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-live-codex-mcp-'));
+  const home = join(dir, 'home');
+  const work = join(dir, 'workspace');
+  const configPath = join(home, 'config.toml');
+  const serverPath = join(dir, 'mcp-probe.mjs');
+  const sentinel = '# synthetic sentinel\n';
+  const serverScript = `import { createInterface } from 'node:readline';
+const send = (frame) => process.stdout.write(JSON.stringify(frame) + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const message = JSON.parse(line);
+  if (message.id === undefined) return;
+  if (message.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: message.id,
+      result: {
+        protocolVersion: message.params?.protocolVersion ?? '2025-06-18',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'probe-mcp', version: '0.0.1' },
+      },
+    });
+    return;
+  }
+  if (message.method === 'tools/list') {
+    send({
+      jsonrpc: '2.0',
+      id: message.id,
+      result: { tools: [{ name: 'ping', inputSchema: { type: 'object', properties: {} } }] },
+    });
+    return;
+  }
+  send({ jsonrpc: '2.0', id: message.id, result: {} });
+});
+`;
+  try {
+    await mkdir(home, { recursive: true });
+    await mkdir(work, { recursive: true });
+    await writeFile(configPath, sentinel);
+    await writeFile(serverPath, serverScript);
+
+    const session = await adapter.openSession?.({
+      sessionId: 'ses-live-codex-mcp',
+      cwd: work,
+      env: { ...process.env, CODEX_HOME: home },
+      mcpServers: [
+        {
+          name: 'probe',
+          transport: 'stdio',
+          command: process.execPath,
+          args: [serverPath],
+          env: [{ name: 'PROBE_MARKER', value: 'synthetic-token' }],
+        },
+      ],
+    });
+    assert.ok(session);
+    try {
+      let connected = false;
+      for (let attempt = 0; attempt < 50 && !connected; attempt += 1) {
+        const servers = await session.mcpServers?.();
+        connected =
+          servers?.some((server) => server.name === 'probe' && server.status === 'connected') === true;
+        if (!connected) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.equal(connected, true, 'the session-scoped MCP server connected on this thread');
+    } finally {
+      await session.close();
+    }
+    const after = await readFile(configPath, 'utf8');
+    assert.equal(after, sentinel, 'config.toml was not edited');
+    assert.equal(after.includes('synthetic-token'), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('live — one Codex thread serves two turns, remembers them, and is interruptible', {

@@ -123,6 +123,7 @@ const createAppServerMirror = (argv?: string[]) => ({
     'streaming',
     'resume',
     'fork',
+    'mcp',
     'selectModel',
     'modes',
     'commands',
@@ -273,7 +274,8 @@ export const codexFactoryRulesHold = () => {
     if (scenario === 'app_server_static_contract') {
       const a = createAppServerMirror();
       return (
-        a.capabilities.length === 10 &&
+        a.capabilities.length === 11 &&
+        a.capabilities.includes('mcp') &&
         a.capabilities.includes('rollback') &&
         a.permissionModes.bypass === 'danger-full-access' &&
         a.auth.orchestratorConsumerOAuth === 'discouraged' &&

@@ -495,6 +495,7 @@ test('property: commandExecution items open as shell calls and close with their 
         operation: 'shell',
         label: 'Shell',
         nativeName: 'shell',
+        input: { command: joined },
         ...(joined === '' ? {} : { subject: { type: 'command', command: joined } }),
       });
     }),

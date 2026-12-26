@@ -1,20 +1,26 @@
 /**
- * DIRECT + MODELED — exercises the pure Codex app-server list normalizers in
+ * DIRECT + MODELED — exercises the pure Codex app-server normalizers in
  * `packages/adapter-codex/src/codex-app-server-pure.ts` directly
- * (`threadsFromThreadList`, `modelsFromModelList`), which
- * `packages/adapter-codex/src/app-server.ts` delegates to, and mirrors the
- * adapter wiring contract in `app-server.ts` (`createCodexAppServer`):
- * default argv, capabilities, permission-mode mapping and attention config.
+ * (`threadsFromThreadList`, `modelsFromModelList`, `codexThreadMcpConfig`), which
+ * `packages/adapter-codex/src/app-server.ts`/`app-server-session.ts` delegate to,
+ * and mirrors the adapter wiring contract in `app-server.ts`
+ * (`createCodexAppServer`): default argv, capabilities (including session MCP),
+ * permission-mode mapping and attention config.
  *
- * State: `scenario` selects one representative list payload or contract branch.
+ * State: `scenario` selects one representative list payload, thread MCP config,
+ * or contract branch.
  * Bounds: literal scenario enum; one input per state.
  * No constraints or symmetry reductions.
  * Exclusions: RPC connect/request, thread handshake, MCP/command/integration
  * wiring, process spawning.
  *
- * @covers packages/adapter-codex/src/app-server.ts packages/adapter-codex/src/codex-app-server-pure.ts
+ * @covers packages/adapter-codex/src/app-server.ts packages/adapter-codex/src/app-server-session.ts packages/adapter-codex/src/codex-app-server-pure.ts
  */
-import { modelsFromModelList, threadsFromThreadList } from '../src/codex-app-server-pure.ts';
+import {
+  codexThreadMcpConfig,
+  modelsFromModelList,
+  threadsFromThreadList,
+} from '../src/codex-app-server-pure.ts';
 
 type Scenario =
   | 'threads_bad_page'
@@ -29,6 +35,10 @@ type Scenario =
   | 'models_name_optional'
   | 'models_empty_id_dropped'
   | 'models_bad_page'
+  | 'thread_mcp_config_empty'
+  | 'thread_mcp_config_stdio'
+  | 'thread_mcp_config_url'
+  | 'thread_mcp_config_proto_safe'
   | 'contract_shape'
   | 'permission_ask'
   | 'permission_accept_edits'
@@ -120,13 +130,67 @@ export const appServerRulesHold = () => {
   if (scenario === 'models_bad_page') {
     return modelsFromModelList({ data: 'x' }).length === 0 && modelsFromModelList(null).length === 0;
   }
+  if (scenario === 'thread_mcp_config_empty') {
+    return (
+      codexThreadMcpConfig(undefined) === undefined &&
+      codexThreadMcpConfig([]) === undefined &&
+      codexThreadMcpConfig([{ name: '', transport: 'stdio', command: 'node' }]) === undefined
+    );
+  }
+  if (scenario === 'thread_mcp_config_stdio') {
+    const config = codexThreadMcpConfig([
+      {
+        name: 'dirijen',
+        transport: 'stdio',
+        command: 'dirijen',
+        args: ['mcp'],
+        env: [
+          { name: 'DIRIJEN_TOKEN', value: 'secret' },
+          { name: '', value: 'ignored' },
+        ],
+      },
+      { name: 'bare', transport: 'stdio', command: 'node' },
+    ]);
+    return (
+      JSON.stringify(config) ===
+      JSON.stringify({
+        dirijen: { command: 'dirijen', args: ['mcp'], env: { DIRIJEN_TOKEN: 'secret' } },
+        bare: { command: 'node' },
+      })
+    );
+  }
+  if (scenario === 'thread_mcp_config_url') {
+    const config = codexThreadMcpConfig([
+      { name: 'docs', transport: 'http', url: 'https://docs.example.com/mcp' },
+      { name: 'legacy', transport: 'sse', url: 'https://legacy.example.com/sse' },
+    ]);
+    return (
+      JSON.stringify(config) ===
+      JSON.stringify({
+        docs: { url: 'https://docs.example.com/mcp' },
+        legacy: { url: 'https://legacy.example.com/sse' },
+      })
+    );
+  }
+  if (scenario === 'thread_mcp_config_proto_safe') {
+    const config = codexThreadMcpConfig([
+      { name: '__proto__', transport: 'stdio', command: 'node', env: [{ name: '__proto__', value: 'v' }] },
+    ]);
+    return (
+      config !== undefined &&
+      Object.hasOwn(config, '__proto__') &&
+      JSON.stringify(config) ===
+        JSON.stringify({ ['__proto__']: { command: 'node', env: { ['__proto__']: 'v' } } })
+    );
+  }
   if (scenario === 'contract_shape') {
-    // Mirrors createCodexAppServer's fixed adapter contract.
+    // Mirrors createCodexAppServer's fixed adapter contract, including session MCP.
     return (
       [
         'streaming',
         'resume',
         'fork',
+        'mcp',
         'selectModel',
         'modes',
         'commands',
@@ -134,7 +198,7 @@ export const appServerRulesHold = () => {
         'rollback',
         'login',
         'tasks',
-      ].length === 10
+      ].length === 11
     );
   }
   if (scenario === 'permission_ask') {
