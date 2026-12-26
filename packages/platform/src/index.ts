@@ -9,6 +9,7 @@
 
 export type { FetchInit, FetchLike, FetchResponse } from '@dirijen/protocol';
 export { withSyncedPwd } from '@dirijen/protocol';
+export * from './async-context.ts';
 export {
   APP_VERSION,
   CONTRACT_VERSION,
@@ -27,7 +28,7 @@ export {
   WORKSPACE_DIR_NAME,
 } from './config.ts';
 export { createFs } from './ctx/fs.ts';
-export { createCtx } from './ctx.ts';
+export { createCtx, platformFetch } from './ctx.ts';
 export {
   type BoolEnvOptions,
   createEnvReader,
@@ -59,6 +60,7 @@ export {
   type GlobMatcher,
   globToRegExp,
 } from './glob.ts';
+export { moduleRelativePath, sha256Hex } from './hash.ts';
 export {
   type JsonDecoder,
   type JsonTextSource,
@@ -69,6 +71,14 @@ export {
   type WriteJsonAtomicOptions,
   writeJsonAtomic,
 } from './json-file.ts';
+export {
+  type LoopbackHttpHandler,
+  type LoopbackHttpRequest,
+  type LoopbackHttpResponse,
+  type LoopbackHttpServerHandle,
+  type LoopbackHttpServerOptions,
+  startLoopbackHttpServer,
+} from './loopback-http.ts';
 export {
   createCanvasImageTranscoder,
   createMediaStore,

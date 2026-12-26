@@ -14,7 +14,7 @@ import { createFs } from './ctx/fs.ts';
 import { spawnChild } from './ctx/process.ts';
 import { createProcessInfo } from './ctx/process-info.ts';
 
-const hostFetch: FetchLike = (url, init) => {
+export const platformFetch: FetchLike = (url, init) => {
   const requestInit: RequestInit = {};
   if (init?.method !== undefined) requestInit.method = init.method;
   if (init?.headers !== undefined) {
@@ -42,7 +42,7 @@ const hostDeps: CtxHostDeps = {
   cwd: () => process.cwd(),
   which,
   sleep,
-  fetch: hostFetch,
+  fetch: platformFetch,
 };
 
 export function createCtx(opts: CtxOptions = {}): AdapterCtx {
