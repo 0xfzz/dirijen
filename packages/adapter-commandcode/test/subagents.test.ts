@@ -97,6 +97,7 @@ test('agent_output wait closes the child and reports the native outcome', () => 
       operation: 'agent',
       label: 'Subagent output',
       nativeName: 'agent_output',
+      input: { agent_id: 'bg-1-abcdef12' },
       subject: { type: 'agent', agentId: 'bg-1-abcdef12' },
     },
   });

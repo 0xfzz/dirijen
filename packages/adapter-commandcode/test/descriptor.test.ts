@@ -166,3 +166,45 @@ test('commandcode MCP classifier uses the protocol naming rules', () => {
     label: 'mcp__malformed',
   });
 });
+
+test('commandcode ACP titles with file paths classify as native tools, not MCP', () => {
+  // ACP omits `name` for Command Code tool calls, so the transport falls back
+  // to `title`; its file-path suffix must not trip the slash-MCP heuristic.
+  assert.deepEqual(
+    commandCodeTools.classify({
+      name: 'Edit /workspace/src/app.ts',
+      title: 'Edit /workspace/src/app.ts',
+      kind: 'edit',
+    }),
+    { operation: 'edit', label: 'Edit' },
+  );
+  assert.deepEqual(
+    commandCodeTools.classify({
+      name: 'Read /workspace/src/app.ts',
+      title: 'Read /workspace/src/app.ts',
+    }),
+    { operation: 'read', label: 'Read' },
+  );
+  assert.equal(
+    commandCodeTools.classify({ name: 'Patch /workspace/src/app.ts', kind: 'edit' }),
+    undefined,
+    'unknown path-bearing titles fall through to the canonical ACP kind',
+  );
+
+  const normalized = normalizeToolEvent(
+    {
+      type: 'tool.call',
+      id: 'call_edit',
+      name: 'Edit /workspace/src/app.ts',
+      title: 'Edit /workspace/src/app.ts',
+      kind: 'edit',
+      input: { file_path: '/workspace/src/app.ts' },
+      locations: [{ path: '/workspace/src/app.ts' }],
+    },
+    commandCodeTools,
+  );
+  assert.equal(normalized.type, 'tool.call');
+  assert.equal(normalized.type === 'tool.call' ? normalized.activity?.operation : undefined, 'edit');
+  assert.equal(normalized.type === 'tool.call' ? normalized.activity?.label : undefined, 'Edit');
+  assert.equal(normalized.type === 'tool.call' ? normalized.activity?.subject?.type : undefined, 'file');
+});

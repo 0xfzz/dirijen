@@ -11,21 +11,26 @@
 import {
   extractTextBlocks,
   isRecord,
-  normalizeToolEvent,
+  normalizeToolHistoryBlock,
   obj,
   pageNewestFirst,
   str,
 } from '@dirijen/harness-kit';
+import { normalizeTranscriptUserText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
   type Block,
   type Message,
-  mergeToolActivity,
   type NativeHistoryPage,
   type NativeHistoryRequest,
   parseJson,
 } from '@dirijen/protocol/adapter';
+import {
+  isInternalCommandCodeTool,
+  normalizeCommandCodeAssistantText,
+  normalizeCommandCodeToolOutput,
+} from './commandcode-normalize.ts';
 import { findCommandCodeSessionFile, parseCommandCodeSessionHeader } from './commandcode-sessions.ts';
 import { commandCodeTools } from './commandcode-tools.ts';
 import { stripTrailingCr } from './commandcode-transcript.ts';
@@ -51,16 +56,20 @@ function timestampMs(record: Record<string, unknown>): number {
   return 0;
 }
 
-function outputText(output: unknown): string | undefined {
-  if (typeof output === 'string' && output !== '') return output;
+function outputText(output: unknown, toolName?: string): string | undefined {
+  if (typeof output === 'string' && output !== '') {
+    return normalizeCommandCodeToolOutput(output, toolName);
+  }
   const record = isRecord(output) ? output : undefined;
   if (!record) return undefined;
   for (const key of ['value', 'text', 'output', 'message', 'content']) {
     const value = record[key];
-    if (typeof value === 'string' && value !== '') return value;
+    if (typeof value === 'string' && value !== '') {
+      return normalizeCommandCodeToolOutput(value, toolName);
+    }
   }
   const blocks = extractTextBlocks(output);
-  return blocks && blocks !== '' ? blocks : undefined;
+  return blocks && blocks !== '' ? normalizeCommandCodeToolOutput(blocks, toolName) : undefined;
 }
 
 function toolOutputFailed(output: unknown, part: Record<string, unknown>): boolean {
@@ -77,25 +86,14 @@ function attachToolResult(part: Record<string, unknown>, toolBlocks: Map<string,
   if (!block) return;
   const output = part['output'] ?? part['content'] ?? part['result'];
   block.status = toolOutputFailed(output, part) ? 'failed' : 'ok';
-  const text = outputText(output);
+  const text = outputText(output, block.name);
   if (text !== undefined) {
     block.output = text;
     block.result = text;
+  } else if (output !== undefined) {
+    block.result = sanitizeTranscriptMedia(output);
   }
-  const resultEvent = normalizeToolEvent(
-    {
-      type: 'tool.result',
-      id: toolCallId,
-      name: block.name,
-      status: block.status,
-      ...(output !== undefined ? { result: output } : {}),
-    },
-    commandCodeTools,
-  );
-  if (resultEvent.type === 'tool.result') {
-    const merged = mergeToolActivity(block.activity, resultEvent.activity);
-    if (merged !== undefined) block.activity = merged;
-  }
+  normalizeToolHistoryBlock(block, commandCodeTools);
 }
 
 function activeEntries(entries: EntryRecord[]): EntryRecord[] {
@@ -150,15 +148,26 @@ function foldCommandCodeEntries(entries: EntryRecord[], sessionId: string): Mess
       const blocks: Block[] = [];
       for (const part of contentParts(message['content'])) {
         if (typeof part === 'string') {
-          if (part !== '') blocks.push({ type: 'text', text: part });
+          const normalized = normalizeTranscriptUserText(part);
+          if (normalized !== undefined) blocks.push({ type: 'text', text: normalized });
           continue;
         }
         if (!isRecord(part)) continue;
         if (part['type'] === 'text') {
           const said = str(part['text']);
-          if (said !== undefined) blocks.push({ type: 'text', text: said });
-        } else if (part['type'] === 'image') {
-          blocks.push({ type: 'text', text: '[image]' });
+          const normalized = said === undefined ? undefined : normalizeTranscriptUserText(said);
+          if (normalized !== undefined) blocks.push({ type: 'text', text: normalized });
+        } else if (part['type'] === 'image' || part['type'] === 'document' || part['type'] === 'file') {
+          const placeholder = sanitizeTranscriptMedia(part);
+          blocks.push({
+            type: 'text',
+            text:
+              typeof placeholder === 'string'
+                ? placeholder
+                : part['type'] === 'image'
+                  ? '[image]'
+                  : '[document]',
+          });
         } else if (part['type'] === 'tool-result') {
           attachToolResult(part, toolBlocks);
         }
@@ -186,46 +195,49 @@ function foldCommandCodeEntries(entries: EntryRecord[], sessionId: string): Mess
     const blocks: Block[] = [];
     for (const part of contentParts(message['content'])) {
       if (typeof part === 'string') {
-        if (part !== '') blocks.push({ type: 'text', text: part });
+        const normalized = normalizeCommandCodeAssistantText(part);
+        if (normalized !== '') blocks.push({ type: 'text', text: normalized });
         continue;
       }
       if (!isRecord(part)) continue;
       const partType = str(part['type']);
       if (partType === 'text') {
         const said = str(part['text']);
-        if (said !== undefined) blocks.push({ type: 'text', text: said });
+        if (said !== undefined) {
+          const normalized = normalizeCommandCodeAssistantText(said);
+          if (normalized !== '') blocks.push({ type: 'text', text: normalized });
+        }
       } else if (partType === 'reasoning' || partType === 'thinking') {
         const thought = str(part['text']) ?? str(part['thinking']);
-        if (thought !== undefined) blocks.push({ type: 'thinking', text: thought });
+        if (thought !== undefined) {
+          const normalized = normalizeCommandCodeAssistantText(thought);
+          if (normalized !== '') blocks.push({ type: 'thinking', text: normalized });
+        }
       } else if (partType === 'tool-call') {
         const id = str(part['toolCallId']) ?? str(part['id']);
         if (!id) continue;
         const name = str(part['toolName']) ?? str(part['name']) ?? 'tool';
-        const input = part['input'] ?? part['arguments'];
+        const input = sanitizeTranscriptMedia(part['input'] ?? part['arguments']);
         const toolBlock: ToolBlock = {
           type: 'tool_call',
           id,
           name,
           ...(input === undefined ? {} : { input }),
           status: 'in_progress',
+          ...(isInternalCommandCodeTool(name) ? { briefHidden: true } : {}),
         };
-        const callEvent = normalizeToolEvent(
-          {
-            type: 'tool.call',
-            id,
-            name,
-            ...(input === undefined ? {} : { input }),
-          },
-          commandCodeTools,
-        );
-        if (callEvent.type === 'tool.call') {
-          const merged = mergeToolActivity(undefined, callEvent.activity);
-          if (merged !== undefined) toolBlock.activity = merged;
-        }
+        normalizeToolHistoryBlock(toolBlock, commandCodeTools);
         toolBlocks.set(id, toolBlock);
         blocks.push(toolBlock);
       } else if (partType === 'tool-result') {
         attachToolResult(part, toolBlocks);
+      } else if (partType === 'image' || partType === 'document' || partType === 'file') {
+        const placeholder = sanitizeTranscriptMedia(part);
+        blocks.push({
+          type: 'text',
+          text:
+            typeof placeholder === 'string' ? placeholder : partType === 'image' ? '[image]' : '[document]',
+        });
       }
     }
     if (blocks.length === 0) continue;

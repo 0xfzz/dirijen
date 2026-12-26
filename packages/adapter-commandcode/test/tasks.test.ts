@@ -57,6 +57,7 @@ test('a background shell_command launch opens a shell task with its description'
         operation: 'shell',
         label: 'Shell',
         nativeName: 'Shell: sleep 60',
+        input: { command: 'sleep 60', description: 'Run dev server', run_in_background: true },
         subject: { type: 'command', command: 'sleep 60' },
       },
     },

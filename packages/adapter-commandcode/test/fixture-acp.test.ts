@@ -172,6 +172,28 @@ test('fixture request_permission maps Command Code toolCall fields', async () =>
   );
 });
 
+test('path-bearing tool_call titles stay native edit activity through ACP normalization', () => {
+  const events = eventsFromUpdate(
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_edit',
+      title: 'Edit /workspace/src/app.ts',
+      kind: 'edit',
+      status: 'pending',
+      rawInput: { file_path: '/workspace/src/app.ts' },
+      locations: [{ path: '/workspace/src/app.ts' }],
+    },
+    undefined,
+    undefined,
+    commandCodeAcpSpec.tools,
+  );
+  const call = events.find((event) => event.type === 'tool.call');
+  assert.ok(call && call.type === 'tool.call');
+  assert.equal(call.activity?.operation, 'edit');
+  assert.equal(call.activity?.label, 'Edit');
+  assert.equal(call.activity?.subject?.type, 'file');
+});
+
 test('every fixture frame is parseable JSON-RPC', async () => {
   const all = await steps();
   assert.ok(all.length >= 15);

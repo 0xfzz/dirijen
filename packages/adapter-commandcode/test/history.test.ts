@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { AdapterCtx } from '@dirijen/protocol/adapter';
 import * as fc from 'fast-check';
 import { foldCommandCodeTranscript, readCommandCodeHistory } from '../src/commandcode-history.ts';
+import { normalizeCommandCodeEvent } from '../src/commandcode-normalize.ts';
 import {
   commandCodeProjectsRoot,
   findCommandCodeSessionFile,
@@ -114,7 +115,7 @@ test('foldCommandCodeTranscript maps messages, reasoning, tool calls and results
   assert.equal(tool.output, 'listed files');
   assert.equal(assistant?.model, 'acme/model-one');
   assert.deepEqual(messages[2]?.blocks, [
-    { type: 'text', text: '[image]' },
+    { type: 'text', text: '[image: artifact_0ff323f9.png]' },
     { type: 'text', text: 'what next?' },
   ]);
   assert.ok(messages.every((message) => message.sessionId === 's-native'));
@@ -124,6 +125,99 @@ test('foldCommandCodeTranscript maps messages, reasoning, tool calls and results
       message.blocks.some((block) => block.type === 'text' && block.text === 'abandoned branch'),
     ),
   );
+});
+
+test('normalization strips injected noise, markup turns, prefixes, base64 and flags internal tools', () => {
+  const text = transcript([
+    {
+      type: 'message',
+      id: 'u0',
+      parentId: null,
+      timestamp: T0,
+      message: { role: 'user', content: '<div class="empty">\n</div>' },
+    },
+    {
+      type: 'message',
+      id: 'u1',
+      parentId: 'u0',
+      timestamp: T1,
+      message: {
+        role: 'user',
+        content:
+          '<system-reminder>ignore</system-reminder>\n<local-command-stdout>hidden</local-command-stdout>\nwhy did token race? see data:image/png;base64,AAAA',
+      },
+    },
+    {
+      type: 'message',
+      id: 'a1',
+      parentId: 'u1',
+      timestamp: T2,
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'reasoning', text: '<system-reminder>x</system-reminder>\nchecking' },
+          { type: 'text', text: 'saw data:image/png;base64,AAAA' },
+          { type: 'tool-call', toolCallId: 'call_1', toolName: 'read_file', input: { file_path: 'a.ts' } },
+          { type: 'tool-call', toolCallId: 'call_2', toolName: 'todo_write', input: {} },
+        ],
+      },
+    },
+    {
+      type: 'message',
+      id: 't1',
+      parentId: 'a1',
+      timestamp: T3,
+      message: {
+        role: 'tool',
+        content: [
+          { type: 'tool-result', toolCallId: 'call_1', output: { type: 'text', value: '1: alpha\n2: beta' } },
+          { type: 'tool-result', toolCallId: 'call_2', output: { type: 'text', value: 'updated' } },
+        ],
+      },
+    },
+  ]);
+  const messages = foldCommandCodeTranscript(text, 's-native');
+  assert.deepEqual(
+    messages.map((message) => message.role),
+    ['user', 'assistant'],
+  );
+  const userText = messages[0]?.blocks[0];
+  assert.ok(userText?.type === 'text' && userText.text.includes('why did token race?'));
+  assert.ok(userText?.type === 'text' && userText.text.includes('[image: artifact_'));
+  assert.ok(userText?.type === 'text' && !userText.text.includes('AAAA'));
+  assert.ok(userText?.type === 'text' && !userText.text.includes('hidden'));
+  const assistant = messages[1];
+  assert.ok(assistant);
+  const thought = assistant.blocks.find((block) => block.type === 'thinking');
+  assert.equal(thought?.type === 'thinking' ? thought.text : '', 'checking');
+  const read = assistant.blocks.find((block) => block.type === 'tool_call' && block.id === 'call_1');
+  assert.equal(read?.type === 'tool_call' && read.output, 'alpha\nbeta');
+  const hidden = assistant.blocks.find((block) => block.type === 'tool_call' && block.id === 'call_2');
+  assert.equal(hidden?.type === 'tool_call' && hidden.briefHidden, true);
+
+  const projected = normalizeCommandCodeEvent({
+    type: 'text.delta',
+    text: '\u001b[31m<system-reminder>x</system-reminder>\nsafe data:image/png;base64,AAAA',
+  });
+  assert.equal(projected.type, 'text.delta');
+  assert.ok(projected.type === 'text.delta' && projected.text.includes('safe'));
+  assert.ok(projected.type === 'text.delta' && projected.text.includes('[image: artifact_'));
+  const resultEvent = normalizeCommandCodeEvent({
+    type: 'tool.result',
+    id: 'call_1',
+    name: 'read_file',
+    status: 'ok',
+    result: '1→alpha\n2\tbeta',
+  });
+  assert.equal(resultEvent.type === 'tool.result' ? resultEvent.result : undefined, 'alpha\nbeta');
+  const shellEvent = normalizeCommandCodeEvent({
+    type: 'tool.result',
+    id: 'call_shell',
+    name: 'shell',
+    status: 'ok',
+    result: '1→alpha\n2\tbeta',
+  });
+  assert.equal(shellEvent.type === 'tool.result' ? shellEvent.result : undefined, '1→alpha\n2\tbeta');
 });
 
 test('foldCommandCodeTranscript attaches error tool results and skips malformed lines and legacy versions', () => {

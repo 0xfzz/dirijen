@@ -17,6 +17,7 @@ import { commandCodeAcpSpec } from './commandcode.ts';
 import { listCommandCodeCommands } from './commandcode-commands.ts';
 import { readCommandCodeHistory } from './commandcode-history.ts';
 import { withCommandCodeCatalogNames } from './commandcode-models.ts';
+import { withCommandCodeNormalization } from './commandcode-normalize.ts';
 import { listCommandCodeSessions } from './commandcode-sessions.ts';
 import { commandCodeTaskPid } from './commandcode-tasks.ts';
 import { COMMAND_CODE_DESCRIPTOR } from './descriptor.ts';
@@ -72,7 +73,7 @@ export function commandCodeAcpSpecFor(options: CommandCodeAdapterOptions): AcpAd
 }
 
 function buildCommandCodeAdapter(spec: AcpAdapterSpec, ctx: AdapterCtx): AgentAdapter {
-  const adapter = defineAcpAdapter(bindCommandCodeSpec(spec, ctx), { ctx });
+  const adapter = withCommandCodeNormalization(defineAcpAdapter(bindCommandCodeSpec(spec, ctx), { ctx }));
   return withCommandCodeCatalogNames(adapter, ctx);
 }
 

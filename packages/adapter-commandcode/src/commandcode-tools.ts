@@ -4,6 +4,7 @@
 
 import type { ToolClassifyInput } from '@dirijen/harness-kit';
 import {
+  checklistFromItems,
   isRecord,
   type ToolNormalizerSpec,
   type ToolPayloadFormat,
@@ -26,6 +27,11 @@ const BY_NAME: Readonly<Record<string, { operation: ToolOperation; label: string
   shell_tasks: { operation: 'shell', label: 'Shell tasks' },
   kill_shell: { operation: 'shell', label: 'Stop shell' },
   monitor_events: { operation: 'shell', label: 'Monitor' },
+  todo_write: { operation: 'plan', label: 'Plan' },
+  todowrite: { operation: 'plan', label: 'Plan' },
+  tool_search: { operation: 'plan', label: 'Tool search' },
+  toolsearch: { operation: 'plan', label: 'Tool search' },
+  update_plan: { operation: 'plan', label: 'Plan' },
 };
 
 const TITLE_BY_NAME: Readonly<Record<string, { operation: ToolOperation; label: string }>> = {
@@ -35,7 +41,14 @@ const TITLE_BY_NAME: Readonly<Record<string, { operation: ToolOperation; label: 
   'Agent wait': { operation: 'agent', label: 'Agent wait' },
   'Wait for subagent': { operation: 'agent', label: 'Agent wait' },
   'Check subagent': { operation: 'agent', label: 'Subagent status' },
+  'Read ': { operation: 'read', label: 'Read' },
+  'Edit ': { operation: 'edit', label: 'Edit' },
+  'Write ': { operation: 'write', label: 'Write' },
+  'Delete ': { operation: 'delete', label: 'Delete' },
+  'Move ': { operation: 'move', label: 'Move' },
 };
+
+const COMMAND_CODE_SLASH_MCP = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 
 function classifyTitle(title: string | undefined): { operation: ToolOperation; label: string } | undefined {
   if (title === undefined) return undefined;
@@ -89,11 +102,11 @@ export const commandCodeTools: ToolNormalizerSpec = {
   classify(input) {
     const known = lookupName(input);
     if (known) return known;
-    if (isMcpToolName(input.name)) {
+    if (
+      isMcpToolName(input.name) ||
+      ((input.kind === undefined || input.kind === 'other') && COMMAND_CODE_SLASH_MCP.test(input.name.trim()))
+    ) {
       return { operation: 'mcp', label: formatMcpToolName(input.name) ?? input.name.trim() };
-    }
-    if (input.name.includes('/')) {
-      return { operation: 'mcp', label: input.name };
     }
     if (input.kind === undefined) {
       const title = input.title ?? input.name;
@@ -103,6 +116,9 @@ export const commandCodeTools: ToolNormalizerSpec = {
   },
   describeInput(input, classified) {
     const rec = isRecord(input) ? input : undefined;
+    if (rec && classified.operation === 'plan') {
+      return checklistFromItems(rec['todos'] ?? rec['steps'] ?? rec['plan'], 'Plan');
+    }
     if (rec && (classified.operation === 'edit' || classified.operation === 'write')) {
       const changes = toolFileChangesFromInput(rec, {
         allowWrite: classified.operation === 'write',
