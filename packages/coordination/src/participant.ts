@@ -11,7 +11,11 @@ import { attenuateChildCaps, attenuateChildScopes, isDescendant } from './author
 import { newParticipantId, participantAddress } from './ids.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantOperations } from './participant/operations.ts';
-import type { ParticipantService, ParticipantServiceOptions } from './participant/shared.ts';
+import type {
+  ParticipantService,
+  ParticipantServiceOptions,
+  SessionActorLease,
+} from './participant/shared.ts';
 import { createSpawn } from './participant/spawn.ts';
 import {
   isActiveWorkerSlot,
@@ -22,7 +26,7 @@ import {
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 
 export { DEFAULT_MAX_NAME_ATTEMPTS } from './participant/shared.ts';
-export type { ParticipantService, ParticipantServiceOptions };
+export type { ParticipantService, ParticipantServiceOptions, SessionActorLease };
 
 import type { AttachParticipantInput, LeaseClaims, Participant } from './types.ts';
 import {
@@ -356,12 +360,63 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
   };
 
   const rehydrateActiveTokens: ParticipantService['rehydrateActiveTokens'] = async () => {
-    const all = store.listParticipants();
-    for (const p of all) {
-      if (p.sessionId !== null && !isTerminalParticipantState(p.state)) {
-        await ensureSessionTokenCached(p);
-      }
+    const active = store
+      .listParticipants()
+      .filter(
+        (participant) => participant.sessionId !== null && !isTerminalParticipantState(participant.state),
+      );
+    for (let index = 0; index < active.length; index += 1) {
+      const participant = active[index];
+      if (participant !== undefined) await ensureSessionTokenCached(participant);
     }
+  };
+
+  const requireSessionLease = (sessionId: string): { participant: Participant; token: string } => {
+    const cached = sessionTokenCache.get(sessionId);
+    if (cached === undefined) {
+      throw new CoordError('INVALID_STATE', `no coordination lease is available for session '${sessionId}'`);
+    }
+    return { participant: cached.participant, token: cached.token };
+  };
+
+  const existingSessionLease = async (
+    sessionId: string,
+    participant: Participant,
+    allowWorkingSession: boolean,
+  ): Promise<{ participant: Participant; token: string }> => {
+    let cached = sessionTokenCache.get(sessionId);
+    if (cached !== undefined && (await authority.verify(cached.token)) === null) {
+      sessionTokenCache.delete(sessionId);
+      cached = undefined;
+    }
+    if (cached !== undefined) return { participant: cached.participant, token: cached.token };
+    if (isTerminalParticipantState(participant.state)) {
+      throw new CoordError(
+        'INVALID_STATE',
+        `session '${sessionId}' participant is ${participant.state}`,
+        'Resume or re-prompt the participant before using coordination tools.',
+      );
+    }
+    await recycleIdleHandleForEnv(sessionId, allowWorkingSession);
+    await ensureSessionTokenCached(participant);
+    return requireSessionLease(sessionId);
+  };
+
+  const resolveSessionActor: ParticipantService['resolveSessionActor'] = async (input) => {
+    const sessionId = input.sessionId.trim();
+    if (sessionId === '') throw new CoordError('INVALID_STATE', 'sessionId is required');
+    const allowWorkingSession = input.allowWorkingSession === true;
+    const participant = store.getParticipantBySessionId(sessionId);
+    if (participant !== null) {
+      return existingSessionLease(sessionId, participant, allowWorkingSession);
+    }
+    const created = await ensureOriginRun({
+      sessionId,
+      ...(input.cwd !== undefined && input.cwd !== '' ? { cwd: input.cwd } : {}),
+      allowWorkingSession,
+    });
+    if (!sessionTokenCache.has(sessionId)) await ensureSessionTokenCached(created);
+    return requireSessionLease(sessionId);
   };
 
   const prompt: ParticipantService['prompt'] = async (id, text, promptOpts = {}) => {
@@ -511,6 +566,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     close,
     promoteNextQueued,
     ensureOriginRun,
+    resolveSessionActor,
     rehydrateActiveTokens,
     launchOverrideForSession,
     setEndpointResolver(fn) {

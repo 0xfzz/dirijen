@@ -152,7 +152,7 @@ per git command).
 - `fromParticipantId` — stacks on another participant's worktree branch (automatically snapshots dirty tracked/untracked changes on the source worktree first).
 - `includeDirty` — applies `git diff --binary HEAD` from `rootCwd` into the new isolated worktree (ignored for `readonly`).
 - `readonly` — creates a detached inspection worktree that cannot be integrated (`INVALID_STATE`).
-- **Seeded skill:** For non-readonly worktrees, if `<repoRoot>/.agents/skills/dirijen-agent/SKILL.md` exists and is absent in the worktree, it is copied into the worktree and recorded in `seededSkillPath` so `diff` and auto-snapshot commits exclude it.
+- **Seeded skill:** Disabled by default (`DEFAULT_SEEDED_SKILL_REL = null`); built-in and recipe skills are injected on demand by the session skill preload pipeline instead of being copied into worktrees. An explicit `seededSkillRel` override still copies that file and records `seededSkillPath`; historical `seededSkillPath` rows remain excluded by `diff` and auto-snapshot commits for compatibility.
 
 ### Diffing & integration strategies
 

@@ -385,7 +385,7 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
       `no ready catalog profile matches capabilities=[${requiredCaps.join(',')}] within maxCostTier='${maxCostTier}'`,
       readySummary
         ? `Ready profiles: ${readySummary}`
-        : 'Configure profiles with `dirijen agent catalog set`.',
+        : 'Configure profiles with the `agent_catalog_set` tool (CLI fallback: `dirijen agent catalog set`).',
     );
   };
 
@@ -407,7 +407,7 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
           'COST_TIER_EXCEEDED',
           `${label} has costTier '${tier}', which exceeds maxCostTier '${effectiveMaxCost}'`,
           tier === 'frontier' && effectiveMaxCost !== 'frontier'
-            ? 'Pass --max-cost frontier explicitly if frontier-grade reasoning is truly required.'
+            ? 'Pass maxCostTier: "frontier" (CLI fallback: --max-cost frontier) explicitly if frontier-grade reasoning is truly required.'
             : undefined,
         );
       }
@@ -462,7 +462,7 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
     if (input.adapterId === undefined || input.adapterId.trim() === '') {
       throw new CoordError(
         'MODEL_REQUIRED',
-        'spawn requires --profile <id>, --for <capabilities>, or explicit --adapter <id> --model <id>',
+        'spawn requires profileId, match (capabilities), or explicit adapterId + model (CLI fallback: --profile <id>, --for <capabilities>, or --adapter <id> --model <id>)',
       );
     }
 
@@ -490,7 +490,7 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
       throw new CoordError(
         'MODEL_REQUIRED',
         `adapter '${adapterId}' requires an explicit model (blind adapter spawn is disabled)`,
-        'Use `dirijen agent catalog` or pass `--model <id>`.',
+        'Use `agent_catalog({action:"list"})` / `recommend` and pass `model` (CLI fallback: `--model <id>`).',
       );
     }
     if (!adapter && explicitModel === null) {

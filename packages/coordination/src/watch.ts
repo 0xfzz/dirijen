@@ -30,10 +30,14 @@ import { createWatchHandlers } from './watch/handlers.ts';
 
 export type { WatchOptions, WatchService } from './watch/contracts.ts';
 export {
+  advanceWatchLastSeq,
   DEFAULT_SETTLE_DELAY_MS,
   DEFAULT_WATCH_LIMITS,
+  nextWatchReconnectAttempt,
   resolveWatchLimits,
   type WatchLimits,
+  watchReconnectDelayMs,
+  watchReconnectFilter,
 } from './watch/contracts.ts';
 
 export function createWatch(opts: WatchOptions): WatchService {
@@ -65,6 +69,8 @@ export function createWatch(opts: WatchOptions): WatchService {
     running: false,
     lagReconcileInFlight: null as Promise<void> | null,
     lagTimerArmed: false,
+    reconnectAttempt: 0,
+    lastSeq: null as number | null,
   };
   let closed = false;
 

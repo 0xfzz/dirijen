@@ -5,7 +5,7 @@
  * State: `caseId` selects one swarm scenario; `caseHolds` records the evaluated
  * result of the real recipe.
  * Actions: `checkSwarmCase`.
- * Bounds: 4 literal scenarios over 1..2 tasks/workers, fixed fake participant/
+ * Bounds: 5 literal scenarios over 1..2 tasks/workers, fixed fake participant/
  * state/journal/wait/run ports; `Date.now` pinned to 0.
  * Properties: creates an owned `swarm` run or attaches a coordinator; seeds
  * `swarm:task:<id>` entries when a state port exists; spawns `workerCount`
@@ -39,7 +39,8 @@ type CaseId =
   | 'owned_completed_with_claims'
   | 'attach_custom_match_failed_worker'
   | 'wait_then_settle'
-  | 'timeout_cleanup';
+  | 'timeout_cleanup'
+  | 'question_interrupt_cleanup';
 
 let caseId: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -66,7 +67,9 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   const withRuns = id !== 'attach_custom_match_failed_worker';
   const withState = id !== 'attach_custom_match_failed_worker';
   const tasks =
-    id === 'attach_custom_match_failed_worker' || id === 'timeout_cleanup'
+    id === 'attach_custom_match_failed_worker' ||
+    id === 'timeout_cleanup' ||
+    id === 'question_interrupt_cleanup'
       ? [{ id: 't1', description: 'Task one' }]
       : [
           { id: 't1', description: 'Task one' },
@@ -91,6 +94,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   let createCalls = 0;
   let createKind = '';
   let createTitle = '';
+  let createdDeadlineAt: number | null | undefined;
   let journalHeads = 0;
   let waitCalls = 0;
 
@@ -108,10 +112,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title: string;
+              readonly deadlineAt?: number | null;
             }) {
               createCalls += 1;
               createKind = createInput.kind;
               createTitle = createInput.title;
+              createdDeadlineAt = createInput.deadlineAt;
               return {
                 id: rootId as ParticipantId,
                 originSessionId: null,
@@ -215,7 +221,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         return {} as never;
       },
       async get() {
-        return null;
+        if (id !== 'question_interrupt_cleanup') return null;
+        return {
+          id: 'msg_q',
+          seq: 1,
+          from: 'agent:w1',
+          to: 'agent:run_sw',
+          kind: 'question',
+          status: 'pending',
+          body: 'Proceed?',
+          createdAt: 1,
+          resolvedAt: null,
+        } as never;
       },
       async inbox() {
         return [];
@@ -256,6 +273,23 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
           }
           return { settled: true, headSeq: journalHeads + 10, events: [], truncated: false };
         }
+        if (id === 'question_interrupt_cleanup') {
+          return {
+            settled: true,
+            headSeq: journalHeads + 1,
+            events: [
+              {
+                seq: journalHeads + 1,
+                type: 'message.question',
+                rootId,
+                subjectId: 'agent:w1',
+                data: { messageId: 'msg_q' },
+                ts: 1,
+              },
+            ],
+            truncated: false,
+          };
+        }
         if (id === 'attach_custom_match_failed_worker') {
           return { settled: true, headSeq: journalHeads, events: [], truncated: false };
         }
@@ -284,7 +318,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       createCalls !== 1 ||
       attachCalls !== 0 ||
       createKind !== 'swarm' ||
-      createTitle !== 'Swarm (2 tasks)'
+      createTitle !== 'Swarm (2 tasks)' ||
+      createdDeadlineAt !== 10_000
     ) {
       return false;
     }
@@ -294,6 +329,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     for (const spawnInput of spawnInputs) {
       if (spawnInput['role'] !== 'swarm-worker') return false;
       if (!String(spawnInput['brief']).includes('channel:swarm-board')) return false;
+      if (!String(spawnInput['brief']).includes('agent_state')) return false;
+      if (!String(spawnInput['brief']).includes('agent_channel')) return false;
       if (spawnInput['maxCostTier'] !== undefined) return false;
       const match = spawnInput['match'] as CatalogMatchInput | undefined;
       if (match === undefined || match.capabilities.length !== 1 || match.capabilities[0] !== 'work') {
@@ -339,6 +376,24 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (result.workers.some((w) => w.state !== 'completed')) return false;
     if (closed.length !== 1 || closed[0]?.state !== 'completed') return false;
     if (Object.keys(result.claims).length !== 0) return false;
+    return true;
+  }
+  if (id === 'question_interrupt_cleanup') {
+    if (!threw.includes("recipe wait interrupted by unanswered question 'msg_q'") || result !== null) {
+      return false;
+    }
+    if (createCalls !== 1 || createdDeadlineAt !== 10_000) return false;
+    if (waitCalls !== 1) return false;
+    if (
+      (waits[0]?.['interruptTypes'] as readonly string[] | undefined)?.join(',') !==
+      'message.question,attention.escalated'
+    ) {
+      return false;
+    }
+    if (canceled.length !== 1) return false;
+    if (canceled[0]?.id !== 'w1' || canceled[0]?.reason !== 'swarm_aborted' || canceled[0]?.cascade !== true)
+      return false;
+    if (closed.length !== 1 || closed[0]?.state !== 'failed') return false;
     return true;
   }
   if (threw !== 'swarm timed out waiting for workers' || result !== null) return false;

@@ -11,8 +11,8 @@
  * collapses repeated dots, trims boundary dashes/dots, and falls back to
  * `agent` when empty; the dispatch
  * envelope carries role+optional name, id/root, profile/model/cost/worktree
- * metadata only when present, the child cost-tier ceiling, CLI guidance, and
- * the full brief on its own section.
+ * metadata only when present, the child cost-tier ceiling, MCP-first tool guidance,
+ * a compact CLI fallback line, and the full brief on its own section.
  * Exclusions: actual session dispatch/queueing, brief text from callers,
  * Unicode normalization beyond `[a-z0-9._-]`.
  * @covers packages/coordination/src/participant/shared.ts
@@ -117,7 +117,10 @@ export const envelopeCarriesIdentityAndBrief = () => {
   const brief = 'Do the task.\nLine two.';
   const text = buildDispatchEnvelope(p, brief, 'standard');
   const lines = text.split('\n');
-  if (lines.length < 6) return false;
+  if (lines.length < 7) return false;
+  if (!text.includes('MCP tools: `agent_progress')) return false;
+  if (!text.includes('agent_report')) return false;
+  if (!text.includes('CLI fallback')) return false;
   if (!text.includes('id=p1 root=r1')) return false;
   if (!text.includes('Budget ceiling for child spawns (if allowed): maxCostTier=standard.')) return false;
   if (!text.endsWith('## Assigned Brief\nDo the task.\nLine two.')) return false;

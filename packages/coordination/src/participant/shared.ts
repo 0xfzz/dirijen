@@ -17,6 +17,11 @@ import type {
 } from '../types.ts';
 import type { WatchService } from '../watch.ts';
 
+export interface SessionActorLease {
+  readonly participant: Participant;
+  readonly token: string;
+}
+
 export interface ParticipantService extends ParticipantPort {
   promoteNextQueued(rootId: ParticipantId): Promise<void>;
   /**
@@ -29,6 +34,16 @@ export interface ParticipantService extends ParticipantPort {
     readonly name?: string;
     readonly allowWorkingSession?: boolean;
   }): Promise<Participant>;
+  /**
+   * Resolve the coordination actor for a session (existing attached participant
+   * or a fresh origin coordinator run) and return its own scoped lease token.
+   * The raw token is meant for in-process host dispatchers only.
+   */
+  resolveSessionActor(input: {
+    readonly sessionId: string;
+    readonly cwd?: string;
+    readonly allowWorkingSession?: boolean;
+  }): Promise<SessionActorLease>;
   rehydrateActiveTokens(): Promise<void>;
   launchOverrideForSession(sessionId: string): { env: Record<string, string> } | undefined;
   setEndpointResolver(fn: () => string | undefined): void;
@@ -72,7 +87,8 @@ export function buildDispatchEnvelope(participant: Participant, brief: string, m
 
   return [
     `[Dirijen Agent] role="${label}" id=${participant.id} root=${participant.rootId}${profilePart} model=${modelInfo}${costPart}${wsPart}`,
-    'CLI verbs: `dirijen agent progress "<msg>"` | `dirijen agent ask "<q>" --wait` | `dirijen agent inbox --unread` | `dirijen agent report --outcome succeeded|failed|blocked --summary "<res>"`',
+    'MCP tools: `agent_progress({body})` | `agent_ask({body, noWait?})` | `agent_inbox({status:["pending"]})` | `agent_send({to, body})` | `agent_reply({messageId, option?, answer?})` | `agent_report({outcome:"succeeded"|"failed"|"blocked", summary})`. Load full protocol with `skill_load({name:"dirijen-agent"})` or `agent_guide({})`.',
+    'CLI fallback (only when MCP tools are unavailable): `dirijen agent progress "<msg>"` | `dirijen agent ask "<q>" --wait` | `dirijen agent inbox --unread` | `dirijen agent report --outcome succeeded|failed|blocked --summary "<res>"`',
     `Budget ceiling for child spawns (if allowed): maxCostTier=${maxCostTier}.`,
     '',
     '## Assigned Brief',

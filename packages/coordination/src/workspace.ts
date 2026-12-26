@@ -56,7 +56,7 @@ export interface WorkspaceConfig {
   readonly branchPrefix: string;
   /** Branch/label prefix for readonly inspection worktrees. */
   readonly readonlyBranchPrefix: string;
-  /** Repo-relative seeded skill path copied into new worktrees, or null to disable seeding. */
+  /** Repo-relative seeded skill path copied into new worktrees, or null to disable seeding (default). */
   readonly seededSkillRel: string | null;
   readonly gitTimeoutMs: number;
   readonly gitMaxOutputBytes: number;
@@ -67,7 +67,7 @@ export interface WorkspaceConfig {
 
 export const COORD_BRANCH_PREFIX = 'dirijen/coord';
 export const COORD_READONLY_BRANCH_PREFIX = 'dirijen/readonly';
-export const DEFAULT_SEEDED_SKILL_REL = '.agents/skills/dirijen-agent/SKILL.md';
+export const DEFAULT_SEEDED_SKILL_REL: string | null = null;
 export const DEFAULT_WORKSPACE_SLUG_ATTEMPTS = 1000;
 export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = Object.freeze({
   metadataDir: WORKSPACE_DIR_NAME,
@@ -441,7 +441,7 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
         }
       }
 
-      // Seed untracked dirijen-agent skill into worktree so child harnesses can discover it.
+      // Optional legacy seeding; disabled by default because skills are injected in memory.
       let seededSkillPath: string | undefined;
       if (config.seededSkillRel !== null && config.seededSkillRel.trim() !== '') {
         const seedRel = config.seededSkillRel;

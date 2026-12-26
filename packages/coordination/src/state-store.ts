@@ -8,6 +8,8 @@
 
 import { errorMessage } from '@dirijen/protocol';
 import type { JournalService } from './journal.ts';
+import { validateRecipeStatePut } from './recipes/guidance.ts';
+import { assertRecipeStateDeleteAllowed, emitRecipeStepEvent } from './recipes/run-guardrails.ts';
 import type { CoordStore } from './store.ts';
 import {
   CoordError,
@@ -76,6 +78,20 @@ function serializeValue(value: unknown, limits: ResolvedStateLimits): string {
   return encoded;
 }
 
+function assertRecipeStatePut(store: CoordStore, rootId: ParticipantId, key: string, value: unknown): void {
+  const run = typeof store.getRun === 'function' ? store.getRun(rootId) : null;
+  const existingState = store.getStateEntry(rootId, key);
+  validateRecipeStatePut({
+    rootId,
+    key,
+    value,
+    ...(existingState !== null ? { existingValue: existingState.value } : {}),
+    ...(run?.meta !== undefined ? { runMeta: run.meta } : {}),
+    ...(run?.kind !== undefined ? { runKind: run.kind } : {}),
+    ...(run?.state !== undefined ? { runState: run.state } : {}),
+  });
+}
+
 export function createStateStore(opts: StateStoreOptions): StateStorePort {
   const { store, journal, hooks } = opts;
   const now = opts.now ?? (() => Date.now());
@@ -95,6 +111,7 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
     const validKey = assertValidKey(key, limits);
     const valueJson = serializeValue(value, limits);
     const normalizedValue = JSON.parse(valueJson) as unknown;
+    assertRecipeStatePut(store, rootId, validKey, normalizedValue);
     if (
       putOpts.expectedVersion !== undefined &&
       (!Number.isInteger(putOpts.expectedVersion) || putOpts.expectedVersion < 0)
@@ -145,50 +162,42 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
       type: 'state.updated',
       rootId,
       subjectId: validKey,
-      data: {
-        key: validKey,
-        version: outcome.entry.version,
-        updatedBy,
-      },
+      data: { key: validKey, version: outcome.entry.version, updatedBy },
     });
+    await emitRecipeStepEvent(journal, rootId, validKey, normalizedValue, outcome.entry.version);
     await hooks?.afterStateWrite?.({ entry: outcome.entry });
     return outcome.entry;
   };
 
-  const list: StateStorePort['list'] = async (rootId: ParticipantId, listOpts = {}) => {
-    return store.listStateEntries(rootId, listOpts);
-  };
-
+  const list: StateStorePort['list'] = async (rootId, listOpts = {}) =>
+    store.listStateEntries(rootId, listOpts);
   const del: StateStorePort['delete'] = async (rootId: ParticipantId, key: string, delOpts = {}) => {
     const validKey = assertValidKey(key, limits);
-    if (
-      delOpts.expectedVersion !== undefined &&
-      (!Number.isInteger(delOpts.expectedVersion) || delOpts.expectedVersion < 0)
-    ) {
+    assertRecipeStateDeleteAllowed(store, rootId, validKey);
+    const ev = delOpts.expectedVersion;
+    if (ev !== undefined && (!Number.isInteger(ev) || ev < 0)) {
       throw new CoordError('INVALID_STATE', 'expectedVersion must be a non-negative integer');
     }
     if (hooks?.beforeStateDelete !== undefined) {
-      const decision = await hooks.beforeStateDelete({
+      const d = await hooks.beforeStateDelete({
         rootId,
         key: validKey,
-        ...(delOpts.expectedVersion !== undefined ? { expectedVersion: delOpts.expectedVersion } : {}),
+        ...(ev !== undefined ? { expectedVersion: ev } : {}),
       });
-      if (decision?.cancel === true) {
-        throw new CoordError('UNAUTHORISED', decision.reason ?? 'state delete rejected by hook');
-      }
+      if (d?.cancel === true)
+        throw new CoordError('UNAUTHORISED', d.reason ?? 'state delete rejected by hook');
     }
-    const status = store.deleteStateEntry(rootId, validKey, delOpts.expectedVersion);
+    const status = store.deleteStateEntry(rootId, validKey, ev);
     if (status === 'conflict') {
       throw new CoordError(
         'VERSION_CONFLICT',
-        `state conflict deleting '${validKey}' with expectedVersion=${delOpts.expectedVersion}`,
+        `state conflict deleting '${validKey}' with expectedVersion=${ev}`,
       );
     }
     if (status === 'missing') {
       await hooks?.afterStateDelete?.({ rootId, key: validKey, deleted: false });
       return false;
     }
-
     const updatedBy = delOpts.updatedBy?.trim() || `agent:${rootId}`;
     await journal.append({
       type: 'state.deleted',

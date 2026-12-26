@@ -6,7 +6,18 @@
  * `Date.now()` is only the fallback clock adapter here, never in a recipe.
  */
 import { DEFAULT_RECIPE_TIMEOUTS } from '@dirijen/platform/timeouts';
-import type { CoordRunState, ParticipantId } from '../types.ts';
+import type { AttentionOutcome } from '@dirijen/protocol';
+import { COORD_ASK_EVENT_TYPES } from '../events.ts';
+import {
+  CoordError,
+  type CoordEvent,
+  type CoordMessage,
+  type CoordRunState,
+  type MessageId,
+  type ParticipantId,
+  type WaitInput,
+  type WaitResult,
+} from '../types.ts';
 import type { RecipePorts } from './types.ts';
 
 /** Recipe deadlines inherit the shared platform timeout policy defaults. */
@@ -122,5 +133,110 @@ export async function waitWithinDeadline<T extends { readonly settled: boolean }
   if (remainingMs <= 0) throw new Error(timeoutMessage);
   const result = await wait(remainingMs);
   if (!result.settled) throw new Error(timeoutMessage);
+  return result;
+}
+
+export interface RecipeAskHandlers {
+  readonly onQuestion?: (question: CoordMessage) => Promise<{ answer: string; detail?: string }>;
+  readonly onEscalation?: (escalation: CoordMessage) => Promise<AttentionOutcome | null>;
+}
+
+export interface RecipeWaitRequest {
+  readonly afterSeq: number;
+  readonly rootId: ParticipantId;
+  readonly types?: readonly string[];
+  readonly subjectId?: string;
+  readonly subjectIds?: readonly string[];
+  readonly mode?: WaitInput['mode'];
+}
+
+function unhandledAskError(event: CoordEvent, messageId: string | undefined): CoordError {
+  const isQuestion = event.type === 'message.question';
+  const label = isQuestion ? 'question' : 'escalation';
+  const target = messageId !== undefined ? ` '${messageId}'` : '';
+  return new CoordError(
+    'INVALID_STATE',
+    `recipe wait interrupted by unanswered ${label}${target}`,
+    isQuestion
+      ? 'Provide an onQuestion handler or answer the question before continuing the recipe.'
+      : 'Provide an onEscalation handler or resolve the escalation before continuing the recipe.',
+  );
+}
+
+async function handleRecipeAskEvent(
+  ports: RecipePorts,
+  event: CoordEvent,
+  handlers: RecipeAskHandlers,
+): Promise<void> {
+  const rawMessageId = event.data['messageId'];
+  const messageId =
+    typeof rawMessageId === 'string' && rawMessageId !== '' ? (rawMessageId as MessageId) : undefined;
+  if (messageId === undefined) throw unhandledAskError(event, undefined);
+  const message = await ports.mailbox.get(messageId);
+  if (message === null) throw unhandledAskError(event, messageId);
+  const pending = message.status === 'pending' || message.status === 'delivered';
+  if (!pending) return;
+
+  if (event.type === 'message.question') {
+    if (handlers.onQuestion === undefined) throw unhandledAskError(event, messageId);
+    const reply = await handlers.onQuestion(message);
+    try {
+      await ports.mailbox.reply(message.id, reply);
+    } catch (error) {
+      // First answer wins; a concurrent answer already resolved this question.
+      if (!(error instanceof CoordError) || error.code !== 'INVALID_STATE') throw error;
+    }
+    return;
+  }
+
+  if (handlers.onEscalation === undefined) throw unhandledAskError(event, messageId);
+  const outcome = await handlers.onEscalation(message);
+  if (outcome === null) return;
+  if (ports.attention === undefined) {
+    throw new CoordError(
+      'INVALID_STATE',
+      `cannot resolve escalation '${messageId}' without an attention port`,
+      'Provide ports.attention so recipe escalation handlers can resolve escalations.',
+    );
+  }
+  await ports.attention.resolve(message.id, outcome);
+}
+
+async function handleRecipeAskEvents(
+  ports: RecipePorts,
+  events: readonly CoordEvent[],
+  handlers: RecipeAskHandlers,
+): Promise<void> {
+  for (const event of events) {
+    if (event.type !== 'message.question' && event.type !== 'attention.escalated') continue;
+    await handleRecipeAskEvent(ports, event, handlers);
+  }
+}
+
+/**
+ * Recipe wait wrapper: always interrupts on ask escalation, fails fast on
+ * unhandled asks, and delegates configured handlers before returning the wait
+ * result so callers can advance their journal cursor deterministically.
+ */
+export async function waitForRecipeEvent(
+  ports: RecipePorts,
+  deadline: RecipeDeadline,
+  timeoutMessage: string,
+  request: RecipeWaitRequest,
+  handlers: RecipeAskHandlers = {},
+): Promise<WaitResult> {
+  const result = await waitWithinDeadline(deadline, timeoutMessage, (timeoutMs) =>
+    ports.wait.wait({
+      afterSeq: request.afterSeq,
+      rootId: request.rootId,
+      ...(request.types !== undefined ? { types: request.types } : {}),
+      ...(request.subjectId !== undefined ? { subjectId: request.subjectId } : {}),
+      ...(request.subjectIds !== undefined ? { subjectIds: request.subjectIds } : {}),
+      ...(request.mode !== undefined ? { mode: request.mode } : {}),
+      interruptTypes: COORD_ASK_EVENT_TYPES,
+      timeoutMs,
+    }),
+  );
+  await handleRecipeAskEvents(ports, result.events, handlers);
   return result;
 }

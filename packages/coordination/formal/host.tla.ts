@@ -15,21 +15,29 @@
  * State: `phase` (`none|active|closed`), `descriptorPid` (0 absent, 1 own,
  * 2 other host), `tokenState` (`none|empty|valid`), `idleEnabled`,
  * `connections` 0..1, `activeParticipants` 0..1, `pendingAsks` 0..1,
- * `idleFired`, `tokenResult` (`none|ok|unauthorised`).
- * Actions: `start`, `setConnections`, `setActiveParticipants`,
+ * `idleFired`, `tokenResult` (`none|ok|unauthorised`), `requesterMode`
+ * (`web|daemon`), `lockState` (`none|own|foreign_live|foreign_dead|corrupt`),
+ * `startOutcome` (`none|started|recovered|reuse_existing|stop_existing`).
+ * Actions: `configureRequesterMode`, `seedLiveLock`, `seedDeadLock`,
+ * `seedCorruptLock`, `start`, `setConnections`, `setActiveParticipants`,
  * `setPendingAsks`, `externalTakeover`, `writeEmptyToken`, `triggerIdleCheck`,
  * `readRequiredToken`, `close`.
  * Bounds: one host (pid 1) and one competing host (pid 2); binary connection/
- * participant/ask counts; one idle callback.
+ * participant/ask counts; one idle callback; binary requester mode and five
+ * lock states.
  * Properties: missing/empty token returns UNAUTHORISED while a valid token
  * returns ok; idle fires only when enabled and all three idle conditions are
  * zero in the prior state; disabled/closed/busy checks never fire; owned close
  * removes descriptor and token; takeover-owned files are left untouched; close
- * is idempotent; own descriptor/token are consistent with phase.
+ * is idempotent; own descriptor/token are consistent with phase; a live lock
+ * or live descriptor is never clobbered (daemon reuses, web fails closed);
+ * stale/corrupt locks recover to own-lock active host; active host owns lock;
+ * close releases the lock.
  * Exclusions: real fs chmod/mkdir/atomic writes/unlink errors, socket path
  * hashing and Node's Unix-socket auto-unlink, pid liveness `process.kill`,
- * descriptor JSON parse errors, server socket connection lifecycle, idle
- * reschedule timer/fiber interruption (Effect clock), console warnings.
+ * descriptor JSON parse errors, server socket connection lifecycle, ping
+ * RPC transport timing, lock wait/retry timers, idle reschedule timer/fiber
+ * interruption (Effect clock), console warnings.
  * @covers packages/coordination/src/host.ts
  */
 type Phase = 'none' | 'active' | 'closed';
@@ -45,12 +53,55 @@ let activeParticipants: 0 | 1 = 0;
 let pendingAsks: 0 | 1 = 0;
 let idleFired = false;
 let tokenResult: TokenResult = 'none';
+let requesterMode: 'web' | 'daemon' = 'daemon';
+let lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt' = 'none';
+let startOutcome: 'none' | 'started' | 'recovered' | 'reuse_existing' | 'stop_existing' = 'none';
+
+export const configureRequesterMode = (mode: 'web' | 'daemon') => {
+  if (phase !== 'none' || lockState !== 'none' || startOutcome !== 'none') return;
+  requesterMode = mode;
+};
+
+export const seedLiveLock = () => {
+  if (phase !== 'none' || lockState !== 'none' || startOutcome !== 'none') return;
+  lockState = 'foreign_live';
+  descriptorPid = 2;
+  tokenState = 'valid';
+  tokenResult = 'none';
+};
+
+export const seedDeadLock = () => {
+  if (phase !== 'none' || lockState !== 'none' || startOutcome !== 'none') return;
+  lockState = 'foreign_dead';
+  descriptorPid = 2;
+  tokenState = 'valid';
+  tokenResult = 'none';
+};
+
+export const seedCorruptLock = () => {
+  if (phase !== 'none' || lockState !== 'none' || startOutcome !== 'none') return;
+  lockState = 'corrupt';
+  descriptorPid = 0;
+  tokenState = 'none';
+  tokenResult = 'none';
+};
 
 export const start = (enableIdle: boolean) => {
-  if (phase !== 'none') return;
+  if (phase !== 'none' || startOutcome !== 'none') return;
+  if (lockState === 'foreign_live' || (lockState === 'none' && descriptorPid === 2)) {
+    if (requesterMode === 'daemon') {
+      startOutcome = 'reuse_existing';
+    } else {
+      startOutcome = 'stop_existing';
+    }
+    return;
+  }
+  const recovered = lockState === 'foreign_dead' || lockState === 'corrupt';
+  lockState = 'own';
   phase = 'active';
   descriptorPid = 1;
   tokenState = 'valid';
+  startOutcome = recovered ? 'recovered' : 'started';
   idleEnabled = enableIdle;
   connections = 0;
   activeParticipants = 0;
@@ -105,6 +156,8 @@ export const readRequiredToken = () => {
 export const close = () => {
   if (phase !== 'active') return;
   phase = 'closed';
+  startOutcome = 'none';
+  if (lockState === 'own') lockState = 'none';
   const owned = descriptorPid === 1;
   if (owned) {
     descriptorPid = 0;
@@ -142,7 +195,52 @@ export const closedFilesRespectOwnership = () =>
   (descriptorPid === 2 && tokenState === 'valid') ||
   (descriptorPid === 0 && tokenState === 'none');
 
-export const closeIsIdempotent = () => phase !== 'none' || (descriptorPid === 0 && tokenState === 'none');
+export const closeIsIdempotent = () =>
+  phase !== 'none' ||
+  lockState === 'foreign_live' ||
+  lockState === 'foreign_dead' ||
+  (descriptorPid === 0 && tokenState === 'none');
 
 export const activeHostOwnsDescriptor = () =>
   phase !== 'active' || descriptorPid === 1 || descriptorPid === 2;
+
+export const activeHostOwnsLock = () => phase !== 'active' || lockState === 'own';
+
+export const closeReleasesOwnLock = () => phase !== 'closed' || lockState === 'none';
+
+export const liveLockNeverClobbered = () =>
+  lockState !== 'foreign_live' || (phase === 'none' && descriptorPid === 2 && tokenState === 'valid');
+
+/** @always */
+export const liveLockConflictMatchesMode = (before: {
+  lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt';
+}) => {
+  if (before.lockState !== 'foreign_live') return true;
+  if (startOutcome === 'none') return true;
+  if (requesterMode === 'daemon') return startOutcome === 'reuse_existing';
+  return startOutcome === 'stop_existing';
+};
+
+/** @always */
+export const staleLockRecoversToOwnedHost = (before: {
+  lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt';
+}) => {
+  if (startOutcome !== 'recovered') return true;
+  if (before.lockState === 'foreign_dead' || before.lockState === 'corrupt') {
+    return phase === 'active' && lockState === 'own' && descriptorPid === 1 && tokenState === 'valid';
+  }
+  return true;
+};
+
+export const webNeverStartsAgainstLiveLock = () => !(lockState === 'foreign_live' && phase === 'active');
+
+export const conflictOutcomePolicyMatchesMode = () =>
+  startOutcome === 'none' ||
+  startOutcome === 'started' ||
+  startOutcome === 'recovered' ||
+  (startOutcome === 'reuse_existing'
+    ? requesterMode === 'daemon' && phase === 'none' && lockState === 'foreign_live'
+    : requesterMode === 'web' && phase === 'none' && lockState === 'foreign_live');
+
+export const recoveredHostIsOwned = () =>
+  startOutcome !== 'recovered' || (phase === 'active' && lockState === 'own');

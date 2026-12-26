@@ -35,8 +35,22 @@ export interface CoordinationFsPort {
   chmodSync(path: string, mode: number): void;
   renameSync(oldPath: string, newPath: string): void;
   unlinkSync(path: string): void;
+  /**
+   * Atomically create `path` with owner-only permissions and `contents`.
+   * Returns false when the file already exists (O_CREAT|O_EXCL semantics).
+   */
+  createExclusiveSync?(path: string, contents: string): boolean;
   readJsonFileSync(path: string): unknown;
   writeJsonAtomic(path: string, value: unknown): Promise<void>;
+}
+
+function parentDirectory(path: string): string {
+  const normalized = path.replace(/[\\/]+$/, '');
+  const separator = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+  if (separator < 0) return '.';
+  if (separator === 0) return normalized.slice(0, 1);
+  const prefix = normalized.slice(0, separator);
+  return /^[A-Za-z]:$/.test(prefix) ? `${prefix}\\` : prefix;
 }
 
 export const defaultCoordinationFs: CoordinationFsPort = {
@@ -66,6 +80,19 @@ export const defaultCoordinationFs: CoordinationFsPort = {
   chmodSync: (path, mode) => chmodSync(path, mode),
   renameSync: (oldPath, newPath) => renameSync(oldPath, newPath),
   unlinkSync: (path) => unlinkSync(path),
+  createExclusiveSync: (path, contents) => {
+    mkdirSync(parentDirectory(path), { recursive: true, mode: 0o700 });
+    const options = { encoding: 'utf8' as const, mode: 0o600, flag: 'wx' as const };
+    try {
+      writeFileSync(path, contents, options);
+      return true;
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'EEXIST') {
+        return false;
+      }
+      throw error;
+    }
+  },
   readJsonFileSync: (path) => readJsonFileSync(path),
   writeJsonAtomic: (path, value) => writeJsonAtomic(path, value),
 };

@@ -14,9 +14,12 @@ export {
 } from './pair-review.ts';
 export {
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   type RecipeDeadline,
   type RecipeDeadlineInput,
+  type RecipeWaitRequest,
   resolveRecipeDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 export { runBlackboardSwarm, type SwarmInput, type SwarmResult, type SwarmTask } from './swarm.ts';
 export type { RecipePorts } from './types.ts';

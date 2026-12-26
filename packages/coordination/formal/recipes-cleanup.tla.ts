@@ -7,7 +7,7 @@
  * State: `caseId` selects one cleanup scenario; `caseHolds` records the
  * evaluated outcome of the real async cleanup function.
  * Actions: `checkCleanupCase`.
- * Bounds: 5 literal scenarios over <=2 participants and one optional run.
+ * Bounds: 6 literal scenarios over <=2 participants and one optional run.
  * Properties: only non-terminal freshly-fetched participants are cancelled,
  * with `cascade: true` and the supplied reason; lookup failures fall back to
  * the supplied participant snapshot; `null` lookups and terminal states are
@@ -28,7 +28,8 @@ type CaseId =
   | 'terminal_and_null_skipped'
   | 'lookup_cancel_and_close_failures_are_best_effort'
   | 'missing_runs_port'
-  | 'no_participants';
+  | 'no_participants'
+  | 'sync_throw_failures_are_best_effort';
 
 let caseId: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -64,27 +65,35 @@ const makePorts = (
     readonly cancelFailsFor?: string;
     readonly closeFails?: boolean;
     readonly withRuns?: boolean;
+    readonly syncThrow?: boolean;
   } = {},
 ): { readonly ports: RecipePorts; readonly rec: Recorder } => {
   const rec: Recorder = { canceled: [], reasons: [], cascades: [], closed: [], closeStates: [] };
+  const getFn = opts.get ?? (async (id: ParticipantId) => participant(id, 'running'));
   const participants = {
-    get: opts.get ?? (async (id: ParticipantId) => participant(id, 'running')),
-    async cancel(id: ParticipantId, reason?: string, cancelOpts?: { readonly cascade?: boolean }) {
-      if (opts.cancelFailsFor === id) throw new Error('cancel failed');
+    get: (id: ParticipantId) => {
+      if (opts.syncThrow === true) throw new Error('sync lookup failed');
+      return getFn(id);
+    },
+    cancel: (id: ParticipantId, reason?: string, cancelOpts?: { readonly cascade?: boolean }) => {
+      if (opts.syncThrow === true) throw new Error('sync cancel failed');
+      if (opts.cancelFailsFor === id) return Promise.reject(new Error('cancel failed'));
       rec.canceled.push(id);
       rec.reasons.push(reason ?? '');
       rec.cascades.push(cancelOpts?.cascade === true);
+      return Promise.resolve();
     },
   };
   const runs =
     opts.withRuns === false
       ? undefined
       : {
-          async close(id: ParticipantId, state?: string) {
-            if (opts.closeFails === true) throw new Error('close failed');
+          close: (id: ParticipantId, state?: string) => {
+            if (opts.syncThrow === true) throw new Error('sync close failed');
+            if (opts.closeFails === true) return Promise.reject(new Error('close failed'));
             rec.closed.push(id);
             rec.closeStates.push(state ?? '');
-            return {} as never;
+            return Promise.resolve({} as never);
           },
         };
   return { ports: { participants, runs } as unknown as RecipePorts, rec };
@@ -158,6 +167,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const { ports, rec } = makePorts({ withRuns: false, get: async () => p1 });
     await cleanupRecipeFailure(ports, 'r1' as ParticipantId, [p1], 'reason');
     return rec.canceled.length === 1 && rec.closed.length === 0;
+  }
+  if (id === 'sync_throw_failures_are_best_effort') {
+    const p1 = participant('p1', 'running');
+    const p2 = participant('p2', 'running');
+    const { ports, rec } = makePorts({ syncThrow: true });
+    let threw = false;
+    try {
+      await cleanupRecipeFailure(ports, 'r1' as ParticipantId, [p1, p2], 'sync_throw');
+    } catch {
+      threw = true;
+    }
+    return !threw && rec.canceled.length === 0 && rec.closed.length === 0;
   }
   const { ports, rec } = makePorts();
   await cleanupRecipeFailure(ports, undefined, [], 'reason');

@@ -54,7 +54,7 @@ test('coordination consumes platform state-root and env-contract constants', () 
   assert.equal(DEFAULT_WORKSPACE_CONFIG.metadataDir, WORKSPACE_DIR_NAME);
   assert.equal(COORD_BRANCH_PREFIX, 'dirijen/coord');
   assert.equal(COORD_READONLY_BRANCH_PREFIX, 'dirijen/readonly');
-  assert.equal(DEFAULT_SEEDED_SKILL_REL, '.agents/skills/dirijen-agent/SKILL.md');
+  assert.equal(DEFAULT_SEEDED_SKILL_REL, null);
   assert.equal(DEFAULT_MAX_NAME_ATTEMPTS, 1000);
 });
 

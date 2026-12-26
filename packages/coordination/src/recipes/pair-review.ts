@@ -3,17 +3,18 @@ import type { CostTier, IntegrateStrategy, Participant } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
-  createRecipeDeadline,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
+  resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
 export const DEFAULT_PAIR_REVIEW_PATCH_CHARS = 4_000;
 
-export interface PairReviewInput {
+export interface PairReviewInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly task: string;
   readonly maxCostTier?: CostTier;
@@ -36,18 +37,21 @@ export interface PairReviewResult {
 
 export async function runPairReview(ports: RecipePorts, input: PairReviewInput): Promise<PairReviewResult> {
   const now = recipeNow(input);
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.pairReview);
   const { ownedRunId: runId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'pair-review',
     title: input.task.slice(0, 120),
+    deadlineAt: deadline.deadlineAt,
     attachFallback: false,
   });
   const maxRounds = Math.max(1, input.maxRounds ?? 1);
-  const timeoutMs = input.timeoutMs ?? RECIPE_DEFAULT_TIMEOUTS.pairReview;
   const patchMaxChars = Math.max(0, Math.floor(input.patchMaxChars ?? DEFAULT_PAIR_REVIEW_PATCH_CHARS));
   const spawned: Participant[] = [];
 
   try {
+    // Capture journal head before spawning so early asks during spawn are never skipped.
+    let cursor = await ports.journal.head();
     let coder = await ports.participants.spawn({
       match: {
         capabilities: ['implement'],
@@ -64,18 +68,19 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
     spawned.push(coder);
 
     const waitUntilTerminal = async (subject: Participant, label: string): Promise<Participant> => {
-      let cursor = await ports.journal.head();
-      const deadline = createRecipeDeadline(now, timeoutMs, input.deadlineAt);
       for (;;) {
         const current = await ports.participants.get(subject.id);
         if (current && isTerminalParticipantState(current.state)) return current;
-        const res = await waitWithinDeadline(deadline, `pair-review ${label} timed out`, (remaining) =>
-          ports.wait.wait({
+        const res = await waitForRecipeEvent(
+          ports,
+          deadline,
+          `pair-review ${label} timed out`,
+          {
             afterSeq: cursor,
             rootId: subject.rootId,
             subjectId: subject.id,
-            timeoutMs: remaining,
-          }),
+          },
+          input,
         );
         cursor = res.headSeq;
       }
@@ -110,8 +115,8 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
         ...(coder.workspace ? { workspaceMode: 'readonly', fromParticipantId: coder.id } : {}),
         brief: [
           `Review implementation (Round ${round}/${maxRounds}) by ${coder.address}.`,
-          `You have sibling diff access: \`dirijen agent diff ${coder.id}\`.`,
-          `Store verdict in run state: \`dirijen agent state put pair:verdict:round-${round} --value '{"approved":true,"notes":"..."}'\`.`,
+          `You have sibling diff access: MCP \`agent_diff({ participantId: "${coder.id}" })\` (CLI fallback: \`dirijen agent diff ${coder.id}\`).`,
+          `Store verdict in run state: MCP \`agent_state({ action: "put", key: "pair:verdict:round-${round}", value: {"approved":true,"notes":"..."} })\` (CLI fallback: \`dirijen agent state put pair:verdict:round-${round} --value '{"approved":true,"notes":"..."}'\`).`,
           diffResult.stat ? `Diff stat:\n${diffResult.stat}` : '',
           diffResult.patch ? `Patch:\n${diffResult.patch.slice(0, patchMaxChars)}` : '',
         ]

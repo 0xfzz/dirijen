@@ -2,6 +2,7 @@
  * Declarative broker method registry and request dispatch.
  */
 import { errorMessage } from '@dirijen/protocol';
+import { RecipeGuidanceError } from '../recipes/guidance.ts';
 import type { CoordService } from '../service.ts';
 import { CoordError } from '../types.ts';
 import { COORD_CORE_METHODS } from './dispatch-core-methods.ts';
@@ -107,6 +108,21 @@ export const DEFAULT_METHOD_REGISTRY = new MethodRegistry();
 /** Built-in method table snapshot kept for backward compatibility. */
 export const COORD_METHODS: Readonly<Record<string, CoordMethodDef>> = DEFAULT_METHOD_REGISTRY.toRecord();
 
+function coordErrorFrame(id: string, error: CoordError): CoordResponseFrame {
+  if (!(error instanceof RecipeGuidanceError)) {
+    return { id, kind: 'err', code: error.code, message: error.message };
+  }
+  return {
+    id,
+    kind: 'err',
+    code: error.code,
+    message: error.message,
+    ...(error.nextStep !== undefined ? { nextStep: error.nextStep } : {}),
+    ...(error.requiredTool !== undefined ? { requiredTool: error.requiredTool } : {}),
+    ...(error.skillUri !== undefined ? { skillUri: error.skillUri } : {}),
+  };
+}
+
 export async function dispatchCoordRequest(
   service: CoordService,
   frame: CoordRequestFrame,
@@ -142,9 +158,7 @@ export async function dispatchCoordRequest(
     });
     return { id: frame.id, kind: 'ok', result };
   } catch (error) {
-    if (error instanceof CoordError) {
-      return { id: frame.id, kind: 'err', code: error.code, message: error.message };
-    }
+    if (error instanceof CoordError) return coordErrorFrame(frame.id, error);
     const message = errorMessage(error);
     return { id: frame.id, kind: 'err', code: 'INVALID_STATE', message };
   }

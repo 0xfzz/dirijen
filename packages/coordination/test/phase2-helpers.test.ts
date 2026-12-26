@@ -30,6 +30,7 @@ import {
   createRecipeDeadline,
   RECIPE_DEFAULT_TIMEOUTS,
   recipeNow,
+  waitForRecipeEvent,
   waitWithinDeadline,
 } from '../src/recipes/run-context.ts';
 
@@ -564,6 +565,41 @@ test('participant service injects base env and cwd into spawned children', async
     assert.equal(env[AGENT_ENV_KEYS.root], spawned.rootId);
     assert.ok(env[AGENT_ENV_KEYS.token]?.startsWith('drj_agent_'));
     assert.equal(launches[0]?.cwd, '/injected/cwd');
+  } finally {
+    await service.close();
+  }
+});
+
+test('recipe wait helper standardizes ask interrupt types and deadline budget', async () => {
+  const service = createCoordService({ path: ':memory:' });
+  try {
+    const captured: { value: import('../src/types.ts').WaitInput | null } = { value: null };
+    const rootId = 'p_root_wait' as ParticipantId;
+    const ports: RecipePorts = {
+      participants: service.participants,
+      catalog: service.catalog,
+      mailbox: service.mailbox,
+      journal: service.journal,
+      wait: {
+        wait: async (input) => {
+          captured.value = input;
+          return { settled: true, headSeq: 1, events: [], truncated: false };
+        },
+      },
+    };
+    const deadline = createRecipeDeadline(() => 100, 50);
+    const result = await waitForRecipeEvent(
+      ports,
+      deadline,
+      'wait timed out',
+      { afterSeq: 0, rootId, types: ['participant.settled'] },
+      {},
+    );
+    assert.equal(result.settled, true);
+    assert.equal(captured.value?.timeoutMs, 50);
+    assert.equal(captured.value?.afterSeq, 0);
+    assert.equal(captured.value?.rootId, rootId);
+    assert.deepEqual(captured.value?.interruptTypes, ['message.question', 'attention.escalated']);
   } finally {
     await service.close();
   }

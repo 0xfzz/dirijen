@@ -13,7 +13,12 @@ import { Cause, Effect, Exit, Option, Scope } from 'effect';
 import { TestClock } from 'effect/testing';
 import { coordCallEffect, createCoordClient } from '../src/broker.ts';
 import { GitSpawnError, gitFailureToCoordError } from '../src/errors.ts';
-import { startCoordHost } from '../src/host.ts';
+import {
+  CoordHostConflictError,
+  coordHostLockPath,
+  readCoordHostLockOwner,
+  startCoordHost,
+} from '../src/host.ts';
 import { participantAddress } from '../src/ids.ts';
 import { createParentWake } from '../src/parent-wake.ts';
 import { coordDbPath, createCoordService } from '../src/service.ts';
@@ -360,4 +365,47 @@ test('closing the coord host cancels an in-flight broker wait without hanging', 
     await host.close();
     await service.close();
   }
+});
+
+test('coord host startup elects a single writer for a stateDir under concurrent starts', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'coord-host-election-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const stateDir = join(dir, 'state');
+  const serviceA = createCoordService({ path: ':memory:', stateDir, cwd: dir });
+  const serviceB = createCoordService({ path: ':memory:', stateDir, cwd: dir });
+  t.after(async () => {
+    await serviceA.close();
+    await serviceB.close();
+  });
+
+  const outcomes = await Promise.allSettled([
+    startCoordHost({ service: serviceA, stateDir, mode: 'daemon', cwd: dir }),
+    startCoordHost({ service: serviceB, stateDir, mode: 'daemon', cwd: dir }),
+  ]);
+  const winners = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+  const losers = outcomes.filter((outcome) => outcome.status === 'rejected');
+  assert.equal(winners.length, 1);
+  assert.equal(losers.length, 1);
+  const loser = losers[0];
+  assert.equal(loser?.status, 'rejected');
+  if (loser?.status === 'rejected') {
+    assert.ok(loser.reason instanceof CoordHostConflictError);
+    assert.equal(loser.reason.action, 'reuse_existing_host');
+    assert.equal(loser.reason.policy, 'reuse_existing');
+    assert.equal(loser.reason.reason, 'live_host');
+  }
+  const winner = winners[0];
+  assert.equal(winner?.status, 'fulfilled');
+  if (winner?.status === 'fulfilled') {
+    assert.equal(readCoordHostLockOwner(stateDir)?.pid, process.pid);
+    assert.equal(readCoordHostLockOwner(stateDir)?.token !== '', true);
+    await winner.value.close();
+  }
+  assert.equal(readCoordHostLockOwner(stateDir), null);
+  await assert.rejects(
+    () => import('node:fs/promises').then(({ stat }) => stat(coordHostLockPath(stateDir))),
+    {
+      code: 'ENOENT',
+    },
+  );
 });

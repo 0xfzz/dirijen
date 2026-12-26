@@ -8,7 +8,7 @@
  * State: `caseId` selects one council scenario; `caseHolds` records the
  * evaluated result of the real recipe.
  * Actions: `checkCouncilCase`.
- * Bounds: 5 literal scenarios over <=2 peers, 1..2 rounds (default 2), fixed
+ * Bounds: 6 literal scenarios over <=2 peers, 1..2 rounds (default 2), fixed
  * fake catalog/mailbox/journal/state ports.
  * Properties: council creates its own run when a run port exists or attaches a
  * coordinator otherwise; selects peerCount distinct catalog profiles by
@@ -19,8 +19,10 @@
  * state with the channel message count when a state port exists; optionally
  * cancels non-terminal peers and closes an owned run `completed`; failed spawn
  * or timed-out wait triggers cleanup cancelling active peers with cascade and
- * closing an owned run `failed`; returns the final peer list with thread/channel
- * shapes.
+ * closing an owned run `failed`; wait requests always carry
+ * `interruptTypes: COORD_ASK_EVENT_TYPES`, an unanswered question during a wait
+ * fails fast and cleans up, and owned runs receive the resolved `deadlineAt`;
+ * returns the final peer list with thread/channel shapes.
  * Exclusions: real catalog ranking/store, participant spawn/prompt runtime,
  * journal wait timing, Date.now wall-clock values, error text beyond scenario
  * message propagation, real channel mailbox contents.
@@ -39,6 +41,7 @@ import type {
   Participant,
   ParticipantId,
   ResolvedCatalogEntry,
+  WaitInput,
 } from '../src/types.ts';
 
 type CaseId =
@@ -46,7 +49,8 @@ type CaseId =
   | 'owned_run_settle_peers'
   | 'spawn_error_cleanup'
   | 'round_timeout_cleanup'
-  | 'round_peer_failure_cleanup';
+  | 'round_peer_failure_cleanup'
+  | 'question_interrupt_cleanup';
 
 let caseId: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -78,8 +82,8 @@ const participant = (
 
 const evaluate = async (id: CaseId): Promise<boolean> => {
   const withRuns = id !== 'attach_two_rounds_state';
-  const peerCount = id === 'owned_run_settle_peers' ? 1 : 2;
-  const rounds = id === 'owned_run_settle_peers' ? 1 : undefined;
+  const peerCount = id === 'owned_run_settle_peers' || id === 'question_interrupt_cleanup' ? 1 : 2;
+  const rounds = id === 'owned_run_settle_peers' || id === 'question_interrupt_cleanup' ? 1 : undefined;
   const settle = id === 'owned_run_settle_peers';
   const maxCostTier: 'economy' | undefined = id === 'owned_run_settle_peers' ? 'economy' : undefined;
 
@@ -106,6 +110,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   let createCalls = 0;
   let journalHeads = 0;
   let recommendCalls = 0;
+  let createdDeadlineAt: number | null | undefined;
+  const waits: Array<WaitInput> = [];
 
   const ports = {
     ...(withRuns
@@ -115,8 +121,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title: string;
+              readonly deadlineAt?: number | null;
             }) {
               createCalls += 1;
+              createdDeadlineAt = createInput.deadlineAt;
               if (createInput.kind !== 'council') throw new Error('wrong run kind');
               return {
                 id: rootId as ParticipantId,
@@ -201,7 +209,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
           );
           return;
         }
-        if (id !== 'round_timeout_cleanup') {
+        if (id !== 'round_timeout_cleanup' && id !== 'question_interrupt_cleanup') {
           peers.set(pid, { ...current, state: 'waiting', turnCount: current.turnCount + 1 });
         }
       },
@@ -225,7 +233,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     },
     mailbox: {
       async inbox() {
-        return [{ id: 'm1' }, { id: 'm2' }] as unknown as CoordMessage[];
+        return [{ id: 'm1' }, { id: 'm2' }] as CoordMessage[];
       },
       async send() {
         return {} as CoordMessage;
@@ -234,7 +242,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         return {} as CoordMessage;
       },
       async get() {
-        return null;
+        if (id !== 'question_interrupt_cleanup') return null;
+        return {
+          id: 'msg_q',
+          seq: 1,
+          from: 'agent:p1',
+          to: 'agent:root',
+          kind: 'question',
+          status: 'pending',
+          body: 'Proceed?',
+          createdAt: 1,
+          resolvedAt: null,
+        } as CoordMessage;
       },
       async ack() {
         return 0;
@@ -258,8 +277,20 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       async wait() {
         return {
           settled: id !== 'round_timeout_cleanup',
-          headSeq: 1,
-          events: [],
+          headSeq: id === 'question_interrupt_cleanup' ? 5 : 1,
+          events:
+            id === 'question_interrupt_cleanup'
+              ? [
+                  {
+                    seq: 5,
+                    type: 'message.question',
+                    rootId,
+                    subjectId: 'agent:p1',
+                    data: { messageId: 'msg_q' },
+                    ts: 1,
+                  },
+                ]
+              : [],
           truncated: false,
         };
       },
@@ -268,11 +299,24 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       },
     },
     wait: {
-      async wait() {
+      async wait(waitInput?: WaitInput) {
+        if (waitInput !== undefined) waits.push(waitInput);
         return {
           settled: id !== 'round_timeout_cleanup',
-          headSeq: 1,
-          events: [],
+          headSeq: id === 'question_interrupt_cleanup' ? 5 : 1,
+          events:
+            id === 'question_interrupt_cleanup'
+              ? [
+                  {
+                    seq: 5,
+                    type: 'message.question',
+                    rootId,
+                    subjectId: 'agent:p1',
+                    data: { messageId: 'msg_q' },
+                    ts: 1,
+                  },
+                ]
+              : [],
           truncated: false,
         };
       },
@@ -302,6 +346,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       if (spawnInput['role'] === undefined || !String(spawnInput['role']).startsWith('council-peer-'))
         return false;
       if (!String(spawnInput['brief']).includes('Council topic: API design')) return false;
+      if (!String(spawnInput['brief']).includes('agent_channel')) return false;
     }
     if (recommendMatches.length !== 2) return false;
     if (recommendMatches[0]?.maxCostTier !== 'standard') return false;
@@ -310,6 +355,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (ex1.length !== 1 || ex1[0] !== 'profile-1') return false;
     if (prompts.length !== 4) return false;
     if (!prompts[0]?.text.includes('Round 1/2')) return false;
+    if (!prompts[0]?.text.includes('agent_channel')) return false;
     if (!prompts[2]?.text.includes('Round 2/2')) return false;
     if (journalHeads !== 2) return false;
     if (statePuts.length !== 2) return false;
@@ -323,6 +369,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'owned_run_settle_peers') {
     if (threw !== '' || result === null) return false;
     if (createCalls !== 1 || attachCalls !== 0) return false;
+    if (createdDeadlineAt !== 10_000) return false;
     if (result.rootId !== rootId) return false;
     if (spawnInputs.length !== 1) return false;
     if (spawnInputs[0]?.['maxCostTier'] !== 'economy') return false;
@@ -363,6 +410,32 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (prompts.length !== 2) return false;
     if (canceled.length !== 1 || canceled[0]?.id !== 'p1') return false;
     if (canceled.some((c) => c.reason !== 'council_aborted' || c.cascade !== true)) return false;
+    if (closed.length !== 1 || closed[0]?.state !== 'failed') return false;
+    return true;
+  }
+  if (id === 'question_interrupt_cleanup') {
+    if (!threw.includes("recipe wait interrupted by unanswered question 'msg_q'") || result !== null) {
+      return false;
+    }
+    if (createCalls !== 1 || createdDeadlineAt !== 10_000) return false;
+    if (spawned.length !== 1) return false;
+    if (waits.length !== 1) return false;
+    const interruptTypes = waits[0]?.interruptTypes ?? [];
+    if (
+      interruptTypes.length !== 2 ||
+      interruptTypes[0] !== 'message.question' ||
+      interruptTypes[1] !== 'attention.escalated'
+    ) {
+      return false;
+    }
+    if (canceled.length !== 1) return false;
+    if (
+      canceled[0]?.id !== 'p1' ||
+      canceled[0]?.reason !== 'council_aborted' ||
+      canceled[0]?.cascade !== true
+    ) {
+      return false;
+    }
     if (closed.length !== 1 || closed[0]?.state !== 'failed') return false;
     return true;
   }

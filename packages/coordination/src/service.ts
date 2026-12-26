@@ -15,7 +15,7 @@ import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import { createMailbox } from './mailbox.ts';
 import { buildCoordMessageWakePrompt, createParentWake, type ParentWakeOptions } from './parent-wake.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
-import { createParticipantService, type ParticipantService } from './participant.ts';
+import { createParticipantService, type ParticipantService, type SessionActorLease } from './participant.ts';
 import { isRootCoordinator, isTerminalParticipantState } from './participant-fsm.ts';
 import { createRunService } from './runs.ts';
 import { createStateStore, type StateStoreOptions } from './state-store.ts';
@@ -62,6 +62,14 @@ export interface CoordService {
     /** Allow attaching a parent session that is mid-turn (direct CLI spawn). */
     readonly allowWorkingSession?: boolean;
   }): Promise<Participant>;
+  /**
+   * Resolve a session's coordination actor and return its own scoped lease
+   * token (existing participant or freshly ensured origin coordinator).
+   */
+  sessionActorLease(
+    sessionId: string,
+    opts?: { readonly cwd?: string; readonly allowWorkingSession?: boolean },
+  ): Promise<SessionActorLease>;
   /** Wake a participant with the structured prompt for one ask message. */
   wakeForMessage(message: CoordMessage): Promise<void>;
   reconcileOnBoot(): Promise<void>;
@@ -158,10 +166,18 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(now !== undefined ? { now } : {}),
   });
   let participantsRef: ParticipantService | null = null;
+  const state = createStateStore({
+    store,
+    journal,
+    ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
+    ...(now !== undefined ? { now } : {}),
+    ...(opts.stateLimits !== undefined ? { ...opts.stateLimits } : {}),
+  });
   const runs = createRunService({
     store,
     journal,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
+    state,
     onCancelActiveRun: async (run, reason) => {
       const active = store
         .listParticipants({ rootId: run.id })
@@ -185,13 +201,6 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       }
     },
     ...(now !== undefined ? { now } : {}),
-  });
-  const state = createStateStore({
-    store,
-    journal,
-    ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
-    ...(now !== undefined ? { now } : {}),
-    ...(opts.stateLimits !== undefined ? { ...opts.stateLimits } : {}),
   });
   const authority = createAuthority({ store, ...(now !== undefined ? { now } : {}) });
   const catalog = createCatalog({
@@ -290,6 +299,14 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     markObserved: (participantId, eventSeqs) => parentWake.markObserved(participantId, eventSeqs),
     ensureOriginRun: (input) => participants.ensureOriginRun(input),
+    sessionActorLease: (sessionId, actorOpts) =>
+      participants.resolveSessionActor({
+        sessionId,
+        ...(actorOpts?.cwd !== undefined ? { cwd: actorOpts.cwd } : {}),
+        ...(actorOpts?.allowWorkingSession !== undefined
+          ? { allowWorkingSession: actorOpts.allowWorkingSession }
+          : {}),
+      }),
     async wakeForMessage(message) {
       const target = store.getParticipantByAddress(message.to);
       if (!target || target.sessionId === null) return;

@@ -151,7 +151,11 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
   const spawnInputs: Array<Record<string, unknown>> = [];
   const canceled: Array<{ readonly id: string; readonly reason: string; readonly cascade: boolean }> = [];
   const closed: Array<{ readonly id: string; readonly state: string }> = [];
-  const created: Array<{ readonly kind: string; readonly title: string }> = [];
+  const created: Array<{
+    readonly kind: string;
+    readonly title: string;
+    readonly deadlineAt?: number | null;
+  }> = [];
   const integrations: Array<{ readonly id: string; readonly strategy: string }> = [];
   const workspaceCalls: Array<{
     readonly participantId: string;
@@ -169,8 +173,13 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title?: string;
+              readonly deadlineAt?: number | null;
             }) {
-              created.push({ kind: createInput.kind, title: createInput.title ?? '' });
+              created.push({
+                kind: createInput.kind,
+                title: createInput.title ?? '',
+                ...(createInput.deadlineAt !== undefined ? { deadlineAt: createInput.deadlineAt } : {}),
+              });
               return {
                 id: rootId as ParticipantId,
                 originSessionId: null,
@@ -365,8 +374,11 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       created.length === 1 &&
       created[0]?.kind === 'orchestrator' &&
       created[0]?.title === 'orch-title' &&
+      created[0]?.deadlineAt === 1_000 &&
       spawnInputs.length === 2 &&
       waits.length === 1 &&
+      (waits[0]?.['interruptTypes'] as readonly string[] | undefined)?.join(',') ===
+        'message.question,attention.escalated' &&
       workspaceCalls.length === 0 &&
       integrations.length === 2 &&
       integrations[0]?.id === 'p1' &&

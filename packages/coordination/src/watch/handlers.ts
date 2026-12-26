@@ -11,7 +11,13 @@ import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } 
 import { type SettlementDeps, settleParticipant } from '../settlement.ts';
 import type { CoordStore } from '../store.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
-import type { WatchLimits } from './contracts.ts';
+import {
+  advanceWatchLastSeq,
+  nextWatchReconnectAttempt,
+  type WatchLimits,
+  watchReconnectDelayMs,
+  watchReconnectFilter,
+} from './contracts.ts';
 
 export interface WatchServicesPort {
   readonly store: CoordStore;
@@ -35,6 +41,8 @@ export interface WatchSubscriptionPort {
   running: boolean;
   lagReconcileInFlight: Promise<void> | null;
   lagTimerArmed: boolean;
+  reconnectAttempt: number;
+  lastSeq: number | null;
 }
 
 export interface WatchTimePort {
@@ -87,6 +95,32 @@ export interface WatchHandlerPorts {
   readonly participants: WatchParticipantControlPort;
 }
 
+function warnUnlessInterrupted(prefix: string, cause: Cause.Cause<unknown>): void {
+  if (!Cause.hasInterruptsOnly(cause)) {
+    console.warn(`[dirijen] ${prefix}:`, String(Cause.squash(cause)));
+  }
+}
+
+function iteratorCleanupEffect(iterator: AsyncIterator<StreamItem>, timeoutMs: number): Effect.Effect<void> {
+  return Effect.promise(() =>
+    Promise.resolve(iterator.return?.()).then(
+      () => undefined,
+      (error: unknown) => {
+        console.warn('[dirijen] watch event iterator cleanup failed:', String(error));
+      },
+    ),
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () =>
+        Effect.sync(() => {
+          console.warn('[dirijen] watch event iterator cleanup timed out');
+        }),
+    }),
+    Effect.asVoid,
+  );
+}
+
 export function createWatchHandlers(ports: WatchHandlerPorts) {
   const { services, state, subscription, time, scheduler, participants } = ports;
   const { store, journal, runtime: dirijen, settlement } = services;
@@ -107,218 +141,296 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     hasRemainingPendingEscalations,
   } = participants;
 
+  const handleAgentEvent = async (
+    sessionId: string,
+    participant: Participant,
+    ev: Extract<StreamItem, { stream: 'agent' }>['event'],
+  ): Promise<void> => {
+    if (ev.type === 'text.delta') {
+      const prev = textBuffers.get(sessionId) ?? '';
+      if (prev.length < limits.textBufferMaxChars) {
+        textBuffers.set(
+          sessionId,
+          prev + ev.text.slice(0, Math.max(0, limits.textBufferMaxChars - prev.length)),
+        );
+      }
+      return;
+    }
+    if (ev.type === 'turn.completed') {
+      await handleTurnCompleted(sessionId, participant, ev);
+      return;
+    }
+    if (ev.type === 'error') {
+      await markFailed(participant.id, ev.message);
+      return;
+    }
+    if (ev.type === 'permission.request') {
+      await handlePermissionRequest(sessionId, participant, ev);
+    }
+  };
+
+  const handleTurnCompleted = async (
+    sessionId: string,
+    participant: Participant,
+    ev: Extract<Extract<StreamItem, { stream: 'agent' }>['event'], { type: 'turn.completed' }>,
+  ): Promise<void> => {
+    clearTimeoutTimer(participant.id);
+    const canImplicit =
+      participant.autoSettle === 'explicit_only' &&
+      !hasPendingAsks(participant) &&
+      (queuedCounts.get(sessionId) ?? 0) === 0;
+    if (canImplicit) {
+      const tx = transitionParticipant(
+        store,
+        participant.id,
+        'waiting',
+        (cur) => (cur.state === 'running' ? { updatedAt: now() } : null),
+        { skipIfTerminal: true },
+      );
+      if (tx !== null && onSlotFreed !== undefined && !isClosed()) {
+        await onSlotFreed(tx.updated.rootId);
+      }
+    }
+    const refreshed = store.getParticipant(participant.id) ?? participant;
+    await journal.append({
+      type: 'participant.turn.completed',
+      rootId: refreshed.rootId,
+      subjectId: refreshed.id,
+      data: {
+        participantId: refreshed.id,
+        turnCount: refreshed.turnCount,
+        stopReason: ev.stopReason,
+      },
+    });
+    scheduleImplicitSettle(participant.id);
+  };
+
+  const handlePermissionRequest = async (
+    sessionId: string,
+    participant: Participant,
+    ev: Extract<Extract<StreamItem, { stream: 'agent' }>['event'], { type: 'permission.request' }>,
+  ): Promise<void> => {
+    if (dirijen) {
+      try {
+        const pending = await dirijen.attention.list({ sessionId, pending: true });
+        if (!pending.some((req) => req.id === ev.request.id)) return;
+      } catch (error) {
+        console.warn(`[dirijen] skipping permission escalation for '${sessionId}': ${errorMessage(error)}`);
+        return;
+      }
+    }
+    clearSettleTimer(participant.id);
+    pauseTimeout(participant.id);
+    if (onAttentionRequested !== undefined) await onAttentionRequested(participant, ev.request);
+  };
+
+  const handlePromptQueued = (sessionId: string, participant: Participant): void => {
+    queuedCounts.set(sessionId, (queuedCounts.get(sessionId) ?? 0) + 1);
+    clearSettleTimer(participant.id);
+  };
+
+  const handlePromptSubmitted = (sessionId: string, participant: Participant): void => {
+    const q = queuedCounts.get(sessionId) ?? 0;
+    if (q > 0) queuedCounts.set(sessionId, q - 1);
+    clearSettleTimer(participant.id);
+    textBuffers.delete(sessionId);
+    const tx = transitionParticipant(
+      store,
+      participant.id,
+      'running',
+      (cur) => {
+        if (cur.state === 'running') return null;
+        if (cur.state !== 'waiting' && cur.state !== 'blocked') return null;
+        return { updatedAt: now() };
+      },
+      { skipIfTerminal: true },
+    );
+    const activeParticipant = tx?.updated ?? store.getParticipant(participant.id) ?? participant;
+    if (!isTerminalParticipantState(activeParticipant.state)) {
+      armTimeout(
+        activeParticipant.id,
+        activeParticipant.caps?.turnTimeoutMs ?? DEFAULT_COORD_CAPS.turnTimeoutMs,
+      );
+    }
+  };
+
+  const handleSessionEnded = async (
+    participant: Participant,
+    type: 'session.closed' | 'session.deleted',
+  ): Promise<void> => {
+    const reason = type === 'session.deleted' ? 'session_deleted' : 'session_closed';
+    if (isRootCoordinator(participant)) {
+      if (participant.state === 'running' || participant.state === 'blocked') {
+        transitionParticipant(
+          store,
+          participant.id,
+          'waiting',
+          (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
+          { skipIfTerminal: true },
+        );
+        if (onSlotFreed !== undefined && !isClosed()) await onSlotFreed(participant.rootId);
+      }
+      return;
+    }
+    if (participant.state === 'running' || participant.state === 'blocked') {
+      await markFailed(participant.id, reason, reason);
+      return;
+    }
+    if (type === 'session.deleted' && participant.state === 'waiting') {
+      await settleParticipant(settlement, {
+        participantId: participant.id,
+        nextState: 'cancelled',
+        transform: () => ({ error: reason, updatedAt: now() }),
+        skipIfTerminal: true,
+        cleanup: { evict: { before: 'with-session' }, expireAsks: true },
+        events: { cancelled: { reason }, settled: { outcome: 'failed', reason } },
+        hook: { source: 'cancel' },
+        slotFree: true,
+      });
+    }
+  };
+
+  const handleSessionState = async (participant: Participant, state: string): Promise<void> => {
+    if (state === 'working') {
+      transitionParticipant(
+        store,
+        participant.id,
+        'running',
+        (cur) => (cur.state === 'waiting' ? { updatedAt: now() } : null),
+        { skipIfTerminal: true },
+      );
+      return;
+    }
+    if (state === 'exited' || state === 'errored') {
+      if (
+        !isRootCoordinator(participant) &&
+        (participant.state === 'running' || participant.state === 'blocked')
+      ) {
+        await markFailed(participant.id, `session_${state}`, `session_${state}`);
+      }
+      return;
+    }
+    if (
+      state === 'cancelled' &&
+      !isRootCoordinator(participant) &&
+      (participant.state === 'running' || participant.state === 'blocked')
+    ) {
+      scheduleTimer(settleTimers, participant.id, settleDelayMs, 'session cancel', async () => {
+        if (isClosed()) return;
+        await markFailed(participant.id, 'session_cancelled', 'session_cancelled');
+      });
+    }
+  };
+
+  const handleAttentionResolved = async (
+    participant: Participant,
+    rev: Extract<
+      Extract<StreamItem, { stream: 'runtime' }>['event'],
+      { type: 'attention.answered' | 'attention.expired' }
+    >,
+  ): Promise<void> => {
+    await reconcileRuntimeAttention(
+      participant,
+      rev.requestId,
+      rev.type === 'attention.answered' ? { type: 'answered', outcome: rev.outcome } : { type: 'expired' },
+    );
+    const tx = transitionParticipant(
+      store,
+      participant.id,
+      'running',
+      (cur) => {
+        if (cur.state !== 'blocked' || hasRemainingPendingEscalations(cur)) return null;
+        return { updatedAt: now() };
+      },
+      { skipIfTerminal: true },
+    );
+    if (tx !== null) resumeTimeout(participant.id);
+  };
+
+  const handleRuntimeEvent = async (
+    sessionId: string,
+    item: StreamItem,
+    participant: Participant,
+  ): Promise<void> => {
+    const rev = item.event;
+    if (rev.type === 'prompt.queued') return handlePromptQueued(sessionId, participant);
+    if (rev.type === 'prompt.submitted') return handlePromptSubmitted(sessionId, participant);
+    if (rev.type === 'session.closed' || rev.type === 'session.deleted') {
+      return handleSessionEnded(participant, rev.type);
+    }
+    if (rev.type === 'session.state') return handleSessionState(participant, rev.state);
+    if (rev.type === 'attention.answered' || rev.type === 'attention.expired') {
+      await handleAttentionResolved(participant, rev);
+    }
+  };
+
   const handleStreamItem = async (item: StreamItem): Promise<void> => {
     if (isClosed()) return;
     if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
       scheduleLagReconcile();
       return;
     }
-    if (!item.sessionId) return;
-    const participant = store.getParticipantBySessionId(item.sessionId);
+    const sessionId = item.sessionId;
+    if (!sessionId) return;
+    const participant = store.getParticipantBySessionId(sessionId);
     if (!participant) return;
-    if (watchedIds.size > 0 && !watchedIds.has(participant.id)) {
-      watchedIds.add(participant.id);
-    }
-
+    if (watchedIds.size > 0 && !watchedIds.has(participant.id)) watchedIds.add(participant.id);
     if (item.stream === 'agent') {
-      const ev = item.event;
-      if (ev.type === 'text.delta') {
-        const prev = textBuffers.get(item.sessionId) ?? '';
-        if (prev.length < limits.textBufferMaxChars) {
-          textBuffers.set(
-            item.sessionId,
-            prev + ev.text.slice(0, Math.max(0, limits.textBufferMaxChars - prev.length)),
-          );
-        }
-        return;
-      }
-      if (ev.type === 'turn.completed') {
-        clearTimeoutTimer(participant.id);
-        if (
-          participant.autoSettle === 'explicit_only' &&
-          !hasPendingAsks(participant) &&
-          (queuedCounts.get(item.sessionId) ?? 0) === 0
-        ) {
-          const tx = transitionParticipant(
-            store,
-            participant.id,
-            'waiting',
-            (cur) => (cur.state === 'running' ? { updatedAt: now() } : null),
-            { skipIfTerminal: true },
-          );
-          if (tx !== null && onSlotFreed !== undefined && !isClosed()) {
-            await onSlotFreed(tx.updated.rootId);
-          }
-        }
-        const refreshed = store.getParticipant(participant.id) ?? participant;
-        await journal.append({
-          type: 'participant.turn.completed',
-          rootId: refreshed.rootId,
-          subjectId: refreshed.id,
-          data: {
-            participantId: refreshed.id,
-            turnCount: refreshed.turnCount,
-            stopReason: ev.stopReason,
-          },
-        });
-        scheduleImplicitSettle(participant.id);
-        return;
-      }
-      if (ev.type === 'error') {
-        await markFailed(participant.id, ev.message);
-        return;
-      }
-      if (ev.type === 'permission.request') {
-        if (dirijen) {
-          try {
-            const pending = await dirijen.attention.list({ sessionId: item.sessionId, pending: true });
-            if (!pending.some((req) => req.id === ev.request.id)) {
-              return;
-            }
-          } catch (error) {
-            // Fail closed on attention lookup errors to avoid duplicate escalations.
-            console.warn(
-              `[dirijen] skipping permission escalation for '${item.sessionId}': ${errorMessage(error)}`,
-            );
-            return;
-          }
-        }
-        clearSettleTimer(participant.id);
-        pauseTimeout(participant.id);
-        if (onAttentionRequested !== undefined) {
-          await onAttentionRequested(participant, ev.request);
-        }
-        return;
-      }
+      await handleAgentEvent(sessionId, participant, item.event);
       return;
     }
+    await handleRuntimeEvent(sessionId, item, participant);
+  };
 
-    // Runtime events
-    const rev = item.event;
-    if (rev.type === 'prompt.queued') {
-      queuedCounts.set(item.sessionId, (queuedCounts.get(item.sessionId) ?? 0) + 1);
-      clearSettleTimer(participant.id);
+  const reconcileLagParticipant = async (
+    p: Participant,
+    rootsToPromote: Set<ParticipantId>,
+  ): Promise<void> => {
+    if (p.sessionId === null || isTerminalParticipantState(p.state)) return;
+    if (p.state === 'queued') {
+      rootsToPromote.add(p.rootId);
       return;
     }
-    if (rev.type === 'prompt.submitted') {
-      const q = queuedCounts.get(item.sessionId) ?? 0;
-      if (q > 0) queuedCounts.set(item.sessionId, q - 1);
-      clearSettleTimer(participant.id);
-      textBuffers.delete(item.sessionId);
-      const tx = transitionParticipant(
-        store,
-        participant.id,
-        'running',
-        (cur) => {
-          if (cur.state === 'running') return null;
-          if (cur.state !== 'waiting' && cur.state !== 'blocked') return null;
-          return { updatedAt: now() };
-        },
-        { skipIfTerminal: true },
-      );
-      const activeParticipant = tx?.updated ?? store.getParticipant(participant.id) ?? participant;
-      if (!isTerminalParticipantState(activeParticipant.state)) {
-        armTimeout(
-          activeParticipant.id,
-          activeParticipant.caps?.turnTimeoutMs ?? DEFAULT_COORD_CAPS.turnTimeoutMs,
-        );
-      }
-      return;
+    if (p.state === 'waiting') return;
+    let session: Awaited<ReturnType<Dirijen['sessions']['get']>> | null = null;
+    try {
+      session = dirijen ? await dirijen.sessions.get(p.sessionId) : null;
+    } catch {
+      session = null;
     }
-    if (rev.type === 'session.closed' || rev.type === 'session.deleted') {
-      const reason = rev.type === 'session.deleted' ? 'session_deleted' : 'session_closed';
-      if (isRootCoordinator(participant)) {
-        if (participant.state === 'running' || participant.state === 'blocked') {
-          transitionParticipant(
-            store,
-            participant.id,
-            'waiting',
-            (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
-            { skipIfTerminal: true },
-          );
-          if (onSlotFreed !== undefined && !isClosed()) {
-            await onSlotFreed(participant.rootId);
-          }
-        }
-        return;
-      }
-      if (participant.state === 'running' || participant.state === 'blocked') {
-        await markFailed(participant.id, reason, reason);
-        return;
-      }
-      if (rev.type === 'session.deleted' && participant.state === 'waiting') {
-        await settleParticipant(settlement, {
-          participantId: participant.id,
-          nextState: 'cancelled',
-          transform: () => ({ error: reason, updatedAt: now() }),
-          skipIfTerminal: true,
-          cleanup: {
-            evict: { before: 'with-session' },
-            expireAsks: true,
-          },
-          events: {
-            cancelled: { reason },
-            settled: { outcome: 'failed', reason },
-          },
-          hook: { source: 'cancel' },
-          slotFree: true,
-        });
-      }
-      return;
-    }
-    if (rev.type === 'session.state') {
-      if (rev.state === 'working') {
+    const gone =
+      session === null ||
+      session.state === 'exited' ||
+      session.state === 'errored' ||
+      session.state === 'cancelled';
+    if (session === null || gone) {
+      const reason = session === null ? 'session_deleted' : `session_${session.state}`;
+      if (isRootCoordinator(p)) {
         transitionParticipant(
           store,
-          participant.id,
-          'running',
-          (cur) => (cur.state === 'waiting' ? { updatedAt: now() } : null),
+          p.id,
+          'waiting',
+          (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
           { skipIfTerminal: true },
         );
-      } else if (rev.state === 'exited' || rev.state === 'errored') {
-        if (
-          !isRootCoordinator(participant) &&
-          (participant.state === 'running' || participant.state === 'blocked')
-        ) {
-          await markFailed(participant.id, `session_${rev.state}`, `session_${rev.state}`);
-        }
-      } else if (rev.state === 'cancelled') {
-        if (
-          !isRootCoordinator(participant) &&
-          (participant.state === 'running' || participant.state === 'blocked')
-        ) {
-          // Defer slightly so a coordinated host shutdown (dirijen.close() before service.close())
-          // does not misclassify graceful shutdown aborts as mid-run slot frees.
-          scheduleTimer(settleTimers, participant.id, settleDelayMs, 'session cancel', async () => {
-            if (isClosed()) return;
-            await markFailed(participant.id, 'session_cancelled', 'session_cancelled');
-          });
-        }
+        rootsToPromote.add(p.rootId);
+      } else {
+        await markFailed(p.id, reason, reason);
       }
       return;
     }
-    if (rev.type === 'attention.answered' || rev.type === 'attention.expired') {
-      if (rev.type === 'attention.answered') {
-        await reconcileRuntimeAttention(participant, rev.requestId, {
-          type: 'answered',
-          outcome: rev.outcome,
-        });
-      } else {
-        await reconcileRuntimeAttention(participant, rev.requestId, { type: 'expired' });
-      }
-      const tx = transitionParticipant(
-        store,
-        participant.id,
-        'running',
-        (cur) => {
-          if (cur.state !== 'blocked' || hasRemainingPendingEscalations(cur)) return null;
-          return { updatedAt: now() };
-        },
-        { skipIfTerminal: true },
-      );
-      if (tx !== null) {
-        resumeTimeout(participant.id);
-      }
+    if (
+      session.state === 'idle' &&
+      session.pendingAttention.length === 0 &&
+      p.state === 'running' &&
+      !hasPendingAsks(p) &&
+      (queuedCounts.get(p.sessionId) ?? 0) === 0
+    ) {
+      scheduleImplicitSettle(p.id);
+      return;
+    }
+    if (session.state === 'idle' && p.state === 'running' && !hasPendingAsks(p)) {
+      scheduleImplicitSettle(p.id);
     }
   };
 
@@ -330,62 +442,19 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     }
     const pass = (async () => {
       const rootsToPromote = new Set<ParticipantId>();
-      const all = store.listParticipants();
-      for (const p of all) {
+      for (const p of store.listParticipants()) {
         if (isClosed()) break;
-        if (p.sessionId === null || isTerminalParticipantState(p.state)) continue;
-        if (p.state === 'queued') {
-          rootsToPromote.add(p.rootId);
-          continue;
-        }
-        if (p.state === 'waiting') continue;
-        let session: Awaited<ReturnType<Dirijen['sessions']['get']>> | null = null;
-        try {
-          session = await dirijen.sessions.get(p.sessionId);
-        } catch {
-          session = null;
-        }
-        if (
-          session === null ||
-          session.state === 'exited' ||
-          session.state === 'errored' ||
-          session.state === 'cancelled'
-        ) {
-          const reason = session === null ? 'session_deleted' : `session_${session.state}`;
-          if (isRootCoordinator(p)) {
-            transitionParticipant(
-              store,
-              p.id,
-              'waiting',
-              (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
-              { skipIfTerminal: true },
-            );
-            rootsToPromote.add(p.rootId);
-          } else {
-            await markFailed(p.id, reason, reason);
-          }
-          continue;
-        }
-        if (session.state === 'idle' && session.pendingAttention.length === 0) {
-          if (p.state === 'running' && !hasPendingAsks(p) && (queuedCounts.get(p.sessionId) ?? 0) === 0) {
-            scheduleImplicitSettle(p.id);
-          }
-        }
+        await reconcileLagParticipant(p, rootsToPromote);
       }
-      if (onSlotFreed !== undefined && !isClosed()) {
-        for (const rootId of rootsToPromote) {
-          await onSlotFreed(rootId);
-        }
+      if (rootsToPromote.size === 0) return;
+      for (const rootId of rootsToPromote) {
+        if (!isClosed()) await onSlotFreed?.(rootId);
       }
-    })();
+    })().finally(() => {
+      subscription.lagReconcileInFlight = null;
+    });
     subscription.lagReconcileInFlight = pass;
-    try {
-      await pass;
-    } finally {
-      if (subscription.lagReconcileInFlight === pass) {
-        subscription.lagReconcileInFlight = null;
-      }
-    }
+    await pass;
   };
 
   const scheduleLagReconcile = (): void => {
@@ -404,31 +473,66 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     FiberSet.addUnsafe(tasks, fiber);
   };
 
+  const applyMissedItem = async (item: StreamItem): Promise<void> => {
+    if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
+      scheduleLagReconcile();
+      return;
+    }
+    await handleStreamItem(item);
+    if (typeof item.seq === 'number') {
+      subscription.lastSeq = advanceWatchLastSeq(subscription.lastSeq, item.seq, false);
+    }
+  };
+
+  const applyMissedHistory = async (missed: readonly StreamItem[]): Promise<void> => {
+    for (let index = 0; index < missed.length; index += 1) {
+      const item = missed[index];
+      if (item === undefined || isClosed()) return;
+      if (typeof item.seq === 'number' && subscription.lastSeq !== null && item.seq <= subscription.lastSeq) {
+        continue;
+      }
+      await applyMissedItem(item);
+    }
+  };
+
+  const reconcileMissedEvents = async (): Promise<void> => {
+    if (isClosed() || !dirijen) return;
+    const canReconcileRuntime = typeof dirijen.sessions?.get === 'function';
+    const since = subscription.lastSeq;
+    const eventsPort = dirijen.events;
+    if (since === null || typeof eventsPort.history !== 'function') {
+      if (canReconcileRuntime) scheduleLagReconcile();
+      return;
+    }
+    try {
+      const missed = await eventsPort.history({ since });
+      const firstSeq = missed.find((item) => typeof item.seq === 'number')?.seq;
+      if (firstSeq !== undefined && firstSeq > since + 1 && canReconcileRuntime) {
+        // Bounded ring buffer wrapped past `since` without a lag notice; force full reconcile.
+        scheduleLagReconcile();
+      }
+      await applyMissedHistory(missed);
+    } catch (error) {
+      console.warn(`[dirijen] watch missed-event reconciliation failed: ${errorMessage(error)}`);
+      if (canReconcileRuntime) scheduleLagReconcile();
+    }
+  };
+
   const ensureSubscribed = (): void => {
     if (!dirijen || subscription.running || isClosed()) return;
     subscription.running = true;
-    const subscriptionEffect = Effect.scoped(
+    const runtime = dirijen;
+
+    const consumeOnce = Effect.scoped(
       Effect.gen(function* () {
+        const filter = watchReconnectFilter(subscription.lastSeq);
         const iterator = yield* Effect.acquireRelease(
-          Effect.sync(() => dirijen.events.subscribe()[Symbol.asyncIterator]()),
-          (it) =>
-            Effect.promise(() =>
-              Promise.resolve(it.return?.()).then(
-                () => undefined,
-                (error: unknown) => {
-                  console.warn('[dirijen] watch event iterator cleanup failed:', String(error));
-                },
-              ),
-            ).pipe(
-              Effect.timeoutOrElse({
-                duration: Duration.millis(limits.iteratorCleanupTimeoutMs),
-                orElse: () =>
-                  Effect.sync(() => {
-                    console.warn('[dirijen] watch event iterator cleanup timed out');
-                  }),
-              }),
-              Effect.asVoid,
-            ),
+          Effect.sync(() =>
+            (filter === undefined ? runtime.events.subscribe() : runtime.events.subscribe(filter))[
+              Symbol.asyncIterator
+            ](),
+          ),
+          (it) => iteratorCleanupEffect(it, limits.iteratorCleanupTimeoutMs),
         );
         for (;;) {
           if (isClosed()) return;
@@ -437,20 +541,58 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
             catch: (error) => error,
           }).pipe(
             Effect.catchCause((cause) => {
-              if (!Cause.hasInterruptsOnly(cause)) {
-                console.warn('[dirijen] watch event read failed:', String(Cause.squash(cause)));
-              }
+              warnUnlessInterrupted('watch event read failed', cause);
               return Effect.succeed({ done: true, value: undefined } as IteratorResult<StreamItem>);
             }),
           );
           if (next.done || isClosed()) return;
+          const item = next.value;
           yield* Effect.tryPromise({
-            try: () => handleStreamItem(next.value),
+            try: () => handleStreamItem(item),
             catch: (error) => error,
-          });
+          }).pipe(
+            Effect.catchCause((cause) => {
+              if (!Cause.hasInterruptsOnly(cause)) {
+                console.warn('[dirijen] watch event handling failed:', Cause.pretty(cause));
+              }
+              return Effect.void;
+            }),
+          );
+          const isLag = item.stream === 'runtime' && item.event.type === 'stream.lagged';
+          if (isLag) {
+            scheduleLagReconcile();
+          }
+          if (typeof item.seq === 'number') {
+            subscription.lastSeq = advanceWatchLastSeq(subscription.lastSeq, item.seq, isLag);
+          }
+          subscription.reconnectAttempt = 0;
         }
       }),
-    ).pipe(
+    );
+
+    const subscriptionEffect = Effect.gen(function* () {
+      let hasDisconnected = false;
+      while (!isClosed()) {
+        if (hasDisconnected || subscription.lastSeq !== null) {
+          yield* Effect.promise(() => reconcileMissedEvents());
+          if (isClosed()) return;
+        }
+        yield* consumeOnce.pipe(
+          Effect.catchCause((cause) => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              console.warn('[dirijen] watch event subscription failed:', Cause.pretty(cause));
+            }
+            return Effect.void;
+          }),
+        );
+        if (isClosed()) return;
+        hasDisconnected = true;
+        const attempt = subscription.reconnectAttempt;
+        const delayMs = watchReconnectDelayMs(attempt, limits);
+        subscription.reconnectAttempt = nextWatchReconnectAttempt(attempt);
+        yield* Effect.sleep(Duration.millis(delayMs));
+      }
+    }).pipe(
       Effect.catchCause((cause) => {
         if (!Cause.hasInterruptsOnly(cause)) {
           console.warn('[dirijen] watch event subscription failed:', Cause.pretty(cause));

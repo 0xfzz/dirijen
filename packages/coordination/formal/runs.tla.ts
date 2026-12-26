@@ -8,17 +8,19 @@
  *
  * State: `exists`, `runState` (`active|completed|failed|cancelled`),
  * `hookReject`, `lastCloseTarget`, `lastCancelFlag`, `cancelCalls` 0..2,
- * `journalSeq` 0..4, `participantCreated`, `lastOp`, `lastError`.
+ * `journalSeq` 0..4, `participantCreated`, `lastOp`, `lastError`,
+ * `deadlineAt` (`none|set`), `requestedDeadline` (`none|set`).
  * Actions: `toggleHookReject`, `create`, `createAgain`, `update`, `close`.
  * Bounds: one run; at most 4 mutating calls (journaled mutations bounded to 4);
  * one hook decision; at most 2 cancelling closes and one cancellation callback
- * per close.
+ * per close; binary deadline presence.
  * Properties: empty cwd is invalid; hook rejection creates nothing; repeat
  * create returns the existing run without a second journal event; update/close
  * on a missing run returns not_found; close records exactly the requested
  * terminal state; failed/cancelled close invokes cancellation unless
  * `cancelActive === false`; successful mutations append exactly one journal
- * event; active runs keep their identity/participant creation only once.
+ * event; active runs keep their identity/participant creation only once;
+ * create propagates the requested deadline into the run envelope.
  * Exclusions: SQL schema/transactions, real journal ordering, hook payload
  * details, metadata persistence, run listing filters.
  */
@@ -38,17 +40,20 @@ let participantCreated = false;
 let lastOp: Op = 'none';
 let lastError: 'none' | 'invalid' | 'unauthorised' | 'not_found' = 'none';
 let lastCreateHadCwd = true;
+let deadlineAt: 'none' | 'set' = 'none';
+let requestedDeadline: 'none' | 'set' = 'none';
 
 export const toggleHookReject = () => {
   lastOp = 'toggle';
   hookReject = !hookReject;
 };
 
-export const create = (hasCwd: boolean) => {
+export const create = (hasCwd: boolean, hasDeadline: 'none' | 'set') => {
   if (ops >= 4) return;
   ops = (ops + 1) as 0 | 1 | 2 | 3 | 4;
   lastOp = 'create';
   lastCreateHadCwd = hasCwd;
+  requestedDeadline = hasDeadline;
   if (!hasCwd) {
     lastError = 'invalid';
     return;
@@ -61,6 +66,7 @@ export const create = (hasCwd: boolean) => {
   if (exists) return;
   exists = true;
   runState = 'active';
+  deadlineAt = hasDeadline;
   participantCreated = true;
   journalSeq = (journalSeq + 1) as 0 | 1 | 2 | 3 | 4;
 };
@@ -148,6 +154,14 @@ export const invalidInputsNeverCreate = (before: { exists: boolean }) => {
 export const rejectedHookNeverCreates = (before: { exists: boolean }) => {
   if (lastOp !== 'create' || lastError !== 'unauthorised') return true;
   return before.exists ? exists : !exists;
+};
+
+/** @always */
+export const createPropagatesDeadline = (before: { exists: boolean }) => {
+  if (lastOp !== 'create') return true;
+  if (lastError === 'invalid' || lastError === 'unauthorised') return true;
+  if (before.exists) return true;
+  return deadlineAt === requestedDeadline;
 };
 
 export const journalBounded = () => journalSeq <= 4 && cancelCalls <= 2 && ops <= 4;

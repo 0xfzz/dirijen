@@ -9,7 +9,7 @@
  * `timeoutCleanupHolds`, and `cleanupCallsBounded` record the corresponding
  * property observations.
  * Actions: `checkWorkflowScenario(id)`.
- * Bounds: 11 literal scenarios over at most two steps A -> B, one run, and
+ * Bounds: 12 literal scenarios over at most two steps A -> B, one run, and
  * fixed fake participant/journal/wait/state/run ports; deadline/timeout clock
  * pinned to 0 or an injected fake clock. States: pending/running/completed/
  * failed/cancelled transitions occur only through fake ports driven by the
@@ -22,7 +22,9 @@
  * failed; timeout/spawn/cyclic failures cancel spawned non-terminal
  * participants with `workflow_aborted` cascade and close only an owned run
  * failed; normal completion closes an owned run completed; external roots are
- * neither created nor closed; cleanup call counts stay bounded.
+ * neither created nor closed; wait requests carry ask interrupt types; an
+ * unanswered question fails fast and cleans up; owned runs receive the resolved
+ * `deadlineAt`; cleanup call counts stay bounded.
  * Exclusions: real catalog matching/spawn, workspace/state-store SQL, journal
  * wait timing/fiber clocks, participant brief/workspace/stack payload details,
  * real error text beyond the checked prefixes, timeout values beyond pinned 0.
@@ -44,7 +46,8 @@ type ScenarioId =
   | 'deadline_expired'
   | 'spawn_failure_cleanup'
   | 'cyclic_cleanup'
-  | 'external_root';
+  | 'external_root'
+  | 'question_interrupt_cleanup';
 
 let scenarioId: ScenarioId | 'none' = 'none';
 let scenarioHolds = true;
@@ -130,6 +133,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
   let journalHead = 0;
   let attachCalls = 0;
   let createCalls = 0;
+  let createdDeadlineAt: number | null | undefined;
 
   const seedResume =
     id === 'resume_state' || id === 'resume_journal'
@@ -149,8 +153,10 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title: string;
+              readonly deadlineAt?: number | null;
             }) {
               createCalls += 1;
+              createdDeadlineAt = createInput.deadlineAt;
               return {
                 id: rootId as ParticipantId,
                 originSessionId: null,
@@ -238,7 +244,18 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
         return {} as never;
       },
       async get() {
-        return null;
+        if (id !== 'question_interrupt_cleanup') return null;
+        return {
+          id: 'msg_q',
+          seq: 1,
+          from: 'agent:pA',
+          to: 'agent:run_wf',
+          kind: 'question',
+          status: 'pending',
+          body: 'Proceed?',
+          createdAt: 1,
+          resolvedAt: null,
+        } as never;
       },
       async inbox() {
         return [];
@@ -291,6 +308,23 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
         if (id === 'timeout_cleanup' || id === 'deadline_expired') {
           return { settled: false, headSeq: journalHead, events: [], truncated: false };
         }
+        if (id === 'question_interrupt_cleanup') {
+          return {
+            settled: true,
+            headSeq: journalHead + 1,
+            events: [
+              {
+                seq: journalHead + 1,
+                type: 'message.question',
+                rootId,
+                subjectId: 'agent:pA',
+                data: { messageId: 'msg_q' },
+                ts: 1,
+              },
+            ],
+            truncated: false,
+          };
+        }
         const aFailed = id === 'a_failure_stop' || id === 'a_failure_continue';
         for (const [pid, entry] of [...current.entries()]) {
           if (entry.state !== 'running') continue;
@@ -340,6 +374,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       threw === '' &&
       result !== null &&
       createCalls === 1 &&
+      createdDeadlineAt === 1_000 &&
       attachCalls === 0 &&
       spawnInputs.length === 2 &&
       spawnInputs[0]?.['role'] === 'A' &&
@@ -431,10 +466,31 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       canceled.length === 0;
     return { holds, resumed: resumedOk, timeout: true, cleanupBounded };
   }
+  if (id === 'question_interrupt_cleanup') {
+    const holds =
+      threw.includes("recipe wait interrupted by unanswered question 'msg_q'") &&
+      result === null &&
+      createdDeadlineAt === 1_000 &&
+      spawnInputs.length === 1 &&
+      spawnInputs[0]?.['role'] === 'A' &&
+      waits.length === 1 &&
+      (waits[0]?.['interruptTypes'] as readonly string[] | undefined)?.join(',') ===
+        'message.question,attention.escalated' &&
+      canceled.length === 1 &&
+      canceled[0]?.id === 'pA' &&
+      canceled[0]?.reason === 'workflow_aborted' &&
+      canceled[0]?.cascade === true &&
+      closed.length === 1 &&
+      closed[0]?.id === 'run_wf' &&
+      closed[0]?.state === 'failed';
+    return { holds, resumed: resumedOk, timeout: true, cleanupBounded };
+  }
   if (id === 'timeout_cleanup' || id === 'deadline_expired') {
+    const expectedDeadline = id === 'deadline_expired' ? 900 : 1_000;
     const holds =
       threw.includes("workflow 'wf1' timed out") &&
       result === null &&
+      createdDeadlineAt === expectedDeadline &&
       spawnInputs.length === 1 &&
       canceled.length === 1 &&
       canceled[0]?.id === 'pA' &&

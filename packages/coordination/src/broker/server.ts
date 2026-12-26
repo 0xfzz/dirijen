@@ -28,6 +28,12 @@ export interface CoordServerOptions {
   readonly maxConcurrentPerSocket?: number;
   /** Optional filesystem port override for socket cleanup/permissions; defaults to `defaultCoordinationFs`. */
   readonly fs?: CoordinationFsPort;
+  /**
+   * Remove an existing unix socket endpoint before listening (default true).
+   * The host passes false after its own lock-protected stale-endpoint cleanup so
+   * a live owner's socket is never clobbered.
+   */
+  readonly unlinkExistingEndpoint?: boolean;
 }
 
 export interface CoordServer {
@@ -46,7 +52,7 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
   const activeFibers = new Set<Fiber.Fiber<void>>();
   const fibersBySocket = new Map<Socket, Set<Fiber.Fiber<void>>>();
 
-  if (transport === 'unix') {
+  if (transport === 'unix' && opts.unlinkExistingEndpoint !== false) {
     try {
       fs.unlinkSync(endpoint);
     } catch {

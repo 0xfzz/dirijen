@@ -13,15 +13,16 @@ ports — not monolithic engines.
 
 ```mermaid
 flowchart TD
-  CLI["dirijen agent CLI / external clients"]
+  CLI["dirijen agent CLI / dirijen mcp / external clients"]
   CLI -->|"NDJSON over unix socket / named pipe / tcp (P4 Broker)"| SVC
+  BRIDGE["Loopback MCP bridge (127.0.0.1:0)"] -->|"per-session bearer tokens"| SVC
 
   subgraph SVC["CoordService (createCoordService)"]
     direction TB
     P1["P1 Participant"] --> P5["P5 Authority & Lease"] --> P9["P9 Agent Catalog"]
     P2["P2 Mailbox"] --> P3["P3 Journal & Wait"] --> P10["P10 Run Store (CAS)"]
     P6["P6 Workspace"] --> P7["P7 Watch & Settle"] --> P8["P8 Attention Bridge"]
-    META["CoordRun envelope · ParentWake · CoordHooksPort"]
+    META["CoordRun envelope · ParentWake · CoordHooksPort · Recipe guardrails"]
   end
 
   SVC -->|"SqlDriver (@dirijen/platform)"| DB["dirijen.db (coord_* tables, WAL)"]
@@ -34,14 +35,14 @@ flowchart TD
 | **P1 Participant** | [`src/participant.ts`](./src/participant.ts), [`src/participant-fsm.ts`](./src/participant-fsm.ts) | Addressable agent identities (`agent:<id>`) bound to Dirijen sessions, table-driven FSM, FIFO queue & DAG `dependsOn` promotion, idempotent spawn, and explicit `(adapterId, model, costTier)` resolution. |
 | **P2 Mailbox** | [`src/mailbox.ts`](./src/mailbox.ts) | Durable address-to-address and channel messages (`instruction`, `question`, `answer`, `progress`, `report`, `escalation`, `notice`), 64 KiB body cap (configurable), idempotency keys, and CAS first-answer-wins `reply`. |
 | **P3 Journal & Wait** | [`src/journal.ts`](./src/journal.ts), [`src/events.ts`](./src/events.ts) | Append-only ordered coordination events (`coord_events`) validated by an injectable `EventTypeRegistry` (default core vocabulary + registered namespaces, backward-compatible `recipe.*`), replay-safe zero-polling `wait` (`any`, `all`, `{ quorum }`), `interruptTypes`, and `subscribe`. Retention/prune interval are options (default 10,000 / 1,000). |
-| **P4 Broker & Host** | [`src/broker.ts`](./src/broker.ts), [`src/host.ts`](./src/host.ts) | Single-writer NDJSON-over-socket RPC server (injectable `MethodRegistry` seeded with 31 built-in methods plus plugin namespaces; legacy `COORD_METHODS` snapshot; configurable frame/concurrency caps, default 1 MiB / 32) and `0600` host discovery files (`coord-host.json`, `coord.token`, `coord.sock`; configurable socket path cap/hash length). |
+| **P4 Broker & Host** | [`src/broker.ts`](./src/broker.ts), [`src/host.ts`](./src/host.ts) | Single-writer NDJSON-over-socket RPC server (injectable `MethodRegistry` seeded with 31 built-in methods plus plugin namespaces; legacy `COORD_METHODS` snapshot; configurable frame/concurrency caps, default 1 MiB / 32) and `0600` host discovery files (`coord-host.json`, `coord.token`, `coord.sock`; configurable socket path cap/hash length). Startup uses an atomic lockfile election with live-host/stale-lock handling and DC-8 web-vs-daemon precedence (web fails closed with `dirijen agent daemon --stop`; secondary daemons reuse the existing host). |
 | **P5 Authority & Lease** | [`src/authority.ts`](./src/authority.ts) | `drj_coord_*` / `drj_agent_*` bearer tokens stored as SHA-256 hashes, 12 scopes, monotonic scope/cap/`maxCostTier` attenuation, multi-hop descendant verification, and child env sanitization. |
-| **P6 Workspace Lease** | [`src/workspace.ts`](./src/workspace.ts) | Optional isolated or readonly git worktrees under `.dirijen/worktrees/<rootSlug>/<slug>` (canonical `STATE_DIR_NAME`; configurable via `DEFAULT_WORKSPACE_CONFIG`/`resolveWorkspaceConfig`), dirty-parent propagation, stacking (`fromParticipantId`), base-relative `diff`, dry-run staging, and serialized `integrate`. Branch prefixes (`COORD_BRANCH_PREFIX`, `COORD_READONLY_BRANCH_PREFIX`), seeded skill path, git identity, and git timeout/bytes (platform defaults 30s/16 MiB) are options. |
+| **P6 Workspace Lease** | [`src/workspace.ts`](./src/workspace.ts) | Optional isolated or readonly git worktrees under `.dirijen/worktrees/<rootSlug>/<slug>` (canonical `STATE_DIR_NAME`; configurable via `DEFAULT_WORKSPACE_CONFIG`/`resolveWorkspaceConfig`), dirty-parent propagation, stacking (`fromParticipantId`), base-relative `diff`, dry-run staging, and serialized `integrate`. Branch prefixes (`COORD_BRANCH_PREFIX`, `COORD_READONLY_BRANCH_PREFIX`), optional `seededSkillRel` (default `null` — skills are injected on demand by the runtime, never copied into worktrees), git identity, and git timeout/bytes (platform defaults 30s/16 MiB) are options. |
 | **P7 Watch & Settle** | [`src/watch.ts`](./src/watch.ts) | Runtime event subscription, lag reconciliation, per-turn timeout (paused while blocked), boot crash reconciliation, implicit turn-end harvesting, and parent/child failure cascading. Named `WatchLimits` (text buffer, lag debounce, iterator cleanup, summary cap, attention lookback) are overridable. |
 | **P8 Attention Bridge** | [`src/attention.ts`](./src/attention.ts) | Translates runtime `AttentionRequest`s into mailbox `escalation`s with delegation policy gating (`DEFAULT_ESCALATION_DELEGATION_POLICY`) and bidirectional reconciliation; detail length and resolved-lookback caps are options (defaults 1000 / 200). |
 | **P9 Agent Catalog** | [`src/catalog.ts`](./src/catalog.ts), [`src/catalog-tiers.ts`](./src/catalog-tiers.ts) | Declarative `CatalogTierRegistry` seeded with `db < user < workspace` tiers (plugin-addable file tiers are data-only) for `(adapterId, model)` profiles with trusted-tier cost anti-downgrade protection, live adapter/model enrichment, and `CostTier` guardrails. |
 | **P10 Run Store** | [`src/state-store.ts`](./src/state-store.ts) | Root-scoped durable JSON blackboard (`coord_state`) with monotonic version numbers, optimistic CAS (`expectedVersion`), configurable size/count caps (default key 256, value 256 KiB, entries 1000), and `state.updated` / `state.deleted` events. |
-| **Runs & Wakeups** | [`src/runs.ts`](./src/runs.ts), [`src/parent-wake.ts`](./src/parent-wake.ts) | Explicit `coord_runs` envelopes isolating executions by `rootId` with deadlines, plus debounced structured wakeup digests (`<coordination_wakeup>`) for pending asks and settlements with configurable debounce, summary, observed-window, and buffer caps. |
+| **Runs & Wakeups** | [`src/runs.ts`](./src/runs.ts), [`src/parent-wake.ts`](./src/parent-wake.ts), [`src/recipes/guidance.ts`](./src/recipes/guidance.ts) | Explicit `coord_runs` envelopes isolating executions by `rootId` with deadlines. Recipe guardrails validate recipe id/version/phases/meta arguments, persist canonical `recipe:<runId>:meta`, and return actionable `nextStep`/`requiredTool`/`skillUri` errors while existing caps/catalog/CAS/worktrees/deadlines stay enforced. Debounced structured wakeup digests (`<coordination_wakeup>`) cover pending asks and settlements with configurable debounce, summary, observed-window, and buffer caps. |
 | **Recipes** | [`src/recipes/`](./src/recipes) | `runOrchestrator`, `runCouncil`, `runWorkflow`, `runPairReview`, `runBlackboardSwarm`, and `runMapReduce`, composed solely over `RecipePorts`. Default deadlines come from `@dirijen/platform/timeouts` (`DEFAULT_RECIPE_TIMEOUTS`); every recipe accepts `timeoutMs`, an absolute `deadlineAt`, and an injected `now` clock. |
 
 ## Quick start
@@ -65,7 +66,7 @@ live under `<cwd>/.ansambel`.
 - Injectable registries `eventTypes`, `methods`, and `catalogTiers` replace or extend
   the seeded `EventTypeRegistry`, `MethodRegistry`, and `CatalogTierRegistry`.
 - Named defaults are exported: `DEFAULT_WORKSPACE_CONFIG`, `resolveWorkspaceConfig`,
-  `COORD_BRANCH_PREFIX`, `COORD_READONLY_BRANCH_PREFIX`, `DEFAULT_SEEDED_SKILL_REL`,
+  `COORD_BRANCH_PREFIX`, `COORD_READONLY_BRANCH_PREFIX`, `DEFAULT_SEEDED_SKILL_REL` (`null`),
   `DEFAULT_WATCH_LIMITS`, `resolveWatchLimits`, `DEFAULT_SETTLE_DELAY_MS`,
   `DEFAULT_WAKE_DEBOUNCE_MS`, `DEFAULT_MAX_SUMMARY_CHARS`,
   `DEFAULT_MAX_OBSERVED_EVENTS`, `DEFAULT_MAX_WAKE_BUFFER_ITEMS`,
@@ -118,6 +119,10 @@ console.log(entry?.version, entry?.value); // 1 { phase: 'ready' }
 
 await coord.close();
 ```
+
+### Loopback MCP bridge (session-scoped tools)
+
+`startMcpBridge({ service, pluginDispatch? })` (re-exported from `@dirijen/coordination`) binds `127.0.0.1:0` with per-session bearer tokens and routes `GET /health`, `POST /v1/agent` (coordination broker dispatch under the session actor lease), `POST /v1/skills` (live static/dynamic skill rendering over `@dirijen/runtime`), and `POST /v1/plugin` (optional host plugin `agent:tools` dispatch). Tokens are held in memory only, compared in constant time, revoked on session teardown/shutdown, and never exposed in sanitized session status. `createSessionSurface({ bridge, stateDir, service?, recallOnly? })` emits the memory-only `dirijen` MCP spec (capability-gated by `adapter.capabilities.mcp`) and the runtime skill-preload surface; recall-only hosts omit bridge URL/token env.
 
 ### Exposing the single-writer broker
 

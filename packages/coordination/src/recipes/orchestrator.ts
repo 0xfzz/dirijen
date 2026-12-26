@@ -1,22 +1,14 @@
-import type { AttentionOutcome } from '@dirijen/protocol';
-import { COORD_ASK_EVENT_TYPES } from '../events.ts';
 import { isTerminalParticipantState } from '../participant-fsm.ts';
-import type {
-  CatalogMatchInput,
-  CoordMessage,
-  CostTier,
-  IntegrateStrategy,
-  Participant,
-  ParticipantId,
-} from '../types.ts';
+import type { CatalogMatchInput, CostTier, IntegrateStrategy, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
   resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
@@ -32,15 +24,13 @@ export interface OrchestratorTask {
   readonly idempotencyKey?: string;
 }
 
-export interface OrchestratorInput {
+export interface OrchestratorInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly title?: string;
   readonly rootId?: ParticipantId;
   readonly tasks: readonly OrchestratorTask[];
   readonly integrateStrategy?: IntegrateStrategy;
   readonly dryRunStage?: boolean;
-  readonly onQuestion?: (question: CoordMessage) => Promise<{ answer: string; detail?: string }>;
-  readonly onEscalation?: (escalation: CoordMessage) => Promise<AttentionOutcome | null>;
   readonly timeoutMs?: number;
   readonly deadlineAt?: number;
   readonly now?: () => number;
@@ -57,24 +47,20 @@ export async function runOrchestrator(
   input: OrchestratorInput,
 ): Promise<OrchestratorResult> {
   const now = recipeNow(input);
-  const runDeadlineAt =
-    input.rootId === undefined && ports.runs !== undefined
-      ? (input.deadlineAt ?? (input.timeoutMs !== undefined ? now() + input.timeoutMs : null))
-      : undefined;
-  const { rootId } = await startRecipeRun(ports, {
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.orchestrator);
+  const { rootId, ownedRunId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'orchestrator',
+    deadlineAt: deadline.deadlineAt,
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),
-    ...(runDeadlineAt !== undefined ? { deadlineAt: runDeadlineAt } : {}),
   });
 
-  let cursor = await ports.journal.head();
   const spawned: Participant[] = [];
   const byName = new Map<string, ParticipantId>();
-  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.orchestrator);
 
   try {
+    let cursor = await ports.journal.head();
     for (let i = 0; i < input.tasks.length; i += 1) {
       const task = input.tasks[i];
       if (task === undefined) continue;
@@ -126,7 +112,7 @@ export async function runOrchestrator(
               });
               if (stageRes.status === 'conflict') {
                 integrated.push({ participantId: p.id, status: 'conflict' });
-                await closeRecipeRun(ports, rootId, 'failed');
+                await closeRecipeRun(ports, ownedRunId, 'failed');
                 return { rootId, participants: mine, integrated };
               }
             }
@@ -144,56 +130,29 @@ export async function runOrchestrator(
             }
           }
         }
-        const anyFailed = mine.some((p) => p.state !== 'completed');
-        await closeRecipeRun(ports, rootId, anyFailed ? 'failed' : 'completed');
+        const anyFailed =
+          mine.some((p) => p.state !== 'completed') ||
+          integrated.some((entry) => entry.status === 'conflict');
+        await closeRecipeRun(ports, ownedRunId, anyFailed ? 'failed' : 'completed');
         return { rootId, participants: mine, integrated };
       }
 
-      const waitRes = await waitWithinDeadline(
+      const waitRes = await waitForRecipeEvent(
+        ports,
         deadline,
         'orchestrator timed out waiting for participants to settle',
-        (remainingMs) =>
-          ports.wait.wait({
-            afterSeq: cursor,
-            rootId,
-            types: ['participant.settled'],
-            ...(targetIds.length > 0 ? { subjectIds: targetIds, mode: 'any' as const } : {}),
-            interruptTypes: COORD_ASK_EVENT_TYPES,
-            timeoutMs: remainingMs,
-          }),
+        {
+          afterSeq: cursor,
+          rootId,
+          types: ['participant.settled'],
+          ...(targetIds.length > 0 ? { subjectIds: targetIds, mode: 'any' as const } : {}),
+        },
+        input,
       );
       cursor = waitRes.headSeq;
-
-      for (const ev of waitRes.events) {
-        if (ev.type === 'message.question' && input.onQuestion !== undefined) {
-          const msgId = ev.data['messageId'];
-          if (typeof msgId === 'string') {
-            const msg = await ports.mailbox.get(msgId as CoordMessage['id']);
-            if (msg && (msg.status === 'pending' || msg.status === 'delivered')) {
-              const reply = await input.onQuestion(msg);
-              await ports.mailbox.reply(msg.id, reply);
-            }
-          }
-        } else if (
-          ev.type === 'attention.escalated' &&
-          ports.attention !== undefined &&
-          input.onEscalation !== undefined
-        ) {
-          const msgId = ev.data['messageId'];
-          if (typeof msgId === 'string') {
-            const msg = await ports.mailbox.get(msgId as CoordMessage['id']);
-            if (msg && (msg.status === 'pending' || msg.status === 'delivered')) {
-              const outcome = await input.onEscalation(msg);
-              if (outcome !== null) {
-                await ports.attention.resolve(msg.id, outcome);
-              }
-            }
-          }
-        }
-      }
     }
   } catch (error) {
-    await cleanupRecipeFailure(ports, rootId, spawned, 'orchestrator_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'orchestrator_aborted');
     throw error;
   }
 }

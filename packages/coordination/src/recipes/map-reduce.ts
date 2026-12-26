@@ -4,14 +4,15 @@ import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
   resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
-export interface MapReduceInput {
+export interface MapReduceInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly shards: readonly { readonly id: string; readonly brief: string }[];
   readonly mapperCapabilities: readonly string[];
@@ -37,15 +38,19 @@ export interface MapReduceResult {
  */
 export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): Promise<MapReduceResult> {
   const now = recipeNow(input);
-  const { rootId } = await startRecipeRun(ports, {
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.mapReduce);
+  const { rootId, ownedRunId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'map-reduce',
     title: `MapReduce (${input.shards.length})`,
+    deadlineAt: deadline.deadlineAt,
   });
 
   const mappers: Participant[] = [];
   const spawned: Participant[] = [];
   try {
+    // Capture journal head before spawning so early asks during sibling spawns are never skipped.
+    let cursor = await ports.journal.head();
     const shardKeys: string[] = [];
     for (const shard of input.shards) {
       const key = `mr:shard:${shard.id}`;
@@ -60,7 +65,7 @@ export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): P
         rootId,
         role: 'mapper',
         name: `map-${shard.id}`,
-        brief: `${shard.brief}\nWrite structured output to run state key '${key}' via \`dirijen agent state put ${key} --value '<json>'\`.`,
+        brief: `${shard.brief}\nWrite structured output to run state key '${key}' via MCP \`agent_state({ action: "put", key: "${key}", value: <json> })\`. CLI fallback: \`dirijen agent state put ${key} --value '<json>'\`.`,
       });
       mappers.push(mapper);
       spawned.push(mapper);
@@ -83,33 +88,31 @@ export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): P
     });
     spawned.push(reducer);
 
-    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.mapReduce);
-    let cursor = await ports.journal.head();
     for (;;) {
       const latestReducer = await ports.participants.get(reducer.id);
       if (latestReducer && isTerminalParticipantState(latestReducer.state)) {
         const latestMappers = await Promise.all(
           mappers.map(async (m) => (await ports.participants.get(m.id)) ?? m),
         );
-        await closeRecipeRun(ports, rootId, latestReducer.state === 'completed' ? 'completed' : 'failed');
+        await closeRecipeRun(ports, ownedRunId, latestReducer.state === 'completed' ? 'completed' : 'failed');
         return { rootId, mappers: latestMappers, reducer: latestReducer };
       }
-      const res = await waitWithinDeadline(
+      const res = await waitForRecipeEvent(
+        ports,
         deadline,
         'map-reduce timed out waiting for reducer',
-        (remaining) =>
-          ports.wait.wait({
-            afterSeq: cursor,
-            rootId,
-            types: ['participant.settled'],
-            subjectId: reducer.id,
-            timeoutMs: remaining,
-          }),
+        {
+          afterSeq: cursor,
+          rootId,
+          types: ['participant.settled'],
+          subjectId: reducer.id,
+        },
+        input,
       );
       cursor = res.headSeq;
     }
   } catch (error) {
-    await cleanupRecipeFailure(ports, rootId, spawned, 'map-reduce_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'map-reduce_aborted');
     throw error;
   }
 }

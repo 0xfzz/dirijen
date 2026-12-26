@@ -53,7 +53,7 @@ test('workspace: parallel isolated edits, base-relative diff, serialized merge, 
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-ws-'));
   const stateDir = join(dir, 'state');
   const repo = initTempRepo(dir);
-  // Seed an untracked dirijen-agent skill to verify skill seeding & exclusion
+  // A pre-existing .agents/skills directory must NOT be copied into worktrees by default.
   mkdirSync(join(repo, '.agents', 'skills', 'dirijen-agent'), { recursive: true });
   writeFileSync(join(repo, '.agents', 'skills', 'dirijen-agent', 'SKILL.md'), '# Skill\n', 'utf8');
 
@@ -72,8 +72,12 @@ test('workspace: parallel isolated edits, base-relative diff, serialized merge, 
       slug: 'worker-b',
     });
 
-    // Verify seeded skill exists in worktree but is excluded from untracked diff
-    assert.ok(existsSync(join(leaseA.worktreePath, '.agents', 'skills', 'dirijen-agent', 'SKILL.md')));
+    // Default seeding is disabled in dirijen-authored worktrees.
+    assert.equal(leaseA.seededSkillPath, undefined);
+    assert.equal(
+      existsSync(join(leaseA.worktreePath, '.agents', 'skills', 'dirijen-agent', 'SKILL.md')),
+      false,
+    );
 
     // Worker A commits a file AND has uncommitted edits
     writeFileSync(join(leaseA.worktreePath, 'a.txt'), 'from A commit\n', 'utf8');

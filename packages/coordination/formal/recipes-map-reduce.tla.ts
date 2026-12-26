@@ -5,7 +5,7 @@
  * State: `caseId` selects one map-reduce scenario; `caseHolds` records the
  * evaluated result of the real recipe.
  * Actions: `checkMapReduceCase`.
- * Bounds: 4 literal scenarios over 1..2 shards, one reducer, fixed fake
+ * Bounds: 5 literal scenarios over 1..2 shards, one reducer, fixed fake
  * participant/journal/wait/run ports; `Date.now` pinned to 0.
  * Properties: creates an owned run (`map-reduce`) when a run port exists or
  * attaches a coordinator otherwise; spawns one mapper per shard with
@@ -15,7 +15,9 @@
  * `participant.settled` for the reducer when non-terminal, closes an owned run
  * `completed` when the reducer succeeded or `failed` otherwise; returns fresh
  * mapper+reducer snapshots; a timed-out wait throws and cleanup cancels every
- * non-terminal spawned participant with cascade and closes an owned run failed.
+ * non-terminal spawned participant with cascade and closes an owned run failed;
+ * waits interrupt on asks, unanswered questions fail fast with cleanup, and
+ * owned runs receive the resolved `deadlineAt`.
  * Exclusions: real catalog matching/spawn, workspace/state store, journal wait
  * timing/fiber clocks, real error text beyond timeout message, shards beyond
  * two, brief content beyond shard key.
@@ -28,7 +30,12 @@ import type { CoordRun, Participant, ParticipantId } from '../src/types.ts';
 // Pin the host clock so deadlines are deterministic in TLC.
 Date.now = () => 0;
 
-type CaseId = 'owned_run_completed' | 'attach_failed_reducer' | 'wait_then_completed' | 'timeout_cleanup';
+type CaseId =
+  | 'owned_run_completed'
+  | 'attach_failed_reducer'
+  | 'wait_then_completed'
+  | 'timeout_cleanup'
+  | 'question_interrupt_cleanup';
 
 let caseId: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -59,7 +66,8 @@ const participant = (
 
 const evaluate = async (id: CaseId): Promise<boolean> => {
   const withRuns = id !== 'attach_failed_reducer';
-  const shardCount = id === 'attach_failed_reducer' || id === 'timeout_cleanup' ? 1 : 2;
+  const shardCount =
+    id === 'attach_failed_reducer' || id === 'timeout_cleanup' || id === 'question_interrupt_cleanup' ? 1 : 2;
   const shards = [
     { id: 'a', brief: 'Map shard A' },
     { id: 'b', brief: 'Map shard B' },
@@ -77,6 +85,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   let createCalls = 0;
   let journalHeads = 0;
   let waitCalls = 0;
+  let createdDeadlineAt: number | null | undefined;
 
   const initialState = (): Participant['state'] => {
     if (id === 'owned_run_completed') return 'completed';
@@ -92,8 +101,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title: string;
+              readonly deadlineAt?: number | null;
             }) {
               createCalls += 1;
+              createdDeadlineAt = createInput.deadlineAt;
               return {
                 id: rootId as ParticipantId,
                 originSessionId: null,
@@ -157,7 +168,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         return {} as never;
       },
       async get() {
-        return null;
+        if (id !== 'question_interrupt_cleanup') return null;
+        return {
+          id: 'msg_q',
+          seq: 1,
+          from: 'agent:m_map-a',
+          to: 'agent:run_mr',
+          kind: 'question',
+          status: 'pending',
+          body: 'Proceed?',
+          createdAt: 1,
+          resolvedAt: null,
+        } as never;
       },
       async inbox() {
         return [];
@@ -181,13 +203,28 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       async read() {
         return { headSeq: 0, events: [], truncated: false };
       },
-      async wait(waitInput: Record<string, unknown>) {
-        waitCalls += 1;
-        waits.push(waitInput);
+      async wait() {
         if (id === 'wait_then_completed') {
           const reducer = current.get('reducer' as ParticipantId);
           if (reducer !== undefined) current.set(reducer.id, { ...reducer, state: 'completed' });
           return { settled: true, headSeq: journalHeads, events: [], truncated: false };
+        }
+        if (id === 'question_interrupt_cleanup') {
+          return {
+            settled: true,
+            headSeq: journalHeads + 1,
+            events: [
+              {
+                seq: journalHeads + 1,
+                type: 'message.question',
+                rootId,
+                subjectId: 'agent:m_map-a',
+                data: { messageId: 'msg_q' },
+                ts: 1,
+              },
+            ],
+            truncated: false,
+          };
         }
         return { settled: false, headSeq: journalHeads, events: [], truncated: false };
       },
@@ -203,6 +240,23 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
           const reducer = current.get('reducer' as ParticipantId);
           if (reducer !== undefined) current.set(reducer.id, { ...reducer, state: 'completed' });
           return { settled: true, headSeq: journalHeads, events: [], truncated: false };
+        }
+        if (id === 'question_interrupt_cleanup') {
+          return {
+            settled: true,
+            headSeq: journalHeads + 1,
+            events: [
+              {
+                seq: journalHeads + 1,
+                type: 'message.question',
+                rootId,
+                subjectId: 'agent:m_map-a',
+                data: { messageId: 'msg_q' },
+                ts: 1,
+              },
+            ],
+            truncated: false,
+          };
         }
         return { settled: false, headSeq: journalHeads, events: [], truncated: false };
       },
@@ -230,10 +284,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'owned_run_completed') {
     if (threw !== '' || result === null) return false;
     if (createCalls !== 1 || attachCalls !== 0) return false;
+    if (createdDeadlineAt !== 10_000) return false;
     if (result.rootId !== rootId) return false;
     if (spawnInputs.length !== 3) return false;
     if (spawnInputs[0]?.['role'] !== 'mapper' || spawnInputs[0]?.['name'] !== 'map-a') return false;
     if (!String(spawnInputs[0]?.['brief']).includes('mr:shard:a')) return false;
+    if (!String(spawnInputs[0]?.['brief']).includes('agent_state')) return false;
     if (spawnInputs[1]?.['name'] !== 'map-b') return false;
     if (!String(spawnInputs[1]?.['brief']).includes('mr:shard:b')) return false;
     if (spawnInputs[2]?.['role'] !== 'reducer' || spawnInputs[2]?.['name'] !== 'reducer') return false;
@@ -272,6 +328,23 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (journalHeads !== 1) return false;
     if (closed.length !== 1 || closed[0]?.state !== 'completed') return false;
     if (result.reducer.state !== 'completed') return false;
+    return true;
+  }
+  if (id === 'question_interrupt_cleanup') {
+    if (!threw.includes("recipe wait interrupted by unanswered question 'msg_q'") || result !== null) {
+      return false;
+    }
+    if (createCalls !== 1 || createdDeadlineAt !== 10_000) return false;
+    if (waitCalls !== 1) return false;
+    if (
+      (waits[0]?.['interruptTypes'] as readonly string[] | undefined)?.join(',') !==
+      'message.question,attention.escalated'
+    ) {
+      return false;
+    }
+    if (canceled.length !== 2) return false;
+    if (canceled.some((c) => c.reason !== 'map-reduce_aborted' || c.cascade !== true)) return false;
+    if (closed.length !== 1 || closed[0]?.id !== rootId || closed[0]?.state !== 'failed') return false;
     return true;
   }
   if (threw !== 'map-reduce timed out waiting for reducer' || result !== null) return false;

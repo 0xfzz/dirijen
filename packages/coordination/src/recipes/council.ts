@@ -5,14 +5,15 @@ import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
   resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
-export interface CouncilInput {
+export interface CouncilInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly topic: string;
   readonly capabilities: readonly string[];
@@ -34,12 +35,14 @@ export interface CouncilResult {
 
 export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promise<CouncilResult> {
   const now = recipeNow(input);
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.council);
   const threadId = `council_${now().toString(36)}`;
   const channel = channelAddress(`council-${threadId}`);
-  const { rootId } = await startRecipeRun(ports, {
+  const { rootId, ownedRunId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'council',
     title: input.topic,
+    deadlineAt: deadline.deadlineAt,
   });
 
   const selectedProfiles: string[] = [];
@@ -65,7 +68,7 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
         brief: [
           `Council topic: ${input.topic}`,
           `Shared channel: ${channel} (Thread: ${threadId})`,
-          `Post your positions/critiques with \`dirijen agent channel post ${channel} "<position>"\`, read peers with \`dirijen agent channel read ${channel}\`, and wait for follow-up rounds.`,
+          `Post your positions/critiques with MCP \`agent_channel({ action: "post", channel: "${channel}", body: "<position>" })\`, read peers with \`agent_channel({ action: "read", channel: "${channel}" })\`, and wait for follow-up rounds. CLI fallback: \`dirijen agent channel post ${channel} "<position>"\` / \`dirijen agent channel read ${channel}\`.`,
         ].join('\n'),
         autoSettle: 'explicit_only',
       });
@@ -75,7 +78,6 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
     const peerIds = peers.map((p) => p.id);
     const peerIdSet = new Set(peerIds);
     const rounds = input.rounds ?? 2;
-    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.council);
 
     for (let r = 1; r <= rounds; r += 1) {
       const cursorStart = await ports.journal.head();
@@ -91,7 +93,7 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
         targetTurns.set(peer.id, latest.turnCount + 1);
         await ports.participants.prompt(
           peer.id,
-          `Round ${r}/${rounds}. Channel: ${channel}. Read prior peer posts via \`dirijen agent channel read ${channel}\` then post your Round ${r} analysis with \`dirijen agent channel post ${channel} "<response>"\`. Peers: ${roster}. Thread: ${threadId}. Topic: ${input.topic}`,
+          `Round ${r}/${rounds}. Channel: ${channel}. Read prior peer posts via MCP \`agent_channel({ action: "read", channel: "${channel}" })\` then post your Round ${r} analysis with \`agent_channel({ action: "post", channel: "${channel}", body: "<response>" })\`. CLI fallback: \`dirijen agent channel read ${channel}\` / \`dirijen agent channel post ${channel} "<response>"\`. Peers: ${roster}. Thread: ${threadId}. Topic: ${input.topic}`,
           { onBusy: 'queue' },
         );
       }
@@ -117,15 +119,18 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
           }
           break;
         }
-        const res = await waitWithinDeadline(deadline, `council round ${r} timed out`, (timeoutMs) =>
-          ports.wait.wait({
+        const res = await waitForRecipeEvent(
+          ports,
+          deadline,
+          `council round ${r} timed out`,
+          {
             afterSeq: cursor,
             rootId,
             types: ['participant.turn.completed', 'participant.settled'],
             subjectIds: peerIds,
             mode: 'any',
-            timeoutMs,
-          }),
+          },
+          input,
         );
         cursor = res.headSeq;
       }
@@ -138,13 +143,13 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
           await ports.participants.cancel(current.id, 'council_finished');
         }
       }
-      await closeRecipeRun(ports, rootId, 'completed');
     }
+    await closeRecipeRun(ports, ownedRunId, 'completed');
 
     const finalPeers = (await ports.participants.list({ rootId })).filter((p) => peerIdSet.has(p.id));
     return { rootId, threadId, channel, peers: finalPeers };
   } catch (error) {
-    await cleanupRecipeFailure(ports, rootId, peers, 'council_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, peers, 'council_aborted');
     throw error;
   }
 }

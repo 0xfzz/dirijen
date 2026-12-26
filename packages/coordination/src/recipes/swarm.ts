@@ -5,10 +5,11 @@ import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
   resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
@@ -17,7 +18,7 @@ export interface SwarmTask {
   readonly description: string;
 }
 
-export interface SwarmInput {
+export interface SwarmInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly tasks: readonly SwarmTask[];
   readonly workerCount: number;
@@ -45,15 +46,19 @@ export interface SwarmResult {
  */
 export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput): Promise<SwarmResult> {
   const now = recipeNow(input);
-  const { rootId } = await startRecipeRun(ports, {
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.swarm);
+  const { rootId, ownedRunId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'swarm',
     title: `Swarm (${input.tasks.length} tasks)`,
+    deadlineAt: deadline.deadlineAt,
   });
   const channel = channelAddress('swarm-board');
 
   const workers: Participant[] = [];
   try {
+    // Capture journal head before spawning so early asks during sibling spawns are never skipped.
+    let cursor = await ports.journal.head();
     if (ports.state !== undefined) {
       for (const task of input.tasks) {
         await ports.state.put(rootId, `swarm:task:${task.id}`, task);
@@ -73,17 +78,15 @@ export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput):
         name: `swarm-${i + 1}`,
         brief: [
           `Swarm blackboard channel: ${channel}`,
-          '1. List tasks: `dirijen agent state list --prefix swarm:task: --json`',
-          '2. Claim an unclaimed task atomically: `dirijen agent state cas swarm:claim:<taskId> --create --value \'{"owner":"self"}\'`',
-          '3. If VERSION_CONFLICT (exit 5), move to the next task; otherwise complete it, write `swarm:result:<taskId>`, post a short notice to the board, and finish.',
+          '1. List tasks: MCP `agent_state({ action: "list", prefix: "swarm:task:" })` (CLI fallback: `dirijen agent state list --prefix swarm:task: --json`)',
+          '2. Claim an unclaimed task atomically: MCP `agent_state({ action: "put", key: "swarm:claim:<taskId>", expectedVersion: 0, value: {"owner":"self"} })` (CLI fallback: `dirijen agent state cas swarm:claim:<taskId> --create --value \'{"owner":"self"}\'`)',
+          `3. If a VERSION_CONFLICT error payload arrives (CLI exit 5), move to the next task; otherwise complete it, write \`swarm:result:<taskId>\` via \`agent_state({ action: "put", key: "swarm:result:<taskId>", value: <json> })\`, post a short notice with \`agent_channel({ action: "post", channel: "${channel}", body: "<notice>" })\`, and finish.`,
         ].join('\n'),
       });
       workers.push(worker);
     }
 
     const workerIds = workers.map((w) => w.id);
-    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.swarm);
-    let cursor = await ports.journal.head();
 
     for (;;) {
       const current = (await ports.participants.list({ rootId })).filter((p) => workerIds.includes(p.id));
@@ -96,25 +99,28 @@ export async function runBlackboardSwarm(ports: RecipePorts, input: SwarmInput):
         }
         await closeRecipeRun(
           ports,
-          rootId,
+          ownedRunId,
           current.some((p) => p.state !== 'completed') ? 'failed' : 'completed',
         );
         return { rootId, channel, workers: current, claims };
       }
-      const waitRes = await waitWithinDeadline(deadline, 'swarm timed out waiting for workers', (remaining) =>
-        ports.wait.wait({
+      const waitRes = await waitForRecipeEvent(
+        ports,
+        deadline,
+        'swarm timed out waiting for workers',
+        {
           afterSeq: cursor,
           rootId,
           types: ['participant.settled'],
           subjectIds: workerIds,
           mode: 'any',
-          timeoutMs: remaining,
-        }),
+        },
+        input,
       );
       cursor = waitRes.headSeq;
     }
   } catch (error) {
-    await cleanupRecipeFailure(ports, rootId, workers, 'swarm_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, workers, 'swarm_aborted');
     throw error;
   }
 }

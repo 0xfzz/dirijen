@@ -186,6 +186,8 @@ const promptOutcomeMatches = (): boolean => {
   if (!text.includes('kind="question"') && !text.includes('kind="escalation"')) return false;
   if (promptProbe === 'question_options') {
     return (
+      text.includes('agent_reply({messageId:"msg_1"') &&
+      text.includes('agent_status({})') &&
       text.includes('Options: Postgres, SQLite') &&
       text.includes('--answer "<your answer>"') &&
       text.includes('--option <one of: Postgres | SQLite>')
@@ -199,6 +201,7 @@ const promptOutcomeMatches = (): boolean => {
   }
   if (promptProbe === 'question_no_options') {
     return (
+      text.includes('agent_reply({messageId:"msg_1"') &&
       !text.includes('Options:') &&
       text.includes('--answer "<your answer>"') &&
       !text.includes('--option <one of:')
@@ -206,6 +209,7 @@ const promptOutcomeMatches = (): boolean => {
   }
   if (promptProbe === 'escalation_attention_question') {
     return (
+      text.includes('agent_reply({messageId:"msg_1"') &&
       text.includes('attention-kind="question"') &&
       text.includes('delegated-allowed="true"') &&
       text.includes('--option <one of: allow | deny>') &&

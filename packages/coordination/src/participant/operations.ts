@@ -392,6 +392,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
         : undefined;
     if (expiresAt !== undefined && expiresAt <= now()) {
       await authority.revoke(participant.id);
+      throw new CoordError(
+        'UNAUTHORISED',
+        `lease for participant '${participant.id}' has expired`,
+        'Re-spawn or explicitly reissue a lease instead of resuming an expired one.',
+      );
     }
     const lease = await authority.issue({
       subjectId: participant.id,

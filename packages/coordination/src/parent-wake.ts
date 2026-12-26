@@ -142,24 +142,26 @@ function guidanceForMessage(message: CoordMessage, target: Participant): string 
   if (message.kind === 'escalation') {
     const attentionKind = attentionKindFor(message);
     if (attentionKind === 'question') {
+      const optionMcp = optionIds.length > 0 ? ` (or \`option: "<one of: ${optionIds.join(' | ')}>"\`)` : '';
       const optionPart = optionIds.length > 0 ? ` (or \`--option <one of: ${optionIds.join(' | ')}>\`)` : '';
-      return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}, or inspect the question first if you are unsure.`;
+      return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`${optionMcp}, or inspect the question first if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
     }
     if (!isDelegatedAllowed(message) && target.role !== 'coordinator') {
       return `- Escalation ${message.id} requires coordinator or human approval; you cannot approve it directly. Wait for human approval or escalate to the coordinator. Do not attempt to reply to this escalation directly.`;
     }
     if (optionIds.length > 0) {
-      return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --option <optionId>\`${optionsHint}, for example \`dirijen agent reply ${message.id} --option ${optionIds[0]}\`. Inspect the request first or ask the user if you are unsure.`;
+      return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", option:"<optionId>"})\`${optionsHint}, for example \`agent_reply({messageId:"${message.id}", option:"${optionIds[0]}"})\`. Inspect the request first or ask the user if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --option <optionId>\`${optionsHint}, for example \`dirijen agent reply ${message.id} --option ${optionIds[0]}\`.`;
     }
-    return `- Escalation ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`, or inspect the request and ask the user if you are unsure.`;
+    return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`, or inspect the request and ask the user if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`.`;
   }
+  const optionMcp = optionIds.length > 0 ? `, or \`option: "<one of: ${optionIds.join(' | ')}>"\`` : '';
   const optionPart = optionIds.length > 0 ? `, or \`--option <one of: ${optionIds.join(' | ')}>\`` : '';
-  return `- Question ${message.id}: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
+  return `- Question ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`${optionMcp}. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
 }
 
 function askInstructions(items: readonly WakeItem[], target: Participant): string {
   const lines = [
-    'Check `dirijen agent status --json` and `dirijen agent inbox --unread --json`, answer every pending question/escalation with `dirijen agent reply <messageId>` (`--option <id>` for escalations, `--answer "<text>"` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep.',
+    'Call `agent_status({})` and `agent_inbox({status:["pending"]})`, answer every pending question/escalation with `agent_reply({messageId, option?, answer?})` (`option` for escalations, `answer` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep. CLI fallback: `dirijen agent status --json`, `dirijen agent inbox --unread --json`, `dirijen agent reply <messageId>` (`--option <id>` for escalations, `--answer "<text>"` for questions).',
   ];
   for (const item of items) {
     if (item.message !== undefined) {
@@ -296,7 +298,7 @@ export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
         });
       }
       block.custom('instructions', {
-        body: 'Check `dirijen agent status --json`; inspect reports/diffs and integrate or report as needed, then finish your turn.',
+        body: 'Call `agent_status({})`; inspect reports/diffs with `agent_diff` and integrate or report as needed, then finish your turn. CLI fallback: `dirijen agent status --json`.',
       });
       digest = block.render();
     }

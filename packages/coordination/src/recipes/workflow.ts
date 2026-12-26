@@ -4,10 +4,11 @@ import { cleanupRecipeFailure } from './cleanup.ts';
 import {
   closeRecipeRun,
   RECIPE_DEFAULT_TIMEOUTS,
+  type RecipeAskHandlers,
   recipeNow,
   resolveRecipeDeadline,
   startRecipeRun,
-  waitWithinDeadline,
+  waitForRecipeEvent,
 } from './run-context.ts';
 import type { RecipePorts } from './types.ts';
 
@@ -24,7 +25,7 @@ export interface WorkflowStep {
   readonly buildBrief: (priorOutputs: Readonly<Record<string, string>>) => string;
 }
 
-export interface WorkflowInput {
+export interface WorkflowInput extends RecipeAskHandlers {
   readonly cwd: string;
   readonly workflowId: string;
   readonly rootId?: ParticipantId;
@@ -50,10 +51,12 @@ export interface WorkflowResult {
 
 export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Promise<WorkflowResult> {
   const now = recipeNow(input);
+  const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.workflow);
   const { rootId, ownedRunId } = await startRecipeRun(ports, {
     cwd: input.cwd,
     kind: 'workflow',
     title: input.workflowId,
+    deadlineAt: deadline.deadlineAt,
     ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),
   });
 
@@ -103,7 +106,6 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
 
     const stepById = new Map(input.steps.map((s) => [s.id, s]));
     const inFlight = new Map<string, { readonly step: WorkflowStep; readonly participant: Participant }>();
-    const deadline = resolveRecipeDeadline(now, input, RECIPE_DEFAULT_TIMEOUTS.workflow);
 
     const stepsReady = (): WorkflowStep[] => {
       const ready: WorkflowStep[] = [];
@@ -132,10 +134,11 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
       return ready;
     };
 
+    // Capture journal head once before spawning so fast settlements and asks
+    // emitted during sibling spawns or ask handlers are never skipped.
+    let waitCursor = await ports.journal.head();
     while (Object.keys(stepResults).length < input.steps.length) {
       const readyBatch = stepsReady();
-      // Capture journal head before spawning so fast settlements are never missed.
-      const waitCursor = await ports.journal.head();
       for (const step of readyBatch) {
         await ports.journal.append({
           type: 'recipe.workflow.step.started',
@@ -220,16 +223,20 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
       }
 
       if (!settledAny) {
-        await waitWithinDeadline(deadline, `workflow '${input.workflowId}' timed out`, (remainingMs) =>
-          ports.wait.wait({
+        const waitRes = await waitForRecipeEvent(
+          ports,
+          deadline,
+          `workflow '${input.workflowId}' timed out`,
+          {
             afterSeq: waitCursor,
             rootId,
             types: ['participant.settled'],
             subjectIds: activeIds,
             mode: 'any',
-            timeoutMs: remainingMs,
-          }),
+          },
+          input,
         );
+        waitCursor = waitRes.headSeq;
       }
     }
 

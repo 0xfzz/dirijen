@@ -3,10 +3,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AgentEvent, SessionLaunch } from '@dirijen/protocol';
+import type { AgentEvent, Dirijen, SessionLaunch, StreamItem } from '@dirijen/protocol';
 import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
-import { CoordError, coordDbPath, createCoordService, type ParticipantId } from '../src/index.ts';
+import {
+  CoordError,
+  coordDbPath,
+  createCoordService,
+  type ParticipantId,
+  participantAddress,
+  watchReconnectDelayMs,
+} from '../src/index.ts';
 
 function makeSessionAdapter(opts: {
   id: string;
@@ -257,6 +264,208 @@ test('participant & watch: multi-root isolation, cancel cascade, and startup cra
   } finally {
     await service2.close();
     await dirijen2.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function streamOf(
+  items: readonly StreamItem[],
+  behavior: 'done' | 'error' | 'hang' = 'done',
+): AsyncIterable<StreamItem> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      let released: (() => void) | null = null;
+      return {
+        next: async (): Promise<IteratorResult<StreamItem>> => {
+          const item = items[index];
+          if (item !== undefined) {
+            index += 1;
+            return { done: false, value: item };
+          }
+          if (behavior === 'error') throw new Error('synthetic runtime iterator failure');
+          if (behavior === 'hang') {
+            await new Promise<void>((resolve) => {
+              released = resolve;
+            });
+          }
+          return { done: true, value: undefined };
+        },
+        return: async (): Promise<IteratorResult<StreamItem>> => {
+          released?.();
+          return { done: true, value: undefined };
+        },
+      };
+    },
+  };
+}
+
+const waitForCondition = async (predicate: () => boolean, label: string): Promise<void> => {
+  for (let i = 0; i < 500; i += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail(`condition did not settle: ${label}`);
+};
+
+test('watch: iterator end/error auto-resubscribes with bounded backoff and reconciles missed events', async () => {
+  assert.equal(watchReconnectDelayMs(0, { reconnectInitialDelayMs: 50, reconnectMaxDelayMs: 200 }), 50);
+  assert.equal(watchReconnectDelayMs(2, { reconnectInitialDelayMs: 50, reconnectMaxDelayMs: 200 }), 200);
+  assert.equal(watchReconnectDelayMs(30, { reconnectInitialDelayMs: 50, reconnectMaxDelayMs: 200 }), 200);
+
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-pw-reconnect-'));
+  const stateDir = join(dir, 'state');
+  const dirijen = await createDirijen({
+    stateDir,
+    adapters: [makeSessionAdapter({ id: 'synth-watch', models: ['m-1'] })],
+  });
+  const filters: Array<{ readonly since?: number } | undefined> = [];
+  const historyFilters: Array<{ readonly since?: number } | undefined> = [];
+  let subscriptionCount = 0;
+  const firstItem: StreamItem = {
+    stream: 'agent',
+    seq: 1,
+    at: 1,
+    sessionId: 'ses_watch',
+    adapterId: 'synth-watch',
+    parentSessionId: null,
+    event: { type: 'text.delta', text: 'buffered' },
+  };
+  const missedItem: StreamItem = {
+    stream: 'agent',
+    seq: 2,
+    at: 2,
+    sessionId: 'ses_watch',
+    adapterId: 'synth-watch',
+    parentSessionId: null,
+    event: { type: 'turn.completed', stopReason: 'end_turn' },
+  };
+  const fakeEvents: Dirijen['events'] = {
+    subscribe: (filter) => {
+      filters.push(filter);
+      subscriptionCount += 1;
+      if (subscriptionCount === 1) return streamOf([firstItem], 'error');
+      return streamOf([], 'hang');
+    },
+    history: async (filter) => {
+      historyFilters.push(filter);
+      return filter?.since === 1 ? [missedItem] : [];
+    },
+    agentHistory: async () => [],
+    lastSeq: async () => 2,
+  };
+  const wrapped = new Proxy(dirijen, {
+    get(target, prop, receiver) {
+      if (prop === 'events') return fakeEvents;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const service = createCoordService({
+    path: coordDbPath(stateDir),
+    dirijen: wrapped,
+    stateDir,
+    settleDelayMs: 5_000,
+    watchLimits: { reconnectInitialDelayMs: 5, reconnectMaxDelayMs: 10 },
+  });
+  try {
+    const participantId = 'p_watch_reconnect' as ParticipantId;
+    const ts = Date.now();
+    service.store.putParticipant({
+      id: participantId,
+      address: participantAddress(participantId),
+      rootId: participantId,
+      parentId: null,
+      depth: 0,
+      role: 'worker',
+      sessionId: 'ses_watch',
+      adapterId: 'synth-watch',
+      model: 'm-1',
+      cwd: '/workspace',
+      state: 'running',
+      turnCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await service.watch.watch(participantId);
+    await waitForCondition(
+      () => subscriptionCount >= 2 && filters.length >= 2,
+      'auto-resubscribe after iterator error',
+    );
+    assert.equal(filters[0], undefined);
+    assert.deepEqual(historyFilters[0], { since: 1 });
+    assert.deepEqual(filters[1], { since: 2 });
+    const journal = await service.journal.read({
+      rootId: participantId,
+      types: ['participant.turn.completed'],
+    });
+    assert.equal(journal.events.length, 1, 'missed turn.completed was reconciled exactly once');
+  } finally {
+    await service.close();
+  }
+  const callsAtClose = filters.length;
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(filters.length, callsAtClose, 'close cancels active subscription/reconnect');
+  await dirijen.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('watch: close cancels a pending resubscribe backoff timer', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-pw-reconnect-close-'));
+  const stateDir = join(dir, 'state');
+  const dirijen = await createDirijen({
+    stateDir,
+    adapters: [makeSessionAdapter({ id: 'synth-watch-close', models: ['m-1'] })],
+  });
+  let subscriptionCount = 0;
+  const fakeEvents: Dirijen['events'] = {
+    subscribe: () => {
+      subscriptionCount += 1;
+      return streamOf([], 'done');
+    },
+    history: async () => [],
+    agentHistory: async () => [],
+    lastSeq: async () => 0,
+  };
+  const wrapped = new Proxy(dirijen, {
+    get(target, prop, receiver) {
+      if (prop === 'events') return fakeEvents;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const service = createCoordService({
+    path: coordDbPath(stateDir),
+    dirijen: wrapped,
+    stateDir,
+    watchLimits: { reconnectInitialDelayMs: 80, reconnectMaxDelayMs: 80 },
+  });
+  try {
+    const participantId = 'p_watch_close' as ParticipantId;
+    const ts = Date.now();
+    service.store.putParticipant({
+      id: participantId,
+      address: participantAddress(participantId),
+      rootId: participantId,
+      parentId: null,
+      depth: 0,
+      role: 'worker',
+      sessionId: null,
+      adapterId: null,
+      model: null,
+      cwd: '/workspace',
+      state: 'waiting',
+      turnCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await service.watch.watch(participantId);
+    await waitForCondition(() => subscriptionCount === 1, 'initial subscription');
+    await service.close();
+    assert.equal(subscriptionCount, 1);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    assert.equal(subscriptionCount, 1, 'no resubscribe after close');
+  } finally {
+    await service.close().catch(() => undefined);
+    await dirijen.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

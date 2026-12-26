@@ -9,6 +9,12 @@
 import { newParticipantId } from './ids.ts';
 import type { JournalService } from './journal.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
+import {
+  type PreparedRecipeMeta,
+  prepareRecipeRunMeta,
+  validateRecipeRunUpdate,
+} from './recipes/guidance.ts';
+import { persistPreparedRecipeState, syncRecipeStateAfterUpdate } from './recipes/run-guardrails.ts';
 import type { CoordStore } from './store.ts';
 import {
   CoordError,
@@ -18,6 +24,7 @@ import {
   type CreateRunInput,
   type ParticipantId,
   type RunPort,
+  type StateStorePort,
   type UpdateRunInput,
 } from './types.ts';
 
@@ -25,78 +32,152 @@ export interface RunServiceOptions {
   readonly store: CoordStore;
   readonly journal: JournalService;
   readonly hooks?: CoordHooksPort;
+  /** Optional P10 state store used to persist canonical `recipe:<runId>:meta`. */
+  readonly state?: StateStorePort;
   readonly onCancelActiveRun?: (run: CoordRun, reason?: string) => Promise<void>;
   readonly now?: () => number;
 }
 
+async function checkBeforeRunCreate(hooks: CoordHooksPort | undefined, input: CreateRunInput): Promise<void> {
+  if (hooks?.beforeRunCreate === undefined) return;
+  const decision = await hooks.beforeRunCreate({ input });
+  if (decision?.cancel === true) {
+    throw new CoordError('UNAUTHORISED', decision.reason ?? 'run creation rejected by hook');
+  }
+}
+
+interface CreateRunRecordInput {
+  readonly store: CoordStore;
+  readonly input: CreateRunInput;
+  readonly cwd: string;
+  readonly effectiveMeta: Readonly<Record<string, unknown>> | undefined;
+  readonly ts: number;
+  readonly id: ParticipantId;
+}
+
+function createRunRecord(record: CreateRunRecordInput): { run: CoordRun; isNew: boolean } {
+  const { store, input, cwd, effectiveMeta, ts, id } = record;
+  return store.transaction(() => {
+    const existing = store.getRun(id);
+    if (existing !== null) return { run: existing, isNew: false };
+    const run: CoordRun = {
+      id,
+      originSessionId: input.originSessionId ?? null,
+      cwd,
+      ...(input.kind !== undefined && input.kind.trim() !== '' ? { kind: input.kind.trim() } : {}),
+      ...(input.title !== undefined && input.title.trim() !== '' ? { title: input.title.trim() } : {}),
+      state: 'active',
+      ...(effectiveMeta !== undefined ? { meta: effectiveMeta } : {}),
+      deadlineAt: input.deadlineAt ?? null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    store.putRun(run);
+    if (store.getParticipant(id) === null) {
+      createRootCoordinator(store, {
+        id,
+        cwd,
+        createdAt: ts,
+        sessionId: input.originSessionId ?? null,
+        state: 'waiting',
+        autoSettle: 'explicit_only',
+        ...(effectiveMeta !== undefined ? { meta: effectiveMeta } : {}),
+        run: null,
+      });
+    }
+    return { run, isNew: true };
+  });
+}
+
+function recipeEventFields(meta: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
+  if (!meta) return {};
+  return {
+    ...(typeof meta['recipe'] === 'string' ? { recipe: meta['recipe'] } : {}),
+    ...(typeof meta['recipeVersion'] === 'string' ? { recipeVersion: meta['recipeVersion'] } : {}),
+    ...(typeof meta['skillDigest'] === 'string' ? { skillDigest: meta['skillDigest'] } : {}),
+  };
+}
+
+async function appendRunCreated(
+  journal: JournalService,
+  hooks: CoordHooksPort | undefined,
+  state: StateStorePort | undefined,
+  run: CoordRun,
+  preparedRecipe: PreparedRecipeMeta | undefined,
+): Promise<void> {
+  await journal.append({
+    type: 'run.created',
+    rootId: run.id,
+    subjectId: run.id,
+    data: {
+      runId: run.id,
+      cwd: run.cwd,
+      ...(run.kind !== undefined ? { kind: run.kind } : {}),
+      ...(run.title !== undefined ? { title: run.title } : {}),
+      ...(run.deadlineAt !== null ? { deadlineAt: run.deadlineAt } : {}),
+      ...recipeEventFields(preparedRecipe?.meta),
+    },
+  });
+  if (preparedRecipe !== undefined) {
+    await persistPreparedRecipeState(state, run, preparedRecipe);
+  }
+  await hooks?.afterRunCreate?.({ run });
+}
+
+function resolveUpdatedMeta(
+  current: CoordRun,
+  patch: UpdateRunInput,
+): Readonly<Record<string, unknown>> | undefined {
+  if (patch.kind === undefined && patch.meta === undefined) {
+    return patch.meta ?? current.meta;
+  }
+  const normalized = validateRecipeRunUpdate(current, {
+    ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+    ...(patch.meta !== undefined ? { meta: patch.meta } : {}),
+  });
+  return normalized ?? patch.meta ?? current.meta;
+}
+
+function updateRunRecord(store: CoordStore, id: ParticipantId, patch: UpdateRunInput, ts: number): CoordRun {
+  return store.transaction(() => {
+    const current = store.getRun(id);
+    if (current === null) {
+      throw new CoordError('PARTICIPANT_NOT_FOUND', `no coordination run '${id}'`);
+    }
+    const nextMeta = resolveUpdatedMeta(current, patch);
+    const next: CoordRun = {
+      ...current,
+      ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.state !== undefined ? { state: patch.state } : {}),
+      ...(nextMeta !== undefined ? { meta: nextMeta } : {}),
+      ...(patch.deadlineAt !== undefined ? { deadlineAt: patch.deadlineAt } : {}),
+      updatedAt: ts,
+    };
+    store.putRun(next);
+    return next;
+  });
+}
+
 export function createRunService(opts: RunServiceOptions): RunPort {
-  const { store, journal, hooks } = opts;
+  const { store, journal, hooks, state: statePort } = opts;
   const now = opts.now ?? (() => Date.now());
 
   const create: RunPort['create'] = async (input: CreateRunInput): Promise<CoordRun> => {
     const cwd = input.cwd.trim();
-    if (cwd === '') {
-      throw new CoordError('INVALID_STATE', 'run cwd is required');
-    }
-    if (hooks?.beforeRunCreate !== undefined) {
-      const decision = await hooks.beforeRunCreate({ input });
-      if (decision?.cancel === true) {
-        throw new CoordError('UNAUTHORISED', decision.reason ?? 'run creation rejected by hook');
-      }
-    }
-    const ts = now();
-    const id = input.id ?? newParticipantId();
-
-    const created = store.transaction(() => {
-      const existing = store.getRun(id);
-      if (existing !== null) {
-        return { run: existing, isNew: false };
-      }
-
-      const run: CoordRun = {
-        id,
-        originSessionId: input.originSessionId ?? null,
-        cwd,
-        ...(input.kind !== undefined && input.kind.trim() !== '' ? { kind: input.kind.trim() } : {}),
-        ...(input.title !== undefined && input.title.trim() !== '' ? { title: input.title.trim() } : {}),
-        state: 'active',
-        ...(input.meta !== undefined ? { meta: input.meta } : {}),
-        deadlineAt: input.deadlineAt ?? null,
-        createdAt: ts,
-        updatedAt: ts,
-      };
-      store.putRun(run);
-
-      if (store.getParticipant(id) === null) {
-        createRootCoordinator(store, {
-          id,
-          cwd,
-          createdAt: ts,
-          sessionId: input.originSessionId ?? null,
-          state: 'waiting',
-          autoSettle: 'explicit_only',
-          ...(input.meta !== undefined ? { meta: input.meta } : {}),
-          run: null,
-        });
-      }
-
-      return { run, isNew: true };
+    if (cwd === '') throw new CoordError('INVALID_STATE', 'run cwd is required');
+    await checkBeforeRunCreate(hooks, input);
+    const preparedRecipe = prepareRecipeRunMeta(input.kind, input.meta);
+    const created = createRunRecord({
+      store,
+      input,
+      cwd,
+      effectiveMeta: preparedRecipe?.meta ?? input.meta,
+      ts: now(),
+      id: input.id ?? newParticipantId(),
     });
-
     if (created.isNew) {
-      await journal.append({
-        type: 'run.created',
-        rootId: created.run.id,
-        subjectId: created.run.id,
-        data: {
-          runId: created.run.id,
-          cwd: created.run.cwd,
-          ...(created.run.kind !== undefined ? { kind: created.run.kind } : {}),
-          ...(created.run.title !== undefined ? { title: created.run.title } : {}),
-          ...(created.run.deadlineAt !== null ? { deadlineAt: created.run.deadlineAt } : {}),
-        },
-      });
-      await hooks?.afterRunCreate?.({ run: created.run });
+      await appendRunCreated(journal, hooks, statePort, created.run, preparedRecipe);
     }
     return created.run;
   };
@@ -106,24 +187,7 @@ export function createRunService(opts: RunServiceOptions): RunPort {
   const list: RunPort['list'] = async (filter) => store.listRuns(filter);
 
   const update: RunPort['update'] = async (id: ParticipantId, patch: UpdateRunInput): Promise<CoordRun> => {
-    const updated = store.transaction(() => {
-      const current = store.getRun(id);
-      if (current === null) {
-        throw new CoordError('PARTICIPANT_NOT_FOUND', `no coordination run '${id}'`);
-      }
-      const next: CoordRun = {
-        ...current,
-        ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.state !== undefined ? { state: patch.state } : {}),
-        ...(patch.meta !== undefined ? { meta: patch.meta } : {}),
-        ...(patch.deadlineAt !== undefined ? { deadlineAt: patch.deadlineAt } : {}),
-        updatedAt: now(),
-      };
-      store.putRun(next);
-      return next;
-    });
-
+    const updated = updateRunRecord(store, id, patch, now());
     await journal.append({
       type: 'run.updated',
       rootId: updated.id,
@@ -133,8 +197,15 @@ export function createRunService(opts: RunServiceOptions): RunPort {
         state: updated.state,
         ...(updated.kind !== undefined ? { kind: updated.kind } : {}),
         ...(updated.title !== undefined ? { title: updated.title } : {}),
+        ...recipeEventFields(updated.meta),
       },
     });
+    await syncRecipeStateAfterUpdate(
+      statePort,
+      updated,
+      patch.meta,
+      patch.meta !== undefined || patch.kind !== undefined,
+    );
     return updated;
   };
 
@@ -169,8 +240,12 @@ export function createRunService(opts: RunServiceOptions): RunPort {
         runId: closedRun.id,
         state: closedRun.state,
         ...(closeOpts?.reason !== undefined ? { reason: closeOpts.reason } : {}),
+        ...recipeEventFields(closedRun.meta),
       },
     });
+    if (typeof closedRun.meta?.['recipe'] === 'string') {
+      await syncRecipeStateAfterUpdate(statePort, closedRun, { phase: 'closed' }, true);
+    }
     await hooks?.onRunClosed?.({ run: closedRun });
     return closedRun;
   };

@@ -29,16 +29,31 @@
  * states `running|waiting|blocked|completed|failed|cancelled` (queued is
  * covered by `spawn-queue.tla.ts`).
  * No constraints or symmetry reductions.
+ * Stream subscription resilience is checked DIRECTLY against the pure
+ * reconnect policy helpers in `packages/coordination/src/watch/contracts.ts`
+ * (`watchReconnectDelayMs`, `nextWatchReconnectAttempt`,
+ * `watchReconnectFilter`, `advanceWatchLastSeq`): exponential backoff is
+ * bounded/monotonic/capped, attempt counters saturate, reconnect filters
+ * resume from the last observed seq, and lag notices never advance the cursor
+ * past missed events.
  * Exclusions: runtime session lookup (`starting/working/blocked` and
  * `pendingAttention` guards), `textBuffers`/`text.delta`, journal append and
  * parent-wake delivery, hooks `onSettled`, graph/recursion depth > 1 child,
- * boot/lag reconciliation (`reconcileOnBoot`, `runLagReconciliation`),
- * `session.state`/`stream.lagged` events, multiple simultaneous pending asks,
- * timer fiber/FiberMap lifecycle, `sessionTokenCache`/authority revocation,
+ * boot/lag reconciliation (`reconcileOnBoot`, `runLagReconciliation`) replay
+ * effects, `session.state`/`stream.lagged` event handlers, multiple
+ * simultaneous pending asks, timer fiber/FiberMap lifecycle, Effect clock
+ * sleeps/iterator cleanup, `sessionTokenCache`/authority revocation,
  * spawn/direct `prompt()` paths.
  */
 import { canTransitionParticipant, isTerminalParticipantState } from '../src/participant-fsm.ts';
 import type { ParticipantState } from '../src/types.ts';
+import {
+  advanceWatchLastSeq,
+  DEFAULT_WATCH_LIMITS,
+  nextWatchReconnectAttempt,
+  watchReconnectDelayMs,
+  watchReconnectFilter,
+} from '../src/watch/contracts.ts';
 
 type AutoSettle = 'on_turn_end' | 'explicit_only';
 type ReportSource = 'none' | 'explicit_cli' | 'implicit_turn_end';
@@ -340,3 +355,40 @@ export const implicitCompletedRespectsRootAndAutoSettle = () =>
 export const implicitCompletedHasNoPendingAskOrQueuedPrompt = () =>
   !(pState === 'completed' && reportSource === 'implicit_turn_end') ||
   (askKind === 'none' && queuedPrompts === 0 && childState !== 'active');
+
+const RECONNECT_LIMITS = {
+  reconnectInitialDelayMs: DEFAULT_WATCH_LIMITS.reconnectInitialDelayMs,
+  reconnectMaxDelayMs: DEFAULT_WATCH_LIMITS.reconnectMaxDelayMs,
+} as const;
+
+export const reconnectBackoffIsBoundedAndMonotonic = () => {
+  let previous = 0;
+  let reachedCap = false;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const delay = watchReconnectDelayMs(attempt, RECONNECT_LIMITS);
+    if (delay < previous || delay > RECONNECT_LIMITS.reconnectMaxDelayMs) return false;
+    if (attempt === 0 && delay !== RECONNECT_LIMITS.reconnectInitialDelayMs) return false;
+    if (delay === RECONNECT_LIMITS.reconnectMaxDelayMs) reachedCap = true;
+    previous = delay;
+    if (nextWatchReconnectAttempt(attempt) !== Math.min(attempt + 1, 30)) return false;
+  }
+  return reachedCap && nextWatchReconnectAttempt(30) === 30;
+};
+
+export const reconnectFilterResumesFromLastSeq = () => {
+  if (watchReconnectFilter(null) !== undefined) return false;
+  const filter = watchReconnectFilter(7);
+  return filter !== undefined && filter.since === 7;
+};
+
+export const reconnectCursorAdvancesAndIgnoresLag = () => {
+  let lastSeq: number | null = null;
+  lastSeq = advanceWatchLastSeq(lastSeq, 2, false);
+  if (lastSeq !== 2) return false;
+  lastSeq = advanceWatchLastSeq(lastSeq, 5, false);
+  if (lastSeq !== 5) return false;
+  lastSeq = advanceWatchLastSeq(lastSeq, 3, false);
+  if (lastSeq !== 5) return false;
+  lastSeq = advanceWatchLastSeq(lastSeq, 99, true);
+  return lastSeq === 5;
+};

@@ -9,15 +9,23 @@ import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
 import {
   CoordError,
+  CoordHostConflictError,
   canTransitionParticipant,
   channelAddress,
   coordDbPath,
+  coordHostLockPath,
+  coordHostPath,
+  coordTokenPath,
   createCoordClient,
   createCoordService,
   createWorkspaceService,
   type GitRunner,
   type ParticipantId,
+  pingCoordHost,
   type RecipePorts,
+  readCoordHostDescriptor,
+  readCoordHostLockOwner,
+  readCoordToken,
   runBlackboardSwarm,
   runMapReduce,
   runPairReview,
@@ -1178,5 +1186,186 @@ test('Wave 1 hardening: stream.lagged reconciles already-idle participants via m
   } finally {
     await service.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('host ownership: live daemon blocks secondary daemon/web without clobbering discovery files', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-host-owner-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stateDir = join(dir, 'state');
+  const serviceA = createCoordService({ path: ':memory:', stateDir, cwd: dir });
+  const serviceB = createCoordService({ path: ':memory:', stateDir, cwd: dir });
+  t.after(async () => {
+    await serviceA.close();
+    await serviceB.close();
+  });
+  const host = await startCoordHost({ service: serviceA, stateDir, mode: 'daemon', cwd: dir });
+  try {
+    const descriptorBefore = readFileSync(coordHostPath(stateDir), 'utf8');
+    const tokenBefore = readFileSync(coordTokenPath(stateDir), 'utf8');
+    const lockBefore = readFileSync(coordHostLockPath(stateDir), 'utf8');
+
+    await assert.rejects(
+      () => startCoordHost({ service: serviceB, stateDir, mode: 'daemon', cwd: dir }),
+      (error: unknown) => {
+        assert.ok(error instanceof CoordHostConflictError);
+        assert.equal(error.code, 'INVALID_STATE');
+        assert.equal(error.requesterMode, 'daemon');
+        assert.equal(error.action, 'reuse_existing_host');
+        assert.equal(error.policy, 'reuse_existing');
+        assert.equal(error.reason, 'live_host');
+        assert.equal(error.owner?.pid, process.pid);
+        assert.equal(error.owner?.mode, 'daemon');
+        assert.match(error.message, /already running/);
+        assert.match(error.message, /daemon --stop/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      () => startCoordHost({ service: serviceB, stateDir, mode: 'web', cwd: dir }),
+      (error: unknown) => {
+        assert.ok(error instanceof CoordHostConflictError);
+        assert.equal(error.requesterMode, 'web');
+        assert.equal(error.action, 'stop_existing_host');
+        assert.equal(error.policy, 'fail_closed');
+        assert.equal(error.reason, 'live_host');
+        assert.equal(error.owner?.mode, 'daemon');
+        assert.match(error.message, /daemon --stop/);
+        assert.match(error.hint, /dirijen agent daemon --stop/);
+        return true;
+      },
+    );
+
+    assert.equal(readFileSync(coordHostPath(stateDir), 'utf8'), descriptorBefore);
+    assert.equal(readFileSync(coordTokenPath(stateDir), 'utf8'), tokenBefore);
+    assert.equal(readFileSync(coordHostLockPath(stateDir), 'utf8'), lockBefore);
+    assert.equal(await pingCoordHost(stateDir), true);
+  } finally {
+    await host.close();
+  }
+  assert.equal(readCoordHostDescriptor(stateDir), null);
+  assert.equal(readCoordToken(stateDir), null);
+  assert.equal(readCoordHostLockOwner(stateDir), null);
+  assert.equal(existsSync(coordHostPath(stateDir)), false);
+  assert.equal(existsSync(coordTokenPath(stateDir)), false);
+  assert.equal(existsSync(coordHostLockPath(stateDir)), false);
+});
+
+test('host ownership: stale lock/descriptor recovery, corrupt lock recovery, and foreign descriptor preservation', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-host-stale-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const deadPid = 2_147_483_646;
+  const stateDir = join(dir, 'state');
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(
+    coordHostLockPath(stateDir),
+    `${JSON.stringify({ version: 1, pid: deadPid, token: 'stale-lock', mode: 'daemon', startedAt: 1 })}\n`,
+  );
+  writeFileSync(
+    coordHostPath(stateDir),
+    `${JSON.stringify({
+      version: 1,
+      pid: deadPid,
+      mode: 'daemon',
+      transport: 'unix',
+      endpoint: '/tmp/stale.sock',
+      startedAt: 1,
+    })}\n`,
+  );
+  writeFileSync(coordTokenPath(stateDir), 'stale-token\n');
+
+  const service = createCoordService({ path: ':memory:', stateDir, cwd: dir });
+  try {
+    const host = await startCoordHost({
+      service,
+      stateDir,
+      mode: 'daemon',
+      cwd: dir,
+      lockRetryMs: 5,
+      lockWaitMs: 50,
+    });
+    try {
+      assert.equal(readCoordHostDescriptor(stateDir)?.pid, process.pid);
+      assert.notEqual(readCoordToken(stateDir), 'stale-token');
+      assert.equal(readCoordHostLockOwner(stateDir)?.pid, process.pid);
+      assert.equal(await pingCoordHost(stateDir), true);
+    } finally {
+      await host.close();
+    }
+    assert.equal(readCoordHostDescriptor(stateDir), null);
+    assert.equal(readCoordHostLockOwner(stateDir), null);
+
+    // A torn/corrupt lock is recovered after a second observation, never clobbering a live host.
+    writeFileSync(coordHostLockPath(stateDir), 'not-json');
+    const host2 = await startCoordHost({
+      service,
+      stateDir,
+      mode: 'daemon',
+      cwd: dir,
+      lockRetryMs: 5,
+      lockWaitMs: 100,
+    });
+    assert.equal(readCoordHostLockOwner(stateDir)?.pid, process.pid);
+    await host2.close();
+
+    // A live lock holder that is still starting is not stolen; conflict is typed.
+    writeFileSync(
+      coordHostLockPath(stateDir),
+      `${JSON.stringify({ version: 1, pid: process.pid, token: 'live-lock', mode: 'daemon', startedAt: 1 })}\n`,
+    );
+    await assert.rejects(
+      () =>
+        startCoordHost({
+          service,
+          stateDir,
+          mode: 'web',
+          cwd: dir,
+          lockRetryMs: 5,
+          lockWaitMs: 20,
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof CoordHostConflictError);
+        assert.equal(error.reason, 'host_starting');
+        assert.equal(error.action, 'stop_existing_host');
+        return true;
+      },
+    );
+    assert.match(readFileSync(coordHostLockPath(stateDir), 'utf8'), /live-lock/);
+
+    // Close only removes files it owns: a foreign descriptor/token survives.
+    rmSync(coordHostLockPath(stateDir), { force: true });
+    const host3 = await startCoordHost({
+      service,
+      stateDir,
+      mode: 'daemon',
+      cwd: dir,
+      lockRetryMs: 5,
+    });
+    const foreignDescriptor = {
+      ...host3.descriptor,
+      pid: process.pid + 1,
+      startedAt: host3.descriptor.startedAt + 1,
+    };
+    writeFileSync(coordHostPath(stateDir), `${JSON.stringify(foreignDescriptor)}\n`);
+    writeFileSync(coordTokenPath(stateDir), 'foreign-token\n');
+    await host3.close();
+    assert.equal(readCoordHostDescriptor(stateDir)?.pid, process.pid + 1);
+    assert.equal(readCoordToken(stateDir), 'foreign-token');
+    assert.equal(readCoordHostLockOwner(stateDir), null);
+  } finally {
+    await service.close();
+  }
+});
+
+test('host conflict policy fails closed for daemon on unresponsive_host and host_starting', () => {
+  for (const reason of ['unresponsive_host', 'host_starting'] as const) {
+    const err = new CoordHostConflictError({
+      requesterMode: 'daemon',
+      reason,
+      owner: null,
+      lockOwner: { version: 1, pid: 1234, token: 't', mode: 'web', startedAt: 1 },
+    });
+    assert.equal(err.action, 'stop_existing_host');
+    assert.equal(err.policy, 'fail_closed');
   }
 });

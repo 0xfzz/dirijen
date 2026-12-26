@@ -8,7 +8,7 @@
  * records the evaluated result of the real recipe; `timeoutCleanupHolds` and
  * `cleanupCallsBounded` record property observations.
  * Actions: `checkReviewScenario(id)`.
- * Bounds: 9 literal scenarios over max 2 review rounds, one coder, one reviewer
+ * Bounds: 10 literal scenarios over max 2 review rounds, one coder, one reviewer
  * per round, fixed fake participant/journal/wait/state/run/workspace/integrate
  * ports; `Date.now` pinned to 0.
  * Properties: approval stops further rounds; rejection prompts only before the
@@ -19,7 +19,9 @@
  * stay bounded; timeout/spawn failure cancels non-terminal spawned participants
  * with `pair-review_aborted` cascade and closes the owned run failed (never
  * cancelling terminal participants); no-run-port path doesn't create/close a
- * run; cleanup call counts stay bounded.
+ * run; cleanup call counts stay bounded; waits carry ask interrupt types,
+ * unanswered questions fail fast and clean up, and owned runs receive the
+ * resolved `deadlineAt`.
  * Exclusions: spawn briefs beyond round/diff markers, diff/patch details,
  * mailbox/state SQL, journal wait timing, workspace/git execution, exact error
  * text beyond checked prefixes, timeout values beyond pinned 0.
@@ -40,7 +42,8 @@ type ScenarioId =
   | 'coder_timeout_cleanup'
   | 'reviewer_timeout_cleanup'
   | 'no_run_port'
-  | 'reviewer_spawn_failure_cleanup';
+  | 'reviewer_spawn_failure_cleanup'
+  | 'question_interrupt_cleanup';
 
 let scenarioId: ScenarioId | 'none' = 'none';
 let scenarioHolds = true;
@@ -121,6 +124,7 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
   let createCalls = 0;
   let headCalls = 0;
   let diffCalls = 0;
+  let createdDeadlineAt: number | null | undefined;
 
   const settle = (pid: string, summary: string) => {
     const existing = current.get(pid);
@@ -171,8 +175,10 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
               readonly cwd: string;
               readonly kind: string;
               readonly title: string;
+              readonly deadlineAt?: number | null;
             }) {
               createCalls += 1;
+              createdDeadlineAt = createInput.deadlineAt;
               return {
                 id: rootId as ParticipantId,
                 originSessionId: null,
@@ -280,7 +286,18 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
         return {} as never;
       },
       async get() {
-        return null;
+        if (id !== 'question_interrupt_cleanup') return null;
+        return {
+          id: 'msg_q',
+          seq: 1,
+          from: 'agent:p_coder',
+          to: 'agent:run_review',
+          kind: 'question',
+          status: 'pending',
+          body: 'Proceed?',
+          createdAt: 1,
+          resolvedAt: null,
+        } as never;
       },
       async inbox() {
         return [];
@@ -315,6 +332,23 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       async wait(waitInput: Record<string, unknown>) {
         waits.push(waitInput);
         const subject = String(waitInput['subjectId']);
+        if (id === 'question_interrupt_cleanup') {
+          return {
+            settled: true,
+            headSeq: headCalls + 1,
+            events: [
+              {
+                seq: headCalls + 1,
+                type: 'message.question',
+                rootId,
+                subjectId: 'agent:p_coder',
+                data: { messageId: 'msg_q' },
+                ts: 1,
+              },
+            ],
+            truncated: false,
+          };
+        }
         if (id === 'coder_timeout_cleanup' || id === 'reviewer_timeout_cleanup') {
           const coderWait = subject === 'p_coder';
           if (id === 'coder_timeout_cleanup' && coderWait) {
@@ -358,10 +392,13 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       result.rounds === 1 &&
       result.diffStat === '1 file changed' &&
       createCalls === 1 &&
+      createdDeadlineAt === 1_000 &&
       spawnInputs.length === 2 &&
       reviewers.join(',') === 'reviewer' &&
       String(spawnInputs[1]?.['brief']).includes('Review implementation (Round 1/2)') &&
       String(spawnInputs[1]?.['brief']).includes('1 file changed') &&
+      String(spawnInputs[1]?.['brief']).includes('agent_diff') &&
+      String(spawnInputs[1]?.['brief']).includes('agent_state') &&
       prompts.length === 0 &&
       diffCalls === 1 &&
       integrations.length === 1 &&
@@ -492,6 +529,26 @@ const evaluate = async (id: ScenarioId): Promise<Outcome> => {
       closed.length === 0 &&
       canceled.length === 0 &&
       result.diffStat === '';
+    return { holds, timeout: true, cleanupBounded };
+  }
+  if (id === 'question_interrupt_cleanup') {
+    const holds =
+      threw.includes("recipe wait interrupted by unanswered question 'msg_q'") &&
+      result === null &&
+      createdDeadlineAt === 1_000 &&
+      spawnInputs.length === 1 &&
+      prompts.length === 0 &&
+      integrations.length === 0 &&
+      waits.length === 1 &&
+      (waits[0]?.['interruptTypes'] as readonly string[] | undefined)?.join(',') ===
+        'message.question,attention.escalated' &&
+      canceled.length === 1 &&
+      canceled[0]?.id === 'p_coder' &&
+      canceled[0]?.reason === 'pair-review_aborted' &&
+      canceled[0]?.cascade === true &&
+      closed.length === 1 &&
+      closed[0]?.id === 'run_review' &&
+      closed[0]?.state === 'failed';
     return { holds, timeout: true, cleanupBounded };
   }
   const holds =

@@ -28,6 +28,9 @@ export type CoordResponseFrame =
       readonly kind: 'err';
       readonly code: CoordErrorCode;
       readonly message: string;
+      readonly nextStep?: string;
+      readonly requiredTool?: string;
+      readonly skillUri?: string;
     };
 
 export interface CoordMethodContext {
