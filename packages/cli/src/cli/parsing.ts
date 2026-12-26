@@ -73,6 +73,8 @@ export interface ViewRequestInput {
   readonly grep?: string | undefined;
   readonly query?: string | undefined;
   readonly lines?: string | undefined;
+  readonly contextLines?: string | number | undefined;
+  readonly cursor?: string | undefined;
   readonly maxTokens?: string | number | undefined;
 }
 
@@ -93,10 +95,14 @@ export function parseViewRequest(
   input: ViewRequestInput,
   options: ViewRequestOptions = {},
 ): ParsedViewRequest {
+  const contextLines = parseCount('context-lines', input.contextLines);
+  const cursor = input.cursor !== undefined && input.cursor.trim() !== '' ? input.cursor.trim() : undefined;
   const hasViewFlags =
     input.view !== undefined ||
     input.grep !== undefined ||
     input.lines !== undefined ||
+    contextLines !== undefined ||
+    cursor !== undefined ||
     input.maxTokens !== undefined;
   const fallback =
     options.fallbackView ??
@@ -109,6 +115,8 @@ export function parseViewRequest(
     ...(input.grep !== undefined ? { grep: input.grep } : {}),
     ...(input.query !== undefined ? { query: input.query } : {}),
     ...(lines !== undefined ? { lines } : {}),
+    ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
   };
   return { hasViewFlags, view, options: viewOptions };

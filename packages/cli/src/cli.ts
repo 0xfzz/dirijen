@@ -28,7 +28,7 @@ import {
 } from '@dirijen/coordination';
 import { resolveHomeDir } from '@dirijen/platform/env';
 import { nodeFileSystem, readFileSync } from '@dirijen/platform/fs';
-import { errorMessage } from '@dirijen/protocol';
+import { type AgentAdapter, errorMessage } from '@dirijen/protocol';
 import { createDirijen, createDirijenReadOnly } from '@dirijen/runtime';
 import { startCoordDaemon } from './cli/agent/daemon-host.ts';
 import { parseArgs } from './cli/args.ts';
@@ -58,6 +58,17 @@ function createOsContext(args: ReturnType<typeof parseArgs>): CliContext {
       return wrappers;
     });
     return wrappersPromise;
+  };
+
+  let readOnlyAdaptersPromise: Promise<AgentAdapter[]> | undefined;
+  const loadReadOnlyAdaptersOnce = (): Promise<AgentAdapter[]> => {
+    readOnlyAdaptersPromise ??= loadReadOnlyAdapters({
+      explicitSpecifiers: config.adapters,
+      cwd,
+      home: homeDir,
+      ...(argv[1] !== undefined ? { cliEntryPath: argv[1] } : {}),
+    });
+    return readOnlyAdaptersPromise;
   };
 
   return {
@@ -130,15 +141,7 @@ function createOsContext(args: ReturnType<typeof parseArgs>): CliContext {
         descriptor !== undefined
           ? runtimePolicyFor(descriptor, args)
           : { readOnly: false, needsAdapters: false };
-      const adapters =
-        policy.readOnly && policy.needsAdapters
-          ? await loadReadOnlyAdapters({
-              explicitSpecifiers: config.adapters,
-              cwd,
-              home: homeDir,
-              ...(argv[1] !== undefined ? { cliEntryPath: argv[1] } : {}),
-            })
-          : [];
+      const adapters = policy.readOnly && policy.needsAdapters ? await loadReadOnlyAdaptersOnce() : [];
       const dirijen = await createDirijenReadOnly({
         ...(adapters.length > 0 ? { adapters } : {}),
         stateDir: readOnlyStateDir,
@@ -149,6 +152,7 @@ function createOsContext(args: ReturnType<typeof parseArgs>): CliContext {
         await dirijen.close();
       }
     },
+    loadReadOnlyAdapters: loadReadOnlyAdaptersOnce,
   };
 }
 

@@ -3,7 +3,7 @@
  * transcript line rendering (`text`/`compact`/`markdown`), and search hits.
  * Input parsing lives in `cli/parsing.ts`. No runtime or host I/O.
  */
-import type { Message, SessionSearchHit } from '@dirijen/protocol';
+import type { Message, SessionSearchHit, SessionSnippet } from '@dirijen/protocol';
 
 export type TruncateFn = (text: string, maxLen: number) => string;
 
@@ -22,12 +22,39 @@ export function relativeAge(updatedAt: number, now: number = Date.now()): string
 
 type ToolCallBlock = Extract<Message['blocks'][number], { type: 'tool_call' }>;
 
-/** The thing a tool call acted on: its location, else a known input field, else its title. */
+function activitySubjectText(block: ToolCallBlock): string | undefined {
+  const subject = block.activity?.subject;
+  if (subject === undefined || subject.type === 'none') return undefined;
+  switch (subject.type) {
+    case 'file':
+      return subject.line !== undefined ? `${subject.path}:${subject.line}` : subject.path;
+    case 'files':
+      return subject.paths[0];
+    case 'command':
+      return subject.command;
+    case 'search':
+      return subject.query;
+    case 'url':
+      return subject.url;
+    case 'question':
+      return subject.question;
+    case 'agent':
+      return subject.title ?? subject.agentId;
+    case 'text':
+      return subject.text;
+    default:
+      return undefined;
+  }
+}
+
+/** The thing a tool call acted on: canonical subject, else location, input, or title. */
 function toolTarget(block: ToolCallBlock, truncate: TruncateFn): string | undefined {
+  const canonical = activitySubjectText(block);
+  if (canonical !== undefined && canonical !== '') return truncate(canonical.replace(/\s+/g, ' ').trim(), 80);
   const location = block.locations?.[0];
   if (location?.path)
     return location.line !== undefined ? `${location.path}:${location.line}` : location.path;
-  const input = block.input;
+  const input = block.activity?.input ?? block.input;
   if (typeof input === 'string' && input.trim()) return truncate(input.replace(/\s+/g, ' ').trim(), 80);
   if (input && typeof input === 'object' && !Array.isArray(input)) {
     const record = input as Record<string, unknown>;
@@ -52,10 +79,16 @@ function toolTarget(block: ToolCallBlock, truncate: TruncateFn): string | undefi
   return block.title ?? undefined;
 }
 
-/** One line for a tool call: `name(target) -> status`, plus its output cut to 200 chars. */
+/** One line for a tool call: `label(target) -> status`, plus its output cut to 200 chars. */
 function compactToolLine(block: ToolCallBlock, truncate: TruncateFn): string {
+  const label = block.activity?.label ?? block.name;
   const target = toolTarget(block, truncate);
-  const head = target ? `${block.name}(${target})` : block.name;
+  const head = target ? `${label}(${target})` : label;
+  const checklist = block.activity?.content?.find((item) => item.type === 'checklist');
+  if (checklist && checklist.type === 'checklist') {
+    const done = checklist.items.filter((item) => item.status === 'done').length;
+    return `${head} -> ${block.status} [${done}/${checklist.items.length} done]`;
+  }
   const output = block.output ?? (typeof block.result === 'string' ? block.result : undefined);
   const shown = output ? ` ${truncate(output.replace(/\s+/g, ' ').trim(), 200)}` : '';
   return `${head} -> ${block.status}${shown}`;
@@ -97,6 +130,27 @@ export function renderTranscriptCore(
   return lines;
 }
 
+function formatPointerRef(sessionId: string, startLine: number, endLine: number): string {
+  return endLine <= startLine ? `${sessionId}:L${startLine}` : `${sessionId}:L${startLine}-L${endLine}`;
+}
+
+function formatSnippetLine(sessionId: string, snippet: SessionSnippet): string {
+  const roleTag =
+    snippet.blockType !== undefined && snippet.blockType !== snippet.role
+      ? `${snippet.role}/${snippet.blockType}`
+      : snippet.role;
+  const range = snippet.pointer
+    ? { startLine: snippet.pointer.startLine, endLine: snippet.pointer.endLine }
+    : snippet.blockRange;
+  const pointer =
+    range !== undefined ? `(${formatPointerRef(sessionId, range.startLine, range.endLine)})` : '';
+  const linePrefix = snippet.line !== undefined ? `${snippet.line}: ` : '';
+  if (pointer !== '' || snippet.blockType !== undefined) {
+    return `  ${pointer !== '' ? `${pointer} ` : ''}[${roleTag}] ${linePrefix}${snippet.excerpt}`;
+  }
+  return `  [${snippet.role} #${snippet.seq}] ${snippet.excerpt}`;
+}
+
 /** The lines for one search hit: id, harness, age, title, cwd, then its snippets. */
 export function formatSearchHit(
   hit: SessionSearchHit,
@@ -108,10 +162,7 @@ export function formatSearchHit(
     `  ${hit.cwd}`,
   ];
   for (const snippet of snippets) {
-    const pointer = snippet.pointer
-      ? ` [${snippet.pointer.sessionId}:L${snippet.pointer.startLine}-L${snippet.pointer.endLine}]`
-      : '';
-    lines.push(`  [${snippet.role} #${snippet.seq}] ${snippet.excerpt}${pointer}`);
+    lines.push(formatSnippetLine(hit.sessionId, snippet));
   }
   return lines;
 }

@@ -1,7 +1,7 @@
 /**
  * `dirijen agent daemon` command.
  */
-import type { CoordHostDescriptor } from '@dirijen/coordination';
+import { CoordHostConflictError, type CoordHostDescriptor } from '@dirijen/coordination';
 import { resolveCliConfig } from '../../config.ts';
 import { printJson } from '../../parsing.ts';
 import type { CoordDaemonHandle } from '../../ports.ts';
@@ -88,6 +88,19 @@ export const daemon: AgentCommand = async (ctx) => {
       ctx.out(`listening ${host.descriptor.endpoint} pid=${host.descriptor.pid}`);
     }
     await Promise.race([shutdown, ctx.waitForShutdownSignal()]);
+  } catch (error) {
+    if (error instanceof CoordHostConflictError && error.action === 'reuse_existing_host') {
+      const existing = error.owner ?? ctx.coordHost.readDescriptor(stateDir);
+      if (ctx.args.has('json')) {
+        printJson(ctx, existing);
+      } else if (existing === null) {
+        ctx.out('coordination host already running');
+      } else {
+        ctx.out(`already running ${existing.mode} ${existing.endpoint} pid=${existing.pid}`);
+      }
+      return;
+    }
+    throw error;
   } finally {
     if (host !== null) await host.close();
   }

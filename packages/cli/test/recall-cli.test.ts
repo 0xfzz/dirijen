@@ -1,7 +1,7 @@
-/** Recall / read / skills CLI commands, over a fake runtime (no core store). */
+/** Recall / read CLI commands, over a fake runtime (no core store). */
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,10 +11,8 @@ import {
   type CliContext,
   COMMANDS,
   formatSearchHit,
-  installSkills,
   relativeAge,
   renderTranscript,
-  skillsSourceDir,
 } from '../src/cli/commands.ts';
 import { loadReadOnlyAdapters } from '../src/cli/wrappers.ts';
 import { fakeCliPorts } from './fake-cli-ports.ts';
@@ -152,7 +150,7 @@ function fakeCtx(argv: readonly string[], dirijen: Dirijen, opts: { forbidLoader
 const callFor = (calls: readonly Call[], method: string): Call | undefined =>
   calls.find((call) => call.method === method);
 
-test('parseArgs — recall, read and skills flags', () => {
+test('parseArgs — recall and read flags', () => {
   const readArgs = parseArgs([
     'read',
     'ses_1',
@@ -171,10 +169,6 @@ test('parseArgs — recall, read and skills flags', () => {
   assert.equal(readArgs.flag('query'), 'auth');
   assert.equal(readArgs.flag('max-chars'), '6000');
   assert.equal(readArgs.flag('format'), 'digest');
-
-  const installArgs = parseArgs(['skills', 'install', '--global']);
-  assert.equal(installArgs.has('global'), true);
-  assert.equal(installArgs.positional(0), 'install');
 });
 
 test('recall — searches read-only, joins words, honours flags, never loads wrappers', async () => {
@@ -349,34 +343,6 @@ test('read — --format markdown and --max-chars on text output', async () => {
   assert.equal(capCtx.lines.join('\n').length, 50);
 });
 
-test('skills install — copies the canonical skills to a temp dir and overwrites stale copies', async () => {
-  const target = await mkdtemp(join(tmpdir(), 'dirijen-cli-skills-'));
-  try {
-    assert.ok(skillsSourceDir().endsWith(join('src', 'skills')));
-    assert.doesNotMatch(skillsSourceDir(), /[\\/]\.agents[\\/]skills$/);
-    const installed = await installSkills({ targetDir: target });
-    assert.deepEqual(installed, [
-      join(target, 'dirijen-recall', 'SKILL.md'),
-      join(target, 'dirijen-agent', 'SKILL.md'),
-    ]);
-    const recallSkill = await readFile(installed[0] as string, 'utf8');
-    assert.match(recallSkill, /name: dirijen-recall/);
-    const agentSkill = await readFile(installed[1] as string, 'utf8');
-    assert.match(agentSkill, /name: dirijen-agent/);
-
-    await writeFile(installed[0] as string, 'stale', 'utf8');
-    await installSkills({ targetDir: target });
-    assert.match(await readFile(installed[0] as string, 'utf8'), /name: dirijen-recall/);
-
-    await assert.rejects(
-      installSkills({ sourceDir: join(target, 'missing'), targetDir: target }),
-      /built-in skill not found/,
-    );
-  } finally {
-    await rm(target, { recursive: true, force: true });
-  }
-});
-
 test('helpers — relativeAge and formatSearchHit', async () => {
   const now = 1_700_000_000_000;
   assert.equal(relativeAge(now - 30_000, now), 'just now');
@@ -390,9 +356,9 @@ test('helpers — relativeAge and formatSearchHit', async () => {
   assert.equal(formatSearchHit(found, { snippets: 0 }).length, 2);
 });
 
-test('commands — recall and skills are registered', () => {
+test('commands — recall is registered and legacy skills install is removed', () => {
   assert.equal(typeof COMMANDS['recall'], 'function');
-  assert.equal(typeof COMMANDS['skills'], 'function');
+  assert.equal(COMMANDS['skills'], undefined);
 });
 
 test('read — falls back to nativeHistory when projected messages are empty', async () => {

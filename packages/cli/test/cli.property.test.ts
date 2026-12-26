@@ -15,14 +15,7 @@ import {
 } from '@dirijen/protocol';
 import fc from 'fast-check';
 import { parseArgs } from '../src/cli/args.ts';
-import {
-  type CliContext,
-  COMMANDS,
-  HELP,
-  installSkills,
-  relativeAge,
-  renderTranscript,
-} from '../src/cli/commands.ts';
+import { type CliContext, COMMANDS, HELP, relativeAge, renderTranscript } from '../src/cli/commands.ts';
 import { loadWrappers, wrapperSpecifiers } from '../src/cli/wrappers.ts';
 import { runConformance } from '../src/conformance/suite.ts';
 import {
@@ -432,7 +425,7 @@ test('loadWrappers handles package.json exports, fallbacks, escaping entries, fa
   }
 });
 
-test('CLI commands cover adapters, run, models, model, recall/sessions, read, attention, answer, conformance, skills, and policy', async () => {
+test('CLI commands cover adapters, run, models, model, recall/sessions, read, attention, answer, conformance, and policy', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-cmds-'));
   try {
     // adapters: empty & detailed
@@ -792,36 +785,6 @@ test('CLI commands cover adapters, run, models, model, recall/sessions, read, at
       await COMMANDS['conformance']?.(rPass.ctx);
       assert.deepEqual(passExitCodes, []);
       assert.match(rPass.out.join('\n'), /ok\s+C1/);
-    }
-
-    // skills command & installSkills error + global install
-    {
-      const stub = makeDirijenStub();
-      const rHelp = makeCtx(['skills'], stub);
-      await COMMANDS['skills']?.(rHelp.ctx);
-      assert.equal(rHelp.out[0], HELP);
-
-      const globalHome = join(dir, 'home-skills');
-      const globalInstalled = await installSkills({ global: true, homeDir: globalHome });
-      assert.match(globalInstalled[0] ?? '', /home-skills\/\.agents\/skills\/dirijen-recall\/SKILL\.md$/);
-      assert.match(globalInstalled[1] ?? '', /home-skills\/\.agents\/skills\/dirijen-agent\/SKILL\.md$/);
-
-      const localCwd = join(dir, 'local-skills-cwd');
-      await mkdir(localCwd);
-      const localPorts = { cwd: localCwd, homeDir: join(dir, 'local-home') };
-      const rInstallText = makeCtx(['skills', 'install'], stub, localPorts);
-      await COMMANDS['skills']?.(rInstallText.ctx);
-      assert.match(rInstallText.out[0] ?? '', /dirijen-recall\/SKILL\.md$/);
-      assert.equal(rInstallText.out[0], join(localCwd, '.agents', 'skills', 'dirijen-recall', 'SKILL.md'));
-
-      const rInstallJson = makeCtx(['skills', 'install', '--json'], stub, localPorts);
-      await COMMANDS['skills']?.(rInstallJson.ctx);
-      assert.equal(JSON.parse(rInstallJson.out[0] ?? '{}').installed.length, 2);
-
-      await assert.rejects(
-        () => installSkills({ sourceDir: join(dir, 'missing-skills'), targetDir: join(dir, 't') }),
-        /built-in skill not found/,
-      );
     }
 
     // policy command

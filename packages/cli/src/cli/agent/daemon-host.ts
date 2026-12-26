@@ -9,7 +9,11 @@ import {
   type CoordService,
   coordDbPath,
   createCoordService,
+  createSessionSurface,
+  type McpBridge,
+  type SessionSurface,
   startCoordHost,
+  startMcpBridge,
 } from '@dirijen/coordination';
 import { createDirijen } from '@dirijen/runtime';
 import { dedupeAdapters } from '../adapter-loader.ts';
@@ -19,15 +23,21 @@ import type { CoordDaemonHandle, CoordDaemonStartRequest } from '../ports.ts';
 export async function startCoordDaemon(request: CoordDaemonStartRequest): Promise<CoordDaemonHandle> {
   const adapters = dedupeAdapters(request.adapters);
   let serviceRef: CoordService | null = null;
+  let sessionSurface: SessionSurface | null = null;
   const dirijen = await createDirijen({
     stateDir: request.stateDir,
     interactive: true,
     ...(adapters.length > 0 ? { adapters: [...adapters] } : {}),
     launchOverrides: (sessionId) => serviceRef?.launchOverrideForSession(sessionId),
+    sessionMcpServers: (session, adapter) => sessionSurface?.mcpServers(session, adapter),
+    sessionSkillPreload: (session) => sessionSurface?.skillPreload(session),
+    onSessionClosed: (sessionId) => mcpBridge?.revokeSession(sessionId),
   });
   let service: CoordService | null = null;
   let host: CoordHost | null = null;
+  let mcpBridge: McpBridge | null = null;
   const closeResources = async (): Promise<void> => {
+    if (mcpBridge !== null) await mcpBridge.close();
     if (host !== null) await host.close();
     if (service !== null) await service.close();
     await dirijen.close();
@@ -39,7 +49,24 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
       stateDir: request.stateDir,
     });
     serviceRef = service;
-    await service.reconcileOnBoot();
+    const activeService = service;
+    mcpBridge = await startMcpBridge({
+      service: activeService,
+      resolveSessionCwd: async (sessionId) => {
+        try {
+          return (await dirijen.sessions.get(sessionId)).cwd;
+        } catch {
+          return undefined;
+        }
+      },
+    });
+    const adapterMcp = new Map(adapters.map((adapter) => [adapter.id, adapter.capabilities.mcp === true]));
+    sessionSurface = createSessionSurface({
+      bridge: mcpBridge,
+      stateDir: request.stateDir,
+      service: activeService,
+      mcpAvailable: (session) => adapterMcp.get(session.adapterId) ?? false,
+    });
     host = await startCoordHost({
       service,
       stateDir: request.stateDir,
@@ -49,6 +76,9 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
         ? { idleTtlMs: secondsToMilliseconds(request.idleTtlSeconds), onIdle: request.onIdle }
         : {}),
     });
+    // Reconcile only after winning coord-host.lock so a conflicting daemon
+    // never marks a live host's active participants failed.
+    await service.reconcileOnBoot();
     const closedHost = host;
     return {
       descriptor: closedHost.descriptor,

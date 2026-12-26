@@ -233,7 +233,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       'sessions',
       'recall',
       'read',
-      'skills',
+      'mcp',
       'attention',
       'answer',
       'agent',
@@ -557,6 +557,9 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
           role: 'assistant',
           seq: 2,
           excerpt: 'two',
+          blockType: 'text',
+          line: 5,
+          blockRange: { startLine: 4, endLine: 8 },
           pointer: { sessionId: 's1', startLine: 4, endLine: 8 },
         },
         { role: 'user', seq: 3, excerpt: 'three' },
@@ -567,7 +570,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (all[0] !== 's1  a1  1m ago  (untitled)') return false;
     if (all[1] !== '  /work') return false;
     if (all[2] !== '  [user #1] one') return false;
-    if (all[3] !== '  [assistant #2] two [s1:L4-L8]') return false;
+    if (all[3] !== '  (s1:L4-L8) [assistant/text] 5: two') return false;
     const limited = formatSearchHit(hit, { now: 100_000, snippets: 1 });
     if (limited.length !== 3) return false;
     if (limited[0] !== 's1  a1  just now  (untitled)') return false;

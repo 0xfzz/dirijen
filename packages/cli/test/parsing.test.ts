@@ -114,11 +114,28 @@ test('parseViewRequest validates and forwards view/grep/lines/max-tokens with sh
     maxTokens: 120,
   });
 
+  const contextual = parseViewRequest({
+    view: 'full',
+    lines: '3-5',
+    contextLines: '2',
+    cursor: 'chunk:1',
+  });
+  assert.equal(contextual.hasViewFlags, true);
+  assert.deepEqual(contextual.options, {
+    view: 'full',
+    lines: { start: 3, end: 5 },
+    contextLines: 2,
+    cursor: 'chunk:1',
+  });
   assert.equal(parseViewRequest({}, { fallbackView: 'full' }).view, 'full');
   assert.equal(parseViewKind('adaptive', 'brief'), 'adaptive');
   assert.equal(parseAttentionKind('permission'), 'permission');
   assert.throws(() => parseViewRequest({ view: 'xml' }), /--view must be one of/);
   assert.throws(() => parseViewRequest({ lines: '3-1' }), /--lines must be a positive line range/);
+  assert.throws(
+    () => parseViewRequest({ contextLines: '-1' }),
+    /--context-lines must be a non-negative integer/,
+  );
   assert.throws(() => parseViewRequest({ maxTokens: '-1' }), /--max-tokens must be a non-negative integer/);
   assert.throws(() => parseViewRequest({ maxTokens: 1.5 }), /--max-tokens must be a non-negative integer/);
   assert.throws(() => parseViewKind('xml', 'brief'), /--view must be one of/);

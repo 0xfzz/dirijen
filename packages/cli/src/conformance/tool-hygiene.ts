@@ -88,6 +88,40 @@ function validateContentItem(item: unknown, index: number, errors: string[]): vo
     }
     return;
   }
+  if (type === 'markdown') {
+    if (typeof item['markdown'] !== 'string') {
+      errors.push(`activity.content[${index}]: markdown must be string`);
+    }
+    return;
+  }
+  if (type === 'code') {
+    if (typeof item['code'] !== 'string') errors.push(`activity.content[${index}]: code must be string`);
+    return;
+  }
+  if (type === 'checklist') {
+    if (!Array.isArray(item['items'])) {
+      errors.push(`activity.content[${index}]: checklist items must be array`);
+      return;
+    }
+    const validStatuses = new Set(['pending', 'in_progress', 'done', 'failed', 'skipped']);
+    item['items'].forEach((entry, itemIdx) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry['label'] !== 'string' ||
+        typeof entry['status'] !== 'string' ||
+        !validStatuses.has(entry['status'])
+      ) {
+        errors.push(`activity.content[${index}].items[${itemIdx}]: invalid checklist item`);
+      }
+    });
+    return;
+  }
+  if (type === 'table') {
+    if (!Array.isArray(item['columns']) || !Array.isArray(item['rows'])) {
+      errors.push(`activity.content[${index}]: table requires columns and rows arrays`);
+    }
+    return;
+  }
   if (type === 'diff') {
     const change = item['change'];
     if (

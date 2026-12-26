@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Dirijen } from '@dirijen/protocol';
 import { parseArgs } from '../src/cli/args.ts';
-import { type CliContext, COMMANDS } from '../src/cli/commands.ts';
+import { type CliContext, COMMANDS, formatSearchHit } from '../src/cli/commands.ts';
 import { handleMcpMessage } from '../src/recall-mcp.ts';
 import { fakeCliPorts } from './fake-cli-ports.ts';
 
@@ -104,7 +104,7 @@ function fakeCtx(argv: readonly string[], dirijen: Dirijen) {
   return { ctx, lines, runtime };
 }
 
-test('parseArgs — view, grep, lines, and max-tokens flags', () => {
+test('parseArgs — view, grep, lines, context lines, cursor, and max-tokens flags', () => {
   const args = parseArgs([
     'read',
     'ses_1',
@@ -114,13 +114,84 @@ test('parseArgs — view, grep, lines, and max-tokens flags', () => {
     'token',
     '--lines',
     '4-9',
+    '--context-lines',
+    '2',
+    '--cursor',
+    'chunk:1',
     '--max-tokens',
     '300',
   ]);
   assert.equal(args.flag('view'), 'adaptive');
   assert.equal(args.flag('grep'), 'token');
   assert.equal(args.flag('lines'), '4-9');
+  assert.equal(args.flag('context-lines'), '2');
+  assert.equal(args.flag('cursor'), 'chunk:1');
   assert.equal(args.flag('max-tokens'), '300');
+});
+
+test('read and recall — context-lines and cursor forward to sessions.view', async () => {
+  const { dirijen, calls } = fakeRuntime();
+  const { ctx } = fakeCtx(
+    ['read', 'ses_1', '--view', 'full', '--lines', '3-5', '--context-lines', '2', '--cursor', 'chunk:1'],
+    dirijen,
+  );
+  await COMMANDS['read']?.(ctx);
+  assert.deepEqual(calls[0], {
+    method: 'view',
+    args: ['ses_1', { view: 'full', lines: { start: 3, end: 5 }, contextLines: 2, cursor: 'chunk:1' }],
+  });
+  const recallFake = fakeRuntime();
+  const recallCtx = fakeCtx(
+    ['recall', '--session', 'ses_1', '--context-lines', '1', '--cursor', 'chunk:2'],
+    recallFake.dirijen,
+  );
+  await COMMANDS['recall']?.(recallCtx.ctx);
+  assert.deepEqual(recallFake.calls[0], {
+    method: 'view',
+    args: ['ses_1', { view: 'brief', contextLines: 1, cursor: 'chunk:2' }],
+  });
+  const bad = fakeCtx(['read', 'ses_1', '--view', 'full', '--context-lines', '-1'], dirijen);
+  assert.throws(() => COMMANDS['read']?.(bad.ctx), /--context-lines must be a non-negative integer/);
+});
+
+test('formatSearchHit — VCC-style pointer range, role/block tag, and matched line', () => {
+  const hit = {
+    sessionId: 'ses_1',
+    adapterId: 'adapter-a',
+    title: 'Auth',
+    cwd: '/workspace/repo',
+    updatedAt: 10,
+    nativeId: null,
+    score: 1,
+    snippets: [
+      {
+        seq: 3,
+        role: 'assistant',
+        blockType: 'assistant',
+        line: 7,
+        pointer: { sessionId: 'ses_1', view: 'full', startLine: 4, endLine: 8 },
+        blockRange: { startLine: 4, endLine: 8 },
+        excerpt: 'single-flight fix',
+      },
+      {
+        seq: 4,
+        role: 'tool',
+        blockType: 'tool_result',
+        line: 12,
+        blockRange: { startLine: 10, endLine: 12 },
+        excerpt: 'const token = refresh();',
+      },
+      { seq: 5, role: 'user', excerpt: 'plain snippet' },
+    ],
+  } as const;
+  const lines = formatSearchHit(hit as never, { now: 10 });
+  assert.deepEqual(lines, [
+    'ses_1  adapter-a  just now  Auth',
+    '  /workspace/repo',
+    '  (ses_1:L4-L8) [assistant] 7: single-flight fix',
+    '  (ses_1:L10-L12) [tool/tool_result] 12: const token = refresh();',
+    '  [user #5] plain snippet',
+  ]);
 });
 
 test('read — view flags call sessions.view and print the view markdown', async () => {
@@ -204,8 +275,20 @@ test('MCP recall server — initialize, tools/list, recall_search/view/sessions'
     JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
   );
   assert.ok(list);
-  const names = (list['result'] as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['recall_search', 'recall_view', 'recall_sessions']);
+  const tools = (list['result'] as { tools: Array<{ name: string; description: string }> }).tools;
+  assert.deepEqual(
+    tools.map((tool) => tool.name),
+    ['recall_search', 'recall_view', 'recall_sessions'],
+  );
+  const viewTool = tools.find((tool) => tool.name === 'recall_view');
+  const searchTool = tools.find((tool) => tool.name === 'recall_search');
+  assert.match(viewTool?.description ?? '', /lossless full view is authoritative/i);
+  assert.match(viewTool?.description ?? '', /summaries are lossy/i);
+  assert.match(viewTool?.description ?? '', /sessionId:Lstart-Lend/);
+  assert.match(viewTool?.description ?? '', /contextLines/);
+  assert.match(viewTool?.description ?? '', /verify referenced workspace files fresh/i);
+  assert.match(searchTool?.description ?? '', /VCC workflow/i);
+  assert.doesNotMatch(viewTool?.description ?? '', /\.agents\/skills/);
 
   const search = await handleMcpMessage(
     dirijen,

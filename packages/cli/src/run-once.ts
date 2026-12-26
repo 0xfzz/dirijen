@@ -1,4 +1,5 @@
-import { readJsonFile } from '@dirijen/platform';
+import { createSessionSurface } from '@dirijen/coordination';
+import { readJsonFile, resolveStateDir } from '@dirijen/platform';
 import type { DirijenEvent, DirijenOptions, HarnessState, Message } from '@dirijen/protocol';
 import { createDirijen } from '@dirijen/runtime';
 
@@ -53,11 +54,25 @@ export async function readPolicyRules(file: string): Promise<unknown[]> {
 
 /** One-shot client convenience: create runtime, run one turn, collect output, close. */
 export async function runOnce(opts: RunOnce): Promise<RunResult> {
+  const stateDir = resolveStateDir({
+    env: process.env,
+    ...(opts.stateDir !== undefined ? { flag: opts.stateDir } : {}),
+    cwd: process.cwd(),
+  });
+  const adapters = opts.adapters ?? [];
+  const surface = createSessionSurface({
+    stateDir,
+    recallOnly: true,
+    mcpAvailable: (session) =>
+      adapters.some((adapter) => adapter.id === session.adapterId && adapter.capabilities.mcp === true),
+  });
   const dirijen = await createDirijen({
     ...(opts.adapters !== undefined ? { adapters: opts.adapters } : {}),
-    ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
+    stateDir,
     interactive: false,
     onNoAnswer: opts.onNoAnswer ?? 'deny',
+    sessionMcpServers: (session, adapter) => surface.mcpServers(session, adapter),
+    sessionSkillPreload: (session) => surface.skillPreload(session),
   });
 
   try {

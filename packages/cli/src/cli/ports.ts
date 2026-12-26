@@ -48,7 +48,7 @@ export interface CliPorts {
   readonly cwd: string;
   /** Environment map for state/endpoint/auth/root/role/discovery reads. */
   readonly env: CliEnv;
-  /** Home directory for default state dir and global skills installs. */
+  /** Home directory for default state dir resolution. */
   readonly homeDir: string;
   /** Executable path used to launch the coordinator daemon. */
   readonly execPath: string;

@@ -88,8 +88,6 @@ const MODEL_OPTION = text('model', '<model>', 'model id or default');
 const PERMISSION_OPTION = text('permission', '<mode>', 'permission mode');
 const REFRESH_OPTION = flag('refresh', 'refresh model list');
 const COMPACT_OPTION = flag('compact', 'compact transcript output');
-const GLOBAL_OPTION = flag('global', 'install into ~/.agents/skills/');
-const RESOURCE_DIR_OPTION = text('resource-dir', '<dir>', 'alternate bundled-skills directory');
 const QUERY_OPTION = text('query', '<word>', 'transcript query');
 const TAIL_OPTION = text('tail', '<n>', 'last N messages');
 const MAX_CHARS_OPTION = text('max-chars', '<n>', 'maximum output characters');
@@ -101,6 +99,9 @@ const VIEW_OPTION = text('view', 'full|brief|adaptive|transposed', 'session view
 });
 const GREP_OPTION = text('grep', '<pattern>', 'regex pattern');
 const LINES_OPTION = text('lines', '<a-b>', 'line or line range');
+const CONTEXT_LINES_OPTION = text('context-lines', '<n>', 'context lines around a line range');
+const CURSOR_OPTION = text('cursor', '<cursor>', 'view chunk cursor');
+const VIEW_PAGING_OPTIONS = [CONTEXT_LINES_OPTION, CURSOR_OPTION] as const;
 const MAX_TOKENS_OPTION = text('max-tokens', '<n>', 'token budget');
 const LIMIT_OPTION = text('limit', '<n>', 'result/limit count');
 const SNIPPETS_OPTION = text('snippets', '<n>', 'maximum snippets per hit');
@@ -501,6 +502,7 @@ export const CLI_COMMAND_SPECS = [
       SESSION_OPTION,
       VIEW_OPTION,
       LINES_OPTION,
+      ...VIEW_PAGING_OPTIONS,
       MAX_TOKENS_OPTION,
     ]),
     needsAdapters: (args) => args.positional(0) === 'search',
@@ -527,6 +529,7 @@ export const CLI_COMMAND_SPECS = [
       SESSION_OPTION,
       VIEW_OPTION,
       LINES_OPTION,
+      ...VIEW_PAGING_OPTIONS,
       MAX_TOKENS_OPTION,
       STATE_DIR_OPTION,
       POLICY_OPTION,
@@ -545,6 +548,7 @@ export const CLI_COMMAND_SPECS = [
       VIEW_OPTION,
       GREP_OPTION,
       LINES_OPTION,
+      ...VIEW_PAGING_OPTIONS,
       MAX_TOKENS_OPTION,
       FORMAT_OPTION,
       JSON_OPTION,
@@ -555,13 +559,12 @@ export const CLI_COMMAND_SPECS = [
     readOnly: true,
   },
   {
-    name: 'skills',
+    name: 'mcp',
     help: {
-      usage: 'skills install',
-      summary: 'install the bundled skills into .agents/skills/',
-      details: ['Use --global for ~/.agents/skills/; --resource-dir overrides bundled skills.'],
+      usage: 'mcp',
+      summary: 'run the session-scoped stdio MCP server (agent, recall, plugin, skills)',
     },
-    options: mergeOptions([GLOBAL_OPTION, RESOURCE_DIR_OPTION, JSON_OPTION]),
+    options: [],
     needsAdapters: false,
   },
   {

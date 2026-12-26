@@ -16,8 +16,15 @@
 
 import { resolve } from 'node:path';
 import { truncateText } from '@dirijen/exec';
-import { type Dirijen, type DirijenOptions, errorMessage, type Message } from '@dirijen/protocol';
+import {
+  type AgentAdapter,
+  type Dirijen,
+  type DirijenOptions,
+  errorMessage,
+  type Message,
+} from '@dirijen/protocol';
 import { runConformance } from '../conformance/suite.ts';
+import { invokeDirijenMcpServer } from '../mcp/index.ts';
 import { runRecallMcpServer } from '../recall-mcp.ts';
 import { runOnce } from '../run-once.ts';
 import { dispatchAgentCommand } from './agent.ts';
@@ -43,7 +50,6 @@ import {
   type CommandDescriptor,
 } from './registry.ts';
 import { formatSearchHit, renderTranscriptCore } from './render.ts';
-import { installSkills } from './skills.ts';
 
 export type {
   CliEnv,
@@ -73,6 +79,11 @@ export interface CliContext extends CliPorts {
    * point's job, never a side effect of opening a runtime.
    */
   loadWrappers?(): Promise<Pick<DirijenOptions, 'adapters'> | undefined>;
+  /**
+   * Load readable adapters once for read-only native-history recall (imported
+   * or adopted harness sessions). Optional so fake contexts keep working.
+   */
+  loadReadOnlyAdapters?(): Promise<readonly AgentAdapter[]>;
 }
 
 export type Command = (ctx: CliContext) => Promise<void>;
@@ -215,6 +226,8 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
     grep,
     query: query !== '' ? query : undefined,
     lines: ctx.args.flag('lines'),
+    contextLines: ctx.args.flag('context-lines'),
+    cursor: ctx.args.flag('cursor'),
     maxTokens: ctx.args.flag('max-tokens'),
   });
   if (sessionId !== undefined) {
@@ -256,7 +269,7 @@ function searchSessions(ctx: CliContext, queryWords: readonly string[]): Promise
 const recall: Command = (ctx) => {
   const first = ctx.args.positional(0);
   if (first === 'mcp' && ctx.args.positional(1) === undefined) {
-    return openReadOnly(ctx, (dirijen) => runRecallMcpServer(dirijen));
+    return openReadOnly(ctx, (dirijen) => runRecallMcpServer(dirijen, { stderr: ctx.stderr }));
   }
   if (first === 'stats' && ctx.args.positional(1) === undefined) {
     return openReadOnly(ctx, async (dirijen) => {
@@ -312,6 +325,8 @@ const read: Command = (ctx) => {
     grep: ctx.args.flag('grep'),
     query,
     lines: ctx.args.flag('lines'),
+    contextLines: ctx.args.flag('context-lines'),
+    cursor: ctx.args.flag('cursor'),
     maxTokens: ctx.args.flag('max-tokens'),
   });
   if (viewRequest.hasViewFlags) {
@@ -396,26 +411,6 @@ const conformance: Command = (ctx) => {
   });
 };
 
-export {
-  type InstallSkillsOptions,
-  installSkills,
-  SKILL_NAMES,
-  skillsSourceDir,
-} from './skills.ts';
-
-const skills: Command = async (ctx) => {
-  if (ctx.args.positional(0) !== 'install') return ctx.out(HELP);
-  const resourceDir = ctx.args.flag('resource-dir');
-  const installed = await installSkills({
-    global: ctx.args.has('global'),
-    cwd: ctx.cwd,
-    homeDir: ctx.homeDir,
-    ...(resourceDir !== undefined ? { resourceDir } : {}),
-  });
-  if (ctx.args.has('json')) return printJson(ctx, { installed });
-  for (const path of installed) ctx.out(path);
-};
-
 const policy: Command = (ctx) => {
   if (ctx.args.positional(0) !== 'explain') return Promise.resolve(ctx.out(HELP));
   return ctx.withRuntime(async (dirijen) => {
@@ -435,6 +430,17 @@ const policy: Command = (ctx) => {
 
 const agent: Command = (ctx) => dispatchAgentCommand(ctx);
 
+const mcp: Command = async (ctx) => {
+  const exitCode = await invokeDirijenMcpServer({
+    env: ctx.env,
+    stderr: ctx.stderr,
+    ...(ctx.loadReadOnlyAdapters !== undefined ? { loadAdapters: ctx.loadReadOnlyAdapters } : {}),
+  });
+  if (exitCode !== 0) {
+    ctx.setExitCode(exitCode);
+  }
+};
+
 const CLI_HANDLERS: Readonly<Record<CliCommandName, Command>> = {
   adapters,
   run,
@@ -443,10 +449,10 @@ const CLI_HANDLERS: Readonly<Record<CliCommandName, Command>> = {
   sessions,
   recall,
   read,
-  skills,
   attention,
   answer,
   agent,
+  mcp,
   conformance,
   policy,
 };

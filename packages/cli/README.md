@@ -53,9 +53,7 @@ When the package is published/installed from a registry:
 bun add -g @dirijen/cli
 ```
 
-The `dirijen` executable is also the command used by the built-in recall MCP server (`dirijen recall mcp`). Install or link the CLI before applying built-in harness tools from the web UI (**Settings → Tools**).
-
-Built-in skills are bundled with the package under `src/skills/` and resolved relative to the installed CLI module, so `dirijen skills install` (and `--global`) works from a published install without a repository checkout. Pass `--resource-dir <dir>` to install from an alternate directory containing the skill folders (`dirijen-recall/`, `dirijen-agent/`). Maintainers refresh the bundled copies from `skills/` with `bun run --cwd packages/cli skills:sync`.
+The `dirijen` executable is also used by the unified Dirijen MCP server (`dirijen mcp`; `dirijen recall mcp` remains as a deprecated read-only alias). Built-in and recipe skills are bundled with `@dirijen/runtime` under `src/skills/assets/` and injected or served on demand for every Dirijen-launched session; no harness skill install step is required. Maintainers refresh the bundled copies from the repository-root `skills/` tree with `bun run --cwd packages/cli skills:sync` (verified by `bun scripts/check-skills-sync.ts`).
 
 ```bash
 # List and probe loaded wrappers (run from packages/cli/)
@@ -82,10 +80,10 @@ Every command validates flags strictly against its descriptor and renders its he
 | `dirijen recall <query>` | Search past sessions (keyword or `--grep` regex) |
 | `dirijen recall stats` | Show recall index diagnostics |
 | `dirijen recall rebuild` | Rebuild the derived recall/FTS index |
-| `dirijen recall mcp` | Run a read-only stdio MCP recall server |
+| `dirijen mcp` | Run the unified stdio MCP server (coordination, recall, skills, plugins) |
+| `dirijen recall mcp` | Deprecated alias for a read-only stdio MCP recall server |
 | `dirijen sessions search <query>` | Alias for `dirijen recall` |
 | `dirijen read <id>` | Print a session's projected transcript |
-| `dirijen skills install` | Install the bundled skills into `.agents/skills/` (`--global`, `--resource-dir <dir>`, `--json`) |
 | `dirijen attention` | List pending attention requests |
 | `dirijen answer <session> <request> <option>` | Answer a pending request by option id |
 | `dirijen agent …` | Coordination primitives (`catalog`, `spawn`, `ask`, `reply`, `wait`, `report`, `integrate`, …) |

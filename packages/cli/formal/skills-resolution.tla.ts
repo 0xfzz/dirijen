@@ -1,6 +1,7 @@
 /**
  * DIRECT — exercises the pure bundled-skill resource rules in
- * `packages/cli/src/cli/skills-resource.ts` directly: package-relative
+ * `packages/cli/src/cli/skills-resource.ts` (compatibility re-export of
+ * `@dirijen/runtime` pure skill path helpers) directly: package-relative
  * resolution from installed module paths, override precedence
  * (`sourceDir` > `resourceDir` > bundled default), contained skill source
  * paths, and skill-name validity.
@@ -10,20 +11,21 @@
  * Bounds: fixed synthetic POSIX install/repo paths and the two literal built-in
  * skill names; no filesystem or process environment reads.
  * No constraints or symmetry reductions.
- * Properties: `src/cli` module paths resolve to sibling `src/skills` for
+ * Properties: pure module paths resolve to sibling `src/skills` for
  * installed/global/repo layouts and never to repository `.agents/skills`;
  * explicit `resourceDir` overrides the bundled default, and injected
  * `sourceDir` overrides `resourceDir`; every resolved skill source is ordered,
  * `<root>/<name>/SKILL.md`, and strictly contained in the resource root while
  * `.agents/skills` and parent/root paths are outside; skill names are unique,
  * path-segment-safe identifiers for the expected built-ins.
- * Exclusions: filesystem stat/copy preflight in `cli/skills.ts` (the source
- * list it validates is modeled here), `import.meta.url`/`fileURLToPath`
- * conversion into the module path, `SKILL.md` content/frontmatter, CLI flag
- * parsing/wiring, Windows path semantics.
+ * Exclusions: bundled asset loading and prompt injection in
+ * `@dirijen/runtime` (covered by runtime skill formal models), filesystem
+ * stat/copy behavior, `import.meta.url`/`fileURLToPath` conversion into the
+ * module path, `SKILL.md` content/frontmatter, CLI flag parsing/wiring,
+ * Windows path semantics.
  *
  * @covers packages/cli/src/cli/skills-resource.ts
- * @covers packages/cli/src/cli/skills.ts
+ * @covers packages/runtime/src/skills/paths.ts
  */
 import {
   isContainedInDirectory,
