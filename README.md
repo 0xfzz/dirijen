@@ -21,7 +21,7 @@ Each harness has its own small adapter package. The rest of Dirijen doesn't need
 | [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcript projection, tool-media ingestion, persistence, search, and recall. |
 | [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
 | [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, Pi, and Command Code. |
-| [`@dirijen/cli`](packages/cli) | The `dirijen` terminal client, one-shot runner, and recall tools. |
+| [`@dirijen/cli`](packages/cli) | The `dirijen` terminal client, one-shot runner, conformance runner, and unified stdio MCP server (`dirijen mcp`). |
 | [`@dirijen/web`](packages/web) | A browser chat UI and HTTP/SSE server built on the runtime. |
 | [`@dirijen/web-sdk`](packages/web-sdk) | SDK for building web plugins and UI extensions. |
 
@@ -62,15 +62,16 @@ await dirijen.close();
 
 Recall happens only when you ask for it. Mention a past session with `@session:` or drag it into the composer, and Dirijen attaches a compact summary of that session to your prompt. It works across the same harness and other supported harnesses, and it never injects unrelated sessions automatically.
 
-You can also search and read past sessions from the CLI or the recall MCP server:
+Every Dirijen-launched session gets a memory-only, session-scoped MCP surface (`dirijen mcp`) plus on-demand built-in and dynamic recipe skills — no harness skill installation or global config changes are required. Recall MCP tools follow the VCC workflow: the lossless `full` view is authoritative, brief/adaptive/transposed views and compact summaries are scoped/lossy, and you verify files fresh and cite exact `sessionId:line-range` pointers.
 
 ```bash
 dirijen recall "auth refresh bug"
-dirijen read <session-id> --view brief
-dirijen recall mcp
+dirijen read <session-id> --view full --lines 120-148 --context-lines 4
+dirijen mcp                    # session-scoped stdio MCP server (agent_*, recall_*, plugin_*, skills)
+dirijen recall mcp             # deprecated read-only recall alias
 ```
 
-The web UI also includes **Settings → Tools** for installing Dirijen's built-in recall skill and MCP server into your harnesses.
+Settings → Tools was removed; legacy global copies of Dirijen-owned skills are cleaned up safely on host startup without touching user-modified files.
 
 ## Bring your own harness
 
@@ -102,7 +103,7 @@ bun run plugin:dev -- --root plugins/<id> --watch
 | Web host & UI | [`packages/web/README.md`](packages/web/README.md), [`packages/web/docs/00-index.md`](packages/web/docs/00-index.md) |
 | Plugins & SDK | [`packages/web-sdk/README.md`](packages/web-sdk/README.md), [`packages/web-sdk/docs/00-index.md`](packages/web-sdk/docs/00-index.md), [`plugins/README.md`](plugins/README.md), [`packages/plugin-annotation/README.md`](packages/plugin-annotation/README.md) |
 | Multi-agent coordination | [`packages/coordination/README.md`](packages/coordination/README.md), [`docs/00-index.md`](packages/coordination/docs/00-index.md) |
-| Built-in app skills | [`skills/README.md`](skills/README.md) — end-user skills bundled into `@dirijen/cli` (maintainer dev skills live in `.agents/skills/`) |
+| Built-in app skills | [`skills/README.md`](skills/README.md) — end-user built-in and dynamic recipe skills bundled into `@dirijen/runtime` (maintainer dev skills live in `.agents/skills/`) |
 | Verification & contribution | [`FORMAL.md`](FORMAL.md) (TLA-ts models, bounds, violation workflow), [`AGENTS.md`](AGENTS.md) (engineering & docs rules) |
 
 For prompt-block consumers, `@dirijen/protocol/prompt-block` is the browser-safe builder/parser

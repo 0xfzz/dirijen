@@ -20,6 +20,7 @@
       "packages/web/build.mjs",
       "plugins/*/src/**",
       "plugins/*/build.mjs",
+      "!packages/runtime/src/skills/assets/**",
       "!packages/cli/src/skills/**",
       "!packages/web-sdk/src/ui/components/ui",
       "!packages/web-sdk/src/ui/styles",
@@ -78,7 +79,10 @@
   },
   "overrides": [
     {
-      "includes": ["packages/*/test/**", "packages/*/examples/**"],
+      "includes": [
+        "packages/*/test/**",
+        "packages/*/examples/**"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -88,7 +92,9 @@
       }
     },
     {
-      "includes": ["packages/web/test/**"],
+      "includes": [
+        "packages/web/test/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {

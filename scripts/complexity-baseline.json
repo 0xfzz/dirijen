@@ -262,12 +262,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/cli/src/recall-mcp.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/attention.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
@@ -379,12 +373,6 @@
       "file": "packages/coordination/src/recipes/workflow.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/runs.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -796,15 +784,9 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web-sdk/src/ui/components/composed/attachment-strip.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web-sdk/src/ui/components/composed/folder-browser.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -904,102 +886,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/app.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 14
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/agents-panel-5040h2wt.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 5
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/builtin-view-components-719wpvfn.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/csv-preview-lazy-hn810he3.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 13
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/git-panel-85vmzgys.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/host-globals-hyma4q1t.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/logs-panel-ht2rv5p5.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/main-44tp6nq8.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 6
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/main-97p5h9qw.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/main-f352vdf9.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/main-mnt8a6ba.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 12
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/main-zpay7bdr.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 45
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/shell-dialogs-pjc22a8c.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 8
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/chunks/target-config-popover-dmxd2jvq.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/public/sw.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/scripts/build-helpers/bundler.mjs",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1085,12 +971,6 @@
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/composer/reference-chip-view.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/composer/session-mention-dialog.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
     },
@@ -1314,7 +1194,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/git/diff-tables.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1408,12 +1288,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/settings/harness-tools-panel.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/settings/settings-dialog.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1464,7 +1338,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/thread/controls/mcp-servers-list.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1524,7 +1398,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/thread/onboarding-state.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1540,12 +1414,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/thread/thread-header.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/thread/thread-pane-body.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1555,12 +1423,6 @@
       "file": "packages/web/src/client/thread/transcript-message-row.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/thread/transcript-view.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -2130,7 +1992,7 @@
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/coordination/src/watch/handlers.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
@@ -2344,12 +2206,6 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/composer/session-mention-dialog.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/composer/use-attachment-drafts.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2392,12 +2248,6 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2418,7 +2268,7 @@
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/coordination/participant-tree.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
@@ -2537,12 +2387,6 @@
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/settings/coordination-catalog-pane.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/settings/harness-tools-panel.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
     },
@@ -2842,18 +2686,6 @@
     },
     {
       "rule": "complexity/useMaxParams",
-      "file": "packages/web/public/app.js",
-      "detail": "complexity/useMaxParams",
-      "count": 1
-    },
-    {
-      "rule": "complexity/useMaxParams",
-      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
-      "detail": "complexity/useMaxParams",
-      "count": 54
-    },
-    {
-      "rule": "complexity/useMaxParams",
       "file": "packages/web/src/client/composer/use-composer-mentions.ts",
       "detail": "complexity/useMaxParams",
       "count": 1
@@ -2989,12 +2821,6 @@
       "file": "packages/adapter-pi/src/pi-event-channel.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/coordination/src/recipes/cleanup.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 2
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
@@ -3173,42 +2999,6 @@
     {
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/bench/state-sse.bench.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/app.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 15
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/chunks/gallery-page-wwxaq2jz.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 53
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/chunks/main-b9dx8v09.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/chunks/pdf-preview-lazy-q4jg67gz.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 55
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/chunks/selection-mention-action-55d5by7c.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/public/chunks/shell-dialogs-pjc22a8c.js",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
     },
@@ -3407,12 +3197,6 @@
     {
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/src/client/thread/session-pane.tsx",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/src/client/thread/thread-header.tsx",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
     },

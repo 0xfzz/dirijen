@@ -58,6 +58,7 @@ function isExcludedPath(relPath: string): boolean {
   if (normalized.includes('/examples/') || normalized.startsWith('examples/')) return true;
   if (normalized.includes('/template/') || normalized.startsWith('template/')) return true;
   if (normalized.includes('/dist/') || normalized.includes('node_modules/')) return true;
+  if (normalized.startsWith('packages/web/public/')) return true;
   if (normalized.startsWith('packages/cli/src/skills/')) return true;
   return false;
 }

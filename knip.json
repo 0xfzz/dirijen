@@ -10,7 +10,6 @@
         "scripts/**/*.{ts,mjs}"
       ],
       "ignoreDependencies": [
-        "oxlint-tsgolint",
         "fast-check",
         "tla"
       ]
@@ -18,6 +17,9 @@
     "packages/*": {
       "entry": [
         "src/index.ts",
+        "src/cli.ts",
+        "src/conformance/run.ts",
+        "src/client/main.tsx",
         "server.ts",
         "build.mjs",
         "formal/*.tla.ts",
@@ -32,13 +34,20 @@
         "formal/**/*.ts",
         "scripts/**/*.{ts,mjs}",
         "bench/**/*.ts"
-      ]
+      ],
+      "ignoreBinaries": [
+        "build.mjs"
+      ],
+      "ignoreIssues": {
+        "package.json": [
+          "optionalPeerDependencies"
+        ]
+      }
     },
     "plugins/*": {
       "entry": [
         "src/client.{ts,tsx}",
         "src/server.{ts,tsx}",
-        "build.mjs",
         "test/**/*.test.{ts,tsx}"
       ],
       "project": [
@@ -46,9 +55,5 @@
         "test/**/*.{ts,tsx}"
       ]
     }
-  },
-  "ignore": [
-    "packages/cli/src/skills/**",
-    "packages/web-sdk/template/**"
-  ]
+  }
 }

@@ -11,9 +11,14 @@
     "@dirijen/adapter-example",
     "@dirijen-plugins/aquarium",
     "@dirijen-plugins/example-stats",
+    "@dirijen-plugins/kanban",
     "@dirijen-plugins/pickaxe-hammer",
     "@dirijen-plugins/quick-prompt",
     "@dirijen-plugins/virtual-android",
     "@dirijen-plugins/virtual-browser"
-  ]
+  ],
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  }
 }

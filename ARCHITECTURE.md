@@ -260,7 +260,13 @@ Views are compiled in four forms:
 | `adaptive` | Only the parts relevant to a query, with pointers back to `full`. |
 | `transposed` | A flat list of matching lines. |
 
-Pointers look like `[ses_abc:L120-L148]` and can be expanded with the CLI, the recall MCP server, or the runtime view API.
+Pointers look like `[ses_abc:L120-L148]` and can be expanded with the unified `dirijen mcp` recall tools (`recall_search`/`recall_view`, including `contextLines` and `cursor` paging), the CLI fallback, or the runtime view API. The VCC recovery workflow treats `full` as authoritative, keeps `brief`/`adaptive`/`transposed` and compact summaries clearly scoped/lossy, and requires fresh file verification plus exact `sessionId:line-range` citations.
+
+## 6.1 Session-scoped MCP and on-demand skills
+
+Every host (web, CLI one-shot, coordination daemon) attaches a session-scoped MCP surface without writing harness config files: `@dirijen/coordination` runs a loopback bridge with per-session bearer tokens, and `@dirijen/runtime` merges the reserved `dirijen` MCP spec into the in-memory launch spec only when the adapter advertises `capabilities.mcp`. Host-injected status entries are sanitized (no env/tokens), tokens are revoked on session close/delete/host shutdown, and plugin `agent:tools` calls dispatch through the same bridge with schema validation, hooks, bounded queues, and session-KV cleanup.
+
+Built-in `dirijen-agent`/`dirijen-recall` and dynamic `dirijen-recipe-*` skills ship in `packages/runtime/src/skills/assets/`. Sessions receive a compact `<dirijen_skills>` index once, then full or live-rendered skill bodies on triggers across prompts, queued turns, and steers; compaction resets the preload so guidance is re-established. Delivered skills are tracked by version/digest, never persisted, and remain guidance only — catalog, caps, scopes, CAS, worktrees, and deadlines stay enforced server-side.
 
 ## 7. Web app and plugins
 

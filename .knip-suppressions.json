@@ -1,0 +1,2407 @@
+{
+  "version": 1,
+  "suppressions": {
+    "packages/acp/src/session.ts": {
+      "exports": {
+        "DEFAULT_COMPACT_TEXT_MAX_CHARS": {},
+        "DEFAULT_CONTROL_REPLY_MS": {},
+        "DEFAULT_SETUP_REPLY_MS": {}
+      }
+    },
+    "packages/acp/src/transport/envelope.ts": {
+      "exports": {
+        "rpcErrorResponseSchema": {},
+        "rpcMessageSchema": {},
+        "rpcNotificationSchema": {},
+        "rpcRequestSchema": {},
+        "rpcResponseSchema": {},
+        "rpcSuccessResponseSchema": {}
+      }
+    },
+    "packages/acp/src/transport/handshake.ts": {
+      "exports": {
+        "adoptedConfigOptions": {}
+      }
+    },
+    "packages/acp/src/transport/protocol.ts": {
+      "exports": {
+        "adoptedConfigOptions": {}
+      }
+    },
+    "packages/acp/src/transport/rpc.ts": {
+      "types": {
+        "RpcRequestOptions": {}
+      }
+    },
+    "packages/acp/src/transport/turn.ts": {
+      "duplicates": {
+        "BACKGROUND_TAIL_QUIET_MS|DEFAULT_BACKGROUND_TAIL_QUIET_MS": {},
+        "BACKGROUND_TASK_HOLD_MS|DEFAULT_BACKGROUND_TASK_HOLD_MS": {},
+        "SUBAGENT_HOLD_MS|DEFAULT_SUBAGENT_HOLD_MS": {}
+      },
+      "exports": {
+        "BACKGROUND_TAIL_QUIET_MS": {},
+        "BACKGROUND_TASK_HOLD_MS": {},
+        "DEFAULT_BACKGROUND_TAIL_QUIET_MS": {},
+        "DEFAULT_BACKGROUND_TASK_HOLD_MS": {},
+        "DEFAULT_SUBAGENT_HOLD_MS": {},
+        "DEFAULT_TAIL_QUIET_MS": {},
+        "DEFAULT_TASK_POLL_MS": {},
+        "SUBAGENT_HOLD_MS": {}
+      }
+    },
+    "packages/adapter-agy/src/agy-mcp.ts": {
+      "exports": {
+        "installAgyMcpServer": {}
+      }
+    },
+    "packages/adapter-agy/src/agy-tools.ts": {
+      "exports": {
+        "agyToolFormat": {},
+        "agyToolFormats": {}
+      }
+    },
+    "packages/adapter-claude/src/claude-mcp.ts": {
+      "exports": {
+        "installClaudeMcpServer": {}
+      }
+    },
+    "packages/adapter-claude/src/claude-quota.ts": {
+      "types": {
+        "QuotaFetch": {},
+        "QuotaFetchResponse": {}
+      }
+    },
+    "packages/adapter-claude/src/claude-tools.ts": {
+      "exports": {
+        "claudeToolFormat": {},
+        "claudeToolFormats": {}
+      }
+    },
+    "packages/adapter-codex/src/app-server-events.ts": {
+      "exports": {
+        "childThreadEventFor": {},
+        "childThreadIdsFromItem": {}
+      },
+      "types": {
+        "BackgroundTerminalInfo": {}
+      }
+    },
+    "packages/adapter-codex/src/app-server.ts": {
+      "exports": {
+        "quotaWindowsFromSnapshot": {}
+      }
+    },
+    "packages/adapter-codex/src/codex-tools.ts": {
+      "exports": {
+        "codexToolFormat": {},
+        "codexToolFormats": {},
+        "parseCodexApplyPatch": {}
+      }
+    },
+    "packages/adapter-codex/src/rpc.ts": {
+      "types": {
+        "RpcNotification": {}
+      }
+    },
+    "packages/adapter-commandcode/src/commandcode-frames.ts": {
+      "exports": {
+        "textFromContent": {}
+      }
+    },
+    "packages/adapter-commandcode/src/commandcode-normalize.ts": {
+      "exports": {
+        "sanitizeCommandCodeValue": {}
+      }
+    },
+    "packages/adapter-commandcode/test/fake-ctx.ts": {
+      "exports": {
+        "fakeChild": {}
+      }
+    },
+    "packages/adapter-example/src/index.ts": {
+      "duplicates": {
+        "exampleAdapter|default": {}
+      }
+    },
+    "packages/adapter-opencode/src/opencode-mcp.ts": {
+      "exports": {
+        "installOpencodeMcpServer": {}
+      }
+    },
+    "packages/adapter-opencode/src/opencode-normalize.ts": {
+      "exports": {
+        "isOpencodeReadTool": {},
+        "normalizeOpencodeValue": {}
+      }
+    },
+    "packages/adapter-opencode/src/opencode-tools.ts": {
+      "exports": {
+        "opencodeToolFormat": {},
+        "opencodeToolFormats": {}
+      }
+    },
+    "packages/adapter-pi/src/pi-attachments.ts": {
+      "types": {
+        "PiImageAttachment": {}
+      }
+    },
+    "packages/adapter-pi/src/pi-event-channel.ts": {
+      "types": {
+        "PiChannelKind": {},
+        "PiEventChannel": {}
+      }
+    },
+    "packages/adapter-pi/src/pi-events.ts": {
+      "exports": {
+        "thinkingConfigOption": {}
+      }
+    },
+    "packages/adapter-pi/src/pi-probe.ts": {
+      "exports": {
+        "readPiVersion": {}
+      }
+    },
+    "packages/adapter-pi/test/fake-ctx.ts": {
+      "exports": {
+        "fakeChild": {}
+      }
+    },
+    "packages/cli/src/cli/adapter-loader.ts": {
+      "types": {
+        "AdapterPathPort": {}
+      }
+    },
+    "packages/cli/src/cli/agent.ts": {
+      "exports": {
+        "AGENT_COMMANDS": {},
+        "AGENT_COMMAND_DESCRIPTORS": {},
+        "AGENT_HELP": {},
+        "COORDINATION_MENTIONS_GUIDE": {}
+      }
+    },
+    "packages/cli/src/cli/agent/helpers.ts": {
+      "exports": {
+        "COORD_EXIT_CODE": {},
+        "ensureCoordinatorHost": {},
+        "guideRole": {},
+        "messageOptionPairs": {},
+        "pendingAskSummary": {},
+        "replyCommandFor": {}
+      },
+      "types": {
+        "PendingAskSummary": {}
+      }
+    },
+    "packages/cli/src/cli/agent/rules.ts": {
+      "exports": {
+        "COORD_HOST_POLL_INTERVAL_MS": {},
+        "COORD_HOST_POLL_TIMEOUT_MS": {},
+        "COORD_HOST_READY_TIMEOUT_MS": {},
+        "COORD_HOST_START_ATTEMPTS": {}
+      },
+      "types": {
+        "EnvClientConfig": {}
+      }
+    },
+    "packages/cli/src/cli/commands.ts": {
+      "exports": {
+        "NATIVE_HISTORY_MAX_PAGES": {},
+        "NATIVE_HISTORY_PAGE_SIZE": {},
+        "loadNativeHistory": {}
+      },
+      "types": {
+        "CliEnv": {},
+        "CliPorts": {},
+        "CoordClientFactory": {},
+        "CoordDaemonHandle": {},
+        "CoordDaemonStartRequest": {},
+        "CoordHostPort": {},
+        "NativeHistoryOptions": {}
+      }
+    },
+    "packages/cli/src/cli/config.ts": {
+      "exports": {
+        "CLI_TIMEOUT_DEFAULTS": {},
+        "CLI_TIMEOUT_ENV_KEYS": {}
+      },
+      "types": {
+        "CliDaemonConfig": {},
+        "CliFlagSource": {},
+        "CliTimeoutKind": {},
+        "CliTimeoutsConfig": {}
+      }
+    },
+    "packages/cli/src/cli/help-format.ts": {
+      "exports": {
+        "formatOptionToken": {}
+      }
+    },
+    "packages/cli/src/cli/ports.ts": {
+      "types": {
+        "CliEnv": {},
+        "CoordClientFactory": {},
+        "CoordHostPort": {}
+      }
+    },
+    "packages/cli/src/cli/registry.ts": {
+      "types": {
+        "CommandHelp": {},
+        "HelpVariant": {},
+        "NeedsAdapters": {}
+      }
+    },
+    "packages/cli/src/cli/skills-resource.ts": {
+      "exports": {
+        "dirnamePath": {},
+        "relativePath": {},
+        "resolvePath": {}
+      },
+      "types": {
+        "SkillName": {},
+        "SkillSourceFile": {},
+        "SkillsSourceOverrides": {}
+      }
+    },
+    "packages/cli/src/cli/wrappers.ts": {
+      "exports": {
+        "nodeAdapterLoaderPlatform": {}
+      },
+      "types": {
+        "AdapterDiscoverOptions": {},
+        "AdapterFailureReporter": {},
+        "AdapterLoadOptions": {},
+        "AdapterLoaderOptions": {},
+        "AdapterLoaderPlatform": {},
+        "AdapterPathPort": {}
+      }
+    },
+    "packages/cli/src/mcp/agent.ts": {
+      "exports": {
+        "DEFAULT_WAIT_TIMEOUT_MS": {},
+        "MAX_WAIT_TIMEOUT_MS": {}
+      }
+    },
+    "packages/cli/src/mcp/bridge-client.ts": {
+      "types": {
+        "BridgeCallOptions": {},
+        "BridgeEnv": {},
+        "McpEnvGateFailure": {},
+        "McpSessionConfig": {},
+        "PluginBridgeRequest": {},
+        "SkillBridgeRequest": {}
+      }
+    },
+    "packages/cli/src/mcp/catalog-types.ts": {
+      "types": {
+        "BrokerMethodName": {},
+        "ForbiddenOverrideKey": {}
+      }
+    },
+    "packages/cli/src/mcp/index.ts": {
+      "exports": {
+        "BROKER_METHODS": {},
+        "INTERNAL_BROKER_METHODS": {},
+        "LOCAL_TOOL_CLI_BINDINGS": {},
+        "createRecallToolset": {},
+        "createSkillsProvider": {},
+        "createSkillsService": {},
+        "skillListResult": {},
+        "toSkillEntry": {}
+      },
+      "types": {
+        "BridgeClient": {},
+        "DirijenMcpAgentOptions": {},
+        "McpEnvGate": {},
+        "McpSessionConfig": {},
+        "RecallDirijenPort": {},
+        "RecallSessionSummary": {},
+        "RegisteredMcpTool": {},
+        "SkillEntry": {},
+        "SkillsProvider": {},
+        "SkillsService": {},
+        "StdioStreams": {}
+      }
+    },
+    "packages/cli/src/mcp/operations.ts": {
+      "exports": {
+        "AGENT_TOOL_NAMES": {},
+        "PLUGIN_TOOL_NAMES": {},
+        "RECALL_TOOL_NAMES": {},
+        "findForbiddenOverrideKey": {}
+      },
+      "types": {
+        "BrokerMethodName": {},
+        "ForbiddenOverrideKey": {},
+        "ParamSpec": {},
+        "ToolFamily": {}
+      }
+    },
+    "packages/cli/src/mcp/protocol.ts": {
+      "exports": {
+        "JSON_RPC_INVALID_REQUEST": {},
+        "JSON_RPC_PARSE_ERROR": {},
+        "jsonToolResult": {}
+      },
+      "types": {
+        "JsonRpcNotification": {}
+      }
+    },
+    "packages/cli/src/mcp/recall.ts": {
+      "types": {
+        "RegisteredRecallTool": {}
+      }
+    },
+    "packages/cli/src/mcp/server.ts": {
+      "exports": {
+        "MAX_TOOL_OUTPUT_BYTES": {},
+        "SKILLS_CACHE_SCOPE": {},
+        "SKILLS_RESULT_TTL_MS": {},
+        "toolSpecFor": {}
+      },
+      "types": {
+        "RegisteredMcpTool": {}
+      }
+    },
+    "packages/cli/src/mcp/skills.ts": {
+      "exports": {
+        "createSkillLoadHandler": {},
+        "toSkillEntry": {}
+      },
+      "types": {
+        "SkillManifestResource": {}
+      }
+    },
+    "packages/cli/src/mcp/tool-definitions.ts": {
+      "exports": {
+        "AGENT_TOOL_NAMES": {},
+        "PLUGIN_TOOL_NAMES": {},
+        "RECALL_TOOL_NAMES": {}
+      }
+    },
+    "packages/cli/src/recall-mcp.ts": {
+      "exports": {
+        "RECALL_MCP_DEPRECATION": {}
+      }
+    },
+    "packages/coordination/src/broker/server.ts": {
+      "exports": {
+        "DEFAULT_MAX_CONCURRENT_PER_SOCKET": {}
+      }
+    },
+    "packages/coordination/src/participant/coordinator.ts": {
+      "types": {
+        "RootCoordinatorRunOptions": {}
+      }
+    },
+    "packages/coordination/src/settlement.ts": {
+      "exports": {
+        "expireParticipantAsks": {},
+        "wakeParentOnSettlement": {}
+      },
+      "types": {
+        "SettlementCascadeOptions": {},
+        "SettlementCleanup": {},
+        "SettlementEvents": {},
+        "SettlementHookOptions": {},
+        "SettlementSource": {},
+        "SettlementWakeOptions": {}
+      }
+    },
+    "packages/coordination/src/store/schema-plan.ts": {
+      "types": {
+        "CoordColumnSpec": {}
+      }
+    },
+    "packages/coordination/src/store/schema.ts": {
+      "exports": {
+        "chmodDbBestEffort": {},
+        "runMigrations": {}
+      }
+    },
+    "packages/coordination/src/types/primitives.ts": {
+      "duplicates": {
+        "COORD_SCOPES|ALL_COORD_SCOPES": {}
+      }
+    },
+    "packages/coordination/src/watch/handlers.ts": {
+      "types": {
+        "WatchParticipantControlPort": {},
+        "WatchSchedulerPort": {},
+        "WatchServicesPort": {},
+        "WatchStreamStatePort": {},
+        "WatchSubscriptionPort": {},
+        "WatchTimePort": {}
+      }
+    },
+    "packages/exec/test/helpers/help.ts": {
+      "exports": {
+        "flagsOf": {}
+      }
+    },
+    "packages/harness-kit/src/data/commands.ts": {
+      "types": {
+        "CommandFsLike": {}
+      }
+    },
+    "packages/platform/src/config.ts": {
+      "duplicates": {
+        "WORKSPACE_DIR_NAME|LEGACY_STATE_DIR_NAME": {}
+      }
+    },
+    "packages/platform/src/ctx/fs-core.ts": {
+      "types": {
+        "FsHelperMethodName": {}
+      }
+    },
+    "packages/platform/src/git.ts": {
+      "exports": {
+        "DEFAULT_GIT_MAX_BYTES": {},
+        "DEFAULT_GIT_STDERR_MAX_BYTES": {},
+        "DEFAULT_GIT_TIMEOUT_MS": {},
+        "GIT_DEFAULT_MAX_BYTES": {},
+        "GIT_DEFAULT_TIMEOUT_MS": {}
+      }
+    },
+    "packages/platform/src/timeouts.ts": {
+      "duplicates": {
+        "DEFAULT_GIT_MAX_BYTES|GIT_DEFAULT_MAX_BYTES": {},
+        "DEFAULT_GIT_TIMEOUT_MS|GIT_DEFAULT_TIMEOUT_MS": {}
+      }
+    },
+    "packages/plugin-annotation/src/editor-helpers.ts": {
+      "exports": {
+        "drawArrowHead": {},
+        "resolveAnnotationColor": {}
+      },
+      "types": {
+        "MarkToolId": {}
+      }
+    },
+    "packages/plugin-annotation/src/editor-panel.tsx": {
+      "types": {
+        "AnnotationDesignPanelActions": {},
+        "AnnotationDesignPanelModel": {}
+      }
+    },
+    "packages/plugin-annotation/src/geometry.ts": {
+      "duplicates": {
+        "DEFAULT_HIT_TOLERANCE|ANNOTATION_HIT_TOLERANCE": {}
+      }
+    },
+    "packages/protocol/src/contract/api.ts": {
+      "types": {
+        "SessionDigest": {},
+        "SessionDigestOpts": {},
+        "SessionSearchHit": {},
+        "SessionSearchQuery": {},
+        "SessionSnippet": {}
+      }
+    },
+    "packages/protocol/src/errors.ts": {
+      "duplicates": {
+        "never|assertNever": {}
+      }
+    },
+    "packages/protocol/src/ids.ts": {
+      "exports": {
+        "isRecord": {}
+      }
+    },
+    "packages/runtime/src/attention.ts": {
+      "types": {
+        "AnswerOrigin": {},
+        "AwaitOptions": {},
+        "RaiseInput": {}
+      }
+    },
+    "packages/runtime/src/bus.ts": {
+      "types": {
+        "PublishAgent": {}
+      }
+    },
+    "packages/runtime/src/defaults.ts": {
+      "exports": {
+        "DEFAULT_INTERRUPT_GRACE_MS": {}
+      },
+      "types": {
+        "RuntimeDefaults": {}
+      }
+    },
+    "packages/runtime/src/policy.ts": {
+      "exports": {
+        "compileGlobMatcher": {}
+      },
+      "types": {
+        "GlobMatcher": {}
+      }
+    },
+    "packages/runtime/src/recall-runtime.ts": {
+      "exports": {
+        "pointerRef": {}
+      },
+      "types": {
+        "RecallRuntime": {}
+      }
+    },
+    "packages/runtime/src/recall/digest.ts": {
+      "exports": {
+        "DIGEST_TRUNCATION_SUFFIX": {},
+        "MIN_DIGEST_MAX_CHARS": {},
+        "clampDigestMaxChars": {}
+      }
+    },
+    "packages/runtime/src/recall/rank.ts": {
+      "types": {
+        "RecallSearchRuntime": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/effort-projection.ts": {
+      "exports": {
+        "THOUGHT_CONFIG_CATEGORY": {},
+        "findThoughtOption": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/event-journal.ts": {
+      "types": {
+        "PublishSessionAgentInput": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/factory.ts": {
+      "types": {
+        "NoAnswerPolicy": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/guards.ts": {
+      "exports": {
+        "knownModes": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/handles.ts": {
+      "exports": {
+        "DEFAULT_HANDLE_OPEN_TIMEOUT_MS": {},
+        "mergeLaunchEnv": {}
+      },
+      "types": {
+        "HandleEntry": {},
+        "SessionMcpServersProvider": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/turn-id.ts": {
+      "exports": {
+        "TURN_ID_PREFIX": {}
+      }
+    },
+    "packages/runtime/src/sessions/session/turn.ts": {
+      "exports": {
+        "INTERRUPT_GRACE_MS": {},
+        "launchFor": {}
+      },
+      "types": {
+        "StartedTurn": {}
+      }
+    },
+    "packages/runtime/src/skills/paths.ts": {
+      "exports": {
+        "dirnamePath": {},
+        "relativePath": {},
+        "resolvePath": {}
+      }
+    },
+    "packages/runtime/src/text.ts": {
+      "exports": {
+        "EXCERPT_MAX_CHARS": {},
+        "EXCERPT_RADIUS": {},
+        "extractQueryWords": {}
+      }
+    },
+    "packages/runtime/src/transcript.ts": {
+      "exports": {
+        "applyItem": {}
+      }
+    },
+    "packages/runtime/src/views/compiler.ts": {
+      "exports": {
+        "pointerRef": {}
+      }
+    },
+    "packages/runtime/src/views/ir.ts": {
+      "exports": {
+        "assignLines": {}
+      },
+      "types": {
+        "TranscriptStats": {}
+      }
+    },
+    "packages/runtime/src/views/lower.ts": {
+      "exports": {
+        "emitNodes": {},
+        "lineSpan": {},
+        "viewChunkCursor": {},
+        "walkNodes": {}
+      }
+    },
+    "packages/runtime/src/views/normalize.ts": {
+      "exports": {
+        "replaceInlineMedia": {}
+      }
+    },
+    "packages/runtime/src/views/pointers.ts": {
+      "types": {
+        "RecallSource": {}
+      }
+    },
+    "packages/runtime/test/helpers.ts": {
+      "exports": {
+        "FAKE_AGENT": {}
+      },
+      "types": {
+        "AttentionOutcome": {}
+      }
+    },
+    "packages/web-sdk/src/client/plugins/legacy-point.ts": {
+      "exports": {
+        "LEGACY_EXTENSION_POINT": {}
+      }
+    },
+    "packages/web-sdk/src/client/plugins/runtime-react.ts": {
+      "exports": {
+        "ClientRuntimeContext": {}
+      }
+    },
+    "packages/web-sdk/src/client/plugins/sdk-ports.ts": {
+      "exports": {
+        "createRawCallPort": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/http-transport.ts": {
+      "types": {
+        "BoundedFetchHandle": {},
+        "CallOptions": {},
+        "DecodeCallOptions": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": {
+      "exports": {
+        "attentionAnswerResponseSchema": {},
+        "attentionOutcomeSchema": {},
+        "attentionRequestSchema": {},
+        "compactionOutcomeSchema": {},
+        "configOptionSchema": {},
+        "effortLevelSchema": {},
+        "healthInfoSchema": {},
+        "loginResultSchema": {},
+        "logsResponseSchema": {},
+        "mcpServerSpecSchema": {},
+        "messageDecoder": {},
+        "messageSchema": {},
+        "nativeHistoryPageSchema": {},
+        "permissionModeSchema": {},
+        "pointerResolutionSchema": {},
+        "policyDecisionSchema": {},
+        "promptAcceptedSchema": {},
+        "promptHistoryEntrySchema": {},
+        "recallConfigSchema": {},
+        "recallPreviewSchema": {},
+        "recallStatsSchema": {},
+        "sessionDraftSchema": {},
+        "sessionViewChunkSchema": {},
+        "sessionViewSchema": {},
+        "usageSchema": {}
+      },
+      "types": {
+        "AuthTokenResponseContract": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/wire-domain-schemas.ts": {
+      "exports": {
+        "pointerResolutionDecoder": {},
+        "recallPreviewDecoder": {},
+        "sessionViewChunkSchema": {},
+        "sessionViewSchema": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/wire-primitives.ts": {
+      "exports": {
+        "harnessStateSchema": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/wire-ui-schemas.ts": {
+      "exports": {
+        "fsDirEntrySchema": {},
+        "fsFileEntrySchema": {}
+      }
+    },
+    "packages/web-sdk/src/client/runtime/wire-url.ts": {
+      "exports": {
+        "encodeQueryComponent": {}
+      },
+      "types": {
+        "QueryScalar": {},
+        "QueryValue": {}
+      }
+    },
+    "packages/web-sdk/src/dev/bundler.ts": {
+      "types": {
+        "BundleMetafileSummary": {}
+      }
+    },
+    "packages/web-sdk/src/dev/typescript-spawn-policy.ts": {
+      "types": {
+        "PipeStreamHandle": {}
+      }
+    },
+    "packages/web-sdk/src/dev/ui-lint-policy.ts": {
+      "duplicates": {
+        "FORBIDDEN_COLORS|COLOR_LITERAL_RE": {}
+      },
+      "exports": {
+        "VISUAL_COLOR_ATTRS": {}
+      }
+    },
+    "packages/web-sdk/src/plugins/lifecycle-types.ts": {
+      "duplicates": {
+        "assertActivatable|assertPluginActivatable": {},
+        "isRunning|isPluginRunning": {}
+      },
+      "types": {
+        "ActivationExclusionReason": {},
+        "PluginSnapshot": {}
+      }
+    },
+    "packages/web-sdk/src/plugins/protected-routes.ts": {
+      "duplicates": {
+        "isProtectedApiPath|isProtectedPath": {}
+      }
+    },
+    "packages/web-sdk/src/plugins/semver.ts": {
+      "types": {
+        "SemVer": {}
+      }
+    },
+    "packages/web-sdk/src/server/agent-tool-json.ts": {
+      "types": {
+        "JsonWalkLimits": {}
+      }
+    },
+    "packages/web-sdk/src/server/agent-tool-types.ts": {
+      "exports": {
+        "AGENT_TOOL_JSON_TYPES": {}
+      }
+    },
+    "packages/web-sdk/src/server/context.ts": {
+      "types": {
+        "Dirijen": {},
+        "HttpError": {},
+        "Pane": {},
+        "PluginFileFailure": {},
+        "Session": {},
+        "SqlDatabase": {},
+        "SqlDriver": {},
+        "SqlOpenOptions": {},
+        "SqlRunResult": {},
+        "SqlStatement": {},
+        "Workspace": {}
+      }
+    },
+    "packages/web-sdk/src/server/http.ts": {
+      "types": {
+        "WireErrorCode": {}
+      }
+    },
+    "packages/web-sdk/src/shared/plugin-css-layer.ts": {
+      "exports": {
+        "PLUGIN_CSS_LAYER": {}
+      }
+    },
+    "packages/web-sdk/src/ui/lib/floating-geometry.ts": {
+      "types": {
+        "FloatingRect": {},
+        "FloatingViewport": {}
+      }
+    },
+    "packages/web-sdk/src/ui/lib/ui-geometry.ts": {
+      "exports": {
+        "DIALOG_SIZES": {}
+      }
+    },
+    "packages/web-sdk/src/ui/lib/use-anchored-position.ts": {
+      "types": {
+        "FloatingMeasurement": {}
+      }
+    },
+    "packages/web/bench/lib/fixtures.ts": {
+      "exports": {
+        "createSyntheticGitRepo": {}
+      }
+    },
+    "packages/web/bench/lib/runner.ts": {
+      "exports": {
+        "REPO_ROOT": {},
+        "buildReport": {},
+        "evaluateBudget": {},
+        "formatReportMarkdown": {},
+        "round4": {}
+      },
+      "types": {
+        "BenchStatus": {}
+      }
+    },
+    "packages/web/src/client/attention/card-shell.tsx": {
+      "exports": {
+        "BehaviourNote": {},
+        "DecisionControls": {},
+        "KIND_LABEL": {},
+        "NoAnswerNote": {},
+        "gatesFrom": {},
+        "isExpired": {},
+        "optionControlLabel": {},
+        "optionOffered": {},
+        "useExpiryCountdown": {},
+        "useNow": {}
+      }
+    },
+    "packages/web/src/client/attention/contract.ts": {
+      "types": {
+        "AttentionOptionKind": {}
+      }
+    },
+    "packages/web/src/client/attention/form-card.tsx": {
+      "exports": {
+        "DEFAULT_FIELD_KIND_REGISTRY": {},
+        "FIELD_KIND_DESCRIPTORS": {},
+        "createFieldKindRegistry": {},
+        "fieldKindSpec": {},
+        "parseForm": {}
+      },
+      "types": {
+        "FieldControlSpec": {},
+        "FieldKind": {},
+        "FieldKindSpec": {},
+        "FieldRenderProps": {},
+        "FieldSubmit": {},
+        "ParsedForm": {},
+        "SchemaField": {}
+      }
+    },
+    "packages/web/src/client/attention/shell/decisions.tsx": {
+      "exports": {
+        "DecisionControls": {}
+      }
+    },
+    "packages/web/src/client/attention/shell/lifecycle.tsx": {
+      "exports": {
+        "BehaviourNote": {},
+        "NoAnswerNote": {},
+        "gatesFrom": {},
+        "isExpired": {}
+      }
+    },
+    "packages/web/src/client/attention/shell/options.tsx": {
+      "exports": {
+        "optionControlLabel": {},
+        "optionOffered": {}
+      }
+    },
+    "packages/web/src/client/composer/completion-logic.ts": {
+      "types": {
+        "SessionSearchSnippet": {}
+      }
+    },
+    "packages/web/src/client/composer/completion-providers.tsx": {
+      "exports": {
+        "createWorkspaceFileProvider": {},
+        "findMentionMatch": {},
+        "findSlashMatch": {},
+        "parentDirOf": {}
+      },
+      "types": {
+        "CompletionApplyResult": {},
+        "CompletionProviderLogic": {}
+      }
+    },
+    "packages/web/src/client/composer/composer-constants.ts": {
+      "exports": {
+        "COMPOSER_OVERLAY_HEADER_ALLOWANCE_PX": {},
+        "COMPOSER_OVERLAY_MAX_HEIGHT_PX": {},
+        "COMPOSER_OVERLAY_MIN_HEIGHT_PX": {},
+        "COMPOSER_OVERLAY_VIEWPORT_GAP_PX": {}
+      }
+    },
+    "packages/web/src/client/composer/composer-shell.tsx": {
+      "exports": {
+        "useComposerAutoGrow": {}
+      },
+      "types": {
+        "ComposerTrayContext": {}
+      }
+    },
+    "packages/web/src/client/composer/composer-toolbar.tsx": {
+      "exports": {
+        "REFERENCE_DRAG_MIME": {}
+      },
+      "types": {
+        "ComposerToolbarDraftControls": {},
+        "ComposerToolbarSessionContext": {},
+        "ComposerToolbarSubmission": {}
+      }
+    },
+    "packages/web/src/client/composer/delegate-session-dialog.tsx": {
+      "types": {
+        "DelegateSessionDialogClient": {}
+      }
+    },
+    "packages/web/src/client/composer/mention-palette.tsx": {
+      "types": {
+        "MentionPaletteGroup": {},
+        "MentionPluginProvider": {}
+      }
+    },
+    "packages/web/src/client/composer/mention-sources.ts": {
+      "types": {
+        "AgentProfileMentionItem": {},
+        "FileMentionItem": {},
+        "MentionGroupId": {},
+        "MentionPrefix": {},
+        "PluginMentionItem": {},
+        "RecallSessionMentionItem": {}
+      }
+    },
+    "packages/web/src/client/composer/mention/grammar.ts": {
+      "types": {
+        "MentionPrefix": {}
+      }
+    },
+    "packages/web/src/client/composer/mention/types.ts": {
+      "types": {
+        "MentionPluginProvider": {}
+      }
+    },
+    "packages/web/src/client/composer/past-prompts-popover.tsx": {
+      "exports": {
+        "PastPromptsPopover": {}
+      }
+    },
+    "packages/web/src/client/composer/prompt-editor.tsx": {
+      "exports": {
+        "charOffsetFromDomPoint": {},
+        "serializeEditorDom": {}
+      }
+    },
+    "packages/web/src/client/composer/reference-presentations.tsx": {
+      "exports": {
+        "defaultReferenceDisplayText": {},
+        "referenceFileLeaf": {},
+        "referenceKindLabel": {},
+        "resolvePromptReferencePresentation": {}
+      },
+      "types": {
+        "PromptReferencePresentationContribution": {}
+      }
+    },
+    "packages/web/src/client/composer/session-mention-provider.tsx": {
+      "exports": {
+        "createSessionMentionProvider": {}
+      },
+      "types": {
+        "LegacySessionSearchCall": {},
+        "SessionSearchHit": {}
+      }
+    },
+    "packages/web/src/client/composer/spawn-agent-dialog.tsx": {
+      "types": {
+        "SpawnAgentDialogClient": {}
+      }
+    },
+    "packages/web/src/client/composer/use-composer-input-engine.ts": {
+      "exports": {
+        "composerSurfaceElement": {},
+        "focusComposerSurface": {},
+        "isTextareaSurface": {},
+        "setComposerSurfaceSelection": {}
+      },
+      "types": {
+        "ComposerInputCompletion": {}
+      }
+    },
+    "packages/web/src/client/coordination/activity-model.ts": {
+      "types": {
+        "CorrelatedActivityKind": {}
+      }
+    },
+    "packages/web/src/client/coordination/activity-view-parts.tsx": {
+      "exports": {
+        "ActionButton": {},
+        "EventDataList": {},
+        "RawEventBlock": {},
+        "dayLabel": {},
+        "formatDataValue": {},
+        "itemIcon": {},
+        "relativeDayLabel": {},
+        "toneClass": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/crew-creature.tsx": {
+      "exports": {
+        "roleFlairIcon": {}
+      },
+      "types": {
+        "CrewLabelsMode": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx": {
+      "types": {
+        "CrewGlanceCardPager": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx": {
+      "exports": {
+        "CREW_AUTO_PILL_GRACE_MS": {}
+      },
+      "types": {
+        "CrewPlacement": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/model-core.ts": {
+      "exports": {
+        "RUN_KIND_LABELS": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/model-format.ts": {
+      "exports": {
+        "TECHNICAL_LINE_PREFIXES": {}
+      }
+    },
+    "packages/web/src/client/coordination/lifecycle/preferences.ts": {
+      "exports": {
+        "CREW_PREFERENCES_STORAGE_KEY": {}
+      },
+      "types": {
+        "CrewLabels": {},
+        "CrewMode": {},
+        "CrewSettled": {}
+      }
+    },
+    "packages/web/src/client/coordination/participant-detail-model.ts": {
+      "types": {
+        "ParticipantDetailModel": {}
+      }
+    },
+    "packages/web/src/client/coordination/registry.ts": {
+      "exports": {
+        "messageKindIcon": {}
+      },
+      "types": {
+        "CoordinationTone": {}
+      }
+    },
+    "packages/web/src/client/coordination/store.ts": {
+      "exports": {
+        "COORD_REFRESH_DEBOUNCE_MS": {},
+        "MAX_LOADED_EVENTS": {},
+        "selectChannels": {}
+      }
+    },
+    "packages/web/src/client/coordination/use-coordination-lineage.ts": {
+      "types": {
+        "CoordinationLineageMeta": {}
+      }
+    },
+    "packages/web/src/client/coordination/use-participant-detail.ts": {
+      "types": {
+        "ParticipantDetailController": {}
+      }
+    },
+    "packages/web/src/client/coordination/wakeup-notice.tsx": {
+      "types": {
+        "CoordinationWakeupEvent": {}
+      }
+    },
+    "packages/web/src/client/display/adapter.tsx": {
+      "exports": {
+        "useDisplayAdapter": {},
+        "useDisplayUnit": {}
+      }
+    },
+    "packages/web/src/client/display/form-field-descriptors.ts": {
+      "exports": {
+        "constraintsFor": {},
+        "createFieldKindRegistry": {}
+      },
+      "types": {
+        "FieldKindInput": {},
+        "FieldSubmit": {}
+      }
+    },
+    "packages/web/src/client/display/renderer.tsx": {
+      "exports": {
+        "DisplayNodeView": {},
+        "PluginErrorBoundary": {},
+        "PluginRecoveryCard": {}
+      }
+    },
+    "packages/web/src/client/display/target.tsx": {
+      "exports": {
+        "useDisplayAdapter": {},
+        "useDisplayUnit": {}
+      }
+    },
+    "packages/web/src/client/display/translators/files.tsx": {
+      "types": {
+        "FilePreviewDisplayPayload": {}
+      }
+    },
+    "packages/web/src/client/display/translators/logic.ts": {
+      "types": {
+        "FilePreviewDisplayPayload": {}
+      }
+    },
+    "packages/web/src/client/files/code-preview-perf.ts": {
+      "exports": {
+        "MAX_JSON_FORMAT_OUTPUT_CHARS": {},
+        "MAX_LONG_LINE_CHARS": {},
+        "VIRTUAL_OVERSCAN": {}
+      }
+    },
+    "packages/web/src/client/files/previewers/archive-reader.ts": {
+      "exports": {
+        "MAX_GZIP_DECOMPRESSED_BYTES": {}
+      },
+      "types": {
+        "ArchiveEntry": {}
+      }
+    },
+    "packages/web/src/client/files/previewers/eml-parser.ts": {
+      "types": {
+        "EmailAttachment": {}
+      }
+    },
+    "packages/web/src/client/files/previewers/fetch-port.tsx": {
+      "exports": {
+        "FileFetchProvider": {}
+      },
+      "types": {
+        "FileFetchRequest": {}
+      }
+    },
+    "packages/web/src/client/files/previewers/registry.tsx": {
+      "exports": {
+        "defaultFilePreviewAdapters": {},
+        "universalFilePreviewAdapter": {},
+        "unsupportedFilePreviewAdapter": {}
+      }
+    },
+    "packages/web/src/client/files/previewers/types.tsx": {
+      "exports": {
+        "FILE_KIND_META": {}
+      },
+      "types": {
+        "FilePreviewAdapterSpec": {}
+      }
+    },
+    "packages/web/src/client/gallery/fixtures/data.ts": {
+      "duplicates": {
+        "adapterInfo|GALLERY_ADAPTER_INFO": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-components.tsx": {
+      "exports": {
+        "DisplayShowcase": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-page.tsx": {
+      "exports": {
+        "GALLERY_COMPONENT_FILES": {},
+        "GALLERY_PRIMITIVE_FILES": {},
+        "GALLERY_SECTIONS": {},
+        "GALLERY_WORKSPACE_SECTIONS": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-sections.tsx": {
+      "types": {
+        "GallerySectionRenderContext": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-workspace-sections.tsx": {
+      "exports": {
+        "GALLERY_UNKNOWN_ATTENTION_KIND": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-workspace-shared.tsx": {
+      "exports": {
+        "PANE_ACTIONS": {},
+        "VIEWPORTS": {},
+        "events": {}
+      }
+    },
+    "packages/web/src/client/gallery/gallery-workspace.tsx": {
+      "exports": {
+        "GALLERY_FIXTURE_FILE_COUNT": {},
+        "GalleryViewportFrame": {},
+        "WORKSPACE_SECTIONS": {},
+        "WorkspaceEmptyState": {}
+      }
+    },
+    "packages/web/src/client/gallery/sections/attention.tsx": {
+      "exports": {
+        "GALLERY_UNKNOWN_ATTENTION_KIND": {}
+      }
+    },
+    "packages/web/src/client/git/git-panel-data-logic.ts": {
+      "exports": {
+        "MAX_INITIAL_PATCH_FILES": {},
+        "patchablePaths": {}
+      }
+    },
+    "packages/web/src/client/git/patch-parser.ts": {
+      "types": {
+        "DiffRowKind": {}
+      }
+    },
+    "packages/web/src/client/harnesses/use-harnesses-manager.ts": {
+      "types": {
+        "HarnessesManager": {}
+      }
+    },
+    "packages/web/src/client/hooks/app-context.tsx": {
+      "exports": {
+        "useAttachmentsApi": {},
+        "useAttentionApi": {}
+      }
+    },
+    "packages/web/src/client/hooks/use-sessions.ts": {
+      "exports": {
+        "SessionsStore": {},
+        "useSession": {},
+        "useSessionIds": {},
+        "useSessionList": {}
+      }
+    },
+    "packages/web/src/client/hooks/use-thread.ts": {
+      "exports": {
+        "deleteCachedThread": {},
+        "hubThreadBucket": {}
+      }
+    },
+    "packages/web/src/client/lib/composer-mention.ts": {
+      "exports": {
+        "requestComposerMentionTrigger": {}
+      }
+    },
+    "packages/web/src/client/lib/context-usage.ts": {
+      "exports": {
+        "CRITICAL_PERCENT": {},
+        "WARNING_PERCENT": {}
+      }
+    },
+    "packages/web/src/client/lib/engines/csv.ts": {
+      "exports": {
+        "csvParser": {}
+      }
+    },
+    "packages/web/src/client/lib/engines/highlight.ts": {
+      "types": {
+        "HighlightTokenKind": {}
+      }
+    },
+    "packages/web/src/client/lib/engines/markdown.ts": {
+      "exports": {
+        "markdownLexer": {}
+      },
+      "types": {
+        "MarkdownListItem": {},
+        "MarkdownTableCell": {}
+      }
+    },
+    "packages/web/src/client/lib/git-context-format.ts": {
+      "exports": {
+        "FRESH_TTL_MS": {}
+      }
+    },
+    "packages/web/src/client/lib/harness-meta.tsx": {
+      "exports": {
+        "FALLBACK_HARNESS_ICON": {},
+        "resolveHarnessMeta": {}
+      },
+      "types": {
+        "HarnessMetaInput": {}
+      }
+    },
+    "packages/web/src/client/lib/mention-queue.ts": {
+      "exports": {
+        "NOTE_KIND": {}
+      }
+    },
+    "packages/web/src/client/lib/offline-cache.ts": {
+      "exports": {
+        "IndexedDbStorageAdapter": {},
+        "OFFLINE_CACHE_DEFAULT_MAX_ENTRIES": {},
+        "OFFLINE_CACHE_DEFAULT_SCOPE": {},
+        "OFFLINE_CACHE_DEFAULT_TIMEOUT_MS": {},
+        "createOfflineCacheStorage": {}
+      },
+      "types": {
+        "KeyValueStoragePort": {},
+        "OfflineCacheDecoder": {},
+        "OfflineCacheOptions": {}
+      }
+    },
+    "packages/web/src/client/lib/offline-cache/cache.ts": {
+      "exports": {
+        "OFFLINE_CACHE_DEFAULT_MAX_ENTRIES": {},
+        "OFFLINE_CACHE_DEFAULT_TIMEOUT_MS": {}
+      }
+    },
+    "packages/web/src/client/lib/offline-cache/storage.ts": {
+      "exports": {
+        "IndexedDbStorageAdapter": {}
+      }
+    },
+    "packages/web/src/client/lib/pane-manager-logic.ts": {
+      "exports": {
+        "MAX_OPEN_PANES": {}
+      }
+    },
+    "packages/web/src/client/lib/pane-view-logic.ts": {
+      "exports": {
+        "sessionLayout": {}
+      }
+    },
+    "packages/web/src/client/lib/participant-hover-store.ts": {
+      "exports": {
+        "clearParticipantSelection": {},
+        "getParticipantHover": {},
+        "getParticipantSelection": {},
+        "subscribeParticipantHover": {},
+        "subscribeParticipantSelection": {}
+      }
+    },
+    "packages/web/src/client/lib/preflight.ts": {
+      "types": {
+        "CoordinationTargetIssueCode": {}
+      }
+    },
+    "packages/web/src/client/lib/redaction.ts": {
+      "exports": {
+        "BASE64_OMITTED": {},
+        "INLINE_MEDIA_OMITTED": {}
+      }
+    },
+    "packages/web/src/client/lib/roving-focus-logic.ts": {
+      "types": {
+        "RovingKey": {}
+      }
+    },
+    "packages/web/src/client/lib/session-event-fold.ts": {
+      "exports": {
+        "patchQuota": {},
+        "patchUsage": {}
+      }
+    },
+    "packages/web/src/client/lib/shell-session-helpers.ts": {
+      "exports": {
+        "clearPaneSlotMembers": {}
+      }
+    },
+    "packages/web/src/client/lib/stream-helpers.ts": {
+      "duplicates": {
+        "stringifyWeakCached|stringifyCached": {}
+      },
+      "exports": {
+        "stringifyCached": {}
+      },
+      "types": {
+        "CappedStreamSource": {}
+      }
+    },
+    "packages/web/src/client/lib/text-lines.ts": {
+      "exports": {
+        "normalizeLineEndings": {}
+      }
+    },
+    "packages/web/src/client/lib/use-schema-settings-drafts.ts": {
+      "types": {
+        "SchemaSettingsDrafts": {}
+      }
+    },
+    "packages/web/src/client/panels/attention-focus.ts": {
+      "types": {
+        "AttentionFocusChild": {},
+        "AttentionFocusElement": {}
+      }
+    },
+    "packages/web/src/client/panels/logs-helpers.ts": {
+      "exports": {
+        "DEFAULT_CAPPED_STREAM_ITEMS": {},
+        "stringifyCached": {}
+      },
+      "types": {
+        "CappedStream": {},
+        "CappedStreamOptions": {},
+        "CappedStreamSource": {}
+      }
+    },
+    "packages/web/src/client/panels/logs-panel.tsx": {
+      "exports": {
+        "MAX_LOG_DISPLAY_ITEMS": {},
+        "formatClock": {},
+        "formatEventSummary": {},
+        "stringifyWeakCached": {}
+      }
+    },
+    "packages/web/src/client/panels/panel-launcher.tsx": {
+      "exports": {
+        "RightPanelIcon": {}
+      }
+    },
+    "packages/web/src/client/panels/panel-pins.ts": {
+      "exports": {
+        "browserPinStorage": {}
+      }
+    },
+    "packages/web/src/client/panels/panel-signals.ts": {
+      "exports": {
+        "isPanelSignalSource": {}
+      }
+    },
+    "packages/web/src/client/panels/plugin-registry.ts": {
+      "types": {
+        "InspectorPanelPin": {}
+      }
+    },
+    "packages/web/src/client/panels/registry.tsx": {
+      "exports": {
+        "createInspectorPanelRegistry": {},
+        "defaultInspectorPanelRegistry": {}
+      },
+      "types": {
+        "InspectorPanelRenderContext": {}
+      }
+    },
+    "packages/web/src/client/plugins/plugin-bootstrap-policy.ts": {
+      "exports": {
+        "bootstrapEntryActive": {},
+        "effectiveBootstrapSafeMode": {}
+      }
+    },
+    "packages/web/src/client/plugins/plugin-settings-entries.ts": {
+      "types": {
+        "SchemaLike": {}
+      }
+    },
+    "packages/web/src/client/plugins/plugin-settings-schema.ts": {
+      "exports": {
+        "schemaConstraintsFor": {}
+      },
+      "types": {
+        "PluginSettingEntry": {},
+        "PluginSettingPropertyView": {},
+        "SchemaLike": {},
+        "SchemaSettingEntry": {},
+        "SchemaSettingProperty": {}
+      }
+    },
+    "packages/web/src/client/router/builtin-overlay-pages.tsx": {
+      "exports": {
+        "BUILTIN_OVERLAY_RENDERERS": {}
+      }
+    },
+    "packages/web/src/client/settings/local-install-panel.tsx": {
+      "types": {
+        "LocalInstallPreview": {}
+      }
+    },
+    "packages/web/src/client/settings/schema-entity-manager.ts": {
+      "types": {
+        "SchemaEntityInstallConfig": {}
+      }
+    },
+    "packages/web/src/client/settings/sections.tsx": {
+      "exports": {
+        "BUILTIN_SETTINGS_SECTION_IDS": {},
+        "DEFAULT_SETTINGS_SECTION_ID": {},
+        "SETTINGS_SECTION_IDS": {},
+        "openSettings": {},
+        "settingsSectionFrameMode": {},
+        "settingsSectionSelected": {}
+      },
+      "types": {
+        "BuiltinSettingsSectionId": {}
+      }
+    },
+    "packages/web/src/client/settings/settings-dialog.tsx": {
+      "types": {
+        "BuiltinSettingsSectionId": {}
+      }
+    },
+    "packages/web/src/client/settings/settings-panes.tsx": {
+      "exports": {
+        "SettingRow": {},
+        "formatChord": {}
+      }
+    },
+    "packages/web/src/client/sidebar/builtin-views.ts": {
+      "types": {
+        "BuiltinSidebarViewRender": {},
+        "BuiltinSidebarViewRenderer": {}
+      }
+    },
+    "packages/web/src/client/sidebar/session-row-menu-model.ts": {
+      "exports": {
+        "SESSION_ROW_MENU_LABELS": {}
+      },
+      "types": {
+        "SessionRowMoveTarget": {},
+        "SessionRowPaneTarget": {}
+      }
+    },
+    "packages/web/src/client/sidebar/sessions-sidebar.tsx": {
+      "exports": {
+        "SIDEBAR_TABS": {}
+      },
+      "types": {
+        "SidebarActions": {},
+        "SidebarTabSpec": {}
+      }
+    },
+    "packages/web/src/client/sidebar/sidebar-view-contract.ts": {
+      "exports": {
+        "sidebarViewHostSpec": {}
+      }
+    },
+    "packages/web/src/client/sidebar/use-dialog-form.ts": {
+      "types": {
+        "DialogFormCheck": {}
+      }
+    },
+    "packages/web/src/client/templates/standalone-page-template.tsx": {
+      "types": {
+        "StandalonePageLayout": {},
+        "StandalonePageTemplateProps": {}
+      }
+    },
+    "packages/web/src/client/templates/workspace-shell-template.tsx": {
+      "exports": {
+        "DEFAULT_SIZES": {},
+        "PANEL_IDS": {}
+      }
+    },
+    "packages/web/src/client/theme/animations.ts": {
+      "exports": {
+        "ANIMATIONS_ATTRIBUTE": {},
+        "ANIMATIONS_STORAGE_KEY": {},
+        "applyAnimationsAttribute": {},
+        "prefersReducedMotion": {}
+      },
+      "types": {
+        "AnimationsPreference": {}
+      }
+    },
+    "packages/web/src/client/theme/theme-contract.ts": {
+      "exports": {
+        "themeOptionFor": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/action.ts": {
+      "types": {
+        "ActionNote": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/control-props.ts": {
+      "types": {
+        "SessionControlClient": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/control-section.tsx": {
+      "exports": {
+        "GatedButton": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/export-control.tsx": {
+      "exports": {
+        "ExportControl": {},
+        "exportTextFor": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/mcp-servers-list.tsx": {
+      "exports": {
+        "countMcpIssues": {},
+        "useSessionMcp": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/model-control.tsx": {
+      "exports": {
+        "ModelPickerBody": {}
+      },
+      "types": {
+        "ModelPickerBodyProps": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/model-picker.tsx": {
+      "exports": {
+        "filterModels": {},
+        "matchesModelQuery": {}
+      }
+    },
+    "packages/web/src/client/thread/controls/session-controls.tsx": {
+      "exports": {
+        "SessionControlsBody": {}
+      },
+      "types": {
+        "SessionControlsBodyClient": {}
+      }
+    },
+    "packages/web/src/client/thread/fold-types.ts": {
+      "exports": {
+        "userTextOf": {}
+      }
+    },
+    "packages/web/src/client/thread/new-session/onboarding-subpanel.tsx": {
+      "exports": {
+        "STARTER_PROMPTS": {}
+      }
+    },
+    "packages/web/src/client/thread/new-session/target-selectors.tsx": {
+      "types": {
+        "FolderTargetController": {},
+        "WorkspaceTargetController": {}
+      }
+    },
+    "packages/web/src/client/thread/pane-template-registry.ts": {
+      "duplicates": {
+        "BUILTIN_PANE_TEMPLATES|PANE_TEMPLATE_LIST": {}
+      }
+    },
+    "packages/web/src/client/thread/panes.ts": {
+      "exports": {
+        "BUILTIN_PANE_TEMPLATES": {},
+        "PANE_TEMPLATE_BY_ID": {},
+        "PANE_TEMPLATE_LIST": {},
+        "allPaneTemplates": {},
+        "templateOptionsForCount": {}
+      },
+      "types": {
+        "PaneTemplateMeta": {}
+      }
+    },
+    "packages/web/src/client/thread/thread-pane.tsx": {
+      "types": {
+        "GridSlotEntry": {},
+        "PaneActions": {},
+        "PaneLayoutRendererProps": {},
+        "ThreadPaneShellState": {},
+        "ThreadPaneViewState": {}
+      }
+    },
+    "packages/web/src/client/thread/thread-snapshot-store.ts": {
+      "exports": {
+        "MAX_SNAPSHOT_SESSIONS": {},
+        "publishThreadMessages": {}
+      }
+    },
+    "packages/web/src/client/thread/transcript-scroll-policy.ts": {
+      "exports": {
+        "JUMP_BOTTOM_TOLERANCE_PX": {},
+        "JUMP_SETTLED_FRAMES": {},
+        "SCROLL_EPSILON_PX": {},
+        "TOUCH_OLDER_DELTA_PX": {},
+        "TOUCH_UNPIN_DELTA_PX": {},
+        "WHEEL_OLDER_TOP_PX": {},
+        "WHEEL_UP_DELTA_PX": {}
+      }
+    },
+    "packages/web/src/client/thread/transcript-view-types.ts": {
+      "types": {
+        "TranscriptScrollTarget": {},
+        "TranscriptViewportPorts": {}
+      }
+    },
+    "packages/web/src/client/thread/transcript/anchor.ts": {
+      "exports": {
+        "ANCHOR_SETTLE_EPSILON_PX": {},
+        "REVEAL_BOTTOM_RESERVE_PX": {},
+        "REVEAL_MIN_TOP_PX": {},
+        "REVEAL_VIEWPORT_FRACTION": {}
+      }
+    },
+    "packages/web/src/client/thread/use-stream-loader.ts": {
+      "types": {
+        "StreamLoaderApplyResult": {}
+      }
+    },
+    "packages/web/src/client/thread/use-thread-compact.ts": {
+      "exports": {
+        "THREAD_COMPACT_BREAKPOINT": {}
+      }
+    },
+    "packages/web/src/client/thread/use-thread-pane-state.ts": {
+      "types": {
+        "ThreadPaneShellState": {},
+        "ThreadPaneViewState": {}
+      }
+    },
+    "packages/web/src/client/thread/use-transcript-viewport.ts": {
+      "exports": {
+        "createDomTranscriptPort": {}
+      },
+      "types": {
+        "TranscriptDomPort": {},
+        "TranscriptScrollTarget": {}
+      }
+    },
+    "packages/web/src/client/thread/virtual-transcript.ts": {
+      "exports": {
+        "FALLBACK_VIEWPORT_HEIGHT_PX": {}
+      }
+    },
+    "packages/web/src/client/transcript/block-descriptors.ts": {
+      "exports": {
+        "BLOCK_METADATA": {},
+        "blockDescriptor": {},
+        "blockDescriptorMetadata": {},
+        "blockDescriptorMetadataForType": {},
+        "blockMetadata": {},
+        "blockMetadataForBlock": {},
+        "blockMetadataForType": {}
+      },
+      "types": {
+        "BlockMetadata": {},
+        "BlockMetadataFor": {},
+        "BlockOf": {},
+        "DiffBlock": {}
+      }
+    },
+    "packages/web/src/client/transcript/block-metadata.ts": {
+      "exports": {
+        "blockMetadata": {},
+        "blockMetadataForBlock": {}
+      }
+    },
+    "packages/web/src/client/transcript/block-view.tsx": {
+      "exports": {
+        "BLOCK_DESCRIPTORS": {},
+        "BLOCK_RENDERERS": {},
+        "BLOCK_TYPES": {},
+        "BuiltInBlockView": {}
+      }
+    },
+    "packages/web/src/client/transcript/code-highlight.tsx": {
+      "exports": {
+        "MAX_HIGHLIGHT_LINE_CHARS": {}
+      }
+    },
+    "packages/web/src/client/transcript/file-change-descriptors.ts": {
+      "exports": {
+        "UNKNOWN_FILE_CHANGE_DESCRIPTOR": {}
+      },
+      "types": {
+        "FileChangeBadgeVariant": {},
+        "FileChangeIcon": {}
+      }
+    },
+    "packages/web/src/client/transcript/file-change-parser.ts": {
+      "types": {
+        "NormalizedToolCallContext": {}
+      }
+    },
+    "packages/web/src/client/transcript/index.ts": {
+      "exports": {
+        "BLOCK_DESCRIPTORS": {},
+        "BLOCK_METADATA": {},
+        "BLOCK_TYPES": {},
+        "BlockView": {},
+        "blockDescriptor": {},
+        "blockDescriptorForBlock": {},
+        "blockDescriptorForType": {},
+        "blockDescriptorMetadata": {},
+        "blockDescriptorMetadataForType": {},
+        "blockMetadata": {},
+        "blockMetadataForBlock": {},
+        "inlinePreview": {},
+        "isActiveOrFailedBlock": {},
+        "stringifyUnknown": {}
+      },
+      "types": {
+        "BlockMetadata": {},
+        "BlockMetadataFor": {},
+        "BlockOf": {}
+      }
+    },
+    "packages/web/src/client/transcript/legacy-tool-presenter.tsx": {
+      "exports": {
+        "LegacyPayload": {}
+      }
+    },
+    "packages/web/src/client/transcript/markdown-cache.ts": {
+      "exports": {
+        "MARKDOWN_LEX_CACHE_MAX_CHARS": {}
+      }
+    },
+    "packages/web/src/client/transcript/status.ts": {
+      "types": {
+        "StatusPresentationTone": {}
+      }
+    },
+    "packages/web/src/client/transcript/tool-bodies/media-gallery.tsx": {
+      "exports": {
+        "formatMediaBytes": {},
+        "mediaUrl": {}
+      }
+    },
+    "packages/web/src/client/transcript/tool-bodies/parts.tsx": {
+      "exports": {
+        "rawText": {},
+        "stringifySafe": {}
+      }
+    },
+    "packages/web/src/client/transcript/tool-call-summary.ts": {
+      "exports": {
+        "DEFAULT_TOOL_KIND_RULES": {},
+        "toolKindSummaryLabel": {},
+        "toolOperationSummaryLabel": {}
+      },
+      "types": {
+        "ToolKindRule": {}
+      }
+    },
+    "packages/web/src/client/transcript/tool-catalog.ts": {
+      "exports": {
+        "DEFAULT_PREVIEW_KEYS": {},
+        "DEFAULT_TOOL_KIND_RULES": {}
+      }
+    },
+    "packages/web/src/client/transcript/tool-presenter.ts": {
+      "exports": {
+        "ToolContentList": {},
+        "dedupeToolError": {},
+        "formatToolSubject": {},
+        "isFileChangeOperation": {}
+      },
+      "types": {
+        "ToolIcon": {}
+      }
+    },
+    "packages/web/src/client/transcript/transcript-block-card.tsx": {
+      "exports": {
+        "TRANSCRIPT_BLOCK_CARD_CLASS": {}
+      }
+    },
+    "packages/web/src/server/agent-tools/plugin-dispatch-audit.ts": {
+      "exports": {
+        "redactAuditValue": {}
+      }
+    },
+    "packages/web/src/server/agent-tools/plugin-dispatch-engine-context.ts": {
+      "exports": {
+        "executionContextOf": {}
+      }
+    },
+    "packages/web/src/server/agent-tools/plugin-dispatch-types.ts": {
+      "types": {
+        "PluginExecuteRequest": {},
+        "PluginExecuteSuccess": {},
+        "RegisteredToolEntry": {}
+      }
+    },
+    "packages/web/src/server/agent-tools/plugin-dispatch.ts": {
+      "types": {
+        "PluginAgentToolError": {},
+        "PluginExecuteFailure": {},
+        "PluginExecuteRequest": {},
+        "PluginExecuteResponse": {},
+        "PluginExecuteSuccess": {},
+        "PluginGuideDetail": {},
+        "PluginGuideRequest": {},
+        "PluginGuideResponse": {},
+        "PluginGuideSettingSummary": {},
+        "PluginGuideSummary": {},
+        "PluginGuideToolDescriptor": {},
+        "PluginGuideToolSummary": {}
+      }
+    },
+    "packages/web/src/server/auth.ts": {
+      "exports": {
+        "ACCESS_COOKIE_NAME": {},
+        "PUBLIC_AUTH_PATHS": {},
+        "createScryptPasswordHasher": {},
+        "createWebConnInfoResolver": {}
+      },
+      "types": {
+        "AuthenticatedContext": {},
+        "ConnInfo": {},
+        "ConnInfoResolver": {},
+        "IssuedAuthSession": {},
+        "PasswordHasher": {},
+        "TokenDelivery": {},
+        "VerifiedAccessClaims": {}
+      }
+    },
+    "packages/web/src/server/auth/store.ts": {
+      "exports": {
+        "isValidFamilyRecord": {}
+      }
+    },
+    "packages/web/src/server/builtin-tools.ts": {
+      "types": {
+        "BuiltinIntegrationOptions": {},
+        "BuiltinToolLoadContext": {},
+        "BuiltinToolPayload": {}
+      }
+    },
+    "packages/web/src/server/client-state.ts": {
+      "exports": {
+        "readPolicyRulesFile": {}
+      }
+    },
+    "packages/web/src/server/client-state/decoration.ts": {
+      "exports": {
+        "toMessagePromptReference": {}
+      }
+    },
+    "packages/web/src/server/events/delta-coalescer.ts": {
+      "exports": {
+        "SSE_DELTA_COALESCE_WINDOW_MS": {}
+      }
+    },
+    "packages/web/src/server/events/event-stream-route.ts": {
+      "types": {
+        "EventStreamBroadcaster": {},
+        "EventStreamFrameCache": {}
+      }
+    },
+    "packages/web/src/server/files/attachments.ts": {
+      "types": {
+        "StoredAttachment": {}
+      }
+    },
+    "packages/web/src/server/files/files.ts": {
+      "types": {
+        "FileDownload": {},
+        "FileResolution": {}
+      }
+    },
+    "packages/web/src/server/files/workspace-fs.ts": {
+      "exports": {
+        "createWorkspaceFsService": {}
+      }
+    },
+    "packages/web/src/server/git/git-panel.ts": {
+      "exports": {
+        "GIT_PANEL_MAX_BLOB_BYTES": {},
+        "GIT_PANEL_MAX_FILES": {},
+        "GIT_PANEL_MAX_PATCH_BYTES": {},
+        "parseHistoryZ": {}
+      },
+      "types": {
+        "ParsedBranchHeaders": {}
+      }
+    },
+    "packages/web/src/server/git/git-runner.ts": {
+      "exports": {
+        "GIT_DEFAULT_MAX_BYTES": {},
+        "GIT_DEFAULT_TIMEOUT_MS": {}
+      },
+      "types": {
+        "GitExecOptions": {}
+      }
+    },
+    "packages/web/src/server/git/git-worktree.ts": {
+      "exports": {
+        "execGitStdout": {},
+        "folderLabel": {},
+        "inspectGitWorktreesMemoized": {}
+      }
+    },
+    "packages/web/src/server/harnesses/assets.ts": {
+      "exports": {
+        "MAX_ICON_BYTES": {}
+      }
+    },
+    "packages/web/src/server/harnesses/discovery.ts": {
+      "exports": {
+        "toAdapterId": {}
+      }
+    },
+    "packages/web/src/server/harnesses/loader.ts": {
+      "exports": {
+        "HarnessLoadError": {},
+        "isAdapter": {},
+        "isExecSpec": {}
+      }
+    },
+    "packages/web/src/server/harnesses/manager.ts": {
+      "types": {
+        "HarnessSource": {}
+      }
+    },
+    "packages/web/src/server/harnesses/manager/entry.ts": {
+      "exports": {
+        "entryError": {}
+      }
+    },
+    "packages/web/src/server/harnesses/manager/shared.ts": {
+      "types": {
+        "HarnessPluginMeta": {},
+        "HarnessToggleAfterPayload": {}
+      }
+    },
+    "packages/web/src/server/harnesses/manager/state.ts": {
+      "types": {
+        "ManagerLog": {}
+      }
+    },
+    "packages/web/src/server/http-response.ts": {
+      "types": {
+        "BinaryResponseDisposition": {}
+      }
+    },
+    "packages/web/src/server/http-server.ts": {
+      "types": {
+        "FetchRequestHandler": {},
+        "HttpConnEnv": {},
+        "HttpServerHandle": {}
+      }
+    },
+    "packages/web/src/server/http.ts": {
+      "exports": {
+        "statusForErrorCode": {},
+        "wireErrorBody": {}
+      }
+    },
+    "packages/web/src/server/plugins/errors.ts": {
+      "types": {
+        "PluginBootFailure": {}
+      }
+    },
+    "packages/web/src/server/plugins/events.ts": {
+      "types": {
+        "PluginSettingsUpdatedEvent": {}
+      }
+    },
+    "packages/web/src/server/plugins/host-resources.ts": {
+      "exports": {
+        "HOST_RESOURCES_MANIFEST": {},
+        "LEGACY_WORKSPACE_DIR_NAME": {}
+      },
+      "types": {
+        "HostResourcesManifest": {}
+      }
+    },
+    "packages/web/src/server/plugins/manager.ts": {
+      "types": {
+        "PluginMiddlewareStage": {},
+        "PluginRouteMountStage": {},
+        "PluginSnapshot": {}
+      }
+    },
+    "packages/web/src/server/plugins/manager/route-staging.ts": {
+      "exports": {
+        "matchesPrefix": {}
+      }
+    },
+    "packages/web/src/server/router.ts": {
+      "exports": {
+        "DEFAULT_MAX_JSON_BYTES": {}
+      }
+    },
+    "packages/web/src/server/routes/coordination-mentions.ts": {
+      "types": {
+        "AgentAttachOptionsInput": {},
+        "AgentSpawnOptionsInput": {}
+      }
+    },
+    "packages/web/src/server/routes/coordination.ts": {
+      "exports": {
+        "runCoordRoute": {}
+      }
+    },
+    "packages/web/src/server/routes/events.ts": {
+      "exports": {
+        "SSE_DELTA_COALESCE_WINDOW_MS": {},
+        "isCoalescableDelta": {}
+      },
+      "types": {
+        "EventLogBridgeOptions": {},
+        "SseDeltaCoalescerOptions": {}
+      }
+    },
+    "packages/web/src/server/routes/prompt-context.ts": {
+      "exports": {
+        "formatAttachmentContext": {},
+        "recallOptionFromBody": {},
+        "resolveSessionContextReferences": {}
+      }
+    },
+    "packages/web/src/server/routes/session-schemas.ts": {
+      "exports": {
+        "nonNulString": {},
+        "onNoAnswerSchema": {},
+        "parseBoolQuery": {},
+        "parseBoolQueryDefault": {}
+      }
+    },
+    "packages/web/src/server/schema-primitives.ts": {
+      "exports": {
+        "ON_NO_ANSWER_VALUES": {},
+        "RECALL_SCOPES": {},
+        "RECALL_VIEW_KINDS": {}
+      }
+    },
+    "packages/web/src/server/state/row-decode.ts": {
+      "exports": {
+        "summarizeIssues": {}
+      }
+    },
+    "packages/web/src/server/state/schemas.ts": {
+      "exports": {
+        "decodePanes": {},
+        "decodePromptReference": {},
+        "promptReferenceSchema": {}
+      },
+      "types": {
+        "StoredAttachmentItem": {},
+        "StoredAttachmentMention": {},
+        "StoredAttachmentRecord": {},
+        "StoredAttachmentReference": {},
+        "StoredAttachmentTarget": {}
+      }
+    },
+    "packages/web/src/server/state/server-env.ts": {
+      "types": {
+        "WebAuthEnvConfig": {}
+      }
+    },
+    "packages/web/src/server/state/sqlite-db.ts": {
+      "exports": {
+        "secureSqlitePermissions": {}
+      }
+    },
+    "packages/web/src/server/state/store.ts": {
+      "types": {
+        "StateSnapshot": {}
+      }
+    },
+    "packages/web/src/server/static.ts": {
+      "types": {
+        "BunFileGlobal": {}
+      }
+    },
+    "packages/web/src/server/wire.ts": {
+      "exports": {
+        "DEFAULT_WIRE_MODULES": {}
+      },
+      "types": {
+        "WireServices": {}
+      }
+    },
+    "packages/web/test/fixtures/spec.ts": {
+      "exports": {
+        "DEMO_AGENT": {},
+        "demoAdapterSpec": {}
+      }
+    },
+    "plugins/aquarium/src/simulation.ts": {
+      "exports": {
+        "BUBBLE_POOL_SIZE": {},
+        "MAX_RIPPLES": {},
+        "MILD_FORAGE_THRESHOLD": {},
+        "MOTE_POOL_SIZE": {},
+        "PELLET_NUTRITION": {}
+      },
+      "types": {
+        "AquariumSnapshotCreature": {},
+        "AquariumSnapshotPellet": {},
+        "AquariumWorldSnapshot": {},
+        "Bubble": {},
+        "CreatureState": {},
+        "Pellet": {},
+        "Ripple": {},
+        "WaterMote": {}
+      }
+    },
+    "plugins/aquarium/src/simulation/types.ts": {
+      "types": {
+        "AquariumSnapshotCreature": {},
+        "AquariumSnapshotPellet": {},
+        "Ripple": {}
+      }
+    },
+    "plugins/pickaxe-hammer/src/shared.ts": {
+      "exports": {
+        "DEFAULT_HAMMER_TARGET": {},
+        "DEFAULT_PICKAXE_SIZE_PX": {},
+        "DEFAULT_SIDEBAR_PICKAXE_SIZE_PX": {},
+        "DEFAULT_SWING_INTERVAL_MS": {},
+        "PICKAXE_TARGETS": {}
+      },
+      "types": {
+        "PickaxeHammerTarget": {}
+      }
+    },
+    "plugins/pickaxe-hammer/src/sidebar-hammer.tsx": {
+      "exports": {
+        "readSidebarSessionContext": {}
+      },
+      "types": {
+        "SidebarSessionOverlayContext": {}
+      }
+    },
+    "plugins/quick-prompt/src/shared.ts": {
+      "exports": {
+        "QUICK_PROMPT_LIMITS": {}
+      }
+    },
+    "plugins/virtual-android/src/adb.ts": {
+      "exports": {
+        "ADB_MIN_TIMEOUT_MS": {},
+        "ADB_PROBE_TIMEOUT_MS": {},
+        "ADB_SCREENSHOT_TIMEOUT_MS": {},
+        "ADB_TIMEOUT_MS": {},
+        "inspectDevice": {},
+        "runProcess": {}
+      },
+      "types": {
+        "DeviceCommandResult": {}
+      }
+    },
+    "plugins/virtual-android/src/android-session.ts": {
+      "exports": {
+        "ANDROID_TIMING": {}
+      }
+    },
+    "plugins/virtual-android/src/input-specs.ts": {
+      "exports": {
+        "ANDROID_INPUT_TYPES": {}
+      },
+      "types": {
+        "AndroidInputType": {},
+        "AndroidNavInput": {},
+        "AndroidScrollInput": {},
+        "AndroidSwipeInput": {},
+        "AndroidTapInput": {},
+        "AndroidTouchInput": {}
+      }
+    },
+    "plugins/virtual-android/src/scrcpy-launcher.ts": {
+      "exports": {
+        "SCRCPY_STOP_GRACE_MS": {},
+        "SCRCPY_STOP_POLL_MS": {}
+      }
+    },
+    "plugins/virtual-android/src/scrcpy-protocol.ts": {
+      "exports": {
+        "ANDROID_KEYCODE": {},
+        "SUPPORTED_SCRCPY_MAJORS": {}
+      },
+      "types": {
+        "ScrcpyFrameHeader": {},
+        "ScrcpyRecordHeader": {},
+        "ScrcpySessionHeader": {},
+        "ScrcpyVideoHeader": {}
+      }
+    },
+    "plugins/virtual-android/src/shared.ts": {
+      "exports": {
+        "ANDROID_INPUT_TIMING": {},
+        "ANDROID_INPUT_TYPES": {},
+        "INPUT_SPECS": {},
+        "androidInputEnvelopeSchema": {},
+        "applyAndroidInput": {},
+        "encodeAndroidInput": {},
+        "parseAndroidInput": {}
+      },
+      "types": {
+        "AndroidInputAction": {},
+        "AndroidInputContext": {},
+        "AndroidInputType": {},
+        "AndroidKeyInput": {},
+        "AndroidNavInput": {},
+        "AndroidScrollInput": {},
+        "AndroidSessionState": {},
+        "AndroidSwipeInput": {},
+        "AndroidTapInput": {},
+        "AndroidTouchInput": {}
+      }
+    },
+    "plugins/virtual-android/test/fake-host.ts": {
+      "exports": {
+        "FakeEnv": {},
+        "FakeFs": {},
+        "FakeLoopbackListener": {},
+        "FakeNetworkPort": {},
+        "FakeProcessPort": {},
+        "FakeScheduler": {},
+        "FakeWebSocket": {}
+      }
+    },
+    "plugins/virtual-browser/src/browser-session.ts": {
+      "exports": {
+        "BROWSER_TIMING": {}
+      }
+    },
+    "plugins/virtual-browser/src/cdp.ts": {
+      "exports": {
+        "BROWSER_LAUNCH_POLL_MS": {},
+        "BROWSER_LAUNCH_TIMEOUT_MS": {},
+        "CDP_CALL_TIMEOUT_MS": {},
+        "CDP_CONNECT_TIMEOUT_MS": {}
+      }
+    },
+    "plugins/virtual-browser/src/host-tools.ts": {
+      "exports": {
+        "BROWSER_PLAYWRIGHT_LAYOUTS": {},
+        "BROWSER_PLAYWRIGHT_ROOTS": {},
+        "BROWSER_PUPPETEER_LAYOUTS": {},
+        "BROWSER_PUPPETEER_ROOTS": {}
+      },
+      "types": {
+        "CacheLayoutSpec": {},
+        "CacheRootSpec": {}
+      }
+    },
+    "plugins/virtual-browser/src/input-specs.ts": {
+      "exports": {
+        "BROWSER_INPUT_TYPES": {}
+      },
+      "types": {
+        "BrowserInputType": {},
+        "BrowserKeyInput": {},
+        "BrowserMouseInput": {},
+        "BrowserTextInput": {},
+        "BrowserWheelInput": {}
+      }
+    },
+    "plugins/virtual-browser/src/shared.ts": {
+      "exports": {
+        "BROWSER_INPUT_TYPES": {},
+        "DEFAULT_SEARCH_URL_TEMPLATE": {},
+        "INPUT_SPECS": {},
+        "MAX_HISTORY_ENTRIES": {},
+        "applyBrowserInput": {},
+        "browserInputEnvelopeSchema": {},
+        "encodeBrowserInput": {},
+        "parseBrowserInput": {},
+        "validateSearchUrlTemplate": {}
+      },
+      "types": {
+        "BrowserInputContext": {},
+        "BrowserInputType": {},
+        "BrowserKeyInput": {},
+        "BrowserMouseInput": {},
+        "BrowserTextInput": {},
+        "BrowserWheelInput": {}
+      }
+    },
+    "plugins/virtual-browser/test/fake-host.ts": {
+      "exports": {
+        "FakeEnv": {},
+        "FakeFs": {},
+        "FakeLoopbackListener": {},
+        "FakeNetworkPort": {},
+        "FakeNetworkSocket": {},
+        "FakeProcessPort": {},
+        "FakeScheduler": {}
+      }
+    }
+  }
+}

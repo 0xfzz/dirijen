@@ -2,9 +2,9 @@
  * Skill separation and bundled-copy sync guard.
  *
  * Enforces the boundary between:
- *   - Built-in app skills (`skills/<name>/SKILL.md`, registered in
- *     `packages/cli/src/cli/skills-resource.ts#SKILL_NAMES`) synced verbatim
- *     into `packages/cli/src/skills/<name>/SKILL.md`.
+ *   - Built-in app skills (`skills/<name>/{SKILL.md,references/*.md}`,
+ *     registered in `packages/runtime/src/skills/constants.ts#SKILL_NAMES`)
+ *     synced verbatim into `packages/runtime/src/skills/assets/<name>/...`.
  *   - Repository maintainer dev skills (`.agents/skills/<name>/SKILL.md`) with
  *     valid YAML frontmatter (`name` matching folder name + non-empty
  *     `description`).
@@ -17,19 +17,22 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SKILL_FILE_NAME, SKILL_NAMES } from '../packages/cli/src/cli/skills-resource.ts';
+import { SKILL_FILE_NAME, SKILL_NAMES } from '../packages/runtime/src/skills/constants.ts';
+import { isValidSkillFilePath, parseSkillFrontmatter } from '../packages/runtime/src/skills/frontmatter.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+type SkillFileMap = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 export interface SkillsTreeSnapshot {
   /** Built-in skill names registered in SKILL_NAMES. */
   readonly registeredNames: readonly string[];
   /** Directory entries directly inside `skills/`. */
   readonly appDirs: readonly string[];
-  /** Contents of `skills/<name>/SKILL.md`. */
-  readonly appFiles: Readonly<Record<string, string>>;
-  /** Contents of `packages/cli/src/skills/<name>/SKILL.md`. */
-  readonly bundledFiles: Readonly<Record<string, string>>;
+  /** `skills/<name>/<relative-path>` contents keyed by skill name then path. */
+  readonly appFiles: SkillFileMap;
+  /** Contents of `packages/runtime/src/skills/assets/<name>/<relative-path>`. */
+  readonly bundledFiles: SkillFileMap;
   /** Directory entries directly inside `.agents/skills/`. */
   readonly devDirs: readonly string[];
   /** Contents of `.agents/skills/<name>/SKILL.md`. */
@@ -41,23 +44,29 @@ export interface SkillsSyncFinding {
   readonly message: string;
 }
 
-function parseFrontmatter(content: string): Record<string, string> | null {
-  const normalized = content.replace(/\r\n/g, '\n');
-  if (!normalized.startsWith('---\n')) return null;
-  const end = normalized.indexOf('\n---\n', 4);
-  if (end === -1) return null;
-  const fields: Record<string, string> = {};
-  for (const line of normalized.slice(4, end).split('\n')) {
-    const colon = line.indexOf(':');
-    if (colon <= 0) continue;
-    const key = line.slice(0, colon).trim();
-    const value = line
-      .slice(colon + 1)
-      .trim()
-      .replace(/^["']|["']$/g, '');
-    if (key !== '') fields[key] = value;
+function auditFrontmatter(name: string, content: string, scope: 'app' | 'bundle'): SkillsSyncFinding[] {
+  const findings: SkillsSyncFinding[] = [];
+  const fm = parseSkillFrontmatter(content);
+  if (fm === null) {
+    findings.push({
+      scope,
+      message: `${name}/${SKILL_FILE_NAME} is missing valid YAML frontmatter (--- ... ---)`,
+    });
+    return findings;
   }
-  return fields;
+  if (fm.name !== name) {
+    findings.push({
+      scope,
+      message: `${name}/${SKILL_FILE_NAME} frontmatter name "${fm.name}" must match folder name "${name}"`,
+    });
+  }
+  if (!fm.description) {
+    findings.push({
+      scope,
+      message: `${name}/${SKILL_FILE_NAME} frontmatter must include a non-empty description`,
+    });
+  }
+  return findings;
 }
 
 export function auditSkillsSync(snapshot: SkillsTreeSnapshot): SkillsSyncFinding[] {
@@ -65,25 +74,53 @@ export function auditSkillsSync(snapshot: SkillsTreeSnapshot): SkillsSyncFinding
   const registered = new Set(snapshot.registeredNames);
 
   for (const name of snapshot.registeredNames) {
-    const appContent = snapshot.appFiles[name];
-    const bundledContent = snapshot.bundledFiles[name];
-    if (appContent === undefined) {
+    const appFiles = snapshot.appFiles[name];
+    const bundledFiles = snapshot.bundledFiles[name];
+    if (appFiles === undefined || appFiles[SKILL_FILE_NAME] === undefined) {
       findings.push({
         scope: 'app',
         message: `missing canonical built-in skill: skills/${name}/${SKILL_FILE_NAME}`,
       });
+      continue;
     }
-    if (bundledContent === undefined) {
+    findings.push(...auditFrontmatter(name, appFiles[SKILL_FILE_NAME], 'app'));
+    if (bundledFiles === undefined || bundledFiles[SKILL_FILE_NAME] === undefined) {
       findings.push({
         scope: 'bundle',
-        message: `missing bundled CLI skill: packages/cli/src/skills/${name}/${SKILL_FILE_NAME} (run bun run --cwd packages/cli skills:sync)`,
+        message: `missing bundled skill: packages/runtime/src/skills/assets/${name}/${SKILL_FILE_NAME} (run bun run --cwd packages/cli skills:sync)`,
       });
+      continue;
     }
-    if (appContent !== undefined && bundledContent !== undefined && appContent !== bundledContent) {
-      findings.push({
-        scope: 'bundle',
-        message: `bundled skill drifted for "${name}" (run bun run --cwd packages/cli skills:sync)`,
-      });
+    findings.push(...auditFrontmatter(name, bundledFiles[SKILL_FILE_NAME], 'bundle'));
+    const appPaths = Object.keys(appFiles).sort();
+    for (const path of appPaths) {
+      if (!isValidSkillFilePath(path)) {
+        findings.push({
+          scope: 'app',
+          message: `skills/${name}/${path} is not an allowed skill file (SKILL.md or references/*.md)`,
+        });
+        continue;
+      }
+      const bundled = bundledFiles[path];
+      if (bundled === undefined) {
+        findings.push({
+          scope: 'bundle',
+          message: `bundled skill "${name}" is missing ${path} (run bun run --cwd packages/cli skills:sync)`,
+        });
+      } else if (bundled !== appFiles[path]) {
+        findings.push({
+          scope: 'bundle',
+          message: `bundled skill drifted for "${name}/${path}" (run bun run --cwd packages/cli skills:sync)`,
+        });
+      }
+    }
+    for (const path of Object.keys(bundledFiles)) {
+      if (!(path in appFiles)) {
+        findings.push({
+          scope: 'bundle',
+          message: `stray bundled file for "${name}": ${path} (run bun run --cwd packages/cli skills:sync)`,
+        });
+      }
     }
   }
 
@@ -92,6 +129,15 @@ export function auditSkillsSync(snapshot: SkillsTreeSnapshot): SkillsSyncFinding
       findings.push({
         scope: 'app',
         message: `unregistered directory in skills/: "${dir}" (register in SKILL_NAMES or move to .agents/skills/)`,
+      });
+    }
+  }
+
+  for (const name of snapshot.registeredNames) {
+    if (!snapshot.appDirs.includes(name)) {
+      findings.push({
+        scope: 'app',
+        message: `registered skill "${name}" has no directory in skills/`,
       });
     }
   }
@@ -112,21 +158,21 @@ export function auditSkillsSync(snapshot: SkillsTreeSnapshot): SkillsSyncFinding
       });
       continue;
     }
-    const fm = parseFrontmatter(content);
+    const fm = parseSkillFrontmatter(content);
     if (fm === null) {
       findings.push({
         scope: 'dev',
-        message: `.agents/skills/${dir}/${SKILL_FILE_NAME} is missing YAML frontmatter (--- ... ---)`,
+        message: `.agents/skills/${dir}/${SKILL_FILE_NAME} is missing valid YAML frontmatter (--- ... ---)`,
       });
       continue;
     }
-    if (fm['name'] !== dir) {
+    if (fm.name !== dir) {
       findings.push({
         scope: 'dev',
-        message: `.agents/skills/${dir}/${SKILL_FILE_NAME} frontmatter name "${fm['name'] ?? ''}" must match folder name "${dir}"`,
+        message: `.agents/skills/${dir}/${SKILL_FILE_NAME} frontmatter name "${fm.name}" must match folder name "${dir}"`,
       });
     }
-    if (!fm['description']) {
+    if (!fm.description) {
       findings.push({
         scope: 'dev',
         message: `.agents/skills/${dir}/${SKILL_FILE_NAME} frontmatter must include a non-empty description`,
@@ -150,7 +196,51 @@ async function listSubdirs(dir: string): Promise<string[]> {
   }
 }
 
-async function readSkillFiles(baseDir: string, names: readonly string[]): Promise<Record<string, string>> {
+async function walkFiles(dir: string, prefix = '', symlinks: string[] = []): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    const files: string[] = [];
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isSymbolicLink()) {
+        symlinks.push(relative);
+        continue;
+      }
+      if (entry.isDirectory()) {
+        files.push(...(await walkFiles(join(dir, entry.name), relative, symlinks)));
+      } else if (entry.isFile()) {
+        files.push(relative);
+      }
+    }
+    return files;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function readSkillTree(
+  baseDir: string,
+  names: readonly string[],
+): Promise<{ readonly files: SkillFileMap; readonly symlinks: readonly string[] }> {
+  const result: Record<string, Record<string, string>> = {};
+  const symlinks: string[] = [];
+  for (const name of names) {
+    const dir = join(baseDir, name);
+    const localSymlinks: string[] = [];
+    const paths = await walkFiles(dir, '', localSymlinks);
+    for (const rel of localSymlinks) symlinks.push(`${name}/${rel}`);
+    if (paths.length === 0) continue;
+    const map: Record<string, string> = {};
+    for (const path of paths.slice().sort()) {
+      map[path] = await readFile(join(dir, path), 'utf8');
+    }
+    result[name] = map;
+  }
+  return { files: result, symlinks };
+}
+
+async function readSkillFileMap(baseDir: string, names: readonly string[]): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
   for (const name of names) {
     try {
@@ -173,17 +263,53 @@ function runSelfTest(): void {
   const clean: SkillsTreeSnapshot = {
     registeredNames: ['alpha'],
     appDirs: ['alpha'],
-    appFiles: { alpha: validSkill('alpha') },
-    bundledFiles: { alpha: validSkill('alpha') },
+    appFiles: { alpha: { 'SKILL.md': validSkill('alpha'), 'references/guide.md': '# guide\n' } },
+    bundledFiles: { alpha: { 'SKILL.md': validSkill('alpha'), 'references/guide.md': '# guide\n' } },
     devDirs: ['dev-tool'],
     devFiles: { 'dev-tool': validSkill('dev-tool') },
   };
   assertSelfTest(auditSkillsSync(clean).length === 0, 'clean snapshot should pass');
 
-  const drifted = auditSkillsSync({ ...clean, bundledFiles: { alpha: 'stale' } });
+  const drifted = auditSkillsSync({
+    ...clean,
+    bundledFiles: { alpha: { 'SKILL.md': 'stale', 'references/guide.md': '# guide\n' } },
+  });
   assertSelfTest(
     drifted.some((f) => f.scope === 'bundle' && f.message.includes('drifted')),
     'bundled drift should fail',
+  );
+
+  const missingRef = auditSkillsSync({
+    ...clean,
+    bundledFiles: { alpha: { 'SKILL.md': validSkill('alpha') } },
+  });
+  assertSelfTest(
+    missingRef.some((f) => f.scope === 'bundle' && f.message.includes('missing references/guide.md')),
+    'missing bundled reference should fail',
+  );
+
+  const stray = auditSkillsSync({
+    ...clean,
+    bundledFiles: {
+      alpha: {
+        'SKILL.md': validSkill('alpha'),
+        'references/guide.md': '# guide\n',
+        'references/extra.md': 'stray',
+      },
+    },
+  });
+  assertSelfTest(
+    stray.some((f) => f.scope === 'bundle' && f.message.includes('stray bundled file')),
+    'stray bundled file should fail',
+  );
+
+  const badFilePath = auditSkillsSync({
+    ...clean,
+    appFiles: { alpha: { 'SKILL.md': validSkill('alpha'), 'notes.txt': 'nope' } },
+  });
+  assertSelfTest(
+    badFilePath.some((f) => f.scope === 'app' && f.message.includes('not an allowed skill file')),
+    'unsupported skill file should fail',
   );
 
   const orphan = auditSkillsSync({ ...clean, appDirs: ['alpha', 'unknown'] });
@@ -207,12 +333,24 @@ function runSelfTest(): void {
     devFiles: { 'dev-tool': '---\nname: wrong\ndescription: \n---\n# Body\n' },
   });
   assertSelfTest(
-    badFm.some((f) => f.message.includes('must match folder name')) &&
-      badFm.some((f) => f.message.includes('non-empty description')),
+    badFm.some((f) => f.message.includes('must match folder name')) ||
+      badFm.some((f) => f.message.includes('valid YAML frontmatter')),
     'invalid dev skill frontmatter should fail',
   );
 
-  console.log('Skills-sync self-test OK: drift, orphan app skills, leakage, and frontmatter are detected.');
+  const badAppFm = auditSkillsSync({
+    ...clean,
+    appFiles: { alpha: { 'SKILL.md': '---\nname: alpha\ndescription: \n---\n' } },
+    bundledFiles: { alpha: { 'SKILL.md': '---\nname: alpha\ndescription: \n---\n' } },
+  });
+  assertSelfTest(
+    badAppFm.some((f) => f.message.includes('valid YAML frontmatter')),
+    'invalid built-in frontmatter should fail',
+  );
+
+  console.log(
+    'Skills-sync self-test OK: recursive drift, missing/stray files, frontmatter, leakage, and unsupported files are detected.',
+  );
 }
 
 async function main(): Promise<void> {
@@ -222,24 +360,49 @@ async function main(): Promise<void> {
   }
 
   const appRoot = join(ROOT, 'skills');
-  const bundledRoot = join(ROOT, 'packages', 'cli', 'src', 'skills');
+  const bundledRoot = join(ROOT, 'packages', 'runtime', 'src', 'skills', 'assets');
   const devRoot = join(ROOT, '.agents', 'skills');
 
-  const [appDirs, devDirs] = await Promise.all([listSubdirs(appRoot), listSubdirs(devRoot)]);
-  const [appFiles, bundledFiles, devFiles] = await Promise.all([
-    readSkillFiles(appRoot, SKILL_NAMES),
-    readSkillFiles(bundledRoot, SKILL_NAMES),
-    readSkillFiles(devRoot, devDirs),
+  const [appDirs, bundledDirs, devDirs] = await Promise.all([
+    listSubdirs(appRoot),
+    listSubdirs(bundledRoot),
+    listSubdirs(devRoot),
+  ]);
+  const [appTree, bundledTree, devFiles] = await Promise.all([
+    readSkillTree(appRoot, SKILL_NAMES),
+    readSkillTree(bundledRoot, SKILL_NAMES),
+    readSkillFileMap(devRoot, devDirs),
   ]);
 
   const findings = auditSkillsSync({
     registeredNames: SKILL_NAMES,
     appDirs,
-    appFiles,
-    bundledFiles,
+    appFiles: appTree.files,
+    bundledFiles: bundledTree.files,
     devDirs,
     devFiles,
   });
+  const registered = new Set<string>(SKILL_NAMES);
+  for (const dir of bundledDirs) {
+    if (!registered.has(dir)) {
+      findings.push({
+        scope: 'sync',
+        message: `packages/runtime/src/skills/assets/${dir} is an unregistered skill directory`,
+      });
+    }
+  }
+  for (const link of appTree.symlinks) {
+    findings.push({
+      scope: 'app',
+      message: `skills/${link} must not be a symlink`,
+    });
+  }
+  for (const link of bundledTree.symlinks) {
+    findings.push({
+      scope: 'sync',
+      message: `packages/runtime/src/skills/assets/${link} must not be a symlink`,
+    });
+  }
 
   if (findings.length > 0) {
     console.error('Skills sync violations:\n');
@@ -250,7 +413,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `Skills sync OK: ${SKILL_NAMES.length} built-in app skill(s) match packages/cli/src/skills; ${devDirs.length} dev skill(s) valid in .agents/skills.`,
+    `Skills sync OK: ${SKILL_NAMES.length} built-in/recipe skill(s) match packages/runtime/src/skills/assets; ${devDirs.length} dev skill(s) valid in .agents/skills.`,
   );
 }
 
