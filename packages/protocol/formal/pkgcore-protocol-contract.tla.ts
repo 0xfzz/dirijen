@@ -18,7 +18,6 @@
  * @covers packages/protocol/src/contract/commands.ts
  * @covers packages/protocol/src/contract/ctx.ts
  * @covers packages/protocol/src/contract/events.ts
- * @covers packages/protocol/src/contract/index.ts
  * @covers packages/protocol/src/contract/integrations.ts
  * @covers packages/protocol/src/contract/mcp.ts
  * @covers packages/protocol/src/contract/message.ts

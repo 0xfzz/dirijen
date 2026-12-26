@@ -127,12 +127,15 @@ the two cannot drift.
 A client with a UI sets `true` and waits for a human.
 
 **Tool activity is normalized once; media is transient.** `tool.call` / `tool.result`
-events may carry canonical `activity?: ToolActivity` (operation, subject, facts,
-changes, content, error), attached by wrappers through `@dirijen/harness-kit` /
-`@dirijen/exec` / `@dirijen/acp`. Inline tool images are converted by the runtime into
+events carry canonical `activity?: ToolActivity` (`operation`, `label`, `subject`,
+`input`, `facts`, `changes`, `content`, `error`, `nativeName`), attached by wrappers
+through `@dirijen/harness-kit` / `@dirijen/exec` / `@dirijen/acp` and finalized by
+`@dirijen/runtime` (`finalizeToolBlockActivity`, `foldDiffIntoToolBlock`).
+`ToolContent` supports declarative pure-JSON blocks (`text`, `markdown`, `code`,
+`checklist`, `table`, `diff`, `media`) rendered consistently across web, CLI, and
+Markdown export. Inline tool images are converted by the runtime into
 content-addressed `ToolMediaRef`s under `<stateDir>/media`; persisted events,
-transcripts, snapshots, and exports never contain inline base64. Old logs and
-third-party adapters without `activity` keep rendering through the legacy fallback.
+transcripts, snapshots, and exports never contain inline base64.
 
 ## Run it
 

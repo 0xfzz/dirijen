@@ -25,6 +25,7 @@ import type {
 } from './integrations.ts';
 import type { McpServerStatus } from './mcp.ts';
 import type { Message } from './message.ts';
+import type { ToolActivity, ToolCallBlockLike } from './tool.ts';
 import type { ContractVersion } from './version.ts';
 
 /**
@@ -471,6 +472,12 @@ export interface AgentAdapter {
    * harness's discoverable user/project locations.
    */
   inspectIntegrations?(opts: IntegrationInspectOptions): Promise<IntegrationStatus[]>;
+  /**
+   * Optional pure hook allowing a wrapper to re-normalize a persisted `tool_call`
+   * block during projection so historical sessions benefit from current wrapper
+   * classification and declarative `ToolContent` without mutating stored logs.
+   */
+  normalizeToolBlock?(block: ToolCallBlockLike): ToolActivity | undefined;
   /**
    * Persist one host integration into this harness's user-level configuration.
    */

@@ -413,3 +413,68 @@ process tree, and forks via a flag or subcommand (while an exec spec with `sessi
 drives them in-band over stdin control frames). A wrapper whose protocol speaks ACP
 (`session/set_mode`, `session/cancel`, `session/fork`) declares that in `@dirijen/acp`
 instead. See [`@dirijen/acp`](../../acp/README.md).
+
+---
+
+## 11. Session-scoped MCP delivery matrix
+
+`RunOptions.mcpServers` (and the long-lived `SessionLaunch.mcpServers` subset) is an
+in-memory per-session surface. Adapters deliver it through the harness's session
+protocol or a staged launch payload; they never edit the user's or project's
+persistent harness config. The runtime gates host-injected specs on
+`adapter.capabilities.mcp === true` (`packages/runtime/src/sessions/session/mcp-surface.ts`);
+adapters that cannot deliver MCP advertise `false` and ignore session specs
+(fail-closed, DC-5).
+
+| Adapter (default transport) | `capabilities.mcp` | Session delivery path | Persistent config writes |
+|---|---|---|---|
+| `claude` (exec + stdio control) | `true` (derived from `launch.mcpConfig: { flag: '--mcp-config', file: 'json' }` in `packages/adapter-claude/src/claude.ts`) | `packages/exec/src/adapters/exec-session.ts` stages `{ mcpServers: ... }` JSON under `ctx.tmpDir()`, passes `--mcp-config <path>`, and removes it on close; one-shot `exec.ts` stages/removes the same way | None; `~/.claude.json` and `<cwd>/.mcp.json` are read-only discovery sources (`claude-mcp.ts`) |
+| `opencode` (default ACP, `opencode acp`) | `true` (`acpCapabilities` in `packages/acp/src/define.ts` sets `mcp: true`; stdio transports are guaranteed) | `packages/acp/src/session.ts` forwards `launch.mcpServers` into the handshake; `handshake.ts` sends `mcpServers` in `session/new` / `session/load` after transport negotiation (`transport/protocol.ts`) | None (`opencode-mcp.ts` is discovery/legacy integration only; the exec spec has no launch MCP flag and reports `false`) |
+| `agy` (ACP) | `true` (same `defineAcpAdapter`/`acpCapabilities` path; `agy.ts` also declares the capability) | Same ACP handshake path as OpenCode | None; `agy-mcp.ts` only reads/updates persistent config for explicit integration commands |
+| `commandcode` (ACP) | `true` (same `defineAcpAdapter`/`acpCapabilities` path; `commandcode.ts` also declares the capability) | Same ACP handshake path as OpenCode | None |
+| `codex` app-server (default) | `true` | `packages/adapter-codex/src/app-server-session.ts` maps `launch.mcpServers` through `codexThreadMcpConfig` (`src/codex-app-server-pure.ts`) into `config.mcp_servers` on `thread/start`, `thread/resume`, and `thread/fork`; live status uses `mcpServerStatus/list` with `threadId` | None; Codex merges the thread override over user `config.toml` in memory. The one-shot `codexSpec` (`codex exec`) has no launch MCP flag and stays `capabilities.mcp: false` |
+| `pi` (RPC, `pi --mode rpc`) | `true` | `packages/adapter-pi/src/pi-session-setup.ts` appends `--extension <src/pi-session-mcp-extension.ts>` when `launch.mcpServers` has entries; `src/pi-session.ts` passes the mapped specs (`src/pi-session-mcp.ts`) as JSON in `DIRIJEN_PI_MCP_SERVERS`, and the extension calls `pi.registerMcpServer()` for each server (`exposure: 'direct'`) in memory | None; session launches never write `${agentDir}/mcp.json` or `<cwd>/.pi/mcp.json` |
+
+### Codex app-server decision (verified, implemented)
+
+The Codex app-server protocol's generated bindings (`codex app-server generate-ts`,
+codex-cli `0.162.1`) expose an optional `config?: Record<string, JsonValue>` on
+`ThreadStartParams`, `ThreadResumeParams`, and `ThreadForkParams`. Verified against
+that CLI with an isolated synthetic `CODEX_HOME`:
+
+- `thread/start` with `config: { mcp_servers: { <name>: { command, args, env } } }`
+  connects the injected stdio server and exposes its tools; HTTP/SSE specs map to
+  `{ url }`.
+- Codex merges the thread override with existing `mcp_servers` from the user
+  `config.toml` (existing servers stay available; same-name thread entries win) and
+  `config.toml` bytes remain unchanged. No MCP config marker is persisted into the
+  `CODEX_HOME` state/rollout files.
+- `mcpServerStatus/list` with `threadId` reports thread-scoped servers, so the
+  adapter queries live status with the thread id.
+
+`packages/adapter-codex/test/session-mcp.test.ts` pins the capability declaration,
+the exact `config.mcp_servers` payload for start/resume/fork, the thread-scoped status
+request, and byte-for-byte untouched user/project `config.toml` files.
+
+### Pi RPC decision (implemented, extension registration)
+
+Pi's RPC command catalogue (`pi --mode rpc`, verified against Pi `1.10.0`) has no
+command to register MCP servers for a session; Pi's built-in MCP support reads
+persistent `${agentDir}/mcp.json` and trusted `<cwd>/.pi/mcp.json`
+(`src/pi-mcp.ts`, matching Pi's MCP documentation). Extensions register servers
+for one process with `pi.registerMcpServer()`, so the adapter ships
+`packages/adapter-pi/src/pi-session-mcp-extension.ts` and launches Pi with
+`--extension <path>` whenever `launch.mcpServers` has entries.
+`pi-session-mcp.ts` maps the specs (stdio/HTTP entries; legacy `sse` and
+incomplete specs are skipped; `exposure: 'direct'`) and `pi-session.ts` passes
+them to the extension as JSON in `DIRIJEN_PI_MCP_SERVERS`; the extension calls
+`pi.registerMcpServer()` during load, which connects the server for that Pi
+process only and is never saved to `mcp.json`. A staged temporary agent
+directory (`--agent-dir` / `PI_CODING_AGENT_DIR`) is not needed: that directory
+owns `auth.json`, `settings.json`, `models.json`, `trust.json`, extensions,
+skills, and prompts, so isolating it would shadow the user's credentials and
+configuration. User and project `mcp.json` stay untouched, and Pi builds without
+`registerMcpServer` fail open (the session still starts without MCP).
+`packages/adapter-pi/test/session-mcp.test.ts` pins the capability, the
+extension launch argv/env payload, in-memory registration and fail-open
+behavior, and byte-for-byte untouched user/project `mcp.json` files.

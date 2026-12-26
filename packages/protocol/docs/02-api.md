@@ -422,6 +422,6 @@ workspace packages built on `@dirijen/protocol`:
 
 - **`@dirijen/cli`** (`packages/cli`): `runOnce(opts)`, `runConformance(dirijen, adapterId)`, and the
   `dirijen` CLI (`adapters`, `run`, `models`, `model`, `sessions`, `recall`, `read`,
-  `skills install`, `attention`, `answer`, `agent`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
+  `mcp`, `attention`, `answer`, `agent`, `conformance`, `policy explain`). Load wrappers with `--adapter <module>`
   or `DIRIJEN_ADAPTERS=<module>,<module>`.
 - **`@dirijen/web`** (`packages/web`): HTTP + SSE server (`dirijen-web`) and React chat UI.

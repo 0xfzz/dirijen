@@ -17,11 +17,21 @@ export interface ViewPointer {
   blockIds?: string[];
 }
 
+export interface SessionViewChunk {
+  index: number;
+  startLine: number;
+  endLine: number;
+  lineCount: number;
+  wordCount: number;
+  cursor: string;
+}
+
 export interface SessionViewOptions {
   view?: SessionViewKind;
   grep?: string;
   query?: string;
   lines?: { start: number; end: number };
+  contextLines?: number;
   maxTokens?: number;
   truncateAssistant?: number;
   truncateUser?: number;
@@ -42,6 +52,9 @@ export interface SessionView {
   truncated: boolean;
   compactSummary?: boolean;
   redactionCount?: number;
+  chunks?: SessionViewChunk[];
+  cursor?: string;
+  nextCursor?: string;
 }
 
 export interface PointerResolution {
@@ -66,6 +79,7 @@ export interface SessionSnippet {
   pointer?: ViewPointer;
   blockType?: string;
   line?: number;
+  blockRange?: { startLine: number; endLine: number };
 }
 
 export interface SessionSearchQuery {

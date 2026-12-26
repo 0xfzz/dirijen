@@ -59,8 +59,16 @@ import {
   StateLockedError,
   type StreamItem,
   TOOL_KINDS,
+  TOOL_OPERATIONS,
+  type ToolActivity,
+  type ToolActivityInput,
+  type ToolCallBlockLike,
+  type ToolOperation,
   toAttentionOptionKind,
   toDirijenEvent,
+  ensureToolActivity,
+  finalizeToolBlockActivity,
+  mergeToolActivity,
   validCommands,
 } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
@@ -642,6 +650,70 @@ test('property: DirijenError subclasses, assert, never, and assertNever preserve
         );
       },
     ),
+    fcParams,
+  );
+});
+
+test('property: mergeToolActivity is monotonic and finalizeToolBlockActivity is idempotent', () => {
+  const opArb = fc.constantFrom<ToolOperation>(...TOOL_OPERATIONS);
+  const nonEmptyStr = fc.string({ minLength: 1, maxLength: 20 });
+  const activityArb: fc.Arbitrary<ToolActivity> = fc.record(
+    {
+      operation: opArb,
+      label: nonEmptyStr,
+      nativeName: nonEmptyStr,
+      subject: fc.oneof(
+        fc.record({ type: fc.constant('file' as const), path: nonEmptyStr }),
+        fc.record({ type: fc.constant('command' as const), command: nonEmptyStr }),
+        fc.record({ type: fc.constant('text' as const), text: nonEmptyStr }),
+        fc.record({ type: fc.constant('none' as const) }),
+      ),
+      input: fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), fc.string({ maxLength: 12 }), {
+        maxKeys: 3,
+      }),
+      content: fc.array(fc.record({ type: fc.constant('text' as const), text: fc.string({ maxLength: 24 }) }), {
+        maxLength: 3,
+      }),
+      error: fc.string({ maxLength: 24 }),
+    },
+    { requiredKeys: ['operation'] },
+  );
+
+  fc.assert(
+    fc.property(activityArb, opArb, (base, patchOp) => {
+      const mergedOther = mergeToolActivity(base, {
+        operation: 'other',
+        nativeName: '',
+        subject: { type: 'none' },
+        input: {},
+      });
+      assert.equal(mergedOther?.operation, base.operation);
+      if (base.nativeName) assert.equal(mergedOther?.nativeName, base.nativeName);
+      if (base.subject && base.subject.type !== 'none') {
+        assert.deepEqual(mergedOther?.subject, base.subject);
+      }
+
+      const patch: ToolActivityInput = { operation: patchOp };
+      const mergedShell = mergeToolActivity(base, patch);
+      if (base.operation !== 'other' && base.operation !== 'shell' && patchOp === 'shell') {
+        assert.equal(mergedShell?.operation, base.operation);
+      }
+
+      const firstText = base.content?.[0]?.type === 'text' ? base.content[0].text : undefined;
+      const block: ToolCallBlockLike = {
+        type: 'tool_call',
+        id: 'tc_prop',
+        name: base.nativeName ?? 'tool',
+        status: base.error ? 'failed' : 'ok',
+        activity: base,
+        input: base.input,
+        ...(firstText !== undefined ? { output: firstText } : {}),
+      };
+      const once = finalizeToolBlockActivity(block);
+      const twice = finalizeToolBlockActivity({ ...block, activity: once });
+      assert.deepEqual(twice, once);
+      assert.equal(typeof ensureToolActivity(block).operation, 'string');
+    }),
     fcParams,
   );
 });
