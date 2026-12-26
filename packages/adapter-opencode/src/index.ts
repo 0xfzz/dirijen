@@ -23,6 +23,7 @@ import { opencodeDescriptor } from './descriptor.ts';
 import { opencodeProbeAuth } from './opencode.ts';
 import { bindOpencodeAcpSpec, opencodeAcpSpec } from './opencode-acp.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
+import { withOpencodeNormalization } from './opencode-normalize.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
 export { OPENCODE_PROBE_AUTH, opencodeProbeAuth, opencodeSpec, parseOpencodeAuthList } from './opencode.ts';
@@ -62,7 +63,7 @@ export function createAdapter(options: OpencodeAdapterOptions = {}): AgentAdapte
   const ctx = options.ctx ?? createCtx({ quiet: true });
   const binary = options.binary ?? opencodeDescriptor.binary;
   const spec = bindOpencodeAcpSpec(opencodeAcpSpecFor(options, binary), ctx, { binary });
-  const adapter = defineAcpAdapter(spec, { ctx });
+  const adapter = withOpencodeNormalization(defineAcpAdapter(spec, { ctx }));
   const baseEnv = normalizeLaunchEnv(options.env);
   const env: Record<string, string> = { ...baseEnv };
   if (options.configDir?.trim()) {

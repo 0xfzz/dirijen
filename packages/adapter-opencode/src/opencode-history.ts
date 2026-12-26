@@ -12,9 +12,10 @@
  */
 
 import { join } from 'node:path';
-import { isRecord, normalizeToolEvent, num, pageNewestFirst } from '@dirijen/harness-kit';
+import { isRecord, normalizeToolHistoryBlock, num, pageNewestFirst } from '@dirijen/harness-kit';
+import { normalizeTranscriptText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
 import { createCtx } from '@dirijen/platform';
-import { mergeToolActivity, toError } from '@dirijen/protocol';
+import { toError } from '@dirijen/protocol';
 import {
   type AdapterCtx,
   type Block,
@@ -24,6 +25,12 @@ import {
   type NativeHistoryRequest,
 } from '@dirijen/protocol/adapter';
 import { opencodeDescriptor } from './descriptor.ts';
+import {
+  isInternalOpencodeTool,
+  normalizeOpencodeToolOutput,
+  normalizeOpencodeUserText,
+  opencodeMediaPlaceholder,
+} from './opencode-normalize.ts';
 import { opencodeTools } from './opencode-tools.ts';
 
 const EXPORT_TIMEOUT_MS = opencodeDescriptor.timeouts.exportMs;
@@ -54,14 +61,31 @@ function toolOutputFrom(state: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
-function blocksFromParts(parts: unknown[]): Block[] {
+function blocksFromParts(parts: unknown[], role: 'user' | 'assistant'): Block[] {
   const blocks: Block[] = [];
   for (const part of parts) {
     if (!isRecord(part)) continue;
     if (part['type'] === 'text' && typeof part['text'] === 'string' && part['text'] !== '') {
-      blocks.push({ type: 'text', text: part['text'] });
+      if (role === 'user') {
+        const normalized = normalizeOpencodeUserText(part['text']);
+        if (normalized !== undefined && normalized !== '') {
+          blocks.push({ type: 'text', text: normalized });
+        }
+      } else {
+        const normalized = normalizeTranscriptText(part['text']);
+        if (normalized !== '') blocks.push({ type: 'text', text: normalized });
+      }
     } else if (part['type'] === 'reasoning' && typeof part['text'] === 'string' && part['text'] !== '') {
-      blocks.push({ type: 'thinking', text: part['text'] });
+      const normalized = normalizeTranscriptText(part['text']);
+      if (normalized !== '') blocks.push({ type: 'thinking', text: normalized });
+    } else if (
+      part['type'] === 'image' ||
+      part['type'] === 'file' ||
+      part['type'] === 'document' ||
+      part['type'] === 'attachment'
+    ) {
+      const placeholder = opencodeMediaPlaceholder(part);
+      if (placeholder !== undefined) blocks.push({ type: 'text', text: placeholder });
     } else if (part['type'] === 'tool') {
       const id =
         typeof part['id'] === 'string'
@@ -79,58 +103,30 @@ function blocksFromParts(parts: unknown[]): Block[] {
           : typeof part['tool'] === 'string'
             ? part['tool']
             : 'tool';
-      const output = toolOutputFrom(state);
-      const title =
+      const rawOutput = toolOutputFrom(state);
+      const output = rawOutput === undefined ? undefined : normalizeOpencodeToolOutput(rawOutput, name);
+      const rawTitle =
         typeof state['title'] === 'string' && state['title'] !== ''
           ? state['title']
           : typeof part['title'] === 'string' && part['title'] !== ''
             ? part['title']
             : undefined;
+      const title = rawTitle === undefined ? undefined : normalizeTranscriptText(rawTitle);
       const meta = isRecord(state['metadata']) ? state['metadata'] : undefined;
       const filediff = meta && isRecord(meta['filediff']) ? meta['filediff'] : undefined;
+      const input = sanitizeTranscriptMedia(state['input']);
       const toolBlock: Extract<Block, { type: 'tool_call' }> = {
         type: 'tool_call',
         id,
         name,
-        input: state['input'],
+        input,
         status,
         ...(title !== undefined ? { title } : {}),
         ...(output !== undefined ? { output } : {}),
-        ...(filediff !== undefined ? { result: { metadata: { filediff } } } : {}),
+        ...(filediff !== undefined ? { result: sanitizeTranscriptMedia({ metadata: { filediff } }) } : {}),
+        ...(isInternalOpencodeTool(name) ? { briefHidden: true } : {}),
       };
-      const callEvent = normalizeToolEvent(
-        {
-          type: 'tool.call',
-          id,
-          name,
-          ...(state['input'] !== undefined ? { input: state['input'] } : {}),
-          ...(title !== undefined ? { title } : {}),
-        },
-        opencodeTools,
-      );
-      if (callEvent.type === 'tool.call') {
-        const merged = mergeToolActivity(undefined, callEvent.activity);
-        if (merged !== undefined) toolBlock.activity = merged;
-      }
-      const resultActivityValue = filediff !== undefined ? { metadata: { filediff } } : output;
-      if (status !== 'in_progress') {
-        const resultEvent = normalizeToolEvent(
-          {
-            type: 'tool.result',
-            id,
-            name,
-            status,
-            ...(state['input'] !== undefined ? { input: state['input'] } : {}),
-            ...(title !== undefined ? { title } : {}),
-            ...(resultActivityValue !== undefined ? { result: resultActivityValue } : {}),
-          },
-          opencodeTools,
-        );
-        if (resultEvent.type === 'tool.result') {
-          const merged = mergeToolActivity(toolBlock.activity, resultEvent.activity);
-          if (merged !== undefined) toolBlock.activity = merged;
-        }
-      }
+      normalizeToolHistoryBlock(toolBlock, opencodeTools);
       blocks.push(toolBlock);
     }
   }
@@ -190,9 +186,18 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
           ? entry['time']['created']
           : 0;
       const blocks: Block[] = Array.isArray(entry['content'])
-        ? blocksFromParts(entry['content'])
+        ? blocksFromParts(entry['content'], role)
         : typeof entry['text'] === 'string' && entry['text'] !== ''
-          ? [{ type: 'text', text: entry['text'] }]
+          ? (() => {
+              if (role === 'user') {
+                const normalized = normalizeOpencodeUserText(entry['text']);
+                return normalized === undefined || normalized === ''
+                  ? []
+                  : [{ type: 'text' as const, text: normalized }];
+              }
+              const normalized = normalizeTranscriptText(entry['text']);
+              return normalized === '' ? [] : [{ type: 'text' as const, text: normalized }];
+            })()
           : [];
       if (blocks.length === 0) return;
       const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
@@ -213,7 +218,7 @@ export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
       isRecord(entry['info']['time']) && typeof entry['info']['time']['created'] === 'number'
         ? entry['info']['time']['created']
         : 0;
-    const blocks = blocksFromParts(entry['parts']);
+    const blocks = blocksFromParts(entry['parts'], role);
     if (blocks.length === 0) return;
     const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
     if (role === 'assistant') {

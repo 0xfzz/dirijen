@@ -98,6 +98,44 @@ test('OpenCode MCP classification and camelCase tool payload format match', () =
   }
 });
 
+test('OpenCode ACP path titles classify by kind instead of slash-MCP', () => {
+  assert.equal(opencodeTools.classify({ name: 'tmp/opencode-acp-probe/work/.env', kind: 'read' }), undefined);
+  assert.equal(opencodeTools.classify({ name: 'src/app.ts' }), undefined);
+  assert.equal(opencodeTools.classify({ name: 'src/components', kind: 'read' }), undefined);
+  assert.deepEqual(opencodeTools.classify({ name: 'server/tool', kind: 'other' }), {
+    operation: 'mcp',
+    label: 'server/tool',
+  });
+
+  const read = normalizeToolEvent(
+    {
+      type: 'tool.call',
+      id: 'r_path',
+      name: 'tmp/opencode-acp-probe/work/.env',
+      title: 'tmp/opencode-acp-probe/work/.env',
+      kind: 'read',
+      input: { filePath: '/tmp/opencode-acp-probe/work/.env' },
+    },
+    opencodeTools,
+  );
+  assert.equal(read.type, 'tool.call');
+  assert.equal(read.type === 'tool.call' ? read.activity?.operation : undefined, 'read');
+
+  const shell = normalizeToolEvent(
+    {
+      type: 'tool.call',
+      id: 's_path',
+      name: "printf 'hi' > /tmp/out.txt",
+      title: "printf 'hi' > /tmp/out.txt",
+      kind: 'execute',
+      input: { command: "printf 'hi' > /tmp/out.txt" },
+    },
+    opencodeTools,
+  );
+  assert.equal(shell.type, 'tool.call');
+  assert.equal(shell.type === 'tool.call' ? shell.activity?.operation : undefined, 'shell');
+});
+
 test('OpenCode background marker reads shared ACP content wrappers', () => {
   const events = backgroundFromMarker({
     sessionUpdate: 'tool_call_update',

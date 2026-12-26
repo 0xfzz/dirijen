@@ -49,6 +49,7 @@ import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
+import { normalizeOpencodeEvent, withOpencodeNormalization } from './opencode-normalize.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 import { opencodeTools } from './opencode-tools.ts';
 
@@ -109,7 +110,9 @@ export function opencodeChildFrame(params: unknown): SubagentFrame | null {
     // The nested update is an ordinary `session/update`, so it goes through the
     // same handlers and vendor markers as a main-thread frame. The transport
     // stamps `agentId` onto the events that carry one.
-    events: eventsFromUpdate(update, childSessionMarker, undefined, opencodeTools),
+    events: eventsFromUpdate(update, childSessionMarker, undefined, opencodeTools).map(
+      normalizeOpencodeEvent,
+    ),
   };
 }
 
@@ -417,5 +420,5 @@ export function bindOpencodeAcpSpec(
 
 export const createOpencodeAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter => {
   const ctx = deps.ctx ?? createCtx({ quiet: true });
-  return defineAcpAdapter(bindOpencodeAcpSpec(opencodeAcpSpec, ctx), { ctx });
+  return withOpencodeNormalization(defineAcpAdapter(bindOpencodeAcpSpec(opencodeAcpSpec, ctx), { ctx }));
 };

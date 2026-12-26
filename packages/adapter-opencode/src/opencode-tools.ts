@@ -2,6 +2,8 @@
  * OpenCode native tool names -> canonical tool activity.
  */
 import {
+  checklistFromItems,
+  codeBlockFromInput,
   isRecord,
   type ToolNormalizerSpec,
   type ToolPayloadFormat,
@@ -32,6 +34,7 @@ const BY_NAME: Readonly<Record<string, { operation: ToolOperation; label: string
 };
 
 const normalizeName = (name: string): string => name.toLowerCase();
+const OPENCODE_SLASH_MCP = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 
 const OPENCODE_SUBJECT_KEYS: Partial<ToolSubjectKeyAliases> = {
   path: ['filePath', 'file_path', 'path'],
@@ -77,10 +80,13 @@ export const opencodeToolFormat: ToolPayloadFormat = {
 export const opencodeToolFormats: readonly ToolPayloadFormat[] = [opencodeToolFormat];
 
 export const opencodeTools: ToolNormalizerSpec = {
-  classify({ name }) {
+  classify({ name, kind }) {
     const lower = normalizeName(name);
     if (Object.hasOwn(BY_NAME, lower)) return BY_NAME[lower];
-    if (isMcpToolName(name) || name.includes('/')) {
+    if (
+      isMcpToolName(name) ||
+      ((kind === undefined || kind === 'other') && OPENCODE_SLASH_MCP.test(name.trim()))
+    ) {
       return { operation: 'mcp', label: formatMcpToolName(name) ?? name };
     }
     return undefined;
@@ -88,6 +94,12 @@ export const opencodeTools: ToolNormalizerSpec = {
   formats: opencodeToolFormats,
   describeInput(input, classified) {
     const rec = isRecord(input) ? input : undefined;
+    if (rec && classified.operation === 'plan') {
+      return checklistFromItems(rec['todos'] ?? rec['steps'] ?? rec['plan'], 'Plan');
+    }
+    if (rec && classified.nativeName.toLowerCase() === 'execute') {
+      return codeBlockFromInput(rec, 'code', 'Code', 'typescript');
+    }
     if (rec && (classified.operation === 'edit' || classified.operation === 'write')) {
       const changes = toolFileChangesFromInput(rec, {
         allowWrite: classified.operation === 'write',

@@ -32,11 +32,13 @@ import {
   sanitizeAuthLabel,
   str,
 } from '@dirijen/harness-kit';
+import { normalizeTranscriptText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, AuthState, Command } from '@dirijen/protocol/adapter';
 import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
+import { normalizeOpencodeToolOutput } from './opencode-normalize.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 import { opencodeTools } from './opencode-tools.ts';
 
@@ -137,28 +139,38 @@ const stepContextTokens = (line: Line): number | undefined => {
   return (input ?? 0) + (read ?? 0) + (write ?? 0);
 };
 
+const toolNameOf = (line: Line): string | undefined =>
+  str(get(part(line), 'tool')) ?? str(get(part(line), 'name'));
+
 const toolResultOf = (line: Line): unknown => {
   const state = obj(get(part(line), 'state'));
   if (!state) return undefined;
-  const output = state['output'] ?? state['error'];
+  const raw = state['output'] ?? state['error'];
+  const output = typeof raw === 'string' ? normalizeOpencodeToolOutput(raw, toolNameOf(line)) : raw;
   const meta = obj(state['metadata']);
   const filediff = meta ? obj(meta['filediff']) : undefined;
   if (filediff) {
     return {
       ...(output !== undefined ? { output } : {}),
-      metadata: { filediff },
+      metadata: { filediff: sanitizeTranscriptMedia(filediff) },
     };
   }
-  return output;
+  return output === undefined ? undefined : sanitizeTranscriptMedia(output);
 };
 
 /** Every field of a finished tool call: name + input + output arrive together. */
 const toolFields = {
   id: (l: Line) => str(get(part(l), 'id')) ?? str(get(part(l), 'callID')),
-  name: (l: Line) => str(get(part(l), 'tool')),
-  input: (l: Line) => get(part(l), 'state', 'input'),
+  name: toolNameOf,
+  input: (l: Line) => {
+    const input = get(part(l), 'state', 'input');
+    return input === undefined ? undefined : sanitizeTranscriptMedia(input);
+  },
   result: (l: Line) => toolResultOf(l),
-  title: (l: Line) => str(get(part(l), 'state', 'title')) ?? str(get(part(l), 'title')),
+  title: (l: Line) => {
+    const raw = str(get(part(l), 'state', 'title')) ?? str(get(part(l), 'title'));
+    return raw === undefined ? undefined : normalizeTranscriptText(raw);
+  },
 };
 
 /**
@@ -219,7 +231,14 @@ export const opencodeSpec: ExecAdapterSpec = {
     {
       event: 'text.delta',
       when: (l) => l['type'] === 'text',
-      set: { text: (l) => str(get(part(l), 'text')) },
+      set: {
+        text: (l) => {
+          const raw = str(get(part(l), 'text'));
+          if (raw === undefined) return undefined;
+          const normalized = normalizeTranscriptText(raw);
+          return normalized === '' ? undefined : normalized;
+        },
+      },
     },
 
     // 3. A finished tool call. The first rule classifies success; the second is the
