@@ -1,0 +1,110 @@
+@layer dirijen-plugins {
+  .kanban-dragging-body,
+  .kanban-dragging-body * {
+    user-select: none;
+    cursor: grabbing;
+  }
+
+  .kanban-board-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+    overscroll-behavior-x: contain;
+  }
+
+  .kanban-lane {
+    width: 17.5rem;
+    min-width: 17.5rem;
+    transition:
+      background-color 140ms ease,
+      outline-color 140ms ease;
+    outline: 1.5px solid transparent;
+    outline-offset: -1.5px;
+  }
+
+  .kanban-lane[data-compact="true"] {
+    width: 15.5rem;
+    min-width: 15.5rem;
+  }
+
+  .kanban-lane[data-list="true"] {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .kanban-lane[data-drop-active="true"] {
+    outline-color: var(--color-ring);
+    background-color: color-mix(in srgb, var(--color-ring) 7%, var(--color-surface-subtle));
+  }
+
+  .kanban-lane-scroll {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  .kanban-lane-header-actions {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .kanban-lane:hover .kanban-lane-header-actions,
+  .kanban-lane:focus-within .kanban-lane-header-actions,
+  .kanban-lane[data-compact="true"] .kanban-lane-header-actions {
+    opacity: 1;
+  }
+
+  .kanban-card {
+    touch-action: pan-y;
+    transition: opacity 140ms ease;
+  }
+
+  .kanban-card[data-dragging="true"] {
+    opacity: 0.3;
+  }
+
+  .kanban-card[data-archived="true"] {
+    opacity: 0.65;
+  }
+
+  .kanban-card-actions {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .kanban-card:hover .kanban-card-actions,
+  .kanban-card:focus-within .kanban-card-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .kanban-lane-header-actions,
+    .kanban-card-actions {
+      opacity: 1;
+    }
+  }
+
+  .kanban-drop-line {
+    height: 2px;
+    border-radius: 999px;
+    background-color: var(--color-ring);
+    margin: 2px 0;
+    pointer-events: none;
+  }
+
+  .kanban-drag-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9999;
+    width: var(--kanban-drag-w, 16rem);
+    transform: translate3d(var(--kanban-drag-x, 0px), var(--kanban-drag-y, 0px), 0) rotate(1.5deg);
+    pointer-events: none;
+    transform-origin: top left;
+    filter: drop-shadow(0 12px 24px color-mix(in srgb, var(--color-foreground) 18%, transparent));
+  }
+
+  .kanban-add-column-lane {
+    width: 14rem;
+    min-width: 14rem;
+  }
+}

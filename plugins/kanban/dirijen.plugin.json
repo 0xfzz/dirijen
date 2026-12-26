@@ -1,0 +1,37 @@
+{
+  "id": "kanban",
+  "displayName": "Kanban Board",
+  "description": "Project-based global Kanban boards shared between you and coding agents across all sessions.",
+  "apiVersion": "^2.0.0",
+  "layer": "user",
+  "priority": 100,
+  "server": "./dist/server.js",
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": [
+    "ui:contribute",
+    "commands:register",
+    "storage:kv",
+    "wire:routes",
+    "events:publish",
+    "agent:tools"
+  ],
+  "settingsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "defaultColumnId": {
+        "type": "string",
+        "title": "Default column ID",
+        "description": "Column where newly created tasks land when no column is specified.",
+        "default": "todo"
+      },
+      "showArchivedByDefault": {
+        "type": "boolean",
+        "title": "Show archived tasks",
+        "description": "Display archived tasks by default when opening the Kanban board.",
+        "default": false
+      }
+    }
+  }
+}

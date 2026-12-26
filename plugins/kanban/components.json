@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "../../packages/web/src/client/styles/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "iconLibrary": "phosphor",
+  "aliases": {
+    "components": "../../packages/web-sdk/src/ui/components",
+    "utils": "../../packages/web-sdk/src/ui/lib/utils",
+    "ui": "../../packages/web-sdk/src/ui/components/ui",
+    "lib": "../../packages/web-sdk/src/ui/lib",
+    "hooks": "../../packages/web-sdk/src/client/hooks"
+  }
+}
