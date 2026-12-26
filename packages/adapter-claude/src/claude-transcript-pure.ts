@@ -8,6 +8,11 @@
  * base64 media is collected as stable artifact ids instead of inline blobs.
  */
 
+import {
+  isPureMarkupText,
+  normalizeTranscriptText,
+  normalizeTranscriptToolOutput,
+} from '@dirijen/harness-kit/normalize';
 import type { Block, Message } from '@dirijen/protocol/adapter';
 import { fnv1a32Hex, isRecord, parseJson } from '@dirijen/protocol/adapter';
 
@@ -48,23 +53,19 @@ const DISCARD_SUBTYPES = new Set([
   'bridge_status',
   'informational',
   'local_command',
+  'hook_started',
+  'hook_response',
+  'thinking_tokens',
+  'turn_duration',
 ]);
 const HIDE_EXACT = new Set(['Continue from where you left off.', 'No response requested.']);
 
 export function sanitizeClaudeText(text: string): string {
-  if (!text) return text;
-  const ansi = new RegExp(`${String.fromCharCode(0x1b)}(?:[@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~])`, 'g');
-  const ctrl = new RegExp(
-    `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
-    'g',
-  );
-  return text.replace(/\r/g, '').replace(ansi, '').replace(ctrl, '');
+  return text === '' ? text : normalizeTranscriptText(text);
 }
 
 function stripBriefNoise(text: string): string {
-  const noise = /<(ide_opened_file|ide_selection|system-reminder|command-message)>[\s\S]*?<\/\1>\s*/g;
-  const commandTag = /<\/?(?:command-name|command-args)>/g;
-  return text.replace(noise, '').replace(commandTag, '').trim();
+  return normalizeTranscriptText(text).trim();
 }
 
 function userShouldHide(text: string): boolean {
@@ -79,23 +80,11 @@ function userShouldHide(text: string): boolean {
     return true;
   }
   if (/^Base directory for this skill:/.test(trimmed)) return true;
-  return stripBriefNoise(trimmed) === '';
+  return isPureMarkupText(trimmed);
 }
 
 function rawToolText(text: string, toolName: string): string {
-  let out = sanitizeClaudeText(text);
-  if (toolName !== 'Read') return out;
-  out = out
-    .split('\n')
-    .map((line) => {
-      const arrow = line.indexOf('→');
-      if (arrow < 0) return line;
-      const head = line.slice(0, arrow);
-      if (head.trim() === '' || !/^\d+$/.test(head.trim())) return line;
-      return line.slice(arrow + 1);
-    })
-    .join('\n');
-  return out;
+  return toolName === 'Read' ? normalizeTranscriptToolOutput(text) : normalizeTranscriptText(text);
 }
 
 function mediaExt(mediaType: string, fallback: string): string {
@@ -285,7 +274,7 @@ export function parseClaudeTranscript(text: string, sessionId: string): ParsedCl
       const nonTool: Block[] = [];
       const toolResults: Array<Record<string, unknown>> = [];
       if (typeof content === 'string') {
-        const stripped = stripBriefNoise(sanitizeClaudeText(content));
+        const stripped = stripBriefNoise(content);
         if (stripped !== '' && !userShouldHide(stripped)) {
           nonTool.push({ type: 'text', text: stripped });
         }
@@ -297,7 +286,7 @@ export function parseClaudeTranscript(text: string, sessionId: string): ParsedCl
             continue;
           }
           if (part['type'] === 'text' && typeof part['text'] === 'string') {
-            const stripped = stripBriefNoise(sanitizeClaudeText(part['text']));
+            const stripped = stripBriefNoise(part['text']);
             if (stripped === '' || userShouldHide(stripped)) continue;
             nonTool.push({ type: 'text', text: stripped });
           } else if (part['type'] === 'image') {

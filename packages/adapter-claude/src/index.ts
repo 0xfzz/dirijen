@@ -18,6 +18,7 @@ import {
 import { claudeSpec, listClaudeCommands } from './claude.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import { createClaudeIntegrationMethods, listClaudeMcpServers } from './claude-mcp.ts';
+import { withClaudeNormalization } from './claude-normalize.ts';
 import { type ClaudeQuotaOptions, fetchClaudeQuota } from './claude-quota.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
 import { claudeDescriptor } from './descriptor.ts';
@@ -93,14 +94,18 @@ function withQuota(adapter: AgentAdapter, ctx: AdapterCtx, opts: ClaudeQuotaOpti
 /** Build the Claude Code `AgentAdapter`. */
 export const createClaudeAdapter = (deps: ClaudeAdapterDeps = {}): AgentAdapter => {
   const ctx = deps.ctx ?? createCtx({ quiet: true });
-  return withQuota(defineExecAdapter(bindClaudeSpec(claudeSpec, ctx), { ctx }), ctx, quotaOptionsFrom(deps));
+  return withQuota(
+    withClaudeNormalization(defineExecAdapter(bindClaudeSpec(claudeSpec, ctx), { ctx })),
+    ctx,
+    quotaOptionsFrom(deps),
+  );
 };
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: ClaudeAdapterOptions = {}): AgentAdapter {
   const ctx = options.ctx ?? createCtx({ quiet: true });
   const adapter = withQuota(
-    defineExecAdapter(bindClaudeSpec(claudeSpecFor(options), ctx), { ctx }),
+    withClaudeNormalization(defineExecAdapter(bindClaudeSpec(claudeSpecFor(options), ctx), { ctx })),
     ctx,
     quotaOptionsFrom(options),
   );

@@ -142,6 +142,7 @@ test('forwarded subagent messages carry parent_tool_use_id as agentId, without s
         operation: 'read',
         label: 'Read',
         nativeName: 'Read',
+        input: { file_path: 'a.ts' },
         subject: { type: 'file', path: 'a.ts' },
       },
     },

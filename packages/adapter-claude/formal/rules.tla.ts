@@ -202,7 +202,7 @@ export const toolResultAttachesOnlyToOpenCall = () => {
   );
   const toolMessages = parsed.messages.filter((message) => message.role === 'tool');
   if (transcriptCase === 'tool_call_open') {
-    return toolCalls.length === 1 && toolCalls[0]?.['status'] === 'in_progress' && toolMessages.length === 0;
+    return toolCalls.length === 1 && toolCalls[0]?.['status'] === 'declined' && toolMessages.length === 0;
   }
   if (transcriptCase === 'tool_result_ok') {
     return (

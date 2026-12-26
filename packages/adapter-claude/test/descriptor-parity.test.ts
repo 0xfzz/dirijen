@@ -55,6 +55,8 @@ test('Claude MCP classification uses canonical protocol labels', () => {
     label: 'tracker / list',
   });
   assert.deepEqual(classifyClaudeTool('docs/search'), { operation: 'mcp', label: 'docs/search' });
+  assert.equal(classifyClaudeTool('src/app.ts'), undefined);
+  assert.equal(classifyClaudeTool('Edit /workspace/src/app.ts'), undefined);
 });
 
 test('Claude tool formats preserve file alias and write-content extraction', () => {

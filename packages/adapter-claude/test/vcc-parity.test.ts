@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSessionView, compileTranscript, resolveCompiledPointer } from '@dirijen/runtime';
 import { foldTranscript, pageOf, readClaudeHistory } from '../src/claude-history.ts';
+import { normalizeClaudeEvent } from '../src/claude-normalize.ts';
 import { encodeProjectDir } from '../src/claude-sessions.ts';
 import { parseClaudeTranscript } from '../src/claude-transcript.ts';
 
@@ -72,7 +73,7 @@ test('VCC parity — full/brief lines match the reference pre-compaction transcr
   const brief = buildSessionView(compiled, { view: 'brief' });
   assert.equal(brief.lines[0], '[user]');
   assert.equal(brief.lines[2], 'why did token refresh race after idle?');
-  assert.equal(brief.lines[6], '* Read "src/auth/refresh.ts" ([ses_parity:L12-L14],[ses_parity:L17-L20])');
+  assert.equal(brief.lines[6], '* Read "src/auth/refresh.ts" (ses_parity:L12-L14,L17-L20)');
   assert.ok(brief.lines.includes('switched to single-flight promise'));
   assert.ok(!brief.lines.some((line) => line.includes('>>>thinking')));
 
@@ -91,6 +92,71 @@ test('VCC parity — full/brief lines match the reference pre-compaction transcr
   );
 
   for (const pointer of adaptive.pointers) {
+    const resolved = resolveCompiledPointer(compiled, pointer);
+    assert.equal(resolved.stale, false);
+    assert.deepEqual(resolved.lines, full.lines.slice(pointer.startLine - 1, pointer.endLine));
+  }
+});
+
+const VCC_FIXTURES = join(FIXTURES, 'vcc');
+
+test('VCC parity — golden Claude JSONL normalization matches reference views', async () => {
+  const fixture = await readFile(join(VCC_FIXTURES, 'claude-transcript.jsonl'), 'utf8');
+  const golden = JSON.parse(await readFile(join(VCC_FIXTURES, 'golden.json'), 'utf8')) as {
+    full: string[];
+    brief: string[];
+    adaptiveToken: string[];
+    transposedToken: string[];
+  };
+  const parsed = parseClaudeTranscript(fixture, 'ses_claude_vcc');
+  assert.equal(parsed.compactSummary, true);
+  assert.equal(parsed.messages.length, 5, 'junk discarded and split assistant chunks merged');
+  const assistant = parsed.messages[1];
+  assert.equal(assistant?.role, 'assistant');
+  const calls = assistant?.blocks.filter((block) => block.type === 'tool_call') ?? [];
+  assert.deepEqual(
+    calls.map((block) => (block.type === 'tool_call' ? block.name : '')),
+    ['Read', 'TodoWrite'],
+  );
+  const read = calls[0];
+  assert.equal(
+    read?.type === 'tool_call' && read.output,
+    'const singleFlight = refresh();\nawait singleFlight;',
+  );
+  assert.equal(calls[1]?.type === 'tool_call' && calls[1].briefHidden, true);
+  assert.equal(
+    parsed.messages[0]?.blocks[0]?.type === 'text' ? parsed.messages[0].blocks[0].text : '',
+    'why did token refresh race after idle?',
+  );
+
+  const compiled = compileTranscript({
+    sessionId: 'ses_claude_vcc',
+    messages: parsed.messages,
+    projectionHeadSeq: 4,
+    source: 'native:claude',
+    redact: false,
+  });
+  const full = buildSessionView(compiled, { view: 'full' });
+  const brief = buildSessionView(compiled, { view: 'brief' });
+  const adaptive = buildSessionView(compiled, { view: 'adaptive', grep: 'token|single-flight' });
+  const transposed = buildSessionView(compiled, { view: 'transposed', grep: 'token|single-flight' });
+
+  assert.deepEqual(full.lines, golden.full);
+  assert.deepEqual(brief.lines, golden.brief);
+  assert.deepEqual(adaptive.lines, golden.adaptiveToken);
+  assert.deepEqual(transposed.lines, golden.transposedToken);
+
+  assert.ok(!brief.lines.some((line) => line.includes('TodoWrite')));
+  assert.ok(!brief.lines.some((line) => line.includes('>>>thinking')));
+  assert.equal(
+    brief.lines.find((line) => line.startsWith('* Read ')),
+    '* Read "src/auth/refresh.ts" (ses_claude_vcc:L14-L16,L24-L27)',
+  );
+  assert.ok(!full.lines.some((line) => line.includes('10→')));
+  assert.ok(adaptive.lines.includes('(ses_claude_vcc:L3)'));
+  assert.equal(transposed.lines[0], '(ses_claude_vcc:L3) [user]');
+  assert.equal(transposed.lines[3], '(ses_claude_vcc:L37) [assistant]');
+  for (const pointer of [...brief.pointers, ...adaptive.pointers, ...transposed.pointers]) {
     const resolved = resolveCompiledPointer(compiled, pointer);
     assert.equal(resolved.stale, false);
     assert.deepEqual(resolved.lines, full.lines.slice(pointer.startLine - 1, pointer.endLine));
@@ -220,6 +286,78 @@ test('native history — artifacts extract to a private directory with stable pl
     await rm(home, { recursive: true, force: true });
     await rm(artifactDir, { recursive: true, force: true });
   }
+});
+
+test('VCC parity — generic noise, markup-only turns, Read tabs and media placeholders normalize consistently', () => {
+  const text = [
+    JSON.stringify({
+      type: 'user',
+      message: {
+        role: 'user',
+        content:
+          '<system-reminder>ignore this</system-reminder>\n<ide_opened_file>/workspace/a.ts</ide_opened_file>\nwhy did the race happen?',
+      },
+    }),
+    JSON.stringify({
+      type: 'user',
+      message: { role: 'user', content: '<div class="empty">\n<span></span>\n</div>' },
+    }),
+    JSON.stringify({
+      type: 'user',
+      message: { role: 'user', content: '<local-command-stdout>hidden output</local-command-stdout>' },
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }],
+      },
+    }),
+    JSON.stringify({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 't1', content: '1\talpha\n2\tbeta' }],
+      },
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      message: {
+        id: 'm2',
+        content: [{ type: 'text', text: 'saw data:image/png;base64,AAAA in the trace' }],
+      },
+    }),
+  ].join('\n');
+  const parsed = parseClaudeTranscript(text, 's');
+  assert.deepEqual(
+    parsed.messages.map((message) => message.role),
+    ['user', 'assistant', 'assistant'],
+  );
+  assert.equal(
+    parsed.messages[0]?.blocks[0]?.type === 'text' ? parsed.messages[0].blocks[0].text : '',
+    'why did the race happen?',
+  );
+  const call = parsed.messages[1]?.blocks.find((block) => block.type === 'tool_call');
+  assert.equal(call?.type === 'tool_call' && call.output, 'alpha\nbeta');
+  const assistantText = parsed.messages[2]?.blocks[0];
+  assert.ok(assistantText?.type === 'text' && assistantText.text.includes('[image: artifact_'));
+  assert.ok(assistantText?.type === 'text' && !assistantText.text.includes('AAAA'));
+
+  const projectedText = normalizeClaudeEvent({
+    type: 'text.delta',
+    text: '\u001b[31m<system-reminder>x</system-reminder>\nsafe data:image/png;base64,AAAA',
+  });
+  assert.equal(projectedText.type, 'text.delta');
+  assert.ok(projectedText.type === 'text.delta' && projectedText.text.includes('safe'));
+  assert.ok(projectedText.type === 'text.delta' && projectedText.text.includes('[image: artifact_'));
+  const projectedResult = normalizeClaudeEvent({
+    type: 'tool.result',
+    id: 't1',
+    status: 'ok',
+    name: 'Read',
+    result: '1→alpha\n2\tbeta',
+  });
+  assert.equal(projectedResult.type === 'tool.result' && projectedResult.result, 'alpha\nbeta');
 });
 
 test('foldTranscript — paging still works through the normalized parser', () => {

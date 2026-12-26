@@ -4,6 +4,7 @@
  * transcript parser (which shares only the pure classifier above).
  */
 import {
+  checklistFromItems,
   extractToolContent,
   isRecord,
   type ToolNormalizerSpec,
@@ -103,6 +104,9 @@ export const claudeTools: ToolNormalizerSpec = {
             },
           }
         : {};
+    }
+    if (classified.nativeName === 'TodoWrite') {
+      return checklistFromItems(rec['todos'], 'Todos');
     }
     if (classified.operation === 'question') {
       const questions = Array.isArray(rec['questions']) ? rec['questions'] : [];

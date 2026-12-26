@@ -1,0 +1,12 @@
+{"type":"queue-operation","operation":"enqueue"}
+{"type":"user","timestamp":"2026-12-15T10:00:00Z","cwd":"/workspace/app","message":{"role":"user","content":"<system-reminder>ignore this</system-reminder>\nwhy did token refresh race after idle?"}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:01Z","message":{"id":"msg_1","model":"model-a","content":[{"type":"thinking","thinking":"two tabs both refresh"}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:02Z","message":{"id":"msg_1","model":"model-a","content":[{"type":"text","text":"I will inspect the refresh path."}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:03Z","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_01abcdef","name":"Read","input":{"file_path":"src/auth/refresh.ts"}}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:04Z","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_02hidden","name":"TodoWrite","input":{"todos":["refresh"]}}]}}
+{"type":"user","timestamp":"2026-12-15T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01abcdef","content":"10→const singleFlight = refresh();\n11→await singleFlight;"},{"type":"tool_result","tool_use_id":"toolu_02hidden","content":"updated"}]}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:06Z","message":{"id":"msg_2","model":"model-a","content":[{"type":"text","text":"switched to single-flight promise"}]}}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"system","subtype":"compact_boundary"}
+{"type":"user","isCompactSummary":true,"timestamp":"2026-12-15T10:00:07Z","message":{"role":"user","content":"summary line one\nsummary line two"}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:08Z","message":{"id":"msg_3","model":"model-a","content":[{"type":"text","text":"after compaction continue"}]}}

@@ -26,12 +26,14 @@ const BY_NAME: Readonly<Record<string, Classification>> = {
   Task: { operation: 'agent', label: 'Agent' },
   Agent: { operation: 'agent', label: 'Agent' },
   TodoWrite: { operation: 'plan', label: 'Plan' },
+  ToolSearch: { operation: 'plan', label: 'Tool search' },
   AskUserQuestion: { operation: 'question', label: 'Question' },
 };
 
 export function classifyClaudeTool(name: string): Classification | undefined {
   if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name];
-  if (isMcpToolName(name) || name.includes('/')) {
+  const slashMcp = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(name.trim());
+  if (isMcpToolName(name) || slashMcp) {
     return { operation: 'mcp', label: formatMcpToolName(name) ?? name };
   }
   return undefined;
