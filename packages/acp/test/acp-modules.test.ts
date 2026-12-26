@@ -1052,6 +1052,7 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         activity: {
           operation: 'read',
           nativeName: 'read',
+          input: { filePath: '/work/.env' },
           subject: { type: 'file', path: '/work/.env', line: 2 },
         },
       },
@@ -1079,7 +1080,6 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         },
         activity: {
           operation: 'other',
-          nativeName: 'work/.env',
           content: [
             {
               type: 'diff',
@@ -1122,7 +1122,7 @@ test('eventsFromUpdate — preserves kind/locations, forwards in_progress update
         id: 'tc_2',
         status: 'declined',
         title: 'Cancelled by user',
-        activity: { operation: 'other', nativeName: 'Cancelled by user' },
+        activity: { operation: 'other' },
       },
     ],
   );
@@ -1153,7 +1153,6 @@ test('eventsFromUpdate — metadata-only rawOutput keeps its content text (OpenC
         },
         activity: {
           operation: 'other',
-          nativeName: 'read',
           content: [{ type: 'text', text: '1: hello-acp-probe-123' }],
         },
       },
@@ -1179,6 +1178,7 @@ test('eventsFromUpdate — metadata-only rawOutput keeps its content text (OpenC
         },
         activity: {
           operation: 'other',
+          facts: [{ label: 'Exit code', value: '0', mono: true }],
           content: [{ type: 'text', text: 'hello-acp-probe-123\n' }],
         },
       },
@@ -1205,6 +1205,7 @@ test('eventsFromUpdate — rawOutput that already carries its text wins over dup
         result: { output: 'hi-acp', metadata: { output: 'hi-acp', exit: 0, truncated: false } },
         activity: {
           operation: 'other',
+          facts: [{ label: 'Exit code', value: '0', mono: true }],
           content: [{ type: 'text', text: 'hi-acp' }],
         },
       },
@@ -1377,6 +1378,8 @@ test('eventsFromUpdate — terminal tool_call frames (history replay) become too
         activity: {
           operation: 'shell',
           nativeName: 'Shell: ls',
+          input: { command: 'ls' },
+          subject: { type: 'command', command: 'ls' },
           content: [{ type: 'text', text: 'ok' }],
         },
       },

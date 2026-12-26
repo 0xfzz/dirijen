@@ -219,7 +219,7 @@ const UPDATE_HANDLERS: Readonly<Record<string, UpdateHandler>> = {
         events.push({
           type: 'tool.call',
           id,
-          name: explicitName ?? title ?? 'tool',
+          name: explicitName ?? title ?? '',
           ...(input !== undefined ? { input } : {}),
           ...(title !== undefined ? { title } : {}),
           ...(kind !== undefined ? { kind } : {}),
