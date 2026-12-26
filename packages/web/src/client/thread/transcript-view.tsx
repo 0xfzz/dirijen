@@ -35,6 +35,24 @@ import {
  * user/tool message) into one turn so reopened native history folds tool runs
  * into ActivityGroups instead of leaving blank row gaps between steps.
  */
+function isMergeableAssistantMessage(prev: Message | undefined, msg: Message): boolean {
+  return (
+    prev !== undefined &&
+    prev.role === 'assistant' &&
+    prev.agentId === undefined &&
+    msg.role === 'assistant' &&
+    msg.agentId === undefined
+  );
+}
+
+function mergeAssistantMessages(last: Message, msg: Message): Message {
+  return {
+    ...last,
+    blocks: [...last.blocks, ...msg.blocks],
+    ...(last.model === undefined && msg.model !== undefined ? { model: msg.model } : {}),
+  };
+}
+
 function coalesceAssistantTurns(messages: readonly Message[]): readonly Message[] {
   if (messages.length < 2) return messages;
   let merged: Message[] | null = null;
@@ -42,27 +60,13 @@ function coalesceAssistantTurns(messages: readonly Message[]): readonly Message[
     const msg = messages[i];
     if (msg === undefined) continue;
     const prev = merged !== null ? merged.at(-1) : messages[i - 1];
-    if (
-      prev !== undefined &&
-      prev.role === 'assistant' &&
-      prev.agentId === undefined &&
-      msg.role === 'assistant' &&
-      msg.agentId === undefined
-    ) {
-      if (merged === null) {
-        merged = messages.slice(0, i);
-      }
-      const last = merged.at(-1);
-      if (last !== undefined) {
-        merged[merged.length - 1] = {
-          ...last,
-          blocks: [...last.blocks, ...msg.blocks],
-          ...(last.model === undefined && msg.model !== undefined ? { model: msg.model } : {}),
-        };
-      }
+    if (!isMergeableAssistantMessage(prev, msg)) {
+      if (merged !== null) merged.push(msg);
       continue;
     }
-    if (merged !== null) merged.push(msg);
+    if (merged === null) merged = messages.slice(0, i);
+    const last = merged.at(-1);
+    if (last !== undefined) merged[merged.length - 1] = mergeAssistantMessages(last, msg);
   }
   return merged ?? messages;
 }
@@ -73,6 +77,7 @@ import {
   type TranscriptViewProps,
   VISIBLE_WINDOW_STEP,
 } from './transcript-view-types.ts';
+import type { TranscriptScrollBox, TranscriptScrollMetrics } from './transcript-viewport-store.ts';
 import { useTranscriptViewportStore } from './use-transcript-viewport-store.ts';
 import {
   usePendingVirtualFocus,
@@ -87,6 +92,114 @@ export type { TranscriptViewportHandle } from './transcript-view-types.ts';
 import { useTranscriptLayoutFollow } from './use-transcript-layout-follow.ts';
 import { useDetectUserScrollUp, useTranscriptScrollInput } from './use-transcript-scroll-input.ts';
 import { scrollTranscriptToTask, useTranscriptViewport } from './use-transcript-viewport.ts';
+
+function isSyntheticAnchorScroll(node: HTMLDivElement, expected: number | null): boolean {
+  return expected !== null && Math.abs(node.scrollTop - expected) <= 1;
+}
+
+function applyJumpScrollIfNeeded(args: {
+  readonly node: HTMLDivElement;
+  readonly isVirtual: boolean;
+  readonly distance: number;
+  readonly store: ReturnType<typeof useTranscriptViewportStore>;
+  readonly syncVirtualWindowFromScroll: (node: HTMLDivElement) => void;
+  readonly snapToBottom: (stopMomentum?: boolean) => void;
+}): boolean {
+  if (args.isVirtual) args.syncVirtualWindowFromScroll(args.node);
+  if (!args.store.isJumping()) return false;
+  if (args.distance > 2) args.snapToBottom(true);
+  return true;
+}
+
+function applyScrollFollowDecisions(args: {
+  readonly store: ReturnType<typeof useTranscriptViewportStore>;
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+  readonly distance: number;
+  readonly prev: TranscriptScrollMetrics;
+  readonly prevBox: TranscriptScrollBox;
+  readonly snapToBottom: (stopMomentum?: boolean) => void;
+  readonly cancelLayoutSettle: () => void;
+}): boolean {
+  const { store, scrollTop, clientHeight, scrollHeight, distance, prev, prevBox } = args;
+  const settling = layoutSettlingScrollDecision({
+    layoutSettling: store.isLayoutSettling(),
+    autoFollow: store.getAutoFollow(),
+    scrollTop,
+    prevScrollTop: prev.scrollTop,
+    distance,
+  });
+  if (settling.handled) {
+    if (settling.snap) args.snapToBottom();
+    return true;
+  }
+  if (
+    layoutGrowthSnapDecision({
+      autoFollow: store.getAutoFollow(),
+      scrollTop,
+      prevScrollTop: prev.scrollTop,
+      distance,
+      clientHeight,
+      prevClientHeight: prev.clientHeight,
+      scrollHeight,
+      prevScrollHeight: prev.scrollHeight,
+      prevBoxClientHeight: prevBox.clientHeight,
+      prevBoxScrollHeight: prevBox.scrollHeight,
+    })
+  ) {
+    args.snapToBottom();
+    return true;
+  }
+  const follow = autoFollowOnScroll({
+    autoFollow: store.getAutoFollow(),
+    scrollTop,
+    prevScrollTop: prev.scrollTop,
+    distance,
+  });
+  store.setAutoFollow(follow.autoFollow);
+  if (follow.cancelLayoutSettle) args.cancelLayoutSettle();
+  return false;
+}
+
+const VIRTUAL_OLDER_WALL_TOLERANCE_PX = 100;
+
+function applyScrollHistoryExpansion(args: {
+  readonly hasOlder: boolean;
+  readonly loadingOlder: boolean;
+  readonly scrollTop: number;
+  readonly isVirtual: boolean;
+  readonly hiddenCount: number;
+  readonly autoFollow: boolean;
+  readonly handleLoadOlder: () => void;
+  readonly showEarlierAtScroll: () => void;
+}): void {
+  // Auto-paging on scroll is a reader gesture, never an initial layout snap:
+  // short transcripts can sit at the top while still pinned to the bottom.
+  const canAutoLoadOlder =
+    !args.autoFollow &&
+    (args.isVirtual
+      ? args.scrollTop <= VIRTUAL_OLDER_WALL_TOLERANCE_PX
+      : shouldLoadOlderAtScroll({
+          hasOlder: args.hasOlder,
+          loadingOlder: args.loadingOlder,
+          scrollTop: args.scrollTop,
+          isVirtual: args.isVirtual,
+          hiddenCount: args.hiddenCount,
+        }));
+  if (canAutoLoadOlder) {
+    args.handleLoadOlder();
+  }
+  if (
+    shouldShowEarlierAtScroll({
+      isVirtual: args.isVirtual,
+      scrollTop: args.scrollTop,
+      hiddenCount: args.hiddenCount,
+    })
+  ) {
+    args.showEarlierAtScroll();
+  }
+}
 
 export function TranscriptView({
   messages: rawMessages,
@@ -341,63 +454,40 @@ export function TranscriptView({
 
     // Ignore only the synthetic scroll event from our own anchor correction;
     // any other scrollTop is a real scroll and releases the anchor lock.
-    const expected = store.getApplyingAnchor();
-    if (expected !== null && Math.abs(node.scrollTop - expected) <= 1) return;
+    if (isSyntheticAnchorScroll(node, store.getApplyingAnchor())) return;
     store.cancelAnchorSettle();
 
     // Virtual window follows the scroll position (also during programmatic
     // jumps); done before the pin logic below flips auto-follow, so the
     // numeric anchor is already correct when rendering switches off bottom.
-    if (isVirtual) syncVirtualWindowFromScroll(node);
-
-    if (store.isJumping()) {
-      if (distance > 2) snapToBottom(true);
-      return;
-    }
-
-    const settling = layoutSettlingScrollDecision({
-      layoutSettling: store.isLayoutSettling(),
-      autoFollow: store.getAutoFollow(),
-      scrollTop,
-      prevScrollTop: prev.scrollTop,
-      distance,
-    });
-    if (settling.handled) {
-      if (settling.snap) snapToBottom();
-      return;
-    }
-
-    // Only keep auto-follow locked across layout/viewport resizes when already following the bottom edge.
-    // Never snap back down if the user scrolled slightly up or stopped in the bottom padding below Copy.
     if (
-      layoutGrowthSnapDecision({
-        autoFollow: store.getAutoFollow(),
-        scrollTop,
-        prevScrollTop: prev.scrollTop,
+      applyJumpScrollIfNeeded({
+        node,
+        isVirtual,
         distance,
-        clientHeight,
-        prevClientHeight: prev.clientHeight,
-        scrollHeight,
-        prevScrollHeight: prev.scrollHeight,
-        prevBoxClientHeight: prevBox.clientHeight,
-        prevBoxScrollHeight: prevBox.scrollHeight,
+        store,
+        syncVirtualWindowFromScroll,
+        snapToBottom,
       })
     ) {
-      snapToBottom();
       return;
     }
 
-    // Any real upward movement unpins, even the first few pixels inside the
-    // auto-follow threshold band. Re-enabling auto-follow there made slow
-    // trackpad/scrollbar upward motion get yanked back by the next stream chunk.
-    const follow = autoFollowOnScroll({
-      autoFollow: store.getAutoFollow(),
-      scrollTop,
-      prevScrollTop: prev.scrollTop,
-      distance,
-    });
-    store.setAutoFollow(follow.autoFollow);
-    if (follow.cancelLayoutSettle) cancelLayoutSettle();
+    if (
+      applyScrollFollowDecisions({
+        store,
+        scrollTop,
+        clientHeight,
+        scrollHeight,
+        distance,
+        prev,
+        prevBox,
+        snapToBottom,
+        cancelLayoutSettle,
+      })
+    ) {
+      return;
+    }
 
     store.updatePinnedForDistance(distance);
     store.captureAnchor();
@@ -406,29 +496,16 @@ export function TranscriptView({
     // (the same way local hidden messages expand below). Do it after local
     // window expansion has fully revealed its rows so the two prepends never
     // race each other in one scroll event.
-    if (
-      shouldLoadOlderAtScroll({
-        hasOlder,
-        loadingOlder,
-        scrollTop: node.scrollTop,
-        isVirtual,
-        hiddenCount,
-      })
-    ) {
-      handleLoadOlder();
-    }
-
-    // Virtual lists keep real scrollTop (spacers preserve geometry), so the
-    // near-top expansion lives in the virtual sync above, not here.
-    if (
-      shouldShowEarlierAtScroll({
-        isVirtual,
-        scrollTop,
-        hiddenCount,
-      })
-    ) {
-      showEarlierAtScroll();
-    }
+    applyScrollHistoryExpansion({
+      hasOlder,
+      loadingOlder,
+      scrollTop: node.scrollTop,
+      isVirtual,
+      hiddenCount,
+      autoFollow: store.getAutoFollow(),
+      handleLoadOlder,
+      showEarlierAtScroll,
+    });
   }, [
     cancelLayoutSettle,
     handleLoadOlder,

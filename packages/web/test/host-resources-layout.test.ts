@@ -81,20 +81,48 @@ test('packaged layout resolves skills, plugins, and adapters without monorepo di
     hostResources: { packageRoot: root },
     env: {},
   });
-  const recall = targets.find((target) => target.id === 'dirijen-recall-skill');
-  const agent = targets.find((target) => target.id === 'dirijen-agent-skill');
-  assert.equal(recall?.skill?.content, 'recall from a packaged host\n');
-  assert.equal(agent?.skill?.content, 'agent from a packaged host\n');
-  assert.equal(targets.find((target) => target.id === 'dirijen-recall-mcp')?.mcp?.command, 'dirijen');
+  assert.deepEqual(targets, []);
+
+  const customTargets = await builtinIntegrationTargets({
+    hostResources: { packageRoot: root },
+    env: {},
+    contributions: [
+      {
+        id: 'custom-skill',
+        kind: 'skill',
+        name: 'dirijen-recall',
+        title: 'Custom skill',
+        description: 'Registered by an embedding host',
+        async load(ctx) {
+          if (ctx.skillsDir === null) throw new Error('missing skills dir');
+          const content = await ctx.fs.readFile(join(ctx.skillsDir, 'dirijen-recall', 'SKILL.md'), 'utf8');
+          return { skill: { content } };
+        },
+      },
+    ],
+  });
+  assert.equal(customTargets[0]?.id, 'custom-skill');
+  assert.equal(customTargets[0]?.skill?.content, 'recall from a packaged host\n');
 
   const customBinTargets = await builtinIntegrationTargets({
     hostResources: { packageRoot: root },
     env: { DIRIJEN_BIN: '/opt/custom/dirijen' },
+    contributions: [
+      {
+        id: 'custom-mcp',
+        kind: 'mcp',
+        name: 'custom-server',
+        title: 'Custom MCP',
+        description: 'Registered by an embedding host',
+        async load({ bin }) {
+          return {
+            mcp: { name: 'custom-server', transport: 'stdio', command: bin, args: ['serve'] },
+          };
+        },
+      },
+    ],
   });
-  assert.equal(
-    customBinTargets.find((target) => target.id === 'dirijen-recall-mcp')?.mcp?.command,
-    '/opt/custom/dirijen',
-  );
+  assert.equal(customBinTargets[0]?.mcp?.command, '/opt/custom/dirijen');
 
   const projectCwd = join(root, 'project');
   const tempHome = join(root, 'home');
@@ -121,15 +149,15 @@ test('packaged layout resolves skills, plugins, and adapters without monorepo di
   );
 });
 
-test('built-in skills report the documented error when packaged resources are absent', async (t) => {
+test('host resources have no host-shipped tools and ignore .agents/skills fallback', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'dirijen-packaged-no-skills-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: '@example/no-skills' }));
+  await writeSkill(join(root, '.agents', 'skills'), 'dirijen-recall', 'legacy fallback must not resolve\n');
 
-  await assert.rejects(
-    () => builtinIntegrationTargets({ hostResources: { packageRoot: root }, env: {} }),
-    /built-in recall skill is unavailable/,
-  );
+  const resources = await resolveHostResources({ root, env: {} });
+  assert.equal(resources.skillsDir, null);
+  assert.deepEqual(await builtinIntegrationTargets({ hostResources: { root }, env: {} }), []);
 });
 
 test('host manifest resolves relative resource roots without conventional directory names', async (t) => {
@@ -157,11 +185,25 @@ test('host manifest resolves relative resource roots without conventional direct
   const targets = await builtinIntegrationTargets({
     hostResources: { root },
     env: {},
+    contributions: [
+      {
+        id: 'manifest-skill',
+        kind: 'skill',
+        name: 'dirijen-recall',
+        title: 'Manifest skill',
+        description: 'Registered by an embedding host',
+        async load(ctx) {
+          if (ctx.skillsDir === null) throw new Error('missing skills dir');
+          return {
+            skill: {
+              content: await ctx.fs.readFile(join(ctx.skillsDir, 'dirijen-recall', 'SKILL.md'), 'utf8'),
+            },
+          };
+        },
+      },
+    ],
   });
-  assert.equal(
-    targets.find((target) => target.id === 'dirijen-recall-skill')?.skill?.content,
-    'manifest recall\n',
-  );
+  assert.equal(targets[0]?.skill?.content, 'manifest recall\n');
 });
 
 test('plugin discovery keeps bundled plugins builtin and workspace/user plugins user in temp dirs', async (t) => {

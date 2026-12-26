@@ -22,7 +22,7 @@ import {
   revealAnchorSnapshot,
   revealRowViewOffset,
   shouldSuppressAnchor,
-} from '../src/client/thread/transcript-anchor.ts';
+} from '../src/client/thread/transcript/anchor.ts';
 import {
   autoFollowForDistance,
   autoFollowOnScroll,

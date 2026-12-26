@@ -52,7 +52,7 @@ function makeWebTestAdapter() {
   });
 }
 
-test('web + CLI coexistence: in-process broker, HTTP routes, hooks, builtin skill, and worktree filter', async () => {
+test('web + CLI coexistence: in-process broker, HTTP routes, hooks, no host-shipped tools, and worktree filter', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-coord-web-'));
   const stateDir = join(dir, 'state');
 
@@ -123,9 +123,10 @@ test('web + CLI coexistence: in-process broker, HTTP routes, hooks, builtin skil
     const journalJson = (await journalRes.json()) as { events: Array<{ type: string }> };
     assert.ok(journalJson.events.some((e) => e.type === 'participant.spawned'));
 
-    // 4. Builtin dirijen-agent skill is registered
+    // 4. No built-in skill/MCP target is shipped for install anymore
     const targets = await builtinIntegrationTargets();
-    assert.ok(targets.some((t) => t.id === 'dirijen-agent-skill' && t.kind === 'skill'));
+    assert.deepEqual(targets, []);
+    assert.equal(server.integrations.size, 0);
 
     // 5. Ephemeral .ansambel/worktrees/ subworkspaces are filtered
     execFileSync('git', ['init', '-b', 'main'], { cwd: dir });

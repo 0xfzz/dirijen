@@ -1,7 +1,15 @@
 #!/usr/bin/env bun
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type CoordHost, type CoordService, startCoordHost } from '@dirijen/coordination';
+import {
+  type CoordHost,
+  type CoordService,
+  createSessionSurface,
+  type McpBridge,
+  type SessionSurface,
+  startCoordHost,
+  startMcpBridge,
+} from '@dirijen/coordination';
 import { defineExecAdapter } from '@dirijen/exec';
 import { APP_VERSION, CONTRACT_VERSION, type EnvRecord } from '@dirijen/platform/config';
 /**
@@ -32,6 +40,7 @@ import { resolveHarnessProviders } from './src/server/harness-registry.ts';
 import { defaultHarnessSources } from './src/server/harnesses/discovery.ts';
 import { type AdapterHarnessManager, createAdapterHarnessManager } from './src/server/harnesses/manager.ts';
 import { createDefaultHttpServerAdapter } from './src/server/http-server.ts';
+import { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { createNodeModuleResolver } from './src/server/module-resolver.ts';
 import { defaultPluginSources } from './src/server/plugins/discovery.ts';
@@ -52,6 +61,7 @@ import { openWebDatabase } from './src/server/state/sqlite-db.ts';
 import type { StaticFetchOptions } from './src/server/static.ts';
 import { createFetchWire } from './src/server/wire.ts';
 
+export { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts';
 export type { Running, StartOptions };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -115,6 +125,11 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   let harnessManager: AdapterHarnessManager | null = null;
   let coordService: CoordService | null = null;
   let coordHost: CoordHost | null = null;
+  let mcpBridge: McpBridge | null = null;
+  let sessionSurface: SessionSurface | null = null;
+  let activeWire: ReturnType<typeof createFetchWire> | null = null;
+  let activeServerHandle: { close(): Promise<void> } | null = null;
+  const mcpAvailability = new Map<string, boolean>();
   let unsubscribeCoordJournal: (() => void) | null = null;
 
   try {
@@ -180,6 +195,15 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         ? { historyLimit: opts.historyLimit, retain: opts.historyLimit }
         : {}),
       launchOverrides: (sessionId) => coordService?.launchOverrideForSession(sessionId),
+      sessionMcpServers: (session, adapter) => {
+        mcpAvailability.set(session.adapterId, adapter.capabilities.mcp === true);
+        return sessionSurface?.mcpServers(session, adapter);
+      },
+      sessionSkillPreload: (session) => sessionSurface?.skillPreload(session),
+      onSessionClosed: (sessionId) => {
+        mcpBridge?.revokeSession(sessionId);
+        pluginManager?.pruneSessionState(sessionId);
+      },
     });
 
     clientState = await createClientState(stateDir, undefined, webDb, { fs, now });
@@ -234,13 +258,54 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
                 metadataCache.clear();
                 nativeSearchCache.clear();
               }
+              if (dirijen !== null) {
+                void dirijen.adapters
+                  .list()
+                  .then((list) => {
+                    mcpAvailability.clear();
+                    for (const adapter of list) {
+                      mcpAvailability.set(adapter.id, adapter.capabilities.mcp === true);
+                    }
+                  })
+                  .catch(() => undefined);
+              }
             },
           })
         : null;
     await harnessManager?.start();
 
+    // Safe, idempotent upgrade cleanup: remove only verified Dirijen-owned
+    // legacy global skill/MCP copies; user-modified/unrelated entries stay.
+    try {
+      await runLegacyBuiltinCleanup({
+        fs,
+        env,
+        homeDir,
+        cwd,
+        adapters: dirijen.adapters,
+        ...(hostResources.skillsDir !== null ? { canonicalSkillsDir: hostResources.skillsDir } : {}),
+        onLog: (entry) => {
+          logBuffer.push({
+            source: 'web',
+            level: entry.level,
+            message: entry.message,
+            ...(entry.data !== undefined ? { data: entry.data } : {}),
+          });
+        },
+      });
+    } catch (error) {
+      logBuffer.push({
+        source: 'web',
+        level: 'warn',
+        message: `legacy builtin cleanup failed: ${errorMessage(error)}`,
+      });
+    }
+
     const serverVersion = APP_VERSION;
     const registeredAdapters = await dirijen.adapters.list();
+    for (const adapter of registeredAdapters) {
+      mcpAvailability.set(adapter.id, adapter.capabilities.mcp === true);
+    }
 
     pluginManager = await createPluginManager({
       db: webDb.db,
@@ -270,11 +335,62 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       stateDir,
       hooks,
       clientState,
+      deferReconcile: true,
       publish: (type, data) => pluginManager?.events.publish('coordination', type, data),
     });
     const activeCoordService = coordination.service;
     coordService = activeCoordService;
     unsubscribeCoordJournal = coordination.unsubscribe;
+
+    // Per-session MCP attachment: loopback bridge + memory-only surface. Tokens
+    // live only in host memory and the session's ephemeral launch spec; skill
+    // preload is injected by the runtime without persisting rendered text.
+    mcpBridge = await startMcpBridge({
+      service: activeCoordService,
+      pluginDispatch: pluginManager.agentToolDispatcher,
+      resolveSessionCwd: async (sessionId) => {
+        if (dirijen === null) return undefined;
+        try {
+          return (await dirijen.sessions.get(sessionId)).cwd;
+        } catch {
+          return undefined;
+        }
+      },
+      resolveSessionWorkspaceId: async (sessionId) => {
+        if (dirijen === null || clientState === null) return undefined;
+        try {
+          const session = await dirijen.sessions.get(sessionId);
+          return clientState.decorateSession(session).workspaceId;
+        } catch {
+          return undefined;
+        }
+      },
+      onError: (message) => {
+        logBuffer.push({ source: 'web', level: 'warn', message: `mcp bridge: ${message}` });
+      },
+    });
+    sessionSurface = createSessionSurface({
+      bridge: mcpBridge,
+      stateDir,
+      env,
+      service: activeCoordService,
+      activePlugins: async () => {
+        if (pluginManager === null) return [];
+        const guided = await pluginManager.agentToolDispatcher.guide({});
+        if (!guided.ok || !('plugins' in guided)) return [];
+        return guided.plugins.map((plugin) => {
+          const summary = plugin.summary ?? plugin.description;
+          return {
+            id: plugin.id,
+            displayName: plugin.displayName,
+            ...(summary !== undefined ? { summary } : {}),
+            tools: plugin.toolNames,
+            stateScopes: plugin.stateScopes,
+          };
+        });
+      },
+      mcpAvailable: (session) => mcpAvailability.get(session.adapterId) ?? false,
+    });
 
     const wire = createFetchWire({
       dirijen,
@@ -296,6 +412,10 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       metadataCache,
       nativeSearchCache,
       now,
+      onSessionTeardown: (sessionId) => {
+        mcpBridge?.revokeSession(sessionId);
+        pluginManager?.pruneSessionState(sessionId);
+      },
       staticOptions: opts.staticOptions ?? {
         fs,
         bun: (globalThis as { Bun?: StaticFetchOptions['bun'] }).Bun ?? null,
@@ -306,11 +426,13 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         ...(opts.extraModules ?? []),
       ],
     });
+    activeWire = wire;
 
     const httpServer = opts.httpServer ?? createDefaultHttpServerAdapter();
     const serverHandle = await httpServer.listen({ host, port }, (req, conn) =>
       wire.fetch(req, { remoteAddress: conn.remoteAddress, encrypted: conn.encrypted }),
     );
+    activeServerHandle = serverHandle;
     const actualPort = serverHandle.port;
     const url = serverHandle.url;
 
@@ -321,6 +443,9 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       webUrl: url,
       cwd,
     });
+    // Reconcile only after winning coord-host.lock so a conflicting web host
+    // never marks a live daemon's active participants failed.
+    await coordination.finalize();
 
     logBuffer.push({
       source: 'web',
@@ -362,6 +487,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       closing ??= (async () => {
         detachLogTap();
         unsubscribeCoordJournal?.();
+        await mcpBridge?.close();
         await coordHost?.close();
         await coordService?.close();
         await wire.dispose();
@@ -389,9 +515,13 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
   } catch (error) {
     detachLogTap();
     unsubscribeCoordJournal?.();
+    await mcpBridge?.close().catch(() => undefined);
     await coordHost?.close().catch(() => {});
     await coordService?.close().catch(() => {});
+    await activeWire?.dispose().catch(() => undefined);
     await pluginManager?.manager.shutdown().catch(() => {});
+    await harnessManager?.dispose().catch(() => undefined);
+    await activeServerHandle?.close().catch(() => undefined);
     await dirijen?.close().catch(() => {});
     await clientState?.close().catch(() => {});
     await auth?.close().catch(() => {});

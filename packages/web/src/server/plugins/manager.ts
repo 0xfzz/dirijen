@@ -17,10 +17,12 @@
 import { HOST_API_VERSION } from '@dirijen/web-sdk';
 import type { PluginHarnessProvider } from '@dirijen/web-sdk/server';
 import {
+  createAgentToolRegistry,
   createServerHookPipeline,
   PluginLifecycleManager,
   resolvePluginOrder,
 } from '@dirijen/web-sdk/server';
+import { createPluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch.ts';
 import { discoverPlugins } from './discovery.ts';
 import { createPluginEventBus } from './events.ts';
 import { createWebHostPorts } from './host-ports.ts';
@@ -82,7 +84,9 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     timeoutMs: pluginHookTimeoutMs,
   });
 
+  const pluginAgentTools = createAgentToolRegistry();
   let manager: PluginLifecycleManager;
+  let agentToolDispatcher: ReturnType<typeof createPluginAgentToolDispatcher> | null = null;
 
   const registerCleanup = (pluginId: string, dispose: () => void): (() => void) => {
     boot.assertActivationOpen(pluginId);
@@ -112,6 +116,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     registerCleanup,
     stagedRoutes,
     stagedMiddleware,
+    agentToolsRegistry: pluginAgentTools,
   });
 
   manager = new PluginLifecycleManager([...resolution.order, ...resolution.errors], {
@@ -121,9 +126,32 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     hostApiVersion: HOST_API_VERSION,
     safeMode: options.safeMode === true,
     onSettingsUpdated: pluginEvents.publishSettingsUpdated,
+    onActivationStart: (pluginId) => {
+      pluginAgentTools.beginGeneration(pluginId);
+    },
+    onDeactivation: (pluginId) => {
+      pluginAgentTools.endGeneration(pluginId);
+      agentToolDispatcher?.cancelPluginCalls(pluginId);
+    },
     log: (level, message, data) =>
       options.logBuffer.push({ level, source: 'web', message, ...(data ? { data } : {}) }),
   });
+
+  const dispatcher = createPluginAgentToolDispatcher({
+    registry: pluginAgentTools,
+    hooks,
+    logBuffer: options.logBuffer,
+    events: pluginEvents,
+    listPlugins: () => manager.list(),
+    getPluginManifest: (pluginId) => manager.manifestOf(pluginId),
+    getPluginSettings: (pluginId) => {
+      const settings = manager.settings(pluginId);
+      return settings.ok ? settings.value : {};
+    },
+    scopedDb: (pluginId) => createPluginScopedDb(options.db, pluginId),
+    defaultCwd: options.cwd,
+  });
+  agentToolDispatcher = dispatcher;
 
   await manager.boot();
 
@@ -137,7 +165,17 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     safeMode: options.safeMode === true,
     events: pluginEvents,
     cwd: options.cwd,
+    agentTools: pluginAgentTools,
+    agentToolDispatcher: dispatcher,
     scopedDb: (pluginId: string) => createPluginScopedDb(options.db, pluginId),
+    pruneSessionState: (sessionId: string): number => {
+      const normalized = sessionId.trim();
+      if (normalized === '') return 0;
+      const result = options.db
+        .prepare('DELETE FROM plugin_kv WHERE scope_key = ?')
+        .run(`session:${normalized}`);
+      return Number(result.changes);
+    },
     list: () => manager.list(),
     bootstrap: () => manager.activeClientPlugins(),
     mountOverrideRoutes(app) {

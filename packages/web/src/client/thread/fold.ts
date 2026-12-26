@@ -214,14 +214,6 @@ export function createFolder(seed: readonly Message[], ports: FolderPorts = {}):
     message.blocks.push(next);
   }
 
-  function hasMeaningfulInput(value: unknown): boolean {
-    if (value === undefined) return false;
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      return Object.keys(value).length > 0;
-    }
-    return true;
-  }
-
   function findToolBlock(id: string): Extract<Block, { type: 'tool_call' }> | undefined {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const candidate = messages[index];
@@ -343,7 +335,6 @@ export function createFolder(seed: readonly Message[], ports: FolderPorts = {}):
     findSubagentBlock,
     findTaskBlock,
     findToolBlock,
-    hasMeaningfulInput,
     mergeUsage,
     openCompaction,
     push,

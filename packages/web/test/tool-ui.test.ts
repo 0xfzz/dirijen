@@ -3,9 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Block, Message } from '@dirijen/web-sdk';
+import { createClientRuntime, type ToolRendererSpec } from '@dirijen/web-sdk/client';
+import { ClientRuntimeProvider } from '@dirijen/web-sdk/client/plugins/react';
 import { AnimatedCollapsibleContent, Collapsible, LiveAppear } from '@dirijen/web-sdk/ui';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DisplaySessionProvider } from '../src/client/display/target.tsx';
 import { MessageRow } from '../src/client/thread/transcript-message-row.tsx';
 import { summarizeActivityGroup } from '../src/client/thread/transcript-segments.ts';
 import { ToolMediaGallery } from '../src/client/transcript/tool-bodies/media-gallery.tsx';
@@ -307,4 +310,149 @@ test('motion primitives use shared token classes and stay static on initial open
   );
   assert.match(pluginTokens, /@keyframes ui-disclosure-open/);
   assert.match(pluginTokens, /@keyframes ui-live-enter/);
+});
+
+test('MCP and shell-fallback tool bodies always render structured input directly', () => {
+  const mcpBlock = toolBlock({
+    id: 'mcp_input_1',
+    name: 'call_mcp_tool',
+    status: 'ok',
+    activity: {
+      operation: 'mcp',
+      label: 'dirijen-recall / recall_view',
+      nativeName: 'call_mcp_tool',
+      subject: { type: 'text', text: 'ses_demo (full)' },
+      input: { sessionId: 'ses_demo', view: 'full' },
+      facts: [
+        { label: 'Server', value: 'dirijen-recall', mono: true },
+        { label: 'Tool', value: 'recall_view', mono: true },
+      ],
+      content: [{ type: 'text', text: 'result-body' }],
+    },
+  });
+  const mcpModel = resolveCanonicalToolModel(mcpBlock, 'ses_1');
+  const McpBody = mcpModel.presenter.body;
+  const mcpHtml = renderToStaticMarkup(h(McpBody, mcpModel.bodyProps));
+  assert.ok(mcpHtml.includes('Input'));
+  assert.ok(mcpHtml.includes('ses_demo'));
+  assert.ok(mcpHtml.includes('result-body'));
+  assert.ok(mcpHtml.includes('dirijen-recall'));
+
+  const shellFallback = toolBlock({
+    id: 'sh_fallback_1',
+    name: 'custom_exec',
+    status: 'ok',
+    activity: {
+      operation: 'shell',
+      nativeName: 'custom_exec',
+      input: { action: 'status', taskId: 'tsk_1' },
+      content: [{ type: 'text', text: 'ok' }],
+    },
+  });
+  const shellModel = resolveCanonicalToolModel(shellFallback, 'ses_1');
+  const ShellBody = shellModel.presenter.body;
+  const shellHtml = renderToStaticMarkup(h(ShellBody, shellModel.bodyProps));
+  assert.ok(shellHtml.includes('Input'));
+  assert.ok(shellHtml.includes('tsk_1'));
+});
+
+test('declarative ToolContent blocks render checklist, code, table, and markdown', () => {
+  const block = toolBlock({
+    id: 'decl_ui_1',
+    name: 'sql_plan',
+    status: 'ok',
+    activity: {
+      operation: 'other',
+      label: 'Custom Report',
+      nativeName: 'sql_plan',
+      content: [
+        {
+          type: 'checklist',
+          label: 'Steps',
+          items: [
+            { label: 'Plan', status: 'done' },
+            { label: 'Run', status: 'in_progress', detail: 'executing query' },
+          ],
+        },
+        { type: 'code', label: 'Query', language: 'sql', code: 'SELECT 1;' },
+        { type: 'table', label: 'Rows', columns: ['id', 'status'], rows: [['j1', 'ok']] },
+        { type: 'markdown', label: 'Notes', markdown: 'All checks **passed**.' },
+      ],
+    },
+  });
+  const model = resolveCanonicalToolModel(block, 'ses_1');
+  const Body = model.presenter.body;
+  const html = renderToStaticMarkup(h(Body, model.bodyProps));
+  assert.ok(html.includes('data-block="tool-content-checklist"'));
+  assert.ok(html.includes('1/2'));
+  assert.ok(html.includes('data-block="tool-content-code"'));
+  assert.ok(html.includes('SELECT'));
+  assert.ok(html.includes('1'));
+  assert.ok(html.includes('data-block="tool-content-table"'));
+  assert.ok(html.includes('j1'));
+  assert.ok(html.includes('data-block="tool-content-markdown"'));
+  assert.ok(html.includes('passed'));
+});
+
+test('plugin registerToolRenderer customizes body/card scoped by adapterId with clean fallback', () => {
+  const runtime = createClientRuntime();
+  try {
+    const spec: ToolRendererSpec = {
+      id: 'acme:custom-card',
+      adapterId: 'acme',
+      nativeName: 'widget',
+      mode: 'card',
+      renderCard: ({ activity }) => h('div', { 'data-custom-card': 'true' }, activity.label ?? 'custom'),
+    };
+    const dispose = runtime.toolRenderers.register(spec, { pluginId: 'acme-plugin' });
+    const block = toolBlock({
+      id: 'w1',
+      name: 'widget',
+      status: 'ok',
+      activity: { operation: 'other', label: 'Acme Widget', nativeName: 'widget' },
+    });
+    const matched = renderToStaticMarkup(
+      h(
+        ClientRuntimeProvider,
+        { runtime },
+        h(
+          DisplaySessionProvider,
+          { session: { id: 'ses_1', adapterId: 'acme' } as never },
+          h(ToolCallBlockView, { block }),
+        ),
+      ),
+    );
+    assert.ok(matched.includes('data-custom-card="true"'));
+    assert.ok(matched.includes('Acme Widget'));
+
+    const unmatched = renderToStaticMarkup(
+      h(
+        ClientRuntimeProvider,
+        { runtime },
+        h(
+          DisplaySessionProvider,
+          { session: { id: 'ses_2', adapterId: 'other-adapter' } as never },
+          h(ToolCallBlockView, { block }),
+        ),
+      ),
+    );
+    assert.equal(unmatched.includes('data-custom-card="true"'), false);
+    assert.ok(unmatched.includes('data-block="tool_call"'));
+
+    dispose();
+    const afterDispose = renderToStaticMarkup(
+      h(
+        ClientRuntimeProvider,
+        { runtime },
+        h(
+          DisplaySessionProvider,
+          { session: { id: 'ses_1', adapterId: 'acme' } as never },
+          h(ToolCallBlockView, { block }),
+        ),
+      ),
+    );
+    assert.equal(afterDispose.includes('data-custom-card="true"'), false);
+  } finally {
+    runtime.dispose();
+  }
 });

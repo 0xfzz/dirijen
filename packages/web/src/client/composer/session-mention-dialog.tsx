@@ -46,6 +46,97 @@ interface SessionMentionDialogProps {
   readonly onSelectSession: (reference: SessionPromptReference) => void;
 }
 
+type SessionSearchKeyAction = 'home' | 'end' | 'next' | 'prev' | 'select' | null;
+
+function sessionSearchKeyAction(key: string, count: number): SessionSearchKeyAction {
+  if (key === 'Enter') return 'select';
+  if (count === 0) return null;
+  if (key === 'Home') return 'home';
+  if (key === 'End') return 'end';
+  if (key === 'ArrowDown') return 'next';
+  if (key === 'ArrowUp') return 'prev';
+  return null;
+}
+
+function SessionMentionHitRow({
+  hit,
+  index,
+  active,
+  isActive,
+  onActivate,
+  onSelect,
+}: {
+  readonly hit: SessionSearchHit;
+  readonly index: number;
+  readonly active: boolean;
+  readonly isActive: boolean;
+  readonly onActivate: (index: number) => void;
+  readonly onSelect: (reference: SessionPromptReference) => void;
+}) {
+  const isNative = hit.sessionId.startsWith('native:');
+  const label = hit.title?.trim() || (isNative ? hit.nativeId?.trim() : undefined) || hit.sessionId;
+  const displayId = isNative ? (hit.nativeId ?? hit.sessionId) : hit.sessionId;
+  const subDetail = hit.snippets?.[0]?.excerpt.trim() || (hit.cwd ? shortPath(hit.cwd, 3) : '');
+  const age = formatRelativeTime(hit.updatedAt);
+  return (
+    <div>
+      <Button
+        id={`session-mention-option-${hit.sessionId}`}
+        type="button"
+        variant="ghost"
+        size="sm"
+        role="option"
+        aria-selected={active}
+        data-active={active ? 'true' : undefined}
+        data-ui="session-mention-option"
+        data-session-id={hit.sessionId}
+        onMouseMove={() => {
+          if (!active) onActivate(index);
+        }}
+        onClick={() => {
+          const reference = buildSessionPromptReference(hit);
+          if (reference !== null) onSelect(reference);
+        }}
+        className={cn(
+          'h-auto w-full items-center justify-between gap-2 rounded-none px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-accent/50',
+          active ? 'bg-accent/50' : '',
+        )}
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <HarnessGlyph adapterId={hit.adapterId} size={15} className="shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-ui-xs font-medium text-foreground">{label}</span>
+            <span className="block truncate type-identifier text-muted-foreground">
+              {displayId}
+              {subDetail !== '' ? ` · ${subDetail}` : ''}
+            </span>
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5">
+          <span className="flex shrink-0 items-center gap-1">
+            {isActive ? (
+              <Badge variant="outline" size="sm" className="shrink-0 text-primary">
+                Active
+              </Badge>
+            ) : null}
+            {isNative ? (
+              <Badge variant="outline" size="sm" className="shrink-0 text-muted-foreground">
+                native
+              </Badge>
+            ) : null}
+            {hit.adapterId !== '' ? (
+              <Badge variant="outline" size="sm" className="shrink-0">
+                {hit.adapterId}
+              </Badge>
+            ) : null}
+          </span>
+          {age !== '' ? <span className="text-ui-xs text-muted-foreground">{age}</span> : null}
+        </span>
+      </Button>
+    </div>
+  );
+}
+
 function nativeToHit(adapterId: string, item: AdapterNativeResponse[number]): SessionSearchHit {
   return {
     sessionId: `native:${adapterId}:${item.nativeId}`,
@@ -192,34 +283,34 @@ function SessionMentionPanel({
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Home' && displayedHits.length > 0) {
+    const count = displayedHits.length;
+    const action = sessionSearchKeyAction(event.key, count);
+    if (action === 'home') {
       event.preventDefault();
       setActiveIndex(0);
       return;
     }
-    if (event.key === 'End' && displayedHits.length > 0) {
+    if (action === 'end') {
       event.preventDefault();
-      setActiveIndex(displayedHits.length - 1);
+      setActiveIndex(count - 1);
       return;
     }
-    if (event.key === 'ArrowDown' && displayedHits.length > 0) {
+    if (action === 'next') {
       event.preventDefault();
-      setActiveIndex((prev) => Math.min(displayedHits.length - 1, prev + 1));
+      setActiveIndex((prev) => Math.min(count - 1, prev + 1));
       return;
     }
-    if (event.key === 'ArrowUp' && displayedHits.length > 0) {
+    if (action === 'prev') {
       event.preventDefault();
       setActiveIndex((prev) => Math.max(0, prev - 1));
       return;
     }
-    if (event.key === 'Enter') {
+    if (action === 'select') {
       const hit = displayedHits[activeIndex];
-      if (hit !== undefined) {
-        const reference = buildSessionPromptReference(hit);
-        if (reference !== null) {
-          event.preventDefault();
-          onSelect(reference);
-        }
+      const reference = hit === undefined ? null : buildSessionPromptReference(hit);
+      if (reference !== null) {
+        event.preventDefault();
+        onSelect(reference);
       }
     }
   };
@@ -273,77 +364,17 @@ function SessionMentionPanel({
             role="listbox"
             aria-label="Sessions to mention"
           >
-            {displayedHits.map((hit, index) => {
-              const isNative = hit.sessionId.startsWith('native:');
-              const label =
-                hit.title?.trim() || (isNative ? hit.nativeId?.trim() : undefined) || hit.sessionId;
-              const displayId = isNative ? (hit.nativeId ?? hit.sessionId) : hit.sessionId;
-              const subDetail = hit.snippets?.[0]?.excerpt.trim() || (hit.cwd ? shortPath(hit.cwd, 3) : '');
-              const age = formatRelativeTime(hit.updatedAt);
-              const isActive = activeSession !== undefined && hit.sessionId === activeSession.id;
-              const active = index === activeIndex;
-              return (
-                <div key={hit.sessionId}>
-                  <Button
-                    id={`session-mention-option-${hit.sessionId}`}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    role="option"
-                    aria-selected={active}
-                    data-active={active ? 'true' : undefined}
-                    data-ui="session-mention-option"
-                    data-session-id={hit.sessionId}
-                    onMouseMove={() => {
-                      if (!active) setActiveIndex(index);
-                    }}
-                    onClick={() => {
-                      const reference = buildSessionPromptReference(hit);
-                      if (reference !== null) onSelect(reference);
-                    }}
-                    className={cn(
-                      'h-auto w-full items-center justify-between gap-2 rounded-none px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-accent/50',
-                      active ? 'bg-accent/50' : '',
-                    )}
-                  >
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <HarnessGlyph
-                        adapterId={hit.adapterId}
-                        size={15}
-                        className="shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-ui-xs font-medium text-foreground">{label}</span>
-                        <span className="block truncate type-identifier text-muted-foreground">
-                          {displayId}
-                          {subDetail !== '' ? ` · ${subDetail}` : ''}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-0.5">
-                      <span className="flex shrink-0 items-center gap-1">
-                        {isActive ? (
-                          <Badge variant="outline" size="sm" className="shrink-0 text-primary">
-                            Active
-                          </Badge>
-                        ) : null}
-                        {isNative ? (
-                          <Badge variant="outline" size="sm" className="shrink-0 text-muted-foreground">
-                            native
-                          </Badge>
-                        ) : null}
-                        {hit.adapterId !== '' ? (
-                          <Badge variant="outline" size="sm" className="shrink-0">
-                            {hit.adapterId}
-                          </Badge>
-                        ) : null}
-                      </span>
-                      {age !== '' ? <span className="text-ui-xs text-muted-foreground">{age}</span> : null}
-                    </span>
-                  </Button>
-                </div>
-              );
-            })}
+            {displayedHits.map((hit, index) => (
+              <SessionMentionHitRow
+                key={hit.sessionId}
+                hit={hit}
+                index={index}
+                active={index === activeIndex}
+                isActive={activeSession !== undefined && hit.sessionId === activeSession.id}
+                onActivate={setActiveIndex}
+                onSelect={onSelect}
+              />
+            ))}
           </ListFrame>
         )}
       </div>

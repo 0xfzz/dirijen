@@ -73,14 +73,14 @@ test('block descriptors drive rendering, activity grouping, active state, and he
   assert.equal(blockDescriptorForType('future_block'), undefined);
 
   assert.equal(estimateBlockHeight({ type: 'text', text: 'a\nb' }), 48);
-  assert.equal(estimateBlockHeight({ type: 'thinking', text: '' }), 6);
+  assert.equal(estimateBlockHeight({ type: 'thinking', text: '' }), 32);
   assert.equal(estimateBlockHeight({ type: 'plan', steps: [{ title: 'a' }, { title: 'b' }] }), 76);
   assert.equal(estimateBlockHeight({ type: 'usage' }), 40);
   assert.equal(estimateBlockHeight({ type: 'compaction', status: 'completed' }), 40);
   assert.equal(estimateBlockHeight({ type: 'subagent', agentId: 'a1', status: 'running' }), 40);
   assert.equal(
     estimateBlockHeight({ type: 'tool_call', id: 't1', name: 'read', status: 'ok', output: 'x' }),
-    82,
+    36,
   );
   assert.equal(estimateBlockHeight({ type: 'diff', path: 'a.ts', unified: 'x' }), 90);
   assert.equal(estimateBlockHeight({ type: 'task', taskId: 'k1', status: 'running' }), 56);

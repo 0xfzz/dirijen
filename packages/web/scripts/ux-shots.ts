@@ -12,6 +12,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { STATE_DIR_NAME } from '@dirijen/platform/config';
 import { BrowserPage, findChromiumBinary } from '../test/e2e-browser.ts';
 import { boot, createTestSession } from '../test/helpers.ts';
 
@@ -30,7 +31,7 @@ const MATRIX: readonly MatrixCase[] = [
   { name: 'mobile-light', width: 390, height: 844, dark: false, coarse: true },
 ];
 
-const OUTPUT_DIR = join(import.meta.dirname, '..', '..', '.dirijen', 'ux-shots');
+const OUTPUT_DIR = join(import.meta.dirname, '..', '..', STATE_DIR_NAME, 'ux-shots');
 
 interface CheckIssue {
   readonly kind: 'dangling-aria' | 'hit-target' | 'hit-overlap' | 'hit-clip' | 'signal-budget';
@@ -142,6 +143,54 @@ const PAGE_CHECK = `(() => {
   return issues;
 })()`;
 
+async function captureView(
+  binary: string,
+  url: string,
+  view: MatrixCase,
+  checkOnly: boolean,
+  allIssues: Array<{ view: string; issue: CheckIssue }>,
+): Promise<void> {
+  const browser = await BrowserPage.launch(binary, { width: view.width, height: view.height });
+  try {
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-color-scheme', value: view.dark ? 'dark' : 'light' },
+        { name: 'pointer', value: view.coarse ? 'coarse' : 'fine' },
+        { name: 'hover', value: view.coarse ? 'none' : 'hover' },
+      ],
+    });
+    if (view.coarse) {
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    }
+    await browser.goto(url);
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-slot="button"]'))`),
+      { label: `app shell for ${view.name}` },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const expression = PAGE_CHECK.replace('__MIN_SIZE__', String(view.coarse ? 44 : 24)).replace(
+      '__COARSE__',
+      String(view.coarse),
+    );
+    const issues = await browser.evaluate<CheckIssue[]>(expression);
+    for (const issue of issues) allIssues.push({ view: view.name, issue });
+
+    if (!checkOnly) {
+      const shot = await browser.send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: false,
+      });
+      const data = shot['data'];
+      if (typeof data === 'string') {
+        await writeFile(join(OUTPUT_DIR, `${view.name}.png`), Buffer.from(data, 'base64'));
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
   const binary = findChromiumBinary();
@@ -161,45 +210,7 @@ async function main(): Promise<void> {
     const url = `${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`;
 
     for (const view of MATRIX) {
-      const browser = await BrowserPage.launch(binary, { width: view.width, height: view.height });
-      try {
-        await browser.send('Emulation.setEmulatedMedia', {
-          features: [
-            { name: 'prefers-color-scheme', value: view.dark ? 'dark' : 'light' },
-            { name: 'pointer', value: view.coarse ? 'coarse' : 'fine' },
-            { name: 'hover', value: view.coarse ? 'none' : 'hover' },
-          ],
-        });
-        if (view.coarse) {
-          await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-        }
-        await browser.goto(url);
-        await browser.waitFor(
-          () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-slot="button"]'))`),
-          { label: `app shell for ${view.name}` },
-        );
-        await new Promise((resolve) => setTimeout(resolve, 350));
-
-        const expression = PAGE_CHECK.replace('__MIN_SIZE__', String(view.coarse ? 44 : 24)).replace(
-          '__COARSE__',
-          String(view.coarse),
-        );
-        const issues = await browser.evaluate<CheckIssue[]>(expression);
-        for (const issue of issues) allIssues.push({ view: view.name, issue });
-
-        if (!checkOnly) {
-          const shot = await browser.send('Page.captureScreenshot', {
-            format: 'png',
-            captureBeyondViewport: false,
-          });
-          const data = shot['data'];
-          if (typeof data === 'string') {
-            await writeFile(join(OUTPUT_DIR, `${view.name}.png`), Buffer.from(data, 'base64'));
-          }
-        }
-      } finally {
-        await browser.close();
-      }
+      await captureView(binary, url, view, checkOnly, allIssues);
     }
   } finally {
     await booted.dispose();

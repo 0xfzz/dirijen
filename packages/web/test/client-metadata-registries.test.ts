@@ -40,19 +40,13 @@ import {
 import { openFileSignal, openGitDiffSignal } from '../src/client/lib/shell-signals.ts';
 import { panelSignalTargets, subscribePanelSignals } from '../src/client/panels/panel-signals.ts';
 import { defaultInspectorPanels } from '../src/client/panels/registry.tsx';
-import {
-  HARNESS_TOOL_KINDS,
-  harnessToolKindGroupLabel,
-  harnessToolKindLabel,
-  integrationStatusNeedsWork,
-  orderHarnessToolKinds,
-} from '../src/client/settings/harness-tool-kinds.ts';
 import { openSettings } from '../src/client/settings/settings-navigation.ts';
 
 test('settings section registry exposes ids and openSettings targets built-in or plugin sections', () => {
   assert.equal(DEFAULT_SETTINGS_SECTION_ID, SETTINGS_SECTION_IDS.general);
   assert.deepEqual(Object.values(SETTINGS_SECTION_IDS), [...BUILTIN_SETTINGS_SECTION_IDS]);
-  assert.equal(BUILTIN_SETTINGS_SECTIONS.length, 9);
+  assert.equal(BUILTIN_SETTINGS_SECTIONS.length, 8);
+  assert.equal(Object.keys(SETTINGS_SECTION_IDS).includes('tools'), false);
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.harnesses), 'self');
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.plugins), 'self');
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.general), 'overridable');
@@ -112,32 +106,6 @@ test('gallery registry drives tabs, counts, keywords, and All-tab harness search
   assert.equal(labels['templates'], 'Templates');
   assert.equal(labels['workspace'], `Workspace (${GALLERY_WORKSPACE_SECTIONS.length})`);
   assert.equal(gallerySectionById('workspace')?.keywords, WORKSPACE_KEYWORDS);
-});
-
-test('harness tool kind metadata drives labels, ordering, and the needs-work predicate', () => {
-  assert.deepEqual(
-    HARNESS_TOOL_KINDS.map((kind) => kind.id),
-    ['mcp', 'skill'],
-  );
-  assert.equal(harnessToolKindLabel('mcp'), 'MCP');
-  assert.equal(harnessToolKindLabel('skill'), 'Skill');
-  assert.equal(harnessToolKindGroupLabel('skill'), 'Skills');
-  assert.equal(harnessToolKindLabel('future-kind'), 'FUTURE-KIND');
-  assert.equal(harnessToolKindLabel(''), 'Other');
-  assert.deepEqual(orderHarnessToolKinds(['zeta', 'skill', 'alpha', 'mcp']), [
-    'mcp',
-    'skill',
-    'alpha',
-    'zeta',
-  ]);
-
-  const base = { id: 'tool', kind: 'skill', installed: true, supported: true } as const;
-  assert.equal(integrationStatusNeedsWork(undefined), false);
-  assert.equal(integrationStatusNeedsWork(base), false);
-  assert.equal(integrationStatusNeedsWork({ ...base, installed: false }), true);
-  assert.equal(integrationStatusNeedsWork({ ...base, upToDate: false }), true);
-  assert.equal(integrationStatusNeedsWork({ ...base, detail: 'needs config' }), true);
-  assert.equal(integrationStatusNeedsWork({ ...base, supported: false, installed: false }), false);
 });
 
 test('inspector panels declare signal targets as metadata and subscribe through the registry', () => {

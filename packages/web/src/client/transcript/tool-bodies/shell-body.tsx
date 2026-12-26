@@ -1,20 +1,34 @@
-import type { ToolFact } from '@dirijen/web-sdk';
+import { type ToolFact, isMeaningfulToolValue, isRecord } from '@dirijen/web-sdk';
 import { CopyButton } from '@dirijen/web-sdk/ui';
 import { isExitFact } from '../tool-descriptors.ts';
-import { ToolText } from './parts.tsx';
+import { ToolInputBlock, ToolParametersDisclosure, ToolText } from './parts.tsx';
 
 export interface ShellBodyProps {
   readonly command?: string | undefined;
   readonly cwd?: string | undefined;
+  readonly input?: unknown;
   readonly output: string | undefined;
   readonly streaming: boolean;
   readonly facts: readonly ToolFact[];
   readonly error?: string | undefined;
 }
 
-/** Shell call body: command block, tail-following streaming output, and facts. */
-export function ShellBody({ command, cwd, output, streaming, facts, error }: ShellBodyProps) {
+const SHELL_PRIMARY_KEYS = new Set(['command', 'cmd', 'CommandLine', 'Command', 'cwd']);
+
+function extraShellParams(input: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(input)) return undefined;
+  const extras: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (SHELL_PRIMARY_KEYS.has(key) || value === undefined) continue;
+    extras[key] = value;
+  }
+  return Object.keys(extras).length > 0 ? extras : undefined;
+}
+
+/** Shell call body: command block (or input fallback), streaming output, and facts. */
+export function ShellBody({ command, cwd, input, output, streaming, facts, error }: ShellBodyProps) {
   const extraFacts = facts.filter((fact) => fact !== undefined && !isExitFact(fact));
+  const extraParams = command !== undefined ? extraShellParams(input) : undefined;
   return (
     <div className="min-w-0 space-y-2.5" data-block="tool-body-shell">
       {command !== undefined ? (
@@ -31,6 +45,8 @@ export function ShellBody({ command, cwd, output, streaming, facts, error }: She
             {`$ ${command}`}
           </pre>
         </div>
+      ) : isMeaningfulToolValue(input, { emptyArrayIsMeaningful: true }) ? (
+        <ToolInputBlock value={input} label="Input" />
       ) : null}
       {output !== undefined && output !== '' ? (
         <ToolText
@@ -70,6 +86,7 @@ export function ShellBody({ command, cwd, output, streaming, facts, error }: She
           ))}
         </dl>
       ) : null}
+      {extraParams !== undefined ? <ToolParametersDisclosure value={extraParams} /> : null}
     </div>
   );
 }

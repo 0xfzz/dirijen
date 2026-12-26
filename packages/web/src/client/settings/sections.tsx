@@ -8,7 +8,6 @@ import {
   SlidersHorizontal,
   SquaresFour,
   UsersThree,
-  Wrench,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { HarnessesManagerContent } from '../harnesses/harnesses-manager-page.tsx';
@@ -26,7 +25,6 @@ import {
   RecallSettingsPane,
   SettingsSectionFrame,
   ShortcutsSettingsPane,
-  ToolsSettingsPane,
 } from './settings-panes.tsx';
 
 export type { BuiltinSettingsSectionId } from '../lib/settings-sections.ts';
@@ -56,10 +54,6 @@ const SECTION_CONTENT: Readonly<Record<BuiltinSettingsSectionId, SettingsSection
   [SETTINGS_SECTION_IDS.harnesses]: {
     icon: <SquaresFour size={15} aria-hidden="true" />,
     render: () => <HarnessesManagerContent embedded />,
-  },
-  [SETTINGS_SECTION_IDS.tools]: {
-    icon: <Wrench size={15} aria-hidden="true" />,
-    render: () => <ToolsSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.coordinationCatalog]: {
     icon: <UsersThree size={15} aria-hidden="true" />,

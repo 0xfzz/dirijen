@@ -213,6 +213,8 @@ export const sessionViewQuerySchema = v.object({
   query: v.optional(v.string()),
   q: v.optional(v.string()),
   lines: v.optional(v.string()),
+  contextLines: v.optional(v.string()),
+  cursor: v.optional(v.string()),
   maxChars: v.optional(v.string()),
   maxTokens: v.optional(v.string()),
 });

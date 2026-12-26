@@ -82,6 +82,6 @@ export function SelectionMentionPill({
         <X size={14} aria-hidden="true" />
       </IconButton>
     </div>,
-    resolvePortalContainer(portalTarget ?? null),
+    resolvePortalContainer(portalTarget ?? null) ?? document.body,
   );
 }

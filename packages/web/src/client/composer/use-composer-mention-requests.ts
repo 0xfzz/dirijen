@@ -1,7 +1,7 @@
 import type { PromptReference, Session } from '@dirijen/web-sdk';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { subscribeMentionRequests, takePendingMentionRequests } from '../lib/composer-mention.ts';
-import { findMentionPaletteMatch, insertMentionTrigger } from './mention-grammar.ts';
+import { findMentionPaletteMatch, insertMentionTrigger } from './mention/grammar.ts';
 import { buildAgentProfileReference, buildSessionAttachReference } from './mention-sources.ts';
 import type { PromptSurfaceHandle } from './prompt-editor.tsx';
 import type { ComposerClient } from './use-composer-controller.tsx';

@@ -28,7 +28,7 @@ export async function discoverPluginHarnessProviders(options: {
     if (options.safeMode === true && plugin.layer !== 'builtin') continue;
     const persisted = store.load(plugin.id);
     if (persisted?.enabled === false) continue;
-    const caps = grantedCapabilities(plugin, persisted?.grantedCaps);
+    const caps = grantedCapabilities(plugin);
     if (!caps.includes('harness:provider')) continue;
 
     try {

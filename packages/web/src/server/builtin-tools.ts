@@ -1,14 +1,16 @@
 /**
- * Built-in harness tool catalog offered from the web UI.
+ * Generic host integration catalog (portable skills and MCP servers).
  *
- * Each entry is a declarative tool contribution (a portable skill, an MCP
- * server, or a future harness integration kind). Adding a new Dirijen tool
- * only requires registering its target payload here; the HTTP routes, adapter
- * inspection/install contract, and Tools settings pane stay generic.
+ * Host-shipped tools are no longer installed into harness configs: Dirijen
+ * injects its built-in MCP surface and skills per session instead. The
+ * registry remains a generic, host-scoped extension seam for embedding hosts
+ * and plugins that explicitly register a `BuiltinToolContribution`; by default
+ * it exposes an empty catalog.
  *
- * Skill assets live under the resolved host resources directory (`skills/` in a
- * repository checkout or packaged install, `.agents/skills/` as a fallback, or
- * an injected `skillsDir`) — never at a monorepo-relative path.
+ * Skill assets, when a registered contribution needs them, live under the
+ * resolved host resources directory (`skills/` in a repository checkout or
+ * packaged install, or an injected `skillsDir`) — never at a monorepo-relative
+ * path or `.agents/skills/`.
  *
  * A host creates one `IntegrationRegistry` at its composition root. The
  * registry owns its contributions, captured host configuration (env/bin/fs),
@@ -22,7 +24,7 @@
  * inspection/install statuses.
  */
 
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { IntegrationKind, IntegrationTarget } from '@dirijen/protocol';
 import { TtlCoalescingCache } from './caches.ts';
@@ -81,75 +83,14 @@ export interface IntegrationRegistry {
   readonly size: number;
 }
 
-function loadSkillFile(
-  ctx: BuiltinToolLoadContext,
-  dir: string,
-  fileName: string,
-  missingMessage: string,
-): Promise<string> {
-  if (ctx.skillsDir === null) {
-    return Promise.reject(new Error(missingMessage));
-  }
-  return ctx.fs.readFile(join(ctx.skillsDir, dir, fileName), 'utf8').catch(() => {
-    throw new Error(missingMessage);
-  });
-}
-
 /**
- * Host-shipped tools. Keep each item self-contained so adding future skills or
- * MCP servers is one registry entry, never a UI or route branch.
+ * Host-shipped tools: intentionally empty.
+ *
+ * Legacy built-in skill and recall-MCP installs are gone (skills and the MCP
+ * surface are delivered per session; legacy global copies are cleaned up by
+ * `legacy-builtin-cleanup.ts`). Contributors must register explicitly.
  */
-export const BUILTIN_TOOL_CONTRIBUTIONS: readonly BuiltinToolContribution[] = [
-  {
-    id: 'dirijen-recall-skill',
-    kind: 'skill',
-    name: 'dirijen-recall',
-    title: 'Recall skill',
-    description: 'Optional explicit-invocation guidance for searching past sessions and expanding pointers.',
-    async load(ctx) {
-      const content = await loadSkillFile(
-        ctx,
-        'dirijen-recall',
-        'SKILL.md',
-        'built-in recall skill is unavailable',
-      );
-      return { skill: { content } };
-    },
-  },
-  {
-    id: 'dirijen-agent-skill',
-    kind: 'skill',
-    name: 'dirijen-agent',
-    title: 'Agent coordination skill',
-    description: 'Guidance for catalog-routed spawning, peer messaging, worktrees, and reporting.',
-    async load(ctx) {
-      const content = await loadSkillFile(
-        ctx,
-        'dirijen-agent',
-        'SKILL.md',
-        'built-in dirijen-agent skill is unavailable',
-      );
-      return { skill: { content } };
-    },
-  },
-  {
-    id: 'dirijen-recall-mcp',
-    kind: 'mcp',
-    name: 'dirijen-recall',
-    title: 'Recall MCP server',
-    description: 'Read-only stdio MCP server exposing recall search, view, and session tools.',
-    async load({ bin }) {
-      return {
-        mcp: {
-          name: 'dirijen-recall',
-          transport: 'stdio',
-          command: bin,
-          args: ['recall', 'mcp'],
-        },
-      };
-    },
-  },
-];
+export const BUILTIN_TOOL_CONTRIBUTIONS: readonly BuiltinToolContribution[] = [];
 
 async function resolveSkillsDir(options: BuiltinIntegrationOptions, fs: FileSystem): Promise<string | null> {
   if (options.skillsDir !== undefined) return resolve(options.skillsDir);
@@ -248,7 +189,7 @@ export function createIntegrationRegistry(options: IntegrationRegistryOptions = 
  * plugin contributions should create one registry and call `targets()`.
  */
 export function builtinIntegrationTargets(
-  options: BuiltinIntegrationOptions & { readonly registry?: IntegrationRegistry } = {},
+  options: IntegrationRegistryOptions & { readonly registry?: IntegrationRegistry } = {},
 ): Promise<IntegrationTarget[]> {
   if (options.registry !== undefined) return options.registry.targets();
   return createIntegrationRegistry(options).targets();

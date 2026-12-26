@@ -48,6 +48,11 @@ export function DisplaySessionProvider({
   return <DisplaySessionContext.Provider value={session}>{children}</DisplaySessionContext.Provider>;
 }
 
+/** Active session provided by the nearest `DisplaySessionProvider`, if any. */
+export function useDisplaySession(): Session | undefined {
+  return useContext(DisplaySessionContext);
+}
+
 /** The adapter in scope. Falls back to the runtime adapter, then the default chain. */
 export function useDisplayAdapter(): DisplayAdapter {
   const provider = useContext(DisplayAdapterContext);

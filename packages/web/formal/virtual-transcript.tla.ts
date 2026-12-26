@@ -47,7 +47,7 @@ import {
   planAnchorRestore,
   prependedCount,
   shouldSuppressAnchor,
-} from '../src/client/thread/transcript-anchor.ts';
+} from '../src/client/thread/transcript/anchor.ts';
 import {
   computeWindow,
   createVirtualTranscriptAdapter,

@@ -12,25 +12,26 @@
  * a TLC transition, which makes TLA-ts enumerate unbounded heap states; the
  * local registry mirrors the same priority/layer/seq winner rule.
  *
- * MODELED — mirrors the built-in integration registry in
+ * MODELED — mirrors the generic integration registry in
  * `packages/web/src/server/builtin-tools.ts` (`createIntegrationRegistry`):
- * three host-shipped contributions, skill paths resolved from an
- * injected/package-relative skills directory, skill file read failure
- * messages, MCP command/args and captured `DIRIJEN_BIN` default, payload
- * precedence, per-host coalescing cache keyed by captured config, explicit
- * invalidation, plugin `register`/dispose invalidating the cache, duplicate-id
- * rejection, and failure reset-on-retry. Direct import is blocked because
- * `builtin-tools.ts` imports the platform FS binding and `host-resources.ts`
- * evaluates `node:url.fileURLToPath`, which TLA-ts cannot run.
+ * the host-shipped contribution catalog is empty (legacy recall/agent skills
+ * and recall MCP install targets were removed), skills directories resolve
+ * from injected/package-relative host resources for explicitly registered
+ * contributions, MCP command/args and captured `DIRIJEN_BIN` default apply to
+ * contributions, payload precedence, per-host coalescing cache keyed by
+ * captured config, explicit invalidation, plugin `register`/dispose
+ * invalidating the cache, duplicate-id rejection, and failure reset-on-retry.
+ * Direct import is blocked because `builtin-tools.ts` imports the platform FS
+ * binding and `host-resources.ts` evaluates `node:url.fileURLToPath`, which
+ * TLA-ts cannot run.
  *
- * State: `lastCase` selects one of 29 formatter/builtin scenarios; `caseHolds`
+ * State: `lastCase` selects one of 27 formatter/builtin scenarios; `caseHolds`
  * records the evaluated result.
  * Bounds: fixed block fixtures per type; message roles user/assistant/tool,
  * subagent id present/absent; formatter priorities 0/10/20, layers
  * builtin/user, same id collisions; env bin absent/blank/custom; resolved
  * skillsDir null/present; contribution load success/failure; registry cache
- * none/success/failure; plugin register/dispose/duplicate; two isolated hosts;
- * 3 configured tools.
+ * none/success/failure; plugin register/dispose/duplicate; two isolated hosts.
  * Properties: each built-in formatter emits its exact Markdown shape (text,
  * thinking details wrapper, tool call status + optional input/output/result
  * JSON fences, diff change default edit + unified fence, task/subagent titles
@@ -41,16 +42,15 @@
  * renders unknown types via the JSON fallback; registering a formatter with
  * higher priority or higher layer rank or later sequence wins for the same id,
  * builtin default layer/priority/pluginId apply, and disposer removes only
- * that contribution; builtin catalog exposes exactly the recall skill, agent
- * skill and recall MCP entries with documented ids/names/titles/descriptions,
- * commands `bin` + `['recall','mcp']` stdio, `DIRIJEN_BIN` trim fallback to
- * `dirijen`, skill read failures throw their exact message, target loading
- * prefers skill payload over mcp when both exist, successful load caches the
- * promise so a second call does not reload, and a rejected load clears the
- * cache so the next call retries; registry hosts capture bin/skills config in
- * isolation, plugin `register` adds a contribution and invalidates the cache,
- * dispose removes it and invalidates again, duplicate ids throw, and explicit
- * invalidation reloads updated resources.
+ * that contribution; host-shipped builtin catalog is empty (no legacy recall
+ * skill, agent skill, or recall MCP entries), `DIRIJEN_BIN` trim fallback to
+ * `dirijen`, target loading prefers skill payload over mcp when both exist,
+ * successful load caches the promise so a second call does not reload, and a
+ * rejected load clears the cache so the next call retries; registry hosts
+ * capture bin/skills config in isolation, plugin `register` adds a
+ * contribution and invalidates the cache, dispose removes it and invalidates
+ * again, duplicate ids throw, and explicit invalidation reloads updated
+ * resources.
  * Exclusions: production locale-dependent id collation (shimmed to code-unit
  * order; formatter selection by id is order-independent), production registry
  * mutation in TLC states (modeled locally for four override/dispose scenarios),
@@ -81,9 +81,7 @@ type CaseId =
   | 'formatter_registry_later_seq_wins'
   | 'formatter_disposer_restores'
   | 'builtin_contributions_catalog'
-  | 'builtin_mcp_payload_bin'
   | 'builtin_env_bin_trim_fallback'
-  | 'builtin_skill_read_failure_messages'
   | 'builtin_payload_precedence'
   | 'builtin_cache_hit_no_reload'
   | 'builtin_cache_failure_resets_retry'
@@ -179,52 +177,7 @@ const renderModelRegistry = (registry: ReturnType<typeof makeModelRegistry>, id:
 
 // --- Builtin tools model ---------------------------------------------------
 
-interface BuiltinContribution {
-  readonly id: string;
-  readonly kind: 'skill' | 'mcp';
-  readonly name: string;
-  readonly title: string;
-  readonly description: string;
-  readonly load: (ctx: { readonly bin: string; readonly skillsDir?: string | null }) => Promise<{
-    skill?: { content: string };
-    mcp?: { name: string; transport: string; command: string; args: string[] };
-  }>;
-}
-
-const CONTRIBUTIONS: readonly BuiltinContribution[] = [
-  {
-    id: 'dirijen-recall-skill',
-    kind: 'skill',
-    name: 'dirijen-recall',
-    title: 'Recall skill',
-    description: 'Optional explicit-invocation guidance for searching past sessions and expanding pointers.',
-    load: async (ctx) => {
-      if (ctx.skillsDir === null) throw new Error('built-in recall skill is unavailable');
-      return { skill: { content: 'recall skill body' } };
-    },
-  },
-  {
-    id: 'dirijen-agent-skill',
-    kind: 'skill',
-    name: 'dirijen-agent',
-    title: 'Agent coordination skill',
-    description: 'Guidance for catalog-routed spawning, peer messaging, worktrees, and reporting.',
-    load: async (ctx) => {
-      if (ctx.skillsDir === null) throw new Error('built-in dirijen-agent skill is unavailable');
-      return { skill: { content: 'agent skill body' } };
-    },
-  },
-  {
-    id: 'dirijen-recall-mcp',
-    kind: 'mcp',
-    name: 'dirijen-recall',
-    title: 'Recall MCP server',
-    description: 'Read-only stdio MCP server exposing recall search, view, and session listing tools.',
-    load: async ({ bin }) => ({
-      mcp: { name: 'dirijen-recall', transport: 'stdio', command: bin, args: ['recall', 'mcp'] },
-    }),
-  },
-];
+const CONTRIBUTIONS: readonly { readonly id: string }[] = [];
 
 interface RegistryModel {
   readonly contributions: Map<string, { readonly id: string }>;
@@ -234,10 +187,12 @@ interface RegistryModel {
   readonly bin: string;
 }
 
-const makeRegistryModel = (config: { readonly bin: string; readonly skills: string }): RegistryModel => ({
-  contributions: new Map(
-    ['dirijen-recall-skill', 'dirijen-agent-skill', 'dirijen-recall-mcp'].map((id) => [id, { id }]),
-  ),
+const makeRegistryModel = (config: {
+  readonly bin: string;
+  readonly skills: string;
+  readonly ids?: readonly string[];
+}): RegistryModel => ({
+  contributions: new Map((config.ids ?? []).map((id) => [id, { id }])),
   skills: config.skills,
   cached: undefined,
   loads: 0,
@@ -504,50 +459,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     return custom === 'CUSTOM' && expired === '' && registry.entries.length === 0;
   }
   if (id === 'builtin_contributions_catalog') {
+    const ids = CONTRIBUTIONS.map((contribution) => contribution.id);
     return (
-      CONTRIBUTIONS.length === 3 &&
-      CONTRIBUTIONS[0]?.id === 'dirijen-recall-skill' &&
-      CONTRIBUTIONS[0]?.kind === 'skill' &&
-      CONTRIBUTIONS[1]?.id === 'dirijen-agent-skill' &&
-      CONTRIBUTIONS[2]?.id === 'dirijen-recall-mcp' &&
-      CONTRIBUTIONS[2]?.kind === 'mcp' &&
-      CONTRIBUTIONS.every((c) => c.title !== '' && c.description !== '' && c.name !== '')
-    );
-  }
-  if (id === 'builtin_mcp_payload_bin') {
-    const contribution = CONTRIBUTIONS[2];
-    if (contribution === undefined) return false;
-    const payload = await contribution.load({ bin: '/bin/dirijen', skillsDir: '/pkg/skills' });
-    return (
-      payload.mcp?.name === 'dirijen-recall' &&
-      payload.mcp.transport === 'stdio' &&
-      payload.mcp.command === '/bin/dirijen' &&
-      payload.mcp.args.join(',') === 'recall,mcp' &&
-      payload.skill === undefined
+      CONTRIBUTIONS.length === 0 &&
+      !ids.includes('dirijen-recall-skill') &&
+      !ids.includes('dirijen-agent-skill') &&
+      !ids.includes('dirijen-recall-mcp')
     );
   }
   if (id === 'builtin_env_bin_trim_fallback') {
     const pick = (raw: string | undefined): string => raw?.trim() || 'dirijen';
     return (
       pick(undefined) === 'dirijen' && pick('   ') === 'dirijen' && pick('  /usr/bin/x  ') === '/usr/bin/x'
-    );
-  }
-  if (id === 'builtin_skill_read_failure_messages') {
-    const throwFor = async (which: 'recall' | 'agent'): Promise<string> => {
-      const contribution = which === 'recall' ? CONTRIBUTIONS[0] : CONTRIBUTIONS[1];
-      if (contribution === undefined) return 'missing contribution';
-      try {
-        await contribution.load({ bin: 'dirijen', skillsDir: null });
-        return 'no error';
-      } catch (error) {
-        return error instanceof Error ? error.message : 'unknown error';
-      }
-    };
-    const recallError = await throwFor('recall');
-    const agentError = await throwFor('agent');
-    return (
-      recallError === 'built-in recall skill is unavailable' &&
-      agentError === 'built-in dirijen-agent skill is unavailable'
     );
   }
   if (id === 'builtin_payload_precedence') {
@@ -563,13 +486,21 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'builtin_cache_hit_no_reload') {
-    const registry = makeRegistryModel({ bin: '/bin/dirijen', skills: 'A' });
+    const registry = makeRegistryModel({
+      bin: '/bin/dirijen',
+      skills: 'A',
+      ids: ['plugin-a', 'plugin-b'],
+    });
     const [a, b] = await Promise.all([registryTargets(registry), registryTargets(registry)]);
     const c = await registryTargets(registry);
     return a === b && b === c && registry.loads === 1 && registry.cached !== undefined;
   }
   if (id === 'builtin_cache_failure_resets_retry') {
-    const registry = makeRegistryModel({ bin: '/bin/dirijen', skills: 'fail' });
+    const registry = makeRegistryModel({
+      bin: '/bin/dirijen',
+      skills: 'fail',
+      ids: ['plugin-a'],
+    });
     let failed = false;
     try {
       await registryTargets(registry);
@@ -579,14 +510,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (!failed || registry.cached !== undefined || registryLoads(registry) !== 1) return false;
     registry.skills = 'B';
     const recovered = await registryTargets(registry);
-    return (
-      recovered === '/bin/dirijen|B|dirijen-recall-skill,dirijen-agent-skill,dirijen-recall-mcp' &&
-      registryLoads(registry) === 2
-    );
+    return recovered === '/bin/dirijen|B|plugin-a' && registryLoads(registry) === 2;
   }
   if (id === 'builtin_registry_per_host_config') {
-    const hostA = makeRegistryModel({ bin: '/bin/a', skills: 'A' });
-    const hostB = makeRegistryModel({ bin: '/bin/b', skills: 'B' });
+    const hostA = makeRegistryModel({ bin: '/bin/a', skills: 'A', ids: ['plugin-a'] });
+    const hostB = makeRegistryModel({ bin: '/bin/b', skills: 'B', ids: ['plugin-a'] });
     const [a, b] = await Promise.all([registryTargets(hostA), registryTargets(hostB)]);
     const aAgain = await registryTargets(hostA);
     return (
@@ -612,15 +540,15 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     dispose();
     const after = await registryTargets(registry);
     return (
-      !before.includes('plugin-tool') &&
-      withPlugin.endsWith(',plugin-tool') &&
+      before.endsWith('|') &&
+      withPlugin.endsWith('|plugin-tool') &&
       duplicateRejected &&
-      !after.includes('plugin-tool') &&
+      after.endsWith('|') &&
       registry.loads === 3
     );
   }
   // builtin_registry_explicit_invalidation
-  const registry = makeRegistryModel({ bin: '/bin/a', skills: 'A' });
+  const registry = makeRegistryModel({ bin: '/bin/a', skills: 'A', ids: ['plugin-a'] });
   const first = await registryTargets(registry);
   registry.skills = 'A2';
   const cached = await registryTargets(registry);

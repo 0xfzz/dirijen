@@ -4,6 +4,7 @@
 
 import type { Dirijen } from '@dirijen/protocol';
 import type {
+  AgentToolRegistry,
   PluginHostPorts,
   PluginLifecycleManager,
   PluginScopedDb,
@@ -12,6 +13,7 @@ import type {
   SqlDatabase,
 } from '@dirijen/web-sdk/server';
 import type { Hono, MiddlewareHandler } from 'hono';
+import type { PluginAgentToolDispatcher } from '../../agent-tools/plugin-dispatch.ts';
 import type { AuthService } from '../../auth.ts';
 import type { ClientState } from '../../client-state.ts';
 import type { AdapterHarnessManager } from '../../harnesses/manager.ts';
@@ -76,7 +78,13 @@ export interface PluginManager {
   readonly events: PluginEventBus;
   /** Host working directory used to resolve relative local plugin installs. */
   readonly cwd: string;
+  /** Pure generation-stamped registry behind `ctx.agentTools`. */
+  readonly agentTools: AgentToolRegistry;
+  /** Host `plugin_guide` / `plugin_execute` dispatcher (safe to inject as bridge pluginDispatch). */
+  readonly agentToolDispatcher: PluginAgentToolDispatcher;
   scopedDb(pluginId: string): PluginScopedDb;
+  /** Delete every plugin's `plugin_kv` rows scoped to `session:<sessionId>`; returns removed row count. */
+  pruneSessionState(sessionId: string): number;
   list(): PluginSnapshot[];
   bootstrap(): PluginSnapshot[];
   /** Mount active `wire:override` plugin sub-apps ahead of host routes. */

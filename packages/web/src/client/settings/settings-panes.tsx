@@ -48,7 +48,6 @@ import {
   type PaneSwipeMode,
   savePaneSwipeMode,
 } from '../thread/pane-swipe-intent.ts';
-import { HarnessToolsPanel } from './harness-tools-panel.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export function SettingRow({
@@ -254,17 +253,6 @@ export function RecallSettingsPane() {
           <AlertDescription className="text-ui-xs text-destructive">{error}</AlertDescription>
         </Alert>
       ) : null}
-    </SettingsPaneTemplate>
-  );
-}
-
-export function ToolsSettingsPane() {
-  return (
-    <SettingsPaneTemplate
-      title="Tools"
-      description={`Install built-in ${APP_NAME} skills and MCP servers across every harness.`}
-    >
-      <HarnessToolsPanel />
     </SettingsPaneTemplate>
   );
 }

@@ -22,6 +22,18 @@ export interface ActiveAutocomplete<TItem> {
   handleKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => boolean;
 }
 
+function autocompleteNavIndex(key: string, currentIndex: number, length: number): number | null {
+  if (key === 'Home') return 0;
+  if (key === 'End') return length - 1;
+  if (key === 'ArrowDown') return (currentIndex + 1) % length;
+  if (key === 'ArrowUp') return (currentIndex - 1 + length) % length;
+  return null;
+}
+
+function isAutocompleteAcceptKey(key: string, shiftKey: boolean): boolean {
+  return key === 'Tab' || (key === 'Enter' && !shiftKey);
+}
+
 export function useProviderAutocomplete<TItem>(
   provider: CompletionProvider<TItem>,
   options: {
@@ -126,35 +138,23 @@ export function useProviderAutocomplete<TItem>(
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>): boolean => {
       if (!open || event.nativeEvent.isComposing) return false;
-      if (items.length > 0 && event.key === 'Home') {
-        event.preventDefault();
-        setActiveIndex(0);
-        return true;
-      }
-      if (items.length > 0 && event.key === 'End') {
-        event.preventDefault();
-        setActiveIndex(items.length - 1);
-        return true;
-      }
-      if (items.length > 0 && event.key === 'ArrowDown') {
-        event.preventDefault();
-        setActiveIndex((idx) => (idx + 1) % items.length);
-        return true;
-      }
-      if (items.length > 0 && event.key === 'ArrowUp') {
-        event.preventDefault();
-        setActiveIndex((idx) => (idx - 1 + items.length) % items.length);
-        return true;
-      }
-      if (items.length > 0 && (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey))) {
-        const picked = items[activeIndex];
-        if (
-          picked !== undefined &&
-          (provider.shouldAcceptTabOrEnter === undefined || provider.shouldAcceptTabOrEnter(picked, text))
-        ) {
+      if (items.length > 0) {
+        const nextIndex = autocompleteNavIndex(event.key, activeIndex, items.length);
+        if (nextIndex !== null) {
           event.preventDefault();
-          accept(picked);
+          setActiveIndex(nextIndex);
           return true;
+        }
+        if (isAutocompleteAcceptKey(event.key, event.shiftKey)) {
+          const picked = items[activeIndex];
+          if (
+            picked !== undefined &&
+            (provider.shouldAcceptTabOrEnter === undefined || provider.shouldAcceptTabOrEnter(picked, text))
+          ) {
+            event.preventDefault();
+            accept(picked);
+            return true;
+          }
         }
       }
       if (event.key === 'Escape') {

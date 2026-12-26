@@ -10,9 +10,8 @@
  *   2. Environment overrides (`DIRIJEN_HOST_RESOURCES` plus resource-specific
  *      directory variables).
  *   3. A `dirijen.host.json` manifest at the package root or an ancestor.
- *   4. Conventional resource directories (`plugins/`, `skills/` with
- *      `.agents/skills/` fallback, `adapters/`) and workspace package roots
- *      discovered from `package.json#workspaces`.
+ *   4. Conventional resource directories (`plugins/`, `skills/`, `adapters/`)
+ *      and workspace package roots discovered from `package.json#workspaces`.
  *
  * Callers never encode a monorepo-relative `../../` path or assume adapter
  * package names; a packaged/embedded host can inject every root explicitly.
@@ -258,8 +257,6 @@ async function discoverAtRoot(root: string, fs: FileSystem): Promise<DiscoveredR
     skillsDir = resolveFrom(root, manifest.skills);
   } else if (await looksLikeSkillsDir(join(root, 'skills'), fs)) {
     skillsDir = join(root, 'skills');
-  } else if (await looksLikeSkillsDir(join(root, '.agents', 'skills'), fs)) {
-    skillsDir = join(root, '.agents', 'skills');
   }
 
   let adapterDirs: string[] = [];

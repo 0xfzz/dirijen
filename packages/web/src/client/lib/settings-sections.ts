@@ -9,7 +9,6 @@ export const SETTINGS_SECTION_IDS = {
   general: 'general',
   appearance: 'appearance',
   harnesses: 'harnesses',
-  tools: 'tools',
   coordinationCatalog: 'coordination-catalog',
   policy: 'policy',
   recall: 'recall',
@@ -55,13 +54,6 @@ export const BUILTIN_SETTINGS_SECTIONS = [
     title: 'Harnesses',
     description: 'Installed and bring-your-own harnesses.',
     frame: 'self',
-  },
-  {
-    id: SETTINGS_SECTION_IDS.tools,
-    order: 35,
-    title: 'Tools',
-    description: 'Install skills and MCP servers across harnesses.',
-    frame: 'overridable',
   },
   {
     id: SETTINGS_SECTION_IDS.coordinationCatalog,

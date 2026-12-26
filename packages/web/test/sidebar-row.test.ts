@@ -221,8 +221,7 @@ test('WorkspaceGroupSection consumes its workspace tone tokens', () => {
   assert.match(html, /--workspace-tone-bg:\s*var\(--ws-2-bg\)/);
   assert.match(html, /--workspace-tone-border:\s*var\(--ws-2-border\)/);
   assert.match(html, /--workspace-tone-active:\s*var\(--ws-2-active\)/);
-  assert.match(html, /bg-\(--workspace-tone-bg\)/);
-  assert.match(html, /text-\(--workspace-tone-accent\)/);
+  assert.match(html, /bg-\(--workspace-tone-accent\)/);
 });
 
 function RegisteredRowButton({ id, label }: { readonly id: string; readonly label: string }) {

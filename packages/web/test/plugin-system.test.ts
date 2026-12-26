@@ -220,6 +220,7 @@ function testContext(db: SqlDatabase, pluginId: string): PluginServerContext {
     hooks: createServerHookPipeline(),
     harness: { providers: [], registerProvider: () => () => {} },
     promptReferences: { register: () => () => {} },
+    agentTools: { registerTool: () => () => {}, registerGuide: () => () => {} },
     services: {
       files: {
         listDirectory: async () => ({

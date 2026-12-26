@@ -155,6 +155,58 @@ export function FactRows({ facts }: { facts: readonly { label: string; value: st
   );
 }
 
+export function ToolInputBlock({
+  value,
+  label = 'Input',
+  maxLines = 24,
+  className,
+}: {
+  readonly value: unknown;
+  readonly label?: string | undefined;
+  readonly maxLines?: number | undefined;
+  readonly className?: string | undefined;
+}) {
+  const formatted = rawText(value);
+  if (formatted === '') return null;
+  return (
+    <ToolText
+      text={formatted}
+      label={label}
+      maxLines={maxLines}
+      maxHeightClass="max-h-64"
+      className={className}
+    />
+  );
+}
+
+export function ToolParametersDisclosure({
+  value,
+  label = 'Parameters',
+}: {
+  readonly value: unknown;
+  readonly label?: string | undefined;
+}) {
+  const formatted = rawText(value);
+  if (formatted === '') return null;
+  return (
+    <Collapsible data-block="tool-parameters" className="min-w-0">
+      <CollapsibleTrigger className="group/params inline-flex items-center gap-1 rounded px-1 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
+        <CaretRight
+          size={11}
+          className="transition-transform group-data-[state=open]/params:rotate-90"
+          aria-hidden="true"
+        />
+        {label}
+      </CollapsibleTrigger>
+      <AnimatedCollapsibleContent>
+        <div className="pt-1.5">
+          <ToolText text={formatted} label={label} maxLines={20} maxHeightClass="max-h-56" />
+        </div>
+      </AnimatedCollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function RawDisclosure({
   input,
   result,

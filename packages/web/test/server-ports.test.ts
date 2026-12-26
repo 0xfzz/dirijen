@@ -81,7 +81,48 @@ const okExec = (stdout = ''): GitExecResult => ({
   truncated: false,
 });
 
+function testContributions() {
+  const skill = (id: string, name: string, dir: string) => ({
+    id,
+    kind: 'skill' as const,
+    name,
+    title: name,
+    description: `Custom ${name}`,
+    async load(ctx: { readonly skillsDir: string | null; readonly fs: FileSystem }) {
+      if (ctx.skillsDir === null) throw new Error('custom skill unavailable');
+      try {
+        const content = await ctx.fs.readFile(`${ctx.skillsDir}/${dir}/SKILL.md`, 'utf8');
+        return { skill: { content } };
+      } catch {
+        throw new Error('custom skill unavailable');
+      }
+    },
+  });
+  const mcp = {
+    id: 'test-recall-mcp',
+    kind: 'mcp' as const,
+    name: 'dirijen-recall',
+    title: 'Recall MCP server',
+    description: 'Custom recall MCP server',
+    async load({ bin }: { readonly bin: string }) {
+      return {
+        mcp: { name: 'dirijen-recall', transport: 'stdio' as const, command: bin, args: ['recall', 'mcp'] },
+      };
+    },
+  };
+  return [
+    skill('test-recall-skill', 'dirijen-recall', 'dirijen-recall'),
+    skill('test-agent-skill', 'dirijen-agent', 'dirijen-agent'),
+    mcp,
+  ];
+}
+
 test('IntegrationRegistry captures host config per host, coalesces cache, and supports plugin registration/invalidation', async () => {
+  assert.equal(createIntegrationRegistry({ env: { DIRIJEN_BIN: '/bin/default' }, fs: fakeFs() }).size, 0);
+  assert.deepEqual(
+    await createIntegrationRegistry({ env: { DIRIJEN_BIN: '/bin/default' }, fs: fakeFs() }).targets(),
+    [],
+  );
   const files: Record<string, string> = {
     '/skills-a/dirijen-recall/SKILL.md': 'recall A',
     '/skills-a/dirijen-agent/SKILL.md': 'agent A',
@@ -112,31 +153,33 @@ test('IntegrationRegistry captures host config per host, coalesces cache, and su
     env: { DIRIJEN_BIN: '/bin/a' },
     fs: fsA,
     now: () => 0,
+    contributions: testContributions(),
   });
   const registryB = createIntegrationRegistry({
     skillsDir: '/skills-b',
     env: { DIRIJEN_BIN: '/bin/b' },
     fs: fsB,
     now: () => 0,
+    contributions: testContributions(),
   });
 
   const [a1, a2] = await Promise.all([registryA.targets(), registryA.targets()]);
   assert.equal(a1, a2, 'concurrent calls share the per-host cached promise');
   assert.equal(readsA, 2, 'one load reads both skill files once');
-  assert.equal(a1.find((t) => t.id === 'dirijen-recall-skill')?.skill?.content, 'recall A');
-  assert.equal(a1.find((t) => t.id === 'dirijen-recall-mcp')?.mcp?.command, '/bin/a');
+  assert.equal(a1.find((t) => t.id === 'test-recall-skill')?.skill?.content, 'recall A');
+  assert.equal(a1.find((t) => t.id === 'test-recall-mcp')?.mcp?.command, '/bin/a');
   assert.equal(readsB, 0, 'loading host A never touches host B state');
 
   const bTargets = await registryB.targets();
   assert.equal(readsB, 2);
-  assert.equal(bTargets.find((t) => t.id === 'dirijen-recall-skill')?.skill?.content, 'recall B');
-  assert.equal(bTargets.find((t) => t.id === 'dirijen-recall-mcp')?.mcp?.command, '/bin/b');
+  assert.equal(bTargets.find((t) => t.id === 'test-recall-skill')?.skill?.content, 'recall B');
+  assert.equal(bTargets.find((t) => t.id === 'test-recall-mcp')?.mcp?.command, '/bin/b');
 
   // Explicit invalidation re-reads host config/resources on the next call.
   files['/skills-a/dirijen-recall/SKILL.md'] = 'recall A2';
   registryA.invalidate();
   const refreshed = await registryA.targets();
-  assert.equal(refreshed.find((t) => t.id === 'dirijen-recall-skill')?.skill?.content, 'recall A2');
+  assert.equal(refreshed.find((t) => t.id === 'test-recall-skill')?.skill?.content, 'recall A2');
   assert.ok(readsA > 2);
 
   // Plugin registration seam: visible on that host, cache invalidated, removed on dispose.
@@ -170,7 +213,7 @@ test('IntegrationRegistry captures host config per host, coalesces cache, and su
   assert.throws(
     () =>
       registryA.register({
-        id: 'dirijen-recall-skill',
+        id: 'test-recall-skill',
         kind: 'skill',
         name: 'dup',
         title: 'Dup',
@@ -197,11 +240,12 @@ test('IntegrationRegistry captures host config per host, coalesces cache, and su
     skillsDir: '/skills-a',
     env: { DIRIJEN_BIN: '/bin/flaky' },
     fs: flakyFs,
+    contributions: testContributions(),
   });
-  await assert.rejects(() => flaky.targets(), /built-in recall skill is unavailable/);
+  await assert.rejects(() => flaky.targets(), /custom skill unavailable/);
   failReads = false;
   const recovered = await flaky.targets();
-  assert.ok(recovered.some((t) => t.id === 'dirijen-recall-skill'));
+  assert.ok(recovered.some((t) => t.id === 'test-recall-skill'));
 });
 
 test('createStaticFetch serves through an injected filesystem port', async () => {

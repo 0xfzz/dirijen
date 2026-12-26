@@ -20,6 +20,30 @@ function parseLineRange(raw: string | undefined): { start: number; end: number }
   return { start, end };
 }
 
+function buildViewRequestOptions(
+  q: {
+    readonly view?: string | undefined;
+    readonly grep?: string | undefined;
+    readonly query?: string | undefined;
+    readonly q?: string | undefined;
+  },
+  lines: { start: number; end: number } | undefined,
+  contextLines: number | undefined,
+  cursor: string | undefined,
+  maxTokens: number | undefined,
+): Record<string, unknown> {
+  const query = q.query !== undefined && q.query !== '' ? q.query : q.q;
+  return {
+    ...(q.view !== undefined ? { view: q.view } : {}),
+    ...(q.grep !== undefined && q.grep !== '' ? { grep: q.grep } : {}),
+    ...(query !== undefined && query !== '' ? { query } : {}),
+    ...(lines !== undefined ? { lines } : {}),
+    ...(contextLines !== undefined ? { contextLines } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+  };
+}
+
 export const recallRoutes: WireModule = {
   name: 'recall',
   register(app, { dirijen, clientState, hooks }) {
@@ -27,16 +51,11 @@ export const recallRoutes: WireModule = {
       const id = c.req.param('id');
       const q = parseQuery(c, sessionViewQuerySchema);
       const lines = parseLineRange(q.lines);
+      const contextLines = parseOptionalIntQuery(q.contextLines, 'contextLines');
+      const cursor = q.cursor !== undefined && q.cursor.trim() !== '' ? q.cursor.trim() : undefined;
       const maxTokens = parseOptionalIntQuery(q.maxTokens, 'maxTokens');
       const maxChars = parseOptionalIntQuery(q.maxChars, 'maxChars');
-      const opts = {
-        ...(q.view !== undefined ? { view: q.view } : {}),
-        ...(q.grep !== undefined && q.grep !== '' ? { grep: q.grep } : {}),
-        ...(q.query !== undefined && q.query !== '' ? { query: q.query } : {}),
-        ...(q.q !== undefined && q.q !== '' && q.query === undefined ? { query: q.q } : {}),
-        ...(lines !== undefined ? { lines } : {}),
-        ...(maxTokens !== undefined ? { maxTokens } : {}),
-      };
+      const opts = buildViewRequestOptions(q, lines, contextLines, cursor, maxTokens);
       const before = await runBeforeHook(
         hooks,
         'sessions.beforeView',

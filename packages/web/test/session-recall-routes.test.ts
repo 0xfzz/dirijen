@@ -522,6 +522,17 @@ test('recall v2 routes — view, preview, pointer, config, rebuild and hooks', a
     },
   ]);
 
+  const paged = await harness.app.request(
+    '/api/sessions/ses_source/view?view=full&lines=2-4&contextLines=1&cursor=chunk%3A2',
+  );
+  assert.equal(paged.status, 200);
+  assert.deepEqual(harness.calls.view[1], {
+    id: 'ses_source',
+    opts: { view: 'full', lines: { start: 2, end: 4 }, contextLines: 1, cursor: 'chunk:2' },
+  });
+  const badContext = await harness.app.request('/api/sessions/ses_source/view?view=full&contextLines=-1');
+  assert.equal(badContext.status, 400);
+
   const preview = await harness.app.request(
     '/api/sessions/ses_source/recall/preview',
     post({ text: 'auth token refresh', scope: 'cwd', maxSessions: 2, maxTokens: 400 }),

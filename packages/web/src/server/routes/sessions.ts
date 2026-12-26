@@ -355,6 +355,7 @@ export const sessionRoutes: WireModule = {
       );
       await dirijen.sessions.delete(id);
       await clientState.onDeleted(id);
+      services.onSessionTeardown?.(id);
       await runAfterHook(hooks, 'session.afterDelete', { sessionId: id });
       return c.body(null, 204);
     });
@@ -369,6 +370,7 @@ export const sessionRoutes: WireModule = {
       );
       await dirijen.sessions.close(id);
       await clientState.onDeleted(id);
+      services.onSessionTeardown?.(id);
       await runAfterHook(hooks, 'session.afterDelete', { sessionId: id, reason: 'close' });
       return c.body(null, 204);
     });

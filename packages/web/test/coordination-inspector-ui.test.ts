@@ -33,6 +33,11 @@ import {
   participantStateMeta,
 } from '../src/client/coordination/registry.ts';
 import { RunView } from '../src/client/coordination/run-view.tsx';
+
+function renderWithProviders(node: React.ReactNode): string {
+  return renderToStaticMarkup(React.createElement(TooltipProvider, null, node));
+}
+
 import { StateView } from '../src/client/coordination/state-view.tsx';
 import type { CoordinationRunHook } from '../src/client/coordination/use-coordination-run.ts';
 import {
@@ -264,7 +269,7 @@ test('roster tree, message card, inbox, activity, and workspace section render h
     createdAt: 3,
   });
   const pending = question({ from: 'agent:p_blocked' });
-  const treeHtml = renderToStaticMarkup(
+  const treeHtml = renderWithProviders(
     React.createElement(ParticipantTree, {
       participants: [root, queued, blocked],
       messages: [pending],
@@ -281,7 +286,7 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   assert.match(treeHtml, /standard/);
   assert.match(treeHtml, /Isolated worktree/);
 
-  const cardHtml = renderToStaticMarkup(
+  const cardHtml = renderWithProviders(
     React.createElement(CoordMessageCard, {
       message: pending,
       byAddress: new Map([
@@ -295,7 +300,7 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   assert.match(cardHtml, /Which database should I target\?/);
   assert.match(cardHtml, /Postgres/);
 
-  const inboxHtml = renderToStaticMarkup(
+  const inboxHtml = renderWithProviders(
     React.createElement(InboxView, {
       messages: [pending],
       participants: [root, blocked],
@@ -307,7 +312,7 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   assert.match(inboxHtml, /Replies unblock agents live/);
   assert.match(inboxHtml, /Which database should I target\?/);
 
-  const activityHtml = renderToStaticMarkup(
+  const activityHtml = renderWithProviders(
     React.createElement(ActivityView, {
       events: [
         {
@@ -336,7 +341,7 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   assert.match(activityHtml, /backend/);
   assert.match(activityHtml, /All/);
 
-  const workspaceHtml = renderToStaticMarkup(
+  const workspaceHtml = renderWithProviders(
     React.createElement(WorkspaceSection, {
       participant: child(),
       workspace: WORKSPACE,
@@ -575,7 +580,7 @@ test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup>
 
   assert.equal(parseCoordinationWakeup('worker say hello'), null);
 
-  const html = renderToStaticMarkup(
+  const html = renderWithProviders(
     React.createElement(CoordinationWakeupNotice, {
       messageId: 'msg_wakeup_1',
       wakeup: parsedXml,
@@ -588,7 +593,7 @@ test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup>
 });
 
 test('user MessageRow renders coordination target chips inside the message bubble', () => {
-  const html = renderToStaticMarkup(
+  const html = renderWithProviders(
     React.createElement(
       TooltipProvider,
       null,
@@ -653,7 +658,7 @@ test('Wave 4 inspector UI: all 23 core events formatted, StateView, channel inbo
     meta: { pass: 1 },
   });
 
-  const stateHtml = renderToStaticMarkup(
+  const stateHtml = renderWithProviders(
     React.createElement(StateView, {
       rootId: ROOT,
       entries: [
@@ -681,7 +686,7 @@ test('Wave 4 inspector UI: all 23 core events formatted, StateView, channel inbo
   );
   assert.doesNotMatch(stateHtml, /Compare-And-Swap|blackboard|CAS/);
 
-  const channelInboxHtml = renderToStaticMarkup(
+  const channelInboxHtml = renderWithProviders(
     React.createElement(InboxView, {
       messages: [
         {
@@ -708,7 +713,7 @@ test('Wave 4 inspector UI: all 23 core events formatted, StateView, channel inbo
   assert.doesNotMatch(channelInboxHtml, /Post to #/);
 
   await withDom(async () => {
-    const treeQueuedHtml = renderToStaticMarkup(
+    const treeQueuedHtml = renderWithProviders(
       React.createElement(
         TooltipProvider,
         null,
@@ -723,7 +728,7 @@ test('Wave 4 inspector UI: all 23 core events formatted, StateView, channel inbo
     );
     assert.match(treeQueuedHtml, /Waiting on 1/);
 
-    const detailHtml = renderToStaticMarkup(
+    const detailHtml = renderWithProviders(
       React.createElement(
         TooltipProvider,
         null,
@@ -851,7 +856,7 @@ test('RunView renders compact run metadata and keeps loaded roster on refresh er
     participants: [root, worker],
     selfParticipant: root,
   };
-  const html = renderToStaticMarkup(
+  const html = renderWithProviders(
     React.createElement(RunView, {
       run: runHook(base),
       sessionId: 'ses_origin',
@@ -866,7 +871,7 @@ test('RunView renders compact run metadata and keeps loaded roster on refresh er
   assert.doesNotMatch(html, /Run: p_root/);
   assert.doesNotMatch(html, /Folder: \/workspace/);
 
-  const errorHtml = renderToStaticMarkup(
+  const errorHtml = renderWithProviders(
     React.createElement(RunView, {
       run: runHook({ ...base, error: 'network hiccup' }),
       sessionId: 'ses_origin',
@@ -909,14 +914,18 @@ test('StateView reloadLatestForEdit picks up fresh version and value after a CAS
     try {
       await act(async () => {
         rootReact.render(
-          React.createElement(StateView, {
-            rootId: ROOT,
-            entries: [initial],
-            participants: [root],
-            onPut,
-            onDelete: async () => true,
-            onRefresh: async () => [refreshed],
-          }),
+          React.createElement(
+            TooltipProvider,
+            null,
+            React.createElement(StateView, {
+              rootId: ROOT,
+              entries: [initial],
+              participants: [root],
+              onPut,
+              onDelete: async () => true,
+              onRefresh: async () => [refreshed],
+            }),
+          ),
         );
       });
       assert.equal((host.textContent ?? '').match(/council\.ballot/g)?.length, 1);

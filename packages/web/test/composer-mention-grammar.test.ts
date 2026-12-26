@@ -20,7 +20,7 @@ import {
   insertMentionTrigger,
   parseMentionTokenAt,
   replaceMentionRange,
-} from '../src/client/composer/mention-grammar.ts';
+} from '../src/client/composer/mention/grammar.ts';
 import { BUILTIN_MENTION_SOURCES } from '../src/client/composer/mention-sources.ts';
 
 const SESSION = {

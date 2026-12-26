@@ -191,8 +191,13 @@ test('a BYO harness is discovered, decorated, configurable, usable, and removabl
     });
     assert.equal(prompted.status, 202, JSON.stringify(prompted.body));
     assert.equal(prompted.body.accepted, true);
-    const firstText = (await json<Messages>(`${server.url}/api/sessions/${sessionId}/messages`)).body;
-    assert.match(textOf(firstText), /binary=byo-agent/);
+    let firstText: Messages | null = null;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      firstText = (await json<Messages>(`${server.url}/api/sessions/${sessionId}/messages`)).body;
+      if (textOf(firstText).includes('binary=byo-agent')) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.match(textOf(firstText ?? []), /binary=byo-agent/);
 
     // 5. Settings are collected, persisted, and re-instantiated live.
     const updated = await json<{ adapter: Record<string, any> }>(`${server.url}/api/adapters/byo/settings`, {

@@ -254,7 +254,7 @@ export function SelectionMentionAction() {
         clearAriaLabel="Dismiss selection mention"
         floating
       />,
-      resolvePortalContainer(target.owner),
+      resolvePortalContainer(target.owner) ?? document.body,
     );
   }
 

@@ -17,7 +17,7 @@ import {
   revealAnchorSnapshot,
   revealRowViewOffset,
   shouldSuppressAnchor,
-} from './transcript-anchor.ts';
+} from './transcript/anchor.ts';
 import { FALLBACK_VIEWPORT_HEIGHT_PX } from './transcript-view-types.ts';
 import type { TranscriptViewportStore } from './transcript-viewport-store.ts';
 import type { VirtualWindow } from './virtual-transcript.ts';

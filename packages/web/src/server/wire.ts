@@ -82,6 +82,8 @@ export interface WireDeps {
   readonly staticOptions?: StaticFetchOptions;
   /** Injectable clock for startedAt/cache defaults. */
   readonly now?: () => number;
+  /** Host teardown hook for session-scoped resources (MCP bridge tokens, plugin session KV). */
+  readonly onSessionTeardown?: (sessionId: string) => void;
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -208,6 +210,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     git,
     metadataCache,
     nativeSearchCache,
+    ...(deps.onSessionTeardown !== undefined ? { onSessionTeardown: deps.onSessionTeardown } : {}),
   };
 
   const app = new Hono();

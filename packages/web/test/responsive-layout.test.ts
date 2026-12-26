@@ -619,6 +619,10 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     // Open Inspector -> Files on phone-320, view source file, ensure gutter isn't bloated & touch mention visible
     await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
     await browser.waitFor(() =>
+      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="inspector-switcher"]'))`),
+    );
+    await browser.clickSelector('[data-ui="inspector-switcher"]');
+    await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
       ),
@@ -718,7 +722,13 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       mobile: false,
     });
     await new Promise((r) => setTimeout(r, 100));
-    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="git"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="git"]'))`,
+      ),
+    );
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="git"]');
     await browser.waitFor(() =>
       browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="git-panel"]'))`),
     );

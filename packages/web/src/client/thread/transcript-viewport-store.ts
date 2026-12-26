@@ -9,7 +9,7 @@
  */
 import { createObservableStore, type Message, type ObservableStore } from '@dirijen/web-sdk';
 import type { RunningBackgroundTask } from './running-tasks.ts';
-import type { PrependRevealRequest, ScrollAnchorSnapshot } from './transcript-anchor.ts';
+import type { PrependRevealRequest, ScrollAnchorSnapshot } from './transcript/anchor.ts';
 import { pinnedForDistance } from './transcript-scroll-policy.ts';
 import { FALLBACK_VIEWPORT_HEIGHT_PX, VIRTUALIZE_MESSAGE_THRESHOLD } from './transcript-view-types.ts';
 import {

@@ -1,18 +1,20 @@
 import type { Block, ToolOperation } from '@dirijen/web-sdk';
+import { getDefaultClientRuntime, type ToolRendererSpec } from '@dirijen/web-sdk/client';
+import { useOptionalClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import {
   AnimatedCollapsibleContent,
   Badge,
   CollapsibleTrigger,
   LiveAppear,
+  PluginErrorBoundary,
   StatusBadge,
   StatusGlyph,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, Check, Image as ImageIcon } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { DisplayTarget } from '../display/target.tsx';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DisplayTarget, useDisplaySession } from '../display/target.tsx';
 import { DiffStats } from './code-highlight.tsx';
-import { LegacyToolBody, useLegacyToolModel } from './legacy-tool-presenter.tsx';
 import { toolStatus } from './status.ts';
 import { exitCodeBadgeVariant } from './tool-descriptors.ts';
 import {
@@ -45,6 +47,101 @@ interface ToolCardShellProps {
   readonly autoOpenFailed?: boolean | undefined;
   readonly hasNonZeroExit?: boolean | undefined;
   readonly children?: ReactNode;
+}
+
+interface ToolCardTriggerProps {
+  readonly block: ToolCallBlock;
+  readonly status: ReturnType<typeof toolStatus>;
+  readonly action: string;
+  readonly target?: string | undefined;
+  readonly targetTitle?: string | undefined;
+  readonly icon: ReactNode;
+  readonly metrics?: ReactNode;
+  readonly hasBody: boolean;
+  readonly showAsCard: boolean;
+  readonly isRunning: boolean;
+  readonly isFailed: boolean;
+  readonly hasNonZeroExit: boolean;
+  readonly statusChanged: boolean;
+}
+
+function ToolCardTrigger({
+  block,
+  status,
+  action,
+  target,
+  targetTitle,
+  icon,
+  metrics,
+  hasBody,
+  showAsCard,
+  isRunning,
+  isFailed,
+  hasNonZeroExit,
+  statusChanged,
+}: ToolCardTriggerProps) {
+  return (
+    <CollapsibleTrigger
+      disabled={!hasBody}
+      className={cn(
+        'group/trig relative flex w-full items-center gap-2 overflow-hidden text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
+        showAsCard
+          ? 'px-3 py-2'
+          : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
+        hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
+      )}
+    >
+      {isRunning ? (
+        <span aria-hidden="true" className="ui-progress-sheen pointer-events-none absolute inset-0" />
+      ) : null}
+      <span
+        key={block.status}
+        className={cn('relative inline-flex shrink-0 items-center', statusChanged && 'ui-status-swap')}
+      >
+        <StatusGlyph
+          tone={status.tone}
+          pulse={isRunning}
+          {...(block.status === 'ok' ? { icon: <Check size={13} aria-hidden="true" /> } : undefined)}
+        />
+      </span>
+      {icon}
+      <span
+        className={cn(
+          'text-ui-sm font-medium',
+          showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
+          target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
+        )}
+      >
+        {action}
+      </span>
+      {target !== undefined ? (
+        <span
+          className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
+          title={targetTitle ?? target}
+        >
+          {target}
+        </span>
+      ) : null}
+      {metrics}
+      {block.status !== 'ok' && !(isFailed && hasNonZeroExit) ? (
+        <StatusBadge tone={status.tone} size="sm" pulse={isRunning} showGlyph={false} className="shrink-0">
+          {status.label}
+        </StatusBadge>
+      ) : null}
+      {hasBody ? (
+        <CaretRight
+          size={12}
+          className={cn(
+            'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
+            showAsCard
+              ? 'touch-or-compact:opacity-60'
+              : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
+          )}
+          aria-hidden="true"
+        />
+      ) : null}
+    </CollapsibleTrigger>
+  );
 }
 
 /**
@@ -100,72 +197,21 @@ function ToolCardShell({
         data-tool-card={showAsCard ? 'true' : 'false'}
         defaultOpen={shouldAutoOpen}
       >
-        <CollapsibleTrigger
-          disabled={!hasBody}
-          className={cn(
-            'group/trig relative flex w-full items-center gap-2 overflow-hidden text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
-            showAsCard
-              ? 'px-3 py-2'
-              : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
-            hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
-          )}
-        >
-          {isRunning ? (
-            <span aria-hidden="true" className="ui-progress-sheen pointer-events-none absolute inset-0" />
-          ) : null}
-          <span
-            key={block.status}
-            className={cn('relative inline-flex shrink-0 items-center', statusChanged && 'ui-status-swap')}
-          >
-            <StatusGlyph
-              tone={status.tone}
-              pulse={isRunning}
-              {...(block.status === 'ok' ? { icon: <Check size={13} aria-hidden="true" /> } : undefined)}
-            />
-          </span>
-          {icon}
-          <span
-            className={cn(
-              'text-ui-sm font-medium',
-              showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
-              target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
-            )}
-          >
-            {action}
-          </span>
-          {target !== undefined ? (
-            <span
-              className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
-              title={targetTitle ?? target}
-            >
-              {target}
-            </span>
-          ) : null}
-          {metrics}
-          {block.status !== 'ok' && !(isFailed && hasNonZeroExit) ? (
-            <StatusBadge
-              tone={status.tone}
-              size="sm"
-              pulse={isRunning}
-              showGlyph={false}
-              className="shrink-0"
-            >
-              {status.label}
-            </StatusBadge>
-          ) : null}
-          {hasBody ? (
-            <CaretRight
-              size={12}
-              className={cn(
-                'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
-                showAsCard
-                  ? 'touch-or-compact:opacity-60'
-                  : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
-              )}
-              aria-hidden="true"
-            />
-          ) : null}
-        </CollapsibleTrigger>
+        <ToolCardTrigger
+          block={block}
+          status={status}
+          action={action}
+          target={target}
+          targetTitle={targetTitle}
+          icon={icon}
+          metrics={metrics}
+          hasBody={hasBody}
+          showAsCard={showAsCard}
+          isRunning={isRunning}
+          isFailed={isFailed}
+          hasNonZeroExit={hasNonZeroExit}
+          statusChanged={statusChanged}
+        />
         {hasBody ? (
           <AnimatedCollapsibleContent>
             <div className="border-t border-border p-2.5">{children}</div>
@@ -201,6 +247,37 @@ function CanonicalMetrics({ model }: { model: CanonicalToolModel }) {
   );
 }
 
+function useToolRenderer(
+  block: ToolCallBlock,
+  model: CanonicalToolModel,
+  sessionId: string | undefined,
+): {
+  readonly spec: ToolRendererSpec | undefined;
+  readonly adapterId: string | undefined;
+  readonly session: ReturnType<typeof useDisplaySession>;
+} {
+  const session = useDisplaySession();
+  const runtime = useOptionalClientRuntime() ?? getDefaultClientRuntime();
+  const toolRenderers = runtime.toolRenderers;
+  const version = useSyncExternalStore(
+    toolRenderers.subscribe,
+    toolRenderers.getSnapshot,
+    toolRenderers.getSnapshot,
+  );
+  const adapterId = session?.adapterId;
+  const spec = useMemo(() => {
+    void version;
+    return toolRenderers.resolve({
+      adapterId,
+      block,
+      activity: model.activity,
+      session,
+      sessionId,
+    });
+  }, [toolRenderers, version, adapterId, block, model.activity, session, sessionId]);
+  return { spec, adapterId, session };
+}
+
 function CanonicalToolCallView({
   block,
   sessionId,
@@ -213,10 +290,11 @@ function CanonicalToolCallView({
   autoOpenFailed?: boolean | undefined;
 }) {
   const model = useMemo(() => resolveCanonicalToolModel(block, sessionId), [block, sessionId]);
-  if (model === undefined) return null;
+  const { spec, adapterId, session } = useToolRenderer(block, model, sessionId);
   const Body = model.presenter.body;
   const hasNonZeroExit = model.exitCode !== undefined && model.exitCode !== '0';
-  return (
+
+  const defaultCard = (
     <ToolCardShell
       block={block}
       operation={model.operation}
@@ -235,59 +313,77 @@ function CanonicalToolCallView({
       <Body {...model.bodyProps} />
     </ToolCardShell>
   );
-}
 
-function LegacyToolCallView({
-  block,
-  linkedDiffs,
-  live,
-  autoOpenFailed,
-}: {
-  block: ToolCallBlock;
-  linkedDiffs?: readonly DiffBlock[] | undefined;
-  live?: boolean | undefined;
-  autoOpenFailed?: boolean | undefined;
-}) {
-  const model = useLegacyToolModel(block, linkedDiffs);
-  const operation =
-    model.legacyWriteMode === 'write'
-      ? 'write'
-      : model.legacyWriteMode === 'edit' || model.legacyWriteMode === 'diff'
-        ? 'edit'
-        : model.operation;
-  const hasStats = model.totalStats.added > 0 || model.totalStats.removed > 0;
-  return (
-    <ToolCardShell
-      block={block}
-      operation={operation}
-      action={model.action}
-      target={model.target}
-      targetTitle={model.primaryChange?.path ?? model.target}
-      icon={<OperationIcon operation={operation} />}
-      metrics={
-        model.fileChanges.length > 0 || hasStats ? (
-          <DiffStats added={model.totalStats.added} removed={model.totalStats.removed} />
-        ) : null
-      }
-      hasBody={model.hasBody}
-      showAsCard={model.showAsCard}
-      dataFileTool={model.isFileChange ? (model.primaryChange?.mode ?? 'edit') : undefined}
-      live={live}
-      autoOpenFailed={autoOpenFailed}
-    >
-      <LegacyToolBody block={block} model={model} />
-    </ToolCardShell>
-  );
+  if (spec?.mode === 'card') {
+    const CustomCard = spec.renderCard;
+    return (
+      <PluginErrorBoundary pluginId={spec.id} fallback={defaultCard}>
+        <CustomCard
+          adapterId={adapterId}
+          block={block}
+          activity={model.activity}
+          session={session}
+          sessionId={sessionId}
+          live={live ?? true}
+          autoOpenFailed={autoOpenFailed ?? true}
+          DefaultCard={() => defaultCard}
+        />
+      </PluginErrorBoundary>
+    );
+  }
+
+  if (spec?.mode === 'body') {
+    const CustomBody = spec.renderBody;
+    const headerOverride = spec.describeHeader?.({
+      adapterId,
+      block,
+      activity: model.activity,
+      session,
+      sessionId,
+    });
+    const defaultBody = <Body {...model.bodyProps} />;
+    return (
+      <ToolCardShell
+        block={block}
+        operation={model.operation}
+        action={headerOverride?.action ?? model.action}
+        target={headerOverride?.target ?? model.target}
+        targetTitle={headerOverride?.targetTitle ?? model.targetTitle}
+        icon={headerOverride?.icon ?? <OperationIcon operation={model.operation} />}
+        metrics={headerOverride?.metrics ?? <CanonicalMetrics model={model} />}
+        hasBody={headerOverride?.hasBody ?? true}
+        showAsCard={headerOverride?.showAsCard ?? (model.hasChanges || block.status === 'failed')}
+        dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
+        live={live}
+        autoOpenFailed={autoOpenFailed}
+        hasNonZeroExit={hasNonZeroExit}
+      >
+        <PluginErrorBoundary pluginId={spec.id} fallback={defaultBody}>
+          <CustomBody
+            adapterId={adapterId}
+            block={block}
+            activity={model.activity}
+            session={session}
+            sessionId={sessionId}
+            live={live ?? true}
+            DefaultBody={() => defaultBody}
+          />
+        </PluginErrorBoundary>
+      </ToolCardShell>
+    );
+  }
+
+  return defaultCard;
 }
 
 /**
- * ONE card for one tool call. Canonical events render through the harness-
- * neutral presenter registry; old persisted logs/third-party adapters fall
- * back to the legacy presenter only when `block.activity` is absent.
+ * ONE card for one tool call. Every tool call renders through the unified
+ * canonical presenter (which runs `finalizeToolBlockActivity` defensively),
+ * while plugins can still wrap/replace it via `<DisplayTarget>` or
+ * `sdk.transcript.registerToolRenderer`.
  */
 export function ToolCallBlockView({
   block,
-  linkedDiffs,
   sessionId,
   live = true,
   autoOpenFailed = true,
@@ -309,21 +405,12 @@ export function ToolCallBlockView({
         context: { compact: false, ...(sessionId !== undefined ? { sessionId } : {}) },
       }}
       fallback={
-        block.activity !== undefined ? (
-          <CanonicalToolCallView
-            block={block}
-            sessionId={sessionId}
-            live={live}
-            autoOpenFailed={autoOpenFailed}
-          />
-        ) : (
-          <LegacyToolCallView
-            block={block}
-            linkedDiffs={linkedDiffs}
-            live={live}
-            autoOpenFailed={autoOpenFailed}
-          />
-        )
+        <CanonicalToolCallView
+          block={block}
+          sessionId={sessionId}
+          live={live}
+          autoOpenFailed={autoOpenFailed}
+        />
       }
     />
   );

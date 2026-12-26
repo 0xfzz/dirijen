@@ -119,7 +119,10 @@ test('Wave 3 web server: runs CRUD + close, P10 state CAS, channel send, recipe 
   const getRunSnap = await b.call(`/api/coordination/runs/${rootId}`);
   assert.equal(getRunSnap.status, 200);
   assert.equal(getRunSnap.body.run?.id, rootId);
-  assert.deepEqual(getRunSnap.body.stateEntries, []);
+  assert.equal(getRunSnap.body.stateEntries.length, 1);
+  assert.equal(getRunSnap.body.stateEntries[0].key, `recipe:${rootId}:meta`);
+  assert.equal(getRunSnap.body.stateEntries[0].value.recipe, 'council');
+  assert.equal(getRunSnap.body.stateEntries[0].value.phase, 'setup');
 
   const patchRun = await b.call(`/api/coordination/runs/${rootId}`, {
     method: 'PATCH',
@@ -270,7 +273,7 @@ test('Wave 3 readonly ports & workspace diff/dryRun/cancel hooks', async (t) => 
 
   assert.equal((await readonlyState.coordination.runs()).length, 1);
   assert.equal((await readonlyState.coordination.getRun(run.id))?.id, run.id);
-  assert.equal((await readonlyState.coordination.stateEntries(run.id)).length, 1);
+  assert.equal((await readonlyState.coordination.stateEntries(run.id)).length, 2);
   assert.equal((await readonlyState.coordination.channelMessages(run.id, 'workers')).length, 1);
 
   await service.catalog.upsert({

@@ -7,16 +7,18 @@
  * `legacy-tool-presenter.tsx` and are only used when `activity` is absent.
  */
 
-import type {
-  ToolActivity,
-  ToolContent,
-  ToolFact,
-  ToolFileChange,
-  ToolMediaRef,
-  ToolOperation,
-  ToolSubject,
+import {
+  finalizeToolBlockActivity,
+  formatMcpToolName,
+  isMeaningfulToolValue,
+  type ToolActivity,
+  type ToolContent,
+  type ToolFact,
+  type ToolFileChange,
+  type ToolMediaRef,
+  type ToolOperation,
+  type ToolSubject,
 } from '@dirijen/web-sdk';
-import { formatMcpToolName, isMcpToolName } from '@dirijen/web-sdk';
 import { shortPath } from '@dirijen/web-sdk/ui/format';
 import {
   ArrowsLeftRight,
@@ -281,12 +283,9 @@ export function dedupeToolError(
 export function resolveCanonicalToolModel(
   block: ToolCallBlock,
   sessionId?: string,
-): CanonicalToolModel | undefined {
-  const activity = block.activity;
-  if (activity === undefined) return undefined;
-  const rawIdentity = (activity.nativeName ?? block.name ?? '').trim();
-  const operation: ToolOperation =
-    activity.operation === 'other' && isMcpToolName(rawIdentity) ? 'mcp' : activity.operation;
+): CanonicalToolModel {
+  const activity = finalizeToolBlockActivity(block);
+  const operation: ToolOperation = activity.operation;
   const presenter = resolveToolOperationPresenter(operation);
   const changes = collectChanges(activity);
   const facts = activity.facts ?? [];
@@ -318,12 +317,23 @@ export function resolveCanonicalToolModel(
     path !== undefined &&
     sessionId !== undefined &&
     workspaceImageUrl(sessionId, path) !== undefined;
+  const activityInput = activity.input ?? block.input;
+  const hasInput = isMeaningfulToolValue(activityInput, { emptyArrayIsMeaningful: true });
+  const hasDeclarative = content.some(
+    (item) =>
+      item.type === 'markdown' ||
+      item.type === 'code' ||
+      item.type === 'checklist' ||
+      item.type === 'table',
+  );
   const rawAvailable =
     (operation === 'mcp' || operation === 'other') &&
-    (block.input !== undefined || block.result !== undefined || (block.output ?? '') !== '');
+    (hasInput || block.result !== undefined || (block.output ?? '') !== '');
   const hasChanges = changes.length > 0;
   const hasBody =
     hasChanges ||
+    hasDeclarative ||
+    hasInput ||
     texts.length > 0 ||
     media.length > 0 ||
     imageFallback ||
@@ -344,6 +354,7 @@ export function resolveCanonicalToolModel(
     status: block.status,
     error,
     input: block.input,
+    activityInput,
     result: block.result,
     output,
   };

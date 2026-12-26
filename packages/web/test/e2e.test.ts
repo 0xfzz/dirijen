@@ -1169,7 +1169,13 @@ test('browser e2e: line-selection mention on extensionless file keeps typing ord
   try {
     const session = await createTestSession(booted, { adapterId: 'demo', cwd: projectDir });
     await browser.goto(`${booted.server.url}/?session=${encodeURIComponent(session.body.id)}`);
-    await browser.clickSelector('button[aria-label="Workspace files"]');
+    await browser.clickSelector('button[aria-label="Show inspector"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
+      ),
+    );
+    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(
       () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="files-browser"]'))`),
       { label: 'Files browser opens' },
@@ -1410,46 +1416,26 @@ test('browser e2e: MCP gear panel & Details inspector show live status, errors, 
       assert.ok(open, 'session-details panel opened');
     };
     await openDetailsPanel();
-    // The MCP inventory starts folded to its summary row in the gear panel:
-    // expand it before reading the servers.
-    await browser.clickSelector('button[aria-label="Toggle MCP servers list"]');
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
           `(() => {
              const text = document.querySelector('[data-ui="composer-details-panel"]')?.innerText ?? '';
-             return text.includes('tracker') && text.includes('Configured');
+             return (
+               text.includes('MCP servers') &&
+               text.includes('View in Session inspector') &&
+               text.includes('Approval mode') &&
+               text.includes('Quota usage')
+             );
            })()`,
         ),
-      { label: 'Session-details panel lists tracker with Configured badge' },
-    );
-    // Compact rows keep the target behind the row's own expander.
-    await browser.clickSelector('button[aria-label="Toggle details for tracker"]');
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="composer-details-panel"]')?.innerText.includes('run.sh') ?? false`,
-        ),
-      { label: 'Expanded tracker row shows its target' },
+      { label: 'Session-details panel links MCP inventory to Session inspector' },
     );
     await browser.pressKey('Escape');
 
-    // 2. Submitting a turn streams runtime MCP status + errors + tools to both details panel and Details panel.
+    // 2. Submitting a turn streams runtime MCP status + errors + tools into the Details inspector.
     await browser.fillSelector('[aria-label="Prompt"]', 'check live mcp');
     await browser.clickSelector('button[aria-label="Send prompt"]');
-
-    await openDetailsPanel();
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `(() => {
-             const text = document.querySelector('[data-ui="composer-details-panel"]')?.innerText ?? '';
-             return text.includes('Needs auth') && text.includes('Failed') && text.includes('connect ECONNREFUSED');
-           })()`,
-        ),
-      { label: 'Session-details panel shows failed + needs_auth servers' },
-    );
-    await browser.pressKey('Escape');
 
     await browser.clickSelector('button[aria-label="Show inspector"]');
     await browser.waitFor(
@@ -1579,18 +1565,15 @@ test('browser e2e: popovers, dropdown menus, and selects stay clamped inside com
     await browser.waitFor(
       () =>
         browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="composer-status-panel"] [data-ui="composer-details-mcp"] [data-ui="mcp-servers-list"]') !== null`,
+          `(() => {
+             const panel = document.querySelector('[data-ui="composer-status-panel"]');
+             const mcp = panel?.querySelector('[data-ui="composer-details-mcp"]')?.innerText ?? '';
+             return Boolean(panel) && mcp.includes('MCP servers') && mcp.includes('View in Session inspector');
+           })()`,
         ),
-      { label: 'Compact status panel hosts session details and MCP list' },
+      { label: 'Compact status panel hosts session details and MCP entry point' },
     );
-    // MCP starts folded in the status panel: unfold it, then unfold a server.
-    await browser.clickSelector('button[aria-label="Toggle MCP servers list"]');
-    await browser.clickSelector('button[aria-label*="Toggle details for"]');
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`document.querySelector('[data-slot="collapsible-content"]') !== null`),
-      { label: 'MCP tool badges expanded inside bottom popover' },
-    );
-    await assertInsideViewport('[data-slot="popover-content"]', 'Expanded composer status PopoverContent');
+    await assertInsideViewport('[data-slot="popover-content"]', 'Composer status PopoverContent');
     await browser.pressKey('Escape');
 
     // 3. Composer model Popover stays clamped when 16 models load dynamically.
@@ -2572,7 +2555,11 @@ test('browser e2e: context meter updates every turn even when a report omits the
     [
       `const argv = process.argv.slice(2);`,
       `const val = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };`,
-      `const prompt = val('--prompt') ?? '';`,
+      `const rawPrompt = val('--prompt') ?? '';`,
+      `const prompt = rawPrompt`,
+      `  .replace(/<dirijen_skills\\b[^>]*>[\\s\\S]*?<\\/dirijen_skills>/g, '')`,
+      `  .replace(/<dirijen_skill\\b[^>]*>[\\s\\S]*?<\\/dirijen_skill>/g, '')`,
+      `  .trim();`,
       `const tokens = prompt === 'first' ? 44_000 : 122_000;`,
       `const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');`,
       `out({ type: 'system', subtype: 'init', session_id: 'native-1', cwd: process.cwd() });`,

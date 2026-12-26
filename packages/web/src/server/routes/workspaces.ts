@@ -120,6 +120,7 @@ export const workspaceRoutes: WireModule = {
         } catch {
           /* session already removed in core */
         }
+        services.onSessionTeardown?.(sessionId);
         await clientState.onDeleted(sessionId);
         await runAfterHook(hooks, 'session.afterDelete', { sessionId });
       }

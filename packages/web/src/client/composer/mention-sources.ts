@@ -28,10 +28,10 @@ import {
   type SessionSearchHit,
   sessionToSessionSearchHit,
 } from './completion-logic.ts';
-import { directoryMentionToken, fileMentionToken, type MentionMatch } from './mention-grammar.ts';
+import { directoryMentionToken, fileMentionToken, type MentionMatch } from './mention/grammar.ts';
 
-export type { MentionMatch, MentionPrefix } from './mention-grammar.ts';
-export { findMentionPaletteMatch } from './mention-grammar.ts';
+export type { MentionMatch, MentionPrefix } from './mention/grammar.ts';
+export { findMentionPaletteMatch } from './mention/grammar.ts';
 
 export type MentionGroupId = 'agents' | 'sessions' | 'files' | 'recall-sessions' | 'plugins';
 

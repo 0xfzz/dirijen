@@ -1,0 +1,19 @@
+{
+  "id": "example-home-camera",
+  "displayName": "Example Home Camera",
+  "description": "Synthetic home-camera plugin exposing status, pause, and resume agent tools.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["agent:tools", "storage:kv"],
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "deviceName": {
+        "type": "string",
+        "title": "Device name",
+        "description": "Synthetic display label for the example camera."
+      }
+    }
+  }
+}

@@ -64,6 +64,8 @@ export interface WireServices {
   readonly metadataCache?: MetadataCache;
   /** Host-scoped native-session search cache (invalidated on adapter lifecycle changes). */
   readonly nativeSearchCache?: NativeSearchCache;
+  /** Host teardown hook for session-scoped resources (MCP bridge tokens, plugin session KV). */
+  readonly onSessionTeardown?: (sessionId: string) => void;
 }
 
 export interface WireModule {

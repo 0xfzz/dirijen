@@ -4,7 +4,6 @@ import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useMemo, useState } from 'react';
 import type { CompletionMatch } from '../completion-providers.tsx';
-import { directoryMentionToken, findMentionPaletteMatch, replaceMentionRange } from '../mention-grammar.ts';
 import {
   BUILTIN_MENTION_SOURCES,
   type MentionItem,
@@ -14,6 +13,7 @@ import {
   recallReferenceForSessionItem,
 } from '../mention-sources.ts';
 import { createCallSessionSearch } from '../session-mention-provider.tsx';
+import { directoryMentionToken, findMentionPaletteMatch, replaceMentionRange } from './grammar.ts';
 import type {
   MentionPaletteEntry,
   MentionPaletteError,

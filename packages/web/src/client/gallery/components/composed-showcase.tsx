@@ -122,7 +122,108 @@ const SAMPLE_BLOCKS: ReadonlyArray<{ id: string; block: Block }> = [
       status: 'failed',
       title: 'Execute: bun run lint:ui',
       input: { command: 'bun run lint:ui' },
-      result: { error: { code: 'E_SAMPLE', message: 'Coverage violation: WorkspacePaneBar' } },
+      activity: {
+        operation: 'shell',
+        nativeName: 'Bash',
+        subject: { type: 'command', command: 'bun run lint:ui' },
+        facts: [{ label: 'Exit code', value: '1', mono: true }],
+        error: 'Coverage violation: WorkspacePaneBar',
+      },
+    },
+  },
+  {
+    id: 'tool-mcp-canonical',
+    block: {
+      type: 'tool_call',
+      id: 'tc_mcp_demo',
+      name: 'call_mcp_tool',
+      kind: 'execute',
+      status: 'ok',
+      activity: {
+        operation: 'mcp',
+        label: 'dirijen-recall / recall_view',
+        nativeName: 'call_mcp_tool',
+        subject: { type: 'text', text: 'ses_demo (full, 1-120)' },
+        input: { sessionId: 'ses_demo', view: 'full', lines: '1-120' },
+        facts: [
+          { label: 'Server', value: 'dirijen-recall', mono: true },
+          { label: 'Tool', value: 'recall_view', mono: true },
+        ],
+        content: [{ type: 'text', text: 'Found 3 matching turns in ses_demo.' }],
+      },
+    },
+  },
+  {
+    id: 'tool-shell-fallback',
+    block: {
+      type: 'tool_call',
+      id: 'tc_shell_fallback',
+      name: 'custom_exec',
+      status: 'ok',
+      activity: {
+        operation: 'shell',
+        nativeName: 'custom_exec',
+        input: { action: 'status', taskId: 'tsk_demo' },
+        content: [{ type: 'text', text: 'Task is running normally.' }],
+      },
+    },
+  },
+  {
+    id: 'tool-checklist-declarative',
+    block: {
+      type: 'tool_call',
+      id: 'tc_checklist_demo',
+      name: 'update_steps',
+      status: 'ok',
+      activity: {
+        operation: 'plan',
+        label: 'Steps',
+        nativeName: 'update_steps',
+        subject: { type: 'text', text: '1/3 done' },
+        content: [
+          {
+            type: 'checklist',
+            label: 'Steps',
+            items: [
+              { label: 'Unify protocol contract', status: 'done' },
+              { label: 'Render declarative blocks', status: 'in_progress', detail: 'Updating web UI' },
+              { label: 'Run workspace verify', status: 'pending' },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  {
+    id: 'tool-code-table-declarative',
+    block: {
+      type: 'tool_call',
+      id: 'tc_sql_demo',
+      name: 'sql_query',
+      status: 'ok',
+      activity: {
+        operation: 'other',
+        label: 'Query Database',
+        nativeName: 'sql_query',
+        subject: { type: 'text', text: 'SELECT id, status FROM jobs LIMIT 2' },
+        content: [
+          {
+            type: 'code',
+            label: 'Query',
+            language: 'sql',
+            code: 'SELECT id, status FROM jobs LIMIT 2;',
+          },
+          {
+            type: 'table',
+            label: 'Rows',
+            columns: ['id', 'status'],
+            rows: [
+              ['job_1', 'ok'],
+              ['job_2', 'running'],
+            ],
+          },
+        ],
+      },
     },
   },
   {

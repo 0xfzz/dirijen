@@ -111,6 +111,12 @@ const refused = (outcome) =>
 const describe = (outcome) =>
   outcome.type === 'selected' ? `(you chose: ${outcome.optionId})` : `(you: ${outcome.type})`;
 
+const visiblePrompt = (text) =>
+  String(text ?? '')
+    .replace(/<dirijen_skills\b[^>]*>[\s\S]*?<\/dirijen_skills>/g, '')
+    .replace(/<dirijen_skill\b[^>]*>[\s\S]*?<\/dirijen_skill>/g, '')
+    .trim();
+
 async function turn(text) {
   busy = true;
 
@@ -155,7 +161,9 @@ async function turn(text) {
     }
   }
 
-  await stream(`Looking at "${text.trim() || 'your request'}" — let me check the working tree first. `);
+  await stream(
+    `Looking at "${visiblePrompt(text) || 'your request'}" — let me check the working tree first. `,
+  );
   out({
     type: 'thinking',
     text: 'The prompt is short, so I should gather context before answering.',

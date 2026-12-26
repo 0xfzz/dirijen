@@ -2,7 +2,11 @@
  * Live-fold event appliers extracted from `fold.ts` so the folder facade stays small.
  */
 import type { Block, Message, MessageRole } from '@dirijen/web-sdk';
-import { mergeToolActivity } from '@dirijen/web-sdk';
+import {
+  finalizeToolBlockActivity,
+  foldDiffIntoToolBlock,
+  mergeToolCallBlock,
+} from '@dirijen/web-sdk';
 import type { AgentEvent, RuntimeEvent, Where } from './fold-types.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;
@@ -21,7 +25,6 @@ export interface FoldEventsDeps {
   readonly findSubagentBlock: (agentId: string) => Extract<Block, { type: 'subagent' }> | undefined;
   readonly findTaskBlock: (taskId: string) => Extract<Block, { type: 'task' }> | undefined;
   readonly findToolBlock: (id: string) => Extract<Block, { type: 'tool_call' }> | undefined;
-  readonly hasMeaningfulInput: (value: unknown) => boolean;
   readonly mergeUsage: (message: Message, usage: Record<string, unknown>) => void;
   readonly openCompaction: () => OpenedCompaction | undefined;
   readonly push: (where: Where, role: MessageRole) => { index: number; message: Message };
@@ -49,7 +52,6 @@ export function createFoldEvents(deps: FoldEventsDeps) {
     findSubagentBlock,
     findTaskBlock,
     findToolBlock,
-    hasMeaningfulInput,
     mergeUsage,
     openCompaction,
     push,
@@ -206,23 +208,17 @@ export function createFoldEvents(deps: FoldEventsDeps) {
       case 'tool.call': {
         const existing = findToolBlock(event.id);
         if (existing !== undefined) {
-          if (
-            event.input !== undefined &&
-            (existing.input === undefined || hasMeaningfulInput(event.input))
-          ) {
-            existing.input = event.input;
-          }
-          if (event.title !== undefined && event.title !== '') existing.title = event.title;
-          if (event.kind !== undefined) existing.kind = event.kind;
-          if (event.locations !== undefined && event.locations.length > 0) {
-            existing.locations = event.locations;
-          }
-          const activity = mergeToolActivity(existing.activity, event.activity);
-          if (activity !== undefined) existing.activity = activity;
+          mergeToolCallBlock(existing, {
+            ...(event.name !== '' ? { name: event.name } : {}),
+            input: event.input,
+            title: event.title,
+            kind: event.kind,
+            locations: event.locations,
+            activity: event.activity,
+          });
           return;
         }
-        const activity = mergeToolActivity(undefined, event.activity);
-        assistantFor(where).blocks.push({
+        const block: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
           id: event.id,
           name: event.name,
@@ -233,45 +229,45 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           ...(event.locations !== undefined && event.locations.length > 0
             ? { locations: event.locations }
             : {}),
-          ...(activity !== undefined ? { activity } : {}),
-        });
+        };
+        mergeToolCallBlock(block, { activity: event.activity });
+        assistantFor(where).blocks.push(block);
         return;
       }
       case 'tool.progress': {
         const block = findToolBlock(event.id);
         if (block !== undefined) {
           block.output = (block.output ?? '') + event.output;
+          block.activity = finalizeToolBlockActivity(block);
           return;
         }
-        assistantFor(where).blocks.push({
+        const created: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
           id: event.id,
           name: event.id,
           status: 'in_progress',
           output: event.output,
-        });
+        };
+        created.activity = finalizeToolBlockActivity(created);
+        assistantFor(where).blocks.push(created);
         return;
       }
       case 'tool.result': {
         const block = findToolBlock(event.id);
         if (block !== undefined) {
-          block.status = event.status;
-          if (event.result !== undefined) block.result = event.result;
-          if (event.title !== undefined && event.title !== '') block.title = event.title;
-          if (event.name !== undefined && event.name !== '') block.name = event.name;
-          if (event.input !== undefined && (block.input === undefined || hasMeaningfulInput(event.input))) {
-            block.input = event.input;
-          }
-          if (event.kind !== undefined) block.kind = event.kind;
-          if (event.locations !== undefined && event.locations.length > 0) {
-            block.locations = event.locations;
-          }
-          const activity = mergeToolActivity(block.activity, event.activity);
-          if (activity !== undefined) block.activity = activity;
+          mergeToolCallBlock(block, {
+            name: event.name,
+            input: event.input,
+            title: event.title,
+            kind: event.kind,
+            locations: event.locations,
+            activity: event.activity,
+            status: event.status,
+            result: event.result,
+          });
           return;
         }
-        const activity = mergeToolActivity(undefined, event.activity);
-        assistantFor(where).blocks.push({
+        const created: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
           id: event.id,
           name: event.name ?? event.title ?? event.id,
@@ -283,11 +279,19 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           ...(event.locations !== undefined && event.locations.length > 0
             ? { locations: event.locations }
             : {}),
-          ...(activity !== undefined ? { activity } : {}),
-        });
+        };
+        mergeToolCallBlock(created, { activity: event.activity });
+        assistantFor(where).blocks.push(created);
         return;
       }
-      case 'diff':
+      case 'diff': {
+        if (event.toolId !== undefined) {
+          const owner = findToolBlock(event.toolId);
+          if (owner !== undefined) {
+            foldDiffIntoToolBlock(owner, event);
+            return;
+          }
+        }
         assistantFor(where).blocks.push({
           type: 'diff',
           path: event.path,
@@ -296,6 +300,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
           ...(event.unified !== undefined ? { unified: event.unified } : {}),
         });
         return;
+      }
       case 'subagent.started': {
         // One lifetime may be announced twice (mirrors core's projector):
         // fold the repeat into its block instead of stacking a second one.

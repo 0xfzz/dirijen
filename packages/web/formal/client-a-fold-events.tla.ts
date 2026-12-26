@@ -184,12 +184,6 @@ const harness = (options?: {
     findSubagentBlock,
     findTaskBlock,
     findToolBlock,
-    hasMeaningfulInput: (value: unknown) => {
-      if (typeof value === 'object' && value !== null) {
-        return Object.keys(value as Record<string, unknown>).length > 0;
-      }
-      return value !== undefined && value !== '';
-    },
     mergeUsage: (message: Message, usage: Record<string, unknown>) => {
       h.mergedUsage.push({ messageId: message.id, ...usage });
     },

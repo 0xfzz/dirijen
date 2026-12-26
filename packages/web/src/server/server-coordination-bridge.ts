@@ -19,11 +19,15 @@ export interface CoordinationBridgeOptions {
   readonly clientState: ClientState;
   /** Publish a coordination-namespaced plugin event (`pluginId` is `coordination`). */
   readonly publish: (type: string, data: unknown) => void;
+  /** When true, skip boot reconciliation/journal subscription until `finalize()` runs after host lock election. */
+  readonly deferReconcile?: boolean;
 }
 
 export interface CoordinationBridge {
   readonly service: CoordService;
   readonly unsubscribe: () => void;
+  /** Run boot reconciliation, register legacy participants, and subscribe journal. Idempotent. */
+  readonly finalize: () => Promise<void>;
 }
 
 async function ensureCoordinatedSessionVisible(
@@ -75,41 +79,59 @@ export async function attachCoordinationBridge(
 
   try {
     clientState.setCoordinationService(service);
-    await service.reconcileOnBoot();
+    let journalUnsub: (() => void) | null = null;
+    let finalized = false;
 
-    const ensureVisible = (sessionId: string, label?: string): Promise<void> =>
-      ensureCoordinatedSessionVisible(dirijen, clientState, sessionId, label);
+    const finalize = async (): Promise<void> => {
+      if (finalized) return;
+      finalized = true;
+      await service.reconcileOnBoot();
 
-    for (const p of service.store.listParticipants()) {
-      if (p.sessionId !== null) {
-        await ensureVisible(p.sessionId, p.name ?? p.role);
+      const ensureVisible = (sessionId: string, label?: string): Promise<void> =>
+        ensureCoordinatedSessionVisible(dirijen, clientState, sessionId, label);
+
+      for (const p of service.store.listParticipants()) {
+        if (p.sessionId !== null) {
+          await ensureVisible(p.sessionId, p.name ?? p.role);
+        }
       }
+
+      journalUnsub = service.journal.subscribe((event) => {
+        if (event.type === 'participant.spawned' && typeof event.data['sessionId'] === 'string') {
+          const spawnedSessionId = event.data['sessionId'];
+          const label =
+            typeof event.data['name'] === 'string'
+              ? event.data['name']
+              : typeof event.data['role'] === 'string'
+                ? event.data['role']
+                : undefined;
+          void ensureVisible(spawnedSessionId, label).then(() => {
+            publish('participant.registered', { sessionId: spawnedSessionId });
+          });
+        }
+        publish(event.type, {
+          seq: event.seq,
+          type: event.type,
+          rootId: event.rootId,
+          subjectId: event.subjectId,
+          data: event.data,
+          ts: event.ts,
+        });
+      });
+    };
+
+    if (options.deferReconcile !== true) {
+      await finalize();
     }
 
-    const unsubscribe = service.journal.subscribe((event) => {
-      if (event.type === 'participant.spawned' && typeof event.data['sessionId'] === 'string') {
-        const spawnedSessionId = event.data['sessionId'];
-        const label =
-          typeof event.data['name'] === 'string'
-            ? event.data['name']
-            : typeof event.data['role'] === 'string'
-              ? event.data['role']
-              : undefined;
-        void ensureVisible(spawnedSessionId, label).then(() => {
-          publish('participant.registered', { sessionId: spawnedSessionId });
-        });
-      }
-      publish(event.type, {
-        seq: event.seq,
-        type: event.type,
-        rootId: event.rootId,
-        subjectId: event.subjectId,
-        data: event.data,
-        ts: event.ts,
-      });
-    });
-
-    return { service, unsubscribe };
+    return {
+      service,
+      unsubscribe: () => {
+        journalUnsub?.();
+        journalUnsub = null;
+      },
+      finalize,
+    };
   } catch (error) {
     await service.close().catch(() => {});
     throw error;

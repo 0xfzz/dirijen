@@ -4,7 +4,7 @@
  * the returned plan; the decisions live here so they can be modeled directly.
  */
 import type { Message } from '@dirijen/web-sdk';
-import { indexAtOffset, offsetForIndex } from './virtual-transcript.ts';
+import { indexAtOffset, offsetForIndex } from '../virtual-transcript.ts';
 
 export interface ScrollAnchorSnapshot {
   readonly id: string;

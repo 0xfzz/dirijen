@@ -75,7 +75,7 @@ function markdownSafeValue(value: unknown): unknown {
   return out;
 }
 
-function mediaLines(lines: string[], content: readonly ToolContent[]): void {
+function formatContentItems(lines: string[], content: readonly ToolContent[]): void {
   for (const item of content) {
     if (item.type === 'media') {
       const label = item.name ?? item.mediaId.slice(0, 12);
@@ -86,7 +86,44 @@ function mediaLines(lines: string[], content: readonly ToolContent[]): void {
       lines.push('', `_media: ${label} — ${item.mediaType}${dims}${size} · /api/media/${item.mediaId}_`);
       continue;
     }
-    if (item.type === 'text') lines.push('', '```', item.text, '```');
+    if (item.type === 'text') {
+      if (item.label !== undefined && item.label !== '') lines.push('', `_${item.label}_`);
+      lines.push('', '```', item.text, '```');
+      continue;
+    }
+    if (item.type === 'markdown') {
+      if (item.label !== undefined && item.label !== '') lines.push('', `_${item.label}_`);
+      lines.push('', item.markdown);
+      continue;
+    }
+    if (item.type === 'code') {
+      const heading = item.label ?? item.filename;
+      if (heading !== undefined && heading !== '') lines.push('', `_${heading}_`);
+      lines.push('', `\`\`\`${item.language ?? ''}`, item.code, '```');
+      continue;
+    }
+    if (item.type === 'checklist') {
+      if (item.label !== undefined && item.label !== '') lines.push('', `_${item.label}_`);
+      lines.push('');
+      for (const entry of item.items) {
+        const mark = entry.status === 'done' ? 'x' : entry.status === 'skipped' ? '-' : ' ';
+        const suffix = entry.detail !== undefined && entry.detail !== '' ? ` — ${entry.detail}` : '';
+        lines.push(`- [${mark}] ${entry.label}${suffix}`);
+      }
+      continue;
+    }
+    if (item.type === 'table') {
+      if (item.label !== undefined && item.label !== '') lines.push('', `_${item.label}_`);
+      if (item.columns.length > 0) {
+        const escapeCell = (cell: string): string => cell.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+        lines.push('', `| ${item.columns.map(escapeCell).join(' | ')} |`);
+        lines.push(`| ${item.columns.map(() => '---').join(' | ')} |`);
+        for (const row of item.rows) {
+          lines.push(`| ${row.map(escapeCell).join(' | ')} |`);
+        }
+      }
+      continue;
+    }
     if (item.type === 'diff' && item.change.unified !== undefined) {
       lines.push('', `\`\`\`diff`, item.change.unified, '```');
     }
@@ -110,11 +147,19 @@ registerBlockFormatter('tool_call', (lines, block) => {
       else if (subject.type === 'text') lines.push('', `- ${subject.text}`);
     }
     for (const fact of block.activity.facts ?? []) lines.push(`- ${fact.label}: ${fact.value}`);
+    const hasSubject = block.activity.subject !== undefined && block.activity.subject.type !== 'none';
+    const effectiveInput = block.activity.input ?? block.input;
+    if (
+      effectiveInput !== undefined &&
+      (block.activity.operation === 'mcp' || block.activity.operation === 'other' || !hasSubject)
+    ) {
+      lines.push('', '```json', JSON.stringify(markdownSafeValue(effectiveInput), null, 2), '```');
+    }
     for (const change of block.activity.changes ?? []) {
       lines.push('', `**diff** ${change.change} \`${change.path}\``);
       if (change.unified !== undefined) lines.push('', '```diff', change.unified, '```');
     }
-    if (block.activity.content !== undefined) mediaLines(lines, block.activity.content);
+    if (block.activity.content !== undefined) formatContentItems(lines, block.activity.content);
     if (block.activity.error !== undefined) lines.push('', '```', block.activity.error, '```');
     return;
   }

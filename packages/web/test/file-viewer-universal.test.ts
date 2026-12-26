@@ -198,10 +198,13 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.pressKey('Escape');
   await browser.clickSelector('button[aria-label="Create conversation"]');
 
+  await browser.clickSelector('button[aria-label="Show inspector"]');
   await browser.waitFor(() =>
-    browser.evaluate<boolean>(`Boolean(document.querySelector('button[aria-label="Workspace files"]'))`),
+    browser.evaluate<boolean>(
+      `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
+    ),
   );
-  await browser.clickSelector('button[aria-label="Workspace files"]');
+  await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
 
   await browser.waitFor(() => browser.evaluate<boolean>(`document.body.innerText.includes('files')`), {
     label: 'Workspace lists files/ directory',
@@ -461,8 +464,14 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'files'`,
   );
   if (!onFilesTab) {
-    await browser.evaluate(
-      `document.querySelector('dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]')?.click()`,
+    await browser.clickSelector('dialog[data-slot="sheet"][open] [data-ui="inspector-switcher"]');
+    await browser.waitFor(() =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]'))`,
+      ),
+    );
+    await browser.clickSelector(
+      'dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]',
     );
     await browser.waitFor(
       () =>

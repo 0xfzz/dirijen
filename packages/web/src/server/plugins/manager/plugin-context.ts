@@ -10,6 +10,11 @@ import { errorMessage } from '@dirijen/protocol';
 import type { PluginCapability } from '@dirijen/web-sdk';
 import { registerPromptReferenceKind } from '@dirijen/web-sdk';
 import type {
+  AgentToolGuideMetadata,
+  AgentToolHandlerContext,
+  AgentToolRegistry,
+  PluginAgentToolSpec,
+  PluginAgentToolsAccess,
   PluginFilesService,
   PluginGitService,
   PluginHarnessProvider,
@@ -63,6 +68,7 @@ export interface PluginContextRuntime {
   readonly registerCleanup: (pluginId: string, dispose: () => void) => () => void;
   readonly stagedRoutes: PluginRouteMountStage[];
   readonly stagedMiddleware: PluginMiddlewareStage[];
+  readonly agentToolsRegistry: AgentToolRegistry;
 }
 
 export function createPluginContextFactory(
@@ -96,6 +102,39 @@ export function createPluginContextFactory(
     };
 
     const registerCleanup = (dispose: () => void): (() => void) => runtime.registerCleanup(pluginId, dispose);
+    const activationGeneration = runtime.agentToolsRegistry.currentGeneration(pluginId) ?? 0;
+
+    const registerAgentTool = <TArgs = unknown, TResult = unknown>(
+      spec: PluginAgentToolSpec,
+      handler: (args: TArgs, context: AgentToolHandlerContext) => TResult | Promise<TResult>,
+    ): (() => void) => {
+      runtime.assertActivationOpen(pluginId);
+      assertCap('agent:tools', `register agent tool '${spec.name}'`);
+      const dispose = runtime.agentToolsRegistry.registerTool(
+        pluginId,
+        activationGeneration,
+        spec,
+        (args, context) => handler(args as TArgs, context),
+      );
+      return registerCleanup(dispose);
+    };
+
+    const registerAgentGuide = (markdown: string, metadata?: AgentToolGuideMetadata): (() => void) => {
+      runtime.assertActivationOpen(pluginId);
+      assertCap('agent:tools', 'register an agent tool guide');
+      const dispose = runtime.agentToolsRegistry.registerGuide(
+        pluginId,
+        activationGeneration,
+        markdown,
+        metadata,
+      );
+      return registerCleanup(dispose);
+    };
+
+    const pluginAgentTools: PluginAgentToolsAccess = {
+      registerTool: registerAgentTool,
+      registerGuide: registerAgentGuide,
+    };
 
     const rawScopedDb = createPluginScopedDb(runtime.db, pluginId);
     const scopedDb: PluginServerContext['scopedDb'] = {
@@ -247,6 +286,7 @@ export function createPluginContextFactory(
           return registerCleanup(dispose);
         },
       },
+      agentTools: pluginAgentTools,
       routes: {
         mount(path, subApp) {
           runtime.assertActivationOpen(pluginId);

@@ -12,9 +12,9 @@ import {
   replaceMentionRange,
   sessionMentionToken,
   sessionSearchTerm,
-} from './mention-grammar.ts';
+} from './mention/grammar.ts';
 
-export type { SessionMentionToken } from './mention-grammar.ts';
+export type { SessionMentionToken } from './mention/grammar.ts';
 export {
   findSessionMentionMatch,
   findSessionMentionTokens,
@@ -22,7 +22,7 @@ export {
   sessionMentionSessionId,
   sessionMentionToken,
   sessionSearchTerm,
-} from './mention-grammar.ts';
+} from './mention/grammar.ts';
 
 export type CompletionMatch = InputCompletionMatch;
 export type CompletionApplyResult = InputCompletionApplyResult;
