@@ -4,7 +4,9 @@
  */
 
 import {
+  checklistFromItems,
   classifyFailureMessage,
+  codeBlockFromInput,
   extractTextBlocks,
   extractToolContent,
   isRecord,
@@ -23,6 +25,7 @@ import {
   type ToolLocation,
   type Usage,
 } from '@dirijen/protocol/adapter';
+import { isInternalPiTool } from './pi-normalize.ts';
 
 export interface PiEventState {
   turnStarted: boolean;
@@ -34,6 +37,7 @@ export interface PiEventState {
   availableThinkingLevels: string[];
   thinkingLevel?: string;
   activeBashId?: string;
+  toolCalls?: Map<string, { name: string; args?: unknown }>;
 }
 
 export function createPiEventState(init?: {
@@ -81,6 +85,7 @@ const PI_NATIVE_TOOLS: Readonly<
 };
 
 export function toolKindFor(name: string): ToolKind {
+  if (isInternalPiTool(name)) return 'think';
   // hasOwn, not a plain index: inherited Object.prototype keys ("toString",
   // "constructor", ...) are not tool names and must fall back to 'other'.
   const entry = Object.hasOwn(PI_NATIVE_TOOLS, name) ? PI_NATIVE_TOOLS[name] : undefined;
@@ -133,9 +138,23 @@ export const piTools: ToolNormalizerSpec = {
     if (isMcpToolName(name)) {
       return { operation: 'mcp', label: formatMcpToolName(name) ?? name.trim() };
     }
+    if (isInternalPiTool(name)) {
+      const lower = name.trim().toLowerCase();
+      return { operation: 'plan', label: lower.includes('search') ? 'Tool search' : 'Plan' };
+    }
     const entry = Object.hasOwn(PI_NATIVE_TOOLS, name) ? PI_NATIVE_TOOLS[name] : undefined;
     if (entry) return { operation: entry.operation, label: entry.label };
     return undefined;
+  },
+  describeInput(input, classified) {
+    if (!isRecord(input)) return {};
+    if (classified.operation === 'plan') {
+      return checklistFromItems(input['todos'] ?? input['steps'] ?? input['plan'], 'Plan');
+    }
+    if (classified.nativeName === 'codemode') {
+      return codeBlockFromInput(input, 'code', 'Code', 'javascript');
+    }
+    return {};
   },
 };
 
@@ -273,10 +292,14 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
     return [];
   },
 
-  tool_execution_start: (record) => {
+  tool_execution_start: (record, state) => {
     const id = str(record['toolCallId']) ?? '';
     const name = str(record['toolName']) ?? 'tool';
     const locations = toolLocationsFor(record['args']);
+    if (id !== '') {
+      state.toolCalls ??= new Map();
+      state.toolCalls.set(id, { name, ...(record['args'] !== undefined ? { args: record['args'] } : {}) });
+    }
     return [
       {
         type: 'tool.call',
@@ -295,8 +318,10 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
     return output ? [{ type: 'tool.progress', id, output }] : [];
   },
 
-  tool_execution_end: (record) => {
+  tool_execution_end: (record, state) => {
     const id = str(record['toolCallId']) ?? '';
+    const known = id !== '' ? state.toolCalls?.get(id) : undefined;
+    if (id !== '' && known !== undefined) state.toolCalls?.delete(id);
     const isError = record['isError'] === true;
     const rawResult = record['result'];
     const text = extractContentText(rawResult);
@@ -306,6 +331,8 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
         type: 'tool.result',
         id,
         status: isError ? 'failed' : 'ok',
+        ...(known !== undefined ? { name: known.name, kind: toolKindFor(known.name) } : {}),
+        ...(known?.args !== undefined ? { input: known.args } : {}),
         ...(!hasMedia && text !== undefined
           ? { result: text }
           : rawResult !== undefined

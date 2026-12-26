@@ -6,6 +6,7 @@ import {
   discoverCommandsFromSources,
   loginWith,
   permissionModesFrom,
+  reconcileToolHistoryBlock,
   resolveHomeDir,
 } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
@@ -20,9 +21,11 @@ import {
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
 import { PI_DESCRIPTOR } from './descriptor.ts';
+import { piTools } from './pi-events.ts';
 import { readPiHistory } from './pi-history.ts';
 import { createPiIntegrationMethods, listPiMcpServers } from './pi-mcp.ts';
 import { listPiModels } from './pi-models.ts';
+import { withPiNormalization } from './pi-normalize.ts';
 import { probePi } from './pi-probe.ts';
 import { openPiSession } from './pi-session.ts';
 import { listPiSessions, piAgentDir } from './pi-sessions.ts';
@@ -51,7 +54,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
   const login = loginProvider
     ? loginWith(ctx, { argv: [baseArgv[0] ?? PI_DESCRIPTOR.binary, 'auth', 'login', loginProvider] })
     : undefined;
-  return defineAdapter({
+  const adapter = defineAdapter({
     id: PI_DESCRIPTOR.id,
     name: PI_DESCRIPTOR.displayName,
     description: PI_DESCRIPTOR.description,
@@ -61,7 +64,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
       streaming: true,
       resume: true,
       fork: true,
-      mcp: false,
+      mcp: true,
       images: true,
       selectModel: true,
       commands: true,
@@ -102,6 +105,7 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     openSession: (launch: SessionLaunch) => openPiSession(ctx, baseArgv, launch),
     listNativeSessions: (listOpts) => listPiSessions({ ...listOpts, ctx }),
     readNativeHistory: (historyOpts) => readPiHistory({ ...historyOpts, ctx }),
+    normalizeToolBlock: (block) => reconcileToolHistoryBlock(block, piTools),
     listMcpServers: (listOpts) =>
       listPiMcpServers({
         ...(listOpts.cwd === undefined ? {} : { cwd: listOpts.cwd }),
@@ -155,4 +159,5 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
     },
     models: (env) => listPiModels(ctx, baseArgv, env),
   });
+  return withPiNormalization(adapter);
 }

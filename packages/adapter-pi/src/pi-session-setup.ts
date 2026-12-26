@@ -8,6 +8,7 @@ import { validCommands } from '@dirijen/protocol/adapter';
 import { PI_DESCRIPTOR } from './descriptor.ts';
 import { type PiEventState, thinkingOptions } from './pi-events.ts';
 import type { PiModelRef } from './pi-models.ts';
+import { PI_SESSION_MCP_EXTENSION_PATH, piSessionMcpEntries } from './pi-session-mcp.ts';
 
 export function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaunch): string[] {
   const argv = [...baseArgv];
@@ -21,6 +22,9 @@ export function buildLaunchArgv(baseArgv: readonly string[], launch: SessionLaun
   }
   if (launch.permissionMode === 'bypass' && !argv.includes(PI_DESCRIPTOR.launchFlags.approve)) {
     argv.push(PI_DESCRIPTOR.launchFlags.approve);
+  }
+  if (piSessionMcpEntries(launch.mcpServers).length > 0) {
+    argv.push(PI_DESCRIPTOR.launchFlags.extension, PI_SESSION_MCP_EXTENSION_PATH);
   }
   return argv;
 }

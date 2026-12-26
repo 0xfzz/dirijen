@@ -71,6 +71,7 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
           operation: 'read',
           label: 'Read',
           nativeName: 'read',
+          input: { path: 'src/index.ts', offset: 10 },
           subject: { type: 'file', path: 'src/index.ts', line: 10 },
         },
       },
@@ -92,9 +93,19 @@ test('eventsFromPiRecord — streams text, thinking, tools, usage, and settles t
       {
         type: 'tool.result',
         id: 'call_1',
+        name: 'read',
+        kind: 'read',
+        input: { path: 'src/index.ts', offset: 10 },
         status: 'ok',
         result: 'line 10',
-        activity: { operation: 'other', content: [{ type: 'text', text: 'line 10' }] },
+        activity: {
+          operation: 'read',
+          label: 'Read',
+          nativeName: 'read',
+          input: { path: 'src/index.ts', offset: 10 },
+          subject: { type: 'file', path: 'src/index.ts', line: 10 },
+          content: [{ type: 'text', text: 'line 10' }],
+        },
       },
     ],
   );
@@ -161,6 +172,7 @@ test('eventsFromPiRecord — normalizes MCP tool names dynamically', () => {
         operation: 'mcp',
         label: 'acme_inventory / reserve_item',
         nativeName: 'mcp__acme_inventory__reserve_item',
+        input: { sku: 'W-1' },
       },
     },
   ]);

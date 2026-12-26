@@ -22,6 +22,7 @@ export const PI_DESCRIPTOR = {
     resume: '--session',
     model: '--model',
     approve: '--approve',
+    extension: '--extension',
   },
   versionRegex: /(\d+\.\d+\.\d+)/,
   rpcLabel: 'pi rpc',

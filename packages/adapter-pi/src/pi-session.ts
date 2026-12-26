@@ -33,6 +33,7 @@ import {
   thinkingOptions,
 } from './pi-events.ts';
 import { formatModelRef, type PiModelRef, resolveModelTarget } from './pi-models.ts';
+import { PI_SESSION_MCP_ENV, piSessionMcpEntries } from './pi-session-mcp.ts';
 import { buildCommands, buildLaunchArgv, initialPiEvents, parseThinkingLevels } from './pi-session-setup.ts';
 import { createPiTurnState } from './pi-turn-state.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
@@ -44,9 +45,17 @@ export async function openPiSession(
   launch: SessionLaunch,
 ): Promise<AgentSession> {
   const argv = buildLaunchArgv(baseArgv, launch);
+  const sessionMcp = piSessionMcpEntries(launch.mcpServers);
+  const env =
+    launch.env !== undefined || sessionMcp.length > 0
+      ? {
+          ...(launch.env ?? {}),
+          ...(sessionMcp.length > 0 ? { [PI_SESSION_MCP_ENV]: JSON.stringify(sessionMcp) } : {}),
+        }
+      : undefined;
   const rpc = startPiRpc(ctx, argv, {
     cwd: launch.cwd,
-    ...(launch.env === undefined ? {} : { env: launch.env }),
+    ...(env === undefined ? {} : { env }),
   });
 
   let exited = false;
