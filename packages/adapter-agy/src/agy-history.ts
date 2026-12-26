@@ -18,9 +18,10 @@
  */
 
 import { join } from 'node:path';
-import { normalizeToolEvent, pageNewestFirst, resolveHomeDir } from '@dirijen/harness-kit';
+import { normalizeToolHistoryBlock, pageNewestFirst, resolveHomeDir } from '@dirijen/harness-kit';
+import { normalizeTranscriptText, normalizeTranscriptUserText } from '@dirijen/harness-kit/normalize';
 import { createCtx, openSqlDatabase, type SqlDriver } from '@dirijen/platform';
-import { mergeToolActivity, toError } from '@dirijen/protocol';
+import { toError } from '@dirijen/protocol';
 import type {
   AdapterCtx,
   Block,
@@ -29,6 +30,7 @@ import type {
   NativeHistoryRequest,
 } from '@dirijen/protocol/adapter';
 import { DirijenError, parseJson as parseJsonValue } from '@dirijen/protocol/adapter';
+import { isInternalAgyTool, normalizeAgyToolOutput, sanitizeAgyValue } from './agy-normalize.ts';
 import { findAgyStorePaths } from './agy-sessions.ts';
 import { agyTools } from './agy-tools.ts';
 import { agyDescriptor } from './descriptor.ts';
@@ -121,9 +123,10 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
   for (const step of steps) {
     const at = secondsAt(step.payload);
     if (step.type === 14) {
-      const text = textAt(step.payload, 19, 2);
+      const rawText = textAt(step.payload, 19, 2);
       assistant = undefined;
-      if (text === undefined || text.trim() === '') continue;
+      const text = rawText === undefined ? undefined : normalizeTranscriptUserText(rawText);
+      if (text === undefined) continue;
       messages.push({
         id: `native_${step.idx}`,
         sessionId,
@@ -136,33 +139,23 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
       const body = dig(step.payload, 20);
       if (!body) continue;
       const blocks: Block[] = [];
-      const text = textAt(body, 1);
+      const rawText = textAt(body, 1);
+      const text = rawText === undefined ? undefined : normalizeTranscriptText(rawText);
       if (text !== undefined && text.trim() !== '') blocks.push({ type: 'text', text });
       const call = dig(body, 7);
       const id = textAt(call, 1);
       if (id !== undefined) {
         const name = textAt(call, 2) ?? 'tool';
-        const input = parseJsonOrText(textAt(call, 3));
+        const input = sanitizeAgyValue(parseJsonOrText(textAt(call, 3)));
         const block: Extract<Block, { type: 'tool_call' }> = {
           type: 'tool_call',
           id,
           name,
           input,
           status: 'in_progress',
+          ...(isInternalAgyTool(name) ? { briefHidden: true } : {}),
         };
-        const callEvent = normalizeToolEvent(
-          {
-            type: 'tool.call',
-            id,
-            name,
-            ...(input !== undefined ? { input } : {}),
-          },
-          agyTools,
-        );
-        if (callEvent.type === 'tool.call') {
-          const merged = mergeToolActivity(undefined, callEvent.activity);
-          if (merged !== undefined) block.activity = merged;
-        }
+        normalizeToolHistoryBlock(block, agyTools);
         calls.set(id, block);
         blocks.push(block);
       }
@@ -177,21 +170,15 @@ export function messagesFromSteps(steps: AgyStep[], sessionId: string): Message[
       const id = textAt(step.payload, 5, 4, 1);
       const call = id === undefined ? undefined : calls.get(id);
       if (!call) continue;
-      const output = textAt(step.payload, 140, 2, 1);
+      const rawOutput = textAt(step.payload, 140, 2, 1);
       call.status = 'ok';
-      if (output !== undefined) {
-        const parsed = parseJsonOrText(output);
+      if (rawOutput !== undefined) {
+        const output = normalizeAgyToolOutput(rawOutput, call.name);
+        const parsed = sanitizeAgyValue(parseJsonOrText(output));
         call.result = parsed;
         call.output = output;
-        const resultEvent = normalizeToolEvent(
-          { type: 'tool.result', id: call.id, name: call.name, status: 'ok', result: parsed },
-          agyTools,
-        );
-        if (resultEvent.type === 'tool.result') {
-          const merged = mergeToolActivity(call.activity, resultEvent.activity);
-          if (merged !== undefined) call.activity = merged;
-        }
       }
+      normalizeToolHistoryBlock(call, agyTools);
     }
   }
   return messages;

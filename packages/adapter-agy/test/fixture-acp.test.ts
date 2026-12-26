@@ -320,3 +320,105 @@ test('ACP setup — MCP servers are delivered, not hardcoded to none', () => {
     ],
   );
 });
+
+test('agy call_mcp_tool normalizes to mcp with unwrapped Arguments, Server/Tool facts, and subject', () => {
+  const callEvents = eventsFromUpdate(
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_mcp_1',
+      name: 'call_mcp_tool',
+      kind: 'execute',
+      title: 'MCP Tool recall_view',
+      rawInput: {
+        ServerName: 'dirijen-recall',
+        ToolName: 'recall_view',
+        Arguments: { sessionId: 'ses_demo', view: 'full', lines: '1-120' },
+      },
+    },
+    undefined,
+    undefined,
+    agySpec.tools,
+  );
+  assert.equal(callEvents.length, 1);
+  const call = callEvents[0];
+  assert.equal(call?.type, 'tool.call');
+  if (call?.type === 'tool.call') {
+    assert.equal(call.activity?.operation, 'mcp');
+    assert.equal(call.activity?.label, 'dirijen-recall / recall_view');
+    assert.equal(call.activity?.nativeName, 'call_mcp_tool');
+    assert.deepEqual(call.activity?.subject, { type: 'text', text: 'ses_demo (full, 1-120)' });
+    assert.deepEqual(call.activity?.input, { sessionId: 'ses_demo', view: 'full', lines: '1-120' });
+    assert.deepEqual(call.activity?.facts, [
+      { label: 'Server', value: 'dirijen-recall', mono: true },
+      { label: 'Tool', value: 'recall_view', mono: true },
+    ]);
+  }
+
+  // Standalone completed tool_call frame preserves full input normalization symmetrically.
+  const resultEvents = eventsFromUpdate(
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_mcp_2',
+      name: 'call_mcp_tool',
+      kind: 'execute',
+      status: 'completed',
+      title: 'MCP Tool recall_view',
+      rawInput: {
+        ServerName: 'dirijen-recall',
+        ToolName: 'recall_view',
+        Arguments: { sessionId: 'ses_demo', view: 'full' },
+      },
+      rawOutput: 'file:///home/user/.example/steps/8/output.txt',
+    },
+    undefined,
+    undefined,
+    agySpec.tools,
+  );
+  const res = resultEvents[0];
+  assert.equal(res?.type, 'tool.result');
+  if (res?.type === 'tool.result') {
+    assert.equal(res.activity?.operation, 'mcp');
+    assert.equal(res.activity?.label, 'dirijen-recall / recall_view');
+    assert.deepEqual(res.activity?.input, { sessionId: 'ses_demo', view: 'full' });
+    assert.deepEqual(res.activity?.content, [
+      { type: 'text', text: 'file:///home/user/.example/steps/8/output.txt' },
+    ]);
+  }
+});
+
+test('agy update_steps emits a declarative checklist content block', () => {
+  const events = eventsFromUpdate(
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'steps_1',
+      name: 'update_steps',
+      rawInput: {
+        steps: [
+          { title: 'Unify contract', status: 'done' },
+          { title: 'Update UI', status: 'in_progress' },
+          { title: 'Verify', status: 'pending' },
+        ],
+      },
+    },
+    undefined,
+    undefined,
+    agySpec.tools,
+  );
+  const call = events[0];
+  assert.equal(call?.type, 'tool.call');
+  if (call?.type === 'tool.call') {
+    assert.equal(call.activity?.operation, 'plan');
+    assert.deepEqual(call.activity?.subject, { type: 'text', text: '1/3 done' });
+    assert.deepEqual(call.activity?.content, [
+      {
+        type: 'checklist',
+        label: 'Steps',
+        items: [
+          { label: 'Unify contract', status: 'done' },
+          { label: 'Update UI', status: 'in_progress' },
+          { label: 'Verify', status: 'pending' },
+        ],
+      },
+    ]);
+  }
+});

@@ -21,6 +21,7 @@ import {
 import { agySpec, listAgyCommands } from './agy.ts';
 import { readAgyHistory } from './agy-history.ts';
 import { createAgyIntegrationMethods, listAgyMcpServers } from './agy-mcp.ts';
+import { withAgyNormalization } from './agy-normalize.ts';
 import { type AgyQuotaOptions, readAgyQuota } from './agy-quota.ts';
 import { listAgyConversations } from './agy-sessions.ts';
 import { agyDescriptor } from './descriptor.ts';
@@ -66,7 +67,7 @@ function bindAgySpec(
 /** The `agy` adapter. Pass a context to share the runtime's logging or fakes. */
 export const createAgyAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter => {
   const ctx = deps.ctx ?? createCtx({ quiet: true });
-  return withQuota(defineAcpAdapter(bindAgySpec(agySpec, ctx), { ctx }), {
+  return withQuota(withAgyNormalization(defineAcpAdapter(bindAgySpec(agySpec, ctx), { ctx })), {
     ctx,
   });
 };
@@ -145,12 +146,14 @@ export function createAdapter(options: AgyAdapterOptions = {}): AgentAdapter {
   const binary = options.binary ?? agyDescriptor.binary;
   const appDataDir = options.appDataDir?.trim() || undefined;
   const adapter = withQuota(
-    defineAcpAdapter(
-      bindAgySpec(agySpecFor(options), ctx, {
-        binary,
-        ...(appDataDir === undefined ? {} : { appDataDir }),
-      }),
-      { ctx },
+    withAgyNormalization(
+      defineAcpAdapter(
+        bindAgySpec(agySpecFor(options), ctx, {
+          binary,
+          ...(appDataDir === undefined ? {} : { appDataDir }),
+        }),
+        { ctx },
+      ),
     ),
     {
       binary,

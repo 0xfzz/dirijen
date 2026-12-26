@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type AgyStep, decode, messagesFromSteps } from '../src/agy-history.ts';
+import { normalizeAgyEvent } from '../src/agy-normalize.ts';
 
 // A tiny protobuf encoder, so the fixtures are bytes like agy writes, not mocks of the decoder.
 const varint = (n: number): number[] => {
@@ -91,4 +92,46 @@ test('injected system steps are not the conversation, and timestamps are read', 
 test('a step that is not a message is skipped, not fatal', () => {
   const broken: AgyStep = { idx: 9, type: 15, payload: Uint8Array.from([0xff, 0xff, 0xff]) };
   assert.equal(messagesFromSteps([user(0, 'a'), broken], 's').length, 1);
+});
+
+test('normalization triggers, prefixes, internal tools and media placeholders are handled', () => {
+  const stepsWithNoise: AgyStep[] = [
+    user(0, '<system-reminder>ignore</system-reminder>\nwhy did token race?'),
+    user(1, '<div class="empty">\n</div>'),
+    user(2, '<local-command-stdout>hidden</local-command-stdout>'),
+    model(3, '', { id: 'c1', name: 'todo_write', args: '{}' }),
+    model(4, '', { id: 'c2', name: 'read_file', args: '{"Path":"a.txt"}' }),
+    result(5, 'c2', '1: alpha\n2: beta'),
+    model(6, 'saw data:image/png;base64,AAAA'),
+  ];
+  const messages = messagesFromSteps(stepsWithNoise, 's');
+  assert.deepEqual(
+    messages.map((message) => message.role),
+    ['user', 'assistant'],
+  );
+  assert.equal(
+    messages[0]?.blocks[0]?.type === 'text' ? messages[0].blocks[0].text : '',
+    'why did token race?',
+  );
+  const assistant = messages[1];
+  assert.deepEqual(
+    assistant?.blocks.map((block) => block.type),
+    ['tool_call', 'tool_call', 'text'],
+  );
+  const hidden = assistant?.blocks[0];
+  assert.equal(hidden?.type === 'tool_call' && hidden.briefHidden, true);
+  const read = assistant?.blocks[1];
+  assert.equal(read?.type === 'tool_call' && read.output, 'alpha\nbeta');
+  const text = assistant?.blocks[2];
+  assert.ok(text?.type === 'text' && text.text.includes('[image: artifact_'));
+  assert.ok(text?.type === 'text' && !text.text.includes('AAAA'));
+
+  const projected = normalizeAgyEvent({
+    type: 'tool.result',
+    id: 'c2',
+    status: 'ok',
+    name: 'read_file',
+    result: '1→alpha\n2\tbeta',
+  });
+  assert.equal(projected.type === 'tool.result' ? projected.result : undefined, 'alpha\nbeta');
 });

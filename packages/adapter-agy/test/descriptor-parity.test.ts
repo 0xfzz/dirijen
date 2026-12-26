@@ -45,6 +45,33 @@ test('Agy descriptor matches manifest, package version, and spec/adapter metadat
   assert.equal(createAdapter().id, agyDescriptor.id);
 });
 
+test('Agy path-bearing ACP titles stay native tools, not MCP', () => {
+  assert.deepEqual(
+    agyTools.classify({
+      name: 'Edit /workspace/src/app.ts',
+      title: 'Edit /workspace/src/app.ts',
+      kind: 'edit',
+    }),
+    { operation: 'edit' },
+  );
+  assert.equal(agyTools.classify({ name: 'src/app.ts' }), undefined);
+  assert.equal(agyTools.classify({ name: 'src/components', kind: 'read' }), undefined);
+
+  const edit = normalizeToolEvent(
+    {
+      type: 'tool.call',
+      id: 'e_path',
+      name: 'Edit /workspace/src/app.ts',
+      title: 'Edit /workspace/src/app.ts',
+      kind: 'edit',
+      input: { Path: '/workspace/src/app.ts' },
+    },
+    agyTools,
+  );
+  assert.equal(edit.type, 'tool.call');
+  assert.equal(edit.type === 'tool.call' ? edit.activity?.operation : undefined, 'edit');
+});
+
 test('Agy MCP classification, vendor payload aliases, and shared ACP text marker agree', () => {
   assert.deepEqual(agyTools.classify({ name: 'mcp__docs__search' }), {
     operation: 'mcp',
