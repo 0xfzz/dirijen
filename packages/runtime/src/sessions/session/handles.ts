@@ -2,7 +2,14 @@
  * Long-lived harness handle pool — opens, reuses, updates, and reaps `AgentSession` handles.
  */
 
-import type { AdapterCtx, AgentAdapter, AgentSession, Session, SessionLaunch } from '@dirijen/protocol';
+import type {
+  AdapterCtx,
+  AgentAdapter,
+  AgentSession,
+  McpServerSpec,
+  Session,
+  SessionLaunch,
+} from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Option, Scope } from 'effect';
 import {
@@ -10,6 +17,7 @@ import {
   DEFAULT_IDLE_HANDLE_TTL_MS,
   DEFAULT_MAX_OPEN_HANDLES,
 } from '../../defaults.ts';
+import { mergeSessionMcpServers } from './mcp-surface.ts';
 
 /** An open long-lived session, with the launch facts it was opened with. */
 export interface HandleEntry {
@@ -37,7 +45,14 @@ export interface HandlePoolOptions {
   isPinned?: (sessionId: string) => boolean;
   /** Per-session in-memory launch overrides (`env` / `addDirs`). */
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
+  /** Host-injected MCP specs for this session (memory-only, capability-gated). */
+  sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
 }
+
+export type SessionMcpServersProvider = (
+  session: Session,
+  adapter: AgentAdapter,
+) => readonly McpServerSpec[] | undefined;
 
 export { DEFAULT_HANDLE_OPEN_TIMEOUT_MS };
 
@@ -102,7 +117,24 @@ export function launchFor(
   session: Session,
   env: Record<string, string> | undefined,
   addDirs?: readonly string[],
+  options: {
+    readonly adapter?: Pick<AgentAdapter, 'capabilities'> | undefined;
+    readonly hostMcpServers?: readonly McpServerSpec[] | undefined;
+  } = {},
 ): SessionLaunch {
+  const hostSpecs = options.hostMcpServers;
+  let mcpServers: readonly McpServerSpec[] | undefined = session.mcpServers;
+  if (hostSpecs !== undefined && hostSpecs.length > 0) {
+    if (options.adapter !== undefined) {
+      mcpServers = mergeSessionMcpServers({
+        adapter: options.adapter,
+        ...(session.mcpServers !== undefined ? { persisted: session.mcpServers } : {}),
+        host: hostSpecs,
+      }).servers;
+    } else {
+      mcpServers = [...(session.mcpServers ?? []), ...hostSpecs];
+    }
+  }
   return {
     sessionId: session.id,
     cwd: session.cwd,
@@ -111,19 +143,23 @@ export function launchFor(
     ...(session.effort !== undefined ? { effort: session.effort } : {}),
     ...(session.nativeId !== null ? { resume: session.nativeId } : {}),
     ...(session.forkFrom !== null ? { fork: session.forkFrom } : {}),
-    ...(session.mcpServers !== undefined ? { mcpServers: session.mcpServers } : {}),
+    ...(mcpServers !== undefined && mcpServers.length > 0 ? { mcpServers: [...mcpServers] } : {}),
     ...(addDirs !== undefined ? { addDirs: [...addDirs] } : {}),
     ...(env !== undefined ? { env } : {}),
   };
 }
 
-/** Build a session launch with its in-memory env/addDirs overrides applied. */
+/** Build a session launch with its in-memory env/addDirs/MCP overrides applied. */
 export function effectiveLaunch(
   session: Session,
   env: Record<string, string> | undefined,
   override: SessionLaunchOverride | undefined,
+  options: {
+    readonly adapter?: Pick<AgentAdapter, 'capabilities'> | undefined;
+    readonly hostMcpServers?: readonly McpServerSpec[] | undefined;
+  } = {},
 ): SessionLaunch {
-  return launchFor(session, mergeLaunchEnv(env, override?.env), override?.addDirs);
+  return launchFor(session, mergeLaunchEnv(env, override?.env), override?.addDirs, options);
 }
 
 export interface HandlePool {
@@ -166,6 +202,8 @@ export function createHandlePool(
   const isPinned = (sessionId: string): boolean => opts.isPinned?.(sessionId) ?? false;
   const launchOverrideFor = (sessionId: string): SessionLaunchOverride | undefined =>
     opts.launchOverrides?.(sessionId);
+  const hostMcpFor = (session: Session, adapter: AgentAdapter): readonly McpServerSpec[] | undefined =>
+    opts.sessionMcpServers?.(session, adapter);
 
   const touch = (entry: HandleEntry): void => {
     entry.lastUsedAt = ctx.clock.now();
@@ -411,7 +449,16 @@ export function createHandlePool(
     async ensure(session, adapter) {
       const entry =
         handles.get(session.id) ??
-        (await open(session, adapter, effectiveLaunch(session, env, launchOverrideFor(session.id))));
+        (await open(
+          session,
+          adapter,
+          effectiveLaunch(session, env, launchOverrideFor(session.id), {
+            adapter,
+            ...(hostMcpFor(session, adapter) !== undefined
+              ? { hostMcpServers: hostMcpFor(session, adapter) }
+              : {}),
+          }),
+        ));
       touch(entry);
       return entry.handle;
     },
@@ -427,8 +474,18 @@ export function createHandlePool(
         return existing.handle;
       }
       if (!session.nativeId) return undefined;
-      return (await open(session, adapter, effectiveLaunch(session, env, launchOverrideFor(session.id))))
-        .handle;
+      return (
+        await open(
+          session,
+          adapter,
+          effectiveLaunch(session, env, launchOverrideFor(session.id), {
+            adapter,
+            ...(hostMcpFor(session, adapter) !== undefined
+              ? { hostMcpServers: hostMcpFor(session, adapter) }
+              : {}),
+          }),
+        )
+      ).handle;
     },
 
     async applyLive(sessionId, field, value) {

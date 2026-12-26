@@ -3,9 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_EVENT_TYPES, type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol';
+import { AGENT_EVENT_TYPES, type McpServerStatus, mergeMcpStatus, type Session } from '@dirijen/protocol';
 import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
+import { resolveSessionMcp } from '../src/sessions/session/mcp.ts';
+import { HOST_MCP_SERVER_NAME } from '../src/sessions/session/mcp-surface.ts';
 
 test('mergeMcpStatus enforces runtime > session > config precedence and keeps metadata', () => {
   const config: McpServerStatus[] = [
@@ -170,4 +172,109 @@ test('sessions.mcpServers discovers config + live status, caches, refreshes, and
     await d2.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('resolveSessionMcp surfaces sanitized host status, host wins same name, and never persists secrets', async () => {
+  const token = 'SYNTHETIC_SECRET_mcpHostStatusToken_5e7d';
+  const persisted = [
+    {
+      name: HOST_MCP_SERVER_NAME,
+      transport: 'stdio' as const,
+      command: '/opt/user/bin/dirijen',
+      args: ['mcp'],
+    },
+    { name: 'alpha', transport: 'stdio' as const, command: '/usr/bin/alpha' },
+  ];
+  const originalPersisted = JSON.stringify(persisted);
+  const session: Session = {
+    id: 'ses_1',
+    adapterId: 'mcp-host-mock',
+    parentSessionId: null,
+    cwd: '/workspace',
+    state: 'idle',
+    nativeId: null,
+    forkFrom: null,
+    mcpServers: persisted,
+    commands: [],
+    availableModes: [],
+    availableEfforts: [],
+    createdAt: 0,
+    updatedAt: 0,
+    lastSeq: 0,
+    pendingAttention: [],
+    generation: 0,
+    preAuthorized: false,
+    onNoAnswer: 'deny',
+    preAuthorize: null,
+  };
+  const adapter = defineAdapter({
+    id: 'mcp-host-mock',
+    name: 'MCP Host Mock',
+    capabilities: { streaming: true, resume: false, mcp: true, images: false },
+    auth: {
+      allowed: ['none'],
+      orchestratorConsumerOAuth: 'allowed',
+      requiresUnmodifiedBinary: false,
+    },
+    attention: { structured: false },
+    onNoAnswer: 'deny',
+    probe: async () => ({
+      installed: true,
+      binary: 'synthetic',
+      version: '1',
+      auth: { state: 'unknown' },
+    }),
+    async *run() {
+      yield { type: 'turn.completed', stopReason: 'end_turn' };
+    },
+  });
+  const published: Array<{ type?: string; servers?: McpServerStatus[] }> = [];
+  let touches = 0;
+  const result = await resolveSessionMcp({
+    session,
+    adapter,
+    handle: undefined,
+    hostMcpServers: [
+      {
+        name: HOST_MCP_SERVER_NAME,
+        transport: 'stdio',
+        command: '/opt/synthetic/bin/dirijen',
+        args: ['mcp'],
+        env: [{ name: 'DIRIJEN_MCP_TOKEN', value: token }],
+      },
+    ],
+    bus: {
+      publishRuntime: (event: { type?: string; servers?: McpServerStatus[] }) => {
+        published.push(event);
+      },
+    } as never,
+    lifecycle: {
+      touch: () => {
+        touches += 1;
+      },
+    } as never,
+    refresh: true,
+  });
+
+  assert.deepEqual(
+    result.map((entry) => entry.name),
+    ['alpha', 'dirijen'],
+  );
+  const hostStatus = result.find((entry) => entry.name === HOST_MCP_SERVER_NAME);
+  assert.equal(hostStatus?.source, 'session');
+  assert.equal(hostStatus?.scope, 'host');
+  assert.equal(hostStatus?.transport, 'stdio');
+  assert.equal(hostStatus?.target, 'dirijen mcp');
+  assert.equal(Object.hasOwn(hostStatus ?? {}, 'env'), false);
+  assert.equal(JSON.stringify(session.mcpServers), originalPersisted);
+  assert.equal(persisted.length, 2);
+  assert.equal(session.mcpStatus, result);
+  assert.equal(published.length, 1);
+  assert.equal(published[0]?.type, 'session.mcpServers');
+  assert.equal(touches, 1);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes(token), false);
+  assert.equal(serialized.includes('DIRIJEN_MCP_TOKEN'), false);
+  assert.equal(serialized.includes('"env"'), false);
+  assert.equal(JSON.stringify(published).includes(token), false);
 });

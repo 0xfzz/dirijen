@@ -16,7 +16,13 @@ export function pointerForSnippet(
   compiled: CompiledTranscript,
   seq: number,
   excerpt: string,
-): { pointer?: ViewPointer; blockType?: string; line?: number } {
+): {
+  pointer?: ViewPointer;
+  blockType?: string;
+  line?: number;
+  blockRange?: { startLine: number; endLine: number };
+  role?: string;
+} {
   const cleaned = excerpt.replace(/^…|…$/g, '').trim();
   const probe = cleaned.slice(0, Math.min(cleaned.length, 40)).toLowerCase();
   if (probe.length > 0) {
@@ -28,7 +34,11 @@ export function pointerForSnippet(
         return {
           ...(pointer !== undefined ? { pointer } : {}),
           blockType: node.type,
+          ...(node.role !== undefined ? { role: node.role } : {}),
           line: node.startLine + 1 + hitIndex,
+          ...(pointer !== undefined
+            ? { blockRange: { startLine: pointer.startLine, endLine: pointer.endLine } }
+            : {}),
         };
       }
     }
@@ -45,7 +55,11 @@ export function pointerForSnippet(
   return {
     ...(pointer !== undefined ? { pointer } : {}),
     blockType: best.type,
+    ...(best.role !== undefined ? { role: best.role } : {}),
     ...(best.startLine !== undefined ? { line: best.startLine + 1 } : {}),
+    ...(pointer !== undefined
+      ? { blockRange: { startLine: pointer.startLine, endLine: pointer.endLine } }
+      : {}),
   };
 }
 

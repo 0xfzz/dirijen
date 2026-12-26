@@ -2,7 +2,7 @@
 
 > The harness-agnostic execution engine for the Dirijen Protocol: sessions, turns, the ordered
 > event bus, lifecycle FSM, policy, attention routing, transcript projection, SQLite persistence,
-> recall, and media ingestion.
+> recall, on-demand built-in/recipe skill preload, session MCP surface merging, and media ingestion.
 
 `@dirijen/runtime` runs the contract defined in [`@dirijen/protocol`](../protocol/README.md) the
 same way for every wrapper. Wrappers arrive as already-built `AgentAdapter` values and are
@@ -65,7 +65,8 @@ the observer's connection.
 | Attention & policy | `attention.ts`, `policy.ts` | Idempotent/generation-guarded attention routing and most-restrictive-wins policy rules with the chaining guard. |
 | Transcript & views | `transcript.ts`, `views/*` | Pure event-log projection (`project`) and compiled recall views (full/brief/adaptive/transposed with pointers). |
 | Persistence | `store.ts`, `store-*`, `store/*` | SQLite tables (`core_sessions`, `core_attention`, `core_events`), shared `openStateDatabase` bootstrap, migrations, locking, coalesced writes, FTS5 search + regex/chunk fallback. |
-| Recall | `recall.ts`, `recall/*`, `recall-runtime*.ts` | Explicit session references, bounded context, `RecallPolicy` ranking/budget/search limits with deterministic `now`, host-configurable `RecallInstructions`, pointers, redaction. |
+| Recall | `recall.ts`, `recall/*`, `recall-runtime*.ts` | Explicit session references, VCC views/workflow guidance (authoritative lossless full view, lossy summaries, fresh verification, exact citations), bounded context, `RecallPolicy` ranking/budget/search limits with deterministic `now`, host-configurable `RecallInstructions`, pointers, redaction. |
+| Skills & session MCP | `skills/*`, `sessions/session/{mcp-surface,skill-preload}.ts` | Canonical bundled built-in + dynamic `dirijen-recipe-*` skill assets, deterministic frontmatter-preserving rendering/selection, strict `skill://dirijen/` resource URIs, one-time `<dirijen_skills>` index + trigger-based prompt/queued/steer injection reset on compaction, memory-only capability-gated host MCP merge with sanitized `mcpStatus`. |
 | Media & redaction | `media.ts`, `redact.ts` | Tool-event media ingestion into content-addressed `ToolMediaRef`s under `<stateDir>/media`; inline-binary defense-in-depth redaction; ordered rule-registry secret redaction with injectable custom rules. |
 | Prompt blocks | `prompt-block.ts` | Compatibility re-export of `@dirijen/protocol/prompt-block`. |
 
@@ -73,7 +74,7 @@ the observer's connection.
 
 | Import | Who uses it | Contents |
 |---|---|---|
-| `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `SessionLaunchOverride`, `project`, `redactSecrets`, `REDACTED`, `createRedactor`, `DEFAULT_REDACTION_RULES`, redaction types, `ingestToolEvent`, `mediaIdsFromStreamItem`, recall policy/instruction exports (`DEFAULT_RECALL_POLICY`, `resolveRecallPolicy`, `RecallPolicy`, `RecallInstructions`, `resolveRecallInstructions`), limit groups (`MediaLimits`, `SearchLimits`, `ViewLimits`, `TranscriptLimits`, `resolve*Limits`, `DEFAULT_*_LIMITS`), view helpers (`createTranscriptCompiler` per-runtime bounded LRU cache, `compileTranscript` stateless compile, `buildSessionView`, `resolveCompiledPointer`, compatibility `invalidateCompiledViews`), plus convenience re-exports of `@dirijen/platform` (`createCtx`, `SqlDriver`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`) and `@dirijen/protocol/prompt-block`. |
+| `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions` (including session MCP/skill-preload provider options), `SessionLaunchOverride`, `mergeSessionMcpServers`/`sanitizeHostMcpStatus`, `createSkillPreloadTracker`, skills registry/render helpers, `project`, `redactSecrets`, `REDACTED`, `createRedactor`, `DEFAULT_REDACTION_RULES`, redaction types, `ingestToolEvent`, `mediaIdsFromStreamItem`, recall policy/instruction exports (`DEFAULT_RECALL_POLICY`, `resolveRecallPolicy`, `RecallPolicy`, `RecallInstructions`, `resolveRecallInstructions`), limit groups (`MediaLimits`, `SearchLimits`, `ViewLimits`, `TranscriptLimits`, `resolve*Limits`, `DEFAULT_*_LIMITS`), view helpers (`createTranscriptCompiler` per-runtime bounded LRU cache, `compileTranscript` stateless compile, `buildSessionView`, `resolveCompiledPointer`, compatibility `invalidateCompiledViews`), plus convenience re-exports of `@dirijen/platform` (`createCtx`, `SqlDriver`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`) and `@dirijen/protocol/prompt-block`. |
 | `@dirijen/runtime/prompt-block` | browser-safe consumers seeking the legacy path | Same pure prompt-block builder/parser; new code should import `@dirijen/protocol/prompt-block`. |
 
 Contract types (`Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, `ToolActivity`, …) are

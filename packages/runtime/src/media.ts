@@ -8,6 +8,7 @@ import { decodeMediaPayload, type MediaStorePort, type StoredMediaInfo } from '@
 import {
   type AgentEvent,
   assertNever,
+  ensureToolActivity,
   errorMessage,
   type StreamItem,
   type ToolActivityInput,
@@ -150,7 +151,39 @@ async function ingestContent(
         break;
       }
       case 'text':
-        out.push({ type: 'text', text: sanitizeString(item.text, limits) });
+        out.push({
+          ...item,
+          text: sanitizeString(item.text, limits),
+        });
+        break;
+      case 'markdown':
+        out.push({
+          ...item,
+          markdown: sanitizeString(item.markdown, limits),
+        });
+        break;
+      case 'code':
+        out.push({
+          ...item,
+          code: sanitizeString(item.code, limits),
+        });
+        break;
+      case 'checklist':
+        out.push({
+          ...item,
+          items: item.items.map((entry) => ({
+            ...entry,
+            label: sanitizeString(entry.label, limits),
+            ...(entry.detail !== undefined ? { detail: sanitizeString(entry.detail, limits) } : {}),
+          })),
+        });
+        break;
+      case 'table':
+        out.push({
+          ...item,
+          columns: item.columns.map((col) => sanitizeString(col, limits)),
+          rows: item.rows.map((row) => row.map((cell) => sanitizeString(cell, limits))),
+        });
         break;
       case 'diff':
         out.push(item);
@@ -173,8 +206,10 @@ async function ingestActivity(
       ? undefined
       : await ingestContent(activity.content, store, limits, reportError);
   const error = activity.error === undefined ? undefined : sanitizeString(activity.error, limits);
+  const input = activity.input === undefined ? undefined : redactValue(activity.input, limits);
   return {
     ...activity,
+    ...(input !== undefined ? { input } : {}),
     ...(content !== undefined ? { content } : {}),
     ...(error !== undefined ? { error } : {}),
   };
@@ -183,7 +218,7 @@ async function ingestActivity(
 /**
  * Normalize one adapter event before it is published/persisted. Non-tool
  * events pass through untouched; tool events get transient media stored as
- * references and raw inline binary redacted.
+ * references, raw inline binary redacted, and a guaranteed `activity` envelope.
  */
 export async function ingestToolEvent(
   event: AgentEvent,
@@ -199,22 +234,37 @@ export async function ingestToolEvent(
     }
     case 'tool.call':
     case 'tool.result': {
+      const redactedInput = event.input !== undefined ? redactValue(event.input, limits) : undefined;
+      const redactedResult =
+        event.type === 'tool.result' && event.result !== undefined
+          ? redactValue(event.result, limits)
+          : undefined;
       const activity =
         event.activity === undefined
-          ? undefined
+          ? ensureToolActivity({
+              type: 'tool_call',
+              id: event.id,
+              name: event.name ?? '',
+              status: event.type === 'tool.result' ? event.status : 'in_progress',
+              ...(redactedInput !== undefined ? { input: redactedInput } : {}),
+              ...(redactedResult !== undefined ? { result: redactedResult } : {}),
+              ...(event.title !== undefined ? { title: event.title } : {}),
+              ...(event.kind !== undefined ? { kind: event.kind } : {}),
+              ...(event.locations !== undefined ? { locations: event.locations } : {}),
+            })
           : await ingestActivity(event.activity, store, limits, reportError);
       if (event.type === 'tool.call') {
         return {
           ...event,
-          ...(activity !== undefined ? { activity } : {}),
-          ...(event.input !== undefined ? { input: redactValue(event.input, limits) } : {}),
+          activity,
+          ...(redactedInput !== undefined ? { input: redactedInput } : {}),
         };
       }
       return {
         ...event,
-        ...(activity !== undefined ? { activity } : {}),
-        ...(event.input !== undefined ? { input: redactValue(event.input, limits) } : {}),
-        ...(event.result !== undefined ? { result: redactValue(event.result, limits) } : {}),
+        activity,
+        ...(redactedInput !== undefined ? { input: redactedInput } : {}),
+        ...(redactedResult !== undefined ? { result: redactedResult } : {}),
       };
     }
     // Non-tool events pass through untouched.

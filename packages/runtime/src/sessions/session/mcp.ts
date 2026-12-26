@@ -6,32 +6,22 @@ import type { AdapterCtx, AgentAdapter, AgentSession, McpServerSpec, Session } f
 import { type McpServerStatus, mergeMcpStatus } from '@dirijen/protocol';
 import type { Bus } from '../../bus.ts';
 import type { Lifecycle } from './lifecycle.ts';
-
-function sanitizeSpecTarget(spec: McpServerSpec): string | undefined {
-  if (spec.url) {
-    try {
-      return new URL(spec.url).origin;
-    } catch {
-      return spec.url.split('?')[0]?.split('#')[0];
-    }
-  }
-  if (!spec.command) return undefined;
-  const binary = spec.command.split('/').pop() ?? spec.command;
-  const firstArg = spec.args?.[0];
-  return firstArg && !firstArg.startsWith('-') && !firstArg.includes('=') ? `${binary} ${firstArg}` : binary;
-}
+import { mergeSessionMcpServers, sanitizeHostMcpStatus, sanitizeMcpSpecTarget } from './mcp-surface.ts';
 
 /** Seed initial `session`-scoped status entries when `CreateSession.mcpServers` is supplied. */
-export function seedSessionMcpStatus(specs?: readonly McpServerSpec[]): McpServerStatus[] | undefined {
+export function seedSessionMcpStatus(
+  specs?: readonly McpServerSpec[],
+  options: { readonly scope?: string } = {},
+): McpServerStatus[] | undefined {
   if (!specs || specs.length === 0) return undefined;
   return specs.map((spec) => {
-    const target = sanitizeSpecTarget(spec);
+    const target = sanitizeMcpSpecTarget(spec);
     return {
       name: spec.name,
       status: 'configured',
       source: 'session',
       transport: spec.transport,
-      scope: 'session',
+      scope: options.scope ?? 'session',
       ...(target ? { target } : {}),
     };
   });
@@ -46,6 +36,8 @@ export interface ResolveMcpDeps {
   lifecycle: Lifecycle;
   log?: AdapterCtx['log'];
   refresh?: boolean;
+  /** Memory-only host-injected specs (sanitized status only; never persisted). */
+  hostMcpServers?: readonly McpServerSpec[] | undefined;
 }
 
 /**
@@ -60,6 +52,11 @@ export async function resolveSessionMcp(deps: ResolveMcpDeps): Promise<McpServer
   }
 
   const seeded = seedSessionMcpStatus(session.mcpServers);
+  const hostApplied = mergeSessionMcpServers({
+    adapter,
+    ...(deps.hostMcpServers !== undefined ? { host: deps.hostMcpServers } : {}),
+  }).hostApplied;
+  const hostSeeded = sanitizeHostMcpStatus(hostApplied, { source: 'session', scope: 'host' });
   const [configServers, liveServers] = await Promise.all([
     adapter.listMcpServers
       ? adapter
@@ -79,7 +76,7 @@ export async function resolveSessionMcp(deps: ResolveMcpDeps): Promise<McpServer
 
   const preservedRuntime = liveServers ?? session.mcpStatus?.filter((entry) => entry.source === 'runtime');
 
-  const merged = mergeMcpStatus(configServers, seeded, preservedRuntime);
+  const merged = mergeMcpStatus(configServers, seeded, hostSeeded, preservedRuntime);
   const changed = JSON.stringify(session.mcpStatus) !== JSON.stringify(merged);
   session.mcpStatus = merged;
   if (changed) {

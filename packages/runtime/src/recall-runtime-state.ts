@@ -3,8 +3,8 @@
  * compaction detection, and once-per-session instruction injection.
  */
 import type { Message, RecallSource, Session } from '@dirijen/protocol';
-import { isCompactSummaryText } from './compaction.ts';
 import { RUNTIME_DEFAULTS } from './defaults.ts';
+import { isCompactSummaryText } from './recall/compaction.ts';
 
 export interface NativeTranscriptCacheEntry {
   readonly stamp: string;

@@ -65,6 +65,13 @@ Added during the 100%-module-coverage audit; every uncovered runtime source modu
 - `session-contracts.tla.ts` (**DIRECT type contract**) — `Sessions` public method surface keys; 45 states, pass.
 - `runtime-index.tla.ts` (**MODELED surface**) — public safe re-export surface from `index.ts` wired to implementation modules, including `createTranscriptCompiler` and injectable redaction exports (`createRedactor`, `DEFAULT_REDACTION_RULES`); 4 states, pass.
 
+## MCP surface, skill preload, and dynamic recipe models
+
+- `session-mcp-surface.tla.ts` (**DIRECT**) — imports `src/sessions/session/mcp-surface.ts` and checks host MCP merge/gating/naming rules across 100 bounded input cells: capability gating, reserved `dirijen` host override, dedupe/idempotence/determinism, non-mutation, sanitized status/targets without env/secrets, and in-memory env preservation. Result: 101 distinct states (10,101 generated), pass.
+- `session-skill-preload.tla.ts` (**MODELED**) — mirrors `src/sessions/session/skill-preload.ts` across prepare phases/triggers/context presets/MCP-vs-CLI/caps plus compaction success/failure, close, delete, dispose, and fresh reopen; checks one-time index, trigger selection, digest/version re-injection, bounds, reset, and no disk writes. Result: 6,215 distinct states (118,086 generated), pass.
+- `dynamic-recipe-skill.tla.ts` (**MODELED + DIRECT frontmatter/path helpers**) — mirrors `src/skills/{render,registry}.ts` across all six recipes, tool surfaces, context presets, selection precedence, digest inputs, progressive reference separation, and zero disk writes. Result: 19,152 distinct states (478,801 generated), pass.
+- Updated models: `session-mcp.tla.ts` adds host status/override/unsupported scenarios (**100 states**); `handles.tla.ts` adds direct MCP merge contract invariant (**1,250 states**); `session-turn-methods.tla.ts` adds prompt/steer skill preload success/fail-open scenarios (**38 states**).
+
 ## v2 mutation checks (non-vacuity)
 
 Each seeded defect was applied to a scratch copy, run with a fresh `TLA_TS_UNIT_DIR`, confirmed to violate the named property, then restored:

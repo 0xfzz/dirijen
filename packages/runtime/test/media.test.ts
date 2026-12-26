@@ -178,3 +178,39 @@ test('persisted log and projected transcript never contain inline image bytes', 
   assert.ok(media !== undefined && media.type === 'media');
   if (media.type === 'media') assert.equal(await mediaStore.has(media.mediaId), true);
 });
+
+test('ingestToolEvent redacts inline data URLs inside declarative ToolContent blocks', async () => {
+  const result = await ingestToolEvent(
+    {
+      type: 'tool.result',
+      id: 'decl_1',
+      name: 'custom_report',
+      status: 'ok',
+      activity: {
+        operation: 'other',
+        content: [
+          { type: 'text', label: 'Note', text: `see data:image/png;base64,${BASE64_DATA}` },
+          { type: 'markdown', label: 'Report', markdown: `![x](data:image/png;base64,${BASE64_DATA})` },
+          { type: 'code', label: 'Snippet', language: 'ts', code: `const img = "${LONG_BASE64}";` },
+          {
+            type: 'checklist',
+            label: 'Checks',
+            items: [{ label: `check data:image/png;base64,${BASE64_DATA}`, status: 'done', detail: `data:image/png;base64,${BASE64_DATA}` }],
+          },
+          {
+            type: 'table',
+            label: 'Rows',
+            columns: ['name', 'val'],
+            rows: [['a', `data:image/png;base64,${BASE64_DATA}`]],
+          },
+        ],
+      },
+    },
+    undefined,
+  );
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes(BASE64_DATA), false);
+  assert.equal(serialized.includes('data:image/'), false);
+  assert.ok(result.type === 'tool.result' && result.activity?.content?.length === 5);
+  assert.ok(result.activity?.content?.[0]?.type === 'text' && result.activity.content[0].label === 'Note');
+});

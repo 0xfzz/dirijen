@@ -57,6 +57,9 @@ export {
 } from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';
+export * from './sessions/session/mcp-surface.ts';
+export * from './sessions/session/skill-preload.ts';
+export * from './skills/index.ts';
 export { project } from './transcript.ts';
 export {
   buildSessionView,

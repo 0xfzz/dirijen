@@ -22,6 +22,7 @@ import { createProjectionCache } from './session/projection-cache.ts';
 import { createPromptQueue } from './session/queue.ts';
 import { createRecoveryMethods } from './session/recovery.ts';
 import { createEventReducer } from './session/reducer.ts';
+import { createSkillPreloadTracker, type SkillPreloadTracker } from './session/skill-preload.ts';
 import { createTurnRunner } from './session/turn.ts';
 import { createSessionTurnMethods } from './session/turn-methods.ts';
 
@@ -51,6 +52,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
   const reduce = createEventReducer({ bus, lifecycle, models });
   const journal = createSessionEventJournal({ bus, reduce });
   const queue = createPromptQueue(bus);
+  const skillPreloader: SkillPreloadTracker = createSkillPreloadTracker({
+    ctxFs: ctx.fs,
+    ...(opts.sessionSkillPreload !== undefined ? { provider: opts.sessionSkillPreload } : {}),
+  });
   const turns = createTurnRunner({
     ctx,
     bus,
@@ -63,6 +68,8 @@ export function createSessions(opts: SessionsOptions): Sessions {
     ...(opts.transcriptLimits !== undefined ? { transcriptLimits: opts.transcriptLimits } : {}),
     ...(opts.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: opts.defaultTimeoutMs } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.sessionMcpServers !== undefined ? { sessionMcpServers: opts.sessionMcpServers } : {}),
+    onCompactionCompleted: (sessionId) => skillPreloader.reset(sessionId),
     launchOverrides: (sessionId) => {
       const providerOverride = opts.launchOverrides?.(sessionId);
       const sessionOverride = sessionLaunchOverrides.get(sessionId);
@@ -85,7 +92,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
     ...(opts.restoredTurnSequence !== undefined ? { restoredTurnSequence: opts.restoredTurnSequence } : {}),
     onSettled: (sessionId) =>
-      queue.drain(sessionId, (text, promptOpts) => sessions.prompt(sessionId, text, promptOpts)),
+      queue.drain(sessionId, (text, promptOpts) => turnMethods.promptQueued(sessionId, text, promptOpts)),
   });
 
   const projectionCache = createProjectionCache(bus, {
@@ -160,11 +167,32 @@ export function createSessions(opts: SessionsOptions): Sessions {
       adapter,
       handle: turns.handleOf(session.id),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
+      ...(opts.sessionMcpServers !== undefined
+        ? { hostMcpServers: opts.sessionMcpServers(session, adapter) }
+        : {}),
       bus,
       lifecycle,
       log: ctx.log,
       ...(refresh !== undefined ? { refresh } : {}),
     });
+
+  const turnMethods = createSessionTurnMethods({
+    lifecycle,
+    models,
+    queue,
+    turns,
+    recallRuntime,
+    ctx,
+    store,
+    bus,
+    registry,
+    getSessions: () => sessions,
+    updateSetting,
+    resolve,
+    skillPreloader,
+    log: ctx.log,
+  });
+  const { promptQueued: _promptQueued, ...sessionTurnMethods } = turnMethods;
 
   const sessions: Sessions = {
     create(init) {
@@ -190,20 +218,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
         .filter((session) => matches(session, filter))
         .sort(byRecency),
 
-    ...createSessionTurnMethods({
-      lifecycle,
-      models,
-      queue,
-      turns,
-      recallRuntime,
-      ctx,
-      store,
-      bus,
-      registry,
-      getSessions: () => sessions,
-      updateSetting,
-      resolve,
-    }),
+    ...sessionTurnMethods,
     async resume(id) {
       const { session, adapter } = resolve(id);
       if (!adapter.capabilities.resume) {
@@ -231,16 +246,33 @@ export function createSessions(opts: SessionsOptions): Sessions {
       expirePending(session, 'session closed');
       policy.forgetSession(id);
       lifecycle.setState(session, 'exited');
+      opts.onSessionClosed?.(session.id);
       bus.publishRuntime({ type: 'session.closed', sessionId: session.id }, session.id);
       projectionCache.delete(session.id);
+      skillPreloader.reset(session.id);
       recallRuntime.resetSessionInjection(session.id);
       viewCompiler.invalidate(session.id);
       store.deleteSession(session.id);
     },
 
     messages(id, messageOpts = {}) {
-      lifecycle.require(id);
-      return projectedMessages(id, messageOpts);
+      const session = lifecycle.require(id);
+      const projected = projectedMessages(id, messageOpts);
+      const normalize = registry.has(session.adapterId)
+        ? registry.get(session.adapterId).normalizeToolBlock
+        : undefined;
+      if (!normalize) return projected;
+      return projected.map((message) => {
+        let changed = false;
+        const blocks = message.blocks.map((block) => {
+          if (block.type !== 'tool_call') return block;
+          const nextActivity = normalize(block);
+          if (nextActivity === undefined) return block;
+          changed = true;
+          return { ...block, activity: nextActivity };
+        });
+        return changed ? { ...message, blocks } : message;
+      });
     },
 
     search: (query) => recallRuntime.search(query),
@@ -363,6 +395,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       );
       // A success has no reason: only a failure carries the harness's message.
       if (outcome.status !== 'failed') delete outcome.message;
+      if (outcome.status === 'completed') skillPreloader.reset(id);
       return outcome;
     },
 
@@ -589,6 +622,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
     async dispose() {
       projectionCache.clear();
+      skillPreloader.clear();
       recallRuntime.clearInjection();
       viewCompiler.invalidate();
       queue.rejectAll('runtime closing');

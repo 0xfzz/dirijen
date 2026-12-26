@@ -5,16 +5,19 @@
  *
  * State: requested view kind, grep/query selection, line-slice preset, and
  * token-budget preset.
- * Bounds: 4 view kinds × 4 query presets × 2 slice presets × 2 budget presets.
+ * Bounds: 4 view kinds × 4 query presets × 4 slice presets × 2 budget presets.
  * Properties: full views preserve every compiled line and pointers; brief/
- * adaptive/transposed views are deterministic and token-bounded; slice and
- * token caps mark `truncated`; adaptive/transposed require a pattern; repeated
- * compilation in one compiler hits its instance cache with identical lines;
- * full-content keys recompile changed middle messages; invalidation is
- * per-session and per-instance; LRU caching stays bounded and touches hits;
- * pointer resolution clamps to full-view bounds and reports stale heads;
- * injected redactors participate in cache identity and redact their custom
- * token shapes without polluting default compilations.
+ * adaptive/transposed views are deterministic and token-bounded; slice,
+ * context-line, cursor-page, and token caps mark `truncated`; adaptive/
+ * transposed require a pattern; repeated compilation in one compiler hits its
+ * instance cache with identical lines; full-content keys recompile changed
+ * middle messages; invalidation is per-session and per-instance; LRU caching
+ * stays bounded and touches hits; pointer resolution clamps to full-view
+ * bounds and reports stale heads; chunk manifests cover the rendered output
+ * with stable coordinates/cursor round-trips; context lines expand slices
+ * within full-view bounds; malformed cursors fail closed; injected redactors
+ * participate in cache identity and redact their custom token shapes without
+ * polluting default compilations.
  * Exclusions: UI rendering, store replay.
  * @covers packages/runtime/src/views/compiler.ts
  */
@@ -25,7 +28,7 @@ import { countTokens } from '../src/views/tokenizer.ts';
 
 type ViewKind = 'full' | 'brief' | 'adaptive' | 'transposed';
 type QueryKind = 'none' | 'grep' | 'query' | 'bad';
-type SliceKind = 'none' | 'range';
+type SliceKind = 'none' | 'range' | 'context' | 'cursor';
 type BudgetKind = 'none' | 'tiny';
 
 let viewKind: ViewKind = 'full';
@@ -67,6 +70,11 @@ const optionsOf = (): SessionViewOptions => {
   if (queryKind === 'bad') (opts as { grep?: string }).grep = '(a+)+';
   if (sliceKind === 'range')
     (opts as { lines?: { start: number; end: number } }).lines = { start: 2, end: 2 };
+  if (sliceKind === 'context') {
+    (opts as { lines?: { start: number; end: number } }).lines = { start: 2, end: 2 };
+    (opts as { contextLines?: number }).contextLines = 1;
+  }
+  if (sliceKind === 'cursor') (opts as { cursor?: string }).cursor = 'chunk:1';
   if (budgetKind === 'tiny') (opts as { maxTokens?: number }).maxTokens = 2;
   return opts;
 };
@@ -94,6 +102,18 @@ const viewCheckHolds = (): boolean => {
     }
     if (sliceKind === 'range' && view.lines.length > 1) return false;
     if (sliceKind === 'range' && !view.truncated) return false;
+    if (sliceKind === 'context' && !view.truncated) return false;
+    if (sliceKind === 'context' && budgetKind === 'none' && view.lines.length !== 3) return false;
+    if (sliceKind === 'cursor') {
+      if (view.cursor !== 'chunk:1') return false;
+      const chunks = view.chunks ?? [];
+      if (chunks.length !== 1) return false;
+      const first = chunks[0];
+      if (first === undefined) return false;
+      if (first.cursor !== 'chunk:1' || first.startLine !== 1) return false;
+      if (first.lineCount < 1) return false;
+      if (budgetKind === 'none' && view.lines.length !== first.lineCount) return false;
+    }
     if (budgetKind === 'tiny' && !view.truncated && view.tokens > 2) return false;
     for (const pointer of view.pointers) {
       if (pointer.sessionId !== 's1') return false;
@@ -207,9 +227,54 @@ const pointerCheckHolds = (): boolean => {
   );
 };
 
+const chunkAndContextCheckHolds = (): boolean => {
+  const compiler = createTranscriptCompiler();
+  const compiled = compiler.compile(input(false));
+  const base = buildSessionView(compiled, { view: 'full' });
+  const chunks = base.chunks ?? [];
+  if (chunks.length !== 1) return false;
+  const first = chunks[0];
+  if (first === undefined) return false;
+  if (first.index !== 1 || first.startLine !== 1 || first.endLine !== base.lines.length) return false;
+  if (first.lineCount !== base.lines.length) return false;
+  if (first.wordCount !== countTokens(base.lines.join('\n'))) return false;
+  if (first.cursor !== 'chunk:1') return false;
+  const paged = buildSessionView(compiled, { view: 'full', cursor: 'chunk:1' });
+  if (paged.cursor !== 'chunk:1' || paged.nextCursor !== undefined) return false;
+  if (paged.lines.join('|') !== base.lines.join('|')) return false;
+  if (paged.totalLines !== base.totalLines) return false;
+  const zoom = buildSessionView(compiled, {
+    view: 'full',
+    lines: { start: 2, end: 2 },
+    contextLines: 1,
+  });
+  if (zoom.lines.length !== 3) return false;
+  if (zoom.lines[0] !== base.lines[0]) return false;
+  if (!zoom.truncated) return false;
+  const wide = buildSessionView(compiled, {
+    view: 'full',
+    lines: { start: 1, end: base.totalLines },
+    contextLines: 5,
+  });
+  if (wide.lines.length !== base.lines.length || wide.truncated) return false;
+  let rejected = false;
+  try {
+    buildSessionView(compiled, { view: 'full', cursor: 'bogus' });
+  } catch (error) {
+    rejected = (error as { code?: string }).code === 'INVALID_STATE';
+  }
+  return rejected;
+};
+
 export const runCompilerChecks = () => {
   compilerResult =
-    viewCheckHolds() && cacheCheckHolds() && redactorCacheCheckHolds() && pointerCheckHolds() ? 'ok' : 'fail';
+    viewCheckHolds() &&
+    cacheCheckHolds() &&
+    redactorCacheCheckHolds() &&
+    pointerCheckHolds() &&
+    chunkAndContextCheckHolds()
+      ? 'ok'
+      : 'fail';
 };
 
 export const compilerCheckHolds = () => compilerResult !== 'fail';

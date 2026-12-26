@@ -114,7 +114,15 @@ export const capabilityInstructionsNameScopeAndStayTrusted = () => {
     rendered.includes('</dirijen_recall_instructions>') &&
     rendered.includes('<instruction>') &&
     rendered.includes('REFERENCED SESSION') &&
-    rendered.includes('dirijen read SESSION_ID --view full --lines START-END') &&
+    rendered.includes('dirijen read SESSION_ID --view full --lines START-END --context-lines 4') &&
+    rendered.includes('lossless full view is authoritative') &&
+    rendered.includes('verify referenced workspace files fresh') &&
+    rendered.includes('sessionId:Lstart-Lend') &&
+    rendered.includes('recall_view / recall_search MCP tools') &&
+    rendered.includes('contextLines: 4') &&
+    rendered.includes('CLI fallback only when MCP tools are unavailable') &&
+    !rendered.includes('.agents/skills/dirijen-recall') &&
+    !rendered.includes('Do not read, search for, or ask permission') &&
     custom.includes(`<dirijen_recall_instructions scope="${scope}">`) &&
     custom.includes(`Custom scope ${scope}: call host_view or run host brief SESSION_ID.`) &&
     !custom.includes('recall_view') &&

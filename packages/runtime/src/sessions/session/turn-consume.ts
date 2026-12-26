@@ -25,6 +25,8 @@ export interface ConsumeTurnDeps {
   readonly mediaStore?: import('@dirijen/platform').MediaStorePort;
   readonly mediaLimits?: Partial<MediaLimits>;
   readonly transcriptLimits?: Partial<TranscriptLimits>;
+  /** Observe folded agent events (e.g. compaction completion). */
+  readonly onEvent?: (event: AgentEvent) => void;
 }
 
 /**
@@ -118,6 +120,7 @@ export function consumeTurnEffect(
       publishEvent(event);
 
       consumeState.observe(event);
+      deps.onEvent?.(event);
 
       if (event.type === 'session.started' && event.model) turn.model = event.model;
       if (event.type === 'text.delta' && !event.agentId) turn.text += event.text;

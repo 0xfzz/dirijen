@@ -59,8 +59,32 @@ const toolMediaRefFields = {
   height: v.exactOptional(finiteNumber),
   bytes: v.exactOptional(finiteNumber),
 };
+const toolChecklistItemSchema = v.looseObject({
+  label: v.string(),
+  status: v.picklist(['pending', 'in_progress', 'done', 'failed', 'skipped']),
+  detail: v.exactOptional(v.string()),
+});
 const toolContentRefSchema = v.variant('type', [
-  v.looseObject({ type: v.literal('text'), text: v.string() }),
+  v.looseObject({ type: v.literal('text'), text: v.string(), label: v.exactOptional(v.string()) }),
+  v.looseObject({ type: v.literal('markdown'), markdown: v.string(), label: v.exactOptional(v.string()) }),
+  v.looseObject({
+    type: v.literal('code'),
+    code: v.string(),
+    language: v.exactOptional(v.string()),
+    filename: v.exactOptional(v.string()),
+    label: v.exactOptional(v.string()),
+  }),
+  v.looseObject({
+    type: v.literal('checklist'),
+    items: v.array(toolChecklistItemSchema),
+    label: v.exactOptional(v.string()),
+  }),
+  v.looseObject({
+    type: v.literal('table'),
+    columns: stringArray,
+    rows: v.array(stringArray),
+    label: v.exactOptional(v.string()),
+  }),
   v.looseObject({ type: v.literal('diff'), change: toolFileChangeSchema }),
   v.looseObject({ type: v.literal('media'), ...toolMediaRefFields }),
 ]);
@@ -77,6 +101,7 @@ const toolActivityInputSchema = v.looseObject({
   operation: v.exactOptional(toolOperationSchema),
   label: v.exactOptional(v.string()),
   subject: v.exactOptional(toolSubjectSchema),
+  input: v.exactOptional(v.unknown()),
   facts: v.exactOptional(v.array(toolFactSchema)),
   changes: v.exactOptional(v.array(toolFileChangeSchema)),
   content: v.exactOptional(v.array(toolContentInputSchema)),

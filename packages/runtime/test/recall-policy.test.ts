@@ -70,6 +70,24 @@ test('RecallPolicy defaults match the runtime defaults and merge overrides', () 
   assert.equal(overridden.instructions?.viewTool, 'lookup');
 });
 
+test('default recall instructions use the VCC workflow and remove installed skill-file paths', () => {
+  const rendered = capabilityInstructions('cwd');
+  assert.ok(rendered.includes('lossless full view'));
+  assert.ok(rendered.includes('authoritative'));
+  assert.ok(rendered.includes('lossy'));
+  assert.ok(rendered.includes('verify referenced workspace files fresh'));
+  assert.ok(rendered.includes('sessionId:Lstart-Lend'));
+  assert.ok(rendered.includes('recall_view / recall_search MCP tools'));
+  assert.ok(rendered.includes('contextLines: 4'));
+  assert.ok(rendered.includes('cursor/nextCursor'));
+  assert.ok(rendered.includes('CLI fallback only when MCP tools are unavailable'));
+  assert.ok(rendered.includes('dirijen read SESSION_ID --view full --lines START-END --context-lines 4'));
+  assert.ok(!rendered.includes('.agents/skills/dirijen-recall'));
+  assert.ok(!rendered.includes('Do not read, search for, or ask permission'));
+  const resolved = resolveRecallPolicy().instructions;
+  assert.equal(resolved?.skillFile, undefined);
+});
+
 test('recall instructions are host-configurable without leaking default CLI/MCP/skill names', () => {
   const instructions: RecallInstructions = {
     viewTool: 'lookup_view',

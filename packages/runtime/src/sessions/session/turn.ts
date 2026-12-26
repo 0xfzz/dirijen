@@ -15,6 +15,7 @@ import type {
   AgentSession,
   AttentionBinding,
   AttentionRequestDraft,
+  McpServerSpec,
   PromptOpts,
   RunOptions,
   RuntimeEvent,
@@ -77,6 +78,10 @@ export interface TurnRunnerDeps {
   transcriptLimits?: Partial<TranscriptLimits>;
   /** Called after a turn has fully finished, so a queued prompt can start. */
   onSettled?: (sessionId: string) => void;
+  /** Host-injected session MCP specs (memory-only, capability-gated). */
+  sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
+  /** Called when a compaction completes so skill preload guidance can reset. */
+  onCompactionCompleted?: (sessionId: string) => void;
   /** Overridable for tests; the production value is {@link INTERRUPT_GRACE_MS}. */
   interruptGraceMs?: number;
   /** Maximum simultaneously open long-lived handles before LRU eviction. */
@@ -197,6 +202,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   // a turn is running, the session is starting/working/blocked, or a question
   // is outstanding. The pool never evicts those (see `handles.ts`).
   const handlePool = createHandlePool(ctx, deps.env, {
+    ...(deps.sessionMcpServers !== undefined ? { sessionMcpServers: deps.sessionMcpServers } : {}),
     ...(deps.maxOpenHandles !== undefined ? { maxOpenHandles: deps.maxOpenHandles } : {}),
     ...(deps.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: deps.idleHandleTtlMs } : {}),
     ...(deps.launchOverrides !== undefined ? { launchOverrides: deps.launchOverrides } : {}),
@@ -291,17 +297,22 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
   const launchOptions = (
     session: Session,
+    adapter: AgentAdapter,
     text: string,
     model: string | undefined,
     opts: PromptOpts,
     signal: AbortSignal,
     attention: AttentionBinding,
   ): RunOptions => {
+    const hostMcpServers = deps.sessionMcpServers?.(session, adapter);
     const {
       effort: _sessionEffort,
       model: _sessionModel,
       ...launch
-    } = effectiveLaunch(session, deps.env, deps.launchOverrides?.(session.id));
+    } = effectiveLaunch(session, deps.env, deps.launchOverrides?.(session.id), {
+      adapter,
+      ...(hostMcpServers !== undefined ? { hostMcpServers } : {}),
+    });
     return {
       ...launch,
       ...(model !== undefined ? { model } : {}),
@@ -500,7 +511,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           }
           const outboundText = recallOutcome?.outboundText ?? text;
           const attention = bindAttention(session, adapter, signal, opts);
-          const options = launchOptions(session, outboundText, model, opts, signal, attention);
+          const options = launchOptions(session, adapter, outboundText, model, opts, signal, attention);
           stopReason = yield* consumeTurnEffect(
             {
               ctx,
@@ -509,6 +520,15 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
               ...(deps.mediaStore !== undefined ? { mediaStore: deps.mediaStore } : {}),
               ...(deps.mediaLimits !== undefined ? { mediaLimits: deps.mediaLimits } : {}),
               ...(deps.transcriptLimits !== undefined ? { transcriptLimits: deps.transcriptLimits } : {}),
+              ...(deps.onCompactionCompleted !== undefined
+                ? {
+                    onEvent: (event: AgentEvent) => {
+                      if (event.type === 'compaction' && event.status === 'completed') {
+                        deps.onCompactionCompleted?.(session.id);
+                      }
+                    },
+                  }
+                : {}),
             },
             session,
             adapter,

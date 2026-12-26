@@ -94,8 +94,8 @@ test('view compiler — full/brief/adaptive/transposed share stable line coordin
   assert.ok(!brief.lines.some((line) => line.includes('two tabs both refresh')));
   const toolLine = brief.lines.find((line) => line.startsWith('* Read '));
   assert.ok(toolLine, 'brief collapses tool calls to one line');
-  assert.match(toolLine, /\[ses_abc:L\d+-L\d+\]/);
-  assert.match(toolLine, /\[ses_abc:L\d+-L\d+\],\[ses_abc:L\d+-L\d+\]/);
+  assert.match(toolLine, /\(ses_abc:L\d+-L\d+,L\d+-L\d+\)/);
+  assert.doesNotMatch(toolLine, /\[ses_abc:/, 'brief uses VCC-style pointer pairs, not bracket pairs');
 
   const adaptive = buildSessionView(compiled, { view: 'adaptive', query: 'single-flight token' });
   const transposed = buildSessionView(compiled, { view: 'transposed', query: 'single-flight token' });
@@ -103,6 +103,10 @@ test('view compiler — full/brief/adaptive/transposed share stable line coordin
   assert.ok(adaptive.lines.some((line) => line.includes('two tabs both refresh')));
   assert.ok(transposed.lines.some((line) => line.includes('single-flight promise')));
   assert.ok(!adaptive.lines.some((line) => line.includes('[compact summary')));
+  assert.ok(
+    transposed.lines.some((line) => /^\(ses_abc:L\d+(?:-L\d+)?\) \[assistant\/thinking\]$/.test(line)),
+    'transposed prints pointer before role/block tag',
+  );
 
   // Every pointer resolves to the exact slice of the full view.
   for (const pointer of [...brief.pointers, ...adaptive.pointers, ...transposed.pointers]) {

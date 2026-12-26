@@ -5,17 +5,20 @@
  * lifecycle/queue/turns/recall/store/session ports.
  *
  * State: scenario preset and pass/fail result.
- * Bounds: 14 scenarios covering prompt success/background/model validation/
+ * Bounds: 19 scenarios covering prompt success/background/model validation/
  * invalid text/busy queue/busy steer/blocked, settings, fork missing/native,
- * resumeLatest filter/no-match, interrupt, handle steer, fail-open steer, and
- * steer refusals.
+ * resumeLatest filter/no-match, interrupt, handle steer, fail-open steer,
+ * steer refusals, and prompt/steer skill-preload success and fail-open paths.
  * Properties: prompt gates hold before reservation and re-check after async
  * model validation; busy queue/steer routes exactly once; effective effort and
- * recall context are composed in order; settings pass the right updateSetting
- * contracts and clear learned fields; fork copies parent launch fields and
- * rejects non-native parents; resumeLatest picks the newest matching session or
- * rejects; steer prefers handle over adapter, fails open recall, publishes
- * clean steer before recall event, and refuses missing/blank/NUL/unsupported.
+ * recall context are composed in order; skill preload context (when present) is
+ * prepended before recall/reference context and receives the recall-injected
+ * flag, while a failing preloader warns and falls back to recall/original text;
+ * settings pass the right updateSetting contracts and clear learned fields;
+ * fork copies parent launch fields and rejects non-native parents; resumeLatest
+ * picks the newest matching session or rejects; steer prefers handle over
+ * adapter, fails open recall, publishes clean steer before recall event,
+ * prepends skill context when present, and refuses missing/blank/NUL/unsupported.
  * Exclusions: real guards/guard catalogues (`guards.tla.ts`), store/turn
  * internals, adapter processes, exact error sentences.
  * @covers packages/runtime/src/sessions/session/turn-methods.ts
@@ -38,7 +41,11 @@ type TurnScenario =
   | 'interrupt'
   | 'steer_handle'
   | 'steer_adapter_failopen'
-  | 'steer_errors';
+  | 'steer_errors'
+  | 'prompt_skill_preload'
+  | 'prompt_skill_failopen'
+  | 'steer_skill_preload'
+  | 'steer_skill_failopen';
 
 let scenario: TurnScenario = 'prompt_success';
 let outcome: 'idle' | 'ok' | 'fail' = 'idle';
@@ -70,6 +77,8 @@ const makeHarness = () => {
     adapterSteer: [] as Array<[string, string]>,
     touches: [] as string[],
     requires: [] as string[],
+    skillCalls: [] as Array<Record<string, unknown>>,
+    logWarns: [] as string[],
   };
   let running =
     scenario === 'prompt_busy_queue' ||
@@ -146,7 +155,9 @@ const makeHarness = () => {
     ],
     ...(scenario === 'steer_handle' ||
     scenario === 'steer_adapter_failopen' ||
-    scenario === 'prompt_busy_steer'
+    scenario === 'prompt_busy_steer' ||
+    scenario === 'steer_skill_preload' ||
+    scenario === 'steer_skill_failopen'
       ? {
           steer: async (id: string, text: string) => {
             calls.adapterSteer.push([id, text]);
@@ -198,6 +209,12 @@ const makeHarness = () => {
           },
         };
       }
+      if (scenario === 'steer_skill_preload' || scenario === 'steer_skill_failopen') {
+        return { context: 'ctx' };
+      }
+      if (scenario === 'prompt_skill_preload' || scenario === 'prompt_skill_failopen') {
+        return { context: 'recalled' };
+      }
       return {};
     },
   };
@@ -234,7 +251,7 @@ const makeHarness = () => {
       calls.live.push([id, field, value]);
     },
     handleOf: () =>
-      scenario === 'steer_handle'
+      scenario === 'steer_handle' || scenario === 'steer_skill_preload' || scenario === 'steer_skill_failopen'
         ? {
             steer: async (outbound: string) => {
               calls.handleSteer.push(outbound);
@@ -340,6 +357,36 @@ const makeHarness = () => {
     return { session: resolvedSession, adapter };
   };
 
+  const skillPreloadActive =
+    scenario === 'prompt_skill_preload' ||
+    scenario === 'prompt_skill_failopen' ||
+    scenario === 'steer_skill_preload' ||
+    scenario === 'steer_skill_failopen';
+  const skillPreloader = skillPreloadActive
+    ? {
+        prepare: async (input: Record<string, unknown>) => {
+          calls.skillCalls.push(input);
+          if (scenario === 'prompt_skill_failopen' || scenario === 'steer_skill_failopen') {
+            throw new Error('synthetic skill preload failure');
+          }
+          return {
+            context: 'skill',
+            injected: ['dirijen-agent'],
+            indexInjected: true,
+            digests: {},
+          };
+        },
+        reset: () => {},
+        clear: () => {},
+        injectedDigests: () => ({}),
+      }
+    : undefined;
+  const log = {
+    warn: (entry: Record<string, unknown>) => {
+      calls.logWarns.push(String(entry['msg']));
+    },
+  };
+
   const methods = createSessionTurnMethods({
     lifecycle,
     models,
@@ -352,6 +399,8 @@ const makeHarness = () => {
     getSessions,
     updateSetting,
     resolve,
+    ...(skillPreloader !== undefined ? { skillPreloader } : {}),
+    log,
   } as never);
 
   return {
@@ -549,6 +598,63 @@ export const runTurnScenario = async () => {
       ok =
         h.calls.adapterSteer[0]?.[0] === 's1' &&
         h.calls.adapterSteer[0]?.[1] === 'ref\n\nhello' &&
+        h.calls.publish.length === 1 &&
+        h.calls.publish[0]?.['type'] === 'steer.sent' &&
+        h.calls.touches.includes('s1');
+    } else if (scenario === 'prompt_skill_preload') {
+      const result = await h.methods.prompt('s1', 'hello', { referencedContext: 'ref' });
+      const start = h.calls.starts[0] as {
+        text?: string;
+        recallCallback?: { beforeRun?: (signal?: AbortSignal) => Promise<Record<string, unknown>> };
+      };
+      const before = await start?.recallCallback?.beforeRun?.(undefined);
+      const skillCall = h.calls.skillCalls[0];
+      ok =
+        (result as unknown as { id?: string }).id === 't1' &&
+        start?.text === 'hello' &&
+        before?.['outboundText'] === 'skill\n\nrecalled\n\nref\n\nhello' &&
+        skillCall?.['phase'] === 'prompt' &&
+        skillCall?.['recallInjected'] === true &&
+        h.calls.logWarns.length === 0 &&
+        h.events.includes('run');
+    } else if (scenario === 'prompt_skill_failopen') {
+      const result = await h.methods.prompt('s1', 'hello', { referencedContext: 'ref' });
+      const start = h.calls.starts[0] as {
+        text?: string;
+        recallCallback?: { beforeRun?: (signal?: AbortSignal) => Promise<Record<string, unknown>> };
+      };
+      const before = await start?.recallCallback?.beforeRun?.(undefined);
+      const skillCall = h.calls.skillCalls[0];
+      ok =
+        (result as unknown as { id?: string }).id === 't1' &&
+        start?.text === 'hello' &&
+        before?.['outboundText'] === 'recalled\n\nref\n\nhello' &&
+        skillCall?.['phase'] === 'prompt' &&
+        skillCall?.['recallInjected'] === true &&
+        h.calls.logWarns.includes('skill preload failed before prompt') &&
+        h.calls.starts.length === 1 &&
+        h.events.includes('run');
+    } else if (scenario === 'steer_skill_preload') {
+      await h.methods.steer('s1', 'hello', { referencedContext: 'ref' });
+      const skillCall = h.calls.skillCalls[0];
+      ok =
+        h.calls.handleSteer[0] === 'skill\n\nctx\n\nref\n\nhello' &&
+        h.calls.adapterSteer.length === 0 &&
+        skillCall?.['phase'] === 'steer' &&
+        skillCall?.['recallInjected'] === true &&
+        h.calls.logWarns.length === 0 &&
+        h.calls.publish.length === 1 &&
+        h.calls.publish[0]?.['type'] === 'steer.sent' &&
+        h.calls.touches.includes('s1');
+    } else if (scenario === 'steer_skill_failopen') {
+      await h.methods.steer('s1', 'hello', { referencedContext: 'ref' });
+      const skillCall = h.calls.skillCalls[0];
+      ok =
+        h.calls.handleSteer[0] === 'ctx\n\nref\n\nhello' &&
+        h.calls.adapterSteer.length === 0 &&
+        skillCall?.['phase'] === 'steer' &&
+        skillCall?.['recallInjected'] === true &&
+        h.calls.logWarns.includes('skill preload failed before steer') &&
         h.calls.publish.length === 1 &&
         h.calls.publish[0]?.['type'] === 'steer.sent' &&
         h.calls.touches.includes('s1');

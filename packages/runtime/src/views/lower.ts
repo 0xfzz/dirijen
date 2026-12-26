@@ -2,7 +2,7 @@
  * View lowerings over the compiled IR. Every lowering only selects, hides,
  * truncates or annotates existing nodes; full-view line numbers never change.
  */
-import { DirijenError, errorMessage } from '@dirijen/protocol';
+import { DirijenError, errorMessage, type SessionViewChunk } from '@dirijen/protocol';
 import { RUNTIME_DEFAULTS } from '../defaults.ts';
 import { patternQueryTerms } from '../text.ts';
 import { type CompiledTranscript, emitNodes, type IrNode, SEP, type SectionRole, walkNodes } from './ir.ts';
@@ -10,10 +10,17 @@ import { countTokens, truncateTokens } from './tokenizer.ts';
 
 export const DEFAULT_TRUNCATE_ASSISTANT = RUNTIME_DEFAULTS.views.truncateAssistant;
 export const DEFAULT_TRUNCATE_USER = RUNTIME_DEFAULTS.views.truncateUser;
+/** Deterministic number of rendered lines per paging chunk. */
+export const VIEW_CHUNK_LINES = 200;
 const MAX_PATTERN_LENGTH = RUNTIME_DEFAULTS.views.maxPatternLength;
 
+/** Format a bare inclusive line span (`L12-L14`, collapsing single lines to `L12`). */
+export function lineSpan(startLine: number, endLine: number): string {
+  return endLine <= startLine ? `L${startLine}` : `L${startLine}-L${endLine}`;
+}
+
 export function pointerRef(sessionId: string, startLine: number, endLine: number): string {
-  return endLine <= startLine ? `${sessionId}:L${startLine}` : `${sessionId}:L${startLine}-L${endLine}`;
+  return `${sessionId}:${lineSpan(startLine, endLine)}`;
 }
 
 export function bracketPointer(sessionId: string, startLine: number, endLine: number): string {
@@ -22,6 +29,63 @@ export function bracketPointer(sessionId: string, startLine: number, endLine: nu
 
 export function parenPointer(sessionId: string, startLine: number, endLine: number): string {
   return `(${pointerRef(sessionId, startLine, endLine)})`;
+}
+
+/**
+ * VCC-style call + result pointer pair (session prefix once), e.g.
+ * `(ses:L12-L14,L17-L20)`, keeping stable `Lstart-Lend` coordinates.
+ */
+export function pointerPair(
+  sessionId: string,
+  call: { start: number; end: number },
+  result?: { start: number; end: number },
+): string {
+  const callRef = pointerRef(sessionId, call.start, call.end);
+  if (result === undefined) return `(${callRef})`;
+  return `(${callRef},${lineSpan(result.start, result.end)})`;
+}
+
+function resolveChunkLines(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return VIEW_CHUNK_LINES;
+  return Math.max(1, Math.floor(value));
+}
+
+/** Deterministic cursor for one numbered view chunk. */
+export function viewChunkCursor(index: number): string {
+  return `chunk:${index}`;
+}
+
+/** Parse a view chunk cursor; returns undefined when the cursor is malformed. */
+export function parseViewChunkCursor(cursor: string): number | undefined {
+  const match = /^chunk:([1-9]\d*)$/.exec(cursor);
+  if (!match) return undefined;
+  const index = Number(match[1]);
+  return Number.isSafeInteger(index) ? index : undefined;
+}
+
+/**
+ * Build a deterministic chunk manifest over rendered view lines: contiguous
+ * numbered chunks with stable line ranges, line/word counts, and cursors.
+ */
+export function buildViewChunks(
+  lines: readonly string[],
+  opts: { chunkLines?: number } = {},
+): SessionViewChunk[] {
+  const size = resolveChunkLines(opts.chunkLines);
+  const chunks: SessionViewChunk[] = [];
+  for (let start = 1, index = 1; start <= lines.length; start += size, index += 1) {
+    const end = Math.min(lines.length, start + size - 1);
+    const slice = lines.slice(start - 1, end);
+    chunks.push({
+      index,
+      startLine: start,
+      endLine: end,
+      lineCount: slice.length,
+      wordCount: countTokens(slice.join('\n')),
+      cursor: viewChunkCursor(index),
+    });
+  }
+  return chunks;
 }
 
 export function nodeRange(node: {
@@ -146,7 +210,16 @@ export function lowerBrief(
   const hasNonThink = new Set<number>();
   for (const node of nodes) {
     if (node.sec === undefined) continue;
-    if (node.type !== 'meta' && node.type !== 'meta_header' && !isThinkingNode(node)) {
+    if (node.type === 'meta' && node.content[0]?.startsWith('>>>tool_call') && node.briefHidden !== true) {
+      hasNonThink.add(node.sec);
+      continue;
+    }
+    if (
+      node.type !== 'meta' &&
+      node.type !== 'meta_header' &&
+      node.type !== 'tool_call' &&
+      !isThinkingNode(node)
+    ) {
       hasNonThink.add(node.sec);
     }
   }
@@ -219,14 +292,8 @@ export function lowerBrief(
         const range = node.blk !== undefined ? blockRange(nodes, node.blk) : undefined;
         let line = summary;
         if (range !== undefined) {
-          const callRef = bracketPointer(compiled.sessionId, range.start, range.end);
           const resultRange = node.toolId !== undefined ? resultRanges.get(node.toolId) : undefined;
-          if (resultRange !== undefined) {
-            const resultRef = bracketPointer(compiled.sessionId, resultRange.start, resultRange.end);
-            line = `${summary} (${callRef},${resultRef})`;
-          } else {
-            line = `${summary} (${callRef})`;
-          }
+          line = `${summary} ${pointerPair(compiled.sessionId, range, resultRange)}`;
         }
         node.contentBrief = [line];
         return;
@@ -306,10 +373,7 @@ export function lowerAdaptive(compiled: CompiledTranscript, regex: RegExp): void
 
   const headerFor = (node: IrNode): string[] => {
     const header = node.content[0] ?? '';
-    if (node.sec === undefined) return [header];
-    const range = sectionRange(nodes, node.sec);
-    const line = range ? `${header} ${parenPointer(compiled.sessionId, range.start, range.end)}` : header;
-    return [line, ''];
+    return [header, ''];
   };
 
   nodes.forEach((node, index) => {
@@ -357,14 +421,6 @@ export function lowerAdaptive(compiled: CompiledTranscript, regex: RegExp): void
           node.contentView = null;
           return;
         }
-        if (first.startsWith('>>>') && node.blk !== undefined) {
-          const range = blockRange(nodes, node.blk);
-          node.contentView =
-            range !== undefined
-              ? [`${first} ${parenPointer(compiled.sessionId, range.start, range.end)}`]
-              : [...node.content];
-          return;
-        }
         node.contentView = [...node.content];
         return;
       }
@@ -400,7 +456,7 @@ export function renderTransposed(compiled: CompiledTranscript, regex: RegExp): s
     const tag =
       role !== undefined && role !== match.node.type ? `${role}/${match.node.type}` : match.node.type;
     if (lines.length > 0) lines.push('');
-    lines.push(`[${tag}] ${ref}`);
+    lines.push(`${ref} [${tag}]`);
     for (const item of match.lines) lines.push(`  ${item.line}: ${item.text}`);
   }
   return lines;
@@ -432,7 +488,7 @@ export function capLinesToTokens(
     kept.push(line);
     used += lineTokens;
   }
-  const nextLine = Math.min(fullTotalLines, pointerStart ?? kept.length + 1);
+  const nextLine = Math.min(fullTotalLines, (pointerStart ?? 1) + (pointerStart === 1 ? 0 : kept.length));
   const ref = pointerRef(sessionId, nextLine, fullTotalLines);
   const footer = `...(truncated from ${ref})`;
   kept.push(footer);

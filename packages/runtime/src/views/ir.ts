@@ -5,10 +5,11 @@
  */
 import type { Block, Message, RecallSource } from '@dirijen/protocol';
 import { assertNever, isRecord } from '@dirijen/protocol';
-import { isCompactSummaryText } from '../compaction.ts';
+import { isCompactSummaryText } from '../recall/compaction.ts';
 import { DEFAULT_REDACTOR, type Redactor } from '../redact.ts';
 import { hasMeaningfulInput, stringifyValue } from '../text.ts';
-import { emitDict, sanitizeText } from './tokenizer.ts';
+import { isPureMarkup, normalizeIrText, sanitizeMediaValue } from './normalize.ts';
+import { emitDict } from './tokenizer.ts';
 
 export const SEP = '══════════════════════════════';
 
@@ -73,10 +74,10 @@ interface BuildContext {
   compactSummary: boolean;
 }
 
-function clean(ctx: BuildContext, text: string): string {
-  const sanitized = sanitizeText(text);
-  if (!ctx.redact) return sanitized;
-  const result = (ctx.redactor ?? DEFAULT_REDACTOR).redact(sanitized);
+function clean(ctx: BuildContext, text: string, toolOutput = false): string {
+  const normalized = normalizeIrText(text, toolOutput);
+  if (!ctx.redact) return normalized;
+  const result = (ctx.redactor ?? DEFAULT_REDACTOR).redact(normalized);
   ctx.redactionCount += result.count;
   return result.text;
 }
@@ -126,12 +127,24 @@ const INPUT_FIELDS = [
 ] as const;
 
 function toolTarget(block: Extract<Block, { type: 'tool_call' }>): string {
+  const subject = block.activity?.subject;
+  if (subject !== undefined && subject.type !== 'none') {
+    if (subject.type === 'file') return subject.path;
+    if (subject.type === 'files' && subject.paths[0]) return subject.paths[0];
+    if (subject.type === 'command') return subject.command;
+    if (subject.type === 'search') return subject.query;
+    if (subject.type === 'url') return subject.url;
+    if (subject.type === 'question') return subject.question;
+    if (subject.type === 'agent') return subject.title ?? subject.agentId ?? '';
+    if (subject.type === 'text') return subject.text;
+  }
   const located = block.locations?.[0]?.path;
   if (located !== undefined && located !== '') return located;
   if (block.title !== undefined && block.title !== '') return block.title;
-  if (isRecord(block.input)) {
+  const input = block.activity?.input ?? block.input;
+  if (isRecord(input)) {
     for (const key of INPUT_FIELDS) {
-      const value = block.input[key];
+      const value = input[key];
       if (typeof value === 'string' && value !== '') return value;
       if (typeof value === 'number') return String(value);
     }
@@ -140,8 +153,9 @@ function toolTarget(block: Extract<Block, { type: 'tool_call' }>): string {
 }
 
 function toolSummary(block: Extract<Block, { type: 'tool_call' }>): string {
+  const label = block.activity?.label ?? block.name;
   const target = toolTarget(block);
-  return target ? `* ${block.name} "${target}"` : `* ${block.name}`;
+  return target ? `* ${label} "${target}"` : `* ${label}`;
 }
 
 /** Open a section: separator (when not first), header, then return the section id. */
@@ -187,6 +201,55 @@ function emitThinking(ctx: BuildContext, sec: number, text: string): boolean {
   return true;
 }
 
+function emitToolCall(
+  ctx: BuildContext,
+  sec: number,
+  message: Message,
+  block: Extract<Block, { type: 'tool_call' }>,
+  deferredResults: Array<{ result: string; failed: boolean; name: string; id: string }>,
+): void {
+  const blk = ctx.nextBlk;
+  const id = block.id ?? '';
+  const name = block.name || 'tool';
+  const summary = clean(ctx, toolSummary(block));
+  const internal =
+    block.briefHidden === true || block.kind === 'think' || block.activity?.operation === 'plan';
+  const meta: Partial<IrNode> = {
+    toolSummary: summary,
+    toolId: id,
+    toolName: name,
+    ...(internal ? { briefHidden: true } : {}),
+  };
+  pushMeta(ctx, sec, blk, `>>>tool_call ${name}:${shortId(id)}`, meta);
+  const effectiveInput = block.activity?.input ?? block.input;
+  if (hasMeaningfulInput(effectiveInput)) {
+    const input = sanitizeMediaValue(effectiveInput);
+    pushContent(ctx, sec, blk, 'tool_call', clean(ctx, emitDict(input)), true, {
+      seq: message.seq,
+      blockId: id,
+      toolId: id,
+      toolName: name,
+    });
+  }
+  pushMeta(ctx, sec, blk, '<<<tool_call');
+  ctx.nextBlk += 1;
+  const sanitizedResult = block.result !== undefined ? sanitizeMediaValue(block.result) : undefined;
+  const raw =
+    block.output !== undefined && block.output !== ''
+      ? block.output
+      : sanitizedResult !== undefined
+        ? scalarText(sanitizedResult)
+        : '';
+  if (block.status === 'ok' || block.status === 'failed' || block.status === 'declined') {
+    deferredResults.push({
+      result: raw,
+      failed: block.status === 'failed',
+      name,
+      id,
+    });
+  }
+}
+
 function emitBlocks(
   ctx: BuildContext,
   sec: number,
@@ -199,7 +262,8 @@ function emitBlocks(
   for (const block of blocks) {
     if (block.type === 'text') {
       const text = clean(ctx, block.text);
-      if (!text) continue;
+      if (!text.trim()) continue;
+      if (textType === 'user' && isPureMarkup(text)) continue;
       const compactMarker = isCompactSummaryText(text);
       const blk = ctx.nextBlk;
       pushContent(ctx, sec, blk, textType, text, !compactMarker, {
@@ -213,42 +277,8 @@ function emitBlocks(
     } else if (block.type === 'thinking') {
       if (emitThinking(ctx, sec, block.text)) any = true;
     } else if (block.type === 'tool_call') {
-      const blk = ctx.nextBlk;
-      const id = block.id ?? '';
-      const name = block.name || 'tool';
-      const summary = clean(ctx, toolSummary(block));
-      const meta: Partial<IrNode> = {
-        toolSummary: summary,
-        toolId: id,
-        toolName: name,
-        ...(block.briefHidden === true ? { briefHidden: true } : {}),
-      };
-      pushMeta(ctx, sec, blk, `>>>tool_call ${name}:${shortId(id)}`, meta);
-      if (hasMeaningfulInput(block.input)) {
-        pushContent(ctx, sec, blk, 'tool_call', clean(ctx, emitDict(block.input)), true, {
-          seq: message.seq,
-          blockId: id,
-          toolId: id,
-          toolName: name,
-        });
-      }
-      pushMeta(ctx, sec, blk, '<<<tool_call');
-      ctx.nextBlk += 1;
+      emitToolCall(ctx, sec, message, block, deferredResults);
       any = true;
-      const raw =
-        block.output !== undefined && block.output !== ''
-          ? block.output
-          : block.result !== undefined
-            ? scalarText(block.result)
-            : '';
-      if (block.status === 'ok' || block.status === 'failed' || block.status === 'declined') {
-        deferredResults.push({
-          result: raw,
-          failed: block.status === 'failed',
-          name,
-          id,
-        });
-      }
     } else if (block.type === 'diff') {
       const blk = ctx.nextBlk;
       pushMeta(ctx, sec, blk, `>>>diff ${block.path}`);
@@ -381,16 +411,25 @@ function emitToolResult(
   seq: number,
 ): void {
   const role: SectionRole = item.failed ? 'tool_error' : 'tool';
-  const headerTag = item.failed ? 'tool_error' : 'tool';
-  const sec = openSection(ctx, `[${headerTag}] ${item.name}:${shortId(item.id)}`, role);
+  const sec = openSection(ctx, `[${role}] ${item.name}:${shortId(item.id)}`, role);
   const blk = ctx.nextBlk;
-  const content = clean(ctx, item.result);
-  pushContent(ctx, sec, blk, item.failed ? 'tool_error' : 'tool_result', content, true, {
-    seq,
-    toolId: item.id,
-    toolName: item.name,
-    blockId: item.id,
-  });
+  const isRead = ['read', 'read_file', 'readfile', 'file_read', 'view_file'].includes(
+    item.name.trim().toLowerCase(),
+  );
+  pushContent(
+    ctx,
+    sec,
+    blk,
+    item.failed ? 'tool_error' : 'tool_result',
+    clean(ctx, item.result, isRead),
+    true,
+    {
+      seq,
+      toolId: item.id,
+      toolName: item.name,
+      blockId: item.id,
+    },
+  );
   ctx.nextBlk += 1;
 }
 
@@ -524,6 +563,18 @@ export function buildTranscriptIr(input: {
     } else {
       assertNever(message.role, 'unhandled message role');
     }
+  }
+  // Section content nodes inherit their section role for search/view tags.
+  const sectionRoles = new Map<number, SectionRole>();
+  for (const node of ctx.nodes) {
+    if (node.type === 'meta_header' && node.sec !== undefined && node.role !== undefined) {
+      sectionRoles.set(node.sec, node.role);
+    }
+  }
+  for (const node of ctx.nodes) {
+    if (node.sec === undefined || node.role !== undefined) continue;
+    const role = sectionRoles.get(node.sec);
+    if (role !== undefined) node.role = role;
   }
   // Trailing newline sentinel (matches view-oriented transcript layout).
   ctx.nodes.push({ type: 'meta', content: [''], searchable: false });

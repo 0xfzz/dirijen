@@ -14,6 +14,7 @@ import {
   type Session,
 } from '@dirijen/protocol';
 import type { Registry } from '../../registry.ts';
+import { finalizeMessageToolCalls } from '../../transcript.ts';
 
 export interface AdapterFacadeDeps {
   readonly registry: Registry;
@@ -100,13 +101,30 @@ export function createAdapterFacade(deps: AdapterFacadeDeps): AdapterFacade {
         );
       }
       if (!session.nativeId) return { messages: [] };
-      return adapter.readNativeHistory({
+      const page = await adapter.readNativeHistory({
         nativeId: session.nativeId,
         cwd: session.cwd,
         ...(pageOpts.cursor === undefined ? {} : { cursor: pageOpts.cursor }),
         ...(pageOpts.limit === undefined ? {} : { limit: pageOpts.limit }),
         ...(baseEnv !== undefined ? { env: baseEnv } : {}),
       });
+      return {
+        ...page,
+        messages: page.messages.map((message) => {
+          const finalized = finalizeMessageToolCalls(message);
+          const normalize = adapter.normalizeToolBlock;
+          if (!normalize) return finalized;
+          let changed = false;
+          const blocks = finalized.blocks.map((block) => {
+            if (block.type !== 'tool_call') return block;
+            const nextActivity = normalize(block);
+            if (nextActivity === undefined) return block;
+            changed = true;
+            return { ...block, activity: nextActivity };
+          });
+          return changed ? { ...finalized, blocks } : finalized;
+        }),
+      };
     },
 
     async listNative(adapterId: string, listOpts: { readonly cwd?: string } = {}) {

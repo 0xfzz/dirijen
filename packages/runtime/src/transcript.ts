@@ -19,16 +19,15 @@ import {
   type AttentionOutcome,
   assertNever,
   type Block,
+  finalizeToolBlockActivity,
+  foldDiffIntoToolBlock,
   type Message,
   type MessageOpts,
   type MessageRole,
-  mergeToolActivity,
+  mergeToolCallBlock,
   type StreamItem,
-  type ToolActivityInput,
   type Usage,
 } from '@dirijen/protocol';
-
-import { hasMeaningfulInput } from './text.ts';
 
 type Where = { seq: number; at: number; sessionId: string; turnId?: string; agentId?: string };
 type AgentEvent = Exclude<StreamItem, { stream: 'runtime' }>['event'];
@@ -272,33 +271,6 @@ const RUNTIME: Handlers<RuntimeEvent> = {
  * absent: they are not part of the conversation. They stay in the event log.
  */
 
-function mergeToolMeta(
-  existing: ToolCallBlock,
-  patch: {
-    input?: unknown;
-    title?: string | undefined;
-    name?: string;
-    kind?: ToolCallBlock['kind'];
-    locations?: ToolCallBlock['locations'];
-    activity?: ToolActivityInput | undefined;
-  },
-): void {
-  if (patch.name !== undefined && patch.name !== '') existing.name = patch.name;
-  if (
-    patch.input !== undefined &&
-    (existing.input === undefined || hasMeaningfulInput(patch.input, { emptyArrayIsMeaningful: true }))
-  ) {
-    existing.input = patch.input;
-  }
-  if (patch.title !== undefined && patch.title !== '') existing.title = patch.title;
-  if (patch.kind !== undefined) existing.kind = patch.kind;
-  if (patch.locations !== undefined && patch.locations.length > 0) existing.locations = patch.locations;
-  if (patch.activity !== undefined) {
-    const activity = mergeToolActivity(existing.activity, patch.activity);
-    if (activity !== undefined) existing.activity = activity;
-  }
-}
-
 const AGENT: Handlers<AgentEvent> = {
   'turn.started'(builder, _event, where) {
     if (!where.agentId) closeMainMessage(builder);
@@ -310,7 +282,8 @@ const AGENT: Handlers<AgentEvent> = {
   'tool.call'(builder, event, where) {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
-      mergeToolMeta(existing, {
+      mergeToolCallBlock(existing, {
+        ...(event.name !== '' ? { name: event.name } : {}),
         input: event.input,
         title: event.title,
         kind: event.kind,
@@ -320,7 +293,6 @@ const AGENT: Handlers<AgentEvent> = {
       return;
     }
     const owner = assistantFor(builder, where);
-    const activity = mergeToolActivity(undefined, event.activity);
     const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
@@ -329,9 +301,9 @@ const AGENT: Handlers<AgentEvent> = {
       ...(event.title !== undefined ? { title: event.title } : {}),
       ...(event.kind !== undefined ? { kind: event.kind } : {}),
       ...(event.locations !== undefined ? { locations: event.locations } : {}),
-      ...(activity !== undefined ? { activity } : {}),
       status: 'in_progress',
     };
+    mergeToolCallBlock(block, { activity: event.activity });
     owner.blocks.push(block);
     builder.toolIndex.set(event.id, { owner, block });
   },
@@ -340,6 +312,7 @@ const AGENT: Handlers<AgentEvent> = {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
       existing.output = (existing.output ?? '') + event.output;
+      existing.activity = finalizeToolBlockActivity(existing);
       return;
     }
     // Progress before the call: keep it, as a call that is still running.
@@ -351,6 +324,7 @@ const AGENT: Handlers<AgentEvent> = {
       status: 'in_progress',
       output: event.output,
     };
+    block.activity = finalizeToolBlockActivity(block);
     owner.blocks.push(block);
     builder.toolIndex.set(event.id, { owner, block });
   },
@@ -358,15 +332,21 @@ const AGENT: Handlers<AgentEvent> = {
   'tool.result'(builder, event, where) {
     const existing = builder.toolIndex.get(event.id)?.block;
     if (existing) {
-      existing.status = event.status;
-      if (event.result !== undefined) existing.result = event.result;
-      mergeToolMeta(existing, event);
+      mergeToolCallBlock(existing, {
+        name: event.name,
+        input: event.input,
+        title: event.title,
+        kind: event.kind,
+        locations: event.locations,
+        activity: event.activity,
+        status: event.status,
+        result: event.result,
+      });
       return;
     }
     // A result with no call — never drop it. Prefer the name the adapter
     // supplied, then a human title, and only fall back to the raw id.
     const owner = assistantFor(builder, where);
-    const activity = mergeToolActivity(undefined, event.activity);
     const block: ToolCallBlock = {
       type: 'tool_call',
       id: event.id,
@@ -377,13 +357,20 @@ const AGENT: Handlers<AgentEvent> = {
       result: event.result,
       ...(event.kind !== undefined ? { kind: event.kind } : {}),
       ...(event.locations !== undefined ? { locations: event.locations } : {}),
-      ...(activity !== undefined ? { activity } : {}),
     };
+    mergeToolCallBlock(block, { activity: event.activity });
     owner.blocks.push(block);
     builder.toolIndex.set(event.id, { owner, block });
   },
 
   diff(builder, event, where) {
+    if (event.toolId !== undefined) {
+      const owned = builder.toolIndex.get(event.toolId);
+      if (owned !== undefined) {
+        foldDiffIntoToolBlock(owned.block, event);
+        return;
+      }
+    }
     const block: Block = {
       type: 'diff',
       path: event.path,
@@ -607,6 +594,34 @@ export interface Projector {
   reset(): void;
 }
 
+/**
+ * Ensure every `tool_call` block in a message (such as a `nativeHistory` page)
+ * carries a finalized canonical `ToolActivity` with linked `diff` blocks folded.
+ */
+export function finalizeMessageToolCalls(message: Message): Message {
+  const hasToolOrDiff = message.blocks.some((b) => b.type === 'tool_call' || b.type === 'diff');
+  if (!hasToolOrDiff) return message;
+  const toolsById = new Map<string, ToolCallBlock>();
+  const clonedBlocks: Block[] = message.blocks.map((block) => {
+    if (block.type !== 'tool_call') return block;
+    const copy: ToolCallBlock = { ...block, activity: finalizeToolBlockActivity(block) };
+    toolsById.set(copy.id, copy);
+    return copy;
+  });
+  const outBlocks: Block[] = [];
+  for (const block of clonedBlocks) {
+    if (block.type === 'diff' && block.toolId !== undefined) {
+      const owner = toolsById.get(block.toolId);
+      if (owner !== undefined) {
+        foldDiffIntoToolBlock(owner, block);
+        continue;
+      }
+    }
+    outBlocks.push(block);
+  }
+  return { ...message, blocks: outBlocks };
+}
+
 export function createProjector(): Projector {
   const builder = newBuilder();
   let lastSeq = 0;
@@ -618,7 +633,11 @@ export function createProjector(): Projector {
     messages(opts: MessageOpts = {}) {
       const cloned = builder.messages.map((message) => ({
         ...message,
-        blocks: message.blocks.map((block) => ({ ...block })),
+        blocks: message.blocks.map((block) =>
+          block.type === 'tool_call' && block.activity !== undefined
+            ? { ...block, activity: { ...block.activity } }
+            : { ...block },
+        ),
       }));
       return select(cloned, opts);
     },

@@ -1,7 +1,7 @@
 /**
  * Session prompt/control methods extracted from `sessions.ts`.
  */
-import type { PromptOpts } from '@dirijen/protocol';
+import type { Prompt, PromptOpts, Session, Turn } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { byRecency, matches, normalise, type SessionsOptions } from './config.ts';
 import type { Sessions } from './contracts.ts';
@@ -15,6 +15,7 @@ import {
   knownEfforts,
 } from './guards.ts';
 import { composeOutboundPrompt, validateOutboundText } from './prompt-utils.ts';
+import type { SkillPreloadTracker } from './skill-preload.ts';
 
 export interface SessionTurnMethodDeps {
   readonly lifecycle: ReturnType<typeof import('./lifecycle.ts').createLifecycle>;
@@ -31,11 +32,11 @@ export interface SessionTurnMethodDeps {
     typeof import('./facade-helpers.ts').createFacadeHelpers
   >['updateSetting'];
   readonly resolve: ReturnType<typeof import('./facade-helpers.ts').createFacadeHelpers>['resolve'];
+  readonly skillPreloader?: SkillPreloadTracker;
+  readonly log?: SessionsOptions['ctx']['log'];
 }
 
-export function createSessionTurnMethods(
-  deps: SessionTurnMethodDeps,
-): Pick<
+export type SessionTurnMethods = Pick<
   Sessions,
   | 'prompt'
   | 'setModel'
@@ -47,7 +48,12 @@ export function createSessionTurnMethods(
   | 'resumeLatest'
   | 'interrupt'
   | 'steer'
-> {
+> & {
+  /** Internal queue-drain entrypoint preserving the `queued` preload phase. */
+  promptQueued(id: string, prompt: Prompt | string, opts?: PromptOpts): Promise<Turn>;
+};
+
+export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTurnMethods {
   const {
     lifecycle,
     models,
@@ -60,77 +66,129 @@ export function createSessionTurnMethods(
     getSessions,
     updateSetting,
     resolve,
+    skillPreloader,
+    log,
   } = deps;
-  return {
-    async prompt(id, promptInput, promptOpts = {}) {
-      const session = lifecycle.require(id);
-      const text = typeof promptInput === 'string' ? promptInput : promptInput.text;
-      validateOutboundText(text, 'prompt');
-
-      if (turns.isRunning(id) && promptOpts.onBusy === 'queue') {
-        const adapter = registry.get(session.adapterId);
-        if (promptOpts.model) {
-          assertSelectable(adapter, promptOpts.model);
-          await models.assertKnown(adapter.id, promptOpts.model);
-        }
-        assertTurnOptions(adapter, promptOpts, session);
-        return queue.enqueue(id, text, promptOpts);
-      }
-      if (turns.isRunning(id) && promptOpts.onBusy === 'steer') {
-        await getSessions().steer(id, text, {
-          ...(promptOpts.clientRequestId ? { clientRequestId: promptOpts.clientRequestId } : {}),
-          ...(promptOpts.context !== undefined ? { context: promptOpts.context } : {}),
-          ...(promptOpts.recall !== undefined ? { recall: promptOpts.recall } : {}),
-        });
-        const live = turns.current(id);
-        if (!live) throw new DirijenError('INVALID_STATE', 'the turn ended before the steer landed');
-        return live;
-      }
-
-      assertPromptable(session, turns.isRunning(id));
-
+  const handleBusyPrompt = async (
+    session: Session,
+    text: string,
+    promptOpts: PromptOpts,
+  ): Promise<Turn | undefined> => {
+    if (promptOpts.onBusy === 'queue') {
       const adapter = registry.get(session.adapterId);
       if (promptOpts.model) {
         assertSelectable(adapter, promptOpts.model);
         await models.assertKnown(adapter.id, promptOpts.model);
       }
       assertTurnOptions(adapter, promptOpts, session);
+      return queue.enqueue(session.id, text, promptOpts);
+    }
+    if (promptOpts.onBusy !== 'steer') return undefined;
+    await getSessions().steer(session.id, text, {
+      ...(promptOpts.clientRequestId ? { clientRequestId: promptOpts.clientRequestId } : {}),
+      ...(promptOpts.context !== undefined ? { context: promptOpts.context } : {}),
+      ...(promptOpts.referencedContext !== undefined
+        ? { referencedContext: promptOpts.referencedContext }
+        : {}),
+      ...(promptOpts.recall !== undefined ? { recall: promptOpts.recall } : {}),
+    });
+    const live = turns.current(session.id);
+    if (!live) throw new DirijenError('INVALID_STATE', 'the turn ended before the steer landed');
+    return live;
+  };
 
-      // The session's selected effort rides every turn that does not override
-      // it — unless the harness has since told us the current model offers
-      // nothing (or not that level): some models simply have no adjustable
-      // thinking level, and a stale selection must never fail their turns.
-      // The selection stays recorded and resumes if the model changes back.
-      const knownLevels = knownEfforts(adapter, session);
-      const sessionEffort = session.effort;
-      const effectiveOpts: PromptOpts =
-        promptOpts.effort === undefined && isEffortUsable(sessionEffort, knownLevels)
-          ? { ...promptOpts, effort: sessionEffort }
-          : promptOpts;
-      // Model validation can await an adapter lookup. Re-check right before
-      // reserving the single-turn lock so a concurrent prompt cannot overlap.
-      assertPromptable(session, turns.isRunning(id));
-      const started = turns.start(session, adapter, text, effectiveOpts, {
-        beforeRun: async (signal?: AbortSignal) => {
-          const outcome = await recallRuntime.recallForPrompt({
-            session,
-            text,
-            opts: effectiveOpts.recall,
-            ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
-            ...(signal !== undefined ? { signal } : {}),
-          });
-          const composed = composeOutboundPrompt(text, [outcome.context, effectiveOpts.referencedContext]);
-          return {
-            ...(composed.prefix !== '' ? { outboundText: composed.text } : {}),
-            ...(outcome.event !== undefined ? { event: outcome.event } : {}),
-          };
-        },
-      });
-      if (promptOpts.await !== false) return started.run();
+  const effectivePromptOpts = (
+    promptOpts: PromptOpts,
+    adapter: Parameters<typeof assertSelectable>[0],
+    session: NonNullable<Parameters<typeof knownEfforts>[1]>,
+  ): PromptOpts => {
+    const knownLevels = knownEfforts(adapter, session);
+    const sessionEffort = session.effort;
+    return promptOpts.effort === undefined && isEffortUsable(sessionEffort, knownLevels)
+      ? { ...promptOpts, effort: sessionEffort }
+      : promptOpts;
+  };
 
-      turns.runInBackground(started);
-      return started.turn;
-    },
+  const runPrompt = async (
+    id: string,
+    promptInput: Prompt | string,
+    promptOpts: PromptOpts = {},
+    phase: 'prompt' | 'queued' = 'prompt',
+  ): Promise<Turn> => {
+    const session = lifecycle.require(id);
+    const text = typeof promptInput === 'string' ? promptInput : promptInput.text;
+    validateOutboundText(text, 'prompt');
+
+    if (turns.isRunning(id)) {
+      const busy = await handleBusyPrompt(session, text, promptOpts);
+      if (busy !== undefined) return busy;
+    }
+
+    assertPromptable(session, turns.isRunning(id));
+
+    const adapter = registry.get(session.adapterId);
+    if (promptOpts.model) {
+      assertSelectable(adapter, promptOpts.model);
+      await models.assertKnown(adapter.id, promptOpts.model);
+    }
+    assertTurnOptions(adapter, promptOpts, session);
+
+    // The session's selected effort rides every turn that does not override
+    // it — unless the harness has since told us the current model offers
+    // nothing (or not that level): some models simply have no adjustable
+    // thinking level, and a stale selection must never fail their turns.
+    // The selection stays recorded and resumes if the model changes back.
+    const effectiveOpts = effectivePromptOpts(promptOpts, adapter, session);
+    // Model validation can await an adapter lookup. Re-check right before
+    // reserving the single-turn lock so a concurrent prompt cannot overlap.
+    assertPromptable(session, turns.isRunning(id));
+    const started = turns.start(session, adapter, text, effectiveOpts, {
+      beforeRun: async (signal?: AbortSignal) => {
+        const outcome = await recallRuntime.recallForPrompt({
+          session,
+          text,
+          opts: effectiveOpts.recall,
+          ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
+          ...(signal !== undefined ? { signal } : {}),
+        });
+        let skillContext: string | undefined;
+        if (skillPreloader !== undefined) {
+          try {
+            const prepared = await skillPreloader.prepare({
+              session,
+              text,
+              opts: effectiveOpts,
+              phase,
+              recallInjected: outcome.event?.type === 'recall.applied' || outcome.context !== undefined,
+            });
+            skillContext = prepared.context;
+          } catch (error) {
+            log?.warn({
+              msg: 'skill preload failed before prompt',
+              sessionId: session.id,
+              error: String(error),
+            });
+          }
+        }
+        const composed = composeOutboundPrompt(text, [
+          skillContext,
+          outcome.context,
+          effectiveOpts.referencedContext,
+        ]);
+        return {
+          ...(composed.prefix !== '' ? { outboundText: composed.text } : {}),
+          ...(outcome.event !== undefined ? { event: outcome.event } : {}),
+        };
+      },
+    });
+    if (promptOpts.await !== false) return started.run();
+
+    turns.runInBackground(started);
+    return started.turn;
+  };
+  return {
+    prompt: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'prompt'),
+    promptQueued: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'queued'),
 
     setModel: (id, model) =>
       updateSetting({
@@ -287,7 +345,32 @@ export function createSessionTurnMethods(
       } catch {
         recallOutcome = undefined;
       }
-      const composed = composeOutboundPrompt(text, [recallOutcome?.context, opts?.referencedContext]);
+      let skillContext: string | undefined;
+      if (skillPreloader !== undefined) {
+        try {
+          const prepared = await skillPreloader.prepare({
+            session,
+            text,
+            ...(opts !== undefined ? { opts } : {}),
+            phase: 'steer',
+            ...(recallOutcome?.event?.type === 'recall.applied' || recallOutcome?.context !== undefined
+              ? { recallInjected: true }
+              : {}),
+          });
+          skillContext = prepared.context;
+        } catch (error) {
+          log?.warn({
+            msg: 'skill preload failed before steer',
+            sessionId: session.id,
+            error: String(error),
+          });
+        }
+      }
+      const composed = composeOutboundPrompt(text, [
+        skillContext,
+        recallOutcome?.context,
+        opts?.referencedContext,
+      ]);
       await steerWith(composed.text);
       // Publish the clean steer bubble BEFORE recall.applied so transcript
       // projection attaches recall metadata to the steered message (same turn),

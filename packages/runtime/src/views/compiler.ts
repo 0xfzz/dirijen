@@ -17,9 +17,11 @@ import type { ViewLimits } from '../limits.ts';
 import type { Redactor } from '../redact.ts';
 import { buildTranscriptIr, type CompiledTranscript, emitNodes } from './ir.ts';
 import {
+  buildViewChunks,
   capLinesToTokens,
   lowerAdaptive,
   lowerBrief,
+  parseViewChunkCursor,
   patternFor,
   pointerRef,
   renderTransposed,
@@ -200,6 +202,11 @@ function viewPointers(
   return dedupePointers(pointers);
 }
 
+function normalizeContextLines(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
 export function buildSessionView(
   compiled: CompiledTranscript,
   opts: SessionViewOptions = {},
@@ -270,23 +277,56 @@ export function buildSessionView(
     return assertNever(kind, 'unhandled session view kind');
   }
 
-  let truncated = false;
+  // Chunk manifest covers the unsliced view output so cursors stay stable.
+  const chunks = buildViewChunks(lines);
+  const fullLength = lines.length;
+  let rangeStart = 1;
+  let rangeEnd = fullLength;
+  let hasRange = false;
+  let cursor: string | undefined;
+  let nextCursor: string | undefined;
+
+  if (opts.cursor !== undefined) {
+    const chunkIndex = parseViewChunkCursor(opts.cursor);
+    if (chunkIndex === undefined) {
+      throw new DirijenError('INVALID_STATE', `invalid view cursor '${opts.cursor}'`);
+    }
+    const chunk = chunks[chunkIndex - 1];
+    if (chunk === undefined) {
+      throw new DirijenError('INVALID_STATE', `invalid view cursor '${opts.cursor}'`);
+    }
+    rangeStart = chunk.startLine;
+    rangeEnd = chunk.endLine;
+    hasRange = true;
+    cursor = chunk.cursor;
+    const next = chunks[chunkIndex];
+    if (next !== undefined) nextCursor = next.cursor;
+  }
+
   if (opts.lines !== undefined) {
-    const start = Math.max(1, Math.floor(opts.lines.start));
-    const end = Math.max(start, Math.floor(opts.lines.end));
-    const sliced = lines.slice(start - 1, end);
-    if (sliced.length !== lines.length) truncated = true;
+    const rawStart = Math.floor(opts.lines.start);
+    const rawEnd = Math.floor(opts.lines.end);
+    const start = Number.isFinite(rawStart) ? Math.max(1, rawStart) : 1;
+    const end = Number.isFinite(rawEnd) ? Math.max(start, rawEnd) : start;
+    const context = normalizeContextLines(opts.contextLines);
+    const expandedStart = Math.max(1, start - context);
+    const expandedEnd = Math.min(fullLength, end + context);
+    rangeStart = Math.max(rangeStart, expandedStart);
+    rangeEnd = Math.min(rangeEnd, expandedEnd);
+    hasRange = true;
+  }
+
+  let truncated = false;
+  if (hasRange) {
+    const sliced =
+      rangeEnd < rangeStart ? [] : lines.slice(Math.max(0, rangeStart - 1), Math.max(0, rangeEnd));
+    if (sliced.length !== fullLength) truncated = true;
     lines = sliced;
   }
 
   if (opts.maxTokens !== undefined) {
-    const capped = capLinesToTokens(
-      lines,
-      opts.maxTokens,
-      compiled.sessionId,
-      totalLines,
-      kind === 'full' ? undefined : 1,
-    );
+    const pointerStart = kind === 'full' ? (hasRange ? Math.max(1, rangeStart) : undefined) : 1;
+    const capped = capLinesToTokens(lines, opts.maxTokens, compiled.sessionId, totalLines, pointerStart);
     lines = capped.lines;
     truncated = truncated || capped.truncated;
   }
@@ -303,6 +343,9 @@ export function buildSessionView(
     totalLines,
     tokens: countTokens(markdown),
     truncated,
+    chunks,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
     ...(compiled.compactSummary ? { compactSummary: true } : {}),
     redactionCount: compiled.redactionCount,
   };

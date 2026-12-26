@@ -3,16 +3,16 @@
  * (`pointerForNode`, `dedupePointers`, `resolvePointerLines`) and
  * `packages/runtime/src/recall/pointers.ts` (`pointerForSnippet`).
  *
- * State: `lastCase` selects one of 12 pointer scenarios; `caseHolds` records
+ * State: `lastCase` selects one of 14 pointer scenarios; `caseHolds` records
  * the evaluated result in the action.
  * Bounds: fixed compiled transcript fixture (4 body lines + metadata/seq),
- * projection heads 1..2, context 0..1, maxTokens 0..2.
+ * projection heads 1..2, context 0..2, maxTokens 0..2.
  * Properties: node pointers preserve 1-based inclusive ranges, seq/block
  * coordinates, head/source; missing ranges yield no pointer; dedupe collapses
- * identical range/block pointers only; resolution applies context clamping,
- * stale head detection, token truncation, and empty-view handling; snippet
- * pointers prefer an excerpt line match and fall back to the nearest earlier
- * seq node.
+ * identical range/block pointers only; resolution applies context clamping to
+ * full-view bounds, stale head detection, token truncation, and empty-view
+ * handling; snippet pointers prefer an excerpt line match, preserve
+ * role/block-range metadata, and fall back to the nearest earlier seq node.
  * Exclusions: transcript IR construction, lowering/formatting, real store.
  */
 
@@ -27,6 +27,8 @@ type CaseId =
   | 'dedupe_same'
   | 'dedupe_distinct'
   | 'resolve_context'
+  | 'resolve_context_clamped'
+  | 'resolve_context_negative'
   | 'resolve_clamp'
   | 'resolve_stale'
   | 'resolve_truncated'
@@ -47,6 +49,7 @@ const compiled: CompiledTranscript = {
       endLine: 1,
       seq: 1,
       blockId: 'b1',
+      role: 'assistant',
     },
     {
       type: 'text',
@@ -56,6 +59,7 @@ const compiled: CompiledTranscript = {
       endLine: 2,
       seq: 2,
       blockId: 'b2',
+      role: 'user',
     },
     {
       type: 'meta',
@@ -144,6 +148,30 @@ const evaluate = (id: CaseId): boolean => {
       res.truncated === false
     );
   }
+  if (id === 'resolve_context_clamped') {
+    const res = resolvePointerLines(
+      compiled,
+      { sessionId: 's1', startLine: 1, endLine: 2, projectionHeadSeq: 2 },
+      { contextLines: 2 },
+    );
+    return (
+      res.startLine === 1 &&
+      res.endLine === 4 &&
+      res.lines.join('|') === 'line1|line2|line3|line4' &&
+      res.stale === false &&
+      res.truncated === false
+    );
+  }
+  if (id === 'resolve_context_negative') {
+    const res = resolvePointerLines(
+      compiled,
+      { sessionId: 's1', startLine: 3, endLine: 4, projectionHeadSeq: 2 },
+      { contextLines: -2 },
+    );
+    return (
+      res.startLine === 3 && res.endLine === 4 && res.lines.join('|') === 'line3|line4' && res.stale === false
+    );
+  }
   if (id === 'resolve_clamp') {
     const res = resolvePointerLines(compiled, {
       sessionId: 's1',
@@ -183,13 +211,23 @@ const evaluate = (id: CaseId): boolean => {
     const located = pointerForSnippet(compiled, 2, '…needle line…');
     return (
       located.blockType === 'text' &&
+      located.role === 'assistant' &&
       located.line === 2 &&
+      located.blockRange?.startLine === 1 &&
+      located.blockRange.endLine === 2 &&
       located.pointer?.startLine === 1 &&
       located.pointer.endLine === 2
     );
   }
   const located = pointerForSnippet(compiled, 2, 'missing excerpt');
-  return located.blockType === 'text' && located.line === 3 && located.pointer?.projectionHeadSeq === 2;
+  return (
+    located.blockType === 'text' &&
+    located.role === 'user' &&
+    located.line === 3 &&
+    located.blockRange?.startLine === 3 &&
+    located.blockRange.endLine === 3 &&
+    located.pointer?.projectionHeadSeq === 2
+  );
 };
 
 export const checkViewsPointerCase = (id: CaseId) => {

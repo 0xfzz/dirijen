@@ -3,18 +3,18 @@
  * `packages/runtime/src/views/tokenizer.ts` (`sanitizeText`, `tokenize`,
  * `countTokens`, `truncateTokens`, `emitDict`, `hashText`).
  *
- * State: `lastCase` selects one of 18 representative inputs; each action
+ * State: `lastCase` selects one of 19 representative inputs; each action
  * evaluates the relevant production helper and records category booleans
  * (`sanitizeOk`, `tokenOk`, `truncateOk`, `dictOk`, `hashOk`) because regex
  * helpers mutate internal match state and TLA-ts requires those calls in
  * actions.
  * Bounds: fixed literal fixtures.
  * Properties: sanitization removes CR/ANSI/control bytes and is idempotent;
- * tokenization preserves input text and counts only non-whitespace tokens;
- * truncation respects token limits, appends pointers only when truncated, and
- * keeps full text under limit; emitDict formats nesting/arrays/multiline strings
- * deterministically; hashes are deterministic 8-char hex and distinguish the
- * modeled fixtures.
+ * tokenization preserves input text and counts only non-whitespace tokens
+ * (including multi-line chunk word counts); truncation respects token limits,
+ * appends pointers only when truncated, and keeps full text under limit;
+ * emitDict formats nesting/arrays/multiline strings deterministically; hashes
+ * are deterministic 8-char hex and distinguish the modeled fixtures.
  * Exclusions: Bun/Node locale or Unicode edge cases, precompile cache facade,
  * lower/IR rendering.
  */
@@ -36,6 +36,7 @@ type CaseId =
   | 'token_spaces'
   | 'token_punct'
   | 'token_empty'
+  | 'token_multiline'
   | 'truncate_none'
   | 'truncate_zero'
   | 'truncate_under'
@@ -56,6 +57,7 @@ const TEXT_CASES: Record<CaseId, string> = {
   token_spaces: 'hello   world',
   token_punct: 'a1!b',
   token_empty: '',
+  token_multiline: 'one\ntwo three',
   truncate_none: 'a b c d',
   truncate_zero: 'a b c d',
   truncate_under: 'a b',
@@ -103,6 +105,7 @@ const tokenizePasses = (id: CaseId): boolean => {
   if (id === 'token_spaces' && countTokens(input) !== 2) return false;
   if (id === 'token_punct' && countTokens(input) !== 4) return false;
   if (id === 'token_empty' && countTokens(input) !== 0) return false;
+  if (id === 'token_multiline' && countTokens(input) !== 3) return false;
   return true;
 };
 
@@ -147,7 +150,11 @@ export const checkViewCase = (id: CaseId) => {
       ? sanitizePasses(id)
       : true;
   tokenOk =
-    id === 'token_words' || id === 'token_spaces' || id === 'token_punct' || id === 'token_empty'
+    id === 'token_words' ||
+    id === 'token_spaces' ||
+    id === 'token_punct' ||
+    id === 'token_empty' ||
+    id === 'token_multiline'
       ? tokenizePasses(id)
       : true;
   truncateOk =

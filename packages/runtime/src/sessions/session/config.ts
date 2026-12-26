@@ -1,7 +1,14 @@
 /**
  * Session manager options and pure config/list helpers.
  */
-import type { AdapterCtx, ConfigOption, RecallConfig, Session } from '@dirijen/protocol';
+import type {
+  AdapterCtx,
+  AgentAdapter,
+  ConfigOption,
+  McpServerSpec,
+  RecallConfig,
+  Session,
+} from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import type { AttentionRouter } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
@@ -12,6 +19,7 @@ import { matches } from '../../session-filter.ts';
 import type { Store } from '../../store.ts';
 import type { DeclaredCapability, GatingCapability } from './guards.ts';
 import type { SessionLaunchOverride } from './handles.ts';
+import type { SessionSkillPreloadProvider } from './skill-preload.ts';
 
 export interface SessionsOptions {
   ctx: AdapterCtx;
@@ -58,6 +66,12 @@ export interface SessionsOptions {
   transcriptLimits?: Partial<import('../../limits.ts').TranscriptLimits>;
   /** Optional dynamic memory-only launch env/addDirs resolver per session. */
   launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
+  /** Memory-only host MCP specs per session (capability-gated; never persisted). */
+  sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
+  /** Memory-only builtin/dynamic skill preload surface per session. */
+  sessionSkillPreload?: SessionSkillPreloadProvider;
+  /** Host callback fired synchronously when a session is closed (or deleted). */
+  onSessionClosed?: (sessionId: string) => void;
 }
 
 /** `null`, empty or blank means "clear it"; anything else is the trimmed value. */

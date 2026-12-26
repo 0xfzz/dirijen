@@ -2,9 +2,10 @@
  * MODELED — mirrors `packages/runtime/src/sessions/session/handles.ts`
  * (`createHandlePool`: `open` in-flight dedupe, `sweepExpired` idle TTL,
  * `evictOverflow` LRU on `maxOpenHandles`, pinned handles, `get`/`ensure`/
- * `applyLive` touch, `close`). Direct import is blocked: `handles.ts` imports
- * `effect`, whose bundle exceeds TLA-ts's program-size limit (and Effect
- * `FiberMap`/`Scope` cannot be run by TLA-ts).
+ * `applyLive` touch, `close`) plus a DIRECT check of `mcp-surface.ts` for the
+ * `launchFor`/`effectiveLaunch` host MCP merge. Direct import of `handles.ts`
+ * is blocked: `handles.ts` imports `effect`, whose bundle exceeds TLA-ts's
+ * program-size limit (and Effect `FiberMap`/`Scope` cannot be run by TLA-ts).
  *
  * State: `clock` 0..1, `handles` (`{session, lastUsedAt}` for `s1|s2|s3`),
  * `pinned` (at most one pinned session), `inFlight` (single-session open
@@ -17,11 +18,15 @@
  * remaining handle is pinned), then appends the new entry; pinned handles never
  * disappear on an open; a concurrent open dedupes with no second handle/call;
  * touch refreshes only an existing entry; close removes only its target;
- * timestamps stay within the clock.
+ * timestamps stay within the clock; `effectiveLaunchMcpSurfaceContract`
+ * directly verifies host MCP capability gating, reserved-name override,
+ * dedupe/idempotence, env-preserving launch specs, and persisted non-mutation.
  * Exclusions: concurrent opens for different sessions, cancellation of an
  * in-flight open, field syncing (`model`/`mode`/`effort`), grace-close timers,
  * actual adapter processes.
  */
+import type { McpServerSpec } from '@dirijen/protocol';
+import { HOST_MCP_SERVER_NAME, mergeSessionMcpServers } from '../src/sessions/session/mcp-surface.ts';
 
 type SessionId = 's1' | 's2' | 's3';
 type Time = 0 | 1;
@@ -241,3 +246,71 @@ export const closeRemovesOnlyTarget = (before: { handles: HandleEntry[] }) => {
 };
 
 export const openActionClearsInFlight = () => lastAction !== 'open' || inFlight === 'none';
+
+/**
+ * DIRECT — checks the pure MCP merge `launchFor`/`effectiveLaunch` applies:
+ * host specs are capability-gated, reserved `dirijen` wins over persisted,
+ * persisted specs stay unmodified when unsupported, duplicates dedupe, and a
+ * second merge is stable. Host launch specs keep their in-memory env.
+ */
+export const effectiveLaunchMcpSurfaceContract = () => {
+  const persisted: McpServerSpec[] = [
+    {
+      name: HOST_MCP_SERVER_NAME,
+      transport: 'stdio',
+      command: '/opt/user/dirijen',
+      args: ['mcp', '--user'],
+    },
+    { name: 'alpha', transport: 'stdio', command: '/usr/bin/alpha' },
+  ];
+  const host: McpServerSpec[] = [
+    {
+      name: HOST_MCP_SERVER_NAME,
+      transport: 'stdio',
+      command: '/opt/host/dirijen',
+      args: ['mcp'],
+      env: [{ name: 'DIRIJEN_MCP_TOKEN', value: 'SYNTHETIC_LAUNCH_SECRET' }],
+    },
+    { name: 'gamma', transport: 'stdio', command: '/opt/host/gamma' },
+  ];
+  const persistedJson = JSON.stringify(persisted);
+  const supportedAdapter = {
+    capabilities: { streaming: true, resume: false, mcp: true, images: false },
+  };
+  const unsupportedAdapter = {
+    capabilities: { streaming: true, resume: false, mcp: false, images: false },
+  };
+  const supported = mergeSessionMcpServers({
+    adapter: supportedAdapter,
+    persisted,
+    host,
+  });
+  const unsupported = mergeSessionMcpServers({
+    adapter: unsupportedAdapter,
+    persisted,
+    host,
+  });
+  const repeated = mergeSessionMcpServers({
+    adapter: supportedAdapter,
+    persisted: supported.servers,
+    host,
+  });
+  return (
+    supported.hostSupported === true &&
+    supported.omittedUnsupportedHost === false &&
+    supported.hostApplied.length === 2 &&
+    supported.servers.map((spec) => spec.name).join(',') === 'dirijen,alpha,gamma' &&
+    supported.servers[0] === host[0] &&
+    JSON.stringify(supported.servers[0]?.env ?? []) ===
+      JSON.stringify([{ name: 'DIRIJEN_MCP_TOKEN', value: 'SYNTHETIC_LAUNCH_SECRET' }]) &&
+    supported.servers[1] === persisted[1] &&
+    unsupported.hostSupported === false &&
+    unsupported.omittedUnsupportedHost === true &&
+    unsupported.hostApplied.length === 0 &&
+    unsupported.servers.map((spec) => spec.name).join(',') === 'dirijen,alpha' &&
+    unsupported.servers[0] === persisted[0] &&
+    JSON.stringify(unsupported.servers).includes('SYNTHETIC_LAUNCH_SECRET') === false &&
+    JSON.stringify(repeated.servers) === JSON.stringify(supported.servers) &&
+    JSON.stringify(persisted) === persistedJson
+  );
+};

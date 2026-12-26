@@ -27,11 +27,38 @@ function inputField(input: unknown, ...keys: string[]): string {
   return '';
 }
 
+function subjectText(block: Extract<Block, { type: 'tool_call' }>): string | undefined {
+  const subject = block.activity?.subject;
+  if (subject === undefined || subject.type === 'none') return undefined;
+  switch (subject.type) {
+    case 'file':
+      return subject.path;
+    case 'files':
+      return subject.paths[0];
+    case 'command':
+      return subject.command;
+    case 'search':
+      return subject.query;
+    case 'url':
+      return subject.url;
+    case 'question':
+      return subject.question;
+    case 'agent':
+      return subject.title ?? subject.agentId;
+    case 'text':
+      return subject.text;
+    default:
+      return assertNever(subject, 'unhandled subject type');
+  }
+}
+
 function toolTarget(block: Extract<Block, { type: 'tool_call' }>): string {
+  const canonical = subjectText(block);
+  if (canonical !== undefined && canonical !== '') return canonical.slice(0, TARGET_CHARS);
   const located = block.locations?.[0]?.path;
   if (block.title !== undefined) return block.title.slice(0, TARGET_CHARS);
   if (located !== undefined) return located.slice(0, TARGET_CHARS);
-  return inputField(block.input, 'path', 'file_path', 'command');
+  return inputField(block.activity?.input ?? block.input, 'path', 'file_path', 'command');
 }
 
 /** The text a query searches: message text, tool identity/input, and errors. */
@@ -40,7 +67,12 @@ function searchableText(message: Message): string {
   for (const block of message.blocks) {
     if (block.type === 'text') parts.push(block.text);
     else if (block.type === 'tool_call') {
-      parts.push(block.name, block.title ?? '', stringifyValue(block.input, { nullText: 'null' }));
+      parts.push(
+        block.activity?.label ?? block.name,
+        block.name,
+        block.title ?? '',
+        stringifyValue(block.activity?.input ?? block.input, { nullText: 'null' }),
+      );
     } else if (block.type === 'error') parts.push(block.message);
   }
   return parts.join('\n');
@@ -53,7 +85,7 @@ function renderBlock(block: Block): string {
     case 'thinking':
       return `[thinking] ${block.text.slice(0, THINKING_CHARS)}`;
     case 'tool_call':
-      return `- tool ${block.name}(${toolTarget(block)}) -> ${block.status}`;
+      return `- tool ${block.activity?.label ?? block.name}(${toolTarget(block)}) -> ${block.status}`;
     case 'error':
       return `- error: ${block.message}`;
     // Rendered generically in digests; enumerated explicitly so a new Block

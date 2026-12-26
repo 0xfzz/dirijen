@@ -1,0 +1,109 @@
+{
+  "sessionId": "ses_vcc",
+  "projectionHeadSeq": 12,
+  "source": "dirijen-log",
+  "messages": [
+    {
+      "id": "msg_1",
+      "sessionId": "ses_vcc",
+      "seq": 1,
+      "at": 1700000000000,
+      "role": "user",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "why did \u001b[31mtoken\u001b[0m refresh race after idle?\r\nsecond line"
+        }
+      ]
+    },
+    {
+      "id": "msg_2",
+      "sessionId": "ses_vcc",
+      "seq": 2,
+      "at": 1700000001000,
+      "role": "assistant",
+      "model": "synthetic-model",
+      "blocks": [
+        { "type": "thinking", "text": "two tabs both refresh" },
+        { "type": "text", "text": "I will inspect the refresh path." },
+        {
+          "type": "tool_call",
+          "id": "toolu_01abcdef",
+          "name": "Read",
+          "input": { "file_path": "src/auth/refresh.ts" },
+          "status": "ok",
+          "output": "const singleFlight = refresh();\nawait singleFlight;",
+          "result": "const singleFlight = refresh();\nawait singleFlight;"
+        },
+        {
+          "type": "tool_call",
+          "id": "toolu_02hidden",
+          "name": "TodoWrite",
+          "input": { "todos": ["refresh"] },
+          "status": "ok",
+          "output": "updated",
+          "briefHidden": true
+        },
+        {
+          "type": "usage",
+          "inputTokens": 10,
+          "outputTokens": 4,
+          "cachedInputTokens": 2,
+          "cacheWriteTokens": 3
+        }
+      ]
+    },
+    {
+      "id": "msg_3",
+      "sessionId": "ses_vcc",
+      "seq": 3,
+      "at": 1700000002000,
+      "role": "assistant",
+      "model": "synthetic-model",
+      "blocks": [
+        { "type": "text", "text": "switched to single-flight promise" },
+        { "type": "usage", "inputTokens": 8, "outputTokens": 6 }
+      ]
+    },
+    {
+      "id": "msg_4",
+      "sessionId": "ses_vcc",
+      "seq": 4,
+      "at": 1700000003000,
+      "role": "system",
+      "blocks": [{ "type": "text", "text": "system note should hide in brief" }]
+    },
+    {
+      "id": "msg_5",
+      "sessionId": "ses_vcc",
+      "seq": 5,
+      "at": 1700000004000,
+      "role": "assistant",
+      "blocks": [
+        {
+          "type": "diff",
+          "path": "src/auth/refresh.ts",
+          "change": "edit",
+          "unified": "+const flight = refresh();"
+        },
+        { "type": "error", "message": "flaky test failed once" }
+      ]
+    },
+    {
+      "id": "msg_6",
+      "sessionId": "ses_vcc",
+      "seq": 6,
+      "at": 1700000005000,
+      "role": "user",
+      "blocks": [{ "type": "text", "text": "[compact summary — 2 lines]" }]
+    },
+    {
+      "id": "msg_7",
+      "sessionId": "ses_vcc",
+      "seq": 7,
+      "at": 1700000006000,
+      "role": "assistant",
+      "blocks": [{ "type": "text", "text": "after compaction continue" }]
+    }
+  ]
+}
