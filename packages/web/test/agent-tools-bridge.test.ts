@@ -137,6 +137,13 @@ async function bridgePost(
   return { status: res.status, body: parsed, text };
 }
 
+function stagePluginGrant(server: Running, sessionId: string, pluginId: string): void {
+  const tools = server.plugins.agentTools.snapshotPlugin(pluginId)?.tools.map((tool) => tool.name) ?? [];
+  server.plugins.agentToolDispatcher.grantStore.stageTurn(sessionId, [
+    { pluginId, tools, mode: 'read-write' },
+  ]);
+}
+
 async function waitFor<T>(probe: () => T | undefined, label: string, timeoutMs = 5000): Promise<T> {
   const started = Date.now();
   for (;;) {
@@ -183,6 +190,7 @@ test('loopback MCP bridge serves skills and fixture plugin tools with token auth
     const sessionId = createdBody['id'];
     assert.equal(typeof sessionId, 'string');
     if (typeof sessionId !== 'string') assert.fail('created session id must be a string');
+    stagePluginGrant(server, sessionId, 'example-home-camera');
 
     const prepared = await booted.call(`/api/sessions/${sessionId}/prepare?warmup=1`, {
       method: 'POST',
@@ -233,11 +241,9 @@ test('loopback MCP bridge serves skills and fixture plugin tools with token auth
     for (const expected of [
       'dirijen-agent',
       'dirijen-recall',
-      'dirijen-recipe-orchestrator',
       'dirijen-recipe-council',
       'dirijen-recipe-workflow',
       'dirijen-recipe-pair-review',
-      'dirijen-recipe-swarm',
       'dirijen-recipe-map-reduce',
     ]) {
       assert.ok(skillNames.includes(expected), `skills list includes ${expected}`);
@@ -455,6 +461,7 @@ test('kanban workspace plugin works end-to-end across loopback MCP bridge and gl
     });
     assert.equal(created.status, 201);
     const sessionId = String(asRecord(created.body, 'created session')['id']);
+    stagePluginGrant(server, sessionId, 'kanban');
 
     await booted.call(`/api/sessions/${sessionId}/prepare?warmup=1`, { method: 'POST' });
     const launch = await waitFor(

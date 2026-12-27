@@ -47,6 +47,10 @@ export type PluginFilesPort = Pick<WireClient, keyof FilesApi>;
 export type PluginGitPort = Pick<WireClient, keyof GitApi>;
 export type PluginAdapterPort = Pick<WireClient, keyof AdapterApi>;
 export type PluginCoordinationPort = Pick<WireClient, keyof CoordinationApi>;
+export type PluginRecipesPort = Pick<
+  WireClient,
+  'coordinationRecipes' | 'coordinationRecipe' | 'upsertCoordinationRecipe' | 'removeCoordinationRecipe'
+>;
 export type PluginSystemPort = Pick<WireClient, keyof SystemApi>;
 export type PluginAttachmentsPort = Pick<WireClient, keyof AttachmentsApi>;
 
@@ -164,6 +168,8 @@ export interface ClientPluginSdk {
   };
   /** Narrow per-domain interface-C client role ports backed by the host `WireClient`. */
   readonly client?: PluginWireClientSlices;
+  /** Narrow custom recipe CRUD port (Settings → Recipes and recipe mention pickers). */
+  readonly recipes?: PluginRecipesPort;
   readonly scopes: {
     readonly active: () => ScopeSnapshot;
     readonly resolve: <TCapability>(

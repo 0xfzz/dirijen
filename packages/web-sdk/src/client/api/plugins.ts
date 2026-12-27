@@ -1,3 +1,4 @@
+import type { PluginAgentToolsResponse } from '../../contracts/plugin-mentions.ts';
 import type {
   PluginBootstrapResponse,
   PluginInstallBody,
@@ -26,6 +27,7 @@ import {
   pluginSettingsDecoder,
   pluginToggleDecoder,
 } from '../runtime/wire-domain-schemas.ts';
+import { pluginAgentToolsDecoder } from '../runtime/wire-feature-schemas.ts';
 import { type ApiCallRequest, apiCall, invokeWireCall } from './call.ts';
 
 /** Interface-C port for `/api/plugins/*` control-plane operations. */
@@ -50,6 +52,7 @@ export interface PluginsApi {
     id: string,
     opts: { readonly scope?: PluginKvScopeKey; readonly key: string },
   ): Promise<{ readonly deleted: boolean }>;
+  agentToolsPlugins?(): Promise<PluginAgentToolsResponse>;
 }
 
 /** `createPluginsApi` always exposes the explicit bootstrap alias as well. */
@@ -177,6 +180,12 @@ function createPluginsOperations(request: RequestFn): PluginsApiWithBootstrap {
         path: `/api/plugins/${enc(id)}/kv`,
         query: { scope: opts.scope, key: opts.key },
         decode: pluginKvDeleteDecoder,
+      }),
+    agentToolsPlugins: () =>
+      request({
+        method: 'GET',
+        path: '/api/plugins/agent-tools',
+        decode: pluginAgentToolsDecoder,
       }),
   };
 }

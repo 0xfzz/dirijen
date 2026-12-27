@@ -41,6 +41,17 @@ async function createFixtureManager(t: {
   return manager;
 }
 
+function grantPluginTools(
+  manager: PluginManager,
+  sessionId: string,
+  pluginId: string,
+  tools: readonly string[] | undefined,
+  mode: 'read-write' | 'read-only' = 'read-write',
+): void {
+  const all = manager.agentTools.snapshotPlugin(pluginId)?.tools.map((tool) => tool.name) ?? [];
+  manager.agentToolDispatcher.grantStore.stageTurn(sessionId, [{ pluginId, tools: tools ?? all, mode }]);
+}
+
 test('guides list active plugins with tools and expose per-plugin guide/schemas without naming the plugin', async (t) => {
   const manager = await createFixtureManager(t);
   const dispatcher = manager.agentToolDispatcher;
@@ -93,6 +104,8 @@ test('guides list active plugins with tools and expose per-plugin guide/schemas 
 test('an agent selects example-home-camera from guides and executes status/pause/resume over scoped state', async (t) => {
   const manager = await createFixtureManager(t);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_demo_1', 'example-home-camera', undefined);
+  grantPluginTools(manager, 'ses_demo_2', 'example-home-camera', undefined);
 
   // Self-discovery: no plugin hint in the request; pick the plugin from guide({}).
   const listed = await dispatcher.guide({});
@@ -209,6 +222,7 @@ test('an agent selects example-home-camera from guides and executes status/pause
 test('guide and execute reject unknown, inactive, and non-capability plugins with structured errors', async (t) => {
   const manager = await createFixtureManager(t);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_demo', 'example-home-camera', undefined);
 
   const unknownGuide = await dispatcher.guide({ plugin: 'missing-plugin' });
   assert.equal(unknownGuide.ok, false);
@@ -260,6 +274,15 @@ test('guide and execute reject unknown, inactive, and non-capability plugins wit
   assert.equal(inactiveExecute.error.code, 'PLUGIN_INACTIVE');
 
   await manager.manager.enable('example-home-camera');
+  const evicted = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'status',
+    sessionId: 'ses_demo',
+    cwd: '/workspace',
+  });
+  assert.equal(evicted.ok, false);
+  if (!evicted.ok) assert.equal(evicted.error.code, 'PLUGIN_NOT_MENTIONED');
+  grantPluginTools(manager, 'ses_demo', 'example-home-camera', undefined);
   const activeAgain = await dispatcher.execute({
     plugin: 'example-home-camera',
     tool: 'status',
@@ -267,4 +290,93 @@ test('guide and execute reject unknown, inactive, and non-capability plugins wit
     cwd: '/workspace',
   });
   assert.equal(activeAgain.ok, true, activeAgain.ok ? '' : activeAgain.error.message);
+});
+
+test('session-scoped plugin_guide and plugin_execute fail closed without a mention grant and honor narrowed grants', async (t) => {
+  const manager = await createFixtureManager(t);
+  const dispatcher = manager.agentToolDispatcher;
+
+  const unmentionedGuide = await dispatcher.guide({
+    plugin: 'example-home-camera',
+    sessionId: 'ses_unmentioned',
+  });
+  assert.equal(unmentionedGuide.ok, false);
+  if (!unmentionedGuide.ok) {
+    assert.equal(unmentionedGuide.error.code, 'PLUGIN_NOT_MENTIONED');
+    assert.match(unmentionedGuide.error.nextStep ?? '', /plugin/i);
+  }
+  const unmentionedList = await dispatcher.guide({ sessionId: 'ses_unmentioned' });
+  assert.equal(unmentionedList.ok, true);
+  if (unmentionedList.ok && 'plugins' in unmentionedList) {
+    assert.deepEqual(unmentionedList.plugins, []);
+  }
+  const unmentionedExec = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'status',
+    sessionId: 'ses_unmentioned',
+    cwd: '/workspace',
+  });
+  assert.equal(unmentionedExec.ok, false);
+  if (!unmentionedExec.ok) {
+    assert.equal(unmentionedExec.error.code, 'PLUGIN_NOT_MENTIONED');
+    assert.match(unmentionedExec.error.nextStep ?? '', /Do not call unmentioned plugin tools/);
+  }
+
+  // Narrowed tool grant: only `status` mentioned.
+  grantPluginTools(manager, 'ses_narrow', 'example-home-camera', ['status']);
+  const guideList = await dispatcher.guide({ sessionId: 'ses_narrow' });
+  assert.equal(guideList.ok, true);
+  if (guideList.ok && 'plugins' in guideList) {
+    assert.deepEqual(
+      guideList.plugins.map((plugin) => plugin.id),
+      ['example-home-camera'],
+    );
+    assert.deepEqual(guideList.plugins[0]?.toolNames, ['status']);
+  }
+  const detail = await dispatcher.guide({ plugin: 'example-home-camera', sessionId: 'ses_narrow' });
+  assert.equal(detail.ok, true);
+  if (detail.ok && 'plugin' in detail) {
+    assert.deepEqual(
+      detail.plugin.tools.map((tool) => tool.name),
+      ['status'],
+    );
+  }
+  const blockedPause = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'pause',
+    args: { minutes: 5 },
+    sessionId: 'ses_narrow',
+    cwd: '/workspace',
+  });
+  assert.equal(blockedPause.ok, false);
+  if (!blockedPause.ok) {
+    assert.equal(blockedPause.error.code, 'PLUGIN_TOOL_NOT_AUTHORIZED');
+    assert.match(blockedPause.error.nextStep ?? '', /Only call tools explicitly granted/);
+  }
+  const allowedStatus = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'status',
+    sessionId: 'ses_narrow',
+    cwd: '/workspace',
+  });
+  assert.equal(allowedStatus.ok, true, allowedStatus.ok ? '' : allowedStatus.error.message);
+
+  // Read-only mention mode blocks mutating tools even when granted.
+  grantPluginTools(manager, 'ses_readonly', 'example-home-camera', ['pause', 'status'], 'read-only');
+  const readonlyPause = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'pause',
+    args: { minutes: 5 },
+    sessionId: 'ses_readonly',
+    cwd: '/workspace',
+  });
+  assert.equal(readonlyPause.ok, false);
+  if (!readonlyPause.ok) assert.equal(readonlyPause.error.code, 'PLUGIN_TOOL_NOT_AUTHORIZED');
+  const readonlyStatus = await dispatcher.execute({
+    plugin: 'example-home-camera',
+    tool: 'status',
+    sessionId: 'ses_readonly',
+    cwd: '/workspace',
+  });
+  assert.equal(readonlyStatus.ok, true, readonlyStatus.ok ? '' : readonlyStatus.error.message);
 });

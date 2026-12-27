@@ -3,18 +3,13 @@
  *
  * Plugin tools stay behind two stable MCP tools (DC-2) and are forwarded over
  * the host bridge `/v1/plugin`; recall-only hosts return `PLUGINS_UNAVAILABLE`.
+ * `tools/list` descriptions remain permanently static and neutral — active
+ * plugin discovery is session-scoped through `plugin_guide`, never leaked via
+ * the shared tool catalog.
  */
 import type { BridgeClient } from './bridge-client.ts';
 import { type McpToolSpec, requireToolSpec } from './operations.ts';
-import {
-  extractActivePluginsFromGuideResult,
-  formatPluginExecuteDescription,
-  formatPluginGuideDescription,
-} from './plugin-description.ts';
 import { isPlainRecord, McpToolError, type McpToolHandler } from './protocol.ts';
-import type { ToolDescriptionResolver } from './server.ts';
-
-const PLUGIN_DESCRIPTION_TIMEOUT_MS = 2_000;
 
 export interface PluginToolOptions {
   readonly bridge: BridgeClient;
@@ -77,31 +72,4 @@ export function createPluginTools(options: PluginToolOptions): readonly Register
     { spec: requireToolSpec('plugin_guide'), handler: guideHandler(options) },
     { spec: requireToolSpec('plugin_execute'), handler: executeHandler(options) },
   ];
-}
-
-/**
- * Enrich `plugin_guide` / `plugin_execute` descriptions on `tools/list` with
- * active plugins holding `agent:tools`. Performs at most one bounded bridge
- * call per `tools/list` and fails soft back to static descriptions on error.
- */
-export function createPluginDescriptionResolver(options: PluginToolOptions): ToolDescriptionResolver {
-  const guideSpec = requireToolSpec('plugin_guide');
-  const executeSpec = requireToolSpec('plugin_execute');
-  return async (context) => {
-    if (!options.bridge.configured) return new Map();
-    try {
-      const raw = await options.bridge.callPlugin(
-        { action: 'guide' },
-        { signal: context.signal, timeoutMs: PLUGIN_DESCRIPTION_TIMEOUT_MS },
-      );
-      const plugins = extractActivePluginsFromGuideResult(raw);
-      if (plugins.length === 0) return new Map();
-      return new Map<string, string>([
-        ['plugin_guide', formatPluginGuideDescription(guideSpec.description, plugins)],
-        ['plugin_execute', formatPluginExecuteDescription(executeSpec.description, plugins)],
-      ]);
-    } catch {
-      return new Map();
-    }
-  };
 }

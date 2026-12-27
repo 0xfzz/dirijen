@@ -10,6 +10,7 @@ import type {
   PluginGitPort,
   PluginPanePort,
   PluginRawCall,
+  PluginRecipesPort,
   PluginSessionPort,
   PluginSystemPort,
   PluginWireClientSlices,
@@ -121,6 +122,10 @@ const ROLE_METHODS: { readonly [K in keyof PluginWireClientSlices]: readonly str
     'appendCoordinationRecipeEvent',
     'replyCoordinationMessage',
     'sendCoordinationMessage',
+    'coordinationRecipes',
+    'coordinationRecipe',
+    'upsertCoordinationRecipe',
+    'removeCoordinationRecipe',
   ],
   system: ['health', 'info', 'bootstrap', 'fsDirs', 'fsMkdir', 'fsFiles'],
   attachments: ['uploadAttachment', 'deleteAttachment', 'attachmentUrl'],
@@ -163,6 +168,18 @@ export function buildWireSlices(client: unknown): PluginWireClientSlices | undef
     system: pickRole<PluginSystemPort>(client, ROLE_METHODS.system),
     attachments: pickRole<PluginAttachmentsPort>(client, ROLE_METHODS.attachments),
   });
+}
+
+/** Narrow custom recipe CRUD port picked from a WireClient/CoordinationApi shape. */
+export function createRecipesPort(client: unknown): PluginRecipesPort | undefined {
+  if (typeof client !== 'object' || client === null) return undefined;
+  if (typeof Reflect.get(client, 'coordinationRecipes') !== 'function') return undefined;
+  return pickRole<PluginRecipesPort>(client, [
+    'coordinationRecipes',
+    'coordinationRecipe',
+    'upsertCoordinationRecipe',
+    'removeCoordinationRecipe',
+  ]);
 }
 
 /** Normalize the object-parameterized call plus legacy positional overload. */

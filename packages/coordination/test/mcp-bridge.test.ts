@@ -165,18 +165,18 @@ function buildTestSkillAssets() {
       ].join('\n'),
     },
   ]);
-  const recipe = buildSkillAsset('dirijen-recipe-orchestrator', [
+  const recipe = buildSkillAsset('dirijen-recipe-council', [
     {
       path: 'SKILL.md',
       content: [
         '---',
-        'name: dirijen-recipe-orchestrator',
-        'description: "Synthetic orchestrator recipe"',
-        'triggers: orchestrator',
+        'name: dirijen-recipe-council',
+        'description: "Synthetic council recipe"',
+        'triggers: council',
         'version: "1"',
         '---',
         '',
-        '# Orchestrator {{recipe_id}} v{{recipe_version}}',
+        '# Council {{recipe_id}} v{{recipe_version}}',
         '',
         'run={{run_id}} root={{root_id}} role={{role}} participant={{participant_name}} session={{session_id}} cwd={{cwd}} workspace={{workspace_mode}} worktree={{worktree_path}} state={{state_prefix}} channel={{channel}}',
         '',
@@ -376,7 +376,7 @@ test('mcp bridge: actor claims derive from session, reject overrides, and map co
 
     const createdRun = await agentCall(bridge.url, originToken, 'runs.create', {
       cwd: '/workspace',
-      kind: 'orchestrator',
+      kind: 'council',
       title: 'synthetic run',
     });
     const createdBody = asToolResponse(createdRun.json);
@@ -532,8 +532,8 @@ test('mcp bridge: skill context lists, renders static+dynamic recipes from live 
   try {
     const origin = await service.ensureOriginRun({ sessionId: 'ses_skills', cwd: '/workspace' });
     await service.runs.update(origin.id, {
-      kind: 'orchestrator',
-      meta: { recipe: 'orchestrator' },
+      kind: 'council',
+      meta: { recipe: 'council' },
     });
     const token = bridge.issueToken('ses_skills');
 
@@ -548,9 +548,9 @@ test('mcp bridge: skill context lists, renders static+dynamic recipes from live 
     }>;
     const names = summaries.map((summary) => summary.name);
     assert.ok(names.includes('dirijen-agent'));
-    assert.ok(names.includes('dirijen-recipe-orchestrator'));
+    assert.ok(names.includes('dirijen-recipe-council'));
     assert.equal(summaries.find((s) => s.name === 'dirijen-agent')?.resources, 'static');
-    assert.equal(summaries.find((s) => s.name === 'dirijen-recipe-orchestrator')?.resources, 'dynamic');
+    assert.equal(summaries.find((s) => s.name === 'dirijen-recipe-council')?.resources, 'dynamic');
 
     const getAgent = await bridgePost(bridge.url, '/v1/skills', token, {
       action: 'get',
@@ -582,7 +582,7 @@ test('mcp bridge: skill context lists, renders static+dynamic recipes from live 
     };
     const getRecipe = await bridgePost(bridge.url, '/v1/skills', token, {
       action: 'get',
-      name: 'dirijen-recipe-orchestrator',
+      name: 'dirijen-recipe-council',
       context: spoofHints,
     });
     const getRecipeBody = asToolResponse(getRecipe.json);
@@ -609,7 +609,7 @@ test('mcp bridge: skill context lists, renders static+dynamic recipes from live 
 
     const readRef = await bridgePost(bridge.url, '/v1/skills', token, {
       action: 'read',
-      uri: 'skill://dirijen/dirijen-recipe-orchestrator/references/recovery.md',
+      uri: 'skill://dirijen/dirijen-recipe-council/references/recovery.md',
     });
     const readRefBody = asToolResponse(readRef.json);
     assert.equal(readRefBody.ok, true);
@@ -621,7 +621,7 @@ test('mcp bridge: skill context lists, renders static+dynamic recipes from live 
       sha256: string;
       digest: string;
     };
-    assert.equal(resource.name, 'dirijen-recipe-orchestrator');
+    assert.equal(resource.name, 'dirijen-recipe-council');
     assert.equal(resource.path, 'references/recovery.md');
     assert.match(resource.content, new RegExp(`# Recovery for ${origin.id}`));
     assert.equal(resource.sha256.length, 64);
@@ -922,8 +922,8 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
 
     const origin = await service.ensureOriginRun({ sessionId: 'ses_surface', cwd: '/workspace' });
     await service.runs.update(origin.id, {
-      kind: 'orchestrator',
-      meta: { recipe: 'orchestrator' },
+      kind: 'council',
+      meta: { recipe: 'council' },
     });
     const loader = createStaticSkillAssetLoader(buildTestSkillAssets());
     const liveSurface = createSessionSurface({
@@ -934,7 +934,8 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
       skillAssets: loader,
     });
     const preload = liveSurface.skillPreload(session);
-    assert.equal(preload.loader, loader);
+    assert.ok(preload.loader);
+    assert.equal((await preload.loader?.load('dirijen-agent'))?.name, 'dirijen-agent');
     assert.equal(preload.context?.sessionId, session.id);
     assert.equal(preload.context?.rootId, origin.rootId);
     assert.equal(preload.context?.runId, origin.id);
@@ -943,7 +944,7 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
     assert.equal(preload.context?.cwd, '/workspace');
     assert.equal(preload.context?.statePrefix, `recipe:${origin.rootId}`);
     assert.equal(preload.context?.toolSurface, 'mcp');
-    assert.equal(preload.context?.recipe, 'orchestrator');
+    assert.equal(preload.context?.recipe, 'council');
     assert.ok(preload.context?.forceSkills?.includes('dirijen-agent'));
     assert.ok(preload.forceSkills?.includes('dirijen-agent'));
     const dynamic = preload.contextFor?.({
@@ -952,7 +953,7 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
       phase: 'prompt',
     });
     assert.equal(dynamic?.rootId, origin.rootId);
-    assert.equal(dynamic?.recipe, 'orchestrator');
+    assert.equal(dynamic?.recipe, 'council');
     assert.ok(dynamic?.forceSkills?.includes('dirijen-agent'));
 
     const cliSurface = createSessionSurface({

@@ -262,6 +262,19 @@ test('close/delete teardown revokes bridge tokens, prunes plugin session KV, and
       (await bridgePost(credsA.bridgeUrl, '/v1/skills', credsA.token, { action: 'list' })).status,
       200,
     );
+    const unmentioned = await bridgePost(credsA.bridgeUrl, '/v1/plugin', credsA.token, {
+      action: 'execute',
+      plugin: 'example-home-camera',
+      tool: 'pause',
+      args: { minutes: 5 },
+    });
+    assert.equal(unmentioned.status, 200);
+    assert.equal(asRecord(unmentioned.body, 'unmentioned envelope')['ok'], false);
+    server.plugins.agentToolDispatcher.grantStore.pinForSession(idA, {
+      pluginId: 'example-home-camera',
+      tools: ['pause'],
+      mode: 'read-write',
+    });
     await executePluginPause(credsA, 5);
     assert.equal(scoped.get('actionCount', `session:${idA}`), 1);
     assert.equal(scoped.get('lastTool', `session:${idA}`), 'pause');
@@ -290,6 +303,11 @@ test('close/delete teardown revokes bridge tokens, prunes plugin session KV, and
     const idB = sessionIdOf(createdB.body);
     const credsB = await prepareAndReadCredentials(firstBooted, firstCapture, idB);
     assert.notEqual(credsB.token, credsA.token);
+    server.plugins.agentToolDispatcher.grantStore.pinForSession(idB, {
+      pluginId: 'example-home-camera',
+      tools: ['pause'],
+      mode: 'read-write',
+    });
     await executePluginPause(credsB, 10);
     assert.equal(scoped.get('actionCount', `session:${idB}`), 1);
     assert.equal(scoped.get('lastTool', `session:${idB}`), 'pause');

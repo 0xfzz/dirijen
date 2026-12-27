@@ -14,10 +14,12 @@ import type {
 } from '@dirijen/web-sdk/server';
 import type { LogBuffer } from '../log-buffer.ts';
 import type { PluginEventBus } from '../plugins/events.ts';
+import type { PluginExecutionGrantStore } from './plugin-execution-grants.ts';
 
 export interface PluginAgentToolError {
   readonly code: string;
   readonly message: string;
+  readonly nextStep?: string | undefined;
 }
 
 export interface PluginGuideRequest {
@@ -104,6 +106,8 @@ export interface PluginExecuteFailure {
 export type PluginExecuteResponse = PluginExecuteSuccess | PluginExecuteFailure;
 
 export interface PluginAgentToolDispatcher {
+  /** Fail-closed per-session execution grants populated from composer mentions. */
+  readonly grantStore: PluginExecutionGrantStore;
   guide(request: PluginGuideRequest): Promise<PluginGuideResponse>;
   execute(request: PluginExecuteRequest): Promise<PluginExecuteResponse>;
   /** Reject queued/active calls for a plugin whose generation was retired (disable/reload/stop). */
@@ -115,6 +119,7 @@ export interface PluginAgentToolDispatcherDeps {
   readonly hooks: ServerHookPipeline;
   readonly logBuffer: LogBuffer;
   readonly events: PluginEventBus;
+  readonly grantStore?: PluginExecutionGrantStore;
   readonly listPlugins: () => readonly PluginSnapshot[];
   readonly getPluginManifest: (pluginId: string) => DirijenPluginManifest;
   readonly getPluginSettings: (pluginId: string) => unknown;

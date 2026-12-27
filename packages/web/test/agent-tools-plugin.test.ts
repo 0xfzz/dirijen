@@ -9,6 +9,7 @@ import {
   type AgentToolsBeforeExecutePayload,
   createServerHookPipeline,
 } from '@dirijen/web-sdk/server';
+import { createPluginExecutionGrantStore } from '../src/server/agent-tools/plugin-execution-grants.ts';
 import { createDisabledAuthService } from '../src/server/auth.ts';
 import { LogBuffer } from '../src/server/log-buffer.ts';
 import type { PluginStreamEvent } from '../src/server/plugins/events.ts';
@@ -67,6 +68,22 @@ async function createPluginsManager(
     await rm(root, { recursive: true, force: true });
   });
   return { manager, logBuffer };
+}
+
+function grantPluginTools(
+  manager: PluginManager,
+  sessionId: string,
+  pluginIds: readonly string[],
+  mode: 'read-write' | 'read-only' = 'read-write',
+): void {
+  manager.agentToolDispatcher.grantStore.stageTurn(
+    sessionId,
+    pluginIds.map((pluginId) => ({
+      pluginId,
+      tools: manager.agentTools.snapshotPlugin(pluginId)?.tools.map((tool) => tool.name) ?? [],
+      mode,
+    })),
+  );
 }
 
 const STATE_PLUGIN_CODE = `
@@ -257,6 +274,9 @@ test('execution context, schema rejection, readOnly state guard, plugin isolatio
     },
   ]);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_ctx', ['state-plugin', 'no-cap-plugin']);
+  grantPluginTools(manager, 'ses_a', ['state-plugin', 'reader-plugin']);
+  grantPluginTools(manager, 'ses_b', ['state-plugin']);
 
   // Capability gating: registration without agent:tools fails and plugin is not listed.
   assert.deepEqual(manager.scopedDb('no-cap-plugin').get('noCapErrors'), ['CAPABILITY_DENIED']);
@@ -551,6 +571,7 @@ test('beforeExecute can rewrite args or veto, afterExecute runs on completion, a
     },
   ]);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_hook', ['hook-plugin']);
   const events: PluginStreamEvent[] = [];
   const unsubscribe = manager.events.subscribe((event) => {
     if (event.type === 'plugin.agentTool') events.push(event);
@@ -787,6 +808,7 @@ test('per-plugin serial queue, bounded queue, timeout, cancellation, and exactly
     },
   ]);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_slow', ['slow-plugin']);
   const events: PluginStreamEvent[] = [];
   const unsubscribe = manager.events.subscribe((event) => {
     if (event.type === 'plugin.agentTool') events.push(event);
@@ -924,6 +946,7 @@ test('disable/enable retires generations, rejects stale queued calls, and reload
     },
   ]);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_gen', ['gen-plugin']);
   const request = {
     plugin: 'gen-plugin',
     sessionId: 'ses_gen',
@@ -950,6 +973,10 @@ test('disable/enable retires generations, rejects stale queued calls, and reload
   if (!afterDisable.ok) assert.equal(afterDisable.error.code, 'PLUGIN_INACTIVE');
 
   await manager.manager.enable('gen-plugin');
+  const evictedAfterEnable = await dispatcher.execute({ ...request, tool: 'who' });
+  assert.equal(evictedAfterEnable.ok, false);
+  if (!evictedAfterEnable.ok) assert.equal(evictedAfterEnable.error.code, 'PLUGIN_NOT_MENTIONED');
+  grantPluginTools(manager, 'ses_gen', ['gen-plugin']);
   const afterEnable = await dispatcher.execute({ ...request, tool: 'who' });
   assert.equal(afterEnable.ok, true, afterEnable.ok ? '' : afterEnable.error.message);
   if (afterEnable.ok && isRecord(afterEnable.result)) {
@@ -996,6 +1023,8 @@ test('pruneSessionState removes only the deleted session scope across plugins', 
     },
   ]);
   const dispatcher = manager.agentToolDispatcher;
+  grantPluginTools(manager, 'ses_delete', ['session-one', 'session-two']);
+  grantPluginTools(manager, 'ses_keep', ['session-one', 'session-two']);
   for (const plugin of ['session-one', 'session-two'] as const) {
     for (const sessionId of ['ses_delete', 'ses_keep']) {
       const result = await dispatcher.execute({
@@ -1072,6 +1101,7 @@ test('agent tool KV set/delete broadcasts plugin.kv.updated events for live UI s
       serverCode: KV_SSE_PLUGIN_CODE,
     },
   ]);
+  grantPluginTools(manager, 'ses_live', ['kv-sse-plugin']);
   const kvEvents: PluginStreamEvent[] = [];
   const unsub = manager.events.subscribe((event) => {
     if (event.type === 'plugin.kv.updated' && event.pluginId === 'kv-sse-plugin') {
@@ -1127,4 +1157,114 @@ test('agent tool KV set/delete broadcasts plugin.kv.updated events for live UI s
   });
   assert.equal(delMissing.ok, true);
   assert.equal(kvEvents.length, 3, 'deleting missing key does not emit redundant SSE event');
+});
+
+test('PluginExecutionGrantStore isolates queued turns, rolls back staged turns, keeps pins, and evicts plugins', () => {
+  const grants = createPluginExecutionGrantStore();
+  const grant = (
+    pluginId: string,
+    tools: readonly string[],
+    mode: 'read-write' | 'read-only' = 'read-write',
+  ) => ({
+    pluginId,
+    tools,
+    mode,
+  });
+
+  const rollbackA = grants.stageTurn('ses_a', [grant('alpha', ['a1'])]);
+  assert.equal(grants.isAuthorized('ses_a', 'alpha', 'a1', false).allowed, true);
+  assert.equal(grants.isAuthorized('ses_a', 'alpha', 'other', false).allowed, false);
+  assert.equal(grants.isAuthorized('ses_a', 'beta', 'b1', false).allowed, false);
+
+  // Stage rollback restores the previous active turn grants.
+  const rollbackB = grants.stageTurn('ses_a', [grant('beta', ['b1'])]);
+  assert.equal(grants.isAuthorized('ses_a', 'beta', 'b1', false).allowed, true);
+  assert.equal(grants.isAuthorized('ses_a', 'alpha', 'a1', false).allowed, false);
+  rollbackB.rollback();
+  assert.equal(grants.isAuthorized('ses_a', 'alpha', 'a1', false).allowed, true);
+  assert.equal(grants.isAuthorized('ses_a', 'beta', 'b1', false).allowed, false);
+  rollbackA.rollback();
+  assert.equal(grants.isAuthorized('ses_a', 'alpha', 'a1', false).allowed, false);
+
+  // Queued turns remain invisible until promoted.
+  grants.stageTurn('ses_q', [grant('alpha', ['a1'])]);
+  const queuedRollback = grants.enqueueTurn('ses_q', 'req_2', [grant('beta', ['b1'])]);
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, false);
+  grants.clearTurn('ses_q');
+  assert.equal(grants.isAuthorized('ses_q', 'alpha', 'a1', false).allowed, false);
+  assert.equal(grants.promoteQueuedTurn('ses_q'), true);
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, true);
+  assert.equal(grants.promoteQueuedTurn('ses_q'), false);
+  queuedRollback.rollback();
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, true);
+
+  // Queued rollback removes an unpromoted entry.
+  const rollbackQueued = grants.enqueueTurn('ses_q2', 'req_q', [grant('alpha', ['a1'])]);
+  rollbackQueued.rollback();
+  assert.equal(grants.promoteQueuedTurn('ses_q2'), false);
+
+  // Session pins survive turn end and compaction/unpin clears them.
+  grants.pinForSession('ses_pin', grant('pinned', ['p1']));
+  grants.clearTurn('ses_pin');
+  assert.equal(grants.isAuthorized('ses_pin', 'pinned', 'p1', false).allowed, true);
+  grants.clearSessionPins('ses_pin');
+  assert.equal(grants.isAuthorized('ses_pin', 'pinned', 'p1', false).allowed, false);
+
+  // Read-only mention mode rejects mutating tools.
+  grants.stageTurn('ses_ro', [grant('alpha', ['write', 'read'], 'read-only')]);
+  assert.equal(grants.isAuthorized('ses_ro', 'alpha', 'read', true).allowed, true);
+  const denied = grants.isAuthorized('ses_ro', 'alpha', 'write', false);
+  assert.equal(denied.allowed, false);
+  if (!denied.allowed) assert.equal(denied.code, 'PLUGIN_TOOL_NOT_AUTHORIZED');
+
+  // Plugin eviction purges every bucket across all sessions.
+  grants.stageTurn('evict_a', [grant('alpha', ['a1']), grant('gamma', ['g1'])]);
+  grants.pinForSession('evict_a', grant('alpha', ['a1']));
+  grants.enqueueTurn('evict_b', 'req_e', [grant('alpha', ['a1'])]);
+  grants.evictPlugin('alpha');
+  assert.equal(grants.isAuthorized('evict_a', 'alpha', 'a1', false).allowed, false);
+  assert.equal(grants.isAuthorized('evict_a', 'gamma', 'g1', false).allowed, true);
+  grants.promoteQueuedTurn('evict_b');
+  assert.equal(grants.isAuthorized('evict_b', 'alpha', 'a1', false).allowed, false);
+
+  // clearSession clears active turns, queues, and pins together.
+  grants.pinForSession('evict_a', grant('gamma', ['g1']));
+  grants.enqueueTurn('evict_a', 'req_c', [grant('delta', ['d1'])]);
+  grants.clearSession('evict_a');
+  assert.equal(grants.isAuthorized('evict_a', 'gamma', 'g1', false).allowed, false);
+  assert.equal(grants.promoteQueuedTurn('evict_a'), false);
+});
+
+test('PluginExecutionGrantStore defers queued pins, narrows per-tool modes, and supports unpin', () => {
+  const grants = createPluginExecutionGrantStore();
+  const grant = (
+    pluginId: string,
+    tools: readonly string[],
+    mode: 'read-write' | 'read-only' = 'read-write',
+  ) => ({ pluginId, tools, mode });
+
+  // Pins attached to a queued turn must not authorize the running turn.
+  grants.stageTurn('ses_q', [grant('alpha', ['a1'])]);
+  grants.enqueueTurn('ses_q', 'req_1', [grant('beta', ['b1'])], [grant('beta', ['b1'])]);
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, false);
+  grants.clearTurn('ses_q');
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, false);
+  assert.equal(grants.promoteQueuedTurn('ses_q', 'req_1'), true);
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, true);
+  grants.clearTurn('ses_q');
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, true);
+  grants.unpinForSession('ses_q', 'beta');
+  assert.equal(grants.isAuthorized('ses_q', 'beta', 'b1', false).allowed, false);
+
+  // A read-write mention of one tool never widens a read-only grant on another.
+  grants.pinForSession('ses_mode', grant('alpha', ['pause'], 'read-only'));
+  grants.stageTurn('ses_mode', [grant('alpha', ['status'], 'read-write')]);
+  const denied = grants.isAuthorized('ses_mode', 'alpha', 'pause', false);
+  assert.equal(denied.allowed, false);
+  if (!denied.allowed) assert.equal(denied.code, 'PLUGIN_TOOL_NOT_AUTHORIZED');
+  assert.equal(grants.isAuthorized('ses_mode', 'alpha', 'status', false).allowed, true);
+
+  // Direct callers cannot smuggle invalid ids or tool names into grants.
+  grants.stageTurn('ses_invalid', [grant('../evil', ['../tool']), grant('alpha', ['a1'])]);
+  assert.equal(grants.isAuthorized('ses_invalid', '../evil', '../tool', false).allowed, false);
 });

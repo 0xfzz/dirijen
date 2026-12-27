@@ -17,7 +17,7 @@ import {
   createSessionsApi,
   createTranscriptApi,
 } from './sdk-contributions.ts';
-import { buildWireSlices, createApiPort, createEventsPort } from './sdk-ports.ts';
+import { buildWireSlices, createApiPort, createEventsPort, createRecipesPort } from './sdk-ports.ts';
 import { createStorageApi } from './sdk-storage.ts';
 import type { ClientPluginSdk, CreateClientPluginSdkOptions } from './sdk-types.ts';
 import { createDisplayApi, createThemeApi, createUiApi } from './sdk-ui.ts';
@@ -98,6 +98,7 @@ export function createClientPluginSdk(options: CreateClientPluginSdkOptions): Cl
   const events = createEventsPort(eventsHub, track);
   const api = resolvedClient !== undefined ? createApiPort(resolvedClient, track) : undefined;
   const clientSlices = buildWireSlices(resolvedClient);
+  const recipes = createRecipesPort(resolvedClient);
 
   sdk = {
     ...(options.pluginId !== undefined ? { pluginId: options.pluginId } : {}),
@@ -110,6 +111,7 @@ export function createClientPluginSdk(options: CreateClientPluginSdkOptions): Cl
     ...(events !== undefined ? { events } : {}),
     ...(api !== undefined ? { api } : {}),
     ...(clientSlices !== undefined ? { client: clientSlices } : {}),
+    ...(recipes !== undefined ? { recipes } : {}),
     scopes,
     commands,
     keybindings,

@@ -67,6 +67,7 @@ const NO_DIRECT_CALL = new Set<string>(['GET /api/health']);
  */
 const PLUGIN_CONTROL_ROUTES = new Set<string>([
   'GET /api/plugins',
+  'GET /api/plugins/agent-tools',
   'GET /api/plugins/bootstrap',
   'POST /api/plugins/install',
   'POST /api/plugins/reorder',
@@ -146,14 +147,14 @@ test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
   // 85 built-in interface-C routes (incl. session search/recall/view,
   // preview, pointer, recall settings/rebuild, tool-media reads, and the
-  // single-request boot snapshot `GET /api/bootstrap`) + 13 platform
-  // plugin-control routes (`routes/plugins.ts`) + 19 adapter routes
-  // (`routes/adapters.ts`, including built-in integration status/install) + 25
-  // coordination routes (`routes/coordination.ts`) = 142.
+  // single-request boot snapshot `GET /api/bootstrap`) + 14 platform
+  // plugin-control routes (`routes/plugins.ts`, incl. `GET /api/plugins/agent-tools`)
+  // + 19 adapter routes (`routes/adapters.ts`, including built-in integration
+  // status/install) + 25 coordination routes (`routes/coordination.ts`) = 143.
   assert.equal(
     routes.length,
-    142,
-    `expected 142 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    143,
+    `expected 143 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

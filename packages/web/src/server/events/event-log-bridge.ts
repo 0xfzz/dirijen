@@ -12,6 +12,8 @@ import { runNotifyHook } from '../routes/hook-seams.ts';
 export interface EventLogBridgeOptions {
   /** Maximum time an `attention.onRequest` hook dispatch may run. */
   readonly hookTimeoutMs?: number;
+  /** Optional observer invoked for every live stream item (lifecycle, grants, custom telemetry). */
+  readonly onItem?: (item: StreamItem) => void;
 }
 
 const DEFAULT_EVENT_HOOK_TIMEOUT_MS = 5_000;
@@ -88,6 +90,16 @@ export function attachEventLogBridge(
       });
       if (next.done) break;
       const item = next.value;
+      try {
+        options.onItem?.(item);
+      } catch (error) {
+        logBuffer.push({
+          level: 'error',
+          source: 'web',
+          message: 'event stream observer failed',
+          data: { cause: error instanceof Error ? error.message : String(error) },
+        });
+      }
       if (item.stream === 'agent' && item.event.type === 'permission.request' && hooks !== undefined) {
         yield* Effect.forkScoped(runAttentionHook(item.sessionId, item.event.request));
       }

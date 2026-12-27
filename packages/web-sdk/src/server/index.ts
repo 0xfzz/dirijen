@@ -126,6 +126,7 @@ export {
   validateAgentToolSchema,
 } from './agent-tools.ts';
 export type {
+  CoordinationRecipeDto,
   PluginAuthService,
   PluginChildProcess,
   PluginClientState,
@@ -154,6 +155,9 @@ export type {
   PluginProcessPort,
   PluginProcessSpawnOptions,
   PluginPromptReferenceRegistry,
+  PluginRecipeDefinition,
+  PluginRecipeProvider,
+  PluginRecipesAccess,
   PluginRouteMount,
   PluginScheduledTask,
   PluginSchedulerPort,

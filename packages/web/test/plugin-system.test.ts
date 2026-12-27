@@ -221,6 +221,11 @@ function testContext(db: SqlDatabase, pluginId: string): PluginServerContext {
     harness: { providers: [], registerProvider: () => () => {} },
     promptReferences: { register: () => () => {} },
     agentTools: { registerTool: () => () => {}, registerGuide: () => () => {} },
+    recipes: {
+      registerProvider: () => () => {},
+      list: async () => [],
+      get: async () => null,
+    },
     services: {
       files: {
         listDirectory: async () => ({

@@ -5,9 +5,10 @@
  * are idempotently disposed on both normal stop and failed/timed-out rollback.
  */
 
+import type { RecipeRegistry } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import type { PluginCapability } from '@dirijen/web-sdk';
+import type { CatalogCostTier, PluginCapability } from '@dirijen/web-sdk';
 import { registerPromptReferenceKind } from '@dirijen/web-sdk';
 import type {
   AgentToolGuideMetadata,
@@ -20,6 +21,8 @@ import type {
   PluginHarnessProvider,
   PluginHostPorts,
   PluginLifecycleManager,
+  PluginRecipeProvider,
+  PluginRecipesAccess,
   PluginScopedLogger,
   PluginServerContext,
   PluginTranscriptMarkdown,
@@ -69,6 +72,7 @@ export interface PluginContextRuntime {
   readonly stagedRoutes: PluginRouteMountStage[];
   readonly stagedMiddleware: PluginMiddlewareStage[];
   readonly agentToolsRegistry: AgentToolRegistry;
+  readonly recipeRegistry?: RecipeRegistry;
 }
 
 export function createPluginContextFactory(
@@ -134,6 +138,77 @@ export function createPluginContextFactory(
     const pluginAgentTools: PluginAgentToolsAccess = {
       registerTool: registerAgentTool,
       registerGuide: registerAgentGuide,
+    };
+
+    const pluginRecipes: PluginRecipesAccess = {
+      registerProvider(provider: PluginRecipeProvider) {
+        runtime.assertActivationOpen(pluginId);
+        const registry = runtime.recipeRegistry;
+        if (registry === undefined) {
+          throw new HttpError(
+            503,
+            'INVALID_STATE',
+            'coordination recipe registry is unavailable in this host',
+          );
+        }
+        const dispose = registry.registerProvider(provider);
+        return registerCleanup(dispose);
+      },
+      async list(listOpts) {
+        const registry = runtime.recipeRegistry;
+        if (registry === undefined) return [];
+        return registry.list(listOpts?.cwd).map((summary) => {
+          const rawCost = summary.defaultMaxCostTier;
+          const defaultMaxCostTier: CatalogCostTier | undefined =
+            rawCost === 'free' || rawCost === 'economy' || rawCost === 'standard' || rawCost === 'frontier'
+              ? rawCost
+              : undefined;
+          return {
+            id: summary.id,
+            name: summary.name,
+            description: summary.description,
+            source: summary.source,
+            version: summary.version,
+            phases: summary.phases,
+            initialPhase: summary.initialPhase,
+            skillName: summary.skillName,
+            skillDigest: summary.skillDigest,
+            viewerKind: summary.viewerKind,
+            body: summary.body,
+            references: [],
+            ...(defaultMaxCostTier !== undefined ? { defaultMaxCostTier } : {}),
+            editable: summary.editable,
+          };
+        });
+      },
+      async get(id, getOpts) {
+        const registry = runtime.recipeRegistry;
+        if (registry === undefined) return null;
+        const definition = registry.get(id, getOpts?.cwd);
+        if (definition === undefined) return null;
+        const rawCost = definition.defaultMaxCostTier;
+        const defaultMaxCostTier: CatalogCostTier | undefined =
+          rawCost === 'free' || rawCost === 'economy' || rawCost === 'standard' || rawCost === 'frontier'
+            ? rawCost
+            : undefined;
+        return {
+          id: definition.id,
+          name: definition.name,
+          description: definition.description,
+          source: definition.source,
+          version: definition.version,
+          phases: definition.phases,
+          initialPhase: definition.initialPhase,
+          skillName: definition.skillName,
+          skillDigest: definition.skillDigest,
+          viewerKind: definition.viewerKind,
+          body: definition.body,
+          references: definition.references.map((ref) => ({ path: ref.path, content: ref.content })),
+          ...(definition.recipeData !== undefined ? { recipeData: definition.recipeData } : {}),
+          ...(defaultMaxCostTier !== undefined ? { defaultMaxCostTier } : {}),
+          editable: definition.editable,
+        };
+      },
     };
 
     const rawScopedDb = createPluginScopedDb(runtime.db, pluginId);
@@ -287,6 +362,7 @@ export function createPluginContextFactory(
         },
       },
       agentTools: pluginAgentTools,
+      recipes: pluginRecipes,
       routes: {
         mount(path, subApp) {
           runtime.assertActivationOpen(pluginId);

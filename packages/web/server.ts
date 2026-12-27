@@ -203,6 +203,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       onSessionClosed: (sessionId) => {
         mcpBridge?.revokeSession(sessionId);
         pluginManager?.pruneSessionState(sessionId);
+        pluginManager?.agentToolDispatcher.grantStore.clearSession(sessionId);
       },
     });
 
@@ -307,6 +308,19 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       mcpAvailability.set(adapter.id, adapter.capabilities.mcp === true);
     }
 
+    const coordination = await attachCoordinationBridge({
+      db: webDb.db,
+      dirijen,
+      stateDir,
+      hooks,
+      clientState,
+      deferReconcile: true,
+      publish: (type, data) => pluginManager?.events.publish('coordination', type, data),
+    });
+    const activeCoordService = coordination.service;
+    coordService = activeCoordService;
+    unsubscribeCoordJournal = coordination.unsubscribe;
+
     pluginManager = await createPluginManager({
       db: webDb.db,
       dirijen,
@@ -320,6 +334,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       sources: pluginSources,
       safeMode,
       pluginHookTimeoutMs,
+      recipeRegistry: activeCoordService.recipes,
       harnessProviders: registeredAdapters.map((a) => ({
         id: a.id,
         displayName: a.name,
@@ -328,19 +343,6 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       hooks,
       ...(harnessManager === null ? {} : { harnesses: harnessManager }),
     });
-
-    const coordination = await attachCoordinationBridge({
-      db: webDb.db,
-      dirijen,
-      stateDir,
-      hooks,
-      clientState,
-      deferReconcile: true,
-      publish: (type, data) => pluginManager?.events.publish('coordination', type, data),
-    });
-    const activeCoordService = coordination.service;
-    coordService = activeCoordService;
-    unsubscribeCoordJournal = coordination.unsubscribe;
 
     // Per-session MCP attachment: loopback bridge + memory-only surface. Tokens
     // live only in host memory and the session's ephemeral launch spec; skill
@@ -374,21 +376,6 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       stateDir,
       env,
       service: activeCoordService,
-      activePlugins: async () => {
-        if (pluginManager === null) return [];
-        const guided = await pluginManager.agentToolDispatcher.guide({});
-        if (!guided.ok || !('plugins' in guided)) return [];
-        return guided.plugins.map((plugin) => {
-          const summary = plugin.summary ?? plugin.description;
-          return {
-            id: plugin.id,
-            displayName: plugin.displayName,
-            ...(summary !== undefined ? { summary } : {}),
-            tools: plugin.toolNames,
-            stateScopes: plugin.stateScopes,
-          };
-        });
-      },
       mcpAvailable: (session) => mcpAvailability.get(session.adapterId) ?? false,
     });
 
@@ -415,6 +402,38 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       onSessionTeardown: (sessionId) => {
         mcpBridge?.revokeSession(sessionId);
         pluginManager?.pruneSessionState(sessionId);
+        pluginManager?.agentToolDispatcher.grantStore.clearSession(sessionId);
+      },
+      onStreamItem: (item) => {
+        const grants = pluginManager?.agentToolDispatcher.grantStore;
+        if (grants === undefined) return;
+        if (item.stream === 'runtime') {
+          const sessionId = item.sessionId;
+          if (sessionId === null) return;
+          if (item.event.type === 'prompt.submitted') {
+            const requestId = item.event.clientRequestId;
+            if (requestId !== undefined) grants.promoteQueuedTurn(sessionId, requestId);
+            else if (!grants.hasActiveTurn(sessionId)) grants.promoteQueuedTurn(sessionId);
+          } else if (
+            item.event.type === 'session.state' &&
+            (item.event.state === 'idle' ||
+              item.event.state === 'cancelled' ||
+              item.event.state === 'errored' ||
+              item.event.state === 'unknown' ||
+              item.event.state === 'blocked')
+          ) {
+            // Failed, interrupted, and aborted turns settle via runtime state,
+            // not an agent `turn.completed` event.
+            grants.clearTurn(sessionId);
+          }
+          return;
+        }
+        if (item.stream !== 'agent') return;
+        if (item.event.type === 'turn.completed') {
+          grants.clearTurn(item.sessionId);
+        } else if (item.event.type === 'compaction' && item.event.status === 'completed') {
+          grants.clearSessionPins(item.sessionId);
+        }
       },
       staticOptions: opts.staticOptions ?? {
         fs,

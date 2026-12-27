@@ -23,7 +23,14 @@ const RUNTIME_ASSETS_ROOT = resolve(PACKAGE_ROOT, '..', 'runtime', 'src', 'skill
 test('skills resource helpers — re-exported from runtime and strictly contained', () => {
   assert.ok(SKILL_NAMES.includes('dirijen-recall'));
   assert.ok(SKILL_NAMES.includes('dirijen-agent'));
-  assert.ok(SKILL_NAMES.includes('dirijen-recipe-orchestrator'));
+  assert.ok(SKILL_NAMES.includes('dirijen-recipe-council'));
+  assert.ok(SKILL_NAMES.includes('dirijen-recipe-workflow'));
+  assert.ok(SKILL_NAMES.includes('dirijen-recipe-pair-review'));
+  assert.ok(SKILL_NAMES.includes('dirijen-recipe-map-reduce'));
+  assert.equal(
+    SKILL_NAMES.some((name) => name.includes('orchestrator') || name.includes('swarm')),
+    false,
+  );
   assert.ok(!SKILL_NAMES.some((name) => name.includes('/') || name.includes('..')));
 
   const sourceDir = '/opt/dirijen/runtime/src/skills/assets';

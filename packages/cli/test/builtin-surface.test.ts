@@ -124,7 +124,7 @@ test('runOnce attaches recall-only dirijen stdio MCP spec and injects the skill 
       assert.ok(turn.prompt.startsWith('<dirijen_skills'));
       assert.ok(turn.prompt.includes('name="dirijen-agent"'));
       assert.ok(turn.prompt.includes('name="dirijen-recall"'));
-      assert.ok(turn.prompt.includes('name="dirijen-recipe-orchestrator"'));
+      assert.ok(turn.prompt.includes('name="dirijen-recipe-council"'));
       assert.ok(turn.prompt.endsWith('hello recall-only surface'));
 
       const serialized = JSON.stringify({ launch, turn, events: result.events, messages: result.messages });
@@ -156,7 +156,7 @@ test('runOnce on a non-MCP adapter skips the dirijen spec but still injects skil
         adapterId: 'synth-run-once-plain',
         stateDir: join(dir, 'state'),
         cwd: dir,
-        prompt: 'Use dirijen-recipe-orchestrator to plan',
+        prompt: 'Use dirijen-recipe-council to plan',
       });
 
       assert.equal(result.text, 'run once reply');
@@ -168,7 +168,7 @@ test('runOnce on a non-MCP adapter skips the dirijen spec but still injects skil
       if (!turn) assert.fail('prompt turn was not captured');
       assert.equal(turn.mcpServers, undefined);
       assert.ok(turn.prompt.startsWith('<dirijen_skills'));
-      assert.ok(turn.prompt.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
+      assert.ok(turn.prompt.includes('<dirijen_skill name="dirijen-recipe-council"'));
       assert.ok(turn.prompt.includes('cannot consume MCP tools'));
     });
   } finally {

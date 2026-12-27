@@ -18,6 +18,7 @@ import type {
   PluginAgentToolDispatcher,
   PluginAgentToolDispatcherDeps,
 } from './plugin-dispatch-types.ts';
+import { createPluginExecutionGrantStore } from './plugin-execution-grants.ts';
 
 export type {
   PluginAgentToolDispatcher,
@@ -40,9 +41,11 @@ export function createPluginAgentToolDispatcher(
   deps: PluginAgentToolDispatcherDeps,
 ): PluginAgentToolDispatcher {
   const executionStorage = createAsyncContextStore<ExecutionContext>();
-  const guide = createGuideHandler(deps, () => executionStorage.getStore() !== undefined);
-  const execution = createPluginExecutionEngine(deps, executionStorage);
+  const grantStore = deps.grantStore ?? createPluginExecutionGrantStore();
+  const guide = createGuideHandler(deps, () => executionStorage.getStore() !== undefined, grantStore);
+  const execution = createPluginExecutionEngine(deps, executionStorage, grantStore);
   return {
+    grantStore,
     guide,
     execute: execution.execute,
     cancelPluginCalls: execution.cancelPluginCalls,

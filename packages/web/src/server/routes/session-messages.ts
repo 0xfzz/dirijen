@@ -63,10 +63,18 @@ async function resolveSessionAuthSnapshot(
   };
 }
 
+const nextQueuedGrantKey = (() => {
+  let counter = 0;
+  return (sessionId: string): string => {
+    counter += 1;
+    return `${sessionId}:queued-grant:${counter}`;
+  };
+})();
+
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
   register(app, services) {
-    const { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination } = services;
+    const { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination, pluginManager } = services;
     app.post('/api/sessions/:id/prompt', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, promptSchema);
@@ -88,6 +96,7 @@ export const sessionMessageRoutes: WireModule = {
       }
 
       const before = await dirijen.sessions.get(id);
+      const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
       const { coreAttachments, displayAttachments } =
         attachmentInputs.length > 0
           ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
@@ -102,6 +111,16 @@ export const sessionMessageRoutes: WireModule = {
       );
       promptText = beforePrompt.text;
 
+      const queueForBusy = body.onBusy === 'queue' && before.state === 'working';
+      const pluginGrantPlacement = queueForBusy
+        ? {
+            kind: 'queue' as const,
+            requestId: clientRequestId ?? nextQueuedGrantKey(id),
+          }
+        : body.onBusy === 'steer' && before.state === 'working'
+          ? { kind: 'merge' as const }
+          : { kind: 'stage' as const };
+
       const prepared = await prepareInboundPromptContext({
         dirijen,
         clientState,
@@ -114,6 +133,8 @@ export const sessionMessageRoutes: WireModule = {
         recallBody: body.recall,
         ...(hooks !== undefined ? { hooks } : {}),
         ...(coordination !== undefined ? { coordination } : {}),
+        ...(pluginManager !== undefined ? { pluginDispatcher: pluginManager.agentToolDispatcher } : {}),
+        pluginGrantPlacement,
         ...(services.fs !== undefined ? { fs: services.fs } : {}),
         mode: 'prompt',
       });
@@ -122,7 +143,6 @@ export const sessionMessageRoutes: WireModule = {
       // Correlation id for optimistic reconciliation: trimmed here, echoed by
       // the runtime on prompt.submitted/steer.sent regardless of the text
       // transforms above (synthetic text, reference digest, hook rewrites).
-      const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
       const options: PromptOpts = {
         ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
         ...(body.effort !== undefined ? { effort: body.effort } : {}),
@@ -143,15 +163,17 @@ export const sessionMessageRoutes: WireModule = {
       let result: { readonly kind: 'queued' } | { readonly kind: 'turn'; readonly turn: Turn };
       try {
         if (body.onBusy === 'queue' && before.state === 'working') {
-          const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () =>
-            pendingPrompt.cancel(),
-          );
+          const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () => {
+            prepared.pluginRollback?.rollback();
+            pendingPrompt.cancel();
+          });
           if (early.kind === 'error') throw early.error;
           result = early;
         } else {
           result = { kind: 'turn', turn: await dirijen.sessions.prompt(id, promptText, options) };
         }
       } catch (error) {
+        prepared.pluginRollback?.rollback();
         pendingPrompt.cancel();
         throw error;
       }

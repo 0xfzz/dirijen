@@ -14,7 +14,7 @@ import {
   type Session,
 } from '@dirijen/protocol';
 import {
-  type ActivePluginPreloadEntry,
+  createCompositeSkillAssetLoader,
   createSkillAssetLoader,
   type SkillAssetLoader,
   type SkillRenderContext,
@@ -131,9 +131,6 @@ export interface SessionSkillPreloadSurface {
   readonly loader?: SkillAssetLoader;
   readonly context?: SkillRenderContext;
   readonly contextFor?: (input: SessionSkillPreloadInput) => SkillRenderContext | undefined;
-  readonly activePlugins?: () =>
-    | Promise<readonly ActivePluginPreloadEntry[]>
-    | readonly ActivePluginPreloadEntry[];
   readonly forceSkills?: readonly string[];
   readonly mcpAvailable?: boolean;
   readonly maxSkillsPerTurn?: number;
@@ -150,10 +147,6 @@ export interface CreateSessionSurfaceOptions {
   /** Optional live coordination service for preload context derivation. */
   readonly service?: CoordService;
   readonly skillContext?: SkillContextPort;
-  /** Optional live snapshot of active plugins holding `agent:tools` capability. */
-  readonly activePlugins?: () =>
-    | Promise<readonly ActivePluginPreloadEntry[]>
-    | readonly ActivePluginPreloadEntry[];
   /** Optional per-surface tool-surface hint; defaults to MCP available. */
   readonly mcpAvailable?: boolean | ((session: Session) => boolean);
 }
@@ -187,7 +180,14 @@ export function createSessionSurface(options: CreateSessionSurfaceOptions): Sess
     ...(options.mcpCommand !== undefined ? { mcpCommand: options.mcpCommand } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
-  const loader = resolveLoader(options.skillAssets);
+  const baseLoader = resolveLoader(options.skillAssets);
+  const loader =
+    options.service !== undefined
+      ? createCompositeSkillAssetLoader({
+          base: baseLoader,
+          dynamic: options.service.recipes.asSkillAssetLoader(),
+        })
+      : baseLoader;
   const recallOnly = options.recallOnly === true;
   const bridge = options.bridge;
 
@@ -257,7 +257,6 @@ export function createSessionSurface(options: CreateSessionSurfaceOptions): Sess
         const latest = withActorForce(liveContextForSession(input.session));
         return latest;
       },
-      ...(options.activePlugins !== undefined ? { activePlugins: options.activePlugins } : {}),
       ...(context.forceSkills !== undefined ? { forceSkills: context.forceSkills } : {}),
       ...(options.mcpAvailable !== undefined ? { mcpAvailable: mcpEnabled } : {}),
     };

@@ -5,6 +5,7 @@
  */
 
 import type { RenderedSkill } from '@dirijen/runtime';
+import { recipeIdFromSkillName } from '@dirijen/runtime';
 import { type McpToolSpec, toolSpecFor } from './operations.ts';
 import { McpToolError, type McpToolHandler } from './protocol.ts';
 import type { SkillsService } from './skills.ts';
@@ -26,8 +27,14 @@ const SECTION_SKILLS: Readonly<Record<string, string>> = {
 
 function normalizeRecipeName(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed.startsWith('dirijen-recipe-')) return trimmed;
-  return `dirijen-recipe-${trimmed}`;
+  const normalized = trimmed.startsWith('dirijen-recipe-') ? trimmed : `dirijen-recipe-${trimmed}`;
+  if (recipeIdFromSkillName(normalized) === undefined) {
+    throw new McpToolError(
+      'INVALID_PARAMS',
+      "agent_guide 'recipe' must be a valid recipe id such as council or dirijen-recipe-council",
+    );
+  }
+  return normalized;
 }
 
 function resolveSkillName(args: Record<string, unknown>): { section: string; skillName: string } {
@@ -37,7 +44,7 @@ function resolveSkillName(args: Record<string, unknown>): { section: string; ski
     return { section: 'recipe', skillName: normalizeRecipeName(recipeArg) };
   }
   if (sectionRaw === 'recipe') {
-    return { section: 'recipe', skillName: 'dirijen-recipe-orchestrator' };
+    return { section: 'recipe-list', skillName: '' };
   }
   if (sectionRaw === 'skills') return { section: 'skills', skillName: '' };
   const section = sectionRaw === '' ? 'coordination' : sectionRaw;
@@ -49,6 +56,29 @@ function resolveSkillName(args: Record<string, unknown>): { section: string; ski
     );
   }
   return { section, skillName };
+}
+
+async function recipeIndex(service: SkillsService): Promise<{
+  readonly section: 'recipe';
+  readonly recipes: readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly uri: string;
+  }[];
+}> {
+  const entries = await service.listEntries();
+  return {
+    section: 'recipe',
+    recipes: entries
+      .filter((entry) => typeof entry.frontmatter['name'] === 'string')
+      .map((entry) => ({
+        name: String(entry.frontmatter['name']),
+        description:
+          typeof entry.frontmatter['description'] === 'string' ? entry.frontmatter['description'] : '',
+        uri: entry.uri,
+      }))
+      .filter((entry) => recipeIdFromSkillName(entry.name) !== undefined),
+  };
 }
 
 function guideHandler(options: GuideToolOptions): McpToolHandler {
@@ -64,6 +94,9 @@ function guideHandler(options: GuideToolOptions): McpToolHandler {
           resources: entry.resources === 'dynamic' ? 'dynamic' : entry.resources.length,
         })),
       };
+    }
+    if (resolved.section === 'recipe-list') {
+      return recipeIndex(options.skills);
     }
     const role =
       typeof args['role'] === 'string' && args['role'].trim() !== '' ? args['role'].trim() : undefined;

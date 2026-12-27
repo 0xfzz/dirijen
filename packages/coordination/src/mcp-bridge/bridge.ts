@@ -441,7 +441,7 @@ async function executePluginTool(input: ExecutePluginInput): Promise<LoopbackHtt
     return toolFailure({
       code: 'INVALID_STATE',
       message: "'tool' is required for execute",
-      nextStep: 'Call plugin_guide({}) to see available plugin tool ids.',
+      nextStep: 'Call plugin_guide({}) for plugins explicitly mentioned in this prompt.',
     });
   }
   const bodyArgs = body['args'];
@@ -492,7 +492,7 @@ async function handlePlugin(
     return toolFailure({
       code: 'INVALID_STATE',
       message: "action must be 'guide' or 'execute'",
-      nextStep: 'Use plugin_guide({}) to discover active plugin tools.',
+      nextStep: 'Use plugin_guide({}) to list plugins explicitly mentioned in this session.',
     });
   }
   const rawPlugin = body['plugin'];
@@ -500,7 +500,7 @@ async function handlePlugin(
     return toolFailure({
       code: 'INVALID_STATE',
       message: "'plugin' must be a non-empty string",
-      nextStep: 'Omit plugin to discover all active plugins, or pass a plugin id.',
+      nextStep: 'Omit plugin to list mentioned plugins, or pass an explicitly mentioned plugin id.',
     });
   }
   const plugin = typeof rawPlugin === 'string' ? rawPlugin.trim() : undefined;

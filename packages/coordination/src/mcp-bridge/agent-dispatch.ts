@@ -9,8 +9,8 @@
 
 import { createCtx } from '@dirijen/platform';
 import { isRecord } from '@dirijen/protocol';
-import { RECIPE_SKILL_IDS } from '@dirijen/runtime';
 import type { SessionActorLease } from '../participant/shared.ts';
+import { normalizeRecipeSlug } from '../recipes/guidance.ts';
 import type { CoordService } from '../service.ts';
 import { CoordError } from '../types.ts';
 import {
@@ -274,22 +274,22 @@ const STATIC_HINTS: Readonly<Record<string, HintFields>> = {
   },
   MODEL_REQUIRED: {
     nextStep:
-      'Provide a catalog profile (profileId) or explicit adapterId/model, or call agent_catalog({action:"recommend"}).',
+      'End your turn and tell the person to fill the agent catalog (Settings → Agent Catalog) and mention a ready profile with @spawn:<profileId>. Coordinators cannot pick a model themselves.',
     requiredTool: 'agent_catalog',
   },
   MODEL_NOT_FOUND: {
     nextStep:
-      'Use agent_catalog({action:"recommend"}) or agent_catalog({action:"list"}) and spawn with a ready catalog profile.',
+      'End your turn and tell the person to fill the agent catalog (Settings → Agent Catalog) with a ready profile; do not substitute another model.',
     requiredTool: 'agent_catalog',
   },
   MODEL_NOT_CATALOGED: {
     nextStep:
-      'Use agent_catalog({action:"recommend"}) or agent_catalog({action:"list"}) and spawn with a ready catalog profile.',
+      'End your turn and tell the person to fill the agent catalog (Settings → Agent Catalog); coordinators cannot spawn uncataloged models.',
     requiredTool: 'agent_catalog',
   },
   CATALOG_NO_MATCH: {
     nextStep:
-      'Use agent_catalog({action:"recommend"}) or agent_catalog({action:"list"}) and spawn with a ready catalog profile.',
+      'End your turn and tell the person to fill the agent catalog (Settings → Agent Catalog) and mention a ready profile with @spawn:<profileId>.',
     requiredTool: 'agent_catalog',
   },
   MAX_DEPTH_EXCEEDED: {
@@ -302,7 +302,8 @@ const STATIC_HINTS: Readonly<Record<string, HintFields>> = {
     requiredTool: 'agent_status',
   },
   COST_TIER_EXCEEDED: {
-    nextStep: 'Choose a lower-cost catalog profile or ask the coordinator to raise the budget tier.',
+    nextStep:
+      'End your turn and tell the person to adjust the catalog profile or explicitly authorize a higher cost tier; never pick a more expensive model yourself.',
     requiredTool: 'agent_catalog',
   },
   PARTICIPANT_NOT_FOUND: {
@@ -332,6 +333,11 @@ const STATIC_HINTS: Readonly<Record<string, HintFields>> = {
     nextStep:
       'Re-read the current state with agent_state({action:"get"}) and retry with the latest expectedVersion.',
     requiredTool: 'agent_state',
+  },
+  ACTIVE_RECIPE_RUN: {
+    nextStep:
+      'The session already has an active coordination run with a different recipe. Close it or wait for live workers and pending asks to finish before switching recipes.',
+    requiredTool: 'agent_status',
   },
   LEASE_REVOKED: {
     nextStep:
@@ -419,13 +425,21 @@ function recipeSkillUriFor(service: CoordService, actor: SessionActorLease): str
   const run = service.store.getRun(actor.participant.rootId);
   if (run === null) return undefined;
   const metaRecipe = run.meta?.['recipe'];
-  const candidate = typeof metaRecipe === 'string' && metaRecipe.trim() !== '' ? metaRecipe.trim() : run.kind;
+  let candidate: string | undefined;
+  if (typeof metaRecipe === 'string' && metaRecipe.trim() !== '') {
+    candidate = metaRecipe.trim();
+  } else if (typeof run.kind === 'string' && run.kind.trim() !== '') {
+    const kind = run.kind.trim();
+    const bare = kind.startsWith('dirijen-recipe-') ? kind.slice('dirijen-recipe-'.length) : kind;
+    if (service.recipes.guidanceFor(bare) !== undefined) candidate = kind;
+  }
   if (candidate === undefined) return undefined;
   const bare = candidate.startsWith('dirijen-recipe-')
     ? candidate.slice('dirijen-recipe-'.length)
     : candidate;
-  if (!(RECIPE_SKILL_IDS as readonly string[]).includes(bare)) return undefined;
-  return `skill://dirijen/dirijen-recipe-${bare}/SKILL.md`;
+  const normalized = normalizeRecipeSlug(bare);
+  if (normalized === undefined) return undefined;
+  return `skill://dirijen/dirijen-recipe-${normalized}/SKILL.md`;
 }
 
 export interface CoordAgentDispatcherOptions extends BoundedWaitOptions {

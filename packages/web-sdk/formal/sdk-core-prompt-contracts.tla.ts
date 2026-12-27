@@ -476,12 +476,14 @@ const evaluate = (id: CaseId): boolean => {
       .map((spec) => spec.kind)
       .join(',');
     return (
-      kinds === 'file,directory,selection,git-diff,session,agent-session,agent-profile' &&
+      kinds === 'file,directory,selection,git-diff,session,agent-session,agent-profile,plugin,recipe' &&
       getPromptReferenceKind('file')?.label === 'File' &&
       getPromptReferenceKind('git-diff')?.label === 'Git diff' &&
       getPromptReferenceKind('session')?.label === 'Session' &&
       getPromptReferenceKind('agent-session')?.label === 'Agent session' &&
       getPromptReferenceKind('agent-profile')?.label === 'Agent profile' &&
+      getPromptReferenceKind('plugin')?.label === 'Plugin' &&
+      getPromptReferenceKind('recipe')?.label === 'Recipe' &&
       getPromptReferenceKind('session')?.context === undefined &&
       getPromptReferenceKind('missing-kind') === undefined &&
       promptReferenceKindLabel('file') === 'File' &&

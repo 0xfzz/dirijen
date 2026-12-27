@@ -130,6 +130,34 @@ export function createPluginRoutesModule(
         return c.json({ plugins: filtered, safeMode: manager.safeMode }, 200);
       });
 
+      app.get('/api/plugins/agent-tools', async (c) => {
+        const guided = await manager.agentToolDispatcher.guide({});
+        if (!guided.ok || !('plugins' in guided)) {
+          throw new HttpError(
+            503,
+            'INVALID_STATE',
+            guided.ok ? 'invalid plugin guide response' : guided.error.message,
+          );
+        }
+        const plugins = guided.plugins.map((plugin) => ({
+          id: plugin.id,
+          displayName: plugin.displayName,
+          ...(plugin.description !== undefined ? { description: plugin.description } : {}),
+          ...(plugin.summary !== undefined ? { summary: plugin.summary } : {}),
+          toolNames: plugin.toolNames,
+          tools: plugin.tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            readOnly: tool.readOnly,
+          })),
+          ...(plugin.stateScopes !== undefined ? { stateScopes: plugin.stateScopes } : {}),
+          readOnly: plugin.readOnly,
+          destructive: plugin.destructive,
+          hasGuide: plugin.hasGuide,
+        }));
+        return c.json({ plugins });
+      });
+
       app.get('/api/plugins/bootstrap', async (c) => {
         const querySafe = parseBoolQuery(c.req.query('safeMode'), 'safeMode');
         const effectiveSafeMode = manager.safeMode || querySafe;

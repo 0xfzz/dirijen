@@ -23,7 +23,7 @@ import {
 export const sessionControlsRoutes: WireModule = {
   name: 'session-controls',
   register(app, services) {
-    const { dirijen, clientState, hooks, coordination } = services;
+    const { dirijen, clientState, hooks, coordination, pluginManager } = services;
     app.post('/api/sessions/:id/model', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, setModelSchema);
@@ -291,6 +291,8 @@ export const sessionControlsRoutes: WireModule = {
         references: body.references,
         recallBody: body.recall,
         ...(coordination !== undefined ? { coordination } : {}),
+        ...(pluginManager !== undefined ? { pluginDispatcher: pluginManager.agentToolDispatcher } : {}),
+        pluginGrantPlacement: { kind: 'merge' as const },
         ...(services.fs !== undefined ? { fs: services.fs } : {}),
         mode: 'steer',
       });
@@ -306,6 +308,7 @@ export const sessionControlsRoutes: WireModule = {
           ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
         });
       } catch (error) {
+        prepared.pluginRollback?.rollback();
         pendingPrompt.cancel();
         throw error;
       }

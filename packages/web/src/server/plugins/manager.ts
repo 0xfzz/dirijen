@@ -117,6 +117,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     stagedRoutes,
     stagedMiddleware,
     agentToolsRegistry: pluginAgentTools,
+    ...(options.recipeRegistry !== undefined ? { recipeRegistry: options.recipeRegistry } : {}),
   });
 
   manager = new PluginLifecycleManager([...resolution.order, ...resolution.errors], {
@@ -132,6 +133,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     onDeactivation: (pluginId) => {
       pluginAgentTools.endGeneration(pluginId);
       agentToolDispatcher?.cancelPluginCalls(pluginId);
+      agentToolDispatcher?.grantStore.evictPlugin(pluginId);
     },
     log: (level, message, data) =>
       options.logBuffer.push({ level, source: 'web', message, ...(data ? { data } : {}) }),

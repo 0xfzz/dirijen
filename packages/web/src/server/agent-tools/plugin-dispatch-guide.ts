@@ -3,7 +3,7 @@
  */
 import { isRecord } from '@dirijen/protocol';
 import type { DirijenPluginManifest } from '@dirijen/web-sdk';
-import { hasGrantedCapability } from '@dirijen/web-sdk';
+import { hasGrantedCapability, pluginNotMentionedError } from '@dirijen/web-sdk';
 import type { AgentToolDescriptor, PluginSnapshot } from '@dirijen/web-sdk/server';
 import { AGENT_TOOL_STATE_SCOPES } from '@dirijen/web-sdk/server';
 import type {
@@ -17,6 +17,7 @@ import type {
   PluginGuideToolDescriptor,
   PluginGuideToolSummary,
 } from './plugin-dispatch-types.ts';
+import type { EffectivePluginGrant, PluginExecutionGrantStore } from './plugin-execution-grants.ts';
 
 type GuideDeps = Pick<PluginAgentToolDispatcherDeps, 'registry' | 'listPlugins' | 'getPluginManifest'>;
 
@@ -200,9 +201,45 @@ const resolveGuideDetailResponse = (deps: GuideDeps, pluginId: string): PluginGu
   return { ok: true, plugin: detail };
 };
 
+const grantAllowsTool = (
+  grant: EffectivePluginGrant,
+  tool: { readonly name: string; readonly readOnly: boolean },
+): boolean => {
+  const mode = grant.toolModes.get(tool.name);
+  return mode !== undefined && (mode === 'read-write' || tool.readOnly);
+};
+
+const filterSummaryForGrant = (
+  summary: PluginGuideSummary,
+  grant: EffectivePluginGrant,
+): PluginGuideSummary => {
+  const tools = summary.tools.filter((tool) => grantAllowsTool(grant, tool));
+  const flags = guideFlags(tools);
+  return Object.freeze({
+    ...summary,
+    toolNames: Object.freeze(tools.map((tool) => tool.name)),
+    tools: Object.freeze(tools),
+    readOnly: flags.readOnly,
+    destructive: flags.destructive,
+  });
+};
+
+const filterDetailForGrant = (detail: PluginGuideDetail, grant: EffectivePluginGrant): PluginGuideDetail => {
+  const tools = detail.tools.filter((tool) => grantAllowsTool(grant, tool));
+  const flags = guideFlags(tools);
+  return Object.freeze({
+    ...detail,
+    toolNames: Object.freeze(tools.map((tool) => tool.name)),
+    tools: Object.freeze(tools),
+    readOnly: flags.readOnly,
+    destructive: flags.destructive,
+  });
+};
+
 export function createGuideHandler(
   deps: GuideDeps,
   isExecuting: () => boolean,
+  grantStore: PluginExecutionGrantStore,
 ): (request: PluginGuideRequest) => Promise<PluginGuideResponse> {
   return async (request) => {
     if (isExecuting()) {
@@ -210,9 +247,32 @@ export function createGuideHandler(
     }
     const parsed = parseGuideRequest(request);
     if (!parsed.ok) return parsed.response;
+    const sessionId =
+      typeof request.sessionId === 'string' && request.sessionId.trim() !== ''
+        ? request.sessionId.trim()
+        : undefined;
     if (parsed.plugin === undefined) {
-      return { ok: true, plugins: listGuideSummaries(deps) };
+      const summaries = listGuideSummaries(deps);
+      if (sessionId === undefined) return { ok: true, plugins: summaries };
+      const filtered: PluginGuideSummary[] = [];
+      for (const summary of summaries) {
+        const grant = grantStore.effectiveGrant(sessionId, summary.id);
+        if (grant === undefined) continue;
+        filtered.push(filterSummaryForGrant(summary, grant));
+      }
+      return { ok: true, plugins: Object.freeze(filtered) };
     }
-    return resolveGuideDetailResponse(deps, parsed.plugin);
+    if (sessionId !== undefined && !grantStore.isPluginMentioned(sessionId, parsed.plugin)) {
+      return { ok: false, error: pluginNotMentionedError(parsed.plugin) };
+    }
+    const detailResponse = resolveGuideDetailResponse(deps, parsed.plugin);
+    if (!detailResponse.ok || !('plugin' in detailResponse) || sessionId === undefined) {
+      return detailResponse;
+    }
+    const grant = grantStore.effectiveGrant(sessionId, parsed.plugin);
+    if (grant === undefined) {
+      return { ok: false, error: pluginNotMentionedError(parsed.plugin) };
+    }
+    return { ok: true, plugin: filterDetailForGrant(detailResponse.plugin, grant) };
   };
 }

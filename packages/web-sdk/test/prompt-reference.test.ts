@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  buildPluginMentionReference,
+  parsePluginMentionsBlock,
+  renderPluginMentionsBlock,
+} from '../src/contracts/plugin-mentions.ts';
 import { createDirijenBlockPrompt } from '../src/contracts/prompt-block.ts';
 import {
   BUILTIN_PROMPT_REFERENCE_KINDS,
@@ -22,6 +27,11 @@ import {
   recoverPromptReferencesFromText,
   registerPromptReferenceKind,
 } from '../src/contracts/prompt-reference-kinds.ts';
+import {
+  buildRecipeMentionReference,
+  parseRecipeMentionBlock,
+  renderRecipeMentionBlock,
+} from '../src/contracts/recipe-mentions.ts';
 
 test('plugin-defined references retain serialized context and generic data', () => {
   const serialized =
@@ -287,6 +297,8 @@ test('built-in prompt-reference kinds match the declarative table and registry',
     'session',
     'agent-session',
     'agent-profile',
+    'plugin',
+    'recipe',
   ];
   assert.deepEqual(
     BUILTIN_PROMPT_REFERENCE_KINDS.map((spec) => spec.kind),
@@ -303,12 +315,16 @@ test('built-in prompt-reference kinds match the declarative table and registry',
   assert.equal(getPromptReferenceKind('session')?.label, 'Session');
   assert.equal(getPromptReferenceKind('agent-session')?.label, 'Agent session');
   assert.equal(getPromptReferenceKind('agent-profile')?.label, 'Agent profile');
+  assert.equal(getPromptReferenceKind('plugin')?.label, 'Plugin');
+  assert.equal(getPromptReferenceKind('recipe')?.label, 'Recipe');
   for (const kind of ['file', 'directory', 'selection', 'git-diff']) {
     assert.ok(getPromptReferenceKind(kind)?.context, `${kind} formats referenced context`);
   }
-  for (const kind of ['session', 'agent-session', 'agent-profile']) {
+  for (const kind of ['session', 'agent-session', 'agent-profile', 'plugin', 'recipe']) {
     assert.equal(getPromptReferenceKind(kind)?.context, undefined);
   }
+  assert.equal(isCoordinationTargetReference({ kind: 'plugin' }), false);
+  assert.equal(isCoordinationTargetReference({ kind: 'recipe' }), false);
   assert.equal(isCoordinationTargetReference({ kind: 'agent-session' }), true);
   assert.equal(isCoordinationTargetReference({ kind: 'agent-profile' }), true);
   assert.equal(isCoordinationTargetReference({ kind: 'session' }), false);
@@ -497,4 +513,125 @@ test('legacy block recovery keeps working with the table-driven built-in registr
   const afterDispose = recoverPromptReferencesFromText(`hello ${block.render()} world`);
   assert.equal(afterDispose.references.length, 0);
   assert.match(afterDispose.text, /<dirijen_p3_recovery/);
+});
+
+test('plugin and recipe mention blocks round-trip with canonical attributes', () => {
+  const pluginBlock = renderPluginMentionsBlock([
+    { id: 'kanban', scope: 'turn', mode: 'read-write', tools: ['board_get', 'task_create'] },
+    { id: 'notes', scope: 'session', mode: 'read-only' },
+  ]);
+  assert.match(pluginBlock, /^<dirijen_plugin_mentions note="[^"]+">/);
+  assert.match(pluginBlock, /<plugin id="kanban" scope="turn" mode="read-write"/);
+  assert.match(pluginBlock, /tools="board_get, task_create"/);
+  assert.match(pluginBlock, /ref="plugin:kanban"/);
+  const parsedPlugins = parsePluginMentionsBlock(pluginBlock);
+  assert.ok(parsedPlugins);
+  assert.deepEqual(parsedPlugins.entries, [
+    {
+      id: 'kanban',
+      scope: 'turn',
+      mode: 'read-write',
+      tools: ['board_get', 'task_create'],
+      ref: 'plugin:kanban',
+    },
+    { id: 'notes', scope: 'session', mode: 'read-only', ref: 'plugin:notes' },
+  ]);
+  assert.equal(
+    parsePluginMentionsBlock(
+      '<dirijen_plugin_mentions><plugin id="Bad" scope="turn" mode="read-write" /></dirijen_plugin_mentions>',
+    ),
+    null,
+  );
+  assert.equal(renderPluginMentionsBlock([]), '');
+
+  const recipeBlock = renderRecipeMentionBlock({
+    id: 'security-audit',
+    source: 'user',
+    version: '1',
+    skill: 'dirijen-recipe-security-audit',
+    digest: '9f4b',
+    phases: ['scoping', 'closed'],
+  });
+  assert.match(recipeBlock, /^<dirijen_recipe_mention note="[^"]+">/);
+  assert.match(recipeBlock, /<recipe id="security-audit" source="user" version="1"/);
+  assert.match(recipeBlock, /phases="scoping,closed"/);
+  assert.match(recipeBlock, /ref="recipe:security-audit"/);
+  const parsedRecipe = parseRecipeMentionBlock(recipeBlock);
+  assert.ok(parsedRecipe);
+  assert.deepEqual(parsedRecipe.entry, {
+    id: 'security-audit',
+    source: 'user',
+    version: '1',
+    skill: 'dirijen-recipe-security-audit',
+    digest: '9f4b',
+    phases: ['scoping', 'closed'],
+    ref: 'recipe:security-audit',
+  });
+  assert.equal(
+    parseRecipeMentionBlock(
+      '<dirijen_recipe_mention><recipe id="x" source="user" version="1" skill="s" digest="d" phases="scoping,open" /></dirijen_recipe_mention>',
+    ),
+    null,
+    'a recipe mention must include the terminal closed phase',
+  );
+});
+
+test('plugin and recipe prompt references validate wire data and stay out of referenced context', () => {
+  const pluginRef = buildPluginMentionReference({
+    id: 'kanban',
+    name: 'Kanban',
+    tools: ['board_get', 'task_create'],
+  });
+  assert.ok(pluginRef);
+  assert.equal(pluginRef.kind, 'plugin');
+  assert.equal(pluginRef.token, '@plugin:kanban');
+  assert.match(pluginRef.serialized, /<dirijen_plugin_mentions/);
+  assert.deepEqual(pluginRef.data, {
+    pluginId: 'kanban',
+    scope: 'turn',
+    mode: 'read-write',
+    tools: ['board_get', 'task_create'],
+  });
+  const parsedPlugin = parsePromptReferenceWire(pluginRef as unknown as Record<string, unknown>);
+  assert.ok(parsedPlugin);
+  assert.equal(parsedPlugin.kind, 'plugin');
+  assert.deepEqual(parsedPlugin.data, pluginRef.data);
+  assert.equal(
+    parsePromptReferenceWire({
+      kind: 'plugin',
+      id: 'bad',
+      name: 'Bad',
+      data: { pluginId: 'Bad Id', scope: 'turn', mode: 'read-write' },
+    }),
+    null,
+  );
+
+  const recipeRef = buildRecipeMentionReference({
+    id: 'security-audit',
+    name: 'Security Audit',
+    source: 'user',
+    phases: ['scoping', 'closed'],
+  });
+  assert.ok(recipeRef);
+  assert.equal(recipeRef.kind, 'recipe');
+  assert.equal(recipeRef.token, '@recipe:security-audit');
+  assert.equal(recipeRef.path, 'security-audit');
+  const parsedRecipe = parsePromptReferenceWire(recipeRef as unknown as Record<string, unknown>);
+  assert.ok(parsedRecipe);
+  assert.equal(parsedRecipe.kind, 'recipe');
+  assert.equal(parsedRecipe.data?.['recipeId'], 'security-audit');
+  assert.equal(
+    parsePromptReferenceWire({
+      kind: 'recipe',
+      id: 'bad',
+      name: 'Bad',
+      data: { recipeId: 'Invalid ID' },
+    }),
+    null,
+  );
+  assert.equal(
+    formatPromptReferencesContext([pluginRef, recipeRef], { cwd: '/workspace' }),
+    undefined,
+    'plugin/recipe references compile into dedicated mention blocks, not referenced_context',
+  );
 });

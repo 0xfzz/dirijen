@@ -82,8 +82,10 @@ export interface WireDeps {
   readonly staticOptions?: StaticFetchOptions;
   /** Injectable clock for startedAt/cache defaults. */
   readonly now?: () => number;
-  /** Host teardown hook for session-scoped resources (MCP bridge tokens, plugin session KV). */
+  /** Host teardown hook for session-scoped resources (MCP bridge tokens, extension session KV). */
   readonly onSessionTeardown?: (sessionId: string) => void;
+  /** Optional live event observer wired through the event log bridge. */
+  readonly onStreamItem?: (item: import('@dirijen/web-sdk').StreamItem) => void;
 }
 
 export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
@@ -204,6 +206,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     ...(paneEvents !== undefined ? { paneEvents } : {}),
     ...(pluginEvents !== undefined ? { pluginEvents } : {}),
     ...(deps.coordination !== undefined ? { coordination: deps.coordination } : {}),
+    ...(deps.pluginManager !== undefined ? { pluginManager: deps.pluginManager } : {}),
     ...(deps.harnesses !== undefined ? { harnesses: deps.harnesses } : {}),
     ...(fs !== undefined ? { fs } : {}),
     integrations,
@@ -271,7 +274,12 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     mod.register(app, services);
   }
 
-  const detachLogBridge = attachEventLogBridge(deps.dirijen, logBuffer, deps.hooks);
+  const detachLogBridge = attachEventLogBridge(
+    deps.dirijen,
+    logBuffer,
+    deps.hooks,
+    deps.onStreamItem !== undefined ? { onItem: deps.onStreamItem } : undefined,
+  );
   return { app, dispose: detachLogBridge };
 }
 

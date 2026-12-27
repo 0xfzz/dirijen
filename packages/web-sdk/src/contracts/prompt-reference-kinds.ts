@@ -19,6 +19,7 @@ import * as v from 'valibot';
 import type { PluginLayer } from '../plugins/manifest.ts';
 import { createExtensionPoint } from '../shared/extension-registry.ts';
 import { fnv1a32Hex, formatIdentifierLabel } from '../shared/primitives.ts';
+import { parsePluginMentionData } from './plugin-mentions.ts';
 import {
   AGENT_COST_TIERS,
   AGENT_WORKSPACE_MODES,
@@ -34,6 +35,7 @@ import {
   sanitizeAttachOptions,
   sanitizeSpawnOptions,
 } from './prompt-reference.ts';
+import { parseRecipeReferenceData } from './recipe-mentions.ts';
 import { AUTO_SETTLE_MODES, type AutoSettleMode } from './vocabularies.ts';
 
 export interface PromptReferenceFormatContext {
@@ -482,11 +484,48 @@ const BUILTIN_FIELD_PARSERS: Readonly<
   session: parseSessionTargetFields,
   'agent-session': parseAgentSessionTargetFields,
   'agent-profile': parseAgentProfileTargetFields,
+  plugin: (rawReference) => {
+    const parsed = parsePluginMentionData(rawReference['data'], rawReference);
+    return parsed === undefined ? undefined : { path: parsed.pluginId };
+  },
+  recipe: (rawReference) => {
+    const parsed = parseRecipeReferenceData(rawReference['data'], rawReference);
+    return parsed === undefined ? undefined : { path: parsed.recipeId };
+  },
+};
+
+const BUILTIN_DATA_PARSERS: Readonly<
+  Record<BuiltinPromptReferenceStrategy, PromptReferenceKindSpec['parseData']>
+> = {
+  standard: undefined,
+  session: undefined,
+  'agent-session': undefined,
+  'agent-profile': undefined,
+  plugin: (rawData, rawReference) => {
+    const parsed = parsePluginMentionData(rawData, rawReference);
+    if (parsed === undefined) return undefined;
+    return {
+      pluginId: parsed.pluginId,
+      scope: parsed.scope,
+      mode: parsed.mode,
+      tools: [...parsed.tools],
+    };
+  },
+  recipe: (rawData, rawReference) => {
+    const parsed = parseRecipeReferenceData(rawData, rawReference);
+    if (parsed === undefined) return undefined;
+    return {
+      recipeId: parsed.recipeId,
+      ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+      ...(parsed.viewerKind !== undefined ? { viewerKind: parsed.viewerKind } : {}),
+    };
+  },
 };
 
 const BUILTIN_REFERENCE_KINDS: readonly PromptReferenceKindSpec[] = BUILTIN_PROMPT_REFERENCE_KINDS.map(
   (builtin) => {
     const parseFields = BUILTIN_FIELD_PARSERS[builtin.strategy];
+    const parseData = BUILTIN_DATA_PARSERS[builtin.strategy];
     const fileLike = builtin.strategy === 'standard';
     return {
       kind: builtin.kind,
@@ -494,6 +533,7 @@ const BUILTIN_REFERENCE_KINDS: readonly PromptReferenceKindSpec[] = BUILTIN_PROM
       fileLike,
       ...(fileLike ? { context: REFERENCED_CONTEXT_GROUP } : {}),
       ...(parseFields !== undefined ? { parseFields } : {}),
+      ...(parseData !== undefined ? { parseData } : {}),
     };
   },
 );

@@ -323,7 +323,7 @@ test('non-MCP web session never receives the host spec but still gets builtin sk
     const prompt = await host.booted.call(
       `/api/sessions/${sessionId}/prompt`,
       post({
-        text: 'Plain harness prompt using dirijen-recipe-orchestrator',
+        text: 'Plain harness prose mentioning dirijen-recipe-orchestrator and recipe: council',
       }),
     );
     assert.equal(prompt.status, 202);
@@ -336,9 +336,16 @@ test('non-MCP web session never receives the host spec but still gets builtin sk
     assert.ok(turn.prompt.startsWith('<dirijen_skills'));
     assert.ok(turn.prompt.includes('name="dirijen-agent"'));
     assert.ok(turn.prompt.includes('name="dirijen-recall"'));
-    assert.ok(turn.prompt.includes('name="dirijen-recipe-orchestrator"'));
-    assert.ok(turn.prompt.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
-    assert.ok(turn.prompt.includes('Plain harness prompt using dirijen-recipe-orchestrator'));
+    assert.equal(
+      turn.prompt.includes('<dirijen_skill name="dirijen-recipe-'),
+      false,
+      'loose prose must never preload a coordination recipe',
+    );
+    assert.equal(turn.prompt.includes('<dirijen_recipe_mention'), false);
+    assert.equal(turn.prompt.includes('<dirijen_plugins'), false);
+    assert.ok(
+      turn.prompt.includes('Plain harness prose mentioning dirijen-recipe-orchestrator and recipe: council'),
+    );
 
     await waitForState(host.booted, sessionId, ['idle', 'done']);
     const persisted = await host.booted.call(`/api/sessions/${sessionId}`);

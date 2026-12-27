@@ -52,6 +52,8 @@ export interface WireServices {
   readonly pluginEvents?: PluginEventBus;
   /** Coordination primitives service, when the host runs the coordination control plane. */
   readonly coordination?: CoordService;
+  /** Plugin manager for host agent-tools discovery and grant lookups. */
+  readonly pluginManager?: import('./plugins/manager.ts').PluginManager;
   /** The harness control plane, when the host runs one. */
   readonly harnesses?: import('./harnesses/manager.ts').AdapterHarnessManager;
   /** Injectable filesystem port; defaults to the platform binding in routes that need one. */

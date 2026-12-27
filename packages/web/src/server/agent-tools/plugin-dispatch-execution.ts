@@ -25,6 +25,7 @@ import type {
   PluginExecuteResponse,
   RegisteredToolRef,
 } from './plugin-dispatch-types.ts';
+import type { PluginExecutionGrantStore, PluginGrantDecision } from './plugin-execution-grants.ts';
 
 const rejectResolution = (
   ctx: EngineContext,
@@ -47,6 +48,40 @@ const rejectResolution = (
     ...(resolved.toolName !== undefined ? { toolName: resolved.toolName } : {}),
     callId: input.callId,
   });
+};
+
+const rejectGrant = (
+  ctx: EngineContext,
+  ref: RegisteredToolRef,
+  input: ParsedExecuteRequest,
+  args: unknown,
+  decision: Extract<PluginGrantDecision, { readonly allowed: false }>,
+): PluginExecuteResponse => {
+  ctx.writeAudit({
+    pluginId: ref.pluginId,
+    toolName: ref.toolName,
+    canonicalId: ref.canonicalId,
+    sessionId: input.sessionId,
+    callId: input.callId,
+    ...(args !== undefined ? { args } : {}),
+    ok: false,
+    errorCode: decision.code,
+    durationMs: 0,
+    message: `plugin agent tool '${ref.canonicalId}' rejected (${decision.code})`,
+  });
+  return errorResponse(
+    {
+      code: decision.code,
+      message: decision.message,
+      nextStep: decision.nextStep,
+    },
+    {
+      pluginId: ref.pluginId,
+      toolName: ref.toolName,
+      canonicalId: ref.canonicalId,
+      callId: input.callId,
+    },
+  );
 };
 
 const rejectInvalidArgs = (
@@ -156,6 +191,13 @@ const executeRequest = async (ctx: EngineContext, request: unknown): Promise<Plu
   const resolved = resolveToolReference(ctx.deps.listPlugins(), ctx.deps.registry, input.plugin, input.tool);
   if (!resolved.ok) return rejectResolution(ctx, resolved, input);
   const { ref } = resolved;
+  const decision = ctx.grantStore.isAuthorized(
+    input.sessionId,
+    ref.pluginId,
+    ref.toolName,
+    ref.entry.readOnly,
+  );
+  if (!decision.allowed) return rejectGrant(ctx, ref, input, input.args, decision);
   const args = input.args === undefined ? {} : input.args;
   const validation = validateAgentToolArgs(ref.entry.inputSchema, args);
   if (!validation.ok) return rejectInvalidArgs(ctx, ref, input, args, validation.errors);
@@ -168,8 +210,9 @@ const executeRequest = async (ctx: EngineContext, request: unknown): Promise<Plu
 export function createPluginExecutionEngine(
   deps: PluginAgentToolDispatcherDeps,
   executionStorage: ExecutionContextStore,
+  grantStore: PluginExecutionGrantStore,
 ): Pick<PluginAgentToolDispatcher, 'execute' | 'cancelPluginCalls'> {
-  const ctx = createEngineContext(deps, executionStorage, createAuditWriter(deps));
+  const ctx = createEngineContext(deps, executionStorage, createAuditWriter(deps), grantStore);
   return {
     execute: (request) => executeRequest(ctx, request),
     cancelPluginCalls: (pluginId, reason) => cancelPluginCallsRequest(ctx, pluginId, reason),

@@ -2,6 +2,7 @@
  * Public contracts for the kernel-side plugin manager facade.
  */
 
+import type { RecipeRegistry } from '@dirijen/coordination';
 import type { Dirijen } from '@dirijen/protocol';
 import type {
   AgentToolRegistry,
@@ -48,6 +49,8 @@ export interface PluginManagerOptions {
   readonly priorityOverrides?: ReadonlyMap<string, number>;
   /** Optional instance-scoped plugin event bus (defaults to a fresh bus). */
   readonly pluginEvents?: PluginEventBus;
+  /** Tier-aware coordination recipe registry backing `ctx.recipes`. */
+  readonly recipeRegistry?: RecipeRegistry;
   /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
   readonly pluginHookTimeoutMs?: number;
   /**

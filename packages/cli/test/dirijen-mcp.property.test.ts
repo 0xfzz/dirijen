@@ -146,7 +146,7 @@ test('skill URI parser rejects traversal/encoding/query/hash and round-trips val
   );
   fc.assert(
     fc.property(
-      fc.constantFrom('dirijen-agent', 'dirijen-recall', 'dirijen-recipe-orchestrator'),
+      fc.constantFrom('dirijen-agent', 'dirijen-recall', 'dirijen-recipe-security-audit'),
       fc.constantFrom('SKILL.md', 'references/recovery.md', 'references/a-b_c.md'),
       (name, path) => {
         const uri = skillResourceUri(name, path);

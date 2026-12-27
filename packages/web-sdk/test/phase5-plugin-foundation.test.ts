@@ -487,7 +487,7 @@ test('boot derives grants from the current manifest instead of stale persisted c
   records.set('virtual-browser', {
     id: 'virtual-browser',
     sourceType: 'builtin',
-    sourcePath: '/tmp/virtual-browser',
+    sourcePath: '/tmp/example-plugin',
     version: '1.0.0',
     enabled: true,
     loadOrder: 0,
@@ -511,7 +511,7 @@ test('boot derives grants from the current manifest instead of stale persisted c
     layer: 'builtin',
     layerRank: 1,
     priority: 100,
-    root: '/tmp/virtual-browser',
+    root: '/tmp/example-plugin',
     source: 'builtin',
     status: 'ok',
     manifest: {

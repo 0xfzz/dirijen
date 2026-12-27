@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { RECIPE_SOURCES } from '../../contracts/recipe-mentions.ts';
 import { logEntrySchema, sessionSchema } from './wire-core-schemas.ts';
 import { schemaDecoder } from './wire-decode.ts';
 import { decoratedAdapterInfoSchema } from './wire-domain-schemas.ts';
@@ -286,6 +287,37 @@ const coordinationRunSnapshotSchema = v.object({
   truncated: boolean,
   pendingAnswerCount: num,
 });
+const coordinationRecipeReferenceSchema = v.object({ path: str, content: str });
+const coordinationRecipeSchema = v.object({
+  id: str,
+  name: str,
+  description: str,
+  source: v.picklist(RECIPE_SOURCES),
+  version: str,
+  phases: strArray,
+  initialPhase: str,
+  skillName: str,
+  skillDigest: str,
+  viewerKind: str,
+  body: str,
+  references: v.array(coordinationRecipeReferenceSchema),
+  recipeData: v.exactOptional(v.unknown()),
+  defaultMaxCostTier: v.exactOptional(costTierSchema),
+  editable: boolean,
+});
+const pluginAgentToolInfoSchema = v.object({ name: str, description: str, readOnly: boolean });
+const pluginAgentToolPluginSchema = v.object({
+  id: str,
+  displayName: str,
+  description: v.exactOptional(str),
+  summary: v.exactOptional(str),
+  toolNames: strArray,
+  tools: v.array(pluginAgentToolInfoSchema),
+  stateScopes: v.exactOptional(strArray),
+  readOnly: boolean,
+  destructive: boolean,
+  hasGuide: boolean,
+});
 
 const serverInfoSchema = v.object({
   name: str,
@@ -404,6 +436,17 @@ export const coordinationJournalDecoder = schemaDecoder(
 );
 export const coordinationJournalEventDecoder = schemaDecoder(v.object({ event: coordJournalEventSchema }));
 export const coordinationMessageDecoder = schemaDecoder(v.object({ message: coordMessageSchema }));
+export const coordinationRecipesDecoder = schemaDecoder(
+  v.object({ recipes: v.array(coordinationRecipeSchema) }),
+);
+export const coordinationRecipeDecoder = schemaDecoder(
+  v.object({ recipe: v.nullable(coordinationRecipeSchema) }),
+);
+export const coordinationRecipeUpsertDecoder = schemaDecoder(v.object({ recipe: coordinationRecipeSchema }));
+export const coordinationRecipeRemovedDecoder = schemaDecoder(v.object({ removed: boolean }));
+export const pluginAgentToolsDecoder = schemaDecoder(
+  v.object({ plugins: v.array(pluginAgentToolPluginSchema) }),
+);
 
 export const serverInfoDecoder = schemaDecoder(serverInfoSchema);
 export const streamItemDecoder = schemaDecoder(streamItemSchema);

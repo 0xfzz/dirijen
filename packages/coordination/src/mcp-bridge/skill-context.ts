@@ -10,6 +10,7 @@ import { nodeFileSystem } from '@dirijen/platform';
 import type { FileSystem } from '@dirijen/protocol';
 import { isRecord } from '@dirijen/protocol';
 import {
+  createCompositeSkillAssetLoader,
   createSkillAssetLoader,
   createSkillRegistry,
   type RenderedSkill,
@@ -188,15 +189,17 @@ export function mergeSkillRenderContext(
 }
 
 export function createSkillContext(opts: CreateSkillContextOptions): SkillContextPort {
-  const registry =
-    opts.registry ??
-    createSkillRegistry(
-      opts.loader ??
-        createSkillAssetLoader({
-          fs: opts.fs ?? nodeFileSystem,
-          ...(opts.assetsRoot !== undefined ? { root: opts.assetsRoot } : {}),
-        }),
-    );
+  const baseLoader =
+    opts.loader ??
+    createSkillAssetLoader({
+      fs: opts.fs ?? nodeFileSystem,
+      ...(opts.assetsRoot !== undefined ? { root: opts.assetsRoot } : {}),
+    });
+  const loader = createCompositeSkillAssetLoader({
+    base: baseLoader,
+    dynamic: opts.service.recipes.asSkillAssetLoader(),
+  });
+  const registry = opts.registry ?? createSkillRegistry(loader);
   const { service } = opts;
 
   const mergedContext = (sessionId: string, hints?: SkillRenderContext): SkillRenderContext =>

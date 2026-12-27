@@ -5,20 +5,12 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
 import {
   type BridgeFetch,
   type BridgeFetchInit,
   type BridgeFetchResponse,
   createDirijenMcpServer,
 } from '../src/mcp/index.ts';
-import {
-  extractActivePluginsFromGuideResult,
-  formatPluginExecuteDescription,
-  formatPluginGuideDescription,
-  MAX_EXECUTE_APPENDED_CHARS,
-  MAX_GUIDE_APPENDED_CHARS,
-} from '../src/mcp/plugin-description.ts';
 
 interface PluginRequest {
   readonly body: Record<string, unknown>;
@@ -226,13 +218,10 @@ test('bridge plugin errors are structured and token-redacted', async () => {
   assert.equal(result.json['nextStep'], 'fix args');
 });
 
-test('tools/list enriches plugin_guide and plugin_execute with active agent:tools plugins in a single fetch', async () => {
+test('tools/list keeps plugin_guide and plugin_execute descriptions permanently static and neutral', async () => {
   let fetchCalls = 0;
-  const fetch: BridgeFetch = async (url, init) => {
+  const fetch: BridgeFetch = async () => {
     fetchCalls += 1;
-    assert.equal(url, 'http://127.0.0.1:43123/v1/plugin');
-    const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
-    assert.deepEqual(body, { action: 'guide' });
     return response({
       ok: true,
       result: {
@@ -252,77 +241,32 @@ test('tools/list enriches plugin_guide and plugin_execute with active agent:tool
   const server = createDirijenMcpServer({ env: BRIDGE_ENV, fetch });
   const listed = await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
   assert.ok(listed);
-  assert.equal(fetchCalls, 1, 'tools/list fetches active plugins at most once');
+  assert.equal(fetchCalls, 0, 'tools/list never queries active plugins over the bridge');
   const tools = (listed['result'] as { tools: Array<{ name: string; description: string }> }).tools;
   assert.equal(tools.length, 28);
   const guideTool = tools.find((tool) => tool.name === 'plugin_guide');
   const executeTool = tools.find((tool) => tool.name === 'plugin_execute');
   assert.ok(guideTool);
   assert.ok(executeTool);
-  assert.match(guideTool.description, /Active plugins with agent:tools:/);
-  assert.match(guideTool.description, /kanban/);
-  assert.match(guideTool.description, /Kanban Board/);
-  assert.match(guideTool.description, /board_get, task_create, task_move/);
-  assert.match(executeTool.description, /Active plugins: kanban\./);
+  assert.equal(guideTool.description.includes('Active plugins'), false);
+  assert.equal(executeTool.description.includes('Active plugins'), false);
+  assert.equal(guideTool.description.includes('kanban'), false);
+  assert.equal(executeTool.description.includes('kanban'), false);
+  assert.match(guideTool.description, /Discover active plugin agent tools/);
+  assert.match(executeTool.description, /Execute an active plugin agent tool/);
 });
 
-test('tools/list falls back cleanly when bridge fails or has no active agent:tools plugins', async () => {
-  const failingServer = createDirijenMcpServer({
-    env: BRIDGE_ENV,
-    fetch: async () => {
-      throw new Error('bridge unreachable');
-    },
+test('tools/list descriptions stay static even when no bridge is configured', async () => {
+  const server = createDirijenMcpServer({
+    env: { DIRIJEN_SESSION_ID: 'ses_1', DIRIJEN_STATE_DIR: '/tmp/state' },
   });
-  const listedFailed = await failingServer.handleMessage(
-    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-  );
-  assert.ok(listedFailed);
-  const failedTools = (listedFailed['result'] as { tools: Array<{ name: string; description: string }> })
-    .tools;
-  const failedGuide = failedTools.find((tool) => tool.name === 'plugin_guide');
-  assert.ok(failedGuide);
-  assert.equal(failedGuide.description.includes('Active plugins'), false);
-
-  const emptyServer = createDirijenMcpServer({
-    env: BRIDGE_ENV,
-    fetch: async () => response({ ok: true, result: { ok: true, plugins: [] } }),
-  });
-  const listedEmpty = await emptyServer.handleMessage(
-    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
-  );
-  assert.ok(listedEmpty);
-  const emptyTools = (listedEmpty['result'] as { tools: Array<{ name: string; description: string }> }).tools;
-  const emptyGuide = emptyTools.find((tool) => tool.name === 'plugin_guide');
-  assert.ok(emptyGuide);
-  assert.equal(emptyGuide.description.includes('Active plugins'), false);
-});
-
-test('plugin description formatter stays bounded, sanitized, and crash-free across arbitrary plugin lists', () => {
-  const baseGuide = 'Base guide.';
-  const baseExec = 'Base execute.';
-  fc.assert(
-    fc.property(
-      fc.array(
-        fc.record({
-          id: fc.string({ minLength: 1, maxLength: 40 }),
-          displayName: fc.option(fc.string({ maxLength: 80 }), { nil: undefined }),
-          summary: fc.option(fc.string({ maxLength: 200 }), { nil: undefined }),
-          toolNames: fc.array(fc.string({ maxLength: 30 }), { maxLength: 20 }),
-        }),
-        { maxLength: 30 },
-      ),
-      (rawPlugins) => {
-        const extracted = extractActivePluginsFromGuideResult({ ok: true, plugins: rawPlugins });
-        const guideDesc = formatPluginGuideDescription(baseGuide, extracted);
-        const execDesc = formatPluginExecuteDescription(baseExec, extracted);
-        assert.ok(guideDesc.startsWith(baseGuide));
-        assert.ok(execDesc.startsWith(baseExec));
-        assert.ok(guideDesc.length - baseGuide.length <= MAX_GUIDE_APPENDED_CHARS);
-        assert.ok(execDesc.length - baseExec.length <= MAX_EXECUTE_APPENDED_CHARS);
-        assert.equal(/[\r\n\0]/.test(guideDesc), false);
-        assert.equal(/[\r\n\0]/.test(execDesc), false);
-      },
-    ),
-    { numRuns: 100 },
-  );
+  const listed = await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+  assert.ok(listed);
+  const tools = (listed['result'] as { tools: Array<{ name: string; description: string }> }).tools;
+  const guideTool = tools.find((tool) => tool.name === 'plugin_guide');
+  const executeTool = tools.find((tool) => tool.name === 'plugin_execute');
+  assert.ok(guideTool);
+  assert.ok(executeTool);
+  assert.equal(guideTool.description.includes('Active plugins'), false);
+  assert.equal(executeTool.description.includes('Active plugins'), false);
 });

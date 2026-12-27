@@ -54,18 +54,19 @@ const RECALL_SKILL = buildSkillAsset('dirijen-recall', [
   },
 ]);
 
-const RECIPE_SKILL = buildSkillAsset('dirijen-recipe-orchestrator', [
+const RECIPE_SKILL = buildSkillAsset('dirijen-recipe-security-audit', [
   {
     path: 'SKILL.md',
     content: [
       '---',
-      'name: dirijen-recipe-orchestrator',
-      'description: Orchestrate a run over catalog-routed workers.',
+      'name: dirijen-recipe-security-audit',
+      'description: Security-audit a run over catalog-routed workers.',
       'version: 1',
       '---',
       '',
       '# Recipe {{recipe_id}}',
       'Run {{run_id}} in session {{session_id}}.',
+      'role={{role}}',
       '{{tool_surface}}',
       '',
     ].join('\n'),
@@ -137,7 +138,7 @@ test('skills/list returns static complete manifests and dynamic recipe declarati
   assert.equal(reference['digest'], `sha256:${sha256Hex('# Recovery\nRetry safely with bounded waits.\n')}`);
 
   const recipe = skills.find(
-    (skill) => asRecord(skill['frontmatter'])['name'] === 'dirijen-recipe-orchestrator',
+    (skill) => asRecord(skill['frontmatter'])['name'] === 'dirijen-recipe-security-audit',
   );
   assert.ok(recipe);
   assert.equal(recipe['resources'], 'dynamic');
@@ -248,7 +249,7 @@ test('skill_load renders dynamic recipe context and agent_guide loads canonical 
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'skill_load', arguments: { name: 'dirijen-recipe-orchestrator' } },
+      params: { name: 'skill_load', arguments: { name: 'dirijen-recipe-security-audit' } },
     }),
   );
   assert.ok(loaded);
@@ -289,7 +290,7 @@ test('skill_load renders dynamic recipe context and agent_guide loads canonical 
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
-      params: { name: 'agent_guide', arguments: { recipe: 'orchestrator' } },
+      params: { name: 'agent_guide', arguments: { recipe: 'security-audit' } },
     }),
   );
   assert.ok(recipeGuide);
@@ -307,6 +308,25 @@ test('skill_load renders dynamic recipe context and agent_guide loads canonical 
   assert.ok(skillsGuide);
   const skillsText = parseToolText(skillsGuide);
   assert.equal((asRecord(skillsText.json)['skills'] as unknown[]).length, 3);
+
+  const recipeIndex = await server.handleMessage(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'agent_guide', arguments: { section: 'recipe' } },
+    }),
+  );
+  assert.ok(recipeIndex);
+  const recipeIndexText = parseToolText(recipeIndex);
+  assert.equal(recipeIndexText.isError, false);
+  const recipeIndexJson = asRecord(recipeIndexText.json);
+  assert.equal(recipeIndexJson['section'], 'recipe');
+  const recipes = recipeIndexJson['recipes'] as Array<Record<string, unknown>>;
+  assert.equal(recipes.length, 1);
+  assert.equal(recipes[0]?.['name'], 'dirijen-recipe-security-audit');
+  assert.match(String(recipes[0]?.['description']), /Security-audit a run/);
+  assert.equal(recipeIndexText.text.includes('orchestrator'), false);
 });
 
 test('bridge skills dispatch sends action/context and verifies served content', async () => {
@@ -439,7 +459,7 @@ test('bridge SKILL_NOT_FOUND maps to -32602 and agent_guide forwards role', asyn
       method: 'tools/call',
       params: {
         name: 'agent_guide',
-        arguments: { section: 'recipe', recipe: 'orchestrator', role: 'reviewer' },
+        arguments: { section: 'recipe', recipe: 'security-audit', role: 'reviewer' },
       },
     }),
   );

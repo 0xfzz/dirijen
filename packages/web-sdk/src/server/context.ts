@@ -32,12 +32,16 @@ import type {
 import type {
   CatalogCostTier,
   CatalogProfileDto,
+  CoordinationRecipeDto,
   CoordJournalEventDto,
   CoordMessageDto,
   CoordParticipantDto,
   CoordRunDto,
   CoordRunState,
   CoordStateEntryDto,
+  PluginRecipeDefinition,
+  PluginRecipeProvider,
+  PluginRecipesAccess,
 } from '../contracts/coordination.ts';
 import type { PluginKvScope } from '../contracts/plugins.ts';
 import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
@@ -46,8 +50,12 @@ import type { PluginAgentToolsAccess } from './agent-tools.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
 export type {
+  CoordinationRecipeDto,
   Dirijen,
   Pane,
+  PluginRecipeDefinition,
+  PluginRecipeProvider,
+  PluginRecipesAccess,
   Session,
   SqlDatabase,
   SqlDriver,
@@ -530,6 +538,12 @@ export interface PluginServerContext {
    * on disable/reload/stop.
    */
   readonly agentTools: PluginAgentToolsAccess;
+  /**
+   * Open coordination recipe seam: register a plugin-owned `RecipeProvider`
+   * (tier `plugin`) and read tier-aware recipe definitions. Disposal runs
+   * automatically on disable/reload/stop.
+   */
+  readonly recipes: PluginRecipesAccess;
   /** Route registrar; the web kernel always provides one. */
   readonly routes?: PluginRouteMount;
 }

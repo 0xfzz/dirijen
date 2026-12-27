@@ -36,10 +36,12 @@ import type {
   PluginExecuteResponse,
   QueueState,
 } from './plugin-dispatch-types.ts';
+import type { PluginExecutionGrantStore } from './plugin-execution-grants.ts';
 
 export interface EngineContext {
   readonly deps: PluginAgentToolDispatcherDeps;
   readonly executionStorage: ExecutionContextStore;
+  readonly grantStore: PluginExecutionGrantStore;
   readonly now: () => number;
   readonly queueStates: Map<string, QueueState>;
   readonly scopedDbs: Map<string, PluginScopedDb>;
@@ -66,12 +68,14 @@ export const createEngineContext = (
   deps: PluginAgentToolDispatcherDeps,
   executionStorage: ExecutionContextStore,
   writeAudit: (input: AuditInput) => void,
+  grantStore: PluginExecutionGrantStore,
 ): EngineContext => {
   const now = deps.now ?? Date.now;
   let callSequence = 0;
   return {
     deps,
     executionStorage,
+    grantStore,
     now,
     queueStates: new Map<string, QueueState>(),
     scopedDbs: new Map<string, PluginScopedDb>(),

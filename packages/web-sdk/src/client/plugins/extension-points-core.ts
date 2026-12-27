@@ -5,14 +5,24 @@
 
 import type { ReactNode } from 'react';
 import type {
+  CoordinationRecipeDto,
   CoordParticipantDto,
   CoordRunDto,
   FileKind,
+  RecipeEditorContext,
+  RecipeRunViewContext,
   Session,
   SessionFilesTextData,
   Workspace,
 } from '../../contracts/index.ts';
 import type { PromptReference } from '../../contracts/prompt-reference.ts';
+
+export type {
+  RecipeEditorContext,
+  RecipeEditorFieldValue,
+  RecipeRunViewContext,
+} from '../../contracts/coordination.ts';
+
 import {
   type ExtensionPoint,
   type ExtensionPointRegistry,
@@ -446,6 +456,44 @@ export function createCoordinationEventFormatterExtensionPoint(
   });
 }
 
+/** Declarative custom recipe editor rendered inside Settings → Recipes. */
+export interface RecipeEditorSpec {
+  readonly id: string;
+  readonly priority: number;
+  readonly supports: (recipe: CoordinationRecipeDto | null) => boolean;
+  readonly render: (props: RecipeEditorContext) => ReactNode;
+}
+
+export function createRecipeEditorExtensionPoint(
+  registry: ExtensionPointRegistry,
+): ExtensionPoint<RecipeEditorSpec> {
+  return registry.create<RecipeEditorSpec>({
+    id: 'coordination.recipeEditor',
+    capability: ['ui:contribute'],
+    dedupeById: true,
+    sort: (a, b) => b.priority - a.priority || a.id.localeCompare(b.id),
+  });
+}
+
+/** Declarative live run visualizer shown by the Crew / Agents panel. */
+export interface RecipeRunViewSpec {
+  readonly id: string;
+  readonly priority: number;
+  readonly supports: (ctx: RecipeRunViewContext) => boolean;
+  readonly render: (props: RecipeRunViewContext) => ReactNode;
+}
+
+export function createRecipeRunViewExtensionPoint(
+  registry: ExtensionPointRegistry,
+): ExtensionPoint<RecipeRunViewSpec> {
+  return registry.create<RecipeRunViewSpec>({
+    id: 'coordination.recipeRunView',
+    capability: ['ui:contribute'],
+    dedupeById: true,
+    sort: (a, b) => b.priority - a.priority || a.id.localeCompare(b.id),
+  });
+}
+
 export interface ClientExtensionPoints {
   readonly inspectorPanel: ExtensionPoint<InspectorPanelRegistration>;
   readonly paneTemplate: ExtensionPoint<PaneTemplateRegistration>;
@@ -470,6 +518,8 @@ export interface ClientExtensionPoints {
   readonly crewBadge: ExtensionPoint<CrewBadgeSpec>;
   readonly avatarPack: ExtensionPoint<AgentAvatarPackSpec>;
   readonly coordinationEventFormatter: ExtensionPoint<CoordinationEventFormatterSpec>;
+  readonly recipeEditor: ExtensionPoint<RecipeEditorSpec>;
+  readonly recipeRunView: ExtensionPoint<RecipeRunViewSpec>;
 }
 
 /** Create every client extension point owned by one runtime catalog. */
@@ -498,5 +548,7 @@ export function createClientExtensionPoints(registry: ExtensionPointRegistry): C
     crewBadge: createCrewBadgeExtensionPoint(registry),
     avatarPack: createAvatarPackExtensionPoint(registry),
     coordinationEventFormatter: createCoordinationEventFormatterExtensionPoint(registry),
+    recipeEditor: createRecipeEditorExtensionPoint(registry),
+    recipeRunView: createRecipeRunViewExtensionPoint(registry),
   };
 }

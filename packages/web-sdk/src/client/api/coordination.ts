@@ -5,6 +5,7 @@ import type {
   CoordIntegrateResultDto,
   CoordinationMatchInput,
   CoordinationParticipantDetail,
+  CoordinationRecipeDto,
   CoordinationRunSnapshot,
   CoordJournalEventDto,
   CoordMessageDto,
@@ -14,7 +15,9 @@ import type {
   CoordStateEntryDto,
   CoordWorkspaceDiffDto,
   DiscoveredCatalogAdapterDto,
+  RecipeScope,
   UpsertCatalogProfileRequest,
+  UpsertCoordinationRecipeRequest,
 } from '../../contracts/coordination.ts';
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import {
@@ -31,6 +34,10 @@ import {
   coordinationParticipantCancelDecoder,
   coordinationParticipantDetailDecoder,
   coordinationParticipantsDecoder,
+  coordinationRecipeDecoder,
+  coordinationRecipeRemovedDecoder,
+  coordinationRecipesDecoder,
+  coordinationRecipeUpsertDecoder,
   coordinationRecommendDecoder,
   coordinationRemovedDecoder,
   coordinationRunDecoder,
@@ -67,6 +74,19 @@ export interface CoordinationApi {
   removeCoordinationCatalog(
     id: string,
     opts?: { scope?: CatalogTierId; cwd?: string },
+  ): Promise<{ removed: boolean }>;
+  coordinationRecipes(opts?: {
+    cwd?: string;
+    scope?: RecipeScope;
+  }): Promise<{ recipes: readonly CoordinationRecipeDto[] }>;
+  coordinationRecipe(id: string, opts?: { cwd?: string }): Promise<{ recipe: CoordinationRecipeDto | null }>;
+  upsertCoordinationRecipe(
+    id: string,
+    body: UpsertCoordinationRecipeRequest,
+  ): Promise<{ recipe: CoordinationRecipeDto }>;
+  removeCoordinationRecipe(
+    id: string,
+    opts?: { scope?: RecipeScope; cwd?: string },
   ): Promise<{ removed: boolean }>;
   coordinationRuns(opts?: {
     cwd?: string;
@@ -221,6 +241,34 @@ export function createCoordinationApi(transport: HttpTransport): CoordinationApi
         path: `/api/coordination/catalog/${enc(id)}`,
         query: o,
         decode: coordinationRemovedDecoder,
+      }),
+    coordinationRecipes: (o = {}) =>
+      apiCall(transport, {
+        method: 'GET',
+        path: '/api/coordination/recipes',
+        query: o,
+        decode: coordinationRecipesDecoder,
+      }),
+    coordinationRecipe: (id, o = {}) =>
+      apiCall(transport, {
+        method: 'GET',
+        path: `/api/coordination/recipes/${enc(id)}`,
+        query: o,
+        decode: coordinationRecipeDecoder,
+      }),
+    upsertCoordinationRecipe: (id, body) =>
+      apiCall(transport, {
+        method: 'PUT',
+        path: `/api/coordination/recipes/${enc(id)}`,
+        body,
+        decode: coordinationRecipeUpsertDecoder,
+      }),
+    removeCoordinationRecipe: (id, o = {}) =>
+      apiCall(transport, {
+        method: 'DELETE',
+        path: `/api/coordination/recipes/${enc(id)}`,
+        query: o,
+        decode: coordinationRecipeRemovedDecoder,
       }),
     coordinationRuns: (o = {}) =>
       apiCall(transport, {

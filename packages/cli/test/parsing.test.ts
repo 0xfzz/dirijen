@@ -238,10 +238,10 @@ test('recall MCP validates view/lines/max-tokens/limit through the shared parser
   });
 
   for (const [id, args, pattern] of [
-    [2, { sessionId: 'ses_1', view: 'xml' }, /--view must be one of/],
-    [3, { sessionId: 'ses_1', lines: '0' }, /--lines must be a positive line range/],
-    [4, { sessionId: 'ses_1', maxTokens: -1 }, /--max-tokens must be a non-negative integer/],
-    [5, { sessionId: 'ses_1', maxTokens: 1.5 }, /--max-tokens must be a non-negative integer/],
+    [2, { sessionId: 'ses_1', view: 'xml' }, /'view' must be one of/],
+    [3, { sessionId: 'ses_1', lines: '0' }, /INVALID_PARAMS/],
+    [4, { sessionId: 'ses_1', maxTokens: -1 }, /INVALID_PARAMS/],
+    [5, { sessionId: 'ses_1', maxTokens: 1.5 }, /INVALID_PARAMS/],
   ] as const) {
     const invalid = await toolResult(id, 'recall_view', args);
     assert.equal(invalid.isError, true);
@@ -251,7 +251,7 @@ test('recall MCP validates view/lines/max-tokens/limit through the shared parser
 
   const badLimit = await toolResult(6, 'recall_search', { query: 'auth', limit: -1 });
   assert.equal(badLimit.isError, true);
-  assert.match(badLimit.content[0]?.text ?? '', /--limit must be a non-negative integer/);
+  assert.match(badLimit.content[0]?.text ?? '', /INVALID_PARAMS/);
   assert.equal(calls.length, 1, 'invalid recall_search calls never reach the session');
 });
 

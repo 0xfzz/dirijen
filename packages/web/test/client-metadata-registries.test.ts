@@ -45,8 +45,14 @@ import { openSettings } from '../src/client/settings/settings-navigation.ts';
 test('settings section registry exposes ids and openSettings targets built-in or plugin sections', () => {
   assert.equal(DEFAULT_SETTINGS_SECTION_ID, SETTINGS_SECTION_IDS.general);
   assert.deepEqual(Object.values(SETTINGS_SECTION_IDS), [...BUILTIN_SETTINGS_SECTION_IDS]);
-  assert.equal(BUILTIN_SETTINGS_SECTIONS.length, 8);
+  assert.equal(BUILTIN_SETTINGS_SECTIONS.length, 9);
   assert.equal(Object.keys(SETTINGS_SECTION_IDS).includes('tools'), false);
+  assert.equal(SETTINGS_SECTION_IDS.coordinationRecipes, 'coordination-recipes');
+  assert.equal(
+    BUILTIN_SETTINGS_SECTIONS.find((section) => section.id === SETTINGS_SECTION_IDS.coordinationRecipes)
+      ?.order,
+    39,
+  );
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.harnesses), 'self');
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.plugins), 'self');
   assert.equal(settingsSectionFrameMode(SETTINGS_SECTION_IDS.general), 'overridable');

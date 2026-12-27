@@ -59,6 +59,7 @@ export interface NodeFileSystem extends FileSystem {
   realpathSync(path: string): string;
   renameSync(oldPath: string, newPath: string): void;
   rmSync(path: string, options?: RmOptions): void;
+  lstatSync(path: string): nodeFs.Stats;
   statSync(path: string): nodeFs.Stats;
   statSync(path: string, options: { readonly bigint: true }): nodeFs.BigIntStats;
   statSync(path: string, options?: nodeFs.StatSyncOptions): nodeFs.Stats | nodeFs.BigIntStats;
@@ -307,6 +308,10 @@ class NodeFileSystemBinding implements NodeFileSystem {
     return nodeFs.realpathSync(path);
   }
 
+  lstatSync(path: string): nodeFs.Stats {
+    return nodeFs.lstatSync(path);
+  }
+
   renameSync(oldPath: string, newPath: string): void {
     nodeFs.renameSync(oldPath, newPath);
   }
@@ -508,6 +513,10 @@ export function readdirSync(
 
 export function realpathSync(path: string): string {
   return nodeFileSystem.realpathSync(path);
+}
+
+export function lstatSync(path: string): nodeFs.Stats {
+  return nodeFileSystem.lstatSync(path);
 }
 
 export function renameSync(oldPath: string, newPath: string): void {

@@ -23,6 +23,8 @@ import {
 } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
+import type { PluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch-types.ts';
+import type { PluginGrantRollback } from '../agent-tools/plugin-execution-grants.ts';
 import type { ClientState } from '../client-state.ts';
 import { attachmentDiskPath } from '../files/attachments.ts';
 import { HttpError } from '../http.ts';
@@ -30,6 +32,9 @@ import { recallTuningFromUnknown } from '../state/recall-config.ts';
 import { toHttpError } from './coordination.ts';
 import { compileCoordinationMentions, splitPromptReferences } from './coordination-mentions.ts';
 import { runBeforeHook } from './hook-seams.ts';
+import { compilePluginMentions, type PluginGrantPlacement } from './mentions/plugin-mentions.ts';
+import { compileRecipeMentions } from './mentions/recipe-mentions.ts';
+import { reconcileRecipeReferences } from './mentions/recipe-reference-reconcile.ts';
 
 /**
  * Default new or imported sessions to `'bypass'` when the adapter declares it,
@@ -451,6 +456,8 @@ export interface PrepareInboundPromptContextInput {
   readonly recallBody?: unknown;
   readonly hooks?: ServerHookPipeline;
   readonly coordination?: CoordService;
+  readonly pluginDispatcher?: PluginAgentToolDispatcher;
+  readonly pluginGrantPlacement?: PluginGrantPlacement;
   readonly fs?: FileSystem;
   readonly mode: 'prompt' | 'steer';
 }
@@ -463,6 +470,7 @@ export interface PreparedInboundPromptContext {
   readonly hasAttachmentPayload: boolean;
   readonly afterSeq: number;
   readonly pendingPrompt: ReturnType<ClientState['preparePromptAttachments']>;
+  readonly pluginRollback?: PluginGrantRollback | undefined;
 }
 
 /**
@@ -477,18 +485,42 @@ export async function prepareInboundPromptContext(
     dirijen,
     clientState,
     session,
-    references,
+    references: initialReferences,
     coreAttachments = [],
     displayAttachments = [],
     recallBody,
     hooks,
     coordination,
+    pluginDispatcher,
+    pluginGrantPlacement,
     fs,
     mode,
   } = input;
 
   let text = input.text;
+  let references = initialReferences;
   let syntheticText = input.initialSyntheticText === true;
+
+  // 1. Compile recipe mentions first so the coordination run binds the recipe
+  //    before delegation mentions reuse the same run.
+  let recipeBlock: string | undefined;
+  if (coordination !== undefined) {
+    const compiledRecipe = await compileRecipeMentions({
+      service: coordination,
+      session,
+      references,
+      proseText: text,
+      ...(hooks !== undefined ? { hooks } : {}),
+    });
+    text = compiledRecipe.text;
+    syntheticText = syntheticText || compiledRecipe.syntheticText;
+    recipeBlock = compiledRecipe.mentionBlock;
+    if (compiledRecipe.recipeId !== undefined) {
+      references = reconcileRecipeReferences(references, compiledRecipe.recipeId);
+    }
+  } else if ((references ?? []).some((raw) => raw['kind'] === 'recipe')) {
+    throw new HttpError(503, 'INVALID_STATE', 'coordination service is unavailable');
+  }
 
   const splitReferences = splitPromptReferences(references);
   let coordinationTargets: readonly MessageCoordinationTarget[] = [];
@@ -520,110 +552,134 @@ export async function prepareInboundPromptContext(
     }
   }
 
-  const resolvedContext = await materializeSessionContextReferences(
-    dirijen,
-    clientState,
-    session,
-    text,
-    splitReferences.contextReferences,
-    fs,
-  );
-  text = resolvedContext.text;
-  const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
-  const attachmentBlock = formatAttachmentContext(coreAttachments, { cwd: session.cwd });
-  const referencedContextParts = [targetBlock, resolvedContext.referencedContext, attachmentBlock].filter(
-    (part): part is string => typeof part === 'string' && part.trim() !== '',
-  );
-  const referencedContext =
-    referencedContextParts.length > 0 ? referencedContextParts.join('\n\n') : undefined;
-  const contextRefs = [...resolvedContext.contextRefs];
+  // 3. Compile plugin mentions and stage fail-closed grants. Any downstream
+  //    failure rolls the grants back; session routes own the submit-time rollback.
+  const compiledPlugin = await compilePluginMentions({
+    sessionId: session.id,
+    references,
+    proseText: text,
+    ...(pluginDispatcher !== undefined ? { dispatcher: pluginDispatcher } : {}),
+    ...(pluginGrantPlacement !== undefined ? { placement: pluginGrantPlacement } : {}),
+  });
+  text = compiledPlugin.text;
+  syntheticText = syntheticText || compiledPlugin.syntheticText;
+  const pluginBlock = compiledPlugin.mentionBlock;
+  const pluginRollback = compiledPlugin.rollback;
 
-  let recallOption: PromptOpts['recall'] = recallOptionFromBody(recallBody);
-  if (mode === 'prompt') {
-    if (recallOption === undefined) {
-      const stored =
-        typeof clientState.getRecallConfig === 'function' ? clientState.getRecallConfig() : undefined;
-      if (stored !== undefined && typeof stored === 'object' && Object.keys(stored).length > 0) {
-        recallOption = stored;
-      }
-    }
+  try {
+    const resolvedContext = await materializeSessionContextReferences(
+      dirijen,
+      clientState,
+      session,
+      text,
+      splitReferences.contextReferences,
+      fs,
+    );
+    text = resolvedContext.text;
+    const isSynthetic = syntheticText || resolvedContext.syntheticSessionText;
+    const attachmentBlock = formatAttachmentContext(coreAttachments, { cwd: session.cwd });
+    const referencedContextParts = [
+      recipeBlock,
+      targetBlock,
+      pluginBlock,
+      resolvedContext.referencedContext,
+      attachmentBlock,
+    ].filter((part): part is string => typeof part === 'string' && part.trim() !== '');
+    const referencedContext =
+      referencedContextParts.length > 0 ? referencedContextParts.join('\n\n') : undefined;
+    const contextRefs = [...resolvedContext.contextRefs];
 
-    if (hooks !== undefined) {
-      const before = await runBeforeHook(
-        hooks,
-        'recall.beforeInject',
-        {
-          sessionId: session.id,
-          text,
-          references: [...contextRefs],
-          ...(recallOption !== undefined ? { recall: recallOption } : {}),
-        },
-        { status: 409, code: 'INVALID_STATE', reason: 'recall injection blocked by plugin hook' },
-      );
-      if (typeof before.text === 'string') text = before.text;
-      if (Array.isArray(before.references)) {
-        const seenRefs = new Set<string>();
-        const nextRefs: PromptContextReference[] = [];
-        for (const raw of before.references) {
-          if (!isRecord(raw)) continue;
-          const refSessionId = typeof raw['sessionId'] === 'string' ? raw['sessionId'].trim() : '';
-          if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
-          seenRefs.add(refSessionId);
-          const refView = raw['view'];
-          const refQuery = raw['query'];
-          const refGrep = raw['grep'];
-          const refMaxTokens = raw['maxTokens'];
-          const refTitle = raw['title'];
-          const refAdapterId = raw['adapterId'];
-          nextRefs.push({
-            sessionId: refSessionId,
-            ...(refView === 'full' ||
-            refView === 'brief' ||
-            refView === 'adaptive' ||
-            refView === 'transposed'
-              ? { view: refView }
-              : {}),
-            ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
-            ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
-            ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
-              ? { maxTokens: refMaxTokens }
-              : {}),
-            ...(typeof refTitle === 'string' && refTitle !== '' ? { title: refTitle } : {}),
-            ...(typeof refAdapterId === 'string' && refAdapterId !== '' ? { adapterId: refAdapterId } : {}),
-          });
+    let recallOption: PromptOpts['recall'] = recallOptionFromBody(recallBody);
+    if (mode === 'prompt') {
+      if (recallOption === undefined) {
+        const stored =
+          typeof clientState.getRecallConfig === 'function' ? clientState.getRecallConfig() : undefined;
+        if (stored !== undefined && typeof stored === 'object' && Object.keys(stored).length > 0) {
+          recallOption = stored;
         }
-        contextRefs.length = 0;
-        contextRefs.push(...nextRefs);
       }
-      if (before.recall !== undefined) recallOption = before.recall;
+
+      if (hooks !== undefined) {
+        const before = await runBeforeHook(
+          hooks,
+          'recall.beforeInject',
+          {
+            sessionId: session.id,
+            text,
+            references: [...contextRefs],
+            ...(recallOption !== undefined ? { recall: recallOption } : {}),
+          },
+          { status: 409, code: 'INVALID_STATE', reason: 'recall injection blocked by plugin hook' },
+        );
+        if (typeof before.text === 'string') text = before.text;
+        if (Array.isArray(before.references)) {
+          const seenRefs = new Set<string>();
+          const nextRefs: PromptContextReference[] = [];
+          for (const raw of before.references) {
+            if (!isRecord(raw)) continue;
+            const refSessionId = typeof raw['sessionId'] === 'string' ? raw['sessionId'].trim() : '';
+            if (refSessionId === '' || seenRefs.has(refSessionId)) continue;
+            seenRefs.add(refSessionId);
+            const refView = raw['view'];
+            const refQuery = raw['query'];
+            const refGrep = raw['grep'];
+            const refMaxTokens = raw['maxTokens'];
+            const refTitle = raw['title'];
+            const refAdapterId = raw['adapterId'];
+            nextRefs.push({
+              sessionId: refSessionId,
+              ...(refView === 'full' ||
+              refView === 'brief' ||
+              refView === 'adaptive' ||
+              refView === 'transposed'
+                ? { view: refView }
+                : {}),
+              ...(typeof refQuery === 'string' && refQuery !== '' ? { query: refQuery } : {}),
+              ...(typeof refGrep === 'string' && refGrep !== '' ? { grep: refGrep } : {}),
+              ...(typeof refMaxTokens === 'number' && Number.isFinite(refMaxTokens)
+                ? { maxTokens: refMaxTokens }
+                : {}),
+              ...(typeof refTitle === 'string' && refTitle !== '' ? { title: refTitle } : {}),
+              ...(typeof refAdapterId === 'string' && refAdapterId !== '' ? { adapterId: refAdapterId } : {}),
+            });
+          }
+          contextRefs.length = 0;
+          contextRefs.push(...nextRefs);
+        }
+        if (before.recall !== undefined) recallOption = before.recall;
+      }
     }
+
+    const hasAttachmentPayload =
+      displayAttachments.length > 0 ||
+      isSynthetic ||
+      resolvedContext.sessionMentions.length > 0 ||
+      resolvedContext.promptReferences.length > 0 ||
+      coordinationTargets.length > 0;
+    const afterSeq = hasAttachmentPayload ? (session.lastSeq ?? 0) : 0;
+    const pendingPrompt = clientState.preparePromptAttachments(
+      session.id,
+      afterSeq,
+      text,
+      displayAttachments,
+      isSynthetic,
+      resolvedContext.sessionMentions,
+      resolvedContext.promptReferences,
+      coordinationTargets,
+    );
+
+    return {
+      text,
+      contextRefs,
+      referencedContext,
+      recallOption,
+      hasAttachmentPayload,
+      afterSeq,
+      pendingPrompt,
+      ...(pluginRollback !== undefined ? { pluginRollback } : {}),
+    };
+  } catch (error) {
+    pluginRollback?.rollback();
+    throw error;
   }
-
-  const hasAttachmentPayload =
-    displayAttachments.length > 0 ||
-    isSynthetic ||
-    resolvedContext.sessionMentions.length > 0 ||
-    resolvedContext.promptReferences.length > 0 ||
-    coordinationTargets.length > 0;
-  const afterSeq = hasAttachmentPayload ? (session.lastSeq ?? 0) : 0;
-  const pendingPrompt = clientState.preparePromptAttachments(
-    session.id,
-    afterSeq,
-    text,
-    displayAttachments,
-    isSynthetic,
-    resolvedContext.sessionMentions,
-    resolvedContext.promptReferences,
-    coordinationTargets,
-  );
-
-  return {
-    text,
-    contextRefs,
-    referencedContext,
-    recallOption,
-    hasAttachmentPayload,
-    afterSeq,
-    pendingPrompt,
-  };
 }

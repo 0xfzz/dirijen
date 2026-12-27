@@ -18,7 +18,7 @@ import {
   type McpEnvGate,
 } from './bridge-client.ts';
 import { createGuideTool } from './guide.ts';
-import { createPluginDescriptionResolver, createPluginTools } from './plugin.ts';
+import { createPluginTools } from './plugin.ts';
 import { createRecallToolset, type RecallDirijenPort } from './recall.ts';
 import { createMcpServer, type McpServer, runMcpStdio, type StdioStreams } from './server.ts';
 import {
@@ -108,7 +108,6 @@ export function createDirijenMcpServer(options: CreateDirijenMcpServerOptions = 
     ...(options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
     tools: registered,
     skills,
-    resolveToolDescriptions: createPluginDescriptionResolver({ bridge }),
     onClose: async () => {
       await recall.close();
     },
