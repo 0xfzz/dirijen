@@ -10,28 +10,23 @@ export const SKILL_FILE_NAME = 'SKILL.md';
 export const BUILTIN_SKILL_NAMES = ['dirijen-recall', 'dirijen-agent'] as const;
 export type BuiltinSkillName = (typeof BUILTIN_SKILL_NAMES)[number];
 
-export const RECIPE_SKILL_IDS = [
-  'orchestrator',
-  'council',
-  'workflow',
-  'pair-review',
-  'swarm',
-  'map-reduce',
-] as const;
-export type RecipeSkillId = (typeof RECIPE_SKILL_IDS)[number];
+/** Built-in recipe skill slugs shipped inside the runtime asset bundle. */
+export const RECIPE_SKILL_IDS = ['council', 'workflow', 'pair-review', 'map-reduce'] as const;
+export type BuiltinRecipeSkillId = (typeof RECIPE_SKILL_IDS)[number];
+
+/** Dynamic recipe slug pattern shared with the coordination RecipeRegistry. */
+export const RECIPE_SKILL_ID_PATTERN = /^[a-z][a-z0-9-]{1,47}$/;
+export type RecipeSkillId = string;
 
 export const RECIPE_SKILL_NAMES = [
-  'dirijen-recipe-orchestrator',
   'dirijen-recipe-council',
   'dirijen-recipe-workflow',
   'dirijen-recipe-pair-review',
-  'dirijen-recipe-swarm',
   'dirijen-recipe-map-reduce',
 ] as const;
-export type RecipeSkillName = (typeof RECIPE_SKILL_NAMES)[number];
 
 export const SKILL_NAMES = [...BUILTIN_SKILL_NAMES, ...RECIPE_SKILL_NAMES] as const;
-export type SkillName = (typeof SKILL_NAMES)[number];
+export type SkillName = BuiltinSkillName | `dirijen-recipe-${string}`;
 
 export function recipeSkillName(id: RecipeSkillId | string): string {
   const normalized = id.startsWith('dirijen-recipe-') ? id.slice('dirijen-recipe-'.length) : id;
@@ -42,13 +37,17 @@ export function recipeIdFromSkillName(name: string): RecipeSkillId | undefined {
   const prefix = 'dirijen-recipe-';
   if (!name.startsWith(prefix)) return undefined;
   const id = name.slice(prefix.length);
-  return (RECIPE_SKILL_IDS as readonly string[]).includes(id) ? (id as RecipeSkillId) : undefined;
+  return RECIPE_SKILL_ID_PATTERN.test(id) ? id : undefined;
 }
 
 export function isBuiltinSkillName(name: string): name is BuiltinSkillName {
   return (BUILTIN_SKILL_NAMES as readonly string[]).includes(name);
 }
 
+export function isRecipeSkillSlug(id: string): boolean {
+  return RECIPE_SKILL_ID_PATTERN.test(id);
+}
+
 export function isSkillName(name: string): name is SkillName {
-  return (SKILL_NAMES as readonly string[]).includes(name);
+  return isBuiltinSkillName(name) || recipeIdFromSkillName(name) !== undefined;
 }

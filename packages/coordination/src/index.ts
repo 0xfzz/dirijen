@@ -7,6 +7,7 @@ export * from './env-contract.ts';
 export * from './events.ts';
 export * from './host.ts';
 export * from './ids.ts';
+export * from './io-ports.ts';
 export * from './journal.ts';
 export * from './mailbox.ts';
 export * from './mcp-bridge/index.ts';

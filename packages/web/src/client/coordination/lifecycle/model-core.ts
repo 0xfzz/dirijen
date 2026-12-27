@@ -14,7 +14,6 @@ import type {
   CoordRunDto,
   CoordStateEntryDto,
 } from '@dirijen/web-sdk/client';
-import { capitalize } from '@dirijen/web-sdk/ui/format';
 import { participantAvatarId } from '../participant-avatar-id.ts';
 import { isPendingMessage } from '../selectors.ts';
 
@@ -225,15 +224,6 @@ export function intentForState(
 
 export const RECENT_STATE_WINDOW_MS = 6_000;
 
-export const RUN_KIND_LABELS: Readonly<Record<string, string>> = {
-  council: 'Council',
-  workflow: 'Workflow',
-  'pair-review': 'Pair Review',
-  swarm: 'Agent swarm',
-  'map-reduce': 'Parallel Run',
-  orchestrator: 'Agent run',
-};
-
 export function participantHumanName(participant: CoordParticipantDto): string {
   return participant.name?.trim() || humanizeCrewRole(participant.role);
 }
@@ -277,44 +267,7 @@ export function recentStateCueFor(
   return stateCueLabelForKey(latestKey);
 }
 
-export function deriveRunLabel(run: CoordRunDto | null | undefined): string | null {
-  if (run == null) return null;
-  const cleanTitle = sanitizeCrewText(run.title, 36);
-  if (cleanTitle !== undefined) return cleanTitle;
-  const kindKey = run.kind?.trim().toLowerCase();
-  if (kindKey && RUN_KIND_LABELS[kindKey]) return RUN_KIND_LABELS[kindKey];
-  const cleanKind = sanitizeCrewText(run.kind, 24);
-  return cleanKind !== undefined ? capitalize(cleanKind) : null;
-}
-
-export function derivePhaseLabel(events: readonly CoordJournalEventDto[]): string | null {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const event = events[i];
-    if (event === undefined || !event.type.startsWith('recipe.')) continue;
-    const round = typeof event.data['round'] === 'number' ? event.data['round'] : undefined;
-    if (event.type.includes('council')) {
-      return round !== undefined ? `Round ${round}` : 'Deliberating';
-    }
-    if (event.type.includes('review')) {
-      return round !== undefined ? `Review pass ${round}` : 'Reviewing';
-    }
-    if (event.type.includes('workflow')) {
-      const wave = typeof event.data['wave'] === 'number' ? event.data['wave'] : undefined;
-      if (wave !== undefined) return `Wave ${wave}`;
-      const phaseRaw = sanitizeCrewText(
-        typeof event.data['phase'] === 'string' ? event.data['phase'] : undefined,
-        24,
-      );
-      if (phaseRaw !== undefined) return phaseRaw;
-    }
-    const label = sanitizeCrewText(
-      event.type.slice('recipe.'.length).split('.').slice(-2).join(' ').replace(/[_-]+/g, ' '),
-      24,
-    );
-    if (label !== undefined) return capitalize(label);
-  }
-  return null;
-}
+export { derivePhaseLabel, deriveRunLabel, RUN_KIND_LABELS } from './recipe-labels.ts';
 
 export function deriveBudgetCue(
   run: CoordRunDto | null | undefined,

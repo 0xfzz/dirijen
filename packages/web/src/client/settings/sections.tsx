@@ -1,6 +1,7 @@
 import { settingsSectionExtensionPoint } from '@dirijen/web-sdk/client';
 import {
   ChatCircle,
+  CookingPot,
   Keyboard,
   Palette,
   PuzzlePiece,
@@ -18,6 +19,7 @@ import {
 } from '../lib/settings-sections.ts';
 import { PluginsManagerContent } from '../plugins/manager-page.tsx';
 import { CoordinationCatalogPane } from './coordination-catalog-pane.tsx';
+import { CoordinationRecipesPane } from './coordination-recipes-pane.tsx';
 import {
   AppearanceSettingsPane,
   GeneralSettingsPane,
@@ -58,6 +60,10 @@ const SECTION_CONTENT: Readonly<Record<BuiltinSettingsSectionId, SettingsSection
   [SETTINGS_SECTION_IDS.coordinationCatalog]: {
     icon: <UsersThree size={15} aria-hidden="true" />,
     render: () => <CoordinationCatalogPane />,
+  },
+  [SETTINGS_SECTION_IDS.coordinationRecipes]: {
+    icon: <CookingPot size={15} aria-hidden="true" />,
+    render: () => <CoordinationRecipesPane />,
   },
   [SETTINGS_SECTION_IDS.policy]: {
     icon: <ShieldCheck size={15} aria-hidden="true" />,

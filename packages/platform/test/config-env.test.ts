@@ -324,11 +324,9 @@ test('shared timeout policy preserves existing defaults and git exports', () => 
   assert.equal(DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS, 30_000);
   assert.equal(DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES, 16 * 1024 * 1024);
   assert.deepEqual(DEFAULT_RECIPE_TIMEOUTS, {
-    orchestrator: 5_000,
-    pairReview: 5_000,
     council: 10_000,
     mapReduce: 10_000,
-    swarm: 10_000,
+    pairReview: 5_000,
     workflow: 15_000,
   });
   assert.equal(DEFAULT_WEB_TURN_TIMEOUT_MS, 5 * 60 * 1000);

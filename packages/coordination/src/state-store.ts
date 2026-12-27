@@ -8,7 +8,12 @@
 
 import { errorMessage } from '@dirijen/protocol';
 import type { JournalService } from './journal.ts';
-import { validateRecipeStatePut } from './recipes/guidance.ts';
+import {
+  type RecipeGuidanceLookup,
+  type RecipeGuidanceLookupForCwd,
+  resolveRecipeLookup,
+  validateRecipeStatePut,
+} from './recipes/guidance.ts';
 import { assertRecipeStateDeleteAllowed, emitRecipeStepEvent } from './recipes/run-guardrails.ts';
 import type { CoordStore } from './store.ts';
 import {
@@ -28,6 +33,8 @@ export interface StateStoreOptions {
   readonly journal: JournalService;
   readonly hooks?: CoordHooksPort;
   readonly now?: () => number;
+  /** Tier-aware recipe lookup (or cwd resolver) for custom recipe state guardrails. */
+  readonly recipes?: RecipeGuidanceLookup | RecipeGuidanceLookupForCwd;
   /** Max UTF-16 key length (default 256). */
   readonly maxKeyLength?: number;
   /** Max serialized value bytes (default 256 KiB). */
@@ -78,7 +85,13 @@ function serializeValue(value: unknown, limits: ResolvedStateLimits): string {
   return encoded;
 }
 
-function assertRecipeStatePut(store: CoordStore, rootId: ParticipantId, key: string, value: unknown): void {
+function assertRecipeStatePut(
+  store: CoordStore,
+  rootId: ParticipantId,
+  key: string,
+  value: unknown,
+  lookup: RecipeGuidanceLookup | undefined,
+): void {
   const run = typeof store.getRun === 'function' ? store.getRun(rootId) : null;
   const existingState = store.getStateEntry(rootId, key);
   validateRecipeStatePut({
@@ -89,6 +102,7 @@ function assertRecipeStatePut(store: CoordStore, rootId: ParticipantId, key: str
     ...(run?.meta !== undefined ? { runMeta: run.meta } : {}),
     ...(run?.kind !== undefined ? { runKind: run.kind } : {}),
     ...(run?.state !== undefined ? { runState: run.state } : {}),
+    ...(lookup !== undefined ? { lookup } : {}),
   });
 }
 
@@ -96,6 +110,7 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
   const { store, journal, hooks } = opts;
   const now = opts.now ?? (() => Date.now());
   const limits = resolveStateLimits(opts);
+  const lookup = opts.recipes;
 
   const get: StateStorePort['get'] = async (rootId: ParticipantId, key: string) => {
     const validKey = assertValidKey(key, limits);
@@ -111,7 +126,16 @@ export function createStateStore(opts: StateStoreOptions): StateStorePort {
     const validKey = assertValidKey(key, limits);
     const valueJson = serializeValue(value, limits);
     const normalizedValue = JSON.parse(valueJson) as unknown;
-    assertRecipeStatePut(store, rootId, validKey, normalizedValue);
+    assertRecipeStatePut(
+      store,
+      rootId,
+      validKey,
+      normalizedValue,
+      resolveRecipeLookup(
+        lookup,
+        typeof store.getRun === 'function' ? (store.getRun(rootId)?.cwd ?? '') : '',
+      ),
+    );
     if (
       putOpts.expectedVersion !== undefined &&
       (!Number.isInteger(putOpts.expectedVersion) || putOpts.expectedVersion < 0)

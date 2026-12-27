@@ -43,6 +43,7 @@ import { HttpError } from '../http.ts';
 import { parseBoolQuery, parseBoolQueryDefault } from '../query.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
+import { registerCoordinationRecipeRoutes } from './mentions/coordination-recipes-routes.ts';
 
 export { runCoordRoute, toHttpError } from '../coordination/http-errors.ts';
 
@@ -166,6 +167,8 @@ export function createCoordinationRoutesModule(
         });
       });
 
+      registerCoordinationRecipeRoutes(app, service, hooks);
+
       app.get('/api/coordination/participants', async (c) => {
         const q = parseQuery(c, participantsQuerySchema);
         const parentIdFilter =
@@ -254,11 +257,30 @@ export function createCoordinationRoutesModule(
       });
 
       app.get('/api/coordination/runs/:rootId', async (c) => {
-        const rootId = c.req.param('rootId') as ParticipantId;
-        const run = service.store.getRun(rootId);
-        const rootParticipant = service.store.getParticipant(rootId);
+        const identifier = c.req.param('rootId');
+        let rootId = identifier as ParticipantId;
+        let run = service.store.getRun(rootId);
+        let rootParticipant = service.store.getParticipant(rootId);
         if (run === null && rootParticipant === null) {
-          throw new HttpError(404, 'PARTICIPANT_NOT_FOUND', `no coordination run '${rootId}'`);
+          // `/runs/:sessionId` alias: resolve the session's active run first,
+          // else its latest run, else the participant's run.
+          const sessionRuns = service.store.listRunsByOriginSessionId(identifier);
+          const chosen = sessionRuns.find((entry) => entry.state === 'active') ?? sessionRuns[0];
+          if (chosen !== undefined) {
+            rootId = chosen.id;
+            run = chosen;
+            rootParticipant = service.store.getParticipant(chosen.id);
+          } else {
+            const participant = service.store.getParticipantBySessionId(identifier);
+            if (participant !== null) {
+              rootId = participant.rootId;
+              run = service.store.getRun(rootId);
+              rootParticipant = participant;
+            }
+          }
+        }
+        if (run === null && rootParticipant === null) {
+          throw new HttpError(404, 'PARTICIPANT_NOT_FOUND', `no coordination run '${identifier}'`);
         }
         return c.json(await buildRunSnapshot(service, rootId, run?.originSessionId ?? null));
       });
@@ -317,8 +339,13 @@ export function createCoordinationRoutesModule(
 
       app.get('/api/coordination/sessions/:sessionId/run', async (c) => {
         const sessionId = c.req.param('sessionId');
-        const selfParticipant = service.store.getParticipantBySessionId(sessionId);
-        if (selfParticipant === null) {
+        const sessionRuns = service.store.listRunsByOriginSessionId(sessionId);
+        const activeRun = sessionRuns.find((run) => run.state === 'active');
+        const fallbackParticipant = service.store.getParticipantBySessionId(sessionId);
+        const rootId = (activeRun?.id ?? sessionRuns[0]?.id ?? fallbackParticipant?.rootId) as
+          | ParticipantId
+          | undefined;
+        if (rootId === undefined) {
           return c.json({
             sessionId,
             rootId: null,
@@ -332,7 +359,7 @@ export function createCoordinationRoutesModule(
             pendingAnswerCount: 0,
           });
         }
-        return c.json(await buildRunSnapshot(service, selfParticipant.rootId, sessionId));
+        return c.json(await buildRunSnapshot(service, rootId, sessionId));
       });
 
       app.get('/api/coordination/runs/:rootId/state', async (c) => {

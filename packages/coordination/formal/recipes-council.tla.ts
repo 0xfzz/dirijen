@@ -458,6 +458,4 @@ export const recipeIndexExportsRecipeSurface = () =>
   typeof recipes.runCouncil === 'function' &&
   typeof recipes.runMapReduce === 'function' &&
   typeof recipes.runPairReview === 'function' &&
-  typeof recipes.runBlackboardSwarm === 'function' &&
-  typeof recipes.runOrchestrator === 'function' &&
   typeof recipes.runWorkflow === 'function';

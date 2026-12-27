@@ -19,7 +19,6 @@ import {
   readCoordHostDescriptor,
   readCoordToken,
   runCouncil,
-  runOrchestrator,
   sanitizeChildEnv,
   WEB_ENV_PREFIX,
 } from '../src/index.ts';
@@ -321,44 +320,9 @@ test('recipe run context: injected clock drives run deadlines, thread ids, and w
     return { settled: true, value: 'ok' };
   });
   assert.equal(waited.value, 'ok');
-  assert.equal(RECIPE_DEFAULT_TIMEOUTS.orchestrator, 5_000);
+  assert.equal(RECIPE_DEFAULT_TIMEOUTS.council, 10_000);
   assert.equal(RECIPE_DEFAULT_TIMEOUTS.workflow, 15_000);
   assert.equal(recipeNow({ now: () => 7 })(), 7);
-
-  let createdInput: Record<string, unknown> | null = null;
-  const closed: string[] = [];
-  const orchestrationPorts = {
-    runs: {
-      create: async (input: Record<string, unknown>) => {
-        createdInput = input;
-        return { id: 'run_orch', state: 'active' } as CoordRun;
-      },
-      close: async (id: ParticipantId, state: string) => {
-        closed.push(`${id}:${state}`);
-        return { id, state } as CoordRun;
-      },
-    },
-    participants: {
-      list: async () => [],
-    },
-    catalog: {},
-    mailbox: {},
-    journal: { head: async () => 0 },
-    wait: {},
-  } as unknown as RecipePorts;
-  const orchestrated = await runOrchestrator(orchestrationPorts, {
-    cwd: '/workspace',
-    tasks: [],
-    timeoutMs: 250,
-    now: () => 2_000,
-  });
-  assert.equal(orchestrated.rootId, 'run_orch');
-  assert.deepEqual(createdInput, {
-    cwd: '/workspace',
-    kind: 'orchestrator',
-    deadlineAt: 2_250,
-  });
-  assert.deepEqual(closed, ['run_orch:completed']);
 
   const councilPorts = {
     runs: {
@@ -548,9 +512,19 @@ test('participant service injects base env and cwd into spawned children', async
     env: { PATH: '/base/bin', DIRIJEN_WEB_PASSWORD: 'secret', HOST_MARKER: 'yes' },
   });
   try {
-    const spawned: Participant = await service.participants.spawn({
+    await service.catalog.upsert({
+      id: 'env-test-profile',
+      title: 'Env test',
       adapterId: 'adapter-x',
       model: 'model-x',
+      costTier: 'frontier',
+      capabilities: [],
+      goodFor: 'env injection test',
+      priority: 0,
+      enabled: true,
+    });
+    const spawned: Participant = await service.participants.spawn({
+      profileId: 'env-test-profile',
       maxCostTier: 'frontier',
       cwd: '/injected/cwd',
       role: 'worker',

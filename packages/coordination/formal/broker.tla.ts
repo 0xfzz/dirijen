@@ -161,7 +161,7 @@ const makeService = () =>
           id: 'run1',
           originSessionId: null,
           cwd: '/work',
-          kind: 'orchestrator',
+          kind: 'council',
           title: 'modeled',
           state: 'active',
           deadlineAt: null,

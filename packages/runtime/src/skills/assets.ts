@@ -18,7 +18,13 @@ import {
 import { isValidSkillFilePath, parseSkillFrontmatter, type SkillFrontmatter } from './frontmatter.ts';
 
 export type { SkillFrontmatter } from './frontmatter.ts';
-export { isValidSkillFilePath, parseSkillFrontmatter } from './frontmatter.ts';
+export { isValidRecipeReferencePath, isValidSkillFilePath, parseSkillFrontmatter } from './frontmatter.ts';
+
+export type SkillAssetTier = 'builtin' | 'plugin' | 'user' | 'workspace';
+
+export interface SkillAssetLoadContext {
+  readonly cwd?: string | undefined;
+}
 
 export interface SkillAssetFile {
   /** Bundle-relative POSIX path, e.g. `SKILL.md` or `references/recovery.md`. */
@@ -32,6 +38,8 @@ export interface SkillAsset {
   readonly name: string;
   readonly kind: 'builtin' | 'recipe';
   readonly recipeId?: RecipeSkillId;
+  /** Recipe tier; workspace recipes are excluded from the Turn 1 skill index. */
+  readonly tier?: SkillAssetTier;
   readonly frontmatter: SkillFrontmatter;
   /** `SKILL.md` first, then reference files sorted lexicographically. */
   readonly files: readonly SkillAssetFile[];
@@ -40,8 +48,8 @@ export interface SkillAsset {
 }
 
 export interface SkillAssetLoader {
-  loadAll(): Promise<readonly SkillAsset[]>;
-  load(name: string): Promise<SkillAsset | undefined>;
+  loadAll(context?: SkillAssetLoadContext): Promise<readonly SkillAsset[]>;
+  load(name: string, context?: SkillAssetLoadContext): Promise<SkillAsset | undefined>;
 }
 
 export interface SkillAssetLoaderOptions {
@@ -129,6 +137,7 @@ async function readSkillAsset(
     name,
     kind: recipeId === undefined ? 'builtin' : 'recipe',
     ...(recipeId !== undefined ? { recipeId } : {}),
+    tier: 'builtin',
     frontmatter,
     files,
     skillFile,
@@ -170,10 +179,47 @@ export function createStaticSkillAssetLoader(assets: readonly SkillAsset[]): Ski
   };
 }
 
+/**
+ * Compose a static/bundled loader with a dynamic recipe loader (custom recipes
+ * and workspaces). Base assets always win on `load`, so dynamic sources can
+ * never shadow built-ins.
+ */
+export interface CompositeSkillAssetLoaderOptions {
+  readonly base: SkillAssetLoader;
+  readonly dynamic: SkillAssetLoader;
+}
+
+export function createCompositeSkillAssetLoader(options: CompositeSkillAssetLoaderOptions): SkillAssetLoader {
+  return {
+    async loadAll(context) {
+      const base = await options.base.loadAll(context);
+      let dynamic: readonly SkillAsset[] = [];
+      try {
+        dynamic = await options.dynamic.loadAll(context);
+      } catch {
+        dynamic = [];
+      }
+      if (dynamic.length === 0) return base;
+      const byName = new Map<string, SkillAsset>();
+      for (const asset of base) byName.set(asset.name, asset);
+      for (const asset of dynamic) {
+        if (!byName.has(asset.name)) byName.set(asset.name, asset);
+      }
+      return [...byName.values()];
+    },
+    async load(name, context) {
+      const fromBase = await options.base.load(name, context);
+      if (fromBase !== undefined) return fromBase;
+      return options.dynamic.load(name, context);
+    },
+  };
+}
+
 /** Build the canonical `SkillAsset` value from raw files (used by fixtures/migrations). */
 export function buildSkillAsset(
   name: string,
   files: ReadonlyArray<{ path: string; content: string }>,
+  options: { readonly tier?: SkillAssetTier | undefined } = {},
 ): SkillAsset {
   if (!isSkillName(name)) throw new Error(`unregistered skill: ${name}`);
   const normalized = files.map((file) => ({
@@ -197,6 +243,7 @@ export function buildSkillAsset(
     name,
     kind: recipeId === undefined ? 'builtin' : 'recipe',
     ...(recipeId !== undefined ? { recipeId } : {}),
+    ...(options.tier !== undefined ? { tier: options.tier } : {}),
     frontmatter,
     files: ordered,
     skillFile,

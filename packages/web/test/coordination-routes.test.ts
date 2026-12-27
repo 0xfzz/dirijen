@@ -336,3 +336,108 @@ test('Wave 3 readonly ports & workspace diff/dryRun/cancel hooks', async (t) => 
   assert.ok(observed.includes(`afterCancel:${worker.id}`));
   assert.ok(observed.includes(`onSettled:${worker.id}:cancel`));
 });
+
+test('web server recipes CRUD routes fire hooks and session run lookup resolves active-first else latest', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirijen-w7-recipes-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const b = await boot();
+  t.after(() => b.dispose());
+
+  const hookCalls: string[] = [];
+  b.server.plugins.hooks.use<HookPayloadFor<'coord.beforeRecipeUpsert'>>(
+    'coord.beforeRecipeUpsert',
+    async (payload, next) => {
+      hookCalls.push(`beforeUpsert:${payload.id}`);
+      return next(payload);
+    },
+  );
+  b.server.plugins.hooks.use<HookPayloadFor<'coord.afterRecipeUpsert'>>(
+    'coord.afterRecipeUpsert',
+    async (payload, next) => {
+      hookCalls.push(`afterUpsert:${payload.recipe.id}`);
+      return next(payload);
+    },
+  );
+  b.server.plugins.hooks.use<HookPayloadFor<'coord.beforeRecipeRemove'>>(
+    'coord.beforeRecipeRemove',
+    async (payload, next) => {
+      hookCalls.push(`beforeRemove:${payload.id}`);
+      return next(payload);
+    },
+  );
+
+  const recipeBody = {
+    name: 'Route Audit',
+    description: 'Audit route recipes',
+    body: 'Audit {{run_id}}.',
+    phases: ['scan', 'report', 'closed'],
+    references: [{ path: 'references/notes.md', content: 'Use {{root_id}}.' }],
+    scope: 'user',
+  };
+  const putRes = await b.call('/api/coordination/recipes/route-audit', {
+    method: 'PUT',
+    body: JSON.stringify(recipeBody),
+  });
+  assert.equal(putRes.status, 200, JSON.stringify(putRes.body));
+  assert.equal(putRes.body.recipe.id, 'route-audit');
+  assert.equal(putRes.body.recipe.source, 'user');
+  assert.equal(putRes.body.recipe.editable, true);
+  assert.deepEqual(hookCalls, ['beforeUpsert:route-audit', 'afterUpsert:route-audit']);
+
+  const listRes = await b.call('/api/coordination/recipes?scope=user');
+  assert.equal(listRes.status, 200);
+  assert.equal(
+    listRes.body.recipes.some((r: { id: string }) => r.id === 'route-audit'),
+    true,
+  );
+  const builtinList = await b.call('/api/coordination/recipes?scope=builtin');
+  assert.equal(builtinList.status, 400);
+
+  const builtinGet = await b.call('/api/coordination/recipes/council');
+  assert.equal(builtinGet.status, 200);
+  assert.equal(builtinGet.body.recipe.source, 'builtin');
+
+  const missing = await b.call('/api/coordination/recipes/no-such-route-recipe');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.error?.code, 'RECIPE_NOT_FOUND');
+
+  const reserved = await b.call('/api/coordination/recipes/council', {
+    method: 'PUT',
+    body: JSON.stringify({ ...recipeBody, name: 'Shadow' }),
+  });
+  assert.equal(reserved.status, 400);
+  assert.equal(reserved.body.error?.code, 'INVALID_BODY');
+
+  const delRes = await b.call('/api/coordination/recipes/route-audit?scope=user', { method: 'DELETE' });
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.body.removed, true);
+  assert.deepEqual(hookCalls, [
+    'beforeUpsert:route-audit',
+    'afterUpsert:route-audit',
+    'beforeUpsert:council',
+    'beforeRemove:route-audit',
+  ]);
+  const delAgain = await b.call('/api/coordination/recipes/route-audit?scope=user', { method: 'DELETE' });
+  assert.equal(delAgain.status, 404);
+  assert.equal(delAgain.body.error?.code, 'RECIPE_NOT_FOUND');
+
+  // Session run resolution: active run first, else latest; `/runs/:sessionId` alias.
+  const create1 = await b.call(
+    '/api/coordination/runs',
+    post({ cwd: dir, kind: 'workflow', originSessionId: 'ses_alias_lookup' }),
+  );
+  assert.equal(create1.status, 201, JSON.stringify(create1.body));
+  const root1 = create1.body.run.id as string;
+  const byActive = await b.call('/api/coordination/runs/ses_alias_lookup');
+  assert.equal(byActive.status, 200);
+  assert.equal(byActive.body.run?.id, root1);
+  const sessionRun = await b.call('/api/coordination/sessions/ses_alias_lookup/run');
+  assert.equal(sessionRun.status, 200);
+  assert.equal(sessionRun.body.rootId, root1);
+
+  const closed1 = await b.call(`/api/coordination/runs/${root1}/close`, post({ state: 'completed' }));
+  assert.equal(closed1.status, 200, JSON.stringify(closed1.body));
+  const latestClosed = await b.call('/api/coordination/runs/ses_alias_lookup');
+  assert.equal(latestClosed.status, 200);
+  assert.equal(latestClosed.body.run?.id, root1);
+});

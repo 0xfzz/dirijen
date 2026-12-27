@@ -24,7 +24,7 @@ export function SettingsHostProvider({
   children,
 }: {
   readonly value: SettingsHostValue;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   return <SettingsHostContext.Provider value={value}>{children}</SettingsHostContext.Provider>;
 }

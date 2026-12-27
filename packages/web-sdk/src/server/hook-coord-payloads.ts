@@ -4,7 +4,11 @@
  * Split out of `hook-specs.ts` to keep the hook registry compact; re-exported
  * through `hook-specs.ts` so public type imports stay unchanged.
  */
-import type { CoordParticipantDto, CoordWorkspaceDto } from '../contracts/coordination.ts';
+import type {
+  CoordinationRecipeDto,
+  CoordParticipantDto,
+  CoordWorkspaceDto,
+} from '../contracts/coordination.ts';
 
 export type CoordBeforeSpawnPayload = {
   input: Record<string, unknown>;
@@ -99,6 +103,31 @@ export type CoordBeforeCatalogRemovePayload = {
   cancel?: boolean;
   reason?: string;
 };
+export type CoordBeforeRecipeCompilePayload = {
+  sessionId?: string;
+  recipeId?: string;
+  references?: unknown[];
+  cwd?: string;
+  cancel?: boolean;
+  reason?: string;
+};
+export type CoordBeforeRecipeUpsertPayload = {
+  id: string;
+  body: Record<string, unknown>;
+  scope?: string;
+  cwd?: string;
+  cancel?: boolean;
+  reason?: string;
+};
+export type CoordAfterRecipeUpsertPayload = { recipe: CoordinationRecipeDto };
+export type CoordBeforeRecipeRemovePayload = {
+  id: string;
+  scope?: string;
+  cwd?: string;
+  cancel?: boolean;
+  reason?: string;
+};
+export type CoordAfterRecipeRemovePayload = { id: string; removed: boolean };
 export type AgentToolsBeforeExecutePayload = {
   pluginId: string;
   toolName: string;

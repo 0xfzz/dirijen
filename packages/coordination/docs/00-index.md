@@ -10,7 +10,7 @@ package overview and quick start, see [README.md](../README.md).
 | [01 — Architecture & primitives](./01-architecture-and-primitives.md) | `CoordService` composition, `P1`–`P10` contracts, `participant-fsm.ts` state machine, `runs.ts`, canonical journal events, `parent-wake.ts`, and `CoordHooksPort`. |
 | [02 — Broker & security](./02-broker-and-security.md) | P4 NDJSON wire framing, host discovery (`coord-host.json`, `coord.token`, `coord.sock`), 31 built-in `MethodRegistry` methods and scopes, P5 bearer leases, monotonic attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
 | [03 — Storage, catalog & workspaces](./03-storage-and-catalog.md) | SQLite `coord_*` schema (8 tables), `CoordStore` port, WAL/migrations/pruning, P9 catalog tier registry & live enrichment, and P6 git worktree leases & integration strategies. |
-| [04 — Recipes & testing](./04-recipes-and-testing.md) | `RecipePorts` boundary, all 6 reference recipes (`runOrchestrator`, `runCouncil`, `runWorkflow`, `runPairReview`, `runBlackboardSwarm`, `runMapReduce`), test suite & `fast-check` property invariants, and honest limitations. |
+| [04 — Recipes & testing](./04-recipes-and-testing.md) | `RecipePorts` boundary, the 4 built-in recipes (`runCouncil`, `runWorkflow`, `runPairReview`, `runMapReduce`), tier-aware custom recipe registry (`builtin < plugin < user < workspace`), test suite & `fast-check` property invariants, and honest limitations. |
 
 ## Source module map
 
@@ -45,7 +45,8 @@ All public symbols are re-exported from [`src/index.ts`](../src/index.ts) (packa
 | `src/service.ts` | Composition root | `createCoordService`, `coordDbPath`, `ensureCoordinatorParticipant`, `CoordService`, `CoordServiceOptions` |
 | `src/recipes/types.ts` | Recipe boundary | `RecipePorts` |
 | `src/recipes/run-context.ts` | Recipe deadlines/clock | `RECIPE_DEFAULT_TIMEOUTS`, `resolveRecipeDeadline`, `RecipeDeadline`, `RecipeDeadlineInput` |
-| `src/recipes/*.ts` | Reference recipes | `runOrchestrator`, `runCouncil`, `runWorkflow`, `runPairReview`, `runBlackboardSwarm`, `runMapReduce` |
+| `src/recipes/index.ts` | Built-in reference recipes | `runCouncil`, `runWorkflow`, `runPairReview`, `runMapReduce` |
+| `src/recipes/registry.ts` | Tier-aware custom recipe registry | `createRecipeRegistry`, `RecipeRegistry`, `RecipeProvider`, `CustomRecipeDefinition`, `RecipeUpsertSpec`, `RECIPE_RESERVED_IDS` |
 
 ## Dependencies
 

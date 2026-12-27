@@ -15,6 +15,7 @@ import type {
   CoordRunDto,
   CoordWorkspaceDto,
 } from '@dirijen/web-sdk/client';
+import { recipeRunViewExtensionPoint } from '@dirijen/web-sdk/client';
 import { TooltipProvider } from '@dirijen/web-sdk/ui';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
@@ -23,6 +24,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityView } from '../src/client/coordination/activity-view.tsx';
 import { coordinationErrorCopy } from '../src/client/coordination/coordination-target-errors.ts';
 import { InboxView } from '../src/client/coordination/inbox-view.tsx';
+import { derivePhaseLabel, deriveRunLabel } from '../src/client/coordination/lifecycle/model-core.ts';
 import { CoordMessageCard } from '../src/client/coordination/message-card.tsx';
 import { ParticipantDetail } from '../src/client/coordination/participant-detail.tsx';
 import { ParticipantTree } from '../src/client/coordination/participant-tree.tsx';
@@ -488,6 +490,19 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
     };
     const host = win.document.createElement('div');
     win.document.body.appendChild(host);
+    const disposeRunView = recipeRunViewExtensionPoint.contribute({
+      id: 'test-recipe-run-view',
+      pluginId: 'test-plugin',
+      layer: 'user',
+      priority: 10,
+      spec: {
+        id: 'test-recipe-run-view',
+        priority: 10,
+        supports: (ctx) => ctx.viewerKind === 'default',
+        render: () =>
+          React.createElement('div', { 'data-ui': 'custom-recipe-run-view' }, 'Custom recipe run view'),
+      },
+    });
     const rootReact = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
     try {
       await act(async () => {
@@ -511,6 +526,8 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
         await new Promise((resolve) => setTimeout(resolve, 30));
       });
       const text = host.textContent ?? '';
+      assert.ok(host.querySelector('[data-ui="recipe-run-view-slot"]'));
+      assert.match(host.innerHTML, /data-ui="custom-recipe-run-view"/);
       assert.ok(host.querySelector('[aria-label="Run (2)"]'), 'Run tab exposes participant count');
       assert.ok(host.querySelector('[aria-label="Inbox (1)"]'), 'Inbox tab exposes pending count');
       assert.match(text, /Run/);
@@ -545,6 +562,7 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
       });
       assert.match(host.textContent ?? '', /Agent spawned/);
     } finally {
+      disposeRunView();
       act(() => rootReact.unmount());
     }
   });
@@ -1044,4 +1062,55 @@ test('ActivityView follows newest events on mount and resolves state updater nam
       }
     }
   });
+});
+
+test('generic Crew recipe labels handle custom recipe ids and phases', () => {
+  const events = [
+    {
+      seq: 1,
+      type: 'recipe.security-audit.step',
+      rootId: 'p_root',
+      data: { phase: 'checks' },
+      ts: 1,
+    },
+  ];
+  assert.equal(derivePhaseLabel(events as never), 'checks');
+  const run = {
+    id: 'p_root',
+    originSessionId: 'ses_origin',
+    cwd: '/workspace/repo',
+    kind: 'security-audit',
+    title: null,
+    state: 'active',
+    deadlineAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    meta: { recipe: 'security-audit', recipePhases: ['scoping', 'checks', 'closed'] },
+  };
+  assert.equal(deriveRunLabel(run as never), 'Security audit');
+  assert.equal(deriveRunLabel({ ...run, kind: 'swarm' } as never), 'Agent swarm');
+  assert.equal(deriveRunLabel({ ...run, kind: 'custom_kind' } as never), 'Custom_kind');
+  assert.equal(deriveRunLabel({ ...run, kind: ' PAIR-REVIEW ' } as never), 'Pair Review');
+  assert.equal(deriveRunLabel(null), null);
+  const recipeEvent = (seq: number, type: string, data: Record<string, unknown> = {}) =>
+    ({ seq, type, rootId: 'p_root', data, ts: seq }) as never;
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.workflow.step', { phase: '  build  ' })]), 'build');
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.workflow.step', { wave: 4 })]), 'Wave 4');
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-step.done')]), 'Custom step done');
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.vote')]), 'Deliberating');
+  assert.equal(
+    derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.pass', { round: 2 })]),
+    'Custom plan pass 2',
+  );
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.started')]), 'Custom plan started');
+  assert.equal(derivePhaseLabel([recipeEvent(1, 'other.event')]), null);
+  const formatter = coordinationEventFormatterFor('recipe.security-audit.step');
+  assert.equal(
+    formatter.title({ type: 'recipe.security-audit.step', data: { phase: 'checks' } }),
+    'Security audit · checks',
+  );
+  assert.doesNotMatch(
+    formatter.title({ type: 'recipe.security-audit.step', data: {} }),
+    /Swarm|Orchestrator/,
+  );
 });

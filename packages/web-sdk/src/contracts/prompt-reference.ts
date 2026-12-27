@@ -307,7 +307,6 @@ export function sanitizeSpawnOptions(options?: AgentSpawnOptions): Partial<Agent
     ['autoSettle', options.autoSettle],
   ]);
 }
-
 /** Build an existing-session delegation target (`@agent:<label>`). */
 export function buildAgentSessionTargetReference(
   input: PromptReferenceInput,
@@ -333,7 +332,6 @@ export function buildAgentSessionTargetReference(
     ...(agentOptions !== undefined ? { agentOptions } : {}),
   };
 }
-
 /** Build a catalog-agent spawn target (`@spawn:<profileId>`). */
 export function buildAgentProfileTargetReference(
   input: PromptReferenceInput,
@@ -364,7 +362,6 @@ export function buildAgentProfileTargetReference(
     ...(agentOptions !== undefined ? { agentOptions } : {}),
   };
 }
-
 /** Single declarative table of core kinds; registry/parser/serializer/formatter all derive from it. */
 export const BUILTIN_PROMPT_REFERENCE_KINDS = [
   { kind: 'file', label: 'File', strategy: 'standard' },
@@ -374,8 +371,9 @@ export const BUILTIN_PROMPT_REFERENCE_KINDS = [
   { kind: 'session', label: 'Session', strategy: 'session' },
   { kind: 'agent-session', label: 'Agent session', strategy: 'agent-session' },
   { kind: 'agent-profile', label: 'Agent profile', strategy: 'agent-profile' },
+  { kind: 'plugin', label: 'Plugin', strategy: 'plugin' },
+  { kind: 'recipe', label: 'Recipe', strategy: 'recipe' },
 ] as const;
-
 export type BuiltinPromptReferenceKind = (typeof BUILTIN_PROMPT_REFERENCE_KINDS)[number];
 export type BuiltinPromptReferenceStrategy = BuiltinPromptReferenceKind['strategy'];
 
@@ -440,6 +438,8 @@ const BUILTIN_REFERENCE_BUILDERS: Readonly<Record<string, PromptReferenceBuilder
   'agent-profile': (input) => buildAgentProfileTargetReference(input),
   'agent-session': (input) => buildAgentSessionTargetReference(input),
   session: (input, label) => buildSessionPromptReference(input, label),
+  plugin: (input, label) => buildStandardPromptReference(input, 'plugin', label, false),
+  recipe: (input, label) => buildStandardPromptReference(input, 'recipe', label, false),
 };
 /**
  * Build a prompt reference for any kind. Core behavior comes from the built-in

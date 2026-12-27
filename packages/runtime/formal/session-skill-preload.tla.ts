@@ -3,30 +3,35 @@
  * (`createSkillPreloadTracker`: `prepare`, `reset`, `clear`,
  * `injectedDigests`, index-once-per-session tracking, trigger selection,
  * live-context recipe digest re-injection, `maxSkillsPerTurn`, MCP-unsupported
- * CLI fallback) together with the runtime compaction/close/delete/prepare
+ * CLI fallback) together with `packages/runtime/src/skills/registry.ts`
+ * (`buildIndexBlock` excludes `workspace`-tier recipes from the Turn 1
+ * `<dirijen_skills>` index) and the runtime compaction/close/delete/prepare
  * reset seams in `sessions.ts`/`turn.ts`. Direct import is blocked:
  * `skill-preload.ts` imports `@dirijen/platform` (which loads `node:crypto`
  * and the platform filesystem binding) that TLA-ts cannot load.
  *
- * State: session open/closed, injected index flag, injected builtin flags,
- * per-recipe injected context-digest tags, pre-turn snapshot for oracle
- * comparison, last prepare/compaction/close action inputs and results, tool
- * surface mode, and zero global/session-write counters.
- * Bounds: 13 prepare presets covering 3 phases (prompt/queued/steer), all 7
- * trigger presets, 3 live context presets, both MCP/CLI modes, and all four
- * max-skill caps (0..3); plus compaction success/failure, close, delete,
+ * State: session open/closed, injected index flag and visible index tiers,
+ * injected builtin flags, per-recipe injected context-digest tags, pre-turn
+ * snapshot for oracle comparison, last prepare/compaction/close action inputs
+ * and results, tool surface mode, and zero global/session-write counters.
+ * Bounds: 14 prepare presets covering 3 phases (prompt/queued/steer), all 8
+ * trigger presets (including parsed-block-only recipe mentions and delegation
+ * mentions with no default recipe), 3 live context presets, both MCP/CLI
+ * modes, all four max-skill caps (0..3), and builtin/plugin/user/workspace
+ * index tier presets; plus compaction success/failure, close, delete,
  * dispose, and open-fresh actions.
- * Properties: index is injected once per session/version and re-injected after
- * reset/compaction; selected full skills match an independent pre-state oracle
- * with dedupe and maxSkillsPerTurn cap; live recipe context changes re-inject
- * while identical context does not; tool surface reflects MCP vs CLI fallback;
+ * Properties: index is injected once per session/version, re-injected after
+ * reset/compaction, and never lists workspace-tier recipes; selected full
+ * skills match an independent pre-state oracle with dedupe and
+ * `maxSkillsPerTurn` cap; live recipe context changes re-inject while
+ * identical context does not; tool surface reflects MCP vs CLI fallback;
  * completed compaction resets tracking while failed compaction preserves it;
  * close/delete/dispose clear tracking; closed sessions skip injection; no
  * global config or persisted session writes occur.
  * Exclusions: real asset SHA-256/bytes, actual prompt text assembly, recall
  * trigger parsing details, Effect scheduling; direct tracker tests and
  * Layer-4 property tests cover the production implementation.
- * @covers packages/runtime/src/sessions/session/skill-preload.ts packages/runtime/src/sessions/sessions.ts packages/runtime/src/sessions/session/turn.ts
+ * @covers packages/runtime/src/sessions/session/skill-preload.ts packages/runtime/src/skills/registry.ts packages/runtime/src/sessions/sessions.ts packages/runtime/src/sessions/session/turn.ts
  */
 
 type Phase = 'prompt' | 'queued' | 'steer';
@@ -36,12 +41,14 @@ type Trigger =
   | 'coordinator_role'
   | 'mentions'
   | 'recipe_council'
+  | 'recipe_custom'
   | 'recall_tag'
   | 'all';
 type ContextMode = 'defaults' | 'run_1' | 'run_2';
 type McpMode = 'mcp' | 'cli';
 type Cap = 0 | 1 | 2 | 3;
-type SkillKey = 'agent' | 'recipe_orchestrator' | 'recipe_council' | 'recall';
+type SkillTier = 'builtin' | 'plugin' | 'user' | 'workspace';
+type SkillKey = 'agent' | 'recipe_council' | 'recipe_custom' | 'recall';
 type RecipeContext = ContextMode | 'none';
 type LastAction =
   | 'idle'
@@ -57,11 +64,12 @@ type PrepareCase =
   | 'prompt_plain'
   | 'queued_dispatch'
   | 'steer_coordinator_role'
-  | 'mentions_orchestrator'
+  | 'mentions_no_default'
   | 'recipe_council_mcp'
   | 'recipe_council_cli'
   | 'recipe_council_other_context'
-  | 'mentions_orchestrator_cli'
+  | 'recipe_custom_mcp'
+  | 'recipe_custom_cli'
   | 'recall_tag'
   | 'all_default_cap3'
   | 'all_run1_cap2'
@@ -72,8 +80,9 @@ let exists = true;
 let indexInjected = false;
 let injectedAgent = false;
 let injectedRecall = false;
-let injectedRecipeOrchestratorContext: RecipeContext = 'none';
 let injectedRecipeCouncilContext: RecipeContext = 'none';
+let injectedRecipeCustomContext: RecipeContext = 'none';
+let lastIndexTiers: readonly SkillTier[] = [];
 let lastAction: LastAction = 'idle';
 let lastTrigger: Trigger = 'plain';
 let lastContextMode: ContextMode = 'defaults';
@@ -87,19 +96,26 @@ let lastCompactionPreserved = true;
 let preIndexInjected = false;
 let preAgent = false;
 let preRecall = false;
-let preRecipeOrchestratorContext: RecipeContext = 'none';
 let preRecipeCouncilContext: RecipeContext = 'none';
+let preRecipeCustomContext: RecipeContext = 'none';
 let globalWrites: 0 = 0;
 let persistedSessionWrites: 0 = 0;
 
+/** Only explicit `<dirijen_recipe_mention>` blocks or bound runs select recipes. */
 const selectedFor = (trigger: Trigger): SkillKey[] => {
-  if (trigger === 'dispatch' || trigger === 'coordinator_role') return ['agent'];
-  if (trigger === 'mentions') return ['agent', 'recipe_orchestrator'];
+  if (trigger === 'dispatch' || trigger === 'coordinator_role' || trigger === 'mentions') {
+    return ['agent'];
+  }
   if (trigger === 'recipe_council') return ['recipe_council'];
+  if (trigger === 'recipe_custom') return ['recipe_custom'];
   if (trigger === 'recall_tag') return ['recall'];
-  if (trigger === 'all') return ['agent', 'recipe_orchestrator', 'recall'];
+  if (trigger === 'all') return ['agent', 'recipe_council', 'recall'];
   return [];
 };
+
+/** `buildIndexBlock` filters `asset.tier !== 'workspace'`. */
+const indexTiersFor = (available: readonly SkillTier[]): readonly SkillTier[] =>
+  available.filter((tier) => tier !== 'workspace');
 
 interface CaseInput {
   readonly phase: Phase;
@@ -107,11 +123,19 @@ interface CaseInput {
   readonly contextMode: ContextMode;
   readonly mcpMode: McpMode;
   readonly maxSkills: Cap;
+  readonly availableTiers: readonly SkillTier[];
 }
 
 const caseInput = (mode: PrepareCase): CaseInput => {
   if (mode === 'queued_dispatch') {
-    return { phase: 'queued', trigger: 'dispatch', contextMode: 'defaults', mcpMode: 'mcp', maxSkills: 3 };
+    return {
+      phase: 'queued',
+      trigger: 'dispatch',
+      contextMode: 'defaults',
+      mcpMode: 'mcp',
+      maxSkills: 3,
+      availableTiers: ['builtin', 'plugin'],
+    };
   }
   if (mode === 'steer_coordinator_role') {
     return {
@@ -120,10 +144,18 @@ const caseInput = (mode: PrepareCase): CaseInput => {
       contextMode: 'run_1',
       mcpMode: 'mcp',
       maxSkills: 3,
+      availableTiers: ['builtin', 'user'],
     };
   }
-  if (mode === 'mentions_orchestrator') {
-    return { phase: 'prompt', trigger: 'mentions', contextMode: 'run_1', mcpMode: 'mcp', maxSkills: 3 };
+  if (mode === 'mentions_no_default') {
+    return {
+      phase: 'prompt',
+      trigger: 'mentions',
+      contextMode: 'run_1',
+      mcpMode: 'mcp',
+      maxSkills: 3,
+      availableTiers: ['builtin', 'plugin', 'user'],
+    };
   }
   if (mode === 'recipe_council_mcp') {
     return {
@@ -132,10 +164,18 @@ const caseInput = (mode: PrepareCase): CaseInput => {
       contextMode: 'run_1',
       mcpMode: 'mcp',
       maxSkills: 3,
+      availableTiers: ['builtin', 'plugin', 'workspace'],
     };
   }
   if (mode === 'recipe_council_cli') {
-    return { phase: 'steer', trigger: 'recipe_council', contextMode: 'run_2', mcpMode: 'cli', maxSkills: 2 };
+    return {
+      phase: 'steer',
+      trigger: 'recipe_council',
+      contextMode: 'run_2',
+      mcpMode: 'cli',
+      maxSkills: 2,
+      availableTiers: ['builtin', 'user', 'workspace'],
+    };
   }
   if (mode === 'recipe_council_other_context') {
     return {
@@ -144,27 +184,87 @@ const caseInput = (mode: PrepareCase): CaseInput => {
       contextMode: 'run_2',
       mcpMode: 'mcp',
       maxSkills: 3,
+      availableTiers: ['builtin', 'workspace'],
     };
   }
-  if (mode === 'mentions_orchestrator_cli') {
-    return { phase: 'queued', trigger: 'mentions', contextMode: 'run_2', mcpMode: 'cli', maxSkills: 2 };
+  if (mode === 'recipe_custom_mcp') {
+    return {
+      phase: 'prompt',
+      trigger: 'recipe_custom',
+      contextMode: 'run_1',
+      mcpMode: 'mcp',
+      maxSkills: 3,
+      availableTiers: ['builtin', 'user', 'workspace'],
+    };
+  }
+  if (mode === 'recipe_custom_cli') {
+    return {
+      phase: 'queued',
+      trigger: 'recipe_custom',
+      contextMode: 'run_2',
+      mcpMode: 'cli',
+      maxSkills: 2,
+      availableTiers: ['builtin', 'plugin', 'workspace'],
+    };
   }
   if (mode === 'recall_tag') {
-    return { phase: 'prompt', trigger: 'recall_tag', contextMode: 'defaults', mcpMode: 'mcp', maxSkills: 3 };
+    return {
+      phase: 'prompt',
+      trigger: 'recall_tag',
+      contextMode: 'defaults',
+      mcpMode: 'mcp',
+      maxSkills: 3,
+      availableTiers: ['builtin'],
+    };
   }
   if (mode === 'all_default_cap3') {
-    return { phase: 'prompt', trigger: 'all', contextMode: 'defaults', mcpMode: 'mcp', maxSkills: 3 };
+    return {
+      phase: 'prompt',
+      trigger: 'all',
+      contextMode: 'defaults',
+      mcpMode: 'mcp',
+      maxSkills: 3,
+      availableTiers: ['builtin', 'plugin', 'user'],
+    };
   }
   if (mode === 'all_run1_cap2') {
-    return { phase: 'queued', trigger: 'all', contextMode: 'run_1', mcpMode: 'mcp', maxSkills: 2 };
+    return {
+      phase: 'queued',
+      trigger: 'all',
+      contextMode: 'run_1',
+      mcpMode: 'mcp',
+      maxSkills: 2,
+      availableTiers: ['builtin', 'user', 'workspace'],
+    };
   }
   if (mode === 'all_run1_cap1') {
-    return { phase: 'steer', trigger: 'all', contextMode: 'run_1', mcpMode: 'mcp', maxSkills: 1 };
+    return {
+      phase: 'steer',
+      trigger: 'all',
+      contextMode: 'run_1',
+      mcpMode: 'mcp',
+      maxSkills: 1,
+      availableTiers: ['builtin', 'workspace'],
+    };
   }
   if (mode === 'all_run2_cap0') {
-    return { phase: 'prompt', trigger: 'all', contextMode: 'run_2', mcpMode: 'mcp', maxSkills: 0 };
+    return {
+      phase: 'prompt',
+      trigger: 'all',
+      contextMode: 'run_2',
+      mcpMode: 'mcp',
+      maxSkills: 0,
+      availableTiers: ['builtin', 'plugin', 'workspace'],
+    };
   }
-  return { phase: 'prompt', trigger: 'plain', contextMode: 'defaults', mcpMode: 'mcp', maxSkills: 3 };
+  return {
+    phase: 'prompt',
+    trigger: 'plain',
+    contextMode: 'defaults',
+    mcpMode: 'mcp',
+    maxSkills: 3,
+    availableTiers: ['builtin'],
+  };
 };
 
 const sameSkillList = (left: SkillKey[], right: SkillKey[]): boolean => {
@@ -182,12 +282,20 @@ const containsSkill = (items: SkillKey[], wanted: SkillKey): boolean => {
   return false;
 };
 
+const containsTier = (items: readonly SkillTier[], wanted: SkillTier): boolean => {
+  for (const item of items) {
+    if (item === wanted) return true;
+  }
+  return false;
+};
+
 const clearTracking = () => {
   indexInjected = false;
   injectedAgent = false;
   injectedRecall = false;
-  injectedRecipeOrchestratorContext = 'none';
   injectedRecipeCouncilContext = 'none';
+  injectedRecipeCustomContext = 'none';
+  lastIndexTiers = [];
 };
 
 export const prepareCase = (mode: PrepareCase) => {
@@ -195,8 +303,8 @@ export const prepareCase = (mode: PrepareCase) => {
   preIndexInjected = indexInjected;
   preAgent = injectedAgent;
   preRecall = injectedRecall;
-  preRecipeOrchestratorContext = injectedRecipeOrchestratorContext;
   preRecipeCouncilContext = injectedRecipeCouncilContext;
+  preRecipeCustomContext = injectedRecipeCustomContext;
   lastTrigger = input.trigger;
   lastContextMode = input.contextMode;
   lastMcpMode = input.mcpMode;
@@ -209,15 +317,17 @@ export const prepareCase = (mode: PrepareCase) => {
     indexInjectedThisTurn = false;
     lastInjected = [];
     lastToolSurface = 'none';
+    lastIndexTiers = [];
     return;
   }
 
   indexInjectedThisTurn = !indexInjected;
   indexInjected = true;
+  lastIndexTiers = indexTiersFor(input.availableTiers);
   let agent = injectedAgent;
   let recall = injectedRecall;
-  let recipeOrchestrator = injectedRecipeOrchestratorContext;
   let recipeCouncil = injectedRecipeCouncilContext;
+  let recipeCustom = injectedRecipeCustomContext;
   let injected: SkillKey[] = [];
   for (const skill of selectedFor(input.trigger)) {
     if (injected.length >= input.maxSkills) break;
@@ -231,20 +341,20 @@ export const prepareCase = (mode: PrepareCase) => {
         recall = true;
         injected = [...injected, 'recall'];
       }
-    } else if (skill === 'recipe_orchestrator') {
-      if (recipeOrchestrator !== input.contextMode) {
-        recipeOrchestrator = input.contextMode;
-        injected = [...injected, 'recipe_orchestrator'];
+    } else if (skill === 'recipe_council') {
+      if (recipeCouncil !== input.contextMode) {
+        recipeCouncil = input.contextMode;
+        injected = [...injected, 'recipe_council'];
       }
-    } else if (recipeCouncil !== input.contextMode) {
-      recipeCouncil = input.contextMode;
-      injected = [...injected, 'recipe_council'];
+    } else if (recipeCustom !== input.contextMode) {
+      recipeCustom = input.contextMode;
+      injected = [...injected, 'recipe_custom'];
     }
   }
   injectedAgent = agent;
   injectedRecall = recall;
-  injectedRecipeOrchestratorContext = recipeOrchestrator;
   injectedRecipeCouncilContext = recipeCouncil;
+  injectedRecipeCustomContext = recipeCustom;
   lastAction = 'prepare';
   lastInjected = injected;
   lastToolSurface = input.mcpMode === 'cli' ? 'cli' : 'mcp';
@@ -254,14 +364,14 @@ export const compactionCompleted = () => {
   const beforeIndex = indexInjected;
   const beforeAgent = injectedAgent;
   const beforeRecall = injectedRecall;
-  const beforeOrchestrator = injectedRecipeOrchestratorContext;
   const beforeCouncil = injectedRecipeCouncilContext;
+  const beforeCustom = injectedRecipeCustomContext;
   lastCompactionPreserved =
     indexInjected === beforeIndex &&
     injectedAgent === beforeAgent &&
     injectedRecall === beforeRecall &&
-    injectedRecipeOrchestratorContext === beforeOrchestrator &&
-    injectedRecipeCouncilContext === beforeCouncil;
+    injectedRecipeCouncilContext === beforeCouncil &&
+    injectedRecipeCustomContext === beforeCustom;
   clearTracking();
   lastAction = 'compaction_completed';
   lastCompactionReset = true;
@@ -276,14 +386,14 @@ export const compactionFailed = () => {
   const beforeIndex = indexInjected;
   const beforeAgent = injectedAgent;
   const beforeRecall = injectedRecall;
-  const beforeOrchestrator = injectedRecipeOrchestratorContext;
   const beforeCouncil = injectedRecipeCouncilContext;
+  const beforeCustom = injectedRecipeCustomContext;
   lastCompactionPreserved =
     indexInjected === beforeIndex &&
     injectedAgent === beforeAgent &&
     injectedRecall === beforeRecall &&
-    injectedRecipeOrchestratorContext === beforeOrchestrator &&
-    injectedRecipeCouncilContext === beforeCouncil;
+    injectedRecipeCouncilContext === beforeCouncil &&
+    injectedRecipeCustomContext === beforeCustom;
   lastAction = 'compaction_failed';
   lastCompactionReset = false;
   indexInjectedThisTurn = false;
@@ -342,13 +452,13 @@ const expectedInjected = (
   maxSkills: Cap,
   agentBefore: boolean,
   recallBefore: boolean,
-  orchestratorBefore: RecipeContext,
   councilBefore: RecipeContext,
+  customBefore: RecipeContext,
 ): SkillKey[] => {
   let agent = agentBefore;
   let recall = recallBefore;
-  let orchestrator = orchestratorBefore;
   let council = councilBefore;
+  let custom = customBefore;
   let injected: SkillKey[] = [];
   for (const skill of selectedFor(trigger)) {
     if (injected.length >= maxSkills) break;
@@ -362,14 +472,14 @@ const expectedInjected = (
         recall = true;
         injected = [...injected, 'recall'];
       }
-    } else if (skill === 'recipe_orchestrator') {
-      if (orchestrator !== contextMode) {
-        orchestrator = contextMode;
-        injected = [...injected, 'recipe_orchestrator'];
+    } else if (skill === 'recipe_council') {
+      if (council !== contextMode) {
+        council = contextMode;
+        injected = [...injected, 'recipe_council'];
       }
-    } else if (council !== contextMode) {
-      council = contextMode;
-      injected = [...injected, 'recipe_council'];
+    } else if (custom !== contextMode) {
+      custom = contextMode;
+      injected = [...injected, 'recipe_custom'];
     }
   }
   return injected;
@@ -383,8 +493,8 @@ export const prepareInjectionMatchesOracle = () => {
     lastMaxSkills,
     preAgent,
     preRecall,
-    preRecipeOrchestratorContext,
     preRecipeCouncilContext,
+    preRecipeCustomContext,
   );
   return sameSkillList(lastInjected, expected);
 };
@@ -397,6 +507,8 @@ export const indexInjectedOnceAndReset = () => {
   return indexInjected && indexInjectedThisTurn === !preIndexInjected;
 };
 
+export const workspaceTierExcludedFromTurnOneIndex = () => !containsTier(lastIndexTiers, 'workspace');
+
 export const injectedUpdatesMatchState = () => {
   if (lastAction !== 'prepare') return true;
   const expected = expectedInjected(
@@ -405,22 +517,20 @@ export const injectedUpdatesMatchState = () => {
     lastMaxSkills,
     preAgent,
     preRecall,
-    preRecipeOrchestratorContext,
     preRecipeCouncilContext,
+    preRecipeCustomContext,
   );
   const expectedAgent = preAgent || containsSkill(expected, 'agent');
   const expectedRecall = preRecall || containsSkill(expected, 'recall');
-  const expectedOrchestrator = containsSkill(expected, 'recipe_orchestrator')
-    ? lastContextMode
-    : preRecipeOrchestratorContext;
   const expectedCouncil = containsSkill(expected, 'recipe_council')
     ? lastContextMode
     : preRecipeCouncilContext;
+  const expectedCustom = containsSkill(expected, 'recipe_custom') ? lastContextMode : preRecipeCustomContext;
   return (
     injectedAgent === expectedAgent &&
     injectedRecall === expectedRecall &&
-    injectedRecipeOrchestratorContext === expectedOrchestrator &&
-    injectedRecipeCouncilContext === expectedCouncil
+    injectedRecipeCouncilContext === expectedCouncil &&
+    injectedRecipeCustomContext === expectedCustom
   );
 };
 
@@ -429,27 +539,32 @@ export const maxSkillsPerTurnBound = () => {
   return lastInjected.length <= lastMaxSkills;
 };
 
+export const delegationMentionsInjectOnlyAgent = () => {
+  if (lastAction !== 'prepare' || lastTrigger !== 'mentions') return true;
+  return sameSkillList(lastInjected, ['agent']) || (preAgent && lastInjected.length === 0);
+};
+
 export const recipeContextReinjectsOnChange = () => {
   if (lastAction !== 'prepare') return true;
   const selected = selectedFor(lastTrigger);
-  const orchestratorSelected = selected.includes('recipe_orchestrator');
   const councilSelected = selected.includes('recipe_council');
-  const orchestratorChanged = orchestratorSelected && preRecipeOrchestratorContext !== lastContextMode;
+  const customSelected = selected.includes('recipe_custom');
   const councilChanged = councilSelected && preRecipeCouncilContext !== lastContextMode;
-  const orchestratorInjected = containsSkill(lastInjected, 'recipe_orchestrator');
+  const customChanged = customSelected && preRecipeCustomContext !== lastContextMode;
   const councilInjected = containsSkill(lastInjected, 'recipe_council');
-  if (orchestratorChanged && !orchestratorInjected && lastInjected.length !== lastMaxSkills) {
-    return false;
-  }
+  const customInjected = containsSkill(lastInjected, 'recipe_custom');
   if (councilChanged && !councilInjected && lastInjected.length !== lastMaxSkills) {
     return false;
   }
-  if (orchestratorInjected && injectedRecipeOrchestratorContext !== lastContextMode) return false;
-  if (councilInjected && injectedRecipeCouncilContext !== lastContextMode) return false;
-  if (!orchestratorChanged && preRecipeOrchestratorContext !== 'none' && orchestratorInjected) {
+  if (customChanged && !customInjected && lastInjected.length !== lastMaxSkills) {
     return false;
   }
+  if (councilInjected && injectedRecipeCouncilContext !== lastContextMode) return false;
+  if (customInjected && injectedRecipeCustomContext !== lastContextMode) return false;
   if (!councilChanged && preRecipeCouncilContext !== 'none' && councilInjected) {
+    return false;
+  }
+  if (!customChanged && preRecipeCustomContext !== 'none' && customInjected) {
     return false;
   }
   return true;
@@ -458,16 +573,21 @@ export const recipeContextReinjectsOnChange = () => {
 export const toolSurfaceReflectsMcpSupport = () => {
   if (lastAction !== 'prepare') return true;
   const hasRecipe =
-    containsSkill(lastInjected, 'recipe_orchestrator') || containsSkill(lastInjected, 'recipe_council');
+    containsSkill(lastInjected, 'recipe_council') || containsSkill(lastInjected, 'recipe_custom');
   if (!hasRecipe) return true;
   return lastToolSurface === (lastMcpMode === 'cli' ? 'cli' : 'mcp');
 };
 
 export const unsupportedMcpStillInjectsRecipeWithCliSurface = () => {
   if (lastAction !== 'prepare') return true;
-  if (lastMcpMode !== 'cli' || lastTrigger !== 'recipe_council' || lastMaxSkills === 0) return true;
-  if (preRecipeCouncilContext === lastContextMode) return true;
-  return containsSkill(lastInjected, 'recipe_council') && lastToolSurface === 'cli';
+  if (lastMcpMode !== 'cli' || lastMaxSkills === 0) return true;
+  const councilChanged = lastTrigger === 'recipe_council' && preRecipeCouncilContext !== lastContextMode;
+  const customChanged = lastTrigger === 'recipe_custom' && preRecipeCustomContext !== lastContextMode;
+  if (!councilChanged && !customChanged) return true;
+  return (
+    (containsSkill(lastInjected, 'recipe_council') || containsSkill(lastInjected, 'recipe_custom')) &&
+    lastToolSurface === 'cli'
+  );
 };
 
 export const completedCompactionResetsAndFailurePreserves = () => {
@@ -478,8 +598,8 @@ export const completedCompactionResetsAndFailurePreserves = () => {
       indexInjected === false &&
       injectedAgent === false &&
       injectedRecall === false &&
-      injectedRecipeOrchestratorContext === 'none' &&
-      injectedRecipeCouncilContext === 'none'
+      injectedRecipeCouncilContext === 'none' &&
+      injectedRecipeCustomContext === 'none'
     );
   }
   if (lastAction === 'compaction_failed') {
@@ -494,8 +614,8 @@ export const closureClearsTracking = () => {
       indexInjected === false &&
       injectedAgent === false &&
       injectedRecall === false &&
-      injectedRecipeOrchestratorContext === 'none' &&
-      injectedRecipeCouncilContext === 'none'
+      injectedRecipeCouncilContext === 'none' &&
+      injectedRecipeCustomContext === 'none'
     );
   }
   if (lastAction === 'open_fresh') {
@@ -504,8 +624,8 @@ export const closureClearsTracking = () => {
       indexInjected === false &&
       injectedAgent === false &&
       injectedRecall === false &&
-      injectedRecipeOrchestratorContext === 'none' &&
-      injectedRecipeCouncilContext === 'none'
+      injectedRecipeCouncilContext === 'none' &&
+      injectedRecipeCustomContext === 'none'
     );
   }
   return true;
@@ -520,8 +640,8 @@ export const closedSessionSkipsInjection = () => {
       indexInjected === false &&
       injectedAgent === false &&
       injectedRecall === false &&
-      injectedRecipeOrchestratorContext === 'none' &&
-      injectedRecipeCouncilContext === 'none'
+      injectedRecipeCouncilContext === 'none' &&
+      injectedRecipeCustomContext === 'none'
     );
   }
   return true;

@@ -244,12 +244,13 @@ const evaluate = (id: CaseId): boolean => {
       settingsSectionFrameMode('general') === 'overridable' &&
       settingsSectionFrameMode('plugin:custom') === 'overridable';
     return (
-      BUILTIN_SETTINGS_SECTIONS.length === 8 &&
-      BUILTIN_SETTINGS_SECTION_IDS.length === 8 &&
+      BUILTIN_SETTINGS_SECTIONS.length === 9 &&
+      BUILTIN_SETTINGS_SECTION_IDS.length === 9 &&
       BUILTIN_SETTINGS_SECTION_IDS[0] === 'general' &&
-      BUILTIN_SETTINGS_SECTION_IDS[7] === 'shortcuts' &&
+      BUILTIN_SETTINGS_SECTION_IDS[8] === 'shortcuts' &&
       !Object.keys(SETTINGS_SECTION_IDS).includes('tools') &&
       ids.has('coordination-catalog') &&
+      ids.has('coordination-recipes') &&
       frameContractOk
     );
   }

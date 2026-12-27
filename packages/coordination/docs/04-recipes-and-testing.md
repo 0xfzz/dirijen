@@ -36,16 +36,38 @@ export interface RecipePorts {
 A `CoordService` returned by `createCoordService()` already satisfies
 `RecipePorts` directly.
 
-## Reference recipes (`src/recipes/`)
+## Built-in recipes (`src/recipes/`)
+
+The reserved built-in ids are `council`, `workflow`, `pair-review`, and
+`map-reduce`; they are read-only and selected by explicit `@recipe:<id>`
+composer mentions (or the `+` menu), never by prose regex or a default
+delegation recipe.
 
 | Recipe | Primitives composed | Behavior |
 |---|---|---|
-| `runOrchestrator` | `runs`, `participants`, `journal`, `wait`, `mailbox`, `attention`, `workspace` / `integrateWorkspace` | Creates an `orchestrator` run, spawns tasks with idempotency keys and optional `dependsOnNames`, loops on `wait` (`interruptTypes: COORD_ASK_EVENT_TYPES`) dispatching `onQuestion` / `onEscalation` callbacks, optionally runs `dryRunStage` before integrating completed isolated worktrees, cancels active tasks on error, and closes the run. |
 | `runCouncil` | `runs`, `catalog`, `participants`, `mailbox`, `state`, `journal`, `wait` | Opens a `council` run and unique `channel:council-<id>`, picks distinct profiles via `excludeProfiles`, spawns peers with `autoSettle: 'explicit_only'`, runs `rounds` of parallel prompts waiting for turn completion, optionally records `council:round:<r>` snapshots in P10 Run Store, and cancels peers on exit when `settlePeersOnExit: true`. |
 | `runWorkflow` | `runs`, `participants`, `state`, `journal`, `wait` | Executes a DAG of `WorkflowStep`s (`dependsOn`, `stackOnStep`, `onFailure: 'stop' \| 'continue'`, implicit linear order if no step sets `dependsOn`), persists step records in `wf:<workflowId>:step:<stepId>` (or falls back to `recipe.workflow.step.completed` journal events) so re-running resumes completed steps automatically (`resumedSteps`). |
 | `runPairReview` | `runs`, `participants`, `workspace`, `integrateWorkspace`, `state`, `journal`, `wait` | Spawns `coder` in an `isolated` worktree and `reviewer` (with a different profile via `excludeProfiles`, `inspectParticipantIds: [coder.id]`, and a `readonly` worktree stacked on `coder`), reads `pair:verdict:round-<n>` from P10 Run Store, sends revision rounds up to `maxRounds`, and integrates on approval or discards otherwise. |
-| `runBlackboardSwarm` | `runs`, `state`, `participants`, `journal`, `wait` | Seeds tasks at `swarm:task:<id>`, spawns workers sharing `channel:swarm-board` instructing them to claim tasks lock-free with `expectedVersion: 0` on `swarm:claim:<taskId>` (moving on when encountering `VERSION_CONFLICT`), waits for all workers to settle, and returns final `claims`. |
 | `runMapReduce` | `runs`, `participants`, `journal`, `wait` | Spawns shard mappers writing to `mr:shard:<id>` in parallel, spawns a `reducer` declaratively with `dependsOn: mapperIds` and `onDepFailure: 'fail'` so P1 queues it automatically until every mapper settles, waits on the reducer, and closes the run. |
+
+### Tier-aware custom recipes (`src/recipes/registry.ts`)
+
+`createRecipeRegistry` loads folder-per-recipe bundles (`SKILL.md` + optional
+`recipe.json` sidecar + `references/*.md`) across four tiers with strict
+non-shadowing precedence `builtin < plugin < user < workspace`:
+
+| Tier | Location | Notes |
+|---|---|---|
+| `builtin` | Bundled `skills/dirijen-recipe-*` assets | Reserved ids, read-only (`RECIPE_RESERVED_IDS`). |
+| `plugin` | Registered `RecipeProvider` entries | Exposed via `ctx.recipes` on the server plugin context. |
+| `user` | `<stateDir>/recipes/<id>/` | Managed by Settings → Recipes or `/api/coordination/recipes?scope=user`. |
+| `workspace` | `<cwd>/<STATE_DIR_NAME>/recipes/<id>/` | Isolated per run cwd; excluded from Turn 1 `<dirijen_skills>` index, badged in UI, and untrusted `defaultMaxCostTier` capped below `frontier`. |
+
+At run start, `prepareRecipeRun` pins `recipePhases`, `recipeInitialPhase`,
+`recipeVersion`, `skillDigest`, and `viewerKind` into `coord_runs.meta` so
+mid-run recipe edits or deletes never break an in-flight run. Custom recipes
+never bypass catalog readiness, `maxCostTier`, worktree isolation, or spawn
+caps, and symlinks/path traversal and unknown `{{placeholders}}` are rejected.
 
 ### Writing a custom recipe
 
@@ -96,7 +118,8 @@ and `seed`.
 | `test/parent-wake.test.ts` | Debounced `<coordination_wakeup>` digests, `markObserved` suppression |
 | `test/participant-watch.test.ts` | P1 FSM, queue promotion, P7 timeouts, implicit settle, boot reconciliation |
 | `test/phase2-helpers.test.ts` | Agent env contract, keyed mutex, coordinator factory, recipe run-context clock/deadlines, injected fs/process/git ports |
-| `test/recipes.test.ts` | End-to-end tests for all 6 recipes over `RecipePorts` |
+| `test/recipe-registry.test.ts` | Tier precedence, reserved ids, symlink/traversal rejection, placeholder/sidecar caps, and `RecipeProvider` contributions |
+| `test/recipes.test.ts` | End-to-end tests for all 4 built-in recipes over `RecipePorts` |
 | `test/settlement-pipeline.test.ts` | Unified cancel/fail/timeout/report-failure settlement pipeline (asks, events, hooks, cascade, slot release, boot reconciliation) |
 | `test/store-hardening.test.ts` | Fresh-vs-migrated schema parity, typed corrupt-state decoding, and shared validation/param parsing |
 | `test/workspace.test.ts` | P6 worktree creation, dirty propagation, stacking, readonly, dry-run, merge/patch/cherry-pick/discard |

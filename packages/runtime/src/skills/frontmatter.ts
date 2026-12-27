@@ -70,3 +70,8 @@ export function isValidSkillFilePath(path: string): boolean {
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
   return path.endsWith('.md');
 }
+
+/** True when a recipe bundle-relative path is a permitted `references/<name>.md` file. */
+export function isValidRecipeReferencePath(path: string): boolean {
+  return path !== SKILL_FILE_NAME && isValidSkillFilePath(path);
+}

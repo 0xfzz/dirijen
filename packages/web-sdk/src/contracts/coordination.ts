@@ -5,6 +5,7 @@
  * `@dirijen/coordination` or `@dirijen/runtime` in browser bundles.
  */
 
+import type { RecipeSource } from './recipe-mentions.ts';
 import type { AutoSettleMode, CoordWorkspaceMode, CostTier } from './vocabularies.ts';
 
 export type CatalogCostTier = CostTier;
@@ -241,4 +242,95 @@ export interface CoordinationMatchInput {
   readonly preferredCostTier?: CatalogCostTier;
   readonly adapterId?: string;
   readonly excludeProfiles?: readonly string[];
+}
+
+export type RecipeScope = 'user' | 'workspace';
+
+export interface CoordinationRecipeReferenceDto {
+  readonly path: string;
+  readonly content: string;
+}
+
+export interface CoordinationRecipeDto {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly source: RecipeSource;
+  readonly version: string;
+  readonly phases: readonly string[];
+  readonly initialPhase: string;
+  readonly skillName: string;
+  readonly skillDigest: string;
+  readonly viewerKind: string;
+  readonly body: string;
+  readonly references: readonly CoordinationRecipeReferenceDto[];
+  readonly recipeData?: unknown;
+  readonly defaultMaxCostTier?: CatalogCostTier;
+  readonly editable: boolean;
+}
+
+export interface UpsertCoordinationRecipeRequest {
+  readonly name: string;
+  readonly description: string;
+  readonly body: string;
+  readonly phases: readonly string[];
+  readonly initialPhase?: string;
+  readonly version?: string;
+  readonly references?: readonly CoordinationRecipeReferenceDto[];
+  readonly recipeData?: unknown;
+  readonly viewerKind?: string;
+  readonly defaultMaxCostTier?: CatalogCostTier;
+  readonly scope?: RecipeScope;
+  readonly cwd?: string;
+}
+
+/** Portable recipe contribution a server plugin registers via `ctx.recipes`. */
+export interface PluginRecipeDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly body: string;
+  readonly phases?: readonly string[];
+  readonly initialPhase?: string;
+  readonly version?: string;
+  readonly references?: readonly CoordinationRecipeReferenceDto[];
+  readonly recipeData?: unknown;
+  readonly viewerKind?: string;
+  readonly defaultMaxCostTier?: CatalogCostTier;
+}
+
+export interface PluginRecipeProvider {
+  readonly id: string;
+  list(): readonly PluginRecipeDefinition[];
+}
+
+export interface PluginRecipesAccess {
+  registerProvider(provider: PluginRecipeProvider): () => void;
+  list(opts?: { readonly cwd?: string }): Promise<readonly CoordinationRecipeDto[]>;
+  get(id: string, opts?: { readonly cwd?: string }): Promise<CoordinationRecipeDto | null>;
+}
+
+export interface RecipeEditorFieldValue {
+  readonly name: string;
+  readonly description: string;
+  readonly body: string;
+  readonly phases: readonly string[];
+  readonly initialPhase: string;
+  readonly version: string;
+  readonly viewerKind: string;
+  readonly defaultMaxCostTier: CatalogCostTier;
+  readonly references: readonly CoordinationRecipeReferenceDto[];
+}
+
+export interface RecipeEditorContext {
+  readonly recipe: CoordinationRecipeDto | null;
+  readonly draft: RecipeEditorFieldValue;
+  readonly onChange: (patch: Partial<RecipeEditorFieldValue>) => void;
+}
+
+export interface RecipeRunViewContext {
+  readonly sessionId: string;
+  readonly run: CoordRunDto | null;
+  readonly snapshot: CoordinationRunSnapshot | null;
+  readonly viewerKind: string;
 }

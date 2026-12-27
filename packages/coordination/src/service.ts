@@ -1,5 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
-import type { SqlDatabase, SqlDriver } from '@dirijen/platform';
+import { type SqlDatabase, type SqlDriver, STATE_DIR_NAME } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
 import type { Clock } from 'effect';
 import { createAttentionBridge } from './attention.ts';
@@ -10,6 +10,7 @@ import { CatalogTierRegistry } from './catalog-tiers.ts';
 import { EventTypeRegistry } from './events.ts';
 import { newParticipantId } from './ids.ts';
 import type { CoordinationFsPort } from './io-ports.ts';
+import { defaultCoordinationFs } from './io-ports.ts';
 import { createJournal, type JournalService } from './journal.ts';
 import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import { createMailbox } from './mailbox.ts';
@@ -17,6 +18,9 @@ import { buildCoordMessageWakePrompt, createParentWake, type ParentWakeOptions }
 import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantService, type ParticipantService, type SessionActorLease } from './participant.ts';
 import { isRootCoordinator, isTerminalParticipantState } from './participant-fsm.ts';
+import type { RecipeGuidanceLookupForCwd } from './recipes/guidance.ts';
+import { type PreparedRecipeRun, prepareRecipeRunFlow } from './recipes/prepare-run.ts';
+import { createRecipeRegistry, type RecipeRegistry } from './recipes/registry.ts';
 import { createRunService } from './runs.ts';
 import { createStateStore, type StateStoreOptions } from './state-store.ts';
 import { type CoordStore, openCoordStore } from './store.ts';
@@ -38,6 +42,7 @@ import type { WatchLimits } from './watch/contracts.ts';
 import { createWatch, type WatchService } from './watch.ts';
 import { createWorkspaceService, type GitRunner, type WorkspaceConfig } from './workspace.ts';
 
+export type { PreparedRecipeRun } from './recipes/prepare-run.ts';
 export interface CoordService {
   readonly store: CoordStore;
   readonly runs: RunPort;
@@ -49,12 +54,23 @@ export interface CoordService {
   readonly eventTypes: EventTypeRegistry;
   readonly methods: MethodRegistry;
   readonly catalogTiers: CatalogTierRegistry;
+  readonly recipes: RecipeRegistry;
   readonly participants: ParticipantService;
   readonly watch: WatchService;
   readonly workspace: WorkspacePort;
   readonly attention: AttentionBridgePort;
   readonly hooks?: CoordHooksPort;
   markObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
+  /**
+   * Bind a coordination recipe to this session's run: promote an origin run in
+   * place, reuse a matching active recipe, roll over a closed/stale-idle run,
+   * or fail closed (`ACTIVE_RECIPE_RUN`) while live workers/asks exist.
+   */
+  prepareRecipeRun(
+    sessionId: string,
+    recipeId: string,
+    opts?: { readonly cwd?: string },
+  ): Promise<PreparedRecipeRun>;
   ensureOriginRun(input: {
     readonly sessionId: string;
     readonly cwd?: string;
@@ -90,7 +106,6 @@ export interface CoordService {
   setEndpointResolver(fn: () => string | undefined): void;
   close(): Promise<void>;
 }
-
 export interface CoordServiceOptions {
   readonly path?: string;
   readonly db?: SqlDatabase;
@@ -152,6 +167,12 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   const eventTypes = opts.eventTypes ?? new EventTypeRegistry();
   const methods = opts.methods ?? new MethodRegistry();
   const catalogTiers = opts.catalogTiers ?? new CatalogTierRegistry();
+  const recipes = createRecipeRegistry({
+    fs: opts.fs ?? defaultCoordinationFs,
+    stateDir: stateDir ?? resolve(opts.cwd ?? process.cwd(), STATE_DIR_NAME),
+    defaultCwd: opts.cwd ?? process.cwd(),
+  });
+  const recipeLookup: RecipeGuidanceLookupForCwd = (cwd) => recipes.asGuidanceLookup(cwd);
 
   const journal = createJournal({
     store,
@@ -171,6 +192,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     journal,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     ...(now !== undefined ? { now } : {}),
+    recipes: recipeLookup,
     ...(opts.stateLimits !== undefined ? { ...opts.stateLimits } : {}),
   });
   const runs = createRunService({
@@ -178,6 +200,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     journal,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     state,
+    recipes: recipeLookup,
     onCancelActiveRun: async (run, reason) => {
       const active = store
         .listParticipants({ rootId: run.id })
@@ -292,12 +315,29 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     eventTypes,
     methods,
     catalogTiers,
+    recipes,
     participants,
     watch,
     workspace,
     attention,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     markObserved: (participantId, eventSeqs) => parentWake.markObserved(participantId, eventSeqs),
+    prepareRecipeRun: (sessionId, recipeId, prepareOpts) =>
+      prepareRecipeRunFlow(
+        {
+          store,
+          runs,
+          participants,
+          recipes,
+          recipeLookup,
+          ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
+          ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+          ...(now !== undefined ? { now } : {}),
+        },
+        sessionId,
+        recipeId,
+        prepareOpts,
+      ),
     ensureOriginRun: (input) => participants.ensureOriginRun(input),
     sessionActorLease: (sessionId, actorOpts) =>
       participants.resolveSessionActor({

@@ -11,17 +11,22 @@
  * State: selected recipe id, tool surface, live context preset, render status
  * and safety flags, prior digest input token, selection case/result, and zero
  * disk-write counter.
- * Bounds: 6 recipes × 2 tool surfaces × 3 context presets for rendering; 13
- * selection cases covering context/meta/runKind/prompt-mention/forced
- * precedence; every action assigns bounded output flags.
+ * Bounds: 4 built-in recipes (`council`, `workflow`, `pair-review`,
+ * `map-reduce`) plus 1 dynamic custom recipe (`security-audit`) × 2 tool
+ * surfaces × 3 context presets for rendering; 16 selection cases covering
+ * context/meta/runKind/parsed recipe mention block/forced precedence, custom
+ * slugs, prose rejection, and no default for delegation mentions; every action
+ * assigns bounded output flags.
  * Properties: rendering resolves all checked placeholders, escapes live `<`/
  * `>`/`&` values, preserves frontmatter name/description byte-for-byte, renders
- * deterministic recipe-versioned output with `resources: 'dynamic'`, keeps
- * reference bodies lazy/out-of-band, produces a digest that is stable for the
- * same inputs and changes when recipe/surface/context changes, and performs no
- * disk writes; selection precedence matches the explicit expected table and
- * delegation mentions default to orchestrator; direct frontmatter/path helpers
- * preserve valid `SKILL.md`/`references/*.md` paths and reject traversal.
+ * deterministic recipe-versioned output with `resources: 'dynamic'` for both
+ * built-in and custom recipes, keeps reference bodies lazy/out-of-band,
+ * produces a digest that is stable for the same inputs and changes when
+ * recipe/surface/context changes, and performs no disk writes; selection
+ * precedence matches the explicit expected table (parsed `<dirijen_recipe_mention>`
+ * blocks and explicit context only; raw prose and delegation mentions never
+ * select a recipe); direct frontmatter/path helpers preserve valid
+ * `SKILL.md`/`references/*.md` paths and reject traversal.
  * Exclusions: actual SHA-256 hash implementation and byte-size accounting
  * (Layer-4 property tests and render unit tests), real file loading/sync,
  * MCP `skill://` parsing (modeled in skill-preload/tests).
@@ -29,26 +34,30 @@
  */
 import { isValidSkillFilePath, parseSkillFrontmatter } from '../src/skills/frontmatter.ts';
 
-type RecipeId = 'orchestrator' | 'council' | 'workflow' | 'pair-review' | 'swarm' | 'map-reduce';
+type BuiltinRecipeId = 'council' | 'workflow' | 'pair-review' | 'map-reduce';
+type RecipeId = BuiltinRecipeId | 'security-audit';
 type ToolSurface = 'mcp' | 'cli';
 type ContextCase = 'defaults' | 'live' | 'special';
 type SelectionCase =
   | 'none'
   | 'context_council'
-  | 'meta_swarm'
+  | 'meta_map_reduce'
   | 'meta_run_kind_workflow'
   | 'run_kind_workflow'
+  | 'block_recipe_mention_council'
+  | 'block_recipe_mention_custom'
   | 'prompt_name_pair_review'
   | 'prompt_attr_map_reduce'
-  | 'mentions_default_orchestrator'
-  | 'spawn_default_orchestrator'
-  | 'attach_default_orchestrator'
+  | 'mentions_no_default'
+  | 'spawn_no_default'
+  | 'attach_no_default'
+  | 'prose_workflow'
   | 'forced_pair_review'
-  | 'forced_swarm'
+  | 'forced_custom'
   | 'invalid_meta_workflow';
 type RenderStatus = 'idle' | 'ok' | 'fail';
 
-let recipe: RecipeId = 'orchestrator';
+let recipe: RecipeId = 'council';
 let surface: ToolSurface = 'mcp';
 let contextCase: ContextCase = 'defaults';
 let rendered = false;
@@ -234,8 +243,8 @@ export const renderCurrent = () => {
 };
 
 const selectModel = (input: SelectionCase): RecipeId | 'none' => {
-  if (input === 'context_council') return 'council';
-  if (input === 'meta_swarm') return 'swarm';
+  if (input === 'context_council' || input === 'block_recipe_mention_council') return 'council';
+  if (input === 'meta_map_reduce' || input === 'prompt_attr_map_reduce') return 'map-reduce';
   if (
     input === 'meta_run_kind_workflow' ||
     input === 'run_kind_workflow' ||
@@ -243,17 +252,8 @@ const selectModel = (input: SelectionCase): RecipeId | 'none' => {
   ) {
     return 'workflow';
   }
-  if (input === 'prompt_name_pair_review') return 'pair-review';
-  if (input === 'prompt_attr_map_reduce') return 'map-reduce';
-  if (
-    input === 'mentions_default_orchestrator' ||
-    input === 'spawn_default_orchestrator' ||
-    input === 'attach_default_orchestrator'
-  ) {
-    return 'orchestrator';
-  }
-  if (input === 'forced_pair_review') return 'pair-review';
-  if (input === 'forced_swarm') return 'swarm';
+  if (input === 'prompt_name_pair_review' || input === 'forced_pair_review') return 'pair-review';
+  if (input === 'block_recipe_mention_custom' || input === 'forced_custom') return 'security-audit';
   return 'none';
 };
 
@@ -261,16 +261,19 @@ const expectedSelection = (input: SelectionCase): RecipeId | 'none' => {
   const expectedByCase: Array<[SelectionCase, RecipeId | 'none']> = [
     ['none', 'none'],
     ['context_council', 'council'],
-    ['meta_swarm', 'swarm'],
+    ['meta_map_reduce', 'map-reduce'],
     ['meta_run_kind_workflow', 'workflow'],
     ['run_kind_workflow', 'workflow'],
+    ['block_recipe_mention_council', 'council'],
+    ['block_recipe_mention_custom', 'security-audit'],
     ['prompt_name_pair_review', 'pair-review'],
     ['prompt_attr_map_reduce', 'map-reduce'],
-    ['mentions_default_orchestrator', 'orchestrator'],
-    ['spawn_default_orchestrator', 'orchestrator'],
-    ['attach_default_orchestrator', 'orchestrator'],
+    ['mentions_no_default', 'none'],
+    ['spawn_no_default', 'none'],
+    ['attach_no_default', 'none'],
+    ['prose_workflow', 'none'],
     ['forced_pair_review', 'pair-review'],
-    ['forced_swarm', 'swarm'],
+    ['forced_custom', 'security-audit'],
     ['invalid_meta_workflow', 'workflow'],
   ];
   for (const entry of expectedByCase) {
@@ -310,6 +313,16 @@ export const digestTracksInputs = () =>
     digestChangesOnInputChange);
 
 export const noDiskWrites = () => diskWriteCount === 0;
+
+export const customRecipesRenderDynamically = () =>
+  recipe !== 'security-audit' ||
+  !rendered ||
+  (resourcesDynamic &&
+    renderStatus === 'ok' &&
+    frontmatterPreserved &&
+    digestStable &&
+    digestChangesOnInputChange &&
+    lastDigestRecipe === 'security-audit');
 
 export const selectionPrecedenceHolds = () =>
   selectionStatus !== 'fail' && selectedRecipe === expectedSelection(selectionCase);

@@ -21,10 +21,8 @@ import {
   type ParticipantPort,
   type RecipePorts,
   type RunPort,
-  runBlackboardSwarm,
   runCouncil,
   runMapReduce,
-  runOrchestrator,
   runPairReview,
   runWorkflow,
   type WaitInput,
@@ -83,7 +81,7 @@ function portsFrom(service: ReturnType<typeof createCoordService>): RecipePorts 
   };
 }
 
-test('recipes: orchestrator fan-out, council 3-peer multi-round, workflow resume, and pair-review', async () => {
+test('recipes: council 3-peer multi-round, workflow resume, and pair-review', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dirijen-recipes-'));
   const stateDir = join(dir, 'state');
   const repo = join(dir, 'repo');
@@ -143,19 +141,7 @@ test('recipes: orchestrator fan-out, council 3-peer multi-round, workflow resume
 
     const ports = portsFrom(service);
 
-    // 1. Orchestrator fan-out
-    const orch = await runOrchestrator(ports, {
-      cwd: repo,
-      tasks: [
-        { role: 'scout', match: { capabilities: ['explore'] }, brief: 'Find files' },
-        { role: 'coder', match: { capabilities: ['implement'] }, brief: 'Edit files' },
-      ],
-    });
-    assert.equal(orch.participants.length, 2);
-    assert.equal(orch.participants[0]?.costTier, 'economy');
-    assert.equal(orch.participants[1]?.costTier, 'standard');
-
-    // 2. Council (3 distinct profiles, multi-round)
+    // 1. Council (3 distinct profiles, multi-round)
     const council = await runCouncil(ports, {
       cwd: repo,
       topic: 'API design',
@@ -167,11 +153,11 @@ test('recipes: orchestrator fan-out, council 3-peer multi-round, workflow resume
     assert.deepEqual(new Set(council.peers.map((p) => p.profileId)).size, 3);
     assert.ok(council.peers.every((p) => p.state === 'waiting' && p.turnCount >= 3));
 
-    // 3. Workflow + journal resume
+    // 2. Workflow + journal resume
     const wf1 = await runWorkflow(ports, {
       cwd: repo,
       workflowId: 'wf_demo',
-      rootId: orch.rootId,
+      rootId: council.rootId,
       steps: [
         {
           id: 'step-1',
@@ -186,7 +172,7 @@ test('recipes: orchestrator fan-out, council 3-peer multi-round, workflow resume
     const wf2 = await runWorkflow(ports, {
       cwd: repo,
       workflowId: 'wf_demo',
-      rootId: orch.rootId,
+      rootId: council.rootId,
       steps: [
         {
           id: 'step-1',
@@ -380,95 +366,7 @@ test('workflow timeout cancels spawned participants and closes its run failed', 
   ]);
 });
 
-test('orchestrator cleanup continues cancelling and closes the run when a participant lookup rejects', async () => {
-  const runId = 'run_orch_cleanup' as ParticipantId;
-  const p1Id = 'p_orch_1' as ParticipantId;
-  const p2Id = 'p_orch_2' as ParticipantId;
-  const run = { id: runId, state: 'active' } as CoordRun;
-  const calls: string[] = [];
-  const states = new Map<ParticipantId, Participant['state']>([
-    [p1Id, 'running'],
-    [p2Id, 'running'],
-  ]);
-  const participant = (id: ParticipantId, name: string, state: Participant['state']): Participant =>
-    ({
-      id,
-      name,
-      address: `agent:${id}`,
-      rootId: runId,
-      parentId: runId,
-      depth: 1,
-      role: name,
-      sessionId: null,
-      adapterId: null,
-      model: null,
-      cwd: '/workspace',
-      state,
-      turnCount: 0,
-      createdAt: 0,
-      updatedAt: 0,
-    }) as Participant;
-
-  const ports = {
-    runs: {
-      create: async () => {
-        calls.push('run.create');
-        return run;
-      },
-      close: async (id: ParticipantId, state: CoordRun['state']) => {
-        calls.push(`run.close:${id}:${state}`);
-        return { ...run, state };
-      },
-    },
-    participants: {
-      spawn: async (input: { name?: string }) => {
-        const name = input.name ?? 'task';
-        calls.push(`spawn:${name}`);
-        return participant(name === 'a' ? p1Id : p2Id, name, 'running');
-      },
-      list: async () => [
-        participant(p1Id, 'a', states.get(p1Id) ?? 'running'),
-        participant(p2Id, 'b', states.get(p2Id) ?? 'running'),
-      ],
-      get: async (id: ParticipantId) => {
-        if (id === p1Id) throw new Error('lookup failed');
-        const state = states.get(id);
-        return state === undefined ? null : participant(id, 'b', state);
-      },
-      cancel: async (id: ParticipantId, reason?: string, opts?: { cascade?: boolean }) => {
-        calls.push(`cancel:${id}:${reason ?? ''}:${opts?.cascade === true}`);
-        states.set(id, 'cancelled');
-      },
-    },
-    journal: { head: async () => 0 },
-    wait: { wait: async () => ({ settled: false }) },
-    catalog: {},
-    mailbox: {},
-  } as unknown as RecipePorts;
-
-  await assert.rejects(
-    () =>
-      runOrchestrator(ports, {
-        cwd: '/workspace',
-        timeoutMs: 0,
-        tasks: [
-          { role: 'a', name: 'a', brief: 'A' },
-          { role: 'b', name: 'b', brief: 'B' },
-        ],
-      }),
-    /orchestrator timed out/,
-  );
-  assert.deepEqual(calls, [
-    'run.create',
-    'spawn:a',
-    'spawn:b',
-    `cancel:${p1Id}:orchestrator_aborted:true`,
-    `cancel:${p2Id}:orchestrator_aborted:true`,
-    `run.close:${runId}:failed`,
-  ]);
-});
-
-test('council, map-reduce, and swarm timeout cleanup cancels participants and closes the run failed', async () => {
+test('council and map-reduce timeout cleanup cancels participants and closes the run failed', async () => {
   const runId = 'run_recipe_timeout' as ParticipantId;
   const run = { id: runId, state: 'active' } as CoordRun;
   const participant = (id: string, role: string, state: Participant['state']): Participant =>
@@ -575,29 +473,6 @@ test('council, map-reduce, and swarm timeout cleanup cancels participants and cl
     'spawn:p_reducer_2',
     'cancel:p_mapper_1',
     'cancel:p_reducer_2',
-    'close:failed',
-  ]);
-
-  const swarm = makeRecorder();
-  await assert.rejects(
-    () =>
-      runBlackboardSwarm(
-        {
-          runs: swarm.runs,
-          participants: swarm.participants,
-          catalog: {},
-          mailbox: {},
-          journal: swarm.journal,
-          wait: {},
-        } as unknown as RecipePorts,
-        { cwd: '/workspace', tasks: [], workerCount: 1, capabilities: [], timeoutMs: 0 },
-      ),
-    /swarm timed out/,
-  );
-  assert.deepEqual(swarm.calls, [
-    'create',
-    'spawn:p_swarm-worker_1',
-    'cancel:p_swarm-worker_1',
     'close:failed',
   ]);
 });
@@ -902,19 +777,6 @@ test('ask-aware recipe waits fail fast with cleanup on unanswered questions in e
       }),
   });
   cases.push({
-    name: 'swarm',
-    recipe: 'swarm',
-    reason: 'swarm_aborted',
-    run: async (ports) =>
-      runBlackboardSwarm(ports, {
-        cwd: '/workspace',
-        tasks: [],
-        workerCount: 1,
-        capabilities: [],
-        timeoutMs: 10_000,
-      }),
-  });
-  cases.push({
     name: 'map-reduce',
     recipe: 'map-reduce',
     reason: 'map-reduce_aborted',
@@ -1216,18 +1078,6 @@ test('recipe runs propagate resolved deadlines and close owned runs on every exi
         }),
     },
     {
-      kind: 'swarm',
-      invoke: (ports) =>
-        runBlackboardSwarm(ports, {
-          cwd: '/workspace',
-          tasks: [],
-          workerCount: 0,
-          capabilities: [],
-          timeoutMs: 100,
-          now,
-        }),
-    },
-    {
       kind: 'map-reduce',
       invoke: (ports) =>
         runMapReduce(ports, {
@@ -1249,10 +1099,6 @@ test('recipe runs propagate resolved deadlines and close owned runs on every exi
           timeoutMs: 100,
           now,
         }),
-    },
-    {
-      kind: 'orchestrator',
-      invoke: (ports) => runOrchestrator(ports, { cwd: '/workspace', tasks: [], timeoutMs: 100, now }),
     },
   ];
 
@@ -1330,11 +1176,33 @@ test('ask-aware recipe waits resolve escalation callbacks through the attention 
   const runId = 'run_sw_esc' as ParticipantId;
   const workerId = 'p_sw_esc' as ParticipantId;
   const escalation = makeAskMessage('msg_e', 'escalation');
-  let worker = makeTestParticipant(workerId, runId, 'swarm-worker', 'running', { name: 'swarm-1' });
+  let worker = makeTestParticipant(workerId, runId, 'council-peer-1', 'running', {
+    name: 'peer-1',
+  });
   const resolved: Array<{ readonly id: string; readonly type: string }> = [];
   let waitCalls = 0;
   const port: RecipePorts = {
     ...stub.ports,
+    catalog: {
+      ...stub.ports.catalog,
+      recommend: async () => ({
+        id: 'profile-1',
+        title: 'Profile',
+        adapterId: 'a1',
+        model: 'm1',
+        costTier: 'standard',
+        capabilities: [],
+        goodFor: 'test',
+        priority: 1,
+        enabled: true,
+        source: 'db',
+        updatedAt: 1,
+        adapterInstalled: true,
+        adapterAuthenticated: true,
+        modelStatus: 'verified',
+        ready: true,
+      }),
+    },
     runs: {
       ...stub.ports.runs,
       create: async (input) => {
@@ -1398,15 +1266,16 @@ test('ask-aware recipe waits resolve escalation callbacks through the attention 
       },
     },
   };
-  const result = await runBlackboardSwarm(port, {
+  const result = await runCouncil(port, {
     cwd: '/workspace',
-    tasks: [],
-    workerCount: 1,
+    topic: 'escalation',
     capabilities: [],
+    peerCount: 1,
+    rounds: 1,
     timeoutMs: 10_000,
     onEscalation: async () => ({ type: 'selected', optionId: 'allow' }),
   });
-  assert.equal(result.workers.length, 1);
+  assert.equal(result.peers.length, 1);
   assert.deepEqual(resolved, [{ id: escalation.id, type: 'selected' }]);
   assert.equal(stub.waits.length, 2);
   assert.equal(stub.waits[0]?.interruptTypes?.join(','), 'message.question,attention.escalated');

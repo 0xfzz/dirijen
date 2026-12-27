@@ -6,14 +6,12 @@ This directory is the canonical source for **built-in Dirijen app skills** — t
 |---|---|
 | [`dirijen-agent`](dirijen-agent/SKILL.md) | Teaches agents to coordinate using Dirijen's MCP `agent_*` tools and recipe skills |
 | [`dirijen-recall`](dirijen-recall/SKILL.md) | Teaches agents to search and inspect prior sessions on demand with the VCC workflow |
-| `dirijen-recipe-orchestrator` | Orchestrator recipe (catalog-first spawn, fan-out, integrate, close) |
 | `dirijen-recipe-council` | Multi-round council recipe |
 | `dirijen-recipe-workflow` | Workflow/DAG recipe |
 | `dirijen-recipe-pair-review` | Pair-review recipe |
-| `dirijen-recipe-swarm` | Blackboard swarm recipe |
 | `dirijen-recipe-map-reduce` | Map-reduce recipe |
 
-Recipe skills use flat Agent Skills folders (`skills/dirijen-recipe-<name>/SKILL.md` + `references/*.md`) with `{{placeholder}}` tokens rendered at runtime from live run/role/tool-surface context. They are never copied into harness config or skill directories: sessions receive a compact index on first prompt, full bodies on triggers, and MCP Skills resources/guide tools on demand.
+Recipe skills use flat Agent Skills folders (`skills/dirijen-recipe-<name>/SKILL.md` + `references/*.md`) with `{{placeholder}}` tokens rendered at runtime from live run/role/tool-surface context. They are never copied into harness config or skill directories: sessions receive a compact `<dirijen_skills>` index on first prompt, full bodies on explicit `@recipe:<id>` mentions or bound run context, and MCP Skills resources/guide tools on demand. Custom recipes live in `user`/`workspace` tiers (`builtin < plugin < user < workspace`) and are discovered via `agent_guide({ section: 'recipe' })`; `workspace` recipes are excluded from the Turn 1 index.
 
 > **Do not put repository maintainer skills here.** Maintainer workflows (`dirijen-plan`, `dirijen-execute`, `dirijen-frontend`) live in `.agents/skills/` and are never bundled into `@dirijen/cli` or `@dirijen/runtime`.
 

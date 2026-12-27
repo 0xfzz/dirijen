@@ -6,10 +6,11 @@
 > lifecycle watching, attention bridging, an agent catalog, and a CAS blackboard
 > — sitting directly above `@dirijen/protocol` and `@dirijen/platform`.
 
-High-level orchestration patterns (**orchestrator**, **council**, **workflow**,
-**pair-review**, **blackboard swarm**, **map-reduce**) are small recipes
-in [`src/recipes/`](./src/recipes) composed strictly from the public primitive
-ports — not monolithic engines.
+High-level coordination patterns (**council**, **workflow**, **pair-review**,
+**map-reduce**) are small built-in recipes in [`src/recipes/`](./src/recipes)
+composed strictly from the public primitive ports — not monolithic engines.
+Explicit `@recipe:<id>` mentions also load custom `user`/`workspace` recipes
+through the tier-aware `RecipeRegistry` (`builtin < plugin < user < workspace`).
 
 ```mermaid
 flowchart TD
@@ -43,7 +44,7 @@ flowchart TD
 | **P9 Agent Catalog** | [`src/catalog.ts`](./src/catalog.ts), [`src/catalog-tiers.ts`](./src/catalog-tiers.ts) | Declarative `CatalogTierRegistry` seeded with `db < user < workspace` tiers (plugin-addable file tiers are data-only) for `(adapterId, model)` profiles with trusted-tier cost anti-downgrade protection, live adapter/model enrichment, and `CostTier` guardrails. |
 | **P10 Run Store** | [`src/state-store.ts`](./src/state-store.ts) | Root-scoped durable JSON blackboard (`coord_state`) with monotonic version numbers, optimistic CAS (`expectedVersion`), configurable size/count caps (default key 256, value 256 KiB, entries 1000), and `state.updated` / `state.deleted` events. |
 | **Runs & Wakeups** | [`src/runs.ts`](./src/runs.ts), [`src/parent-wake.ts`](./src/parent-wake.ts), [`src/recipes/guidance.ts`](./src/recipes/guidance.ts) | Explicit `coord_runs` envelopes isolating executions by `rootId` with deadlines. Recipe guardrails validate recipe id/version/phases/meta arguments, persist canonical `recipe:<runId>:meta`, and return actionable `nextStep`/`requiredTool`/`skillUri` errors while existing caps/catalog/CAS/worktrees/deadlines stay enforced. Debounced structured wakeup digests (`<coordination_wakeup>`) cover pending asks and settlements with configurable debounce, summary, observed-window, and buffer caps. |
-| **Recipes** | [`src/recipes/`](./src/recipes) | `runOrchestrator`, `runCouncil`, `runWorkflow`, `runPairReview`, `runBlackboardSwarm`, and `runMapReduce`, composed solely over `RecipePorts`. Default deadlines come from `@dirijen/platform/timeouts` (`DEFAULT_RECIPE_TIMEOUTS`); every recipe accepts `timeoutMs`, an absolute `deadlineAt`, and an injected `now` clock. |
+| **Recipes** | [`src/recipes/`](./src/recipes) | `runCouncil`, `runWorkflow`, `runPairReview`, and `runMapReduce`, composed solely over `RecipePorts`, plus `createRecipeRegistry` for folder-per-recipe custom recipes (`SKILL.md` + optional `recipe.json`). Default deadlines come from `@dirijen/platform/timeouts` (`DEFAULT_RECIPE_TIMEOUTS`); every recipe accepts `timeoutMs`, an absolute `deadlineAt`, and an injected `now` clock. |
 
 ## Quick start
 
@@ -208,7 +209,7 @@ cursor/barrier replay & abort safety, and mailbox CAS first-answer-wins behavior
 | [01 — Architecture & primitives](./docs/01-architecture-and-primitives.md) | `CoordService` wiring, `P1`–`P10` contracts, `participant-fsm.ts` state diagram, `runs.ts`, `events.ts`, `parent-wake.ts`, and `CoordHooksPort`. |
 | [02 — Broker & security](./docs/02-broker-and-security.md) | P4 NDJSON wire protocol, host discovery files, 31 built-in `MethodRegistry` methods and scopes, P5 bearer leases, attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
 | [03 — Storage, catalog & workspaces](./docs/03-storage-and-catalog.md) | SQLite `coord_*` schema (8 tables), `CoordStore` port, P9 catalog tier registry & live enrichment, and P6 git worktree lifecycle and integration strategies. |
-| [04 — Recipes & testing](./docs/04-recipes-and-testing.md) | `RecipePorts` boundary, all 6 reference recipes, custom recipe guidance, test suite & `fast-check` invariants, and honest limitations. |
+| [04 — Recipes & testing](./docs/04-recipes-and-testing.md) | `RecipePorts` boundary, 4 built-in recipes, tier-aware custom recipe registry & guardrails, test suite & `fast-check` invariants, and honest limitations. |
 
 ## Related packages
 

@@ -26,7 +26,6 @@ import {
   readCoordHostDescriptor,
   readCoordHostLockOwner,
   readCoordToken,
-  runBlackboardSwarm,
   runMapReduce,
   runPairReview,
   runWorkflow,
@@ -810,14 +809,6 @@ test('primitives: Run isolation, idempotency, P10 Run Store CAS, shared channels
       ],
     });
     assert.deepEqual([...dagResumed.resumedSteps].sort(), ['fetch-a', 'fetch-b', 'join']);
-
-    const swarm = await runBlackboardSwarm(ports, {
-      cwd: repo,
-      tasks: [{ id: 't1', description: 'Check A' }],
-      workerCount: 2,
-      capabilities: ['implement'],
-    });
-    assert.equal(swarm.workers.length, 2);
 
     const mr = await runMapReduce(ports, {
       cwd: repo,

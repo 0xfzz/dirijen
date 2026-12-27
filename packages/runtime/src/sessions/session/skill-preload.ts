@@ -11,7 +11,6 @@
 import { sha256Hex } from '@dirijen/platform';
 import type { FileSystem, PromptOpts, Session } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
-import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/protocol/prompt-block';
 import { createSkillAssetLoader, type SkillAssetLoader } from '../../skills/assets.ts';
 import { recipeSkillName } from '../../skills/constants.ts';
 import { createSkillRegistry, type SkillRegistry, type SkillSummary } from '../../skills/registry.ts';
@@ -25,14 +24,6 @@ export interface SkillPreloadInput {
   readonly recallInjected?: boolean;
 }
 
-export interface ActivePluginPreloadEntry {
-  readonly id: string;
-  readonly displayName?: string;
-  readonly summary?: string;
-  readonly tools: readonly string[];
-  readonly stateScopes?: readonly string[];
-}
-
 export interface SessionSkillPreloadSurface {
   /** Optional asset loader override; defaults to the runtime canonical bundle. */
   readonly loader?: SkillAssetLoader;
@@ -40,10 +31,6 @@ export interface SessionSkillPreloadSurface {
   readonly context?: SkillRenderContext;
   /** Per-prompt live context resolver (host can read coordination state). */
   readonly contextFor?: (input: SkillPreloadInput) => SkillRenderContext | undefined;
-  /** Optional live snapshot of active plugins holding `agent:tools` capability. */
-  readonly activePlugins?: () =>
-    | Promise<readonly ActivePluginPreloadEntry[]>
-    | readonly ActivePluginPreloadEntry[];
   /** Explicitly forced skill names (coordinator/participant/recall). */
   readonly forceSkills?: readonly string[];
   /** Whether this harness can consume MCP tools (renders fallback guidance). */
@@ -59,7 +46,6 @@ export interface SkillPreloadResult {
   readonly context?: string;
   readonly injected: readonly string[];
   readonly indexInjected: boolean;
-  readonly pluginsIndexInjected?: boolean;
   readonly digests: Readonly<Record<string, string>>;
 }
 
@@ -75,68 +61,7 @@ export interface SkillPreloadTracker {
 
 interface SessionTrackState {
   indexDigest?: string;
-  pluginsDigest?: string | undefined;
   readonly injected: Map<string, string>;
-}
-
-const MAX_PRELOAD_PLUGINS = 12;
-const MAX_PRELOAD_TOOLS = 12;
-const MAX_PRELOAD_SUMMARY_CHARS = 140;
-
-function sanitizeInline(raw: string, maxChars?: number): string {
-  const clean = raw
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  if (maxChars === undefined || clean.length <= maxChars) return clean;
-  return `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
-}
-
-/** Build a compact trusted `<dirijen_plugins>` block for active `agent:tools` plugins. */
-export function buildActivePluginsBlock(
-  plugins: readonly ActivePluginPreloadEntry[],
-  mcpAvailable = true,
-): string | null {
-  const valid: ActivePluginPreloadEntry[] = [];
-  const seen = new Set<string>();
-  for (const entry of plugins) {
-    const id = sanitizeInline(entry.id, 64);
-    if (id === '' || seen.has(id)) continue;
-    seen.add(id);
-    valid.push({ ...entry, id });
-  }
-  if (valid.length === 0) return null;
-  const shown = valid.slice(0, MAX_PRELOAD_PLUGINS);
-  const overflow = valid.length - shown.length;
-  const note = mcpAvailable
-    ? 'Active host plugins holding the `agent:tools` capability. Call `plugin_guide({ plugin })` ' +
-      'for tool schemas/instructions and `plugin_execute({ plugin, tool, args })` to invoke a tool.' +
-      (overflow > 0 ? ` (+${overflow} more active plugins; call plugin_guide({}) to list all.)` : '')
-    : 'Active host plugins holding the `agent:tools` capability (MCP tools are unavailable on this harness).';
-  const block = createDirijenBlockPrompt('dirijen_plugins', { note });
-  for (const plugin of shown) {
-    const tools = plugin.tools.map((name) => sanitizeInline(name, 64)).filter((name) => name !== '');
-    const shownTools = tools.slice(0, MAX_PRELOAD_TOOLS);
-    const toolOverflow = tools.length - shownTools.length;
-    const toolsAttr =
-      toolOverflow > 0 ? `${shownTools.join(', ')}, +${toolOverflow} more` : shownTools.join(', ');
-    const scopes = (plugin.stateScopes ?? [])
-      .map((scope) => sanitizeInline(scope, 32))
-      .filter((scope) => scope !== '');
-    const displayName = plugin.displayName !== undefined ? sanitizeInline(plugin.displayName, 64) : undefined;
-    const summary =
-      plugin.summary !== undefined ? sanitizeInline(plugin.summary, MAX_PRELOAD_SUMMARY_CHARS) : '';
-    createDirijenCustomBlock(block, 'plugin', {
-      attributes: {
-        id: plugin.id,
-        ...(displayName !== undefined && displayName !== '' ? { displayName } : {}),
-        ...(toolsAttr !== '' ? { tools: toolsAttr } : {}),
-        ...(scopes.length > 0 ? { stateScopes: scopes.join(', ') } : {}),
-      },
-      ...(summary !== '' ? { body: summary } : {}),
-    });
-  }
-  return block.render();
 }
 
 export interface SkillPreloadTrackerOptions {
@@ -161,6 +86,7 @@ function isCoordinationTriggered(
 ): boolean {
   if (force.includes('dirijen-agent')) return true;
   if (text.includes('<dirijen_coordination_mentions')) return true;
+  if (/(?:^|\s)@(?:spawn|agent|attach):/.test(text)) return true;
   if (/^\[Dirijen Agent\]/m.test(text)) return true;
   if (context.role === 'coordinator') return true;
   if (requestedSkillNames(text).includes('dirijen-agent')) return true;
@@ -300,28 +226,6 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
         throw new DirijenError('INVALID_STATE', `failed to build skill index: ${errorMessage(error)}`);
       }
 
-      // 1b. Compact active-plugin index (only when >=1 plugin holds `agent:tools`; re-injects on change).
-      let pluginsIndexInjected = false;
-      if (surface.activePlugins !== undefined) {
-        let activeEntries: readonly ActivePluginPreloadEntry[] = [];
-        try {
-          activeEntries = await surface.activePlugins();
-        } catch {
-          activeEntries = [];
-        }
-        const pluginsBlock = buildActivePluginsBlock(activeEntries, surface.mcpAvailable !== false);
-        if (pluginsBlock !== null) {
-          const pluginsDigest = sha256Hex(pluginsBlock);
-          if (state.pluginsDigest !== pluginsDigest) {
-            blocks.push(pluginsBlock);
-            state.pluginsDigest = pluginsDigest;
-            pluginsIndexInjected = true;
-          }
-        } else {
-          state.pluginsDigest = undefined;
-        }
-      }
-
       // 2. Trigger-selected full skill bodies (deduped, bounded per turn).
       const maxSkills = Math.max(0, Math.floor(surface.maxSkillsPerTurn ?? MAX_SKILLS_PER_TURN_DEFAULT));
       const appended = await appendSkillBodies(
@@ -333,18 +237,12 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
       );
       blocks.push(...appended.blocks);
       if (blocks.length === 0) {
-        return {
-          injected: [],
-          indexInjected: false,
-          ...(pluginsIndexInjected ? { pluginsIndexInjected } : {}),
-          digests: {},
-        };
+        return { injected: [], indexInjected: false, digests: {} };
       }
       return {
         context: blocks.join('\n\n'),
         injected: appended.injected,
         indexInjected,
-        ...(pluginsIndexInjected ? { pluginsIndexInjected } : {}),
         digests: appended.digests,
       };
     },

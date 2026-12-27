@@ -67,23 +67,24 @@ function hasGuidanceFields(error: unknown): boolean {
 const evaluate = (id: CaseId): boolean => {
   if (id === 'all_recipes_initialized') {
     for (const recipeId of RECIPE_GUIDANCE_IDS) {
+      const spec = RECIPE_GUIDANCE[recipeId];
+      if (spec === undefined) return false;
       const prepared = prepareRecipeRunMeta(recipeId, { recipe: recipeId, recipeVersion: '1' });
       if (prepared === undefined) return false;
       if (prepared.recipeId !== recipeId) return false;
       if (prepared.meta['recipe'] !== recipeId) return false;
       if (prepared.meta['recipeVersion'] !== '1') return false;
       if (prepared.stateMeta['version'] !== '1') return false;
-      if (prepared.stateMeta['phase'] !== RECIPE_GUIDANCE[recipeId].initialPhase) return false;
-      if (prepared.meta['skillDigest'] !== RECIPE_GUIDANCE[recipeId].skillDigest) return false;
+      if (prepared.stateMeta['phase'] !== spec.initialPhase) return false;
+      if (prepared.meta['skillDigest'] !== spec.skillDigest) return false;
       if (recipeGuidanceDigest(recipeId).length !== 64) return false;
-      if (RECIPE_GUIDANCE[recipeId].skillUri !== `skill://dirijen/dirijen-recipe-${recipeId}/SKILL.md`)
-        return false;
+      if (spec.skillUri !== `skill://dirijen/dirijen-recipe-${recipeId}/SKILL.md`) return false;
     }
     return prepareRecipeRunMeta('origin', { source: 'chat' }) === undefined;
   }
   if (id === 'unknown_recipe_rejected') {
     try {
-      prepareRecipeRunMeta('orchestrator', { recipe: 'unknown-recipe' });
+      prepareRecipeRunMeta('council', { recipe: 'unknown-recipe' });
       return false;
     } catch (error) {
       return hasGuidanceFields(error);
@@ -91,7 +92,7 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'kind_meta_conflict_rejected') {
     try {
-      prepareRecipeRunMeta('orchestrator', { recipe: 'council' });
+      prepareRecipeRunMeta('council', { recipe: 'workflow' });
       return false;
     } catch (error) {
       return hasGuidanceFields(error);
@@ -99,7 +100,7 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'unsupported_version_rejected') {
     try {
-      prepareRecipeRunMeta('orchestrator', { recipe: 'orchestrator', recipeVersion: '99' });
+      prepareRecipeRunMeta('council', { recipe: 'council', recipeVersion: '99' });
       return false;
     } catch (error) {
       return hasGuidanceFields(error);
@@ -107,7 +108,7 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'invalid_phase_rejected') {
     try {
-      prepareRecipeRunMeta('orchestrator', { recipe: 'orchestrator', phase: 'teleported' });
+      prepareRecipeRunMeta('council', { recipe: 'council', phase: 'teleported' });
       return false;
     } catch (error) {
       return hasGuidanceFields(error);
@@ -115,7 +116,7 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'invalid_argument_rejected') {
     try {
-      prepareRecipeRunMeta('swarm', { recipe: 'swarm', workerCount: 0 });
+      prepareRecipeRunMeta('council', { recipe: 'council', rounds: 0 });
       return false;
     } catch (error) {
       return hasGuidanceFields(error);
@@ -126,10 +127,10 @@ const evaluate = (id: CaseId): boolean => {
       validateRecipeStatePut({
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
-        value: { recipe: 'orchestrator', version: '1', phase: 'planning' },
+        value: { recipe: 'council', version: '1', phase: 'setup' },
         existingValue: { phase: 'closed' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       });
       return false;
     } catch (error) {
@@ -142,13 +143,13 @@ const evaluate = (id: CaseId): boolean => {
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
         value: {
-          recipe: 'orchestrator',
+          recipe: 'council',
           version: '1',
-          phase: 'planning',
+          phase: 'setup',
           startedAt: '2026-01-01T00:00:00Z',
         },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       });
       return true;
     } catch {
@@ -161,8 +162,8 @@ const evaluate = (id: CaseId): boolean => {
         rootId: 'run_1',
         key: 'recipe:run_1:task:1',
         value: { any: 'shape' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       });
       return true;
     } catch {
@@ -180,7 +181,8 @@ const evaluate = (id: CaseId): boolean => {
     if (next['recipeVersion'] !== '1') return false;
     if (next['phase'] !== 'rounds') return false;
     if (next['rounds'] !== 2) return false;
-    if (next['skillDigest'] !== RECIPE_GUIDANCE[recipeId].skillDigest) return false;
+    const spec = RECIPE_GUIDANCE[recipeId];
+    if (spec === undefined || next['skillDigest'] !== spec.skillDigest) return false;
     return true;
   }
   return false;

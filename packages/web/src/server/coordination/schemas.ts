@@ -144,3 +144,39 @@ export const sendBodySchema = v.object({
   wake: v.optional(v.boolean()),
   onBusy: v.optional(v.picklist(['queue', 'steer'])),
 });
+
+export const recipeScopeSchema = v.picklist(['user', 'workspace']);
+
+export const recipeListQuerySchema = v.object({
+  cwd: v.optional(v.string()),
+  scope: v.optional(recipeScopeSchema),
+});
+
+export const recipeGetQuerySchema = v.object({
+  cwd: v.optional(v.string()),
+});
+
+export const recipeScopeQuerySchema = v.object({
+  cwd: v.optional(v.string()),
+  scope: v.optional(recipeScopeSchema),
+});
+
+export const recipeReferenceInputSchema = v.object({
+  path: v.pipe(v.string(), v.minLength(1)),
+  content: v.string(),
+});
+
+export const upsertRecipeSchema = v.object({
+  name: v.pipe(v.string(), v.minLength(1)),
+  description: v.pipe(v.string(), v.minLength(1)),
+  body: v.pipe(v.string(), v.minLength(1)),
+  phases: v.array(v.pipe(v.string(), v.minLength(1))),
+  initialPhase: v.optional(v.string()),
+  version: v.optional(v.string()),
+  references: v.optional(v.array(recipeReferenceInputSchema)),
+  recipeData: v.optional(v.unknown()),
+  viewerKind: v.optional(v.string()),
+  defaultMaxCostTier: v.optional(v.picklist(['free', 'economy', 'standard', 'frontier'])),
+  scope: v.optional(recipeScopeSchema),
+  cwd: v.optional(v.string()),
+});

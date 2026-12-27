@@ -7,6 +7,7 @@
 
 import type { CoordJournalEventDto, CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
 import { capitalize } from '@dirijen/web-sdk/ui/format';
+import { textField as stringField } from './event-data-fields.ts';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
 import {
   type CoordinationEventFormatterCore as CoordinationEventFormatter,
@@ -42,11 +43,6 @@ export function buildParticipantIndex(participants: readonly CoordParticipantDto
 export interface ResolvedEventParticipants {
   readonly primary: CoordParticipantDto | undefined;
   readonly secondary: CoordParticipantDto | undefined;
-}
-
-function stringField(data: Readonly<Record<string, unknown>>, key: string): string | undefined {
-  const value = data[key];
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
 export function resolveEventParticipants(

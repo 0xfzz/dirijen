@@ -1,8 +1,8 @@
 /**
  * First-class Coordination Run envelope (`coord_runs`).
  *
- * Isolates each multi-agent execution (orchestrator, workflow, council,
- * pair-review, swarm, origin chat) behind an explicit `rootId`, avoiding
+ * Isolates each multi-agent execution (workflow, council, pair-review,
+ * map-reduce, origin chat) behind an explicit `rootId`, avoiding
  * implicit cwd collisions and carrying run kind, title, metadata, and deadline.
  */
 
@@ -12,6 +12,9 @@ import { createRootCoordinator } from './participant/coordinator.ts';
 import {
   type PreparedRecipeMeta,
   prepareRecipeRunMeta,
+  type RecipeGuidanceLookup,
+  type RecipeGuidanceLookupForCwd,
+  resolveRecipeLookup,
   validateRecipeRunUpdate,
 } from './recipes/guidance.ts';
 import { persistPreparedRecipeState, syncRecipeStateAfterUpdate } from './recipes/run-guardrails.ts';
@@ -34,6 +37,8 @@ export interface RunServiceOptions {
   readonly hooks?: CoordHooksPort;
   /** Optional P10 state store used to persist canonical `recipe:<runId>:meta`. */
   readonly state?: StateStorePort;
+  /** Tier-aware recipe lookup (or cwd resolver) for custom recipe validation/pinning. */
+  readonly recipes?: RecipeGuidanceLookup | RecipeGuidanceLookupForCwd;
   readonly onCancelActiveRun?: (run: CoordRun, reason?: string) => Promise<void>;
   readonly now?: () => number;
 }
@@ -127,24 +132,35 @@ async function appendRunCreated(
 function resolveUpdatedMeta(
   current: CoordRun,
   patch: UpdateRunInput,
+  lookup: RecipeGuidanceLookup | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
   if (patch.kind === undefined && patch.meta === undefined) {
     return patch.meta ?? current.meta;
   }
-  const normalized = validateRecipeRunUpdate(current, {
-    ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
-    ...(patch.meta !== undefined ? { meta: patch.meta } : {}),
-  });
+  const normalized = validateRecipeRunUpdate(
+    current,
+    {
+      ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+      ...(patch.meta !== undefined ? { meta: patch.meta } : {}),
+    },
+    lookup,
+  );
   return normalized ?? patch.meta ?? current.meta;
 }
 
-function updateRunRecord(store: CoordStore, id: ParticipantId, patch: UpdateRunInput, ts: number): CoordRun {
+function updateRunRecord(
+  store: CoordStore,
+  id: ParticipantId,
+  patch: UpdateRunInput,
+  ts: number,
+  lookup: RecipeGuidanceLookup | RecipeGuidanceLookupForCwd | undefined,
+): CoordRun {
   return store.transaction(() => {
     const current = store.getRun(id);
     if (current === null) {
       throw new CoordError('PARTICIPANT_NOT_FOUND', `no coordination run '${id}'`);
     }
-    const nextMeta = resolveUpdatedMeta(current, patch);
+    const nextMeta = resolveUpdatedMeta(current, patch, resolveRecipeLookup(lookup, current.cwd));
     const next: CoordRun = {
       ...current,
       ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
@@ -161,13 +177,14 @@ function updateRunRecord(store: CoordStore, id: ParticipantId, patch: UpdateRunI
 
 export function createRunService(opts: RunServiceOptions): RunPort {
   const { store, journal, hooks, state: statePort } = opts;
+  const lookup = opts.recipes;
   const now = opts.now ?? (() => Date.now());
 
   const create: RunPort['create'] = async (input: CreateRunInput): Promise<CoordRun> => {
     const cwd = input.cwd.trim();
     if (cwd === '') throw new CoordError('INVALID_STATE', 'run cwd is required');
     await checkBeforeRunCreate(hooks, input);
-    const preparedRecipe = prepareRecipeRunMeta(input.kind, input.meta);
+    const preparedRecipe = prepareRecipeRunMeta(input.kind, input.meta, resolveRecipeLookup(lookup, cwd));
     const created = createRunRecord({
       store,
       input,
@@ -187,7 +204,7 @@ export function createRunService(opts: RunServiceOptions): RunPort {
   const list: RunPort['list'] = async (filter) => store.listRuns(filter);
 
   const update: RunPort['update'] = async (id: ParticipantId, patch: UpdateRunInput): Promise<CoordRun> => {
-    const updated = updateRunRecord(store, id, patch, now());
+    const updated = updateRunRecord(store, id, patch, now(), lookup);
     await journal.append({
       type: 'run.updated',
       rootId: updated.id,
@@ -205,6 +222,7 @@ export function createRunService(opts: RunServiceOptions): RunPort {
       updated,
       patch.meta,
       patch.meta !== undefined || patch.kind !== undefined,
+      resolveRecipeLookup(lookup, updated.cwd),
     );
     return updated;
   };
@@ -244,7 +262,13 @@ export function createRunService(opts: RunServiceOptions): RunPort {
       },
     });
     if (typeof closedRun.meta?.['recipe'] === 'string') {
-      await syncRecipeStateAfterUpdate(statePort, closedRun, { phase: 'closed' }, true);
+      await syncRecipeStateAfterUpdate(
+        statePort,
+        closedRun,
+        { phase: 'closed' },
+        true,
+        resolveRecipeLookup(lookup, closedRun.cwd),
+      );
     }
     await hooks?.onRunClosed?.({ run: closedRun });
     return closedRun;

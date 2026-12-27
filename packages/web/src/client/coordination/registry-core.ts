@@ -155,49 +155,8 @@ export type CoordinationEventCategory =
   | 'state'
   | 'recipes';
 
+import { numberField, textField, titleCaseRecipe } from './lifecycle/recipe-event-labels.ts';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
-
-function textField(data: Readonly<Record<string, unknown>>, key: string): string | undefined {
-  const value = data[key];
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
-}
-
-function numberField(data: Readonly<Record<string, unknown>>, key: string): number | undefined {
-  const value = data[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function titleCaseRecipe(type: string, data?: Readonly<Record<string, unknown>>): string {
-  const parts = type.split('.').filter((part) => part !== '');
-  if (parts[0] === 'recipe' && parts[1] === 'workflow' && parts[2] === 'step') {
-    const stepId = (data !== undefined ? textField(data, 'stepId') : undefined) ?? parts[4];
-    const phase = parts[3] ?? 'step';
-    return stepId ? `Workflow · step · ${phase} · ${stepId}` : `Workflow · step · ${phase}`;
-  }
-  if (parts[0] === 'recipe' && parts[1] === 'council') {
-    const round = data !== undefined ? numberField(data, 'round') : undefined;
-    const action = parts.slice(2).join(' ').replace(/[_-]+/g, ' ');
-    return round !== undefined
-      ? `Council round ${round}${action ? ` · ${action}` : ''}`
-      : `Council ${action}`;
-  }
-  if (parts[0] === 'recipe' && parts[1] === 'review') {
-    const round = data !== undefined ? numberField(data, 'round') : undefined;
-    const action = parts.slice(2).join(' ').replace(/[_-]+/g, ' ');
-    return round !== undefined
-      ? `Pair review pass ${round}${action ? ` · ${action}` : ''}`
-      : `Pair review ${action}`;
-  }
-  if (parts[0] === 'recipe' && parts[1] === 'swarm') {
-    const action = parts.slice(2).join(' ').replace(/[_-]+/g, ' ');
-    return `Swarm ${action || 'update'}`;
-  }
-  const subject = parts
-    .slice(1)
-    .map((part) => part.replace(/[_-]+/g, ' '))
-    .join(' · ');
-  return subject === '' ? type : `${subject.charAt(0).toUpperCase()}${subject.slice(1)}`;
-}
 
 export const COORD_JOURNAL_FORMATTERS = [
   {

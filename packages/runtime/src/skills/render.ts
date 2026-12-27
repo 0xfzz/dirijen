@@ -9,8 +9,9 @@
 
 import { sha256Hex } from '@dirijen/platform';
 import { DirijenError } from '@dirijen/protocol';
+import { findDirijenPromptBlocks } from '@dirijen/protocol/prompt-block';
 import type { SkillAsset, SkillAssetFile } from './assets.ts';
-import { RECIPE_SKILL_IDS, type RecipeSkillId, recipeSkillName } from './constants.ts';
+import { RECIPE_SKILL_ID_PATTERN, type RecipeSkillId, recipeSkillName } from './constants.ts';
 
 export const RECIPE_SKILL_VERSION = '1';
 
@@ -235,16 +236,14 @@ function normalizeRecipeId(raw: unknown): RecipeSkillId | undefined {
   const trimmed = raw.trim();
   if (trimmed === '') return undefined;
   const bare = trimmed.startsWith('dirijen-recipe-') ? trimmed.slice('dirijen-recipe-'.length) : trimmed;
-  return (RECIPE_SKILL_IDS as readonly string[]).includes(bare) ? (bare as RecipeSkillId) : undefined;
+  return RECIPE_SKILL_ID_PATTERN.test(bare) ? bare : undefined;
 }
 
-const RECIPE_NAME_RE = /dirijen-recipe-([a-z0-9-]+)/g;
-const RECIPE_ATTR_RE = /\b(?:recipe|runKind|run-kind|kind)\s*[:=]\s*"?([a-z0-9-]+)"?/gi;
-
 /**
- * Deterministic recipe selection: explicit context recipe > `context.meta.recipe`
- * > `context.runKind` > mention/attribute in prompt text > orchestrator default
- * for coordination mentions. Returns undefined when no recipe trigger fired.
+ * Deterministic recipe selection from explicit context or parsed
+ * `<dirijen_recipe_mention>` blocks only — raw prose never triggers a recipe
+ * preload. Precedence: context.recipe > meta.recipe > runKind/meta.runKind >
+ * parsed recipe mention block > forced recipe skills.
  */
 export function selectRecipeId(input: {
   readonly text?: string;
@@ -258,20 +257,11 @@ export function selectRecipeId(input: {
     normalizeRecipeId(context?.meta?.['runKind']);
   if (explicit !== undefined) return explicit;
   const text = input.text ?? '';
-  for (const match of text.matchAll(RECIPE_NAME_RE)) {
-    const candidate = normalizeRecipeId(`dirijen-recipe-${match[1] ?? ''}`);
+  for (const match of findDirijenPromptBlocks(text)) {
+    if (match.block.slug !== 'recipe_mention') continue;
+    const child = match.block.children.find((entry) => entry.tag === 'recipe');
+    const candidate = normalizeRecipeId(child?.attributes['id']);
     if (candidate !== undefined) return candidate;
-  }
-  for (const match of text.matchAll(RECIPE_ATTR_RE)) {
-    const candidate = normalizeRecipeId(match[1]);
-    if (candidate !== undefined) return candidate;
-  }
-  if (
-    text.includes('<dirijen_coordination_mentions') ||
-    text.includes('@spawn:') ||
-    text.includes('@attach:')
-  ) {
-    return 'orchestrator';
   }
   const forced = context?.forceSkills ?? [];
   for (const skill of forced) {
@@ -281,10 +271,10 @@ export function selectRecipeId(input: {
   return undefined;
 }
 
-/** True when prompt text or context requests a named skill body directly. */
+/** True when prompt text directly names a skill (for example `dirijen-recipe-council`). */
 export function requestedSkillNames(text: string): string[] {
   const names: string[] = [];
-  for (const match of text.matchAll(/dirijen-(?:recipe-)?[a-z0-9-]+/g)) {
+  for (const match of text.matchAll(/dirijen-(?:recipe-[a-z][a-z0-9-]{1,47}|agent|recall)\b/g)) {
     const name = match[0];
     if (name.startsWith('dirijen-recipe-') || name === 'dirijen-agent' || name === 'dirijen-recall') {
       names.push(name);

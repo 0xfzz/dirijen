@@ -106,7 +106,7 @@ function escapeAttribute(value: string): string {
 
 export interface SkillRegistry {
   readonly names: readonly string[];
-  loadAll(): Promise<readonly SkillAsset[]>;
+  loadAll(context?: SkillRenderContext): Promise<readonly SkillAsset[]>;
   list(context?: SkillRenderContext): Promise<readonly SkillSummary[]>;
   get(name: string, context?: SkillRenderContext): Promise<RenderedSkill | undefined>;
   resources(
@@ -121,29 +121,25 @@ export interface SkillRegistry {
 }
 
 export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
-  let assetsPromise: Promise<readonly SkillAsset[]> | null = null;
-  const loadAll = (): Promise<readonly SkillAsset[]> => {
-    assetsPromise ??= loader.loadAll();
-    return assetsPromise;
-  };
-  const byName = async (name: string): Promise<SkillAsset | undefined> => {
+  const loadAll = (context?: SkillRenderContext): Promise<readonly SkillAsset[]> => loader.loadAll(context);
+  const byName = async (name: string, context?: SkillRenderContext): Promise<SkillAsset | undefined> => {
     if (!isSkillName(name)) return undefined;
-    return (await loadAll()).find((asset) => asset.name === name);
+    return (await loadAll(context)).find((asset) => asset.name === name);
   };
   const renderedFor = async (
     name: string,
     context?: SkillRenderContext,
   ): Promise<RenderedSkill | undefined> => {
-    const asset = await byName(name);
+    const asset = await byName(name, context);
     if (asset === undefined) return undefined;
     return renderSkillAsset(asset, context ?? {});
   };
 
   return {
     names: SKILL_NAMES,
-    loadAll,
+    loadAll: (context) => loadAll(context),
     async list(context) {
-      const assets = await loadAll();
+      const assets = await loadAll(context);
       return assets.map((asset) => summaryOf(renderSkillAsset(asset, context ?? {})));
     },
     get: renderedFor,
@@ -181,8 +177,10 @@ export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
       };
     },
     async buildIndexBlock(context) {
-      const assets = await loadAll();
-      const rendered = assets.map((asset) => renderSkillAsset(asset, context ?? {}));
+      const assets = await loadAll(context);
+      const rendered = assets
+        .filter((asset) => asset.tier !== 'workspace')
+        .map((asset) => renderSkillAsset(asset, context ?? {}));
       const isCliOnly = context?.toolSurface === 'cli';
       const block = createDirijenBlockPrompt('dirijen_skills', {
         note: isCliOnly

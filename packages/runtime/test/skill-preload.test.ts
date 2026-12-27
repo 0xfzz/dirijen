@@ -21,7 +21,6 @@ import {
 import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '../src/runtime.ts';
 import {
-  buildActivePluginsBlock,
   createSkillPreloadTracker,
   listRenderedSkills,
   type SessionSkillPreloadSurface,
@@ -225,7 +224,7 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
   assert.equal(agent.kind, 'builtin');
   assert.equal(agent.digest, list.find((entry) => entry.name === 'dirijen-agent')?.digest);
 
-  const recipe = await registry.get('dirijen-recipe-orchestrator', context);
+  const recipe = await registry.get('dirijen-recipe-council', context);
   assert.ok(recipe);
   assert.equal(recipe.resources, 'dynamic');
   assert.equal(recipe.version, '2.0');
@@ -233,17 +232,17 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
   assert.ok(recipe.skillFile.content.includes('run=run_1'));
   assert.ok(recipe.skillFile.content.includes('role=participant'));
   assert.ok(recipe.skillFile.content.includes('tool=MCP tools are available in this session'));
-  assert.equal(recipe.digest, list.find((entry) => entry.name === 'dirijen-recipe-orchestrator')?.digest);
+  assert.equal(recipe.digest, list.find((entry) => entry.name === 'dirijen-recipe-council')?.digest);
 
-  const descriptors = await registry.resources('dirijen-recipe-orchestrator', context);
+  const descriptors = await registry.resources('dirijen-recipe-council', context);
   assert.ok(descriptors);
   assert.deepEqual(
     descriptors.map((descriptor) => descriptor.path),
     ['SKILL.md', 'references/protocol.md', 'references/recovery.md'],
   );
   for (const descriptor of descriptors) {
-    assert.equal(descriptor.uri, skillResourceUri('dirijen-recipe-orchestrator', descriptor.path));
-    assert.equal(descriptor.name, 'dirijen-recipe-orchestrator');
+    assert.equal(descriptor.uri, skillResourceUri('dirijen-recipe-council', descriptor.path));
+    assert.equal(descriptor.name, 'dirijen-recipe-council');
     assert.equal(descriptor.mimeType, 'text/markdown');
     assert.ok(descriptor.bytes > 0);
     const read = await registry.readResource(descriptor.uri, context);
@@ -259,28 +258,28 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
     assert.equal(read.version, '2.0');
   }
   const protocolRef = await registry.readResource(
-    skillResourceUri('dirijen-recipe-orchestrator', 'references/protocol.md'),
+    skillResourceUri('dirijen-recipe-council', 'references/protocol.md'),
     context,
   );
   assert.ok(protocolRef?.content.includes('Protocol role=participant'));
   assert.ok(protocolRef?.content.includes('state=recipe:run_1'));
   const recoveryRef = await registry.readResource(
-    skillResourceUri('dirijen-recipe-orchestrator', 'references/recovery.md'),
+    skillResourceUri('dirijen-recipe-council', 'references/recovery.md'),
     context,
   );
-  assert.ok(recoveryRef?.content.includes('Recovery for orchestrator run=run_1'));
+  assert.ok(recoveryRef?.content.includes('Recovery for council run=run_1'));
 
   // References stay lazy: injected SKILL.md blocks never include reference bodies.
   const block = registry.renderSkillBlock(recipe);
-  assert.ok(block.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
+  assert.ok(block.includes('<dirijen_skill name="dirijen-recipe-council"'));
   assert.ok(block.includes('Trusted product guidance'));
   assert.ok(block.includes('run=run_1'));
   assert.equal(block.includes('Protocol role=participant'), false);
-  assert.equal(block.includes('Recovery for orchestrator'), false);
+  assert.equal(block.includes('Recovery for council'), false);
 
   assert.equal(await registry.resources('unknown-skill', context), undefined);
   assert.equal(
-    await registry.readResource('skill://dirijen/dirijen-recipe-orchestrator/references/missing.md', context),
+    await registry.readResource('skill://dirijen/dirijen-recipe-council/references/missing.md', context),
     undefined,
   );
 
@@ -306,10 +305,10 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
     assert.equal(parseSkillResourceUri(uri), null, `rejected URI: ${uri}`);
     assert.equal(await registry.readResource(uri, context), undefined, `no resource for URI: ${uri}`);
   }
-  assert.deepEqual(
-    parseSkillResourceUri('skill://dirijen/dirijen-recipe-orchestrator/references/recovery.md'),
-    { name: 'dirijen-recipe-orchestrator', path: 'references/recovery.md' },
-  );
+  assert.deepEqual(parseSkillResourceUri('skill://dirijen/dirijen-recipe-council/references/recovery.md'), {
+    name: 'dirijen-recipe-council',
+    path: 'references/recovery.md',
+  });
   assert.deepEqual(parseSkillResourceUri(`skill://dirijen/dirijen-agent/SKILL.md`), {
     name: 'dirijen-agent',
     path: 'SKILL.md',
@@ -469,7 +468,7 @@ test('renderSkillAsset rejects unknown placeholders in recipe, reference, and bu
   );
 });
 
-test('selectRecipeId follows context/meta/runKind/prompt/mention/force precedence and requestedSkillNames dedupes', () => {
+test('selectRecipeId follows explicit context/meta/runKind/mention/force precedence and requestedSkillNames dedupes', () => {
   assert.equal(
     selectRecipeId({
       text: 'use dirijen-recipe-workflow @spawn: x',
@@ -497,38 +496,45 @@ test('selectRecipeId follows context/meta/runKind/prompt/mention/force precedenc
     selectRecipeId({ text: 'use dirijen-recipe-council', context: { meta: { runKind: 'pair-review' } } }),
     'pair-review',
   );
-  assert.equal(selectRecipeId({ text: 'use dirijen-recipe-council' }), 'council');
-  assert.equal(selectRecipeId({ text: 'recipe: pair-review please' }), 'pair-review');
-  assert.equal(selectRecipeId({ text: 'recipe="swarm"' }), 'swarm');
-  assert.equal(selectRecipeId({ text: 'runKind: workflow' }), 'workflow');
-  assert.equal(selectRecipeId({ text: 'kind=map-reduce' }), 'map-reduce');
-  assert.equal(selectRecipeId({ text: '<dirijen_coordination_mentions> go' }), 'orchestrator');
-  assert.equal(selectRecipeId({ text: '@spawn: worker' }), 'orchestrator');
-  assert.equal(selectRecipeId({ text: '@attach: worker' }), 'orchestrator');
+  assert.equal(selectRecipeId({ text: 'use dirijen-recipe-council' }), undefined);
+  assert.equal(selectRecipeId({ text: 'recipe: pair-review please' }), undefined);
+  assert.equal(selectRecipeId({ text: 'recipe="swarm"' }), undefined);
+  assert.equal(selectRecipeId({ text: 'runKind: workflow' }), undefined);
+  assert.equal(selectRecipeId({ text: 'kind=map-reduce' }), undefined);
+  assert.equal(selectRecipeId({ text: '<dirijen_coordination_mentions> go' }), undefined);
+  assert.equal(selectRecipeId({ text: '@spawn: worker' }), undefined);
+  assert.equal(selectRecipeId({ text: '@attach: worker' }), undefined);
   assert.equal(
-    selectRecipeId({ text: 'plain prompt', context: { forceSkills: ['dirijen-recipe-swarm'] } }),
-    'swarm',
+    selectRecipeId({ text: 'plain prompt', context: { forceSkills: ['dirijen-recipe-workflow'] } }),
+    'workflow',
   );
-  assert.equal(selectRecipeId({ text: 'plain prompt', context: { forceSkills: ['swarm'] } }), 'swarm');
+  assert.equal(selectRecipeId({ text: 'plain prompt', context: { forceSkills: ['workflow'] } }), 'workflow');
   assert.equal(selectRecipeId({ text: 'plain prompt' }), undefined);
+  assert.equal(
+    selectRecipeId({
+      text: '<dirijen_recipe_mention><recipe id="council" source="builtin" version="1" skill="dirijen-recipe-council" digest="d" phases="setup,closed" /></dirijen_recipe_mention>',
+    }),
+    'council',
+  );
   assert.equal(
     selectRecipeId({ text: '', context: { meta: { recipe: 'dirijen-recipe-map-reduce' } } }),
     'map-reduce',
   );
   assert.equal(
-    selectRecipeId({ text: '', context: { meta: { recipe: 'not-a-recipe' }, runKind: 'workflow' } }),
+    selectRecipeId({ text: '', context: { meta: { recipe: 'Bad_Slug' }, runKind: 'workflow' } }),
     'workflow',
   );
   for (const id of RECIPE_SKILL_IDS) {
     assert.equal(selectRecipeId({ context: { recipe: id } }), id);
   }
 
-  assert.deepEqual(
-    requestedSkillNames('use dirijen-agent, dirijen-recall and dirijen-recipe-orchestrator.'),
-    ['dirijen-agent', 'dirijen-recall', 'dirijen-recipe-orchestrator'],
-  );
+  assert.deepEqual(requestedSkillNames('use dirijen-agent, dirijen-recall and dirijen-recipe-council.'), [
+    'dirijen-agent',
+    'dirijen-recall',
+    'dirijen-recipe-council',
+  ]);
   assert.deepEqual(requestedSkillNames('dirijen-agent dirijen-agent'), ['dirijen-agent']);
-  assert.deepEqual(requestedSkillNames('dirijen-recipe-swarm?'), ['dirijen-recipe-swarm']);
+  assert.deepEqual(requestedSkillNames('dirijen-recipe-workflow?'), ['dirijen-recipe-workflow']);
   assert.deepEqual(requestedSkillNames('dirijen-other is not a skill'), []);
   assert.deepEqual(requestedSkillNames('nothing requested'), []);
 });
@@ -581,14 +587,9 @@ test('skill preload tracker injects index once, triggers bodies, tracks digests,
 
   const mentions = await prepare(tracker, session, '<dirijen_coordination_mentions> spawn two workers');
   assert.equal(mentions.indexInjected, false);
-  assert.deepEqual(mentions.injected, ['dirijen-agent', 'dirijen-recipe-orchestrator']);
+  assert.deepEqual(mentions.injected, ['dirijen-agent']);
   assert.ok(mentions.context?.includes('<dirijen_skill name="dirijen-agent"'));
-  assert.ok(mentions.context?.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
-  assert.ok(mentions.context?.includes('run=run_1'));
-  assert.ok(mentions.context?.includes('root=root_1'));
-  assert.ok(mentions.context?.includes('role=participant'));
-  assert.ok(mentions.context?.includes('worktree=/workspace/wt/worker_a'));
-  assert.ok(mentions.context?.includes('MCP tools are available'));
+  assert.equal(mentions.context?.includes('<dirijen_skill name="dirijen-recipe-council"'), false);
 
   const renderedContext: SkillRenderContext = {
     ...baseContext,
@@ -599,26 +600,28 @@ test('skill preload tracker injects index once, triggers bodies, tracks digests,
     toolSurface: 'mcp',
   };
   const agentDigest = (await registry.get('dirijen-agent', renderedContext))?.digest;
-  const recipeDigest = (await registry.get('dirijen-recipe-orchestrator', renderedContext))?.digest;
   assert.equal(agentDigest !== undefined, true);
-  assert.equal(recipeDigest !== undefined, true);
   assert.deepEqual(tracker.injectedDigests(session.id), {
     'dirijen-agent@1.2.0': agentDigest,
-    'dirijen-recipe-orchestrator@2.0': recipeDigest,
   });
 
   // Same context/digest on a later turn does not re-inject.
-  const sameContext = await prepare(tracker, session, 'use dirijen-recipe-orchestrator later');
-  assert.deepEqual(sameContext.injected, []);
+  const sameContext = await prepare(tracker, session, 'use dirijen-recipe-council later');
+  assert.deepEqual(sameContext.injected, ['dirijen-recipe-council']);
+  const recipeDigest = (await registry.get('dirijen-recipe-council', renderedContext))?.digest;
+  assert.equal(recipeDigest !== undefined, true);
+  assert.equal(tracker.injectedDigests(session.id)['dirijen-recipe-council@2.0'], recipeDigest);
+  const sameRecipeDigest = await prepare(tracker, session, 'use dirijen-recipe-council again');
+  assert.deepEqual(sameRecipeDigest.injected, []);
 
   // Changing live run context re-renders and re-injects the recipe digest.
   liveRun = 'run_2';
-  const reRendered = await prepare(tracker, session, 'use dirijen-recipe-orchestrator on run two');
-  assert.deepEqual(reRendered.injected, ['dirijen-recipe-orchestrator']);
+  const reRendered = await prepare(tracker, session, 'use dirijen-recipe-council on run two');
+  assert.deepEqual(reRendered.injected, ['dirijen-recipe-council']);
   assert.ok(reRendered.context?.includes('run=run_2'));
   assert.ok(reRendered.context?.includes('state=recipe:run_2'));
   const runTwoDigest = (
-    await registry.get('dirijen-recipe-orchestrator', {
+    await registry.get('dirijen-recipe-council', {
       ...renderedContext,
       runId: 'run_2',
       statePrefix: 'recipe:run_2',
@@ -626,9 +629,9 @@ test('skill preload tracker injects index once, triggers bodies, tracks digests,
   )?.digest;
   assert.equal(runTwoDigest !== undefined, true);
   assert.notEqual(runTwoDigest, recipeDigest);
-  assert.equal(tracker.injectedDigests(session.id)['dirijen-recipe-orchestrator@2.0'], runTwoDigest);
+  assert.equal(tracker.injectedDigests(session.id)['dirijen-recipe-council@2.0'], runTwoDigest);
 
-  const sameRunTwo = await prepare(tracker, session, 'use dirijen-recipe-orchestrator again');
+  const sameRunTwo = await prepare(tracker, session, 'use dirijen-recipe-council again');
   assert.deepEqual(sameRunTwo.injected, []);
 
   tracker.reset(session.id);
@@ -738,11 +741,27 @@ test('skill preload tracker triggers dispatch, coordinator role, recall tags/fla
       provider: () => ({ loader, context: baseContext, mcpAvailable: true }),
     }),
     sessionOf('ses_attr'),
-    'recipe: swarm',
+    'recipe: swarm and kind: workflow',
   );
-  assert.deepEqual(recipeAttr.injected, ['dirijen-recipe-swarm']);
-  assert.ok(recipeAttr.context?.includes('Synthetic recipe swarm version 2.0'));
-  assert.equal(recipeAttr.context?.includes('{{'), false);
+  assert.deepEqual(recipeAttr.injected, []);
+  assert.equal(recipeAttr.context?.includes('<dirijen_skill name="dirijen-recipe'), false);
+
+  // Parsed recipe mention blocks trigger the referenced recipe skill.
+  const mentionBlock = [
+    '<dirijen_recipe_mention note="recipe">',
+    '  <recipe id="council" source="builtin" version="2.0" skill="dirijen-recipe-council" digest="abc" phases="setup,closed" />',
+    '</dirijen_recipe_mention>',
+  ].join('\n');
+  const mentionRecipe = await prepare(
+    createSkillPreloadTracker({
+      provider: () => ({ loader, context: baseContext, mcpAvailable: true }),
+    }),
+    sessionOf('ses_recipe_mention'),
+    mentionBlock,
+  );
+  assert.deepEqual(mentionRecipe.injected, ['dirijen-recipe-council']);
+  assert.ok(mentionRecipe.context?.includes('Synthetic recipe council version 2.0'));
+  assert.equal(mentionRecipe.context?.includes('{{'), false);
 
   // Forced recipe skill through surface forceSkills (and selectRecipeId).
   const forcedRecipe = await prepare(
@@ -784,7 +803,7 @@ test('skill preload tracker bounds skills per turn and fails open-friendly on er
   );
   assert.equal(one.indexInjected, true);
   assert.deepEqual(one.injected, ['dirijen-agent']);
-  assert.equal(one.context?.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'), false);
+  assert.equal(one.context?.includes('<dirijen_skill name="dirijen-recipe-council"'), false);
   assert.equal(one.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
 
   const twoTracker = createSkillPreloadTracker({
@@ -795,8 +814,8 @@ test('skill preload tracker bounds skills per turn and fails open-friendly on er
     sessionOf('ses_two'),
     '<dirijen_coordination_mentions> <recall_instructions>all',
   );
-  assert.deepEqual(two.injected, ['dirijen-agent', 'dirijen-recipe-orchestrator']);
-  assert.equal(two.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
+  assert.deepEqual(two.injected, ['dirijen-agent', 'dirijen-recall']);
+  assert.equal(two.context?.includes('<dirijen_skill name="dirijen-recipe-council"'), false);
 
   const zeroTracker = createSkillPreloadTracker({
     provider: () => ({ loader, context: baseContext, mcpAvailable: true, maxSkillsPerTurn: 0 }),
@@ -1005,11 +1024,7 @@ test('runtime skill preload injects index + triggered skills, steers, and resets
     const firstPrompt = sends[0]?.prompt ?? '';
     assert.ok(firstPrompt.includes('<dirijen_skills'));
     assert.ok(firstPrompt.includes('<dirijen_skill name="dirijen-agent"'));
-    assert.ok(firstPrompt.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
-    assert.ok(firstPrompt.includes('run=run_live'));
-    assert.ok(firstPrompt.includes('root=root_live'));
-    assert.ok(firstPrompt.includes('participant=worker_live'));
-    assert.ok(firstPrompt.includes('MCP tools are available'));
+    assert.equal(firstPrompt.includes('<dirijen_skill name="dirijen-recipe-council"'), false);
     assert.ok(firstPrompt.endsWith('<dirijen_coordination_mentions> coordinate'));
 
     await dirijen.sessions.prompt(session.id, 'plain follow-up');
@@ -1103,12 +1118,12 @@ test('runtime skill preload still injects for MCP-unsupported harness with CLI f
       cwd: dir,
       onNoAnswer: 'deny',
     });
-    await dirijen.sessions.prompt(session.id, 'use dirijen-recipe-orchestrator');
+    await dirijen.sessions.prompt(session.id, 'use dirijen-recipe-council');
     assert.equal(launches.length, 1);
     assert.equal(launches[0]?.mcpServers, undefined, 'host MCP spec not delivered');
     const prompt = sends[0]?.prompt ?? '';
     assert.ok(prompt.includes('<dirijen_skills'));
-    assert.ok(prompt.includes('<dirijen_skill name="dirijen-recipe-orchestrator"'));
+    assert.ok(prompt.includes('<dirijen_skill name="dirijen-recipe-council"'));
     assert.ok(prompt.includes('This harness cannot consume MCP tools'));
     assert.ok(prompt.includes('CLI fallback'));
   } finally {
@@ -1199,11 +1214,11 @@ test('skill preload triggers from opts.referencedContext and renders CLI-only in
       content: '---\nname: dirijen-agent\ndescription: Agent coordination.\n---\n\n# Agent\n',
     },
   ]);
-  const orchSkill = buildSkillAsset('dirijen-recipe-orchestrator', [
+  const orchSkill = buildSkillAsset('dirijen-recipe-council', [
     {
       path: 'SKILL.md',
       content:
-        '---\nname: dirijen-recipe-orchestrator\ndescription: Orchestrator recipe.\n---\n\n# Orch {{tool_surface}}\n',
+        '---\nname: dirijen-recipe-council\ndescription: Orchestrator recipe.\n---\n\n# Orch {{tool_surface}}\n',
     },
   ]);
   const tracker = createSkillPreloadTracker({
@@ -1214,7 +1229,7 @@ test('skill preload triggers from opts.referencedContext and renders CLI-only in
   });
   const session = {
     id: 'ses_ref',
-    adapterId: 'synthetic-pi',
+    adapterId: 'synthetic-harness',
     cwd: '/workspace',
     state: 'idle',
     generation: 1,
@@ -1232,78 +1247,22 @@ test('skill preload triggers from opts.referencedContext and renders CLI-only in
     },
     phase: 'prompt',
   });
-  assert.ok(result.injected.includes('dirijen-agent'));
-  assert.ok(result.injected.includes('dirijen-recipe-orchestrator'));
+  assert.deepEqual(result.injected, ['dirijen-agent']);
   assert.ok(result.context?.includes('CLI fallback mode; MCP is unavailable on this harness'));
 });
 
-test('skill preload tracker injects digest-deduped <dirijen_plugins> block and updates on change', async () => {
+test('skill preload never injects a blind <dirijen_plugins> block', async () => {
   const loader = createStaticSkillAssetLoader(buildFixtures());
-  let currentPlugins = [
-    {
-      id: 'kanban',
-      displayName: 'Kanban Board',
-      summary: 'Global task board shared between human and agents.',
-      tools: ['board_get', 'task_create'],
-      stateScopes: ['global'],
-    },
-  ];
-  let shouldThrow = false;
   const tracker = createSkillPreloadTracker({
-    provider: () => ({
-      loader,
-      mcpAvailable: true,
-      activePlugins: async () => {
-        if (shouldThrow) throw new Error('plugin guide failed');
-        return currentPlugins;
-      },
-    }),
+    provider: () =>
+      ({
+        loader,
+        mcpAvailable: true,
+        activePlugins: async () => [{ id: 'kanban', tools: ['board_get'] }],
+      }) as SessionSkillPreloadSurface,
   });
-  const session = sessionOf('ses_plugins');
-
-  const first = await prepare(tracker, session, 'hello');
+  const first = await prepare(tracker, sessionOf('ses_plugins'), 'hello');
   assert.equal(first.indexInjected, true);
-  assert.equal(first.pluginsIndexInjected, true);
-  assert.ok(first.context?.includes('<dirijen_plugins'));
-  assert.ok(first.context?.includes('id="kanban"'));
-  assert.ok(first.context?.includes('tools="board_get, task_create"'));
-
-  // Same active plugins -> no re-injection.
-  const second = await prepare(tracker, session, 'still hello');
-  assert.equal(second.pluginsIndexInjected, undefined);
-  assert.equal(second.context, undefined);
-
-  // Mid-session change -> re-inject updated <dirijen_plugins>.
-  currentPlugins = [
-    ...currentPlugins,
-    {
-      id: 'notes',
-      displayName: 'Notes',
-      summary: 'Shared scratchpad.',
-      tools: ['note_get'],
-      stateScopes: ['global', 'session'],
-    },
-  ];
-  const third = await prepare(tracker, session, 'added plugin');
-  assert.equal(third.pluginsIndexInjected, true);
-  assert.ok(third.context?.includes('id="kanban"'));
-  assert.ok(third.context?.includes('id="notes"'));
-
-  // Failing activePlugins resolver fails soft without dropping prompt.
-  shouldThrow = true;
-  const fourth = await prepare(tracker, session, 'plugin error');
-  assert.equal(fourth.pluginsIndexInjected, undefined);
-  assert.equal(fourth.context, undefined);
-
-  // Reset clears digest so next turn re-injects.
-  shouldThrow = false;
-  tracker.reset(session.id);
-  const fifth = await prepare(tracker, session, 'after reset');
-  assert.equal(fifth.pluginsIndexInjected, true);
-  assert.ok(fifth.context?.includes('<dirijen_plugins'));
-
-  // Empty plugin list produces null block.
-  assert.equal(buildActivePluginsBlock([]), null);
-  const cliBlock = buildActivePluginsBlock(currentPlugins, false);
-  assert.ok(cliBlock?.includes('MCP tools are unavailable on this harness'));
+  assert.equal(first.context?.includes('<dirijen_plugins'), false);
+  assert.deepEqual(first.injected, []);
 });

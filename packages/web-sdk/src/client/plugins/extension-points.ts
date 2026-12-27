@@ -87,6 +87,14 @@ export const coordinationEventFormatterExtensionPoint = createLegacyExtensionPoi
   () => getDefaultClientRuntime().extensions.points.coordinationEventFormatter,
 );
 
+export const recipeEditorExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.recipeEditor,
+);
+
+export const recipeRunViewExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.recipeRunView,
+);
+
 /**
  * Legacy module-level point map; each entry delegates to the installed default
  * runtime. Getter-backed so module evaluation order across the runtime cycle
@@ -161,5 +169,11 @@ export const ExtensionPoints = {
   },
   get coordinationEventFormatter() {
     return coordinationEventFormatterExtensionPoint;
+  },
+  get recipeEditor() {
+    return recipeEditorExtensionPoint;
+  },
+  get recipeRunView() {
+    return recipeRunViewExtensionPoint;
   },
 } as const;

@@ -27,6 +27,7 @@ export interface CoordStore {
   putRun(run: CoordRun): void;
   getRun(id: ParticipantId): CoordRun | null;
   getRunByOriginSessionId(originSessionId: string): CoordRun | null;
+  listRunsByOriginSessionId(originSessionId: string): CoordRun[];
   listRuns(filter?: {
     readonly cwd?: string;
     readonly kind?: string;

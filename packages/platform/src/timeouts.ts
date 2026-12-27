@@ -25,11 +25,9 @@ export const DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES = 16 * 1024 * 1024;
 
 /** Default recipe deadlines in milliseconds (matches `RECIPE_DEFAULT_TIMEOUTS`). */
 export const DEFAULT_RECIPE_TIMEOUTS = {
-  orchestrator: 5_000,
-  pairReview: 5_000,
   council: 10_000,
+  pairReview: 5_000,
   mapReduce: 10_000,
-  swarm: 10_000,
   workflow: 15_000,
 } as const;
 

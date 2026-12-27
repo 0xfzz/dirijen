@@ -21,7 +21,7 @@ node_modules/.bin/tla packages/runtime/formal/policy.tla.ts -noGenerateSpecTE -s
 
 `bun run formal` runs `scripts/run-formal.ts`:
 
-- Discovery covers every `packages/*/formal/*.tla.ts` and `plugins/*/formal/*.tla.ts` model (currently 326 models, all under `packages/*/formal`; no plugin models yet). Each model gets its own TLA-ts process; this also avoids TLA-ts 0.0.23's cross-file stale-invariant bug.
+- Discovery covers every `packages/*/formal/*.tla.ts` and `plugins/*/formal/*.tla.ts` model (currently 324 models, all under `packages/*/formal`; no plugin models yet). Each model gets its own TLA-ts process; this also avoids TLA-ts 0.0.23's cross-file stale-invariant bug.
 - Every attempt gets a fresh `TLA_TS_UNIT_DIR`. TLA-ts's shared unit cache can go stale after interrupted or concurrent runs, causing a misleading `TlaError: A state refers to an object of another kind than it holds there` or non-boolean invariant results (tla-ts issues #2411 and #2431).
 - Every run passes `-noGenerateSpecTE`, `-strictThrows`, and `-frame`.
 - The runner fails a model on a nonzero exit, on TLA-ts's skipped-export notices (`tla-ts calls no ...`, `tla-ts renders no ...`, or `tla-ts checks N of the M functions ...`), on narrowed-bound notices (lines such as `tla-ts calls run with callbacks as tables of their first argument; arrays up to length 2` or `tla-ts calls ... with ...`), or on invalid frame structure: no state variables in `VARIABLES`, `Next` with no action, or no exported invariant/property/check. TLA-ts prints skipped/narrowed notices and still exits 0, so a pass without these checks would silently cover less.
@@ -68,7 +68,7 @@ Package `formal/README.md` files are the source of truth for individual models: 
 - `runtime/sessions/session/queue.ts`: a rejected drained dispatch left remaining queued prompts stranded on an idle session (`queue.tla.ts`).
 - `coordination/spawn-queue`/`participant-fsm`: `queued -> failed` transition missing for default dependency-failure promotion (`spawn-queue.tla.ts`).
 - `coordination/workspace integrate`: check-then-act outside the per-root lock allowed duplicate integration marks/journal events (`workspace-integrate.tla.ts`).
-- `coordination/recipes/{pair-review,workflow,orchestrator,council}.ts`: timeout/throw paths left active runs or spawned participants behind, a lookup rejection could skip remaining cleanup, and council accepted/re-prompted failed peers; shared failure cleanup now aborts/cancels non-terminal participants and closes recipe-owned runs (`recipes-*.tla.ts`).
+- `coordination/recipes/{pair-review,workflow,council}.ts`: timeout/throw paths left active runs or spawned participants behind, a lookup rejection could skip remaining cleanup, and council accepted/re-prompted failed peers; shared failure cleanup now aborts/cancels non-terminal participants and closes recipe-owned runs (`recipes-*.tla.ts`).
 - `web/server/routes/auth.ts`: logout CSRF verification could be bypassed via body token/cookie (`server-auth-crypto-routes.tla.ts`).
 - `web/server/files/content-disposition.ts`: non-ASCII/control filename characters could produce invalid or header-unsafe values (`content-disposition.tla.ts`).
 - `web/server/files/fs-safety.ts` and `files-policy.ts`: root `/` containment was wrong and regular-file reads could block on a FIFO; moved pure containment helpers and added `O_NONBLOCK` (`fs-safety.tla.ts`).
@@ -101,7 +101,7 @@ Package `formal/README.md` files are the source of truth for individual models: 
 
 ## Model catalog
 
-Counts below are derived from the current `packages/*/formal/*.tla.ts` files (326 total); each name is the `<name>.tla.ts` stem. Plugin models under `plugins/*/formal/` are discovered automatically if added.
+Counts below are derived from the current `packages/*/formal/*.tla.ts` files (324 total); each name is the `<name>.tla.ts` stem. Plugin models under `plugins/*/formal/` are discovered automatically if added.
 
 - `packages/acp` (16): `contract`, `define`, `envelope`, `handshake`, `helpers`, `inbound`, `models`, `process`, `protocol`, `rpc`, `run`, `session`, `session-controls`, `turn`, `updates`, `wait-for-event`
 - `packages/adapter-agy` (5): `adapter`, `history`, `protocol`, `rules`, `sessions`
@@ -112,7 +112,7 @@ Counts below are derived from the current `packages/*/formal/*.tla.ts` files (32
 - `packages/adapter-opencode` (9): `acp-spec`, `commands`, `factory`, `history`, `mcp`, `rules`, `session`, `sessions`, `spec`
 - `packages/adapter-pi` (14): `adapter`, `attachments`, `events`, `history`, `mcp`, `models`, `probe`, `rpc`, `run`, `session-exit`, `session-open`, `session-turns`, `sessions`, `ui`
 - `packages/cli` (8): `agent-mcp-parity`, `args`, `dirijen-mcp`, `pkgcore-cli-agent-commands`, `pkgcore-cli-rules`, `recall-mcp`, `run-once`, `skills-resolution`
-- `packages/coordination` (42): `attention-bridge`, `authority`, `authority-descendant`, `broker`, `broker-client`, `broker-params`, `catalog`, `dispatch-participant`, `errors`, `events`, `host`, `host-descriptor`, `ids-address`, `journal-wait`, `mailbox`, `parent-wake`, `parent-wake-format`, `participant-fsm`, `participant-shared`, `recipe-guidance`, `recipes-cleanup`, `recipes-council`, `recipes-map-reduce`, `recipes-orchestrator`, `recipes-review`, `recipes-swarm`, `recipes-workflow`, `runs`, `settlement`, `spawn-queue`, `state-store`, `store-catalog-runs`, `store-events`, `store-leases-workspaces`, `store-lifecycle`, `store-participants`, `store-rows`, `store-schema`, `store-tx`, `validation`, `watch-settle`, `workspace-integrate`
+- `packages/coordination` (40): `attention-bridge`, `authority`, `authority-descendant`, `broker`, `broker-client`, `broker-params`, `catalog`, `dispatch-participant`, `errors`, `events`, `host`, `host-descriptor`, `ids-address`, `journal-wait`, `mailbox`, `parent-wake`, `parent-wake-format`, `participant-fsm`, `participant-shared`, `recipe-guidance`, `recipes-cleanup`, `recipes-council`, `recipes-map-reduce`, `recipes-review`, `recipes-workflow`, `runs`, `settlement`, `spawn-queue`, `state-store`, `store-catalog-runs`, `store-events`, `store-leases-workspaces`, `store-lifecycle`, `store-participants`, `store-rows`, `store-schema`, `store-tx`, `validation`, `watch-settle`, `workspace-integrate`
 - `packages/exec` (13): `adapter-loader`, `compile-rules`, `contract`, `exec-adapter`, `exec-process`, `exec-session`, `exec-session-close`, `exec-session-open`, `launch`, `replay`, `run-exec`, `spawn-exec`, `validate`
 - `packages/harness-kit` (7): `core-cli-runner`, `event-queue`, `history-page`, `json-rpc-stdio`, `pkgcore-harness-kit-rules`, `probe`, `stdio-process`
 - `packages/platform` (11): `atomic-write`, `json-file`, `lock-registry`, `module-loader`, `pkgcore-platform-ctx`, `pkgcore-platform-fs`, `pkgcore-platform-git-sql`, `pkgcore-platform-spawn`, `pkgcore-platform-workspace`, `sql`, `state-database`

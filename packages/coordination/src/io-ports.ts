@@ -8,22 +8,25 @@
 
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { readJsonFileSync, writeJsonAtomic } from '@dirijen/platform';
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from '@dirijen/platform/fs';
+
+export interface CoordinationFsStat {
+  readonly isSymbolicLink: boolean;
+  readonly isDirectory: boolean;
+  readonly isFile: boolean;
+}
 
 export interface CoordinationFsPort {
   existsSync(path: string): boolean;
   readFileSync(path: string, encoding?: 'utf8'): string;
+  /** Read a regular file at most `maxBytes` bytes, rejecting symlinks (O_NOFOLLOW). */
+  readFileSafe?(path: string, maxBytes: number): string;
+  /** Atomically write a regular file via sibling temp + rename. */
+  writeAtomic?(path: string, content: string): void;
+  /** Recursively remove a directory (best effort). */
+  removeDir?(path: string): void;
+  /** List directory entry names; `null` when unreadable or not a directory. */
+  readdirSync?(path: string): readonly string[] | null;
+  lstatSync?(path: string): CoordinationFsStat | null;
   writeFileSync(
     path: string,
     data: string,
@@ -44,58 +47,7 @@ export interface CoordinationFsPort {
   writeJsonAtomic(path: string, value: unknown): Promise<void>;
 }
 
-function parentDirectory(path: string): string {
-  const normalized = path.replace(/[\\/]+$/, '');
-  const separator = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
-  if (separator < 0) return '.';
-  if (separator === 0) return normalized.slice(0, 1);
-  const prefix = normalized.slice(0, separator);
-  return /^[A-Za-z]:$/.test(prefix) ? `${prefix}\\` : prefix;
-}
-
-export const defaultCoordinationFs: CoordinationFsPort = {
-  existsSync: (path) => existsSync(path),
-  readFileSync: (path, encoding = 'utf8') => readFileSync(path, encoding),
-  writeFileSync: (path, data, options) => {
-    if (typeof options === 'string' || options === undefined) {
-      writeFileSync(path, data, 'utf8');
-    } else {
-      writeFileSync(path, data, {
-        encoding: 'utf8',
-        ...(options.mode !== undefined ? { mode: options.mode } : {}),
-      });
-    }
-  },
-  mkdirSync: (path, options) =>
-    mkdirSync(path, {
-      recursive: options?.recursive ?? false,
-      ...(options?.mode !== undefined ? { mode: options.mode } : {}),
-    }),
-  copyFileSync: (source, destination) => copyFileSync(source, destination),
-  rmSync: (path, options) =>
-    rmSync(path, {
-      recursive: options?.recursive ?? false,
-      force: options?.force ?? false,
-    }),
-  chmodSync: (path, mode) => chmodSync(path, mode),
-  renameSync: (oldPath, newPath) => renameSync(oldPath, newPath),
-  unlinkSync: (path) => unlinkSync(path),
-  createExclusiveSync: (path, contents) => {
-    mkdirSync(parentDirectory(path), { recursive: true, mode: 0o700 });
-    const options = { encoding: 'utf8' as const, mode: 0o600, flag: 'wx' as const };
-    try {
-      writeFileSync(path, contents, options);
-      return true;
-    } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'EEXIST') {
-        return false;
-      }
-      throw error;
-    }
-  },
-  readJsonFileSync: (path) => readJsonFileSync(path),
-  writeJsonAtomic: (path, value) => writeJsonAtomic(path, value),
-};
+export { defaultCoordinationFs } from './io/default-fs.ts';
 
 export interface HostProcessPort {
   readonly platform: NodeJS.Platform;

@@ -517,6 +517,7 @@ const evaluate = (id: CaseId): boolean => {
       deriveRunLabel(undefined) === null &&
       deriveRunLabel(run({ title: '  Sprint  ' })) === 'Sprint' &&
       deriveRunLabel(run({ title: '', kind: 'swarm' })) === 'Agent swarm' &&
+      deriveRunLabel(run({ title: '', kind: 'security-audit' })) === 'Security audit' &&
       deriveRunLabel(run({ title: '', kind: ' PAIR-REVIEW ' })) === 'Pair Review' &&
       deriveRunLabel(run({ title: '', kind: 'custom_kind' })) === 'Custom_kind' &&
       deriveRunLabel(run({ title: '', kind: '' })) === null &&

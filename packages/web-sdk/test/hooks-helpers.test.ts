@@ -16,7 +16,7 @@ import {
 
 test('HOOK_SPECS is the declarative single source for names, payloads, timing, veto and mutability', () => {
   const names = Object.keys(HOOK_SPECS);
-  assert.equal(names.length, 106);
+  assert.equal(names.length, 111);
   for (const required of [
     'session.beforeCreate',
     'session.afterCreate',

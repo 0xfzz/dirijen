@@ -39,6 +39,8 @@ export type {
   CoordIntegrateResultDto,
   CoordinationMatchInput,
   CoordinationParticipantDetail,
+  CoordinationRecipeDto,
+  CoordinationRecipeReferenceDto,
   CoordinationRunSnapshot,
   CoordJournalEventDto,
   CoordMessageDto,
@@ -49,7 +51,9 @@ export type {
   CoordWorkspaceDiffDto,
   CoordWorkspaceDto,
   DiscoveredCatalogAdapterDto,
+  RecipeScope,
   UpsertCatalogProfileRequest,
+  UpsertCoordinationRecipeRequest,
 } from './coordination.ts';
 export type { PluginKvPort, PluginSettingsPort, PluginsApiWithBootstrap } from './plugins.ts';
 export type {

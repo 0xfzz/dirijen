@@ -4,7 +4,12 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildSkillAsset, createStaticSkillAssetLoader, type SkillAsset } from '../src/skills/assets.ts';
+import {
+  buildSkillAsset,
+  createCompositeSkillAssetLoader,
+  createStaticSkillAssetLoader,
+  type SkillAsset,
+} from '../src/skills/assets.ts';
 import {
   isSkillName,
   RECIPE_SKILL_IDS,
@@ -30,17 +35,13 @@ import {
   selectRecipeId,
 } from '../src/skills/render.ts';
 
-const RECIPE_STEPS: Record<RecipeSkillId, string> = {
-  orchestrator:
-    'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_catalog({ action: "list" }) then agent_spawn then agent_wait then agent_diff then agent_integrate then agent_run({ action: "close" })',
+const RECIPE_STEPS: Partial<Record<RecipeSkillId, string>> = {
   council:
     'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_catalog({ action: "list" }) then agent_spawn then agent_send then agent_ask then agent_wait then agent_state({ action: "put" }) then agent_report',
   workflow:
     'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_state({ action: "list" }) then agent_spawn then agent_wait then agent_report then agent_run({ action: "close" })',
   'pair-review':
     'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_spawn then agent_diff then agent_send then agent_report then agent_integrate',
-  swarm:
-    'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_catalog({ action: "discover" }) then agent_spawn then agent_state({ action: "get" }) then agent_report',
   'map-reduce':
     'agent_run({ action: "create", kind: "{{recipe_id}}" }) then agent_spawn then agent_state({ action: "list" }) then agent_state({ action: "get" }) then agent_wait then agent_report',
 };
@@ -152,7 +153,7 @@ test('every recipe id renders live context, exact fixture steps, preserved front
     assert.ok(skillText.includes('state=recipe:run_42'));
     assert.ok(skillText.includes('channel=coordination'));
     assert.ok(skillText.includes('MCP tools are available'));
-    const expectedStepPrefix = RECIPE_STEPS[id].replaceAll('{{recipe_id}}', id);
+    const expectedStepPrefix = (RECIPE_STEPS[id] ?? '').replaceAll('{{recipe_id}}', id);
     assert.ok(skillText.includes(expectedStepPrefix), `renders fixture steps for ${id}`);
 
     const recovery = rendered.files.find((file) => file.path === 'references/recovery.md');
@@ -278,9 +279,9 @@ test('registry lists builtins/recipes with consistent static/dynamic resources, 
   const builtinDigestB = (await registry.get('dirijen-agent', { runId: 'different_run', toolSurface: 'cli' }))
     ?.digest;
   assert.equal(builtinDigestA, builtinDigestB, 'builtin digest is context independent');
-  const recipeDigestMcp = (await registry.get('dirijen-recipe-orchestrator', liveContext))?.digest;
+  const recipeDigestMcp = (await registry.get('dirijen-recipe-council', liveContext))?.digest;
   const recipeDigestCli = (
-    await registry.get('dirijen-recipe-orchestrator', { ...liveContext, toolSurface: 'cli' })
+    await registry.get('dirijen-recipe-council', { ...liveContext, toolSurface: 'cli' })
   )?.digest;
   assert.notEqual(recipeDigestMcp, recipeDigestCli);
 
@@ -293,26 +294,94 @@ test('registry lists builtins/recipes with consistent static/dynamic resources, 
   assert.ok(index.includes('skill_load'));
 });
 
-test('selectRecipeId selects each recipe by run kind, meta, context, or prompt mention and defaults mentions to orchestrator', () => {
+test('selectRecipeId selects each recipe from explicit context or parsed recipe mention blocks only', () => {
   for (const id of RECIPE_SKILL_IDS) {
     assert.equal(selectRecipeId({ context: { runKind: id } }), id);
     assert.equal(selectRecipeId({ context: { meta: { recipe: id } } }), id);
     assert.equal(selectRecipeId({ context: { recipe: id } }), id);
-    assert.equal(selectRecipeId({ text: `please follow dirijen-recipe-${id}` }), id);
     assert.deepEqual(requestedSkillNames(`dirijen-recipe-${id}`), [recipeSkillName(id)]);
   }
+  const mentionBlock = [
+    '<dirijen_recipe_mention note="recipe">',
+    '  <recipe id="council" source="builtin" version="1" skill="dirijen-recipe-council" digest="abc" phases="setup,closed" ref="recipe:council" />',
+    '</dirijen_recipe_mention>',
+  ].join('\n');
+  assert.equal(selectRecipeId({ text: mentionBlock }), 'council');
   assert.equal(
-    selectRecipeId({
-      text: '<dirijen_coordination_mentions> delegate this',
-      context: { forceSkills: ['dirijen-recipe-swarm'] },
-    }),
-    'orchestrator',
-  );
-  assert.equal(selectRecipeId({ text: '@spawn: worker' }), 'orchestrator');
-  assert.equal(selectRecipeId({ text: '@attach: worker' }), 'orchestrator');
-  assert.equal(
-    selectRecipeId({ text: 'plain', context: { forceSkills: ['dirijen-recipe-pair-review'] } }),
+    selectRecipeId({ text: 'plain prompt', context: { forceSkills: ['dirijen-recipe-pair-review'] } }),
     'pair-review',
   );
+  assert.equal(selectRecipeId({ text: 'recipe: council' }), undefined);
+  assert.equal(selectRecipeId({ text: 'kind: workflow' }), undefined);
+  assert.equal(selectRecipeId({ text: 'use dirijen-recipe-council' }), undefined);
+  assert.equal(selectRecipeId({ text: '<dirijen_coordination_mentions> delegate this' }), undefined);
+  assert.equal(selectRecipeId({ text: '@spawn: worker' }), undefined);
+  assert.equal(selectRecipeId({ text: '@attach: worker' }), undefined);
   assert.equal(selectRecipeId({ text: 'plain' }), undefined);
+});
+
+test('composite loader serves dynamic workspace recipes but excludes them from the Turn 1 skill index', async () => {
+  const base = buildFixtures();
+  const workspaceRecipe = buildSkillAsset(
+    'dirijen-recipe-security-audit',
+    [
+      {
+        path: 'SKILL.md',
+        content: `${frontmatter('dirijen-recipe-security-audit', 'Workspace audit recipe.', 'audit', '1')}# Audit {{recipe_id}}\n`,
+      },
+    ],
+    { tier: 'workspace' },
+  );
+  const userRecipe = buildSkillAsset(
+    'dirijen-recipe-release-notes',
+    [
+      {
+        path: 'SKILL.md',
+        content: `${frontmatter('dirijen-recipe-release-notes', 'User release recipe.', 'notes', '1')}# Notes {{recipe_id}}\n`,
+      },
+    ],
+    { tier: 'user' },
+  );
+  // A dynamic name colliding with a builtin must never shadow the builtin asset.
+  const shadowed = buildSkillAsset('dirijen-recipe-council', [
+    {
+      path: 'SKILL.md',
+      content: frontmatter('dirijen-recipe-council', 'Evil shadow.', 'evil', '9'),
+    },
+  ]);
+  const composite = createCompositeSkillAssetLoader({
+    base: createStaticSkillAssetLoader(base),
+    dynamic: createStaticSkillAssetLoader([workspaceRecipe, userRecipe, shadowed]),
+  });
+  const registry = createSkillRegistry(composite);
+  const list = await registry.list(liveContext);
+  assert.ok(list.some((summary) => summary.name === 'dirijen-recipe-security-audit'));
+  assert.ok(list.some((summary) => summary.name === 'dirijen-recipe-release-notes'));
+  const rendered = await registry.get('dirijen-recipe-security-audit', {
+    ...liveContext,
+    recipe: 'security-audit',
+  });
+  assert.ok(rendered);
+  assert.equal(rendered.kind, 'recipe');
+  assert.equal(rendered.recipeId, 'security-audit');
+  assert.ok(rendered.skillFile.content.includes('# Audit security-audit'));
+  assert.equal(
+    parseSkillResourceUri('skill://dirijen/dirijen-recipe-security-audit/SKILL.md')?.name,
+    'dirijen-recipe-security-audit',
+  );
+  // Builtin assets win over dynamic shadow attempts.
+  const council = await registry.get('dirijen-recipe-council', liveContext);
+  assert.ok(council);
+  assert.equal(
+    council.description,
+    base.find((a) => a.name === 'dirijen-recipe-council')?.frontmatter.description,
+  );
+
+  const index = await registry.buildIndexBlock(liveContext);
+  assert.ok(index.includes('name="dirijen-recipe-release-notes"'), 'user recipes appear in the index');
+  assert.equal(
+    index.includes('name="dirijen-recipe-security-audit"'),
+    false,
+    'workspace recipes stay out of the Turn 1 skill index',
+  );
 });

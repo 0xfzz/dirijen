@@ -10,6 +10,7 @@ export const SETTINGS_SECTION_IDS = {
   appearance: 'appearance',
   harnesses: 'harnesses',
   coordinationCatalog: 'coordination-catalog',
+  coordinationRecipes: 'coordination-recipes',
   policy: 'policy',
   recall: 'recall',
   plugins: 'plugins',
@@ -60,6 +61,13 @@ export const BUILTIN_SETTINGS_SECTIONS = [
     order: 38,
     title: 'Agent Catalog',
     description: 'Model-bound agent profiles and cost tiers.',
+    frame: 'overridable',
+  },
+  {
+    id: SETTINGS_SECTION_IDS.coordinationRecipes,
+    order: 39,
+    title: 'Recipes',
+    description: 'Custom coordination recipes and skill phases.',
     frame: 'overridable',
   },
   {

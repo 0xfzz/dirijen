@@ -6,7 +6,10 @@ import type { CoordStoreContext } from './context.ts';
 import type { CoordStore } from './contracts.ts';
 import { parseRunRow } from './rows.ts';
 
-export type CoordRunsStore = Pick<CoordStore, 'putRun' | 'getRun' | 'getRunByOriginSessionId' | 'listRuns'>;
+export type CoordRunsStore = Pick<
+  CoordStore,
+  'putRun' | 'getRun' | 'getRunByOriginSessionId' | 'listRunsByOriginSessionId' | 'listRuns'
+>;
 
 export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
   const { db } = ctx;
@@ -52,6 +55,13 @@ export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
         .prepare('SELECT * FROM coord_runs WHERE origin_session_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(originSessionId);
       return row === undefined ? null : parseRunRow(row);
+    },
+
+    listRunsByOriginSessionId(originSessionId) {
+      const rows = db
+        .prepare('SELECT * FROM coord_runs WHERE origin_session_id = ? ORDER BY created_at DESC, id DESC')
+        .all(originSessionId) as unknown[];
+      return rows.map((row) => parseRunRow(row));
     },
 
     listRuns(filter = {}) {

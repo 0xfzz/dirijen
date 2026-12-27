@@ -20,12 +20,15 @@ import {
 test('recipe guidance prepares canonical meta and rejects malformed recipe creates', () => {
   for (const id of RECIPE_GUIDANCE_IDS) {
     const spec = RECIPE_GUIDANCE[id];
+    assert.ok(spec);
     const prepared = prepareRecipeRunMeta(id, { recipe: id, recipeVersion: '1' });
     assert.ok(prepared);
     assert.equal(prepared.recipeId, id);
     assert.equal(prepared.meta['recipe'], id);
     assert.equal(prepared.meta['recipeVersion'], '1');
     assert.equal(prepared.meta['skillDigest'], spec.skillDigest);
+    assert.deepEqual(prepared.meta['recipePhases'], spec.phases);
+    assert.equal(prepared.meta['recipeInitialPhase'], spec.initialPhase);
     assert.equal(prepared.stateMeta['phase'], spec.initialPhase);
     assert.equal(prepared.stateMeta['version'], '1');
     assert.equal(recipeGuidanceDigest(id).length, 64);
@@ -33,12 +36,12 @@ test('recipe guidance prepares canonical meta and rejects malformed recipe creat
   assert.equal(prepareRecipeRunMeta('origin', { source: 'chat' }), undefined);
 
   for (const [kind, meta, pattern] of [
-    ['orchestrator', { recipe: 'unknown-recipe' }, /unknown recipe/],
-    ['orchestrator', { recipe: 'council' }, /conflicts with meta\.recipe/],
-    ['orchestrator', { phase: 'bogus' }, /invalid phase 'bogus'/],
-    ['orchestrator', { recipeVersion: '99' }, /unsupported recipe version '99'/],
-    ['swarm', { workerCount: 0 }, /meta\.workerCount must be a positive integer/],
-    ['council', { channel: '   ' }, /meta\.channel must be a non-empty string/],
+    ['council', { recipe: 'unknown-recipe' }, /unknown recipe/],
+    ['council', { recipe: 'workflow' }, /conflicts with meta\.recipe/],
+    ['council', { phase: 'bogus' }, /invalid phase 'bogus'/],
+    ['council', { recipeVersion: '99' }, /unsupported recipe version '99'/],
+    ['council', { rounds: 0 }, /meta\.rounds must be a positive integer/],
+    ['workflow', { channel: '   ' }, /meta\.channel must be a non-empty string/],
     ['map-reduce', { shardCount: 1.5 }, /meta\.shardCount must be a positive integer/],
   ] as const) {
     assert.throws(
@@ -58,9 +61,9 @@ test('recipe guidance prepares canonical meta and rejects malformed recipe creat
 
 test('recipe guidance validates state meta phases, arguments, and terminal closure', () => {
   const valid = {
-    recipe: 'orchestrator',
+    recipe: 'council',
     version: '1',
-    phase: 'planning',
+    phase: 'setup',
     startedAt: '2026-01-01T00:00:00Z',
   };
   assert.doesNotThrow(() =>
@@ -68,8 +71,8 @@ test('recipe guidance validates state meta phases, arguments, and terminal closu
       rootId: 'run_1',
       key: recipeMetaKey('run_1'),
       value: valid,
-      runKind: 'orchestrator',
-      runMeta: { recipe: 'orchestrator' },
+      runKind: 'council',
+      runMeta: { recipe: 'council' },
     }),
   );
   assert.throws(
@@ -78,23 +81,23 @@ test('recipe guidance validates state meta phases, arguments, and terminal closu
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
         value: { ...valid, phase: 'invented' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       }),
     (error: unknown) =>
       error instanceof RecipeGuidanceError &&
       /invalid phase 'invented'/.test(error.message) &&
       error.requiredTool === 'agent_state' &&
-      error.skillUri === 'skill://dirijen/dirijen-recipe-orchestrator/SKILL.md',
+      error.skillUri === 'skill://dirijen/dirijen-recipe-council/SKILL.md',
   );
   assert.throws(
     () =>
       validateRecipeStatePut({
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
-        value: { recipe: 'council', version: '1', phase: 'rounds' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        value: { recipe: 'workflow', version: '1', phase: 'rounds' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       }),
     /cannot change recipe/,
   );
@@ -103,10 +106,10 @@ test('recipe guidance validates state meta phases, arguments, and terminal closu
       validateRecipeStatePut({
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
-        value: { recipe: 'orchestrator', version: '1', phase: 'planning' },
+        value: { recipe: 'council', version: '1', phase: 'setup' },
         existingValue: { phase: 'closed' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       }),
     /closed and cannot transition/,
   );
@@ -115,9 +118,9 @@ test('recipe guidance validates state meta phases, arguments, and terminal closu
       validateRecipeStatePut({
         rootId: 'run_1',
         key: recipeMetaKey('run_1'),
-        value: { recipe: 'orchestrator', version: '1' },
-        runKind: 'orchestrator',
-        runMeta: { recipe: 'orchestrator' },
+        value: { recipe: 'council', version: '1' },
+        runKind: 'council',
+        runMeta: { recipe: 'council' },
       }),
     /requires a phase/,
   );
@@ -127,8 +130,8 @@ test('recipe guidance validates state meta phases, arguments, and terminal closu
       rootId: 'run_1',
       key: 'recipe:run_1:task:1',
       value: { any: 'shape' },
-      runKind: 'orchestrator',
-      runMeta: { recipe: 'orchestrator' },
+      runKind: 'council',
+      runMeta: { recipe: 'council' },
     }),
   );
 });
@@ -138,30 +141,34 @@ test('recipe guardrails persist run meta/state and map to actionable MCP errors'
   const stateDir = join(dir, 'state');
   const service = createCoordService({ path: coordDbPath(stateDir), stateDir, cwd: dir });
   try {
+    const councilSpec = RECIPE_GUIDANCE['council'];
+    assert.ok(councilSpec);
     const run = await service.runs.create({
       cwd: dir,
-      kind: 'orchestrator',
+      kind: 'council',
       title: 'Ship API',
-      meta: { recipe: 'orchestrator', recipeVersion: '1', task: 'ship-api' },
+      meta: { recipe: 'council', recipeVersion: '1', topic: 'ship-api' },
       deadlineAt: 10_000,
     });
-    assert.equal(run.meta?.['recipe'], 'orchestrator');
+    assert.equal(run.meta?.['recipe'], 'council');
     assert.equal(run.meta?.['recipeVersion'], '1');
-    assert.equal(run.meta?.['skillDigest'], RECIPE_GUIDANCE.orchestrator.skillDigest);
+    assert.equal(run.meta?.['skillDigest'], councilSpec.skillDigest);
+    assert.deepEqual(run.meta?.['recipePhases'], councilSpec.phases);
+    assert.equal(run.meta?.['recipeInitialPhase'], councilSpec.initialPhase);
 
     const metaEntry = await service.state.get(run.id, recipeMetaKey(run.id));
     assert.ok(metaEntry);
     const metaValue = metaEntry.value as Record<string, unknown>;
-    assert.equal(metaValue['recipe'], 'orchestrator');
+    assert.equal(metaValue['recipe'], 'council');
     assert.equal(metaValue['version'], '1');
-    assert.equal(metaValue['phase'], 'planning');
-    assert.equal(metaValue['task'], 'ship-api');
-    assert.equal(metaValue['skillDigest'], RECIPE_GUIDANCE.orchestrator.skillDigest);
+    assert.equal(metaValue['phase'], 'setup');
+    assert.equal(metaValue['topic'], 'ship-api');
+    assert.equal(metaValue['skillDigest'], councilSpec.skillDigest);
 
     await assert.rejects(
       () =>
         service.state.put(run.id, recipeMetaKey(run.id), {
-          recipe: 'orchestrator',
+          recipe: 'council',
           version: '1',
           phase: 'teleported',
         }),
@@ -170,7 +177,7 @@ test('recipe guardrails persist run meta/state and map to actionable MCP errors'
         const mapped = mapErrorToMcp(error, { method: 'state.put' });
         assert.equal(mapped.code, 'INVALID_STATE');
         assert.equal(mapped.requiredTool, 'agent_state');
-        assert.equal(mapped.skillUri, 'skill://dirijen/dirijen-recipe-orchestrator/SKILL.md');
+        assert.equal(mapped.skillUri, 'skill://dirijen/dirijen-recipe-council/SKILL.md');
         assert.match(mapped.nextStep ?? '', /agent_state/);
         return true;
       },
@@ -189,7 +196,7 @@ test('recipe guardrails persist run meta/state and map to actionable MCP errors'
     await assert.rejects(
       () =>
         service.runs.update(run.id, {
-          meta: { ...(closed.meta ?? {}), phase: 'reviewing' },
+          meta: { ...(closed.meta ?? {}), phase: 'rounds' },
         }),
       (error: unknown) =>
         error instanceof RecipeGuidanceError && /closed and cannot transition/.test(error.message),
@@ -225,14 +232,14 @@ test('recipe guardrails close metadata on runs.close, emit recipe.step.updated, 
   try {
     const run = await service.runs.create({
       cwd: dir,
-      kind: 'orchestrator',
-      meta: { recipe: 'orchestrator', recipeVersion: '1', phase: 'planning' },
+      kind: 'workflow',
+      meta: { recipe: 'workflow', recipeVersion: '1', phase: 'planning' },
     });
     const metaKey = `recipe:${run.id}:meta`;
     await service.state.put(run.id, metaKey, {
-      recipe: 'orchestrator',
+      recipe: 'workflow',
       version: '1',
-      phase: 'awaiting_workers',
+      phase: 'running',
     });
     const stepEvents = await service.journal.read({ rootId: run.id, types: ['recipe.step.updated'] });
     assert.ok(stepEvents.events.length >= 2);
@@ -249,7 +256,7 @@ test('recipe guardrails close metadata on runs.close, emit recipe.step.updated, 
     await assert.rejects(
       () =>
         service.state.put(run.id, metaKey, {
-          recipe: 'orchestrator',
+          recipe: 'workflow',
           version: '1',
           phase: 'planning',
         }),
