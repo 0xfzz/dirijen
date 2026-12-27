@@ -19,6 +19,7 @@
 import {
   ALL_COORD_SCOPES,
   CAP_CEILINGS,
+  COORDINATOR_DEFAULT_SCOPES,
   COST_TIER_RANK,
   type CoordCaps,
   type CoordScope,
@@ -244,6 +245,11 @@ export const spawnEnv = (preset: ExtraEnvPreset) => {
 export const scopesNeverEscapeParent = () => scopeSubset(childScopes, parentScopes);
 
 export const catalogWriteNeverAttenuates = () => !childScopes.includes('catalog-write');
+
+export const coordinatorIsCatalogConsumerOnly = () =>
+  !COORDINATOR_DEFAULT_SCOPES.includes('catalog-write') &&
+  COORDINATOR_DEFAULT_SCOPES.every((scope) => ALL_COORD_SCOPES.includes(scope)) &&
+  DEFAULT_COORD_CAPS.allowUncatalogedModels === false;
 
 const optionalCapWithinParent = (parent: number | undefined, child: number | undefined): boolean => {
   if (parent === undefined) return child === undefined || (Number.isInteger(child) && child > 0);

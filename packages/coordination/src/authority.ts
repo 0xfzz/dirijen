@@ -16,6 +16,7 @@ import {
   type AuthorityAction,
   type AuthorityPort,
   CAP_CEILINGS,
+  COORDINATOR_DEFAULT_SCOPES,
   type CoordCaps,
   CoordError,
   type CoordScope,
@@ -87,7 +88,9 @@ function resolveScopes(
   kind: 'coordinator' | 'participant',
   scopes: readonly CoordScope[] | undefined,
 ): readonly CoordScope[] {
-  if (scopes === undefined) return kind === 'coordinator' ? ALL_COORD_SCOPES : PARTICIPANT_DEFAULT_SCOPES;
+  if (scopes === undefined) {
+    return kind === 'coordinator' ? COORDINATOR_DEFAULT_SCOPES : PARTICIPANT_DEFAULT_SCOPES;
+  }
   const allowed = new Set<string>(ALL_COORD_SCOPES);
   for (const scope of scopes) {
     if (!allowed.has(scope)) throw new CoordError('UNAUTHORISED', `unknown scope '${String(scope)}'`);
@@ -250,7 +253,13 @@ export function createAuthority(opts: AuthorityOptions): AuthorityPort {
       throw new CoordError('UNAUTHORISED', 'lease has expired');
     }
     if (!claims.scopes.includes(action.scope)) {
-      throw new CoordError('UNAUTHORISED', `lease lacks scope '${action.scope}'`);
+      throw new CoordError(
+        'UNAUTHORISED',
+        `lease lacks scope '${action.scope}'`,
+        action.scope === 'catalog-write'
+          ? 'Fill the agent catalog in Settings → Agent Catalog; coordinators cannot create or edit catalog profiles.'
+          : undefined,
+      );
     }
     if (action.scope === 'spawn' && claims.depth >= claims.caps.maxDepth) {
       throw new CoordError(

@@ -474,16 +474,41 @@ test('T05-14 catalog tiers: broker catalog.set/remove resolve registered tiers a
   const service = createCoordService({ path: ':memory:', catalogTiers: tiers });
   try {
     const coord = ensureCoordinatorParticipant(service, { cwd });
-    const lease = await service.authority.issue({
+    const hostLease = await service.authority.issue({
+      subjectId: coord.id,
+      kind: 'coordinator',
+      rootId: coord.rootId,
+      scopes: ALL_COORD_SCOPES,
+    });
+    const agentLease = await service.authority.issue({
       subjectId: coord.id,
       kind: 'coordinator',
       rootId: coord.rootId,
     });
+    const denied = await dispatchCoordRequest(
+      service,
+      {
+        id: 'req_catalog_set_agent',
+        auth: agentLease.token,
+        method: 'catalog.set',
+        params: {
+          id: 'agent-denied',
+          adapterId: 'synth-a',
+          model: 'model-a',
+          goodFor: 'coordinator self-authored profile',
+        },
+      },
+      () => 1,
+    );
+    assert.equal(denied.kind, 'err');
+    if (denied.kind === 'err') {
+      assert.equal(denied.code, 'UNAUTHORISED');
+    }
     const setRes = await dispatchCoordRequest(
       service,
       {
         id: 'req_catalog_set',
-        auth: lease.token,
+        auth: hostLease.token,
         method: 'catalog.set',
         params: {
           id: 'broker-team',
@@ -504,7 +529,7 @@ test('T05-14 catalog tiers: broker catalog.set/remove resolve registered tiers a
       service,
       {
         id: 'req_catalog_remove',
-        auth: lease.token,
+        auth: hostLease.token,
         method: 'catalog.remove',
         params: { id: 'broker-team', scope: 'team', cwd },
       },
@@ -518,7 +543,7 @@ test('T05-14 catalog tiers: broker catalog.set/remove resolve registered tiers a
       service,
       {
         id: 'req_catalog_bad_scope',
-        auth: lease.token,
+        auth: hostLease.token,
         method: 'catalog.set',
         params: {
           id: 'bad',
@@ -539,7 +564,7 @@ test('T05-14 catalog tiers: broker catalog.set/remove resolve registered tiers a
       service,
       {
         id: 'req_catalog_bad_remove',
-        auth: lease.token,
+        auth: hostLease.token,
         method: 'catalog.remove',
         params: { id: 'bad', scope: 'nowhere', cwd },
       },

@@ -99,7 +99,9 @@ export const catalog: AgentCommand = async (ctx) => {
   });
   if (ctx.args.has('json')) return printJson(ctx, entries);
   if (entries.length === 0) {
-    ctx.out('no catalog profiles configured (use `dirijen agent catalog set` or `--discover`)');
+    ctx.out(
+      'no catalog profiles configured (fill the agent catalog in Settings → Agent Catalog or `dirijen agent catalog set` from your own terminal)',
+    );
     return;
   }
   for (const e of entries) {

@@ -45,6 +45,8 @@ export interface ParticipantService extends ParticipantPort {
     readonly allowWorkingSession?: boolean;
   }): Promise<SessionActorLease>;
   rehydrateActiveTokens(): Promise<void>;
+  /** Drop cached per-session actor tokens (used when an origin run rolls over). */
+  invalidateSessionCache(sessionId: string): void;
   launchOverrideForSession(sessionId: string): { env: Record<string, string> } | undefined;
   setEndpointResolver(fn: () => string | undefined): void;
   shutdown(): void;

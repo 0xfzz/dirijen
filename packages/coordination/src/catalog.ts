@@ -27,6 +27,7 @@ import {
   CoordError,
   type CostTier,
   type DiscoveredAdapterInfo,
+  isCatalogAuthor,
   type ResolvedCatalogEntry,
 } from './types.ts';
 import { assertCostTier, isCostTier, maxCostTier, minCostTier } from './validation.ts';
@@ -46,6 +47,9 @@ export interface CatalogService extends CatalogPort {
 }
 
 const SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+const FILL_CATALOG_NEXT_STEP =
+  'Fill the agent catalog in Settings → Agent Catalog with a ready profile, then explicitly mention it with @spawn:<profileId>. Coordinators cannot choose, discover, or create models themselves.';
 
 function assertValidSlug(id: string): string {
   const trimmed = id.trim();
@@ -390,6 +394,27 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
   };
 
   const resolveSpawnTarget: CatalogPort['resolveSpawnTarget'] = async (input) => {
+    // The coordinator agent is a catalog consumer only: it cannot pick a model
+    // by capabilities/discovered id or author one into the catalog. Only an
+    // explicit, human-configured catalog profileId may be spawned.
+    const coordIsConsumer = input.claims.kind === 'coordinator' && !isCatalogAuthor(input.claims.scopes);
+    if (coordIsConsumer) {
+      if (input.match !== undefined || input.adapterId !== undefined || input.model !== undefined) {
+        throw new CoordError(
+          'UNAUTHORISED',
+          'coordinator cannot choose a model by capabilities, adapter, or discovered model id; spawn requires an explicit user-configured catalog profileId',
+          FILL_CATALOG_NEXT_STEP,
+        );
+      }
+      if (input.profileId === undefined || input.profileId.trim() === '') {
+        throw new CoordError(
+          'MODEL_REQUIRED',
+          'spawn requires an explicit user-configured catalog profileId',
+          FILL_CATALOG_NEXT_STEP,
+        );
+      }
+    }
+
     const requestedMaxCost = input.maxCostTier ?? input.match?.maxCostTier ?? 'standard';
     const effectiveMaxCost = minCostTier(requestedMaxCost, input.claims.caps.maxCostTier);
     const requestedHigherThanLease =
@@ -407,7 +432,9 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
           'COST_TIER_EXCEEDED',
           `${label} has costTier '${tier}', which exceeds maxCostTier '${effectiveMaxCost}'`,
           tier === 'frontier' && effectiveMaxCost !== 'frontier'
-            ? 'Pass maxCostTier: "frontier" (CLI fallback: --max-cost frontier) explicitly if frontier-grade reasoning is truly required.'
+            ? coordIsConsumer
+              ? FILL_CATALOG_NEXT_STEP
+              : 'Pass maxCostTier: "frontier" (CLI fallback: --max-cost frontier) explicitly if frontier-grade reasoning is truly required.'
             : undefined,
         );
       }
@@ -424,12 +451,17 @@ export function createCatalog(opts: CatalogOptions): CatalogService {
     if (input.profileId !== undefined && input.profileId.trim() !== '') {
       const profile = await get(input.profileId.trim(), { cwd: input.cwd });
       if (!profile) {
-        throw new CoordError('CATALOG_NO_MATCH', `unknown catalog profile '${input.profileId}'`);
+        throw new CoordError(
+          'CATALOG_NO_MATCH',
+          `unknown catalog profile '${input.profileId}'`,
+          coordIsConsumer ? FILL_CATALOG_NEXT_STEP : undefined,
+        );
       }
       if (!profile.ready) {
         throw new CoordError(
           profile.modelStatus === 'missing' ? 'MODEL_NOT_FOUND' : 'CATALOG_NO_MATCH',
           `catalog profile '${profile.id}' is not ready: ${profile.unavailableReason ?? 'unavailable'}`,
+          coordIsConsumer ? FILL_CATALOG_NEXT_STEP : undefined,
         );
       }
       checkCostAllowed(profile.costTier, `profile '${profile.id}'`);

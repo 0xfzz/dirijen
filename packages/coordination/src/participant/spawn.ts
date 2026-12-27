@@ -3,7 +3,13 @@ import { buildAgentEnv, sanitizeChildEnv } from '../env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
 import { isActiveWorkerSlot, isTerminalParticipantState } from '../participant-fsm.ts';
 import type { CoordCaps, LeaseClaims, Participant, SpawnParticipantInput, WorkspaceLease } from '../types.ts';
-import { ALL_COORD_SCOPES, CoordError, DEFAULT_COORD_CAPS, PARTICIPANT_DEFAULT_SCOPES } from '../types.ts';
+import {
+  ALL_COORD_SCOPES,
+  COORDINATOR_DEFAULT_SCOPES,
+  CoordError,
+  DEFAULT_COORD_CAPS,
+  PARTICIPANT_DEFAULT_SCOPES,
+} from '../types.ts';
 import type { createParticipantOperations } from './operations.ts';
 import type { ParticipantService, ParticipantServiceOptions } from './shared.ts';
 import { buildDispatchEnvelope } from './shared.ts';
@@ -101,7 +107,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       rootId,
       parentId: null,
       depth: 0,
-      scopes: ALL_COORD_SCOPES,
+      scopes: COORDINATOR_DEFAULT_SCOPES,
       caps: DEFAULT_COORD_CAPS,
     };
 
@@ -175,7 +181,9 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.maxCostTier !== undefined ? { maxCostTier: input.maxCostTier } : {}),
       cwd: input.cwd,
-      claims: effectiveClaims,
+      // Only broker-dispatched agent leases are catalog consumers; internal
+      // host/recipe calls without callerClaims act with host catalog authority.
+      claims: callerClaims ?? { ...effectiveClaims, scopes: ALL_COORD_SCOPES },
     });
 
     if (hooks?.beforeSpawn !== undefined) {

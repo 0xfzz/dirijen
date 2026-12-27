@@ -174,9 +174,9 @@ test('agent tools map actions and params to broker methods through /v1/agent', a
 
   const runCases = [
     {
-      args: { action: 'create', cwd: '/workspace', kind: 'orchestrator', meta: { recipe: 'orchestrator' } },
+      args: { action: 'create', cwd: '/workspace', kind: 'council', meta: { recipe: 'council' } },
       method: 'runs.create',
-      params: { cwd: '/workspace', kind: 'orchestrator', meta: { recipe: 'orchestrator' } },
+      params: { cwd: '/workspace', kind: 'council', meta: { recipe: 'council' } },
     },
     { args: { action: 'get', id: 'r1' }, method: 'runs.get', params: { id: 'r1' } },
     {
@@ -242,7 +242,7 @@ test('every generic agent tool/action maps to its catalog broker method', async 
     { tool: 'agent_events', args: { afterSeq: 2, types: ['participant.settled'] }, method: 'events.read' },
     {
       tool: 'agent_event_emit',
-      args: { type: 'recipe.orchestrator.step', data: { step: 1 } },
+      args: { type: 'recipe.council.step', data: { step: 1 } },
       method: 'events.append',
     },
   ];

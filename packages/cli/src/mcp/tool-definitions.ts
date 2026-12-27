@@ -60,8 +60,8 @@ const agentCatalog: McpToolSpec = {
   name: 'agent_catalog',
   family: 'agent',
   description:
-    'Inspect catalog profiles: list ready profiles, get one by id, recommend by capabilities/cost, ' +
-    'or discover adapter models.',
+    'Inspect user-configured catalog profiles: list or get by id. ' +
+    'Recommend/discover and profile writes are human CLI-only; coordinators must spawn an explicitly mentioned ready profileId or end their turn and ask the person to fill the agent catalog.',
   actionParam: 'action',
   params: [
     actionParam(['list', 'get', 'recommend', 'discover']),
@@ -156,8 +156,8 @@ const agentSpawn: McpToolSpec = {
   name: 'agent_spawn',
   family: 'agent',
   description:
-    'Spawn a catalog-routed participant (profileId or match, or verified adapter/model) with a task brief; ' +
-    'brief is optional when deferPrompt is true.',
+    'Spawn a participant from an explicitly mentioned, human-configured catalog profileId with a task brief; ' +
+    'coordinators cannot choose models by match/adapter/model. Brief is optional when deferPrompt is true.',
   params: [
     p('profileId', 'string', 'Catalog profile id.'),
     matchObject,
@@ -509,7 +509,7 @@ const agentRun: McpToolSpec = {
     actionParam(['create', 'get', 'list', 'update', 'close']),
     p('id', 'string', 'Run id (defaults to caller root where allowed).'),
     CWD,
-    p('kind', 'string', 'Run kind (e.g. orchestrator recipe name).'),
+    p('kind', 'string', 'Run kind (e.g. council recipe name).'),
     p('title', 'string', 'Run title.'),
     p('state', 'string', 'Run state.', { enum: RUN_STATES }),
     p('meta', 'object', 'Run metadata JSON object.'),
@@ -620,7 +620,7 @@ const skillLoad: McpToolSpec = {
   family: 'skills',
   description:
     'Load a builtin or rendered recipe skill by name (for tool-only harnesses without MCP Skills resources).',
-  params: [p('name', 'string', 'Skill name (e.g. dirijen-agent, dirijen-recipe-orchestrator).')],
+  params: [p('name', 'string', 'Skill name (e.g. dirijen-agent, dirijen-recipe-council).')],
   required: ['name'],
 };
 

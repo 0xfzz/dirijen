@@ -30,7 +30,7 @@ export type { ParticipantService, ParticipantServiceOptions, SessionActorLease }
 
 import type { AttachParticipantInput, LeaseClaims, Participant } from './types.ts';
 import {
-  ALL_COORD_SCOPES,
+  COORDINATOR_DEFAULT_SCOPES,
   CoordError,
   DEFAULT_COORD_CAPS,
   PARTICIPANT_DEFAULT_CAPS,
@@ -337,7 +337,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       kind: 'coordinator',
       rootId: coordinator.rootId,
       depth: 0,
-      scopes: ALL_COORD_SCOPES,
+      scopes: COORDINATOR_DEFAULT_SCOPES,
       caps: DEFAULT_COORD_CAPS,
     });
     sessionTokenCache.set(sessionId, { token: lease.token, participant: coordinator });
@@ -568,6 +568,9 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     ensureOriginRun,
     resolveSessionActor,
     rehydrateActiveTokens,
+    invalidateSessionCache(sessionId: string) {
+      sessionTokenCache.delete(sessionId);
+    },
     launchOverrideForSession,
     setEndpointResolver(fn) {
       endpointResolver = fn;

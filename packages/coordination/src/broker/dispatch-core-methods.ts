@@ -5,7 +5,7 @@ import { errorMessage, isRecord } from '@dirijen/protocol';
 import { isDescendant } from '../authority-descendant.ts';
 import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog-tiers.ts';
 import { COORD_ASK_EVENT_TYPES, DEFAULT_EVENT_TYPE_REGISTRY } from '../events.ts';
-import { type CatalogMatchInput, CoordError, type ParticipantId } from '../types.ts';
+import { type CatalogMatchInput, CoordError, isCatalogAuthor, type ParticipantId } from '../types.ts';
 import { parseCostTierValue } from '../validation.ts';
 import {
   observeReturnedEvents,
@@ -236,7 +236,14 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
 
   'catalog.recommend': {
     scope: 'journal-read',
-    async handle(params, _claims, ctx) {
+    async handle(params, claims, ctx) {
+      if (claims.kind === 'coordinator' && !isCatalogAuthor(claims.scopes)) {
+        throw new CoordError(
+          'UNAUTHORISED',
+          'coordinator cannot choose a catalog profile itself; ask the person to fill the agent catalog and explicitly mention a ready profile',
+          'Fill the agent catalog in Settings → Agent Catalog with a ready profile, then mention it with @spawn:<profileId>.',
+        );
+      }
       const capabilities = paramStringArray(params, 'capabilities') ?? [];
       const maxCostTier = parseCostTierParam(params, 'maxCostTier');
       const preferredCostTier = parseCostTierParam(params, 'preferredCostTier');
@@ -256,7 +263,14 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
 
   'catalog.discover': {
     scope: 'journal-read',
-    async handle(_params, _claims, ctx) {
+    async handle(_params, claims, ctx) {
+      if (claims.kind === 'coordinator' && !isCatalogAuthor(claims.scopes)) {
+        throw new CoordError(
+          'UNAUTHORISED',
+          'coordinator cannot discover models or choose a catalog entry itself; ask the person to fill the agent catalog',
+          'Fill the agent catalog in Settings → Agent Catalog with a ready profile, then mention it with @spawn:<profileId>.',
+        );
+      }
       return ctx.service.catalog.discoverAdapterModels();
     },
   },

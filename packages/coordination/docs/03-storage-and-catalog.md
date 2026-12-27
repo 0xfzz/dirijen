@@ -122,6 +122,7 @@ When a `Dirijen` runtime instance is provided, `enrichEntry` checks
 
 ### Target resolution (`resolveSpawnTarget`)
 
+0. **Agent coordinator leases** (no `catalog-write` scope) are catalog consumers only: `match`, explicit `adapterId`/`model`, and uncataloged spawns are rejected with `UNAUTHORISED` / `MODEL_REQUIRED`, and `nextStep` instructs the person to fill the agent catalog and mention `@spawn:<profileId>`. Only an explicit, human-configured `profileId` may spawn; `catalog.recommend` and `catalog.discover` are likewise blocked over the broker for these leases.
 1. If `profileId` is given: loads enriched profile, verifies `ready`, checks `costTier <= min(requestedMaxCost, lease.caps.maxCostTier)`.
 2. Else if `match` is given: runs `recommend(...)` clamped to effective `maxCostTier`.
 3. Else requires explicit `adapterId` and (for selectable adapters) explicit `model` — **blind adapter spawns without a model throw `MODEL_REQUIRED`**.

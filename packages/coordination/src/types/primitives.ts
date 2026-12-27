@@ -34,6 +34,7 @@ export const COORD_ERROR_CODES = [
   'WORKTREE_UNAVAILABLE',
   'WORKTREE_CONFLICT',
   'TARGET_IN_OTHER_RUN',
+  'ACTIVE_RECIPE_RUN',
   'VERSION_CONFLICT',
 ] as const;
 export type CoordErrorCode = (typeof COORD_ERROR_CODES)[number];
@@ -100,6 +101,14 @@ export const COORD_SCOPES = [
 ] as const;
 export type CoordScope = (typeof COORD_SCOPES)[number];
 export const ALL_COORD_SCOPES: readonly CoordScope[] = COORD_SCOPES;
+/** Coordinators consume the human-authored catalog; they never author it. */
+export const COORDINATOR_DEFAULT_SCOPES: readonly CoordScope[] = ALL_COORD_SCOPES.filter(
+  (scope) => scope !== 'catalog-write',
+);
+/** Only catalog-author leases (host daemon / human CLI) may write or auto-select models. */
+export function isCatalogAuthor(scopes: readonly CoordScope[]): boolean {
+  return scopes.includes('catalog-write');
+}
 
 export const PARTICIPANT_DEFAULT_SCOPES: readonly CoordScope[] = [
   'message',
@@ -132,7 +141,7 @@ export const DEFAULT_COORD_CAPS: CoordCaps = {
   maxMessagesPerRoot: 200,
   turnTimeoutMs: 600_000,
   maxCostTier: 'frontier',
-  allowUncatalogedModels: true,
+  allowUncatalogedModels: false,
 };
 
 export const PARTICIPANT_DEFAULT_CAPS: CoordCaps = {

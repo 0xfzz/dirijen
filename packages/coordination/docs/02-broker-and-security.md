@@ -128,7 +128,7 @@ revoked leases (`revoked_at !== null`), and expired leases (`expires_at <= now()
 | `journal-read` | Yes | Yes |
 | `state-read` | Yes | Yes |
 | `state-write` | Yes | Yes |
-| `catalog-write` | Yes | **Never** (stripped by `attenuateChildScopes`) |
+| `catalog-write` | Host daemon / human CLI only (`ALL_COORD_SCOPES`); **No** for agent coordinator leases (`COORDINATOR_DEFAULT_SCOPES`) and **Never** for participants (stripped by `attenuateChildScopes`) |
 
 ### Monotonic attenuation
 
@@ -148,7 +148,7 @@ Child leases can only stay equal to or tighten their parent lease:
 | `maxMessagesPerRoot` | `200` | `200` | `2000` |
 | `turnTimeoutMs` | `600_000` (10 min) | `600_000` (10 min) | `3_600_000` (60 min) |
 | `maxCostTier` | `'frontier'` | `'standard'` | — |
-| `allowUncatalogedModels` | `true` | `false` | — |
+| `allowUncatalogedModels` | `false` | `false` | — |
 | `maxTotalTurns` | unset (optional) | unset (optional) | positive integer |
 | `maxRunDurationMs` | unset (optional) | unset (optional) | positive integer |
 

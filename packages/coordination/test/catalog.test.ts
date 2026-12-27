@@ -235,13 +235,16 @@ test('catalog: cheapest-capable recommend and 4-layer cost/model guardrails', as
       (err: unknown) => err instanceof CoordError && err.code === 'MODEL_REQUIRED',
     );
 
-    // Fixed-model adapter (selectable=false) allows model=null
+    // Fixed-model adapter (selectable=false) allows model=null for a catalog-author lease
     const fixedTarget = await service.catalog.resolveSpawnTarget({
       adapterId: 'synth-fixed',
       model: null,
       maxCostTier: 'frontier',
       cwd: dir,
-      claims: coordClaims(),
+      claims: {
+        ...coordClaims(),
+        caps: { ...DEFAULT_COORD_CAPS, allowUncatalogedModels: true },
+      },
     });
     assert.equal(fixedTarget.adapterId, 'synth-fixed');
     assert.equal(fixedTarget.model, null);

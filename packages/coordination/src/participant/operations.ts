@@ -29,7 +29,7 @@ import type {
   ParticipantId,
 } from '../types.ts';
 import {
-  ALL_COORD_SCOPES,
+  COORDINATOR_DEFAULT_SCOPES,
   CoordError,
   DEFAULT_COORD_CAPS,
   PARTICIPANT_DEFAULT_CAPS,
@@ -404,7 +404,7 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
       rootId: participant.rootId,
       parentId: participant.parentId,
       depth: participant.depth,
-      scopes: isCoordinator ? ALL_COORD_SCOPES : (priorLease?.scopes ?? PARTICIPANT_DEFAULT_SCOPES),
+      scopes: isCoordinator ? COORDINATOR_DEFAULT_SCOPES : (priorLease?.scopes ?? PARTICIPANT_DEFAULT_SCOPES),
       caps: isCoordinator
         ? DEFAULT_COORD_CAPS
         : (priorLease?.caps ?? participant.caps ?? PARTICIPANT_DEFAULT_CAPS),
