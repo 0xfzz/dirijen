@@ -112,7 +112,6 @@ function normalizeSessionCandidate(value: unknown): Record<string, unknown> | un
   fill('forkFrom', null);
   fill('commands', []);
   fill('availableModes', []);
-  fill('availableEfforts', []);
   fill('lastSeq', 0);
   fill('pendingAttention', []);
   fill('generation', 0);

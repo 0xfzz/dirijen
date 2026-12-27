@@ -7,12 +7,14 @@
  * Bounds: fixed message/block fixtures, token numbers 0..1.25M, browser window
  * seconds 0..604800, percent boundaries 79/80/94/95, fixed clock now = 0.
  * Properties: measured context reads newest non-empty usage from the tail,
- * skips empty usage blocks, treats completed compaction tokensAfter as the fresh
- * numerator while keeping the window, and stops token resurrection across a
- * completed compaction boundary without counts; in-flight token estimates count
- * assistant blocks only when no usage block exists and ignore bookkeeping
- * blocks; live context merges usage over transcript, adds in-flight tokens only
- * while busy and clamps to the window; compaction-in-flight reflects the newest
+ * skips empty usage blocks and usage stamped with another model, treats
+ * completed compaction tokensAfter as the fresh numerator while keeping the
+ * window, and stops token resurrection across a completed compaction boundary
+ * without counts; in-flight token estimates count assistant blocks only after
+ * the newest usage block and ignore bookkeeping blocks; live context merges
+ * usage over transcript, refuses transcript window backfill when the window was
+ * invalidated, adds in-flight tokens while busy (even with only a known window)
+ * and clamps to the window; compaction-in-flight reflects the newest
  * compaction block; token/usage formatting, percent/clamping levels, and display
  * labels (— vs percent vs used-only) match boundary cases; quota events merge
  * by `limitType|windowSeconds`, preserve status/undefined fields, ignore empty
@@ -71,7 +73,11 @@ type QuotaCase =
   | 'reading_from_usage'
   | 'in_flight_empty_and_non_assistant'
   | 'in_flight_with_usage_stops'
+  | 'in_flight_tail_after_usage'
   | 'in_flight_block_tokens'
+  | 'measured_model_guard'
+  | 'live_context_window_invalidated'
+  | 'live_context_window_only_streaming'
   | 'live_context_usage_wins'
   | 'live_context_merge_window'
   | 'live_context_busy_adds_flight'
@@ -174,7 +180,82 @@ const evaluate = (id: QuotaCase): boolean => {
     );
   }
   if (id === 'in_flight_with_usage_stops') {
-    return inFlightTokens([msg('assistant', [{ type: 'usage' }, { type: 'text', text: 'abcdefgh' }])]) === 0;
+    return (
+      inFlightTokens([msg('assistant', [{ type: 'text', text: 'abcdefgh' }, { type: 'usage' }])]) === 0 &&
+      inFlightTokens([msg('assistant', [{ type: 'usage' }, { type: 'text', text: 'abcdefgh' }])]) === 2
+    );
+  }
+  if (id === 'in_flight_tail_after_usage') {
+    const tail = inFlightTokens([
+      msg('assistant', [
+        { type: 'usage', contextTokens: 10 },
+        { type: 'text', text: 'abcdefgh' },
+      ]),
+    ]);
+    const afterLast = inFlightTokens([
+      msg('assistant', [
+        { type: 'usage', contextTokens: 10 },
+        { type: 'text', text: 'abcdefgh' },
+        { type: 'usage', contextTokens: 20 },
+        { type: 'thinking', text: 'abcd' },
+      ]),
+    ]);
+    return tail === 2 && afterLast === 1;
+  }
+  if (id === 'measured_model_guard') {
+    const oldMsg = {
+      ...msg('assistant', [{ type: 'usage', contextTokens: 10, contextWindow: 100 }]),
+      model: 'old',
+    };
+    const newMsg = {
+      ...msg('assistant', [{ type: 'usage', contextTokens: 20, contextWindow: 200 }]),
+      model: 'new',
+    };
+    const guarded = measuredContext([newMsg, oldMsg], 'new');
+    const unguarded = measuredContext([newMsg, oldMsg]);
+    return (
+      guarded?.tokens === 20 &&
+      guarded?.contextWindow === 200 &&
+      unguarded?.tokens === 10 &&
+      unguarded?.contextWindow === 100
+    );
+  }
+  if (id === 'live_context_window_invalidated') {
+    const old = [
+      {
+        ...msg('assistant', [{ type: 'usage', contextTokens: 10, contextWindow: 200_000 }]),
+        model: 'old',
+      },
+    ];
+    const foreign = liveContext(old, false, usage({ contextTokens: 10 }), { activeModel: 'new' });
+    const invalidated = liveContext(
+      [msg('assistant', [{ type: 'usage', contextTokens: 10, contextWindow: 200_000 }])],
+      false,
+      usage({ contextTokens: 10 }),
+      { windowInvalidated: true },
+    );
+    const reported = liveContext(old, false, usage({ contextTokens: 10, contextWindow: 1_000_000 }), {
+      activeModel: 'new',
+    });
+    return (
+      foreign?.tokens === 10 &&
+      foreign?.contextWindow === undefined &&
+      invalidated?.tokens === 10 &&
+      invalidated?.contextWindow === undefined &&
+      reported?.tokens === 10 &&
+      reported?.contextWindow === 1_000_000
+    );
+  }
+  if (id === 'live_context_window_only_streaming') {
+    const streaming = [msg('assistant', [{ type: 'text', text: 'abcdefgh' }])];
+    const busy = liveContext(streaming, true, usage({ contextWindow: 100 }));
+    const idle = liveContext(streaming, false, usage({ contextWindow: 100 }));
+    return (
+      busy?.tokens === 2 &&
+      busy?.contextWindow === 100 &&
+      idle?.tokens === undefined &&
+      idle?.contextWindow === 100
+    );
   }
   if (id === 'in_flight_block_tokens') {
     const simple = inFlightTokens([

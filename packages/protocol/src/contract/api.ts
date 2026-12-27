@@ -158,11 +158,13 @@ export interface Session {
   /**
    * The thinking/effort levels the HARNESS currently offers, learned from
    * the thought config option it advertises (a replacement list, like
-   * `availableModes`). Empty until a session setup reports one — or when
-   * the current model offers no adjustable levels at all, in which case a
-   * client shows no effort control rather than a disabled one.
+   * `availableModes`).
+   *
+   * `undefined` means NOT LEARNED YET (a fresh or reset session, so a client
+   * may warm the harness up); `[]` means learned — the current model offers no
+   * adjustable levels at all, in which case a client shows no effort control.
    */
-  availableEfforts: EffortLevel[];
+  availableEfforts?: EffortLevel[];
   /**
    * The newest usage the harness reported, merged from every `usage`,
    * `turn.completed.usage` and completed compaction.

@@ -74,21 +74,49 @@ const promptTokensFrom = (usage: Record<string, unknown> | undefined): number | 
   return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
 };
 
-/** The prompt this turn was handed, from a `result` line's own `usage` object. */
-const promptTokensOf = (line: Line): number | undefined => promptTokensFrom(obj(get(line, 'usage')));
+/**
+ * The prompt this turn ended with, from a `result` line's own `usage` object.
+ *
+ * `result.usage` SUMS every API request the turn made, so a turn with tool
+ * calls reports both steps added together — roughly double the tokens the
+ * window actually held at the end. `usage.iterations` lists each request in
+ * order, so its LAST entry is the final context occupancy. The summed object
+ * remains the fallback for output that does not carry iterations.
+ */
+const promptTokensOf = (line: Line): number | undefined => {
+  const usage = obj(get(line, 'usage'));
+  if (usage === undefined) return undefined;
+  const iterations = usage['iterations'];
+  const last = Array.isArray(iterations) ? obj(iterations[iterations.length - 1]) : undefined;
+  return promptTokensFrom(last) ?? promptTokensFrom(usage);
+};
+
+/** 1M-window model ids carry the `[1m]` suffix (for example `claude-opus-4-6[1m]`). */
+const ONE_MILLION_WINDOW = 1_000_000;
+
+const windowFromModelId = (modelId: string): number | undefined =>
+  modelId.includes('[1m]') ? ONE_MILLION_WINDOW : undefined;
 
 /**
- * The window SIZE, which is a property of the model rather than of the turn — so
- * it is the one figure safely read from `modelUsage`, where it is constant. A turn
- * that fanned out lists each model it touched; the conversation's own model is the
- * one that did the most work, because choosing by key would make the value depend
- * on object order, which the CLI does not promise.
+ * The window SIZE, which is a property of the model rather than of the turn. A
+ * turn that fanned out lists each model it touched; the conversation's own
+ * model is the one that did the most work, because choosing by key would make
+ * the value depend on object order, which the CLI does not promise.
+ *
+ * `modelUsage` accumulates across the whole session, so after switching from a
+ * 200k model to a 1M model the old model still holds the larger running total
+ * and wins the "busiest" comparison — reporting the previous model's window.
+ * `model_usage_since_last_result` carries only THIS turn's models, so it is the
+ * per-turn source; `modelUsage` is the fallback when the CLI omits it. When a
+ * record has no window of its own, a `[1m]` model id still implies one million.
  */
 const contextWindowOf = (line: Line): number | undefined => {
-  const usage = obj(get(line, 'modelUsage'));
+  const perTurn = obj(get(line, 'model_usage_since_last_result'));
+  const cumulative = obj(get(line, 'modelUsage'));
+  const usage = perTurn !== undefined && Object.keys(perTurn).length > 0 ? perTurn : cumulative;
   if (usage === undefined) return undefined;
   let best: { tokens: number; window: number | undefined } | undefined;
-  for (const entry of Object.values(usage)) {
+  for (const [modelId, entry] of Object.entries(usage)) {
     const record = obj(entry);
     if (record === undefined) continue;
     const tokens =
@@ -96,7 +124,11 @@ const contextWindowOf = (line: Line): number | undefined => {
       (num(record['cacheCreationInputTokens']) ?? 0) +
       (num(record['cacheReadInputTokens']) ?? 0);
     if (best === undefined || tokens > best.tokens) {
-      best = { tokens, window: num(record['contextWindow']) };
+      const reported = num(record['contextWindow']);
+      best = {
+        tokens,
+        window: reported !== undefined && reported > 0 ? reported : windowFromModelId(modelId),
+      };
     }
   }
   return best?.window;
@@ -524,10 +556,12 @@ export const claudeSpec: ExecAdapterSpec = {
    * produced it, which is exactly what the window held at that moment, so the
    * reading streams as it happens.
    *
-   * The window SIZE is a property of the model, not of the request, and only the
-   * final `result` line reports it (`modelUsage`). Reporting the two separately
-   * is the point: core merges partial readings, so the size learned at the end of
-   * one turn pairs with every live reading of the next.
+   * The window SIZE is a property of the model, not of the request, and the
+   * final `result` line reports it (`model_usage_since_last_result`, falling
+   * back to `modelUsage`). A `[1m]` model id already implies its window, so a
+   * live frame from that model can carry it before the first result lands.
+   * Reporting the two separately is the point: core merges partial readings, so
+   * the size learned on one line pairs with every live reading of the next.
    */
   usage: (line) => {
     if (line['type'] === 'assistant') {
@@ -539,10 +573,13 @@ export const claudeSpec: ExecAdapterSpec = {
       if (tokens === undefined) return undefined;
       const cacheWriteTokens = num(messageUsage?.['cache_creation_input_tokens']);
       const reasoningTokens = num(get(messageUsage, 'output_tokens_details', 'thinking_tokens'));
+      const modelId = str(get(line, 'message', 'model'));
+      const inferredWindow = modelId === undefined ? undefined : windowFromModelId(modelId);
       return {
         contextTokens: tokens,
         ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
         ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+        ...(inferredWindow === undefined ? {} : { contextWindow: inferredWindow }),
       };
     }
     if (line['type'] === 'result') {

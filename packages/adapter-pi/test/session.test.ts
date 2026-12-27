@@ -99,7 +99,7 @@ test('pi adapter — effort selection rides turns and disappears for a non-reaso
 
     const learned = await d.sessions.get(session.id);
     assert.deepEqual(
-      learned.availableEfforts.map((level) => level.id),
+      learned.availableEfforts?.map((level) => level.id),
       ['off', 'low', 'medium', 'high'],
     );
     assert.equal(learned.activeEffort, 'medium');
@@ -406,15 +406,15 @@ test('pi adapter — a model switch keeps the new model window when set_model om
     await d.sessions.setModel(session.id, 'anthropic/claude-sonnet-4-5');
     assert.equal(
       (await d.sessions.get(session.id)).usage?.contextWindow,
-      undefined,
-      'old window invalidated',
+      200_000,
+      'the catalog supplies the new window immediately on the switch',
     );
 
     await d.sessions.prompt(session.id, 'second');
     assert.equal(
       (await d.sessions.get(session.id)).usage?.contextWindow,
       200_000,
-      'the catalog supplies the new window',
+      'and the next turn keeps it',
     );
   } finally {
     await d.close();

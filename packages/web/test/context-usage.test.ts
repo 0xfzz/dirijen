@@ -232,6 +232,98 @@ test('a compaction in flight is visible to the composer, and gone once it lands'
   );
 });
 
+test('the streaming estimate counts only the tail after the newest usage block', () => {
+  const afterUsage = [
+    msg(
+      'assistant',
+      [
+        { type: 'usage', contextTokens: 100 },
+        { type: 'text', text: 'x'.repeat(400) },
+      ],
+      1,
+    ),
+  ];
+  assert.equal(inFlightTokens(afterUsage), 100, 'post-usage text is the unmeasured tail');
+
+  const afterLastUsage = [
+    msg(
+      'assistant',
+      [
+        { type: 'usage', contextTokens: 100 },
+        { type: 'text', text: 'x'.repeat(400) },
+        { type: 'usage', contextTokens: 200 },
+        { type: 'thinking', text: 'y'.repeat(40) },
+      ],
+      1,
+    ),
+  ];
+  assert.equal(inFlightTokens(afterLastUsage), 10, 'only blocks after the LAST usage block count');
+});
+
+test('liveContext refuses a previous model window from the transcript after setModel', () => {
+  const oldModelUsage: Message[] = [
+    {
+      ...msg('assistant', [{ type: 'usage', contextTokens: 44_000, contextWindow: 200_000 }], 1),
+      model: 'old-200k-model',
+    },
+  ];
+  assert.deepEqual(
+    liveContext(oldModelUsage, false, { contextTokens: 44_000 }, { activeModel: 'new-1m-model' }),
+    { tokens: 44_000 },
+    'the previous model’s 200k denominator is not resurrected',
+  );
+
+  // Even without a model stamp on the transcript block, an explicitly
+  // invalidated window is never backfilled from transcript history.
+  const unmodeled: Message[] = [
+    msg('assistant', [{ type: 'usage', contextTokens: 44_000, contextWindow: 200_000 }], 1),
+  ];
+  assert.deepEqual(liveContext(unmodeled, false, { contextTokens: 44_000 }, { windowInvalidated: true }), {
+    tokens: 44_000,
+  });
+
+  assert.deepEqual(
+    liveContext(
+      oldModelUsage,
+      false,
+      { contextTokens: 44_000, contextWindow: 1_000_000 },
+      { activeModel: 'new-1m-model' },
+    ),
+    { tokens: 44_000, contextWindow: 1_000_000 },
+    'the new model’s reported window is used as soon as it lands',
+  );
+});
+
+test('a known window with no measured tokens streams live turn-1 progress', () => {
+  const streaming = [msg('assistant', [{ type: 'text', text: 'y'.repeat(400) }])];
+  assert.deepEqual(liveContext(streaming, true, { contextWindow: 1_000_000 }), {
+    tokens: 100,
+    contextWindow: 1_000_000,
+  });
+  assert.deepEqual(
+    liveContext(streaming, false, { contextWindow: 1_000_000 }),
+    { contextWindow: 1_000_000 },
+    'idle with no token count stays unknown, never zero',
+  );
+});
+
+test('measuredContext ignores usage stamped with a different model', () => {
+  const messages: Message[] = [
+    {
+      ...msg('assistant', [{ type: 'usage', contextTokens: 1_000, contextWindow: 1_000_000 }], 1),
+      model: 'new-1m-model',
+    },
+    {
+      ...msg('assistant', [{ type: 'usage', contextTokens: 44_000, contextWindow: 200_000 }], 2),
+      model: 'old-200k-model',
+    },
+  ];
+  assert.deepEqual(measuredContext(messages, 'new-1m-model'), {
+    tokens: 1_000,
+    contextWindow: 1_000_000,
+  });
+});
+
 test('measuredContext uses tokensAfter from a completed compaction while keeping contextWindow', () => {
   const messages = [
     msg('assistant', [{ type: 'usage', contextTokens: 64_000, contextWindow: 200_000 }], 1),

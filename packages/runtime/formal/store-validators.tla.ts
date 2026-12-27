@@ -100,7 +100,11 @@ const legacyStream = (): Record<string, unknown> => ({
 });
 
 const sessionPayload = (): unknown => {
-  if (recordKind === 'session_sparse') return { ...fullSession(), handoffFrom: 'n1' };
+  if (recordKind === 'session_sparse') {
+    const sparse: Record<string, unknown> = { ...fullSession(), handoffFrom: 'n1' };
+    delete sparse['availableEfforts'];
+    return sparse;
+  }
   if (recordKind === 'session_bad_type') return { ...fullSession(), state: 'paused' };
   if (recordKind === 'session_not_record') return 'nope';
   return fullSession();
@@ -120,9 +124,11 @@ export const sessionGuardDecodingContract = () => {
     return isSessionRecord(payload) && decodeSessionRecord(payload)?.id === 's1';
   }
   if (recordKind === 'session_sparse') {
+    const decoded = decodeSessionRecord(payload);
     return (
-      (decodeSessionRecord(payload) as unknown as Record<string, unknown> | undefined)?.['handoffFrom'] ===
-      undefined
+      decoded !== undefined &&
+      decoded.availableEfforts === undefined &&
+      (decoded as unknown as Record<string, unknown>)['handoffFrom'] === undefined
     );
   }
   return !isSessionRecord(payload) && decodeSessionRecord(payload) === undefined;

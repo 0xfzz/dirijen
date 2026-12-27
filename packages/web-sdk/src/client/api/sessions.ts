@@ -17,6 +17,7 @@ import type {
   RecallStatsResponse,
   RenameBody,
   ResumeLatestBody,
+  ResumeNativeBody,
   RollbackBody,
   SessionDraft,
   SessionFilter,
@@ -138,13 +139,7 @@ export interface SessionApi {
   messages(id: string, opts?: MessagesQueryOptions): Promise<MessagesResponse>;
   messagesSnapshot(id: string, opts?: MessagesQueryOptions): Promise<MessagesSnapshotResponse>;
   nativeHistory(id: string, opts?: { cursor?: string; limit?: number }): Promise<NativeHistoryResponse>;
-  resumeNative(body: {
-    adapterId: string;
-    nativeId: string;
-    cwd: string;
-    workspaceId: string;
-    title?: string;
-  }): Promise<SessionResponse>;
+  resumeNative(body: ResumeNativeBody): Promise<SessionResponse>;
   exportSession(id: string, format?: 'json' | 'markdown'): Promise<string>;
   getDraft(id: string): Promise<SessionDraft>;
   saveDraft(id: string, body: UpdateSessionDraftBody): Promise<SessionDraft>;

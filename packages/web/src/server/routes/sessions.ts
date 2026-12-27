@@ -176,11 +176,14 @@ export const sessionRoutes: WireModule = {
         { body, workspace, source: 'resume-native' },
         { status: 400, code: 'INVALID_BODY', reason: 'session import rejected by plugin hook' },
       );
-      const permissionMode = await resolveDefaultPermissionMode(dirijen, body.adapterId);
+      const permissionMode =
+        body.permissionMode ?? (await resolveDefaultPermissionMode(dirijen, body.adapterId));
       const imported = await dirijen.sessions.importNative(body.adapterId, body.nativeId, {
         cwd: body.cwd,
         ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.model !== undefined ? { model: body.model } : {}),
         ...(permissionMode !== undefined ? { permissionMode } : {}),
+        ...(body.effort !== undefined ? { effort: body.effort } : {}),
       });
       const { session: hookedImported } = await runAfterHook(hooks, 'session.afterCreate', {
         session: imported,

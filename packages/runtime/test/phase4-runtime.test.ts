@@ -197,9 +197,10 @@ test('effort mapping — reducer config projection and setters share one mapping
   assert.equal(generic.effort, 'high');
   assert.equal(generic.activeEffort, 'high');
   assert.equal(generic.configOptions?.find((option) => option.id === 'thinking')?.current, 'high');
-  assert.equal(isEffortUsable(generic.effort, projected.availableEfforts), true);
-  assert.equal(isEffortUsable('extreme', projected.availableEfforts), false);
-  assert.equal(isEffortUsable(undefined, projected.availableEfforts), false);
+  const projectedLevels = projected.availableEfforts ?? [];
+  assert.equal(isEffortUsable(generic.effort, projectedLevels), true);
+  assert.equal(isEffortUsable('extreme', projectedLevels), false);
+  assert.equal(isEffortUsable(undefined, projectedLevels), false);
 });
 
 test('event journal — error and operation paths stamp lastSeq and persist replay state', async () => {

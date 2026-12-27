@@ -456,7 +456,7 @@ export const sessionSchema = v.object({
   modeCurrent: v.exactOptional(str),
   effort: v.exactOptional(str),
   activeEffort: v.exactOptional(str),
-  availableEfforts: v.array(effortLevelSchema),
+  availableEfforts: v.exactOptional(v.array(effortLevelSchema)),
   usage: v.exactOptional(usageSchema),
   quota: v.exactOptional(v.array(quotaWindowSchema)),
   createdAt: num,

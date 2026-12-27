@@ -178,7 +178,7 @@ prompt still rejects *this call*, before anything starts.
 | Method | Notes |
 |---|---|
 | `get(id)` / `list(filter?)` | `list` sorts by recency (`updatedAt` descending). Filter supports `adapterId`, `state`, `parentSessionId`, `needingAttention`. |
-| `setModel(id, model \| null)` | Select the model for **future** turns; `null` = harness default. Validated. See [06](./06-models.md). |
+| `setModel(id, model \| null)` | Select the model for **future** turns; `null` = harness default. Validated. Clears the previous model's `activeModel`/`contextWindow`, seeds the new window from the adapter catalogue when known, and publishes any live `config`/`usage` events the harness reports on the switch. See [06](./06-models.md). |
 | `setMode(id, mode \| null)` | Change the autonomy mode for **future** turns; `null` = harness default. Gated by `capabilities.modes`. |
 | `setEffort(id, effort \| null)` | Select the thinking/effort level for **future** turns; `null` = harness default. Gated by `capabilities.effort`, validated against the levels the harness currently offers. |
 | `setConfig(id, optionId, value)` | Change a harness configuration option (`string \| boolean`). Gated by `capabilities.config`. |
@@ -212,7 +212,7 @@ prompt still rejects *this call*, before anything starts.
   model?: string,                         // SELECTED
   activeModel?: string,                   // what the harness REPORTED using
   permissionMode?, availableModes, modeCurrent?,
-  effort?, activeEffort?, availableEfforts, // SELECTED / REPORTED / LEARNED (per-model)
+  effort?, activeEffort?, availableEfforts?, // SELECTED / REPORTED / LEARNED (per-model; absent = unlearned, [] = learned none)
   usage?: Usage,                          // LIVE: newest reported window reading
   configOptions?, suggestions?,
   createdAt, updatedAt, lastSeq,

@@ -206,7 +206,7 @@ const sessionRecordSchema = v.looseObject({
   modeCurrent: v.exactOptional(v.string()),
   effort: v.exactOptional(v.string()),
   activeEffort: v.exactOptional(v.string()),
-  availableEfforts: v.array(effortLevelSchema),
+  availableEfforts: v.exactOptional(v.array(effortLevelSchema)),
   usage: v.exactOptional(usageSchema),
   quota: v.exactOptional(v.array(quotaWindowSchema)),
   createdAt: finiteNumber,

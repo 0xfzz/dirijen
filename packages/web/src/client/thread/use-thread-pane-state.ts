@@ -5,7 +5,7 @@ import { useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
-import { sessionNeedsWarmup } from '../hooks/use-sessions.ts';
+import { sessionNeedsWarmup, sessionWarmupKey } from '../hooks/use-sessions.ts';
 import { paneSwipeModeSignal } from '../lib/shell-signals.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
 import { sessionTitle } from '../sidebar/session-title.ts';
@@ -141,7 +141,16 @@ export function useThreadPaneState({
   const [authDrift, setAuthDrift] = useState<{ fromLabel: string; toLabel: string } | null>(null);
   const lastActiveIdRef = useRef<string | undefined>(activeSession?.id);
   const lastSyncedMobilePageRef = useRef<number | null>(null);
-  const preparedIdsRef = useRef<Set<string>>(new Set());
+  // sessionId -> the (model) selection whose warm-up was started. Cleared when
+  // the pane moves to another session so returning retries a failed warm-up.
+  const preparedWarmupRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    const id = activeSession?.id;
+    return () => {
+      if (id !== undefined) preparedWarmupRef.current.delete(id);
+    };
+  }, [activeSession?.id]);
 
   useEffect(() => {
     if (!activeSession) return;
@@ -151,12 +160,18 @@ export function useThreadPaneState({
       adapter !== undefined &&
       adapter.capabilities.effort !== false &&
       (adapter.effort?.levels.length ?? 0) === 0;
-    if (!sessionNeedsWarmup(activeSession, effortLearnable) || preparedIdsRef.current.has(activeSession.id)) {
-      return;
-    }
-    preparedIdsRef.current.add(activeSession.id);
-    void client.prepareSession(activeSession.id, { warmup: true }).catch(() => {});
-  }, [activeSession, adapters, client]);
+    if (!sessionNeedsWarmup(activeSession, effortLearnable)) return;
+    const key = sessionWarmupKey(activeSession);
+    if (preparedWarmupRef.current.get(activeSession.id) === key) return;
+    preparedWarmupRef.current.set(activeSession.id, key);
+    // Warm-up facts arrive over SSE AND in this response: upserting it makes the
+    // effort chip and context window appear immediately on a blank or resumed
+    // thread, and a model switch (new key) warms the new model's catalogue.
+    void client
+      .prepareSession(activeSession.id, { warmup: true })
+      .then((prepared) => upsertSession(prepared))
+      .catch(() => {});
+  }, [activeSession, adapters, client, upsertSession]);
 
   useEffect(() => {
     const snap = activeSession?.authSnapshot;

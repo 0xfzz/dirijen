@@ -195,10 +195,10 @@ test('patchSessionFromEvent clears the learned effort catalogue on a model chang
   } as unknown as StreamItem;
   const patched = patchSessionFromEvent(session, item);
   assert.equal(patched?.model, 'other-model');
-  assert.deepEqual(
+  assert.equal(
     patched?.availableEfforts,
-    [],
-    'previous model’s levels are not offered under the new one',
+    undefined,
+    'previous model’s levels reset to unlearned so warm-up can learn the new model',
   );
   assert.equal(patched?.activeEffort, undefined);
   assert.equal(patched?.effort, 'high', 'the selection itself survives');

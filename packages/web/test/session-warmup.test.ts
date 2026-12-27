@@ -11,8 +11,12 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '@dirijen/web-sdk';
-import { sessionNeedsWarmup } from '../src/client/hooks/use-sessions.ts';
+import type { Session, StreamItem } from '@dirijen/web-sdk';
+import {
+  patchSessionFromEvent,
+  sessionNeedsWarmup,
+  sessionWarmupKey,
+} from '../src/client/hooks/use-sessions.ts';
 
 /** A session with every older fact hydrated and NO effort field (legacy). */
 const legacy = (): Session =>
@@ -51,4 +55,27 @@ test('the older hydration facts still trigger a warm-up regardless', () => {
     sessionNeedsWarmup({ ...legacy(), usage: { contextTokens: 5 }, availableEfforts: [] }, false),
     true,
   );
+});
+
+test('a model switch resets learned efforts to unlearned, so the new model re-warms', () => {
+  const before = { ...legacy(), model: 'model-a', availableEfforts: [{ id: 'low' }] } as Session;
+  const item = {
+    stream: 'runtime',
+    seq: 2,
+    at: 2,
+    sessionId: 's',
+    event: { type: 'session.model', sessionId: 's', model: 'model-b' },
+  } as unknown as StreamItem;
+  const switched = patchSessionFromEvent(before, item);
+  assert.equal(switched?.model, 'model-b');
+  assert.equal(switched?.availableEfforts, undefined, 'unlearned, not learned-empty');
+  assert.equal(sessionNeedsWarmup(switched as Session, true), true);
+});
+
+test('the warm-up key tracks the session and model selection', () => {
+  const base = { id: 's', model: 'model-a', activeModel: 'model-a' };
+  assert.equal(sessionWarmupKey(base), sessionWarmupKey({ ...base }));
+  assert.notEqual(sessionWarmupKey(base), sessionWarmupKey({ ...base, model: 'model-b' }));
+  assert.notEqual(sessionWarmupKey(base), sessionWarmupKey({ ...base, activeModel: 'model-b' }));
+  assert.notEqual(sessionWarmupKey(base), sessionWarmupKey({ ...base, id: 'other' }));
 });

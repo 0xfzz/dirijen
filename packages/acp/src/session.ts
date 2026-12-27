@@ -399,8 +399,15 @@ export async function openAcpSession(
       // refreshed options (when the harness sends them) repoint the thought
       // option before the next effort switch is addressed. A reply with no
       // refreshed options leaves the PREVIOUS model's thought option in
-      // hand — drop it rather than address the next switch to it.
-      if (!adoptConfigOptions(reply)) adoption.dropThought();
+      // hand — drop it rather than address the next switch to it. The
+      // refreshed list is RETURNED so core folds and publishes it now,
+      // rather than queuing it silently until the next turn.
+      const adopted = adoption.adopt(reply);
+      if (adopted === undefined) {
+        adoption.dropThought();
+        return [];
+      }
+      return [{ type: 'config', options: adopted } satisfies AgentEvent];
     },
 
     async setEffort(effort: string) {

@@ -68,9 +68,11 @@ test('C9 — the claude fixture ends its turn (the bug that shadowed turn.comple
   assert.equal(done.usage?.inputTokens, 4);
   assert.equal(done.usage?.outputTokens, 76);
   assert.equal(done.usage?.cachedInputTokens, 31889);
-  // This capture is a single turn, where the per-turn `usage` and the session's
-  // `modelUsage` total necessarily agree. The test below pins which one is read.
-  assert.equal(done.usage?.contextTokens, 44_978, 'tokens in the context this turn');
+  // `result.usage` sums both steps of the turn (22,447 + 22,531 = 44,978),
+  // but `usage.iterations` lists each request — its last entry is the context
+  // occupancy at the end of the turn (2 + 84 + 22445 = 22,531). Reading the sum
+  // made a multi-tool turn look twice as full as it was.
+  assert.equal(done.usage?.contextTokens, 22_531, 'the last iteration is the context this turn');
   assert.equal(done.usage?.contextWindow, 1_000_000, 'window reported by the harness');
   assert.ok((done.usage?.costUsd ?? 0) > 0, 'cost is carried through');
 });
@@ -156,6 +158,73 @@ test('C9 — context tokens come from this turn, not the session running total',
   assert.ok(done !== undefined && done.type === 'turn.completed');
   assert.equal(done.usage?.contextTokens, 29_969, 'per-turn prompt: 2 + 12000 + 17967');
   assert.equal(done.usage?.contextWindow, 1_000_000, 'the window is a property of the model');
+});
+
+test('C9 — the window comes from this turn, not the session modelUsage total', async () => {
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+  // A session that switched from a 200k model to a 1M model. `modelUsage` is
+  // the running total and still lets the old model — with far more accumulated
+  // tokens — win the "busiest" pick; `model_usage_since_last_result` holds
+  // only THIS turn's model, so it reports the 1M window the user switched to.
+  const line = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 2, output_tokens: 9, cache_read_input_tokens: 1_000 },
+    modelUsage: {
+      'claude-opus-4-8': {
+        inputTokens: 900,
+        cacheCreationInputTokens: 118_102,
+        cacheReadInputTokens: 300_000,
+        contextWindow: 200_000,
+      },
+      'claude-opus-5-5': {
+        inputTokens: 2,
+        cacheReadInputTokens: 1_000,
+        contextWindow: 1_000_000,
+      },
+    },
+    model_usage_since_last_result: {
+      'claude-opus-5-5': {
+        inputTokens: 2,
+        cacheReadInputTokens: 1_000,
+        contextWindow: 1_000_000,
+      },
+    },
+  });
+
+  const done = (await mapLine(line)).find((event) => event.type === 'turn.completed');
+  assert.ok(done !== undefined && done.type === 'turn.completed');
+  assert.equal(done.usage?.contextWindow, 1_000_000, 'the switched-to model reports its own window');
+});
+
+test('C9 — a [1m] model id still implies a 1M window when the record omits it', async () => {
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+  const line = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 2, output_tokens: 9, cache_read_input_tokens: 1_000 },
+    model_usage_since_last_result: { 'claude-opus-4-6[1m]': { inputTokens: 2, cacheReadInputTokens: 1_000 } },
+  });
+
+  const done = (await mapLine(line)).find((event) => event.type === 'turn.completed');
+  assert.ok(done !== undefined && done.type === 'turn.completed');
+  assert.equal(done.usage?.contextWindow, 1_000_000, 'the suffix names the window size');
+});
+
+test('C9 — without iterations the result falls back to the summed usage', async () => {
+  const mapLine = replayMapLine(claudeSpec, { cwd: '/tmp/dj-claude' });
+  const line = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 2, cache_creation_input_tokens: 12_000, cache_read_input_tokens: 17_967 },
+  });
+
+  const done = (await mapLine(line)).find((event) => event.type === 'turn.completed');
+  assert.ok(done !== undefined && done.type === 'turn.completed');
+  assert.equal(done.usage?.contextTokens, 29_969, 'the summed object when no iterations are reported');
 });
 
 test('C9 — the claude fixture pairs tool call and result, so cards close', async () => {

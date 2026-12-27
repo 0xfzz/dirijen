@@ -25,10 +25,16 @@ export function ContextMeter({
   hasIssue = false,
   status,
   details,
+  activeModel,
+  windowInvalidated = false,
 }: {
   usage?: Usage | null;
   messages: readonly Message[];
   busy: boolean;
+  /** The model currently in effect, so transcript usage from another model is ignored. */
+  activeModel?: string | undefined;
+  /** The live usage cleared its window on a model switch; never backfill it from history. */
+  windowInvalidated?: boolean | undefined;
   compact?: boolean | undefined;
   /** An MCP server needs attention; surface it without opening the popover. */
   hasIssue?: boolean | undefined;
@@ -45,7 +51,10 @@ export function ContextMeter({
 }) {
   const [open, setOpen] = useState(false);
   const quota = useQuotaSnapshot(details?.client, details?.session.adapterId, open && details !== undefined);
-  const reading = liveContext(messages, busy, usage);
+  const reading = liveContext(messages, busy, usage, {
+    ...(activeModel !== undefined ? { activeModel } : {}),
+    ...(windowInvalidated ? { windowInvalidated: true } : {}),
+  });
   const view = contextDisplay(reading);
   const hasCapacity = view.hasWindow;
   const hasReading = view.hasPercent || view.tokensLabel !== '—' || hasCapacity;

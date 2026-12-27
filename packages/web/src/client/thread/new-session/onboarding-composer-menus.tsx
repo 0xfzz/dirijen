@@ -21,6 +21,7 @@ import {
   OptionListItem,
 } from '@dirijen/web-sdk/ui';
 import {
+  Brain,
   ClockCounterClockwise,
   FolderOpen,
   ListBullets,
@@ -30,6 +31,7 @@ import {
   ShieldCheck,
 } from '@phosphor-icons/react';
 import type { RefObject } from 'react';
+import { EffortPickerFields } from './effort-pill.tsx';
 import type { useOnboardingTarget } from './use-onboarding-target.ts';
 
 type OnboardingTarget = ReturnType<typeof useOnboardingTarget>;
@@ -41,12 +43,15 @@ export interface OnboardingConversationMenuProps {
   readonly previewCommands: readonly Command[];
   readonly previewMcpCount: number;
   readonly currentModeLabel: string;
+  readonly currentEffortLabel: string;
+  readonly supportsEffort: boolean;
   readonly titleInputRef: RefObject<HTMLInputElement | null>;
   readonly promptRef: RefObject<HTMLTextAreaElement | null>;
   readonly focusTitleOnMenuCloseRef: RefObject<boolean>;
   readonly focusTextareaOnMenuCloseRef: RefObject<boolean>;
   readonly onShowTitleInputChange: (show: boolean) => void;
   readonly onOpenModeDialog: () => void;
+  readonly onOpenEffortDialog: () => void;
   readonly onOpenMcpDialog: () => void;
   readonly onStartBlank: () => void;
   readonly onToggleSubpanel: (panel: 'resume' | 'starters') => void;
@@ -60,12 +65,15 @@ export function OnboardingConversationMenu({
   previewCommands,
   previewMcpCount,
   currentModeLabel,
+  currentEffortLabel,
+  supportsEffort,
   titleInputRef,
   promptRef,
   focusTitleOnMenuCloseRef,
   focusTextareaOnMenuCloseRef,
   onShowTitleInputChange,
   onOpenModeDialog,
+  onOpenEffortDialog,
   onOpenMcpDialog,
   onStartBlank,
   onToggleSubpanel,
@@ -138,6 +146,19 @@ export function OnboardingConversationMenu({
               {currentModeLabel}
             </span>
           </DropdownMenuItem>
+          {supportsEffort ? (
+            <DropdownMenuItem
+              data-ui="new-session-effort-option"
+              disabled={submitting}
+              onSelect={onOpenEffortDialog}
+            >
+              <Brain size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1">Thinking level</span>
+              <span className="max-w-24 truncate type-identifier text-muted-foreground">
+                {currentEffortLabel}
+              </span>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem data-ui="new-session-mcp-option" onSelect={onOpenMcpDialog}>
             <PlugsConnected size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="flex-1">MCP servers</span>
@@ -188,8 +209,10 @@ export interface OnboardingCompactDialogsProps {
   readonly target: OnboardingTarget;
   readonly previewMcp: readonly McpServerStatus[];
   readonly modeDialogOpen: boolean;
+  readonly effortDialogOpen: boolean;
   readonly mcpDialogOpen: boolean;
   readonly onModeDialogOpenChange: (open: boolean) => void;
+  readonly onEffortDialogOpenChange: (open: boolean) => void;
   readonly onMcpDialogOpenChange: (open: boolean) => void;
 }
 
@@ -197,8 +220,10 @@ export function OnboardingCompactDialogs({
   target,
   previewMcp,
   modeDialogOpen,
+  effortDialogOpen,
   mcpDialogOpen,
   onModeDialogOpenChange,
+  onEffortDialogOpenChange,
   onMcpDialogOpenChange,
 }: OnboardingCompactDialogsProps) {
   return (
@@ -260,6 +285,26 @@ export function OnboardingCompactDialogs({
           )}
         </DialogBody>
       </Dialog>
+
+      {target.supportsEffort ? (
+        <Dialog open={effortDialogOpen} onOpenChange={onEffortDialogOpenChange} aria-label="Thinking level">
+          <DialogHeader>
+            <DialogTitle className="flex-1">Thinking level</DialogTitle>
+            <DialogClose label="Close thinking level" onClick={() => onEffortDialogOpenChange(false)} />
+          </DialogHeader>
+          <DialogBody className="space-y-2.5">
+            <EffortPickerFields
+              idPrefix="new-session-compact-effort"
+              effort={target.effort}
+              freeEffort={target.freeEffort}
+              levels={target.effortLevels}
+              onEffortChange={target.setEffort}
+              onFreeEffortChange={target.setFreeEffort}
+              onApplied={() => onEffortDialogOpenChange(false)}
+            />
+          </DialogBody>
+        </Dialog>
+      ) : null}
 
       <Dialog open={mcpDialogOpen} onOpenChange={onMcpDialogOpenChange} aria-label="MCP servers">
         <DialogHeader>

@@ -7,8 +7,9 @@
  * State: `rowKind` selects one row case.
  * Bounds: 8 fixed row cases.
  * Properties: valid rows decode and preserve identity; legacy missing fields
- * receive structured defaults; malformed JSON and schema-invalid payloads are
- * skipped with exactly one warning per row; batch decoders keep only valid
+ * receive structured defaults while an unlearned effort catalogue stays
+ * ABSENT (never defaulted to []); malformed JSON and schema-invalid payloads
+ * are skipped with exactly one warning per row; batch decoders keep only valid
  * rows in order.
  * Exclusions: actual SQLite row extraction, warning text/logger formatting,
  * validator schema internals (`store-validators.tla.ts`).
@@ -123,7 +124,11 @@ export const sessionRowDecodingContract = () => {
   });
   if (rowKind === 'session_valid') {
     return (
-      decoded.length === 1 && decoded[0]?.[0] === 's1' && decoded[0]?.[1].state === 'idle' && warnings === 0
+      decoded.length === 1 &&
+      decoded[0]?.[0] === 's1' &&
+      decoded[0]?.[1].state === 'idle' &&
+      decoded[0]?.[1].availableEfforts?.length === 0 &&
+      warnings === 0
     );
   }
   if (rowKind === 'session_legacy') {
@@ -133,6 +138,7 @@ export const sessionRowDecodingContract = () => {
       legacy.parentSessionId === null &&
       legacy.nativeId === null &&
       legacy.onNoAnswer === 'deny' &&
+      legacy.availableEfforts === undefined &&
       (legacy as unknown as Record<string, unknown>)['handoffFrom'] === undefined &&
       warnings === 0
     );

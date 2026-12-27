@@ -54,6 +54,10 @@ interface AgentAdapter {
 (Cancelling is a property of the channel rather than a method on `AgentAdapter`: a
 process-per-turn run is aborted via its `AbortSignal`, while a long-lived `AgentSession`
 implements `interrupt()` and core waits `interruptGraceMs` before closing.)
+A long-lived `AgentSession.setModel(model)` may return live `AgentEvent[]` the
+harness reported on the switch — refreshed `config` options and a `usage` with
+the new model's `contextWindow` — so core folds and publishes them immediately
+instead of waiting for a turn.
 
 `run` is an **async generator**, not callbacks or an emitter — a caller consumes
 harness output with `for await`, with backpressure and cancellation for free.

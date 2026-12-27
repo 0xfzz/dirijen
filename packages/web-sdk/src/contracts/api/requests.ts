@@ -88,6 +88,17 @@ export interface ResumeLatestBody {
   archived?: boolean;
 }
 
+export interface ResumeNativeBody {
+  adapterId: string;
+  nativeId: string;
+  cwd: string;
+  workspaceId: string;
+  title?: string;
+  model?: string;
+  permissionMode?: string;
+  effort?: string;
+}
+
 export interface ForkBody {
   title?: string;
   model?: string;

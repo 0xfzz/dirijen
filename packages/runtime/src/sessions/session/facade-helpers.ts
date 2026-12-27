@@ -1,17 +1,17 @@
 /**
  * Shared facade helpers for the Sessions implementation.
  */
-import type { AgentAdapter, Message, MessageOpts, Session } from '@dirijen/protocol';
+import type { AgentAdapter, AgentEvent, Message, MessageOpts, Session } from '@dirijen/protocol';
 import { type AttentionRouter, expirePendingAttention } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import type { Store } from '../../store.ts';
 import type { CapabilityGate } from './config.ts';
 import { normalise } from './config.ts';
+import type { SessionEventJournal } from './event-journal.ts';
 import { requireCapability, requireDeclared } from './guards.ts';
 import type { LiveHandleField } from './handles.ts';
 import type { createLifecycle } from './lifecycle.ts';
 import type { createModelCatalog } from './models.ts';
-import type { createEventReducer } from './reducer.ts';
 import type { createTurnRunner } from './turn.ts';
 
 export interface FacadeHelperDeps {
@@ -21,13 +21,13 @@ export interface FacadeHelperDeps {
   readonly lifecycle: ReturnType<typeof createLifecycle>;
   readonly registry: { get(id: string): AgentAdapter };
   readonly models: ReturnType<typeof createModelCatalog>;
-  readonly reduce: ReturnType<typeof createEventReducer>;
+  readonly journal: Pick<SessionEventJournal, 'publishAgent'>;
   readonly turns: ReturnType<typeof createTurnRunner>;
   readonly projectedMessages: (id: string, opts: MessageOpts) => Message[];
 }
 
 export function createFacadeHelpers(deps: FacadeHelperDeps) {
-  const { store, bus, router, lifecycle, registry, models, reduce, turns, projectedMessages } = deps;
+  const { store, bus, router, lifecycle, registry, models, journal, turns, projectedMessages } = deps;
 
   /** Is `taskId` still `running` in this session's projected transcript? */
   const hasRunningTask = (id: string, taskId: string): boolean =>
@@ -65,8 +65,9 @@ export function createFacadeHelpers(deps: FacadeHelperDeps) {
     const { session, adapter } = resolve(input.id, input.gate);
     const next = normalise(input.rawValue);
     if (next !== null) await input.validate(adapter, session, next);
+    let liveEvents: AgentEvent[] = [];
     if ((session[input.field] ?? null) !== next) {
-      if (next !== null) await turns.applyLive(session.id, input.liveField, next);
+      if (next !== null) liveEvents = await turns.applyLive(session.id, input.liveField, next);
       if (next === null) delete session[input.field];
       else session[input.field] = next;
       input.invalidate?.(session);
@@ -75,6 +76,12 @@ export function createFacadeHelpers(deps: FacadeHelperDeps) {
     if (input.clearUsageFields && session.usage !== undefined) {
       for (const field of input.clearUsageFields) delete session.usage[field];
       if (Object.keys(session.usage).length === 0) delete session.usage;
+    }
+    // Fold and publish what the live switch itself reported AFTER dropping the
+    // old value's facts: a refreshed effort list or the new window is fresh
+    // truth, not stale state from the previous model.
+    for (const event of liveEvents) {
+      journal.publishAgent({ session, adapterId: session.adapterId, event });
     }
     input.publish(session.id, next);
     lifecycle.touch(session);
@@ -96,7 +103,13 @@ export function createFacadeHelpers(deps: FacadeHelperDeps) {
       ? known.find((m) => m.id === targetId)
       : (known.find((m) => m.default) ?? (known.length === 1 ? known[0] : undefined));
     if (matched?.contextWindow !== undefined && matched.contextWindow > 0) {
-      reduce(session, { type: 'usage', contextWindow: matched.contextWindow });
+      // Publish the seeded window as a real `usage` event so every connected
+      // client receives it over SSE, not only the caller reading the response.
+      journal.publishAgent({
+        session,
+        adapterId: session.adapterId,
+        event: { type: 'usage', contextWindow: matched.contextWindow },
+      });
       lifecycle.touch(session);
     }
   };

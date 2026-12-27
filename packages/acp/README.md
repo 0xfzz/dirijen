@@ -72,6 +72,10 @@ and `acpModeSetParams` / `acpModelConfigSetParams` / `acpInitializeParams` /
 `acpSessionListParams` build standard method params. They are covered by
 `test/update-text.test.ts`.
 
+Long-lived sessions (`openAcpSession`) keep one process across turns; `setModel`
+returns the harness's refreshed `config` options as live events so core publishes
+the new model's effort catalogue immediately instead of queuing it for the next turn.
+
 Depends on `@dirijen/protocol` (using `@dirijen/protocol/adapter`), `@dirijen/harness-kit`, and `@dirijen/platform` (plus `effect` and `valibot`). The ACP adapter builder uses harness-kit's shared adapter assembly factory, and `runAcp`/`openAcpSession` share one process-options mapper so one-shot and long-lived options cannot drift.
 
 ```bash

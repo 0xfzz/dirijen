@@ -42,6 +42,8 @@ interface FakeOpts {
   noLiveEffort?: boolean;
   /** The live handle can switch models (so invalidation, not reopen, is exercised). */
   setModel?: boolean;
+  /** Live events the handle returns from setModel for a switched model. */
+  modelEvents?: (model: string) => AgentEvent[] | undefined;
   /** A no-turn quota reading; absent means the adapter declares none. */
   quota?: QuotaWindow[];
 }
@@ -116,7 +118,10 @@ function effortAdapter(opts: FakeOpts = {}) {
         handle.setEffort = async (effort) => void stats.liveEfforts.push(effort);
       }
       if (opts.setModel) {
-        handle.setModel = async (model) => void stats.liveModels.push(model);
+        handle.setModel = async (model) => {
+          stats.liveModels.push(model);
+          return opts.modelEvents?.(model);
+        };
       }
       return handle;
     },
@@ -276,16 +281,16 @@ test('effort — switching model invalidates the learned levels and re-applies t
     await d.sessions.setEffort(session.id, 'high');
     assert.deepEqual(stats.liveEfforts, ['high']);
     assert.equal(
-      (await d.sessions.get(session.id)).availableEfforts.length,
+      (await d.sessions.get(session.id)).availableEfforts?.length,
       2,
       'levels learned under model A',
     );
 
     const switched = await d.sessions.setModel(session.id, 'other-model');
-    assert.deepEqual(
+    assert.equal(
       switched.availableEfforts,
-      [],
-      'the previous model’s catalogue must not validate the next turn',
+      undefined,
+      'the previous model’s catalogue is reset to UNLEARNED, not learned-empty',
     );
     assert.equal(switched.activeEffort, undefined);
     assert.equal(switched.effort, 'high', 'the selection itself survives the switch');
@@ -297,6 +302,35 @@ test('effort — switching model invalidates the learned levels and re-applies t
     await d.sessions.prompt(session.id, 'two');
     assert.deepEqual(stats.liveEfforts, ['high', 'high'], 'effort re-applied after the model switch');
     assert.equal(stats.sends[1]?.effort, 'high');
+  } finally {
+    await done();
+  }
+});
+
+test('effort — a fresh session is unlearned, and a live model switch can deliver its new catalogue', async () => {
+  const { d, stats, cwd, done } = await world({
+    configForSend: () => [thought(['low', 'high'], 'low')],
+    setModel: true,
+    modelEvents: (model) =>
+      model === 'other-model' ? [{ type: 'config', options: [thought(['low', 'high', 'max'], 'low')] }] : [],
+  });
+  try {
+    const session = await d.sessions.create({ adapterId: 'effort-live', cwd, onNoAnswer: 'deny' });
+    assert.equal(session.availableEfforts, undefined, 'fresh session is unlearned, not learned-empty');
+    await d.sessions.prompt(session.id, 'one');
+    assert.deepEqual((await d.sessions.get(session.id)).availableEfforts, [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+    ]);
+
+    const switched = await d.sessions.setModel(session.id, 'other-model');
+    assert.deepEqual(switched.availableEfforts, [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+      { id: 'max', name: 'Max' },
+    ]);
+    assert.equal(switched.activeEffort, 'low', 'the live config event set the current level');
+    assert.deepEqual(stats.liveModels, ['other-model']);
   } finally {
     await done();
   }
@@ -346,7 +380,7 @@ test('effort — a config list without a thought option clears the learned level
   try {
     const session = await d.sessions.create({ adapterId: 'effort-live', cwd, onNoAnswer: 'deny' });
     await d.sessions.prompt(session.id, 'one');
-    assert.equal((await d.sessions.get(session.id)).availableEfforts.length, 2);
+    assert.equal((await d.sessions.get(session.id)).availableEfforts?.length, 2);
 
     await d.sessions.prompt(session.id, 'two');
     const cleared = await d.sessions.get(session.id);

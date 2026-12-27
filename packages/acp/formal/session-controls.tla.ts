@@ -10,8 +10,9 @@
  *     with cancelled preserving cancellation;
  *   - `matchesCompactCommand` gating (including attachments bypass);
  *   - bootstrap announcement latch, process-exited send guard;
- *   - control/config adoption (`setModel` drops stale thought option when reply
- *     has no refreshed options; `setEffort` no-op when no thought option or
+ *   - control/config adoption (`setModel` returns refreshed options as a
+ *     `config` event and drops a stale thought option when the reply has no
+ *     refreshed options; `setEffort` no-op when no thought option or
  *     offered choices exclude the level; `setConfig` rejects on harness error;
  *     all config adoption/effort checks/error formatting go through the shared
  *     `createConfigAdoption`/`thoughtOptionOffers`/`replyErrorMessage` helpers;

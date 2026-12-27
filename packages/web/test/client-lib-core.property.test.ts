@@ -329,7 +329,12 @@ test('client/lib pure helpers: context-usage, form-validation, path-format, live
     ({ id, sessionId: 's1', role: 'assistant', seq: 1, at: 1, blocks }) as Message;
   assert.equal(inFlightTokens([]), 0);
   assert.equal(inFlightTokens([{ ...asst([]), role: 'user' } as Message]), 0);
-  assert.equal(inFlightTokens([asst([{ type: 'usage' }, { type: 'text', text: 'abcd' }])]), 0);
+  assert.equal(inFlightTokens([asst([{ type: 'text', text: 'abcd' }, { type: 'usage' }])]), 0);
+  assert.equal(
+    inFlightTokens([asst([{ type: 'usage' }, { type: 'text', text: 'abcd' }])]),
+    1,
+    'only the post-usage tail counts',
+  );
   assert.equal(
     inFlightTokens([
       asst([

@@ -46,7 +46,8 @@ export function effortLevelsOf(
       ...(choice.detail !== undefined ? { detail: choice.detail } : {}),
     }));
   }
-  if ((session.availableEfforts?.length ?? 0) > 0) return session.availableEfforts;
+  const learned = session.availableEfforts;
+  if (learned !== undefined && learned.length > 0) return learned;
   return adapter?.effort?.levels ?? [];
 }
 

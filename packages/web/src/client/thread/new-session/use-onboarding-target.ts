@@ -4,6 +4,7 @@ import { useAdapterApi, useSystemApi, useWorkspaceApi } from '../../hooks/app-co
 import { shouldShowFieldError, validateRequiredText } from '../../lib/form-validation.ts';
 import { type Refusal, refusalOf } from '../controls/refusal.tsx';
 import type { NewSessionDraft } from '../onboarding-state.tsx';
+import { onboardingEffortSupport } from './effort-pill.tsx';
 import { readLastTarget } from './last-target.ts';
 
 /**
@@ -66,12 +67,15 @@ export function useOnboardingTarget({
   const [modelQuery, setModelQuery] = useState('');
   const [mode, setMode] = useState('');
   const [freeMode, setFreeMode] = useState('');
+  const [effort, setEffort] = useState('');
+  const [freeEffort, setFreeEffort] = useState('');
 
   const [folderPopoverOpen, setFolderPopoverOpen] = useState(false);
   const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [assistantPopoverOpen, setAssistantPopoverOpen] = useState(false);
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [effortPopoverOpen, setEffortPopoverOpen] = useState(false);
 
   const [workspaceTouched, setWorkspaceTouched] = useState(false);
   const [cwdTouched, setCwdTouched] = useState(false);
@@ -140,6 +144,7 @@ export function useOnboardingTarget({
     setBrowserOpen(false);
     setAssistantPopoverOpen(false);
     setModePopoverOpen(false);
+    setEffortPopoverOpen(false);
 
     if (draft.workspaceId && workspaces.some((w) => w.id === draft.workspaceId)) {
       explicitWorkspaceCreationRef.current = false;
@@ -212,9 +217,14 @@ export function useOnboardingTarget({
   const waitingForModels = modelsLoading || (adapterId !== '' && models === undefined);
   const usesFreeModel = modelChoices.length === 0;
   const usesFreeMode = modes.length === 0;
+  const effortSupport = onboardingEffortSupport(adapter);
+  const effortLevels = effortSupport.levels;
+  const supportsEffort = effortSupport.supportsEffort;
+  const usesFreeEffort = effortLevels.length === 0;
 
   const chosenModel = usesFreeModel ? freeModel.trim() : model;
   const chosenMode = usesFreeMode ? freeMode.trim() : mode;
+  const chosenEffort = !supportsEffort ? '' : usesFreeEffort ? freeEffort.trim() : effort;
 
   const isCreatingWorkspace = workspaces.length === 0 || creatingWorkspace;
   const rawWorkspaceError = isCreatingWorkspace
@@ -233,6 +243,8 @@ export function useOnboardingTarget({
     setModelQuery('');
     setMode('');
     setFreeMode('');
+    setEffort('');
+    setFreeEffort('');
     modeTouchedRef.current = false;
     setLoadRefusal(null);
   }, []);
@@ -245,6 +257,14 @@ export function useOnboardingTarget({
   const selectFreeMode = useCallback((next: string): void => {
     modeTouchedRef.current = true;
     setFreeMode(next);
+  }, []);
+
+  const selectEffort = useCallback((next: string): void => {
+    setEffort(next);
+  }, []);
+
+  const selectFreeEffort = useCallback((next: string): void => {
+    setFreeEffort(next);
   }, []);
 
   const cycleMode = useCallback((): void => {
@@ -317,6 +337,15 @@ export function useOnboardingTarget({
     setFreeMode: selectFreeMode,
     chosenMode,
     cycleMode,
+    effort,
+    setEffort: selectEffort,
+    freeEffort,
+    setFreeEffort: selectFreeEffort,
+    chosenEffort,
+    effortLevels,
+    supportsEffort,
+    effortPopoverOpen,
+    setEffortPopoverOpen,
     assistantPopoverOpen,
     setAssistantPopoverOpen,
     modePopoverOpen,

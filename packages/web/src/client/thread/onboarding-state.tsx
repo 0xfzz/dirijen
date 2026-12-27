@@ -26,6 +26,7 @@ import { rememberSessionTitle } from '../sidebar/session-title.ts';
 import { ContextMeter } from './controls/context-meter.tsx';
 import { type Refusal, RefusalNotice, refusalOf } from './controls/refusal.tsx';
 import { AssistantModelPopover } from './new-session/assistant-model-popover.tsx';
+import { EffortPill, effortSelectionLabel } from './new-session/effort-pill.tsx';
 import { saveLastTarget } from './new-session/last-target.ts';
 import { ModePill } from './new-session/mode-pill.tsx';
 import {
@@ -105,6 +106,7 @@ export function OnboardingState({
     draft?.tab === 'resume' ? 'resume' : null,
   );
   const [compactModeOpen, setCompactModeOpen] = useState(false);
+  const [compactEffortOpen, setCompactEffortOpen] = useState(false);
   const [compactMcpOpen, setCompactMcpOpen] = useState(false);
 
   const handleDraftApplied = useCallback((nextDraft: NewSessionDraft) => {
@@ -193,6 +195,7 @@ export function OnboardingState({
     cwd: target.folderController.cwd,
     validateWorkspace: validateWorkspaceOnly,
     resolveTargetWorkspaceId: target.resolveTargetWorkspaceId,
+    effort: target.chosenEffort,
     onSessionCreated,
     onRefusal: setSubmitRefusal,
   });
@@ -233,6 +236,7 @@ export function OnboardingState({
         ...(derivedTitle !== null ? { title: derivedTitle } : {}),
         ...(target.chosenModel !== '' ? { model: target.chosenModel } : {}),
         ...(target.chosenMode !== '' ? { permissionMode: target.chosenMode } : {}),
+        ...(target.chosenEffort !== '' ? { effort: target.chosenEffort } : {}),
       });
 
       saveLastTarget(created.workspaceId, targetCwd);
@@ -274,6 +278,7 @@ export function OnboardingState({
   const currentModeLabel = target.usesFreeMode
     ? target.freeMode.trim() || 'Harness default'
     : (target.modes.find((choice) => choice.id === target.mode)?.name ?? target.mode) || 'Harness default';
+  const currentEffortLabel = effortSelectionLabel(target.chosenEffort, target.effortLevels);
 
   return (
     <div
@@ -424,12 +429,15 @@ export function OnboardingState({
                   previewCommands={previewCommands}
                   previewMcpCount={previewMcp.length}
                   currentModeLabel={currentModeLabel}
+                  currentEffortLabel={currentEffortLabel}
+                  supportsEffort={target.supportsEffort}
                   titleInputRef={titleInputRef}
                   promptRef={promptRef}
                   focusTitleOnMenuCloseRef={focusTitleOnMenuCloseRef}
                   focusTextareaOnMenuCloseRef={focusTextareaOnMenuCloseRef}
                   onShowTitleInputChange={setShowTitleInput}
                   onOpenModeDialog={() => setCompactModeOpen(true)}
+                  onOpenEffortDialog={() => setCompactEffortOpen(true)}
                   onOpenMcpDialog={() => setCompactMcpOpen(true)}
                   onStartBlank={() => void startConversation({ blank: true })}
                   onToggleSubpanel={(panel) => setActiveSubpanel((prev) => (prev === panel ? null : panel))}
@@ -467,6 +475,17 @@ export function OnboardingState({
                   modes={target.modes}
                   onModeChange={target.setMode}
                   onFreeModeChange={target.setFreeMode}
+                />
+
+                <EffortPill
+                  open={target.effortPopoverOpen}
+                  onOpenChange={target.setEffortPopoverOpen}
+                  effort={target.effort}
+                  freeEffort={target.freeEffort}
+                  levels={target.effortLevels}
+                  supportsEffort={target.supportsEffort}
+                  onEffortChange={target.setEffort}
+                  onFreeEffortChange={target.setFreeEffort}
                 />
               </div>
 
@@ -577,8 +596,10 @@ export function OnboardingState({
         target={target}
         previewMcp={previewMcp}
         modeDialogOpen={compactModeOpen}
+        effortDialogOpen={compactEffortOpen}
         mcpDialogOpen={compactMcpOpen}
         onModeDialogOpenChange={setCompactModeOpen}
+        onEffortDialogOpenChange={setCompactEffortOpen}
         onMcpDialogOpenChange={setCompactMcpOpen}
       />
     </div>

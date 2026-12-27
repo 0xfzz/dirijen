@@ -12,11 +12,12 @@
  * records the evaluated result (one-time evaluation from the initial state).
  * Bounds: fixed literal response fixtures matching and violating each schema's
  * required fields/enums.
- * Properties: valid wire payloads decode to their expected shapes; malformed
- * payloads throw `WireDecodeError`/`WireError` paths or reject missing/invalid
- * required fields; `decodeText`/`decodeVoid` enforce body shapes; `WireError`
- * carries status/code/hint and `isUnauthorized`; `describeError` composes
- * hints only when present.
+ * Properties: valid wire payloads decode to their expected shapes (including an
+ * optional unlearned `availableEfforts` and resumed session launch fields);
+ * malformed payloads throw `WireDecodeError`/`WireError` paths or reject
+ * missing/invalid required fields; `decodeText`/`decodeVoid` enforce body
+ * shapes; `WireError` carries status/code/hint and `isUnauthorized`;
+ * `describeError` composes hints only when present.
  * Exclusions: real HTTP/SSE I/O (modeled in `sdk-core-http.tla.ts`), locale or
  * timestamp semantics, valibot issue message wording beyond path/throw.
  */
@@ -498,10 +499,23 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'core_session') {
     const session = sessionDecoder(sessionFixture());
+    const unlearnedFixture = { ...sessionFixture() };
+    delete (unlearnedFixture as Record<string, unknown>)['availableEfforts'];
+    const resumed = sessionDecoder({
+      ...sessionFixture(),
+      model: 'm2',
+      permissionMode: 'ask',
+      effort: 'high',
+    });
     return (
       session.id === 's1' &&
       session.state === 'idle' &&
       session.workspaceId === 'w1' &&
+      session.availableEfforts?.length === 0 &&
+      sessionDecoder(unlearnedFixture).availableEfforts === undefined &&
+      resumed.model === 'm2' &&
+      resumed.permissionMode === 'ask' &&
+      resumed.effort === 'high' &&
       throwsDecode(sessionDecoder, { ...sessionFixture(), state: 'bogus' }) &&
       throwsDecode(sessionDecoder, { ...sessionFixture(), workspaceId: undefined }) &&
       sessionDecoder({ ...sessionFixture(), state: 'done' }).state === 'done' &&

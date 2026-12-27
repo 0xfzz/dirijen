@@ -17,7 +17,7 @@ import { forgetSessionTitle } from '../sidebar/session-title.ts';
 import { type StreamLoaderToken, useStreamLoader } from '../thread/use-stream-loader.ts';
 import type { EventHub } from './event-hub.ts';
 
-export { patchSessionFromEvent, sessionNeedsWarmup } from '../lib/session-event-fold.ts';
+export { patchSessionFromEvent, sessionNeedsWarmup, sessionWarmupKey } from '../lib/session-event-fold.ts';
 export { SessionsStore, useSession, useSessionIds, useSessionList } from '../lib/sessions-store.ts';
 
 export type SessionsClient = Pick<SystemApi, 'info' | 'bootstrap'> & {

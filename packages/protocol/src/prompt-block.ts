@@ -546,10 +546,13 @@ function referenceFenceFor(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** Keep untrusted reference text from closing or spoofing prompt blocks. */
+/**
+ * Keep untrusted reference text from closing or spoofing prompt blocks:
+ * neutralize every `dirijen_*` root tag as well as the `reference` child tag.
+ */
 function neutralizeReferenceBlockTags(text: string): string {
   return text.replace(
-    /<(\/?)\s*(dirijen_referenced_context|reference)\b/gi,
+    /<(\/?)\s*(dirijen_[a-z0-9_]+|reference)\b/gi,
     (_match, slash: string, tag: string) => `‹${slash}${tag}`,
   );
 }

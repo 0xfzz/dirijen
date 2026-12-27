@@ -29,6 +29,14 @@ export interface ContextReading {
   contextWindow?: number;
 }
 
+/** Guards that keep transcript history from resurrecting a previous model's reading. */
+export interface LiveContextOptions {
+  /** The model currently in effect; usage from a different model is stale history. */
+  activeModel?: string | undefined;
+  /** The live telemetry cleared its window (model switch): never backfill it from the transcript. */
+  windowInvalidated?: boolean | undefined;
+}
+
 const isEmpty = (reading: ContextReading): boolean =>
   reading.tokens === undefined && reading.contextWindow === undefined;
 
@@ -42,17 +50,23 @@ const isEmpty = (reading: ContextReading): boolean =>
  * pre-compaction context and must never be resurrected as the current one
  * (the window size still survives — same model).
  */
-export function measuredContext(messages: readonly Message[]): ContextReading | null {
+export function measuredContext(messages: readonly Message[], activeModel?: string): ContextReading | null {
   let tokens: number | undefined;
   let contextWindow: number | undefined;
   let pastCompaction = false;
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const blocks = messages[index]?.blocks ?? [];
+    const message = messages[index];
+    const blocks = message?.blocks ?? [];
+    // A usage block stamped with another model measured that model's window
+    // (and occupancy), not the current one: it is history, never the reading.
+    const foreignModel =
+      activeModel !== undefined && message?.model !== undefined && message.model !== activeModel;
     for (let at = blocks.length - 1; at >= 0; at -= 1) {
       const block = blocks[at];
       if (block === undefined) continue;
       if (block.type === 'usage') {
+        if (foreignModel) continue;
         if (!pastCompaction && tokens === undefined && block.contextTokens !== undefined) {
           tokens = block.contextTokens;
         }
@@ -105,15 +119,27 @@ function blockTokens(block: Block): number {
 /**
  * Tokens of the reply being streamed, or 0 when nothing is in flight.
  *
- * Only the LAST message counts, and only while it carries no `usage` block yet.
- * Once a turn's own usage lands the turn is measured, and adding an estimate to a
- * measurement would count the same text twice.
+ * Only the LAST message counts. Blocks BEFORE the newest `usage` block are the
+ * measured prefix; blocks AFTER it are the post-usage tail the harness has not
+ * reported yet — those are what the estimate adds. Once the tail is empty the
+ * turn is fully measured, and adding an estimate would count the same text twice.
  */
 export function inFlightTokens(messages: readonly Message[]): number {
   const last = messages[messages.length - 1];
   if (last === undefined || last.role !== 'assistant') return 0;
-  if (last.blocks.some((block) => block.type === 'usage')) return 0;
-  return last.blocks.reduce((total, block) => total + blockTokens(block), 0);
+  let tailStart = 0;
+  for (let index = last.blocks.length - 1; index >= 0; index -= 1) {
+    if (last.blocks[index]?.type === 'usage') {
+      tailStart = index + 1;
+      break;
+    }
+  }
+  let total = 0;
+  for (let index = tailStart; index < last.blocks.length; index += 1) {
+    const block = last.blocks[index];
+    if (block !== undefined) total += blockTokens(block);
+  }
+  return total;
 }
 
 /**
@@ -127,14 +153,25 @@ export function liveContext(
   messages: readonly Message[],
   busy: boolean,
   usage?: Usage | null,
+  options?: LiveContextOptions,
 ): ContextReading | null {
   const reported = readingFromUsage(usage);
-  const fromTranscript = measuredContext(messages);
-  const measured = isEmpty(reported) ? fromTranscript : { ...(fromTranscript ?? {}), ...reported };
-  if (measured === null || measured === undefined || isEmpty(measured)) return null;
+  const fromTranscript = measuredContext(messages, options?.activeModel);
+  // Transcript backfill fills a field the live report omitted, EXCEPT the window
+  // after an explicit invalidation (setModel cleared it): a previous model's
+  // denominator in transcript history must never be resurrected.
+  const contextWindow =
+    reported.contextWindow ??
+    (options?.windowInvalidated === true ? undefined : fromTranscript?.contextWindow);
+  const tokens = reported.tokens ?? fromTranscript?.tokens;
+  const measured: ContextReading = {
+    ...(tokens === undefined ? {} : { tokens }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+  };
+  if (isEmpty(measured)) return null;
   const flight = busy ? inFlightTokens(messages) : 0;
-  if (flight === 0 || measured.tokens === undefined) return measured;
-  const total = measured.tokens + flight;
+  if (flight === 0) return measured;
+  const total = (measured.tokens ?? 0) + flight;
   return {
     ...measured,
     tokens: measured.contextWindow === undefined ? total : Math.min(measured.contextWindow, total),

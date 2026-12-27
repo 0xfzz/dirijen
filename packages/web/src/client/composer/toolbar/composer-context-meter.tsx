@@ -26,9 +26,17 @@ export function ComposerContextMeter({
   readonly compactDetails: boolean;
 }) {
   const liveMessages = useThreadMessages(session?.id, explicitMessages === undefined);
+  const activeModel = session?.activeModel ?? session?.model;
+  // A live reading with occupancy but no window is the post-switch state: core
+  // cleared the previous model's denominator on purpose, so the transcript's
+  // older usage block must not restore it.
+  const windowInvalidated =
+    session?.usage?.contextTokens !== undefined && session.usage.contextWindow === undefined;
   return (
     <ContextMeter
       {...(session?.usage !== undefined ? { usage: session.usage } : {})}
+      {...(activeModel !== undefined ? { activeModel } : {})}
+      {...(windowInvalidated ? { windowInvalidated: true } : {})}
       messages={explicitMessages ?? liveMessages}
       busy={busy}
       compact={compact}

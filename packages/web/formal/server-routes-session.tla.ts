@@ -52,8 +52,8 @@
  * sessions, sharing one loader per adapter+cwd and returning null when prepare
  * fails; resume-latest resumes newest existing session after beforeAction
  * denial 409 or delegates to core resumeLatest when none; resume-native
- * requires directory + workspace and uses importNative with default permission
- * mode; search rejects blank q with 400 INVALID_QUERY, validates workspace
+ * requires directory + workspace and uses importNative, forwarding optional
+ * model/effort and an explicit permission mode or the resolved default; search rejects blank q with 400 INVALID_QUERY, validates workspace
  * existence, pushes down cwd only when all workspace members share one, runs
  * beforeSearch (denial 400) and sanitizes every rewritten field with fallback
  * to original valid values, merges native hits after filtering imported

@@ -142,6 +142,7 @@ export const factoryIdAllocationContract = () => {
     first.state === 'starting' &&
     first.nativeId === null &&
     first.forkFrom === null &&
+    first.availableEfforts === undefined &&
     first.createdAt === 7 &&
     first.updatedAt === 7 &&
     first.lastSeq === 0 &&

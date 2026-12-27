@@ -68,3 +68,12 @@ test('a new harness report repopulates the active model', () => {
   );
   assert.equal(patched?.activeModel, 'new-model');
 });
+
+test('a session.model frame resets the learned effort catalogue to unlearned so warm-up retries', () => {
+  const patched = patchSessionFromEvent(
+    session({ availableEfforts: [{ id: 'low' }, { id: 'high' }], activeEffort: 'low' }),
+    runtime({ type: 'session.model', sessionId: 's', model: 'new-model' }),
+  );
+  assert.equal(patched?.availableEfforts, undefined, 'not learned-empty');
+  assert.equal(patched?.activeEffort, undefined);
+});

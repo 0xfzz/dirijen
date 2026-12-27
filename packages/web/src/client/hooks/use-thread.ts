@@ -499,7 +499,8 @@ export function useThread(
         (item.stream === 'agent' &&
           (item.event.type === 'turn.completed' ||
             item.event.type === 'error' ||
-            item.event.type === 'permission.request')) ||
+            item.event.type === 'permission.request' ||
+            item.event.type === 'usage')) ||
         (item.stream === 'runtime' &&
           (item.event.type === 'session.state' ||
             item.event.type === 'prompt.submitted' ||

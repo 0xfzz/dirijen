@@ -69,6 +69,15 @@ export function sessionNeedsWarmup(
   );
 }
 
+/**
+ * The warm-up attempt key for a session selection: a model switch changes the
+ * key so the new model re-warms, while repeated renders of the same selection
+ * do not spam prepare calls.
+ */
+export function sessionWarmupKey(session: Pick<Session, 'id' | 'model' | 'activeModel'>): string {
+  return `${session.id}\u0000${session.model ?? ''}\u0000${session.activeModel ?? ''}`;
+}
+
 /** Pure fold of one stream item into the cached session (null = no change). */
 export function patchSessionFromEvent(session: Session, item: StreamItem): Session | null {
   if (item.stream === 'runtime') {
@@ -84,10 +93,11 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
         // selection, drop the stale claim until the harness reports again.
         delete next.activeModel;
         // The learned effort catalogue is a per-model fact on the client too:
-        // levels learned under the old model must not be offered (or validated
-        // against) under the new one. The next config fold re-teaches them;
-        // `[]` (not absent) keeps the selection itself.
-        next.availableEfforts = [];
+        // levels learned under the old model must not be offered under the new
+        // one. Reset it to UNLEARNED (absent, not `[]`) so `sessionNeedsWarmup`
+        // re-opens the harness for the new model's catalogue; the selection
+        // itself survives and resumes if this model offers it.
+        delete next.availableEfforts;
         delete next.activeEffort;
         // The window size belongs to the model, not the conversation. This
         // frame may reach us before the setModel response, so clear it here too.

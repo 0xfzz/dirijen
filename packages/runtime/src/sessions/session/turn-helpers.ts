@@ -1,7 +1,16 @@
 /**
  * Small turn lifecycle helpers shared by the turn runner and its tests.
  */
-import type { RunOptions, Session, SessionLaunch } from '@dirijen/protocol';
+import type { AgentEvent, RunOptions, Session, SessionLaunch } from '@dirijen/protocol';
+
+/** Yield prelude events (e.g. a model switch's config/usage) ahead of a turn stream. */
+export async function* withPrelude(
+  prelude: readonly AgentEvent[],
+  stream: AsyncIterable<AgentEvent>,
+): AsyncGenerator<AgentEvent> {
+  yield* prelude;
+  yield* stream;
+}
 
 /** Compose two abort signals and return a disposer for the listeners it installs. */
 export function linkSignals(

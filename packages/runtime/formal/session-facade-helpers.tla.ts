@@ -5,13 +5,16 @@
  * seeding, and session registration) with fake stores/bus/router/lifecycle.
  *
  * State: scenario preset and pass/fail result.
- * Bounds: 11 scenarios covering gating, active task detection, setting change/
- * same/clear/validation, pending expiry, context window seeding, registration.
+ * Bounds: 14 scenarios covering gating, active task detection, setting change/
+ * same/clear/validation/live-events, pending expiry, context window seeding,
+ * registration.
  * Properties: capability/declared gates reject before mutation; setting updates
  * only on change, invoke live apply, invalidate learned fields, clear reported
- * fields/usage, publish, and touch; validation failures leave state unchanged;
+ * fields/usage, fold and publish the live switch's own config/usage events AFTER
+ * invalidation, publish, and touch; validation failures leave state unchanged;
  * registration stores/publishes/runs lifecycle; expiry clears pending; context
- * window seeds from the matching/default model only when positive.
+ * window seeds through the event journal from the matching/default model only
+ * when positive.
  * Exclusions: real store persistence, bus/attention internals, logger text.
  * @covers packages/runtime/src/sessions/session/facade-helpers.ts
  */
@@ -27,6 +30,7 @@ type HelperScenario =
   | 'update_change'
   | 'update_clear'
   | 'update_invalidate_usage'
+  | 'update_live_events'
   | 'update_validate_throws'
   | 'expire_pending'
   | 'seed_context_window'
@@ -110,7 +114,14 @@ const makeHarness = () => {
           ? [{ id: 'old', contextWindow: 200 }]
           : [{ id: 'default-model', default: true, contextWindow: 200 }],
   };
-  const reduceCalls: unknown[] = [];
+  const journalEvents: Array<Record<string, unknown>> = [];
+  const liveEvents = (): Array<Record<string, unknown>> =>
+    scenario === 'update_live_events'
+      ? [
+          { type: 'config', options: [] },
+          { type: 'usage', contextWindow: 400 },
+        ]
+      : [];
   const helpers = createFacadeHelpers({
     store: {
       putSession: (s: Session) => {
@@ -130,15 +141,20 @@ const makeHarness = () => {
     lifecycle: lifecycle as never,
     registry: { get: () => adapter } as never,
     models: models as never,
-    reduce: (sessionArg: Session, event: unknown) => {
-      reduceCalls.push(event);
-      if (sessionArg.usage === undefined) sessionArg.usage = {};
-      const evt = event as { contextWindow?: number };
-      if (evt.contextWindow !== undefined) sessionArg.usage.contextWindow = evt.contextWindow;
-    },
+    journal: {
+      publishAgent: (input: { session: Session; event: Record<string, unknown> }) => {
+        journalEvents.push(input.event);
+        events.push(`journal:${String(input.event['type'])}`);
+        if (input.session.usage === undefined) input.session.usage = {};
+        const evt = input.event as { contextWindow?: number };
+        if (evt.contextWindow !== undefined) input.session.usage.contextWindow = evt.contextWindow;
+        return { seq: 1 };
+      },
+    } as never,
     turns: {
       applyLive: async (id: string, field: string, value: string) => {
         events.push(`live:${id}:${field}:${value}`);
+        return liveEvents();
       },
     } as never,
     projectedMessages: () =>
@@ -157,7 +173,7 @@ const makeHarness = () => {
     events,
     getStored: () => stored,
     getPublished: () => published,
-    reduceCalls,
+    journalEvents,
     adapter,
   };
 };
@@ -239,6 +255,27 @@ export const runHelperScenario = async () => {
         publish: () => h.events.push('publish'),
       });
       ok = updated.usage?.contextWindow === undefined && updated.usage?.inputTokens === 1;
+    } else if (scenario === 'update_live_events') {
+      const updated = await h.helpers.updateSetting({
+        id: 's1',
+        rawValue: 'new',
+        field: 'model',
+        reportedField: 'activeModel',
+        clearUsageFields: ['contextWindow'],
+        liveField: 'model',
+        validate: () => {},
+        invalidate: () => h.events.push('invalidate'),
+        publish: () => h.events.push('publish'),
+      });
+      const invalidateAt = h.events.indexOf('invalidate');
+      const journalAt = h.events.indexOf('journal:usage');
+      ok =
+        updated.usage?.contextWindow === 400 &&
+        h.journalEvents.some((entry) => entry['type'] === 'usage' && entry['contextWindow'] === 400) &&
+        h.journalEvents.some((entry) => entry['type'] === 'config') &&
+        invalidateAt >= 0 &&
+        journalAt > invalidateAt &&
+        h.events.includes('publish');
     } else if (scenario === 'update_validate_throws') {
       let failed = false;
       try {
@@ -263,13 +300,17 @@ export const runHelperScenario = async () => {
     } else if (scenario === 'seed_context_window') {
       h.session.usage = {};
       await h.helpers.seedModelContextWindow(h.session);
-      ok = h.session.usage?.contextWindow === 200 && h.reduceCalls.length === 1;
+      ok =
+        h.session.usage?.contextWindow === 200 &&
+        h.journalEvents.length === 1 &&
+        h.journalEvents[0]?.['type'] === 'usage' &&
+        h.journalEvents[0]?.['contextWindow'] === 200;
     } else if (scenario === 'seed_no_match') {
       h.session.usage = {};
       h.session.model = 'none';
       h.session.activeModel = 'none';
       await h.helpers.seedModelContextWindow(h.session);
-      ok = h.session.usage?.contextWindow === undefined && h.reduceCalls.length === 0;
+      ok = h.session.usage?.contextWindow === undefined && h.journalEvents.length === 0;
     } else {
       const registered = h.helpers.register(h.session);
       ok =

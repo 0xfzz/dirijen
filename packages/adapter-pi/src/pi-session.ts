@@ -119,11 +119,16 @@ export async function openPiSession(
   const router = createPiEventRouter();
   const turnState = createPiTurnState(stateData['isStreaming'] === true);
   let announced = false;
+  // While a model switch is re-reading the new model's levels, the harness's
+  // own `thinking_level_changed` frame may still describe the OLD level list;
+  // applyModel returns the authoritative replacement event instead.
+  let applyingModel = false;
 
   rpc.onEvent((record) => {
     const recordType = str(record['type']);
     if (!turnState.admitRecord(recordType)) return;
     const events = eventsFromPiRecord(record, eventState);
+    if (applyingModel && recordType === 'thinking_level_changed') return;
     const active = router.active();
     for (const ev of events) {
       if (active?.kind === 'turn') turnState.noteTurnEvent(ev.type);
@@ -175,7 +180,7 @@ export async function openPiSession(
     }
   });
 
-  const applyModel = async (requested: string): Promise<void> => {
+  const applyModel = async (requested: string): Promise<AgentEvent[]> => {
     const target = resolveModelTarget(requested, modelCatalog);
     if (!target) {
       throw new DirijenError(
@@ -184,6 +189,17 @@ export async function openPiSession(
         'Use provider/modelId format (e.g. openai-codex/gpt-6.1-sol).',
       );
     }
+    applyingModel = true;
+    try {
+      return await applyModelSwitch(target);
+    } finally {
+      applyingModel = false;
+    }
+  };
+
+  const applyModelSwitch = async (
+    target: NonNullable<ReturnType<typeof resolveModelTarget>>,
+  ): Promise<AgentEvent[]> => {
     const updated = await rpc.request('set_model', target);
     const parsed = formatModelRef(updated);
     // `set_model` answers are allowed to carry just the id: the window is a
@@ -211,9 +227,12 @@ export async function openPiSession(
     else eventState.contextWindow = contextWindow;
     // Thinking levels are per-model: a model without reasoning reports only
     // `off` (and Pi itself drops the level on the switch), so re-read both
-    // facts and publish the replacement option list — `[]` when the new
-    // model offers no adjustable level, which clears the picker instead of
-    // leaving the previous model's levels selectable.
+    // facts and emit the replacement option list — `[]` when the new model
+    // offers no adjustable level, which clears the picker instead of leaving
+    // the previous model's levels selectable. The events are RETURNED to the
+    // caller (core for a live switch, the turn stream for a turn override)
+    // instead of being queued for a later consumer.
+    const events: AgentEvent[] = [];
     try {
       const [rawLevels, rawState] = await Promise.all([
         rpc.request('get_available_thinking_levels'),
@@ -223,7 +242,7 @@ export async function openPiSession(
       const reported = isRecord(rawState) ? str(rawState['thinkingLevel']) : undefined;
       if (reported) eventState.thinkingLevel = reported;
       if (eventState.thinkingLevel) {
-        router.publish({
+        events.push({
           type: 'config',
           options: thinkingOptions(eventState.thinkingLevel, eventState.availableThinkingLevels),
         });
@@ -232,6 +251,10 @@ export async function openPiSession(
       // A failed re-read keeps the previous model's list; the next session
       // setup (or switch) re-reads it. The switch itself already succeeded.
     }
+    if (eventState.contextWindow !== undefined) {
+      events.push({ type: 'usage', contextWindow: eventState.contextWindow });
+    }
+    return events;
   };
 
   async function* runCompact(customInstructions?: string): AsyncIterable<AgentEvent> {
@@ -314,7 +337,7 @@ export async function openPiSession(
           return;
         }
         if (turn.model && turn.model !== currentModel?.id && turn.model !== currentModel?.rawId) {
-          await applyModel(turn.model);
+          for (const event of await applyModel(turn.model)) yield event;
         }
         if (channel.isCancelled()) {
           yield cancelledCompletion();
@@ -425,8 +448,8 @@ export async function openPiSession(
       }
     },
 
-    async setModel(model: string): Promise<void> {
-      await applyModel(model);
+    async setModel(model: string): Promise<AgentEvent[]> {
+      return applyModel(model);
     },
 
     async setEffort(effort: string): Promise<void> {

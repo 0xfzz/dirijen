@@ -59,7 +59,7 @@ the observer's connection.
 | Area | Source | Responsibility |
 |---|---|---|
 | Composition & facade | `runtime.ts`, `facade.ts`, `facade-readonly.ts`, `registry.ts`, `defaults.ts` | `createDirijen` / `createDirijenReadOnly`, read-only capability guard, adapter registry, runtime options, grouped `RUNTIME_DEFAULTS`, shutdown. |
-| Sessions & turns | `sessions/sessions.ts`, `sessions/session/*` | Create/prompt/steer/queue/interrupt/resume/fork/compact/rollback/models/modes/effort/config, native import & history, recovery, queueing, turn consumption, durable `turn_N` id restoration. |
+| Sessions & turns | `sessions/sessions.ts`, `sessions/session/*` | Create/prompt/steer/queue/interrupt/resume/fork/compact/rollback/models/modes/effort/config, native import & history, recovery, queueing, turn consumption, durable `turn_N` id restoration. Warm-up (`prepare({ warmup: true })`) and live `setModel` reports fold and publish over the bus, and `Session.availableEfforts` stays absent until learned (`[]` = learned none). |
 | Lifecycle | `fsm.ts`, `sessions/session/guards.ts` | Table-driven 8-state `HarnessState` machine and promptable-operation guards. |
 | Event bus | `bus.ts`, `ring-buffer.ts` | Ordered per-session event stream, bounded in-memory ring, lag notices. |
 | Attention & policy | `attention.ts`, `policy.ts` | Idempotent/generation-guarded attention routing and most-restrictive-wins policy rules with the chaining guard. |

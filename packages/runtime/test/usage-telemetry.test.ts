@@ -12,8 +12,13 @@
  */
 
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AgentEvent, QuotaWindow, Session, Usage } from '@dirijen/protocol';
+import type { AgentEvent, AgentSession, QuotaWindow, Session, Usage } from '@dirijen/protocol';
+import { defineAdapter } from '@dirijen/protocol/adapter';
+import { createDirijen } from '@dirijen/runtime';
 import { createBus } from '../src/bus.ts';
 import type { Lifecycle } from '../src/sessions/session/lifecycle.ts';
 import type { ModelCatalog } from '../src/sessions/session/models.ts';
@@ -238,4 +243,156 @@ test('turn.completed merges its own partial usage and persists the session', () 
 
   assert.deepEqual(s.usage, { contextTokens: 100, contextWindow: 50_000, inputTokens: 7, outputTokens: 3 });
   assert.equal(touched.length, 1, 'the final reading is written through to the store');
+});
+
+function telemetryAdapter() {
+  const handle: AgentSession = {
+    nativeId: 'nat-telemetry',
+    async bootstrap(): Promise<AgentEvent[]> {
+      return [
+        {
+          type: 'config',
+          options: [
+            {
+              id: 'thinkingLevel',
+              name: 'Thinking level',
+              category: 'thought',
+              type: 'select',
+              current: 'low',
+              choices: [
+                { value: 'low', name: 'Low' },
+                { value: 'high', name: 'High' },
+              ],
+            },
+          ],
+        },
+        { type: 'usage', contextWindow: 200_000 },
+      ];
+    },
+    async *send(): AsyncIterable<AgentEvent> {
+      yield { type: 'session.started', sessionId: 'nat-telemetry' };
+      yield { type: 'usage', contextTokens: 44_000, contextWindow: 200_000 };
+      yield { type: 'turn.completed', stopReason: 'end_turn' };
+    },
+    async setModel(model: string): Promise<AgentEvent[]> {
+      if (model === 'm2') return [{ type: 'usage', contextWindow: 1_000_000 }];
+      return [];
+    },
+    async close() {},
+  };
+  return defineAdapter({
+    id: 'telemetry-live',
+    name: 'Telemetry Live',
+    auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
+    capabilities: { streaming: true, resume: true, selectModel: true, effort: true },
+    probe: async () => ({
+      installed: true,
+      binary: 'telemetry-live',
+      version: '1',
+      auth: { state: 'unknown' },
+    }),
+    models: async () => [
+      { id: 'm1', name: 'M1', contextWindow: 200_000 },
+      { id: 'm2', name: 'M2', contextWindow: 1_000_000 },
+      { id: 'm3', name: 'M3', contextWindow: 500_000 },
+    ],
+    async *run() {
+      yield { type: 'turn.completed', stopReason: 'end_turn' };
+    },
+    async openSession() {
+      return handle;
+    },
+  });
+}
+
+async function withTelemetryRuntime(run: (d: Awaited<ReturnType<typeof createDirijen>>) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), 'dirijen-telemetry-'));
+  const d = await createDirijen({
+    stateDir: join(dir, 'state'),
+    adapters: [telemetryAdapter()],
+    interactive: false,
+  });
+  try {
+    await run(d);
+  } finally {
+    await d.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const agentEventsOf = async (
+  d: Awaited<ReturnType<typeof createDirijen>>,
+  sessionId: string,
+): Promise<AgentEvent[]> => {
+  const items = await d.events.history({ sessionId, includeRuntime: false });
+  return items.flatMap((item) => (item.stream === 'agent' ? [item.event] : []));
+};
+
+test('warm-up publishes its learned config and window on the bus', async () => {
+  await withTelemetryRuntime(async (d) => {
+    const created = await d.sessions.create({
+      adapterId: 'telemetry-live',
+      cwd: '/workspace',
+      onNoAnswer: 'deny',
+    });
+    assert.equal(created.availableEfforts, undefined, 'a fresh session has not learned efforts yet');
+
+    await d.sessions.prepare(created.id, { warmup: true });
+    const prepared = await d.sessions.get(created.id);
+    assert.deepEqual(prepared.availableEfforts, [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+    ]);
+    assert.equal(prepared.usage?.contextWindow, 200_000);
+
+    const published = await agentEventsOf(d, created.id);
+    assert.ok(
+      published.some((event) => event.type === 'config'),
+      'config reached the bus',
+    );
+    assert.ok(
+      published.some((event) => event.type === 'usage' && event.contextWindow === 200_000),
+      'usage reached the bus',
+    );
+    assert.ok(prepared.lastSeq > 0, 'warm-up events stamp the session lastSeq');
+  });
+});
+
+test('setModel publishes the live report and re-seeds the catalogue window', async () => {
+  await withTelemetryRuntime(async (d) => {
+    const session = await d.sessions.create({
+      adapterId: 'telemetry-live',
+      cwd: '/workspace',
+      onNoAnswer: 'deny',
+    });
+    await d.sessions.prepare(session.id, { warmup: true });
+    await d.sessions.prompt(session.id, 'one');
+    assert.deepEqual((await d.sessions.get(session.id)).usage, {
+      contextWindow: 200_000,
+      contextTokens: 44_000,
+    });
+
+    const live = await d.sessions.setModel(session.id, 'm2');
+    assert.deepEqual(live.usage, {
+      contextTokens: 44_000,
+      contextWindow: 1_000_000,
+    });
+    const afterLive = await agentEventsOf(d, session.id);
+    assert.ok(
+      afterLive.some((event) => event.type === 'usage' && event.contextWindow === 1_000_000),
+      'the live switch window was published on the bus',
+    );
+
+    const seeded = await d.sessions.setModel(session.id, 'm3');
+    assert.deepEqual(seeded.usage, {
+      contextTokens: 44_000,
+      contextWindow: 500_000,
+    });
+    const afterSeed = await agentEventsOf(d, session.id);
+    assert.ok(
+      afterSeed.some((event) => event.type === 'usage' && event.contextWindow === 500_000),
+      'the catalogue window was seeded and published for the new model',
+    );
+    assert.equal(seeded.availableEfforts, undefined, 'the new model catalogue is unlearned');
+  });
 });

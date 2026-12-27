@@ -55,6 +55,7 @@ interface FakeHarness {
     recallPreview: Array<{ id: string; opts: Record<string, unknown> }>;
     resolvePointer: Array<Record<string, unknown>>;
     rebuild: number;
+    importNative: Array<{ adapterId: string; nativeId: string; init: AnyRecord }>;
   };
   sessions: Map<string, AnyRecord>;
   workspaceMembers: string[];
@@ -76,6 +77,7 @@ function makeHarness(options: { withHooks?: boolean } = {}): FakeHarness {
     recallPreview: [],
     resolvePointer: [],
     rebuild: 0,
+    importNative: [],
   };
   let createdCount = 0;
 
@@ -103,6 +105,22 @@ function makeHarness(options: { withHooks?: boolean } = {}): FakeHarness {
           workspaceMembers.push(session.id);
         }
         return session;
+      },
+      async importNative(adapterId: string, nativeId: string, init: AnyRecord): Promise<AnyRecord> {
+        calls.importNative.push({ adapterId, nativeId, init });
+        const imported = makeSession({
+          id: 'ses_imported_native',
+          adapterId,
+          nativeId,
+          adopted: true,
+          cwd: String(init['cwd']),
+          ...(typeof init['title'] === 'string' ? { title: init['title'] } : {}),
+          ...(typeof init['model'] === 'string' ? { model: init['model'] } : {}),
+          ...(typeof init['permissionMode'] === 'string' ? { permissionMode: init['permissionMode'] } : {}),
+          ...(typeof init['effort'] === 'string' ? { effort: init['effort'] } : {}),
+        });
+        sessions.set(imported.id, imported);
+        return imported;
       },
       async prepare(id: string, opts?: { warmup?: boolean }): Promise<AnyRecord> {
         calls.prepare.push(opts?.warmup !== undefined ? { id, warmup: opts.warmup } : { id });
@@ -478,6 +496,47 @@ test('prompt onBusy steer and direct steer route forward session context and rec
     ],
     recall: { maxTokens: 500 },
   });
+});
+
+test('resume-native forwards optional model, permissionMode, and effort launch facts', async (t) => {
+  const harness = makeHarness();
+  t.after(() => harness.dispose());
+  const cwd = await mkdtemp(join(tmpdir(), 'dirijen-resume-native-'));
+  t.after(async () => {
+    await rm(cwd, { recursive: true, force: true });
+  });
+
+  const res = await harness.app.request(
+    '/api/sessions/resume-native',
+    post({
+      adapterId: 'adapter-a',
+      nativeId: 'nat-9',
+      cwd,
+      workspaceId: 'ws_test',
+      title: 'Resumed',
+      model: 'm2',
+      permissionMode: 'ask',
+      effort: 'high',
+    }),
+  );
+  assert.equal(res.status, 201);
+  assert.deepEqual(harness.calls.importNative, [
+    {
+      adapterId: 'adapter-a',
+      nativeId: 'nat-9',
+      init: {
+        cwd,
+        title: 'Resumed',
+        model: 'm2',
+        permissionMode: 'ask',
+        effort: 'high',
+      },
+    },
+  ]);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body['model'], 'm2');
+  assert.equal(body['permissionMode'], 'ask');
+  assert.equal(body['effort'], 'high');
 });
 
 test('repeat session creates reuse cached metadata instead of re-preparing', async (t) => {

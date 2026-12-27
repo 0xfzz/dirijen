@@ -102,7 +102,6 @@ export function createSessionFactory(deps: FactoryDeps): SessionFactory {
         forkFrom: null,
         commands: [],
         availableModes: [],
-        availableEfforts: [],
         ...(mcpServers ? { mcpServers } : {}),
         ...(init.model !== undefined ? { model: init.model } : {}),
         ...(init.permissionMode !== undefined ? { permissionMode: init.permissionMode } : {}),

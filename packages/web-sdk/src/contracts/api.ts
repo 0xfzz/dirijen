@@ -38,6 +38,7 @@ export type {
   Command,
   CompactionOutcome,
   CreateSession,
+  EffortLevel,
   ForkOptions,
   LoginResult,
   McpServerConnectionState,

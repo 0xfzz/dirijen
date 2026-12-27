@@ -300,7 +300,13 @@ export interface AgentSession {
   send(turn: RunOptions): AsyncIterable<AgentEvent>;
   steer?(text: string): Promise<void>;
   interrupt?(): Promise<void>;
-  setModel?(model: string): Promise<void>;
+  /**
+   * Change the model for FUTURE turns. May return live events the harness
+   * reported on the switch — refreshed `config` options (effort levels are a
+   * per-model fact) and a `usage` carrying the new model's context window —
+   * so core can fold and publish them now instead of waiting for a turn.
+   */
+  setModel?(model: string): Promise<AgentEvent[] | void>;
   setMode?(mode: string): Promise<void>;
   /**
    * Optional guard for mode switches that require restarting the live process

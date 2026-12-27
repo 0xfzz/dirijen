@@ -46,7 +46,7 @@ import {
 import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
 import { consumeTurnEffect } from './turn-consume.ts';
-import { endedState, launchFromOptions, linkSignals, mergeSignals } from './turn-helpers.ts';
+import { endedState, launchFromOptions, linkSignals, mergeSignals, withPrelude } from './turn-helpers.ts';
 import { createTurnIdAllocator, maxTurnSequence } from './turn-id.ts';
 
 export { endedState, launchFor, mergeSignals };
@@ -143,7 +143,7 @@ export interface TurnRunner {
    * already running keeps what it started with, and the change lands on the next
    * turn instead. A handle that cannot apply it is left for the next turn to reopen.
    */
-  applyLive(sessionId: string, field: LiveHandleField, value: string): Promise<void>;
+  applyLive(sessionId: string, field: LiveHandleField, value: string): Promise<AgentEvent[]>;
   /**
    * Run a between-turn operation on the session's handle, whose events are folded
    * into the session like a turn's (compaction, a shell command). `pick` returns the
@@ -332,8 +332,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     options: RunOptions,
   ): Promise<AsyncIterable<AgentEvent>> => {
     if (!adapter.openSession) return adapter.run(options);
-    const handle = await handlePool.resolveForTurn(session, adapter, launchFromOptions(options));
-    return handle.send(options);
+    const { handle, events } = await handlePool.syncForTurn(session, adapter, launchFromOptions(options));
+    return withPrelude(events, handle.send(options));
   };
 
   /**
@@ -380,8 +380,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     closeHandle: handlePool.close,
 
     async applyLive(sessionId, field, value) {
-      if (live.has(sessionId)) return;
-      await handlePool.applyLive(sessionId, field, value);
+      if (live.has(sessionId)) return [];
+      return handlePool.applyLive(sessionId, field, value);
     },
 
     start(session, adapter, text, opts, recall) {

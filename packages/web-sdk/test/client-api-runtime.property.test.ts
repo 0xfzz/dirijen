@@ -397,11 +397,12 @@ test('client/runtime/http-transport: refresh rotation, BroadcastChannel, navigat
 });
 
 test('client/api/*: every WireClient resource method hits its expected endpoint cleanly', async () => {
-  const requests: Array<{ method: string; url: string }> = [];
+  const requests: Array<{ method: string; url: string; body?: unknown }> = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = init?.method ?? 'GET';
-    requests.push({ method, url });
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    requests.push({ method, url, ...(body === undefined ? {} : { body }) });
     if (url.includes('/api/events')) {
       const enc = new TextEncoder();
       const body = new ReadableStream({
@@ -566,7 +567,26 @@ test('client/api/*: every WireClient resource method hits its expected endpoint 
   const snap = await c.messagesSnapshot('s1', {});
   assert.equal(snap.seq, 11);
   await c.nativeHistory('s1', { cursor: 'c1', limit: 20 });
-  await c.resumeNative({ adapterId: 'a1', nativeId: 'n1', cwd: '/w' });
+  await c.resumeNative({
+    adapterId: 'a1',
+    nativeId: 'n1',
+    cwd: '/w',
+    workspaceId: 'w1',
+    title: 'Resumed',
+    model: 'm2',
+    permissionMode: 'ask',
+    effort: 'high',
+  });
+  assert.deepEqual(requests.find((request) => request.url.endsWith('/api/sessions/resume-native'))?.body, {
+    adapterId: 'a1',
+    nativeId: 'n1',
+    cwd: '/w',
+    workspaceId: 'w1',
+    title: 'Resumed',
+    model: 'm2',
+    permissionMode: 'ask',
+    effort: 'high',
+  });
   assert.equal(await c.exportSession('s1', 'markdown'), '# export');
   assert.equal(await c.exportSession('s1'), '# export');
   await c.getDraft('s1');

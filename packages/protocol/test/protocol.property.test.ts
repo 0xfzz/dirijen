@@ -33,6 +33,8 @@ import {
   CONTRACT_VERSION,
   ContractMismatchError,
   DirijenError,
+  ensureToolActivity,
+  finalizeToolBlockActivity,
   HARNESS_STATES,
   InvalidStateError,
   isAdapterId,
@@ -50,6 +52,7 @@ import {
   type McpServerStatus,
   ModelError,
   mergeMcpStatus,
+  mergeToolActivity,
   never,
   PERMISSION_MODE_IDS,
   PolicyRequiredError,
@@ -66,9 +69,6 @@ import {
   type ToolOperation,
   toAttentionOptionKind,
   toDirijenEvent,
-  ensureToolActivity,
-  finalizeToolBlockActivity,
-  mergeToolActivity,
   validCommands,
 } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
@@ -671,9 +671,12 @@ test('property: mergeToolActivity is monotonic and finalizeToolBlockActivity is 
       input: fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), fc.string({ maxLength: 12 }), {
         maxKeys: 3,
       }),
-      content: fc.array(fc.record({ type: fc.constant('text' as const), text: fc.string({ maxLength: 24 }) }), {
-        maxLength: 3,
-      }),
+      content: fc.array(
+        fc.record({ type: fc.constant('text' as const), text: fc.string({ maxLength: 24 }) }),
+        {
+          maxLength: 3,
+        },
+      ),
       error: fc.string({ maxLength: 24 }),
     },
     { requiredKeys: ['operation'] },

@@ -32,6 +32,9 @@ export interface SessionTurnMethodDeps {
     typeof import('./facade-helpers.ts').createFacadeHelpers
   >['updateSetting'];
   readonly resolve: ReturnType<typeof import('./facade-helpers.ts').createFacadeHelpers>['resolve'];
+  readonly seedModelContextWindow: ReturnType<
+    typeof import('./facade-helpers.ts').createFacadeHelpers
+  >['seedModelContextWindow'];
   readonly skillPreloader?: SkillPreloadTracker;
   readonly log?: SessionsOptions['ctx']['log'];
 }
@@ -66,6 +69,7 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     getSessions,
     updateSetting,
     resolve,
+    seedModelContextWindow,
     skillPreloader,
     log,
   } = deps;
@@ -190,8 +194,8 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     prompt: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'prompt'),
     promptQueued: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'queued'),
 
-    setModel: (id, model) =>
-      updateSetting({
+    setModel: async (id, model) => {
+      const updated = await updateSetting({
         id,
         rawValue: model,
         field: 'model',
@@ -201,11 +205,12 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
         clearUsageFields: ['contextWindow'],
         // The learned effort catalogue is a per-model fact too. Keeping the
         // previous model's levels would validate (and send) the selection
-        // against a list this model may not offer; clearing it defers to the
-        // next setup report — or to the declared list — instead. The
+        // against a list this model may not offer; resetting it to UNLEARNED
+        // (absent, not `[]`) defers to the next setup report — or to the
+        // declared list — and lets a client re-warm the new model. The
         // selection itself stays recorded and resumes if it applies again.
         invalidate: (session) => {
-          session.availableEfforts = [];
+          delete session.availableEfforts;
           delete session.activeEffort;
         },
         liveField: 'model',
@@ -215,7 +220,12 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
         },
         publish: (sessionId, next) =>
           bus.publishRuntime({ type: 'session.model', sessionId, model: next }, sessionId),
-      }),
+      });
+      // Seed the new model's window from the adapter catalogue immediately when
+      // known, so the meter reflects the switch before the next turn lands.
+      await seedModelContextWindow(updated);
+      return updated;
+    },
 
     models: (adapterId, modelOpts) => models.list(adapterId, modelOpts?.refresh ?? false),
 

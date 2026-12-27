@@ -15,6 +15,7 @@ export function useNativeResume({
   cwd,
   validateWorkspace,
   resolveTargetWorkspaceId,
+  effort = '',
   onSessionCreated,
   onRefusal,
 }: {
@@ -24,6 +25,8 @@ export function useNativeResume({
   cwd: string;
   validateWorkspace: () => boolean;
   resolveTargetWorkspaceId: () => Promise<string>;
+  /** Selected onboarding effort, forwarded as a launch fact on resume. */
+  effort?: string | undefined;
   onSessionCreated?: ((session: Session) => void) | undefined;
   onRefusal: (refusal: Refusal | null) => void;
 }) {
@@ -98,6 +101,7 @@ export function useNativeResume({
             cwd: targetCwd,
             workspaceId: resolvedWsId,
             ...(nativeTitle ? { title: nativeTitle } : {}),
+            ...(effort !== '' ? { effort } : {}),
           }),
         )
         .then((opened) => {
@@ -110,6 +114,7 @@ export function useNativeResume({
     [
       adapterId,
       cwd,
+      effort,
       onRefusal,
       onSessionCreated,
       resolveTargetWorkspaceId,

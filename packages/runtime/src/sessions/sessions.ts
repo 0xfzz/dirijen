@@ -1,4 +1,4 @@
-import type { CompactionOutcome, CreateSession } from '@dirijen/protocol';
+import type { AgentAdapter, CompactionOutcome, CreateSession, Session } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { resolveViewLimits } from '../limits.ts';
 import { buildDigest } from '../recall.ts';
@@ -146,7 +146,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       lifecycle,
       registry,
       models,
-      reduce,
+      journal,
       turns,
       projectedMessages,
     });
@@ -176,6 +176,24 @@ export function createSessions(opts: SessionsOptions): Sessions {
       ...(refresh !== undefined ? { refresh } : {}),
     });
 
+  /**
+   * Publish warm-up facts on the bus and fold them with a stamped lastSeq so
+   * every open client learns commands, effort levels and the window without a
+   * turn. A no-op warm-up must not bump `updatedAt`: that would reorder every
+   * client's sidebar for nothing.
+   */
+  const warmUpSession = async (session: Session, adapter: AgentAdapter): Promise<void> => {
+    const events = await turns.prepareHandle(session, adapter);
+    for (const event of events) {
+      journal.publishAgent({ session, adapterId: adapter.id, event });
+    }
+    await seedModelContextWindow(session);
+    if (turns.handleOf(session.id)?.mcpServers) {
+      await resolveSessionMcpFor(session, adapter, true);
+    }
+    if (events.length > 0) lifecycle.touch(session);
+  };
+
   const turnMethods = createSessionTurnMethods({
     lifecycle,
     models,
@@ -189,6 +207,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     getSessions: () => sessions,
     updateSetting,
     resolve,
+    seedModelContextWindow,
     skillPreloader,
     log: ctx.log,
   });
@@ -558,14 +577,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
 
       if (prepareOpts.warmup) {
         try {
-          const events = await turns.prepareHandle(session, adapter);
-          for (const event of events) {
-            reduce(session, event);
-          }
-          await seedModelContextWindow(session);
-          if (turns.handleOf(id)?.mcpServers) {
-            await resolveSessionMcpFor(session, adapter, true);
-          }
+          await warmUpSession(session, adapter);
         } catch (error) {
           ctx.log.debug({ msg: 'session warmup failed', sessionId: id, error: String(error) });
         }

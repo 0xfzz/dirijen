@@ -5,6 +5,7 @@
 import type {
   AdapterCtx,
   AgentAdapter,
+  AgentEvent,
   AgentSession,
   McpServerSpec,
   Session,
@@ -86,15 +87,15 @@ async function syncHandleField(
   entry: HandleEntry,
   field: LiveHandleField,
   next: string | undefined,
-): Promise<boolean> {
+): Promise<AgentEvent[]> {
   const ops = HANDLE_FIELD_OPS[field];
-  if (ops.read(entry) === next) return true;
-  if (next === undefined) return false;
+  if (ops.read(entry) === next) return [];
+  if (next === undefined) return [];
   const apply = ops.setter(entry.handle);
-  if (!apply) return false;
-  await apply.call(entry.handle, next);
+  if (!apply) return [];
+  const events = await apply.call(entry.handle, next);
   ops.write(entry, next);
-  return true;
+  return Array.isArray(events) ? events : [];
 }
 
 /** Per-session launch overrides kept in memory (never persisted with the session row). */
@@ -166,9 +167,15 @@ export interface HandlePool {
   get(sessionId: string): AgentSession | undefined;
   open(session: Session, adapter: AgentAdapter, launch: SessionLaunch): Promise<HandleEntry>;
   resolveForTurn(session: Session, adapter: AgentAdapter, launch: SessionLaunch): Promise<AgentSession>;
+  /** Resolve the turn's handle and the live events a field sync produced. */
+  syncForTurn(
+    session: Session,
+    adapter: AgentAdapter,
+    launch: SessionLaunch,
+  ): Promise<{ handle: AgentSession; events: AgentEvent[] }>;
   ensure(session: Session, adapter: AgentAdapter): Promise<AgentSession>;
   forRollback(session: Session, adapter: AgentAdapter): Promise<AgentSession | undefined>;
-  applyLive(sessionId: string, field: LiveHandleField, value: string): Promise<void>;
+  applyLive(sessionId: string, field: LiveHandleField, value: string): Promise<AgentEvent[]>;
   scheduleGraceClose(sessionId: string, graceMs: number): void;
   clearGraceTimer(sessionId: string): void;
   close(sessionId: string): Promise<void>;
@@ -381,7 +388,7 @@ export function createHandlePool(
     }
   };
 
-  return {
+  const pool: HandlePool = {
     get: (sessionId) => {
       const entry = handles.get(sessionId);
       if (!entry) return undefined;
@@ -408,12 +415,13 @@ export function createHandlePool(
       FiberMap.setUnsafe(graceTimers, sessionId, fiber);
     },
 
-    async resolveForTurn(session, adapter, launch) {
+    async syncForTurn(session, adapter, launch) {
       const pending = inFlight.get(session.id);
       if (!handles.has(session.id) && pending) {
         await pending.promise.catch(() => {});
       }
       let entry = handles.get(session.id);
+      const events: AgentEvent[] = [];
       if (entry) {
         const modelCanApply =
           entry.model === launch.model || (launch.model !== undefined && entry.handle.setModel !== undefined);
@@ -427,15 +435,15 @@ export function createHandlePool(
           (launch.effort !== undefined && entry.handle.setEffort !== undefined);
         if (modelCanApply && modeCanApply && effortCanApply) {
           const modelChanged = entry.model !== launch.model;
-          await syncHandleField(entry, 'model', launch.model);
+          events.push(...(await syncHandleField(entry, 'model', launch.model)));
           // A model switch resets what the harness is thinking at: the level
           // applied under the previous model is gone on the new one, so drop
           // the cached effort and let the sync below re-apply (or validate)
           // the selection against the new model. Without a live setter the
           // pre-check above already decided reopening was unnecessary.
           if (modelChanged && entry.handle.setEffort) delete entry.effort;
-          await syncHandleField(entry, 'mode', launch.permissionMode);
-          await syncHandleField(entry, 'effort', launch.effort);
+          events.push(...(await syncHandleField(entry, 'mode', launch.permissionMode)));
+          events.push(...(await syncHandleField(entry, 'effort', launch.effort)));
         } else {
           await close(session.id);
           entry = undefined;
@@ -443,7 +451,11 @@ export function createHandlePool(
       }
       if (!entry) entry = await open(session, adapter, launch);
       touch(entry);
-      return entry.handle;
+      return { handle: entry.handle, events };
+    },
+
+    async resolveForTurn(session, adapter, launch) {
+      return (await pool.syncForTurn(session, adapter, launch)).handle;
     },
 
     async ensure(session, adapter) {
@@ -490,21 +502,22 @@ export function createHandlePool(
 
     async applyLive(sessionId, field, value) {
       const entry = handles.get(sessionId);
-      if (!entry) return;
+      if (!entry) return [];
       touch(entry);
       if (field === 'mode' && entry.handle.canSetMode?.(value) === false) {
         // The live process cannot apply this mode change in-band (for example,
         // a mode backed by a CLI launch flag); close it so the next turn reopens cleanly.
         await close(sessionId);
-        return;
+        return [];
       }
       const before = HANDLE_FIELD_OPS[field].read(entry);
-      await syncHandleField(entry, field, value);
+      const events = await syncHandleField(entry, field, value);
       // Switching the model live resets the harness's thinking level with it:
       // forget what was applied so the next turn re-applies the selection
       // (the adapter validates it against the new model) instead of
       // believing the cached level is still in effect.
       if (field === 'model' && before !== value && entry.handle.setEffort) delete entry.effort;
+      return events;
     },
 
     async closeAll() {
@@ -525,4 +538,5 @@ export function createHandlePool(
       for (const sessionId of [...handles.keys()]) await close(sessionId);
     },
   };
+  return pool;
 }

@@ -32,8 +32,12 @@ type Scenario =
   | 'tokens_sum'
   | 'tokens_partial'
   | 'tokens_absent'
+  | 'tokens_last_iteration'
   | 'context_window_max_tokens'
+  | 'context_window_per_turn'
+  | 'context_window_1m_suffix'
   | 'usage_assistant'
+  | 'usage_assistant_1m'
   | 'usage_child_skipped'
   | 'usage_result_window'
   | 'commands_filter'
@@ -203,11 +207,25 @@ const promptTokensFrom = (usage: Record<string, unknown> | undefined): number | 
   return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
 };
 
+const promptTokensOf = (line: Record<string, unknown>): number | undefined => {
+  const usage = obj(get(line, 'usage'));
+  if (usage === undefined) return undefined;
+  const iterations = usage['iterations'];
+  const last = Array.isArray(iterations) ? obj(iterations[iterations.length - 1]) : undefined;
+  return promptTokensFrom(last) ?? promptTokensFrom(usage);
+};
+
+const ONE_MILLION_WINDOW = 1_000_000;
+const windowFromModelId = (modelId: string): number | undefined =>
+  modelId.includes('[1m]') ? ONE_MILLION_WINDOW : undefined;
+
 const contextWindowOf = (line: Record<string, unknown>): number | undefined => {
-  const usage = obj(get(line, 'modelUsage'));
+  const perTurn = obj(get(line, 'model_usage_since_last_result'));
+  const cumulative = obj(get(line, 'modelUsage'));
+  const usage = perTurn !== undefined && Object.keys(perTurn).length > 0 ? perTurn : cumulative;
   if (usage === undefined) return undefined;
   let best: { tokens: number; window: number | undefined } | undefined;
-  for (const entry of Object.values(usage)) {
+  for (const [modelId, entry] of Object.entries(usage)) {
     const record = obj(entry);
     if (record === undefined) continue;
     const tokens =
@@ -215,7 +233,11 @@ const contextWindowOf = (line: Record<string, unknown>): number | undefined => {
       (num(record['cacheCreationInputTokens']) ?? 0) +
       (num(record['cacheReadInputTokens']) ?? 0);
     if (best === undefined || tokens > best.tokens) {
-      best = { tokens, window: num(record['contextWindow']) };
+      const reported = num(record['contextWindow']);
+      best = {
+        tokens,
+        window: reported !== undefined && reported > 0 ? reported : windowFromModelId(modelId),
+      };
     }
   }
   return best?.window;
@@ -229,10 +251,13 @@ const usageSideband = (line: Record<string, unknown>): Record<string, unknown> |
     if (tokens === undefined) return undefined;
     const cacheWriteTokens = num(messageUsage?.['cache_creation_input_tokens']);
     const reasoningTokens = num(get(messageUsage, 'output_tokens_details', 'thinking_tokens'));
+    const modelId = str(get(line, 'message', 'model'));
+    const inferredWindow = modelId === undefined ? undefined : windowFromModelId(modelId);
     return {
       contextTokens: tokens,
       ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
       ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+      ...(inferredWindow === undefined ? {} : { contextWindow: inferredWindow }),
     };
   }
   if (line['type'] === 'result') {
@@ -303,7 +328,7 @@ const classify = (line: Record<string, unknown>): EventOut => {
       fields: {
         stopReason: str(line['stop_reason']) ?? 'end_turn',
         'usage.inputTokens': num(get(line, 'usage', 'input_tokens')),
-        'usage.contextTokens': promptTokensFrom(obj(get(line, 'usage'))),
+        'usage.contextTokens': promptTokensOf(line),
         'usage.contextWindow': contextWindowOf(line),
         structured: line['structured_output'],
       },
@@ -426,6 +451,21 @@ export const specRulesHold = () => {
       );
     }
     if (scenario === 'tokens_partial') return promptTokensFrom({ input_tokens: 3 }) === 3;
+    if (scenario === 'tokens_last_iteration') {
+      return (
+        promptTokensOf({
+          usage: {
+            input_tokens: 4,
+            cache_creation_input_tokens: 13085,
+            cache_read_input_tokens: 31889,
+            iterations: [
+              { input_tokens: 2, cache_creation_input_tokens: 13001, cache_read_input_tokens: 9444 },
+              { input_tokens: 2, cache_creation_input_tokens: 84, cache_read_input_tokens: 22445 },
+            ],
+          },
+        }) === 22531
+      );
+    }
     return promptTokensFrom({}) === undefined;
   }
   if (scenario === 'context_window_max_tokens') {
@@ -436,6 +476,26 @@ export const specRulesHold = () => {
           big: { inputTokens: 30, cacheReadInputTokens: 10, contextWindow: 2000 },
         },
       }) === 2000
+    );
+  }
+  if (scenario === 'context_window_per_turn') {
+    return (
+      contextWindowOf({
+        modelUsage: {
+          old: { inputTokens: 900, cacheReadInputTokens: 300000, contextWindow: 200000 },
+          next: { inputTokens: 2, cacheReadInputTokens: 1000, contextWindow: 1000000 },
+        },
+        model_usage_since_last_result: {
+          next: { inputTokens: 2, cacheReadInputTokens: 1000, contextWindow: 1000000 },
+        },
+      }) === 1000000
+    );
+  }
+  if (scenario === 'context_window_1m_suffix') {
+    return (
+      contextWindowOf({
+        model_usage_since_last_result: { 'claude-opus-4-6[1m]': { inputTokens: 2 } },
+      }) === 1000000
     );
   }
   if (scenario === 'usage_assistant') {
@@ -451,6 +511,17 @@ export const specRulesHold = () => {
       },
     });
     return u?.['contextTokens'] === 11 && u?.['cacheWriteTokens'] === 1 && u?.['reasoningTokens'] === 2;
+  }
+  if (scenario === 'usage_assistant_1m') {
+    const u = usageSideband({
+      type: 'assistant',
+      message: { model: 'claude-opus-4-6[1m]', usage: { input_tokens: 7 } },
+    });
+    const plain = usageSideband({
+      type: 'assistant',
+      message: { model: 'claude-opus-5-5', usage: { input_tokens: 7 } },
+    });
+    return u?.['contextWindow'] === 1000000 && plain?.['contextWindow'] === undefined;
   }
   if (scenario === 'usage_child_skipped') {
     return (

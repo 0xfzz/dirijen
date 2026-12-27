@@ -14,7 +14,8 @@
  * recall context are composed in order; skill preload context (when present) is
  * prepended before recall/reference context and receives the recall-injected
  * flag, while a failing preloader warns and falls back to recall/original text;
- * settings pass the right updateSetting contracts and clear learned fields;
+ * settings pass the right updateSetting contracts, reset learned effort levels
+ * to the unlearned absence, and seed the catalogue window after a model switch;
  * fork copies parent launch fields and rejects non-native parents; resumeLatest
  * picks the newest matching session or rejects; steer prefers handle over
  * adapter, fails open recall, publishes clean steer before recall event,
@@ -79,6 +80,7 @@ const makeHarness = () => {
     requires: [] as string[],
     skillCalls: [] as Array<Record<string, unknown>>,
     logWarns: [] as string[],
+    seeds: [] as string[],
   };
   let running =
     scenario === 'prompt_busy_queue' ||
@@ -399,6 +401,9 @@ const makeHarness = () => {
     getSessions,
     updateSetting,
     resolve,
+    seedModelContextWindow: async (seededSession: Session) => {
+      calls.seeds.push(seededSession.id);
+    },
     ...(skillPreloader !== undefined ? { skillPreloader } : {}),
     log,
   } as never);
@@ -515,7 +520,7 @@ export const runTurnScenario = async () => {
       const listed = await h.methods.models('a1', { refresh: true });
       const updatedModel = await h.methods.setModel('s1', 'm2');
       const invalidated =
-        (h.session.availableEfforts as Array<unknown>).length === 0 &&
+        h.session.availableEfforts === undefined &&
         (h.session as unknown as Record<string, unknown>)['activeEffort'] === undefined;
       const updatedMode = await h.methods.setMode('s1', 'auto');
       const updatedEffort = await h.methods.setEffort('s1', 'high');
@@ -530,6 +535,7 @@ export const runTurnScenario = async () => {
         updatedMode === h.session &&
         updatedEffort === h.session &&
         invalidated &&
+        h.calls.seeds.includes('s1') &&
         thought?.current === 'high' &&
         modelInput?.['field'] === 'model' &&
         modelInput?.['reportedField'] === 'activeModel' &&

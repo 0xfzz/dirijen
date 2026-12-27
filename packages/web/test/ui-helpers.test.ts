@@ -27,6 +27,10 @@ import {
   matchesModelQuery,
   modelDisplayName,
 } from '../src/client/thread/controls/model-filter.ts';
+import {
+  effortSelectionLabel,
+  onboardingEffortSupport,
+} from '../src/client/thread/new-session/effort-pill.tsx';
 
 type SessionOverrides = { [K in keyof Session]?: Session[K] | undefined };
 
@@ -319,4 +323,30 @@ test('effortLevelsOf prefers the thought option, then learned, then declared —
   const legacy = { id: 'legacy-host' } as unknown as Parameters<typeof effortLevelsOf>[1];
   assert.deepEqual(effortLevelsOf(makeSession(), legacy), []);
   assert.deepEqual(effortLevelsOf(makeSession(), undefined), []);
+});
+
+test('onboarding effort support shows the pill for every effort-capable harness', () => {
+  assert.deepEqual(onboardingEffortSupport(undefined), { supportsEffort: false, levels: [] });
+  const incapable = {
+    capabilities: { effort: false },
+    effort: { levels: [] },
+  } as unknown as Parameters<typeof onboardingEffortSupport>[0];
+  assert.equal(onboardingEffortSupport(incapable).supportsEffort, false);
+  const declared = {
+    capabilities: { effort: true },
+    effort: { levels: [{ id: 'high', name: 'High' }] },
+  } as unknown as Parameters<typeof onboardingEffortSupport>[0];
+  assert.deepEqual(onboardingEffortSupport(declared), {
+    supportsEffort: true,
+    levels: [{ id: 'high', name: 'High' }],
+  });
+  const dynamicHarness = {
+    capabilities: { effort: true },
+    effort: { levels: [] },
+  } as unknown as Parameters<typeof onboardingEffortSupport>[0];
+  assert.deepEqual(onboardingEffortSupport(dynamicHarness), { supportsEffort: true, levels: [] });
+
+  assert.equal(effortSelectionLabel('', []), 'Harness default');
+  assert.equal(effortSelectionLabel('high', [{ id: 'high', name: 'High' }]), 'High');
+  assert.equal(effortSelectionLabel('max', []), 'max');
 });

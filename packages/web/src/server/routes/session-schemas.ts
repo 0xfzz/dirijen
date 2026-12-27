@@ -42,6 +42,9 @@ export const resumeNativeSchema = v.object({
   cwd: nonBlankString,
   title: v.optional(v.string()),
   workspaceId: nonBlankString,
+  model: v.optional(v.string()),
+  permissionMode: v.optional(v.string()),
+  effort: v.optional(v.string()),
 });
 
 export const setModelSchema = v.object({
