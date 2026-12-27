@@ -387,7 +387,7 @@ export function onStart(ctx: PluginServerContext): void {
   registerTaskRoutes(app, ctx);
   registerColumnRoutes(app, ctx);
 
-  mountPluginRoutes(ctx, PLUGIN_ID, app, { label: 'kanban' });
+  mountPluginRoutes(ctx, PLUGIN_ID, app, { label: PLUGIN_ID });
 }
 
 export default { onStart };

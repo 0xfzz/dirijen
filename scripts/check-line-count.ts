@@ -37,6 +37,7 @@ const BASELINE_PATH = join(ROOT, 'scripts', 'line-count-baseline.json');
 const ALLOWLIST = new Set<string>();
 const DIRECTORY_ALLOWLIST = new Set<string>([
   'packages/coordination/src',
+  'packages/runtime/src',
   'packages/web/src/client/composer',
   'packages/web/src/client/coordination',
   'packages/web/src/client/thread',

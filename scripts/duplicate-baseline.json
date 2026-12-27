@@ -99,13 +99,6 @@
         "packages/web-sdk/src/shared/extension-registry.ts": 2
       }
     },
-    "helper-body:130:e3f99994:4ea958d0": {
-      "label": "stringField/textField repeated helper body",
-      "files": {
-        "packages/web/src/client/coordination/activity-model.ts": 1,
-        "packages/web/src/client/coordination/registry-core.ts": 1
-      }
-    },
     "helper-body:1331:baa22193:1eaed71f": {
       "label": "child/runTla repeated helper body",
       "files": {
@@ -155,6 +148,13 @@
         "packages/adapter-codex/src/integration-methods.ts": 1,
         "packages/adapter-opencode/src/integration-methods.ts": 1,
         "packages/adapter-pi/src/integration-methods.ts": 1
+      }
+    },
+    "helper-body:158:4527d4e4:ec123d30": {
+      "label": "recipeSkillName/recipeSkillNameFor repeated helper body",
+      "files": {
+        "packages/runtime/src/skills/constants.ts": 1,
+        "packages/web-sdk/src/contracts/recipe-mentions.ts": 1
       }
     },
     "helper-body:158:e4fd1779:5e2b2ac5": {
@@ -314,18 +314,6 @@
         "packages/web/src/client/composer/prompt-editor.tsx": 2
       }
     },
-    "helper-body:2805:5748e6b:831ba50f": {
-      "label": "p/prompt repeated helper body",
-      "files": {
-        "packages/coordination/src/participant.ts": 2
-      }
-    },
-    "helper-body:285:1d1d3f5e:e3c43d92": {
-      "label": "headerFor/node repeated helper body",
-      "files": {
-        "packages/runtime/src/views/lower.ts": 2
-      }
-    },
     "helper-body:287:55e7f7b2:93857366": {
       "label": "formatDataValue/formatValue repeated helper body",
       "files": {
@@ -431,12 +419,6 @@
         "packages/adapter-claude/src/integration-methods.ts": 1,
         "packages/adapter-codex/src/integration-methods.ts": 1,
         "packages/adapter-opencode/src/integration-methods.ts": 1
-      }
-    },
-    "helper-body:690:2eafc00e:39c466a": {
-      "label": "path/policy repeated helper body",
-      "files": {
-        "packages/cli/src/cli/commands.ts": 2
       }
     },
     "helper-body:733:6de988a9:679f1785": {

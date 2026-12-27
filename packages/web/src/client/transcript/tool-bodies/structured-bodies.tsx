@@ -177,7 +177,8 @@ export function ToolContentList({ content }: { content: readonly ToolContent[] }
     if (item.type === 'markdown') return `markdown:${item.label ?? ''}:${item.markdown}`;
     if (item.type === 'code') return `code:${item.label ?? ''}:${item.filename ?? ''}:${item.code}`;
     if (item.type === 'checklist') return `checklist:${item.label ?? ''}:${item.items.length}`;
-    if (item.type === 'table') return `table:${item.label ?? ''}:${item.columns.join(',')}:${item.rows.length}`;
+    if (item.type === 'table')
+      return `table:${item.label ?? ''}:${item.columns.join(',')}:${item.rows.length}`;
     if (item.type === 'diff') return `diff:${item.change.path}:${item.change.unified?.slice(0, 32) ?? ''}`;
     return `media:${item.mediaId}:${item.name ?? ''}:${item.mediaType}`;
   });
@@ -431,7 +432,9 @@ export function GenericBody({
   const showInput = hasInput && (!hasDeclarative || operation === 'mcp' || !hasSubject(subject));
   const showRaw =
     (operation === 'mcp' || operation === 'other') &&
-    (result !== undefined || (!showInput && input !== undefined) || (content.length === 0 && output !== undefined));
+    (result !== undefined ||
+      (!showInput && input !== undefined) ||
+      (content.length === 0 && output !== undefined));
   return (
     <div className="min-w-0 space-y-2.5" data-block="tool-body-generic">
       <FactRows facts={facts} />

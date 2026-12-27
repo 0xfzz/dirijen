@@ -195,7 +195,13 @@ test('ingestToolEvent redacts inline data URLs inside declarative ToolContent bl
           {
             type: 'checklist',
             label: 'Checks',
-            items: [{ label: `check data:image/png;base64,${BASE64_DATA}`, status: 'done', detail: `data:image/png;base64,${BASE64_DATA}` }],
+            items: [
+              {
+                label: `check data:image/png;base64,${BASE64_DATA}`,
+                status: 'done',
+                detail: `data:image/png;base64,${BASE64_DATA}`,
+              },
+            ],
           },
           {
             type: 'table',

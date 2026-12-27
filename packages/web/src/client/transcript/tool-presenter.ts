@@ -280,10 +280,7 @@ export function dedupeToolError(
   return { texts: dedupedTexts, output: dedupedOutput, content: dedupedContent };
 }
 
-export function resolveCanonicalToolModel(
-  block: ToolCallBlock,
-  sessionId?: string,
-): CanonicalToolModel {
+export function resolveCanonicalToolModel(block: ToolCallBlock, sessionId?: string): CanonicalToolModel {
   const activity = finalizeToolBlockActivity(block);
   const operation: ToolOperation = activity.operation;
   const presenter = resolveToolOperationPresenter(operation);
@@ -321,10 +318,7 @@ export function resolveCanonicalToolModel(
   const hasInput = isMeaningfulToolValue(activityInput, { emptyArrayIsMeaningful: true });
   const hasDeclarative = content.some(
     (item) =>
-      item.type === 'markdown' ||
-      item.type === 'code' ||
-      item.type === 'checklist' ||
-      item.type === 'table',
+      item.type === 'markdown' || item.type === 'code' || item.type === 'checklist' || item.type === 'table',
   );
   const rawAvailable =
     (operation === 'mcp' || operation === 'other') &&

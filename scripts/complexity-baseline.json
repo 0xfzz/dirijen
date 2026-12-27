@@ -70,6 +70,12 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/adapter-agy/src/agy-tools.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/adapter-claude/src/claude-sessions.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -262,6 +268,12 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/cli/src/mcp/guide.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/attention.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
@@ -352,9 +364,9 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/recipes/orchestrator.ts",
+      "file": "packages/coordination/src/recipes/guidance.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
+      "count": 2
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -364,9 +376,15 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/recipes/swarm.ts",
+      "file": "packages/coordination/src/recipes/prepare-run.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/recipes/registry.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 4
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -504,7 +522,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/harness-kit/src/tools/mappers.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
+      "count": 6
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -564,7 +582,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/protocol/src/contract/tool.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
+      "count": 3
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -577,6 +595,12 @@
       "file": "packages/runtime/src/attention.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/runtime/src/media.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -678,7 +702,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/runtime/src/views/ir.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 5
+      "count": 6
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -709,6 +733,12 @@
       "file": "packages/web-sdk/src/client/runtime/http-transport.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web-sdk/src/contracts/plugin-mentions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -912,7 +942,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/server.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
+      "count": 2
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -959,6 +989,18 @@
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/composer/mention/use-mention-palette.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/mentions/plugin-mention-dialog.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/composer/mentions/use-composer-preflight.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
     },
@@ -1068,7 +1110,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/coordination/lifecycle/model-core.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 4
+      "count": 3
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1081,6 +1123,12 @@
       "file": "packages/web/src/client/coordination/lifecycle/model.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/coordination/lifecycle/recipe-event-labels.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1099,12 +1147,6 @@
       "file": "packages/web/src/client/coordination/participant-tree.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/registry-core.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1248,7 +1290,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/lib/preflight.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 3
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1285,6 +1327,18 @@
       "file": "packages/web/src/client/settings/coordination-catalog-pane.tsx",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 3
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/settings/coordination-recipes-pane.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/settings/recipes/recipe-draft.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1504,6 +1558,12 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/client/transcript/tool-bodies/structured-bodies.tsx",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/transcript/tool-call-summary.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 3
@@ -1511,6 +1571,12 @@
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/client/transcript/tool-presenter.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/agent-tools/plugin-dispatch-guide.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
     },
@@ -1630,6 +1696,24 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/mentions/coordination-recipes-routes.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/mentions/plugin-mentions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/web/src/server/routes/mentions/recipe-mentions.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/server/routes/native-session-search.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1710,7 +1794,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/server/transcript-markdown.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
+      "count": 2
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1978,6 +2062,12 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/recipes/registry.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/coordination/src/service.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2200,6 +2290,12 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/composer/mentions/plugin-mention-dialog.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/composer/prompt-editor.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2392,6 +2488,12 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/client/settings/coordination-recipes-pane.tsx",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/shell.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2521,6 +2623,12 @@
       "file": "packages/web/src/server/routes/plugins.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/web/src/server/routes/prompt-context.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",

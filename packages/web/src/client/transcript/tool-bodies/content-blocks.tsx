@@ -54,7 +54,9 @@ export function ToolChecklistBlock({
   return (
     <div className="min-w-0 space-y-1.5" data-block="tool-content-checklist">
       <ToolSectionLabel
-        action={<span className="text-ui-xs text-muted-foreground tabular-nums">{`${done}/${items.length}`}</span>}
+        action={
+          <span className="text-ui-xs text-muted-foreground tabular-nums">{`${done}/${items.length}`}</span>
+        }
       >
         {label ?? 'Checklist'}
       </ToolSectionLabel>

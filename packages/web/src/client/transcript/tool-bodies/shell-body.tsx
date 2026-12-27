@@ -1,4 +1,4 @@
-import { type ToolFact, isMeaningfulToolValue, isRecord } from '@dirijen/web-sdk';
+import { isMeaningfulToolValue, isRecord, type ToolFact } from '@dirijen/web-sdk';
 import { CopyButton } from '@dirijen/web-sdk/ui';
 import { isExitFact } from '../tool-descriptors.ts';
 import { ToolInputBlock, ToolParametersDisclosure, ToolText } from './parts.tsx';

@@ -28,12 +28,12 @@ import {
 } from '@dirijen/protocol/adapter';
 import { quotaWindowsFromSnapshot } from './app-server-events.ts';
 import { connect, openThread } from './app-server-session.ts';
-import { codexTools } from './codex-tools.ts';
 import { CODEX_PROBE_AUTH, listCodexCommands } from './codex.ts';
 import { modelsFromModelList, threadsFromThreadList } from './codex-app-server-pure.ts';
 import { readCodexHistory } from './codex-history.ts';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
 import { withCodexNormalization } from './codex-normalize.ts';
+import { codexTools } from './codex-tools.ts';
 import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
 
 export {

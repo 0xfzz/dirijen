@@ -80,7 +80,12 @@ export function classifyTool(input: ToolClassifyInput, spec?: ToolNormalizerSpec
   if (classified === undefined && byKind === 'shell') {
     const commandKeys = resolveSubjectKeys(spec?.formats, spec?.subjectKeys).command;
     const lower = input.name.trim().toLowerCase();
-    if (lower !== '' && lower !== 'shell' && lower !== 'execute' && !hasCommandValue(input.input, commandKeys)) {
+    if (
+      lower !== '' &&
+      lower !== 'shell' &&
+      lower !== 'execute' &&
+      !hasCommandValue(input.input, commandKeys)
+    ) {
       byKind = 'other';
     }
   }
@@ -274,7 +279,9 @@ function applyInputNormalization(
   const describedHasInput = described !== undefined && Object.hasOwn(described, 'input');
   if (described) {
     const sanitizedDescribed =
-      described.input !== undefined ? { ...described, input: redactInlineBinary(described.input) } : described;
+      described.input !== undefined
+        ? { ...described, input: redactInlineBinary(described.input) }
+        : described;
     next = mergeActivityInput(next, sanitizedDescribed);
   }
   if (
@@ -286,7 +293,9 @@ function applyInputNormalization(
   }
   const effectiveOperation = next.operation ?? classified.operation;
   const effectiveClassified: ClassifiedTool =
-    effectiveOperation === classified.operation ? classified : { ...classified, operation: effectiveOperation };
+    effectiveOperation === classified.operation
+      ? classified
+      : { ...classified, operation: effectiveOperation };
   if (next.subject === undefined) {
     const genericSubject = subjectFromInputGeneric(
       input,
@@ -334,7 +343,9 @@ export function normalizeToolEvent(event: AgentEvent, spec?: ToolNormalizerSpec)
 
   const effectiveOperation = activity.operation ?? classified.operation;
   const effectiveClassified: ClassifiedTool =
-    effectiveOperation === classified.operation ? classified : { ...classified, operation: effectiveOperation };
+    effectiveOperation === classified.operation
+      ? classified
+      : { ...classified, operation: effectiveOperation };
   const described = spec?.describeResult?.(event.result, event.input, effectiveClassified);
   if (described) activity = mergeActivityInput(activity, described);
   if (activity.content === undefined && event.result !== undefined) {
@@ -447,9 +458,7 @@ export function checklistFromItems(raw: unknown, label: string): Partial<ToolAct
   const items: ToolChecklistItem[] = [];
   for (const entry of raw) {
     if (!isRecord(entry)) continue;
-    const text = nonEmptyStr(
-      entry['title'] ?? entry['content'] ?? entry['label'] ?? entry['step'],
-    );
+    const text = nonEmptyStr(entry['title'] ?? entry['content'] ?? entry['label'] ?? entry['step']);
     if (text === undefined) continue;
     const detail = nonEmptyStr(entry['detail'] ?? entry['description'] ?? entry['activeForm']);
     items.push({
@@ -519,7 +528,10 @@ function mergeReconciledContent(
     if (item.type === 'checklist' && out.some((c) => c.type === 'checklist' && c.label === item.label)) {
       continue;
     }
-    if (item.type === 'code' && out.some((c) => c.type === 'code' && c.label === item.label && c.code === item.code)) {
+    if (
+      item.type === 'code' &&
+      out.some((c) => c.type === 'code' && c.label === item.label && c.code === item.code)
+    ) {
       continue;
     }
     if (item.type === 'text' && out.some((c) => c.type === 'text' && c.text === item.text)) {
@@ -540,10 +552,7 @@ function mergeReconciledContent(
  * declarative `ToolContent` blocks) while preserving runtime-ingested media
  * refs, folded diffs, streamed output, and recorded errors.
  */
-export function reconcileToolHistoryBlock(
-  block: ToolCallBlockLike,
-  spec: ToolNormalizerSpec,
-): ToolActivity {
+export function reconcileToolHistoryBlock(block: ToolCallBlockLike, spec: ToolNormalizerSpec): ToolActivity {
   const existing = block.activity;
   const effectiveName = block.name !== '' ? block.name : (existing?.nativeName ?? '');
   const classified = classifyTool(
@@ -574,8 +583,7 @@ export function reconcileToolHistoryBlock(
   // Wrapper's explicit non-'other' classification repairs stale persisted ops;
   // when the wrapper does not classify the block, keep what was already stored.
   const specOperation = fresh.operation ?? classified.operation;
-  const operation =
-    specOperation !== 'other' ? specOperation : (existing?.operation ?? 'other');
+  const operation = specOperation !== 'other' ? specOperation : (existing?.operation ?? 'other');
   const label =
     fresh.label !== undefined && fresh.label !== ''
       ? fresh.label

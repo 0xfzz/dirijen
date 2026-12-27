@@ -397,6 +397,14 @@ async function scanTests(workspace: Awaited<ReturnType<typeof loadWorkspace>>): 
     ...workspace.plugins.map((plugin) => ({ dir: plugin.dir, label: `plugin '${plugin.id}'` })),
   ];
 
+  // Narrow exemptions for integration tests that intentionally exercise one
+  // concrete built-in plugin end-to-end (host manager boot and MCP bridge).
+  // Core/production source remains strictly isolated.
+  const integrationTestExemptions = new Set([
+    'packages/web-sdk/test/phase5-plugin-foundation.test.ts',
+    'packages/web/test/agent-tools-bridge.test.ts',
+  ]);
+
   for (const pkg of workspace.isolatedPackages) {
     const testRoot = join(PACKAGES_ROOT, pkg.dir, 'test');
     const files = await walkFiles(testRoot, (path) => SOURCE_EXTENSIONS.test(path), { skipTests: false });
@@ -405,6 +413,7 @@ async function scanTests(workspace: Awaited<ReturnType<typeof loadWorkspace>>): 
       const raw = await readFile(filePath, 'utf8');
       const source = stripSourceComments(raw);
       const rel = relative(ROOT, filePath);
+      if (integrationTestExemptions.has(rel)) continue;
 
       for (const entry of concretePackageNames) {
         const pattern = new RegExp(`['"\`]${escapeRegExp(entry.name)}(?:/[^'"\`]*)?['"\`]`);

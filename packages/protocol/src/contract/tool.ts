@@ -8,8 +8,8 @@
  * ingests and compresses them into its media store.
  */
 
-import type { FileChangeKind } from './primitives.ts';
 import { isRecord } from '../pure.ts';
+import type { FileChangeKind } from './primitives.ts';
 
 export type ToolOperation =
   | 'read'
@@ -215,9 +215,7 @@ function sameChecklist(a: readonly ToolChecklistItem[], b: readonly ToolChecklis
   if (a.length !== b.length) return false;
   return a.every(
     (item, idx) =>
-      item.label === b[idx]?.label &&
-      item.status === b[idx]?.status &&
-      item.detail === b[idx]?.detail,
+      item.label === b[idx]?.label && item.status === b[idx]?.status && item.detail === b[idx]?.detail,
   );
 }
 
@@ -229,7 +227,9 @@ function sameTable(
   if (!a.columns.every((col, idx) => col === b.columns[idx])) return false;
   return a.rows.every((row, rIdx) => {
     const other = b.rows[rIdx];
-    return other !== undefined && row.length === other.length && row.every((cell, cIdx) => cell === other[cIdx]);
+    return (
+      other !== undefined && row.length === other.length && row.every((cell, cIdx) => cell === other[cIdx])
+    );
   });
 }
 
@@ -240,12 +240,7 @@ function sameContent(a: ToolContent, b: ToolContent): boolean {
     return a.label === b.label && a.markdown === b.markdown;
   }
   if (a.type === 'code' && b.type === 'code') {
-    return (
-      a.label === b.label &&
-      a.filename === b.filename &&
-      a.language === b.language &&
-      a.code === b.code
-    );
+    return a.label === b.label && a.filename === b.filename && a.language === b.language && a.code === b.code;
   }
   if (a.type === 'checklist' && b.type === 'checklist') {
     return a.label === b.label && sameChecklist(a.items, b.items);
@@ -262,10 +257,7 @@ function hasMeaningfulSubject(subject: ToolSubject | undefined): subject is Tool
   return subject !== undefined && subject.type !== 'none';
 }
 
-function mergeOperation(
-  existing: ToolActivity | undefined,
-  patch: ToolActivityInput,
-): ToolOperation {
+function mergeOperation(existing: ToolActivity | undefined, patch: ToolActivityInput): ToolOperation {
   const prev = existing?.operation;
   const next = patch.operation;
   if (prev === undefined || prev === 'other') return next ?? prev ?? 'other';
@@ -278,10 +270,7 @@ function mergeOperation(
   return next;
 }
 
-function mergeLabel(
-  existing: ToolActivity | undefined,
-  patch: ToolActivityInput,
-): string | undefined {
+function mergeLabel(existing: ToolActivity | undefined, patch: ToolActivityInput): string | undefined {
   const prev = existing?.label !== undefined && existing.label !== '' ? existing.label : undefined;
   const next = patch.label !== undefined && patch.label !== '' ? patch.label : undefined;
   if (next === undefined) return prev;
@@ -379,14 +368,14 @@ const KIND_TO_OPERATION: Readonly<Record<NonNullable<ToolCallBlockLike['kind']>,
   other: 'other',
 };
 
-function subjectFromLocations(
-  locations: ToolCallBlockLike['locations'],
-): ToolSubject | undefined {
+function subjectFromLocations(locations: ToolCallBlockLike['locations']): ToolSubject | undefined {
   if (!locations || locations.length === 0) return undefined;
   if (locations.length === 1) {
     const loc = locations[0];
     if (!loc?.path) return undefined;
-    return loc.line !== undefined ? { type: 'file', path: loc.path, line: loc.line } : { type: 'file', path: loc.path };
+    return loc.line !== undefined
+      ? { type: 'file', path: loc.path, line: loc.line }
+      : { type: 'file', path: loc.path };
   }
   const paths = locations.map((loc) => loc.path).filter((path) => path !== '');
   return paths.length > 0 ? { type: 'files', paths } : undefined;
@@ -493,11 +482,21 @@ export function finalizeToolBlockActivity(block: ToolCallBlockLike): ToolActivit
       .join('\n');
     if (textIndices.length === 0) {
       content.push({ type: 'text', text: streamed });
-    } else if (existingJoined === streamed || existingJoined.startsWith(streamed) || existingJoined.includes(streamed)) {
+    } else if (
+      existingJoined === streamed ||
+      existingJoined.startsWith(streamed) ||
+      existingJoined.includes(streamed)
+    ) {
       // Already represented inside structured text content.
-    } else if (streamed.startsWith(existingJoined) && textIndices.length === 1 && textIndices[0] !== undefined) {
+    } else if (
+      streamed.startsWith(existingJoined) &&
+      textIndices.length === 1 &&
+      textIndices[0] !== undefined
+    ) {
       content[textIndices[0]] = { type: 'text', text: streamed };
-    } else if (!content.some((item) => item.type === 'text' && item.label === undefined && item.text === streamed)) {
+    } else if (
+      !content.some((item) => item.type === 'text' && item.label === undefined && item.text === streamed)
+    ) {
       content.push({ type: 'text', text: streamed });
     }
   }

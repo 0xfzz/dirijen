@@ -22,6 +22,10 @@ Program_TTrace_*
 *.dump
 .commandcode/
 
+# Local FigCraft design workspace and MCP config (machine-specific)
+/opencode.json
+/fig-work/
+
 # Local environment and secrets
 .env
 .env.*

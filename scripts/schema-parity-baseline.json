@@ -313,6 +313,18 @@
         "view"
       ]
     },
+    "toolChecklistItemSchema": {
+      "packages/runtime/src/store-activity-schemas.ts": [
+        "detail",
+        "label",
+        "status"
+      ],
+      "packages/web-sdk/src/client/runtime/wire-core-schemas.ts": [
+        "detail",
+        "label",
+        "status"
+      ]
+    },
     "toolFactSchema": {
       "packages/runtime/src/store-activity-schemas.ts": [
         "label",

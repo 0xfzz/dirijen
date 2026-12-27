@@ -617,16 +617,24 @@ test('G3 — tool calls carry kind, locations and streamed output; declined is a
   }
 });
 
-test('G4 — a file change is a diff block, linked to its tool call', async () => {
+test('G4 — a file change is linked to its tool call as a canonical activity change', async () => {
   const { d, cwd, done } = await world({ rich: true });
   try {
     const session = await d.sessions.create({ adapterId: 'live', cwd, onNoAnswer: 'deny' });
     await d.sessions.prompt(session.id, 'go');
-    const diffs = (await d.sessions.messages(session.id))
-      .flatMap((m) => m.blocks)
-      .filter((b) => b.type === 'diff');
-    assert.deepEqual(diffs, [
-      { type: 'diff', toolId: 'd1', path: '/work/a.ts', change: 'edit', unified: '@@ -1 +1 @@' },
+    const blocks = (await d.sessions.messages(session.id)).flatMap((m) => m.blocks);
+    const diffs = blocks.filter((b) => b.type === 'diff');
+    assert.deepEqual(diffs, []);
+    const edit = blocks.find((b) => b.type === 'tool_call' && b.id === 'd1');
+    assert.ok(edit && edit.type === 'tool_call');
+    assert.deepEqual(edit.activity?.changes, [
+      {
+        path: '/work/a.ts',
+        change: 'edit',
+        unified: '@@ -1 +1 @@',
+        addedLines: 0,
+        removedLines: 0,
+      },
     ]);
   } finally {
     await done();

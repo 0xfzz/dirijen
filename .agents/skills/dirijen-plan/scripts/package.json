@@ -1,0 +1,13 @@
+{
+  "name": "dirijen-plan-diagrams",
+  "private": true,
+  "type": "module",
+  "description": "Skill-local Mermaid syntax & readability verifier for dirijen-plan documents. Not a workspace package.",
+  "scripts": {
+    "check": "bun check-diagrams.ts"
+  },
+  "dependencies": {
+    "mermaid": "13.0.0",
+    "playwright-core": "1.66.1"
+  }
+}

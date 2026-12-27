@@ -62,7 +62,9 @@ export type ToolRendererSpec = {
 } & (
   | {
       readonly mode: 'body';
-      readonly describeHeader?: ((ctx: ToolRendererMatchContext) => ToolRendererHeaderOverride | undefined) | undefined;
+      readonly describeHeader?:
+        | ((ctx: ToolRendererMatchContext) => ToolRendererHeaderOverride | undefined)
+        | undefined;
       readonly renderBody: ComponentType<ToolBodyRendererProps>;
     }
   | {
@@ -85,19 +87,13 @@ export interface ToolRendererRuntime {
   dispose(): void;
 }
 
-function matchesValue(
-  filter: string | readonly string[] | undefined,
-  actual: string | undefined,
-): boolean {
+function matchesValue(filter: string | readonly string[] | undefined, actual: string | undefined): boolean {
   if (filter === undefined) return true;
   if (actual === undefined || actual === '') return false;
   return typeof filter === 'string' ? actual === filter : filter.includes(actual);
 }
 
-function matchesNativeName(
-  filter: string | readonly string[] | RegExp | undefined,
-  actual: string,
-): boolean {
+function matchesNativeName(filter: string | readonly string[] | RegExp | undefined, actual: string): boolean {
   if (filter === undefined) return true;
   if (actual === '') return false;
   if (filter instanceof RegExp) return filter.test(actual);
