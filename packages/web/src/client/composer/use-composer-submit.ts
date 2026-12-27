@@ -21,6 +21,7 @@ import { rememberSessionTitle } from '../sidebar/session-title.ts';
 import { type Refusal, refusalOf } from '../thread/controls/refusal.tsx';
 import { sessionReferenceOf } from './completion-logic.ts';
 import type { BusyBehaviour } from './composer-toolbar.tsx';
+import { withInlineMentionReferences } from './mentions/mention-references.ts';
 import type { DraftAttachment } from './use-attachment-drafts.ts';
 
 export interface OptimisticPromptMeta {
@@ -246,9 +247,10 @@ export function useComposerSubmit({
         const nextAttachments = Array.isArray(finalDraft.attachments)
           ? (finalDraft.attachments as typeof opts.attachmentsPayload)
           : opts.attachmentsPayload;
-        const nextReferences = Array.isArray(finalDraft.references)
+        const rawNextReferences = Array.isArray(finalDraft.references)
           ? (finalDraft.references as readonly PromptReference[])
           : opts.references;
+        const nextReferences = withInlineMentionReferences(nextText, rawNextReferences);
         // `references` rides alongside the composed text: the server resolves
         // session-kind references into a digest prepended as structured
         // context, so no digest text is injected into the visible prompt here.
@@ -322,7 +324,8 @@ export function useComposerSubmit({
       if (sending !== null || uploadingAny || hasAttachmentErrors) return;
       if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
 
-      const orderedRefs = orderPromptReferences(trimmed, references);
+      const resolvedReferences = withInlineMentionReferences(text, references);
+      const orderedRefs = orderPromptReferences(trimmed, resolvedReferences);
       const composedText = trimmed;
       const submittedKeys = new Set(readyAttachments.map((item) => item.key));
       const attachmentsPayload = readyAttachments.map((item) => ({

@@ -54,6 +54,8 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
   const [spawnAgentOpen, setSpawnAgentOpen] = useState(false);
   const [delegateSessionOpen, setDelegateSessionOpen] = useState(false);
   const [sessionMentionOpen, setSessionMentionOpen] = useState(false);
+  const [pluginMentionOpen, setPluginMentionOpen] = useState(false);
+  const [recipeMentionOpen, setRecipeMentionOpen] = useState(false);
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
   const [modeDialogOpen, setModeDialogOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -100,6 +102,8 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
           onOpenSpawnAgent={() => setSpawnAgentOpen(true)}
           onOpenDelegateSession={() => setDelegateSessionOpen(true)}
           onOpenSessionMention={() => setSessionMentionOpen(true)}
+          onOpenPluginMention={() => setPluginMentionOpen(true)}
+          onOpenRecipeMention={() => setRecipeMentionOpen(true)}
           onOpenPastPrompts={() => setPastPromptsOpen(true)}
           onOpenModeDialog={() => setModeDialogOpen(true)}
           canMentionSession={onSelectSessionReference !== undefined}
@@ -117,6 +121,10 @@ export function ComposerToolbar({ sessionContext, submission, draftControls }: C
             onDelegateSessionOpenChange={setDelegateSessionOpen}
             sessionMentionOpen={sessionMentionOpen}
             onSessionMentionOpenChange={setSessionMentionOpen}
+            pluginMentionOpen={pluginMentionOpen}
+            onPluginMentionOpenChange={setPluginMentionOpen}
+            recipeMentionOpen={recipeMentionOpen}
+            onRecipeMentionOpenChange={setRecipeMentionOpen}
             pastPromptsOpen={pastPromptsOpen}
             onPastPromptsOpenChange={setPastPromptsOpen}
             modeDialogOpen={modeDialogOpen}

@@ -1,8 +1,19 @@
 /**
  * Complete in-memory WireClient and EventHub implementations for the gallery.
  */
-import type { PluginBootstrapResponse, PluginInstallPreview, PluginSnapshot } from '@dirijen/web-sdk';
-import type { BootstrapResponse, EventStream, WireClient } from '@dirijen/web-sdk/client';
+import type {
+  PluginAgentToolPluginDto,
+  PluginBootstrapResponse,
+  PluginInstallPreview,
+  PluginSnapshot,
+} from '@dirijen/web-sdk';
+import type {
+  BootstrapResponse,
+  CoordinationRecipeDto,
+  EventStream,
+  UpsertCoordinationRecipeRequest,
+  WireClient,
+} from '@dirijen/web-sdk/client';
 import type { EventHub, EventHubStatus } from '../../hooks/event-hub.ts';
 import {
   adapterInfo,
@@ -42,6 +53,86 @@ const GALLERY_PLUGIN_SNAPSHOT: PluginSnapshot = {
   settings: {},
   grantedCaps: [],
 };
+
+export const GALLERY_AGENT_TOOL_PLUGINS: readonly PluginAgentToolPluginDto[] = [
+  {
+    id: 'example-home-camera',
+    displayName: 'Example Home Camera',
+    description: 'Inspect and control synthetic home cameras for the gallery.',
+    summary: 'Home camera tools',
+    toolNames: ['status', 'pause', 'resume'],
+    tools: [
+      { name: 'status', description: 'Read the current camera status', readOnly: true },
+      { name: 'pause', description: 'Pause synthetic recording', readOnly: false },
+      { name: 'resume', description: 'Resume synthetic recording', readOnly: false },
+    ],
+    readOnly: false,
+    destructive: false,
+    hasGuide: true,
+    stateScopes: ['global', 'session'],
+  },
+  {
+    id: 'gallery-board',
+    displayName: 'Gallery Board',
+    description: 'Read-only kanban board summary plugin.',
+    summary: 'Board read tools',
+    toolNames: ['board_get'],
+    tools: [{ name: 'board_get', description: 'Read the board snapshot', readOnly: true }],
+    readOnly: true,
+    destructive: false,
+    hasGuide: false,
+  },
+];
+
+export const GALLERY_RECIPES: readonly CoordinationRecipeDto[] = [
+  {
+    id: 'council',
+    name: 'Council',
+    description: 'Run a multi-perspective round table with independent peers.',
+    source: 'builtin',
+    version: '1',
+    phases: ['setup', 'spawning', 'rounds', 'synthesis', 'closed'],
+    initialPhase: 'setup',
+    skillName: 'dirijen-recipe-council',
+    skillDigest: 'a'.repeat(64),
+    viewerKind: 'default',
+    body: 'Coordinate peers for {{run_id}} with role {{role}}.',
+    references: [],
+    editable: false,
+  },
+  {
+    id: 'security-audit',
+    name: 'Security Audit',
+    description: 'Audit the change set for security regressions and risky migrations.',
+    source: 'user',
+    version: '2',
+    phases: ['scoping', 'checks', 'closed'],
+    initialPhase: 'scoping',
+    skillName: 'dirijen-recipe-security-audit',
+    skillDigest: 'b'.repeat(64),
+    viewerKind: 'default',
+    body: 'Audit {{run_id}} in {{root_id}} and report findings per phase.',
+    references: [{ path: 'references/checklist.md', content: 'Checklist for {{root_id}}.' }],
+    editable: true,
+    defaultMaxCostTier: 'standard',
+  },
+  {
+    id: 'repo-review',
+    name: 'Repo Review',
+    description: 'Workspace-controlled review playbook checked into this repository.',
+    source: 'workspace',
+    version: '1',
+    phases: ['planning', 'running', 'closed'],
+    initialPhase: 'planning',
+    skillName: 'dirijen-recipe-repo-review',
+    skillDigest: 'c'.repeat(64),
+    viewerKind: 'default',
+    body: 'Review {{cwd}} for {{run_id}}.',
+    references: [],
+    editable: true,
+    defaultMaxCostTier: 'standard',
+  },
+];
 
 const GALLERY_PLUGIN_PREVIEW: PluginInstallPreview = {
   id: 'sample-plugin',
@@ -90,6 +181,9 @@ export function createGalleryMockClient(): WireClient {
     closed: false,
   });
 
+  const recipes = new Map<string, CoordinationRecipeDto>(
+    GALLERY_RECIPES.map((recipe) => [recipe.id, recipe]),
+  );
   const client: WireClient = {
     baseUrl: '/gallery',
     coordinationCatalog: async () => ({ entries: [] }),
@@ -100,6 +194,30 @@ export function createGalleryMockClient(): WireClient {
       throw new Error('Not supported in gallery');
     },
     removeCoordinationCatalog: async () => ({ removed: false }),
+    coordinationRecipes: async () => ({ recipes: [...recipes.values()] }),
+    coordinationRecipe: async (id: string) => ({ recipe: recipes.get(id) ?? null }),
+    upsertCoordinationRecipe: async (id: string, body: UpsertCoordinationRecipeRequest) => {
+      const recipe: CoordinationRecipeDto = {
+        id,
+        name: body.name,
+        description: body.description,
+        source: body.scope === 'workspace' ? 'workspace' : 'user',
+        version: body.version ?? '1',
+        phases: [...body.phases],
+        initialPhase: body.initialPhase ?? body.phases[0] ?? 'closed',
+        skillName: `dirijen-recipe-${id}`,
+        skillDigest: 'd'.repeat(64),
+        viewerKind: body.viewerKind ?? 'default',
+        body: body.body,
+        references: [...(body.references ?? [])],
+        ...(body.recipeData !== undefined ? { recipeData: body.recipeData } : {}),
+        ...(body.defaultMaxCostTier !== undefined ? { defaultMaxCostTier: body.defaultMaxCostTier } : {}),
+        editable: true,
+      };
+      recipes.set(id, recipe);
+      return { recipe };
+    },
+    removeCoordinationRecipe: async (id: string) => ({ removed: recipes.delete(id) }),
     coordinationRuns: async () => ({ runs: [] }),
     createCoordinationRun: async () => {
       throw new Error('Not supported in gallery');
@@ -460,6 +578,7 @@ export function createGalleryMockClient(): WireClient {
     }),
     install: async () => ({ plugin: GALLERY_PLUGIN_SNAPSHOT, restartRequired: false }),
     uninstall: async () => {},
+    agentToolsPlugins: async () => ({ plugins: GALLERY_AGENT_TOOL_PLUGINS }),
   };
 
   return client;

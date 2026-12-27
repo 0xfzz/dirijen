@@ -19,8 +19,10 @@ import {
   At,
   ChatCircle,
   ClockCounterClockwise,
+  CookingPot,
   Paperclip,
   Plus,
+  PuzzlePiece,
   Robot,
   UserSwitch,
 } from '@phosphor-icons/react';
@@ -42,6 +44,8 @@ export function ComposerAddMenu({
   onOpenSpawnAgent,
   onOpenDelegateSession,
   onOpenSessionMention,
+  onOpenPluginMention,
+  onOpenRecipeMention,
   onOpenPastPrompts,
   canMentionSession,
 }: {
@@ -60,6 +64,8 @@ export function ComposerAddMenu({
   readonly onOpenSpawnAgent: () => void;
   readonly onOpenDelegateSession: () => void;
   readonly onOpenSessionMention: () => void;
+  readonly onOpenPluginMention: () => void;
+  readonly onOpenRecipeMention: () => void;
   readonly onOpenPastPrompts: () => void;
   readonly onOpenModeDialog?: () => void;
   readonly canMentionSession: boolean;
@@ -192,6 +198,25 @@ export function ComposerAddMenu({
                   <span className="flex-1 text-ui-sm">Recall session…</span>
                 </DropdownMenuItem>
               ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-ui="composer-plugin-mention-item"
+                disabled={sending !== null}
+                onSelect={onOpenPluginMention}
+              >
+                <PuzzlePiece size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1 text-ui-sm">Mention plugin…</span>
+                <Kbd>@plugin:</Kbd>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                data-ui="composer-recipe-mention-item"
+                disabled={sending !== null}
+                onSelect={onOpenRecipeMention}
+              >
+                <CookingPot size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1 text-ui-sm">Select recipe…</span>
+                <Kbd>@recipe:</Kbd>
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 data-ui="composer-past-prompts-item"

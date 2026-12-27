@@ -12,6 +12,7 @@ import {
   ComposerAttachmentCapabilityToken,
   type CoordinationApi,
   drainPendingComposerArtifacts,
+  type PluginsApi,
   type SessionApi,
   type SystemApi,
   shouldSubmitPromptOnEnter,
@@ -68,6 +69,8 @@ export type ComposerClient = Pick<SystemApi, 'fsFiles'> &
     readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
     readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
     readonly coordinationRun?: CoordinationApi['coordinationRun'] | undefined;
+    readonly coordinationRecipes?: CoordinationApi['coordinationRecipes'] | undefined;
+    readonly agentToolsPlugins?: PluginsApi['agentToolsPlugins'] | undefined;
     readonly call?: WireClient['call'] | undefined;
   };
 
@@ -227,6 +230,10 @@ export function useComposerController({
       ...(client.coordinationParticipants !== undefined
         ? { coordinationParticipants: client.coordinationParticipants }
         : {}),
+      ...(client.coordinationRecipes !== undefined
+        ? { coordinationRecipes: client.coordinationRecipes }
+        : {}),
+      ...(client.agentToolsPlugins !== undefined ? { agentToolsPlugins: client.agentToolsPlugins } : {}),
       ...(client.call !== undefined ? { call: client.call } : {}),
     }),
     [
@@ -234,6 +241,8 @@ export function useComposerController({
       client.fsFiles,
       client.coordinationCatalog,
       client.coordinationParticipants,
+      client.coordinationRecipes,
+      client.agentToolsPlugins,
       client.call,
     ],
   );

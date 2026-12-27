@@ -1,5 +1,5 @@
 import type { AdapterInfo, Command, Message, PromptReference, Session } from '@dirijen/web-sdk';
-import type { AdapterApi, CoordinationApi, SessionApi } from '@dirijen/web-sdk/client';
+import type { AdapterApi, CoordinationApi, PluginsApi, SessionApi } from '@dirijen/web-sdk/client';
 import type { RefObject } from 'react';
 import type { Availability } from '../../thread/controls/capability.ts';
 import type { SessionPromptReference } from '../completion-logic.ts';
@@ -14,6 +14,8 @@ export interface ComposerToolbarSessionContext {
     SessionMentionDialogClient & {
       readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
       readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
+      readonly coordinationRecipes?: CoordinationApi['coordinationRecipes'] | undefined;
+      readonly agentToolsPlugins?: PluginsApi['agentToolsPlugins'] | undefined;
     };
   readonly session: Session | undefined;
   readonly adapter: AdapterInfo | undefined;

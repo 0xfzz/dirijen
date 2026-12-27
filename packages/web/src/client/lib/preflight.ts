@@ -10,10 +10,19 @@ import type {
   AgentAttachOptions,
   AgentCostTier,
   AgentSpawnOptions,
+  CoordinationRecipeDto,
   MessageCoordinationTarget,
+  PluginAgentToolInfoDto,
+  PluginAgentToolPluginDto,
   PromptReference,
 } from '@dirijen/web-sdk';
-import type { CatalogProfileDto, CoordCapsDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
+import type {
+  CatalogProfileDto,
+  CoordCapsDto,
+  CoordMessageDto,
+  CoordParticipantDto,
+  CoordRunDto,
+} from '@dirijen/web-sdk/client';
 
 export type CoordinationTargetIssueCode =
   | 'PROFILE_NOT_READY'
@@ -24,7 +33,13 @@ export type CoordinationTargetIssueCode =
   | 'CURRENT_SESSION'
   | 'TARGET_IN_OTHER_RUN'
   | 'WORKTREE_UNAVAILABLE'
-  | 'DUPLICATE_NAME';
+  | 'DUPLICATE_NAME'
+  | 'RECIPE_NOT_FOUND'
+  | 'RECIPE_WORKSPACE_SOURCE'
+  | 'RECIPE_RUN_CONFLICT'
+  | 'RECIPE_MULTIPLE'
+  | 'PLUGIN_NOT_FOUND'
+  | 'PLUGIN_READ_ONLY_MODE';
 
 export interface CoordinationTargetIssue {
   readonly code: CoordinationTargetIssueCode;
@@ -41,6 +56,19 @@ export interface CoordinationPreflightContext {
   readonly participants?: readonly CoordParticipantDto[] | undefined;
   readonly caps?: CoordCapsDto | undefined;
   readonly isGitRepo?: boolean | undefined;
+}
+
+export interface RecipeMentionPreflightContext {
+  readonly recipes?: readonly CoordinationRecipeDto[] | undefined;
+  readonly run?: CoordRunDto | null | undefined;
+  readonly participants?: readonly CoordParticipantDto[] | undefined;
+  readonly messages?: readonly CoordMessageDto[] | undefined;
+}
+
+export interface PluginMentionPreflightContext {
+  readonly plugins?: readonly PluginAgentToolPluginDto[] | undefined;
+  /** Optional direct tool metadata when the caller has it outside the plugin DTO. */
+  readonly pluginAgentTools?: readonly PluginAgentToolInfoDto[] | undefined;
 }
 
 const COST_RANK: Readonly<Record<AgentCostTier, number>> = {
@@ -203,6 +231,148 @@ export function preflightCoordinationTargets(
 
 export function hasBlockingCoordinationIssue(issues: readonly CoordinationTargetIssue[]): boolean {
   return issues.some((issue) => issue.severity === 'blocking');
+}
+
+function recipeIdOf(reference: PromptReference): string {
+  const raw = reference.data?.['recipeId'];
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : reference.path.trim();
+}
+
+function pluginIdOf(reference: PromptReference): string {
+  const raw = reference.data?.['pluginId'];
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : reference.path.trim();
+}
+
+function pluginToolsOf(reference: PromptReference): string[] {
+  const raw = reference.data?.['tools'];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '');
+}
+
+const TERMINAL_PARTICIPANT_STATES = new Set(['completed', 'failed', 'cancelled']);
+
+/** Advisory recipe preflight: availability, one-recipe limit, workspace warning, active-run conflict. */
+export function preflightRecipeMentions(
+  references: readonly PromptReference[],
+  ctx: RecipeMentionPreflightContext = {},
+): CoordinationTargetIssue[] {
+  const recipes = references.filter((ref) => ref.kind === 'recipe');
+  if (recipes.length === 0) return [];
+  const issues: CoordinationTargetIssue[] = [];
+  const activeRecipe =
+    typeof ctx.run?.meta?.['recipe'] === 'string' && ctx.run.meta['recipe'].trim() !== ''
+      ? ctx.run.meta['recipe'].trim()
+      : typeof ctx.run?.kind === 'string' && ctx.run.kind !== 'origin'
+        ? ctx.run.kind.trim()
+        : undefined;
+  const liveWorker = (ctx.participants ?? []).some(
+    (participant) =>
+      participant.role !== 'coordinator' &&
+      (participant.depth ?? 1) > 0 &&
+      !TERMINAL_PARTICIPANT_STATES.has(participant.state),
+  );
+  const pendingAsk = (ctx.messages ?? []).some(
+    (message) =>
+      (message.kind === 'question' || message.kind === 'escalation') &&
+      (message.status === 'pending' || message.status === 'delivered'),
+  );
+  if (recipes.length > 1) {
+    const first = recipes[0];
+    if (first !== undefined) {
+      issues.push({
+        code: 'RECIPE_MULTIPLE',
+        severity: 'blocking',
+        referenceId: first.id,
+        message: 'Only one coordination recipe can be mentioned per prompt.',
+        fix: 'remove',
+      });
+    }
+  }
+  const byId = new Map((ctx.recipes ?? []).map((recipe) => [recipe.id, recipe]));
+  for (const ref of recipes) {
+    const recipeId = recipeIdOf(ref);
+    const recipe = byId.get(recipeId);
+    if (ctx.recipes !== undefined && recipe === undefined) {
+      issues.push({
+        code: 'RECIPE_NOT_FOUND',
+        severity: 'blocking',
+        referenceId: ref.id,
+        message: `Recipe "${recipeId}" is not available in any recipe tier.`,
+        fix: 'remove',
+      });
+      continue;
+    }
+    if (recipe?.source === 'workspace') {
+      issues.push({
+        code: 'RECIPE_WORKSPACE_SOURCE',
+        severity: 'warning',
+        referenceId: ref.id,
+        message: `Workspace recipe "${recipeId}" is repo-controlled; review its phases and body before running.`,
+      });
+    }
+    if (activeRecipe !== undefined && activeRecipe !== recipeId && (liveWorker || pendingAsk)) {
+      issues.push({
+        code: 'RECIPE_RUN_CONFLICT',
+        severity: 'blocking',
+        referenceId: ref.id,
+        message: `Active recipe run "${activeRecipe}" still has running agents or pending asks; finish or close it before switching to "${recipeId}".`,
+        fix: 'remove',
+      });
+    }
+  }
+  return issues;
+}
+
+/** Advisory plugin preflight: active agent-tools availability and read-only mode warnings. */
+export function preflightPluginMentions(
+  references: readonly PromptReference[],
+  ctx: PluginMentionPreflightContext = {},
+): CoordinationTargetIssue[] {
+  const plugins = references.filter((ref) => ref.kind === 'plugin');
+  if (plugins.length === 0) return [];
+  const issues: CoordinationTargetIssue[] = [];
+  const byId = new Map((ctx.plugins ?? []).map((plugin) => [plugin.id, plugin]));
+  for (const ref of plugins) {
+    const pluginId = pluginIdOf(ref);
+    const plugin = byId.get(pluginId);
+    if (ctx.plugins !== undefined && plugin === undefined) {
+      issues.push({
+        code: 'PLUGIN_NOT_FOUND',
+        severity: 'blocking',
+        referenceId: ref.id,
+        message: `Plugin "${pluginId}" is not an active agent-tools plugin.`,
+        fix: 'remove',
+      });
+      continue;
+    }
+    if (plugin === undefined) continue;
+    const mode = ref.data?.['mode'];
+    if (mode !== 'read-only') continue;
+    const selected = pluginToolsOf(ref);
+    const toolInfo = [...plugin.tools, ...(ctx.pluginAgentTools ?? [])];
+    const readOnlyNames = new Set(toolInfo.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    // An empty tool list on an inline `@plugin:<id>` grants all plugin tools.
+    const availableNames = plugin.toolNames.length > 0 ? plugin.toolNames : toolInfo.map((tool) => tool.name);
+    const effectiveTools = selected.length > 0 ? selected : availableNames;
+    const mutating = effectiveTools.filter((tool) => !readOnlyNames.has(tool));
+    if (mutating.length > 0) {
+      issues.push({
+        code: 'PLUGIN_READ_ONLY_MODE',
+        severity: 'warning',
+        referenceId: ref.id,
+        message: `Read-only mode will reject mutating plugin tools: ${mutating.join(', ')}.`,
+      });
+    } else if (effectiveTools.length === 0) {
+      issues.push({
+        code: 'PLUGIN_READ_ONLY_MODE',
+        severity: 'warning',
+        referenceId: ref.id,
+        message:
+          'Read-only mode will reject mutating plugin tools; all tools are granted when none are selected.',
+      });
+    }
+  }
+  return issues;
 }
 
 /** Map mention-intent references to optimistic transcript metadata. */

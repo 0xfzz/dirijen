@@ -18,6 +18,7 @@ import {
 import type {
   CatalogProfileDto,
   CoordinationApi,
+  PluginsApi,
   SessionApi,
   SystemApi,
   WireClient,
@@ -81,6 +82,8 @@ export interface MentionSourcesClient {
   readonly fsFiles?: SystemApi['fsFiles'] | undefined;
   readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
   readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
+  readonly coordinationRecipes?: CoordinationApi['coordinationRecipes'] | undefined;
+  readonly agentToolsPlugins?: PluginsApi['agentToolsPlugins'] | undefined;
   readonly call?: WireClient['call'] | undefined;
 }
 
@@ -194,6 +197,12 @@ const FILES_SOURCE: MentionSourceSpec<MentionGroupId, MentionItem> = {
 };
 
 export const BUILTIN_MENTION_SOURCES: readonly MentionSourceSpec[] = [FILES_SOURCE];
+
+export {
+  buildPluginPickerReference,
+  buildRecipePickerReference,
+  withInlineMentionReferences,
+} from './mentions/mention-references.ts';
 
 /** Build a recall reference for a Session row (used by the recall picker / legacy rows). */
 export function recallReferenceForSessionItem(item: SessionAttachMentionItem): PromptReference | null {

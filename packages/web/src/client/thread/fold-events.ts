@@ -2,11 +2,7 @@
  * Live-fold event appliers extracted from `fold.ts` so the folder facade stays small.
  */
 import type { Block, Message, MessageRole } from '@dirijen/web-sdk';
-import {
-  finalizeToolBlockActivity,
-  foldDiffIntoToolBlock,
-  mergeToolCallBlock,
-} from '@dirijen/web-sdk';
+import { finalizeToolBlockActivity, foldDiffIntoToolBlock, mergeToolCallBlock } from '@dirijen/web-sdk';
 import type { AgentEvent, RuntimeEvent, Where } from './fold-types.ts';
 
 type CompactionBlock = Extract<Block, { type: 'compaction' }>;

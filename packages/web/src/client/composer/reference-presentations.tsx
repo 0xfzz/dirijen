@@ -18,7 +18,22 @@ import {
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { Badge, PluginErrorBoundary, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { folderName } from '@dirijen/web-sdk/ui/format';
-import { ChatCircle, Code, FolderSimple, GitDiff, UserSwitch } from '@phosphor-icons/react';
+import {
+  ChatCircle,
+  Code,
+  CookingPot,
+  FolderSimple,
+  GitDiff,
+  PuzzlePiece,
+  UserSwitch,
+} from '@phosphor-icons/react';
+import { PluginMentionConfigFields, RecipeMentionConfigFields } from './mentions/mention-config-fields.tsx';
+
+export {
+  PluginMentionConfigFields,
+  RecipeMentionConfigFields,
+} from './mentions/mention-config-fields.tsx';
+
 import type { ReactNode } from 'react';
 import { lazy, Suspense } from 'react';
 import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
@@ -161,6 +176,46 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
           onRemove={onRemove}
         />
       </Suspense>
+    ),
+  },
+  {
+    kind: 'plugin',
+    label: 'Plugin',
+    order: 40,
+    tone: 'info',
+    sans: true,
+    draggable: true,
+    placeable: true,
+    inlineBadge: 'Plugin',
+    displayText: (reference) => reference.detail,
+    previewHint: 'Explicitly grants the selected plugin tools for this turn or session.',
+    renderIcon: ({ layout }) => (
+      <PuzzlePiece size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+    ),
+    renderPreview: ({ reference, onRemove, onUpdate }) => (
+      <PluginMentionConfigFields
+        reference={reference}
+        onChange={(next) => onUpdate?.(next)}
+        onRemove={onRemove}
+      />
+    ),
+  },
+  {
+    kind: 'recipe',
+    label: 'Recipe',
+    order: 41,
+    tone: 'info',
+    sans: true,
+    draggable: true,
+    placeable: true,
+    inlineBadge: 'Recipe',
+    displayText: (reference) => reference.detail,
+    previewHint: 'Binds this session to the selected coordination recipe run.',
+    renderIcon: ({ layout }) => (
+      <CookingPot size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+    ),
+    renderPreview: ({ reference, onRemove }) => (
+      <RecipeMentionConfigFields reference={reference} onRemove={onRemove} />
     ),
   },
 ];

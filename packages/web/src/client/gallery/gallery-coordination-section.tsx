@@ -1,6 +1,17 @@
-import type { PromptReference } from '@dirijen/web-sdk';
-import { AgentAvatar } from '@dirijen/web-sdk/ui';
+import {
+  buildPluginMentionReference,
+  buildRecipeMentionReference,
+  type PromptReference,
+} from '@dirijen/web-sdk';
+import { AgentAvatar, Button } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
+import {
+  PluginMentionConfigFields,
+  RecipeMentionConfigFields,
+} from '../composer/mentions/mention-config-fields.tsx';
+import { PluginMentionDialog } from '../composer/mentions/plugin-mention-dialog.tsx';
+import { RecipeMentionDialog } from '../composer/mentions/recipe-mention-dialog.tsx';
+import { ReferenceChipView } from '../composer/reference-chip-view.tsx';
 import { AgentAvatarCustomizer } from '../coordination/agent-avatar-customizer.tsx';
 import { DelegationBar } from '../coordination/delegation-bar.tsx';
 import { CrewDock } from '../coordination/lifecycle/crew-dock.tsx';
@@ -13,6 +24,8 @@ import { CoordinationTargetChips } from '../coordination/message-target-chips.ts
 import { RunView } from '../coordination/run-view.tsx';
 import { ThreadHeaderCoordinationPillView } from '../coordination/thread-header-pill.tsx';
 import type { CoordinationRunHook } from '../coordination/use-coordination-run.ts';
+import { CoordinationRecipesPane } from '../settings/coordination-recipes-pane.tsx';
+import { SettingsHostProvider } from '../settings/settings-host.tsx';
 import {
   GALLERY_COORDINATION_CATALOG,
   GALLERY_COORDINATION_EVENTS,
@@ -22,9 +35,38 @@ import {
   GALLERY_SESSION_ID,
 } from './gallery-fixtures.ts';
 import { GallerySection } from './gallery-primitives.tsx';
-import { GalleryViewportFrame, noAnswer } from './gallery-workspace-shared.tsx';
+import { client, GalleryViewportFrame, noAnswer } from './gallery-workspace-shared.tsx';
+
+const GALLERY_PLUGIN_MENTION_REFERENCE = buildPluginMentionReference({
+  id: 'example-home-camera',
+  name: 'Example Home Camera',
+  tools: ['status', 'pause'],
+  scope: 'session',
+  mode: 'read-only',
+});
+
+const GALLERY_RECIPE_MENTION_REFERENCE = buildRecipeMentionReference({
+  id: 'security-audit',
+  name: 'Security Audit',
+  source: 'user',
+  version: '2',
+  phases: ['scoping', 'checks', 'closed'],
+  digest: 'b'.repeat(64),
+  viewerKind: 'default',
+});
+
+const GALLERY_MENTION_REFERENCES: readonly PromptReference[] = [
+  ...(GALLERY_PLUGIN_MENTION_REFERENCE !== null ? [GALLERY_PLUGIN_MENTION_REFERENCE] : []),
+  ...(GALLERY_RECIPE_MENTION_REFERENCE !== null ? [GALLERY_RECIPE_MENTION_REFERENCE] : []),
+];
 
 export function CoordinationSection() {
+  const [pluginDialogOpen, setPluginDialogOpen] = useState(false);
+  const [recipeDialogOpen, setRecipeDialogOpen] = useState(false);
+  const [shownPluginRef, setShownPluginRef] = useState<PromptReference | undefined>(undefined);
+  const [shownRecipeRef, setShownRecipeRef] = useState<PromptReference | undefined>(undefined);
+  const activePluginRef = shownPluginRef ?? GALLERY_PLUGIN_MENTION_REFERENCE;
+  const activeRecipeRef = shownRecipeRef ?? GALLERY_RECIPE_MENTION_REFERENCE;
   const [references, setReferences] = useState<PromptReference[]>([
     {
       id: 'ref-coord-1',
@@ -171,6 +213,95 @@ export function CoordinationSection() {
             onRemoveReference={(id) => setReferences((prev) => prev.filter((ref) => ref.id !== id))}
           />
         </div>
+
+        <div className="space-y-3 rounded-xl border border-border bg-background p-3">
+          <div className="text-ui-xs font-semibold text-foreground">
+            Explicit mentions · plugins &amp; recipes
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="xs" onClick={() => setPluginDialogOpen(true)}>
+              Mention plugin…
+            </Button>
+            <Button type="button" variant="outline" size="xs" onClick={() => setRecipeDialogOpen(true)}>
+              Select recipe…
+            </Button>
+          </div>
+          <PluginMentionDialog
+            open={pluginDialogOpen}
+            onOpenChange={setPluginDialogOpen}
+            client={client}
+            onAddReference={(reference) => setShownPluginRef(reference)}
+          />
+          <RecipeMentionDialog
+            open={recipeDialogOpen}
+            onOpenChange={setRecipeDialogOpen}
+            client={client}
+            cwd={GALLERY_SESSION.cwd}
+            onAddReference={(reference) => setShownRecipeRef(reference)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {activePluginRef !== null ? (
+              <ReferenceChipView
+                refItem={activePluginRef}
+                layout="bar"
+                cwd={GALLERY_SESSION.cwd}
+                onRemove={noAnswer}
+              />
+            ) : null}
+            {activeRecipeRef !== null ? (
+              <ReferenceChipView
+                refItem={activeRecipeRef}
+                layout="bar"
+                cwd={GALLERY_SESSION.cwd}
+                onRemove={noAnswer}
+              />
+            ) : null}
+          </div>
+          <DelegationBar
+            references={GALLERY_MENTION_REFERENCES}
+            issues={[
+              {
+                referenceId: GALLERY_RECIPE_MENTION_REFERENCE?.id ?? 'recipe',
+                code: 'RECIPE_WORKSPACE_SOURCE',
+                severity: 'warning',
+                message: 'Workspace recipe “security-audit” is repo-controlled; review its phases and body.',
+              },
+              {
+                referenceId: GALLERY_PLUGIN_MENTION_REFERENCE?.id ?? 'plugin',
+                code: 'PLUGIN_READ_ONLY_MODE',
+                severity: 'warning',
+                message: 'Read-only mode will reject mutating plugin tools: pause.',
+              },
+            ]}
+            onUpdateReference={noAnswer}
+            onRemoveReference={noAnswer}
+          />
+          <div className="grid grid-cols-1 gap-3 @[520px]/thread:grid-cols-2">
+            {activePluginRef !== null ? (
+              <div className="rounded-lg border border-border-subtle bg-card p-3">
+                <PluginMentionConfigFields
+                  reference={activePluginRef}
+                  onChange={(next) => setShownPluginRef(next)}
+                />
+              </div>
+            ) : null}
+            {activeRecipeRef !== null ? (
+              <div className="rounded-lg border border-border-subtle bg-card p-3">
+                <RecipeMentionConfigFields reference={activeRecipeRef} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <GalleryViewportFrame>
+          <div className="max-h-150 overflow-y-auto rounded-xl border border-border bg-background">
+            <SettingsHostProvider
+              value={{ sessionId: GALLERY_SESSION_ID, onClose: noAnswer, openSettings: noAnswer }}
+            >
+              <CoordinationRecipesPane />
+            </SettingsHostProvider>
+          </div>
+        </GalleryViewportFrame>
 
         <GalleryViewportFrame>
           <div className="flex h-104 flex-col overflow-hidden bg-sidebar">

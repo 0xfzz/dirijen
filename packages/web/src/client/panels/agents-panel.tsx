@@ -5,7 +5,16 @@
  */
 
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Button, Overridable, ScopeProvider } from '@dirijen/web-sdk/ui';
+import { recipeRunViewExtensionPoint } from '@dirijen/web-sdk/client';
+import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Overridable,
+  PluginErrorBoundary,
+  ScopeProvider,
+} from '@dirijen/web-sdk/ui';
 import { Robot } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DelegateSessionDialog } from '../composer/delegate-session-dialog.tsx';
@@ -15,7 +24,7 @@ import { coordinationErrorCopy } from '../coordination/coordination-target-error
 import { InboxView } from '../coordination/inbox-view.tsx';
 import { RunView } from '../coordination/run-view.tsx';
 import { StateView } from '../coordination/state-view.tsx';
-import { useCoordinationRun } from '../coordination/use-coordination-run.ts';
+import { type CoordinationRunHook, useCoordinationRun } from '../coordination/use-coordination-run.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { useEventStatus } from '../hooks/event-hub.ts';
 import { requestComposerMention } from '../lib/composer-mention.ts';
@@ -46,6 +55,50 @@ export function AgentsPanel({
     );
   }
   return <AgentsPanelConnected app={app} session={session} onSelectSession={onSelectSession} />;
+}
+
+function RecipeRunViewHost({
+  session,
+  run,
+}: {
+  readonly session: Session;
+  readonly run: CoordinationRunHook;
+}) {
+  const contributions = useExtensionContributions(recipeRunViewExtensionPoint);
+  const viewerKind =
+    typeof run.run?.meta?.['viewerKind'] === 'string' && run.run.meta['viewerKind'].trim() !== ''
+      ? run.run.meta['viewerKind'].trim()
+      : 'default';
+  const snapshot =
+    run.rootId === null
+      ? null
+      : {
+          sessionId: session.id,
+          rootId: run.rootId,
+          run: run.run,
+          selfParticipant: run.selfParticipant,
+          ...(run.caps !== undefined ? { caps: run.caps } : {}),
+          participants: run.participants,
+          messages: run.messages,
+          stateEntries: run.stateEntries,
+          events: run.events,
+          headSeq: run.headSeq,
+          truncated: run.truncated,
+          pendingAnswerCount: run.pendingAnswerCount,
+        };
+  const context = { sessionId: session.id, run: run.run, snapshot, viewerKind };
+  const active = contributions.find((entry) => entry.spec.supports(context));
+  if (active === undefined) return null;
+  return (
+    <div data-ui="recipe-run-view-slot" className="shrink-0 border-b border-border-subtle">
+      <PluginErrorBoundary
+        pluginId={active.pluginId}
+        resetKey={`${active.pluginId}:${active.spec.id}:${run.rootId ?? 'none'}`}
+      >
+        {renderWithPluginSdk(active.sdk, active.spec.render(context))}
+      </PluginErrorBoundary>
+    </div>
+  );
 }
 
 function AgentsPanelConnected({
@@ -278,20 +331,23 @@ function AgentsPanelConnected({
               id="inspector.agents.run"
               props={{ session, run }}
               fallback={() => (
-                <RunView
-                  run={run}
-                  sessionId={session.id}
-                  sessionTitle={session.title}
-                  onOpenSession={openSession}
-                  onOpenSplit={openSplit}
-                  onOpenDiffParticipant={(participant) => {
-                    if (participant.sessionId !== null) {
-                      openSession(participant.sessionId);
-                      shellActions?.openInspectorPanel('git');
-                    }
-                  }}
-                  onOpenInbox={() => setTab('inbox')}
-                />
+                <>
+                  <RecipeRunViewHost session={session} run={run} />
+                  <RunView
+                    run={run}
+                    sessionId={session.id}
+                    sessionTitle={session.title}
+                    onOpenSession={openSession}
+                    onOpenSplit={openSplit}
+                    onOpenDiffParticipant={(participant) => {
+                      if (participant.sessionId !== null) {
+                        openSession(participant.sessionId);
+                        shellActions?.openInspectorPanel('git');
+                      }
+                    }}
+                    onOpenInbox={() => setTab('inbox')}
+                  />
+                </>
               )}
             />
           ) : null}

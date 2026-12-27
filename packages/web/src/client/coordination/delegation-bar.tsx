@@ -38,18 +38,32 @@ export function DelegationBar({
     () => references.filter((ref) => ref.kind === 'agent-session' || ref.kind === 'agent-profile'),
     [references],
   );
-  if (targets.length === 0) return null;
-  const hasInlineTarget =
-    promptText !== undefined && targets.some((ref) => findReferenceTokenIndex(promptText, ref.token) >= 0);
-  if (issues.length === 0 && hasInlineTarget) return null;
+  const mentions = useMemo(
+    () =>
+      references.filter(
+        (ref) =>
+          ref.kind === 'agent-session' ||
+          ref.kind === 'agent-profile' ||
+          ref.kind === 'plugin' ||
+          ref.kind === 'recipe',
+      ),
+    [references],
+  );
+  if (mentions.length === 0) return null;
+  const hasInlineMention =
+    promptText !== undefined && mentions.some((ref) => findReferenceTokenIndex(promptText, ref.token) >= 0);
+  if (issues.length === 0 && hasInlineMention && mentions.length === targets.length) return null;
 
   const blocking = hasBlockingCoordinationIssue(issues);
-  const preview = renderCoordinationMentionBlock(
-    targets
-      .map((ref) => coordinationMentionTemplateEntryOfReference(ref))
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null),
-  );
-  const summary = targets
+  const preview =
+    targets.length > 0
+      ? renderCoordinationMentionBlock(
+          targets
+            .map((ref) => coordinationMentionTemplateEntryOfReference(ref))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+        )
+      : '';
+  const summary = mentions
     .slice(0, 2)
     .map((ref) => {
       if (ref.kind === 'agent-profile') {
@@ -57,15 +71,21 @@ export function DelegationBar({
         const workspace = options?.workspaceMode ?? 'shared';
         return `Spawn “${ref.name}” (${workspace})`;
       }
+      if (ref.kind === 'plugin') {
+        const scope = ref.data?.['scope'] === 'session' ? 'pinned' : 'turn';
+        const mode = ref.data?.['mode'] === 'read-only' ? 'read-only' : 'read-write';
+        return `Plugin “${ref.name}” (${scope}, ${mode})`;
+      }
+      if (ref.kind === 'recipe') return `Recipe “${ref.name}”`;
       return `Attach “${ref.name}”`;
     })
     .join(' · ');
-  const overflow = targets.length > 2 ? ` +${targets.length - 2} more` : '';
+  const overflow = mentions.length > 2 ? ` +${mentions.length - 2} more` : '';
 
   return (
     <Overridable
       id="composer.delegation.bar"
-      props={{ references: targets, issues, preview }}
+      props={{ references: mentions, issues, preview }}
       fallback={() => (
         <div
           data-ui="composer-delegation-bar"
@@ -78,7 +98,7 @@ export function DelegationBar({
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Badge variant="secondary" size="sm" className="shrink-0">
-              Handoff
+              {targets.length > 0 ? 'Handoff' : 'Mentions'}
             </Badge>
             <span className="min-w-0 truncate text-muted-foreground" title={summary}>
               {summary}

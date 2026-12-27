@@ -5,6 +5,8 @@ import { ModelChip } from '../../thread/controls/model-control.tsx';
 import { SessionDetailsPopover } from '../../thread/controls/session-details-popover.tsx';
 import type { SessionPromptReference } from '../completion-logic.ts';
 import { DelegateSessionDialog } from '../delegate-session-dialog.tsx';
+import { PluginMentionDialog } from '../mentions/plugin-mention-dialog.tsx';
+import { RecipeMentionDialog } from '../mentions/recipe-mention-dialog.tsx';
 import { PastPromptsDialog } from '../past-prompts-popover.tsx';
 import { SessionMentionDialog } from '../session-mention-dialog.tsx';
 import { SpawnAgentDialog } from '../spawn-agent-dialog.tsx';
@@ -22,6 +24,10 @@ export function ComposerToolbarDialogs({
   onDelegateSessionOpenChange,
   sessionMentionOpen,
   onSessionMentionOpenChange,
+  pluginMentionOpen,
+  onPluginMentionOpenChange,
+  recipeMentionOpen,
+  onRecipeMentionOpenChange,
   pastPromptsOpen,
   onPastPromptsOpenChange,
   modeDialogOpen,
@@ -42,6 +48,10 @@ export function ComposerToolbarDialogs({
   readonly onDelegateSessionOpenChange: (open: boolean) => void;
   readonly sessionMentionOpen: boolean;
   readonly onSessionMentionOpenChange: (open: boolean) => void;
+  readonly pluginMentionOpen: boolean;
+  readonly onPluginMentionOpenChange: (open: boolean) => void;
+  readonly recipeMentionOpen: boolean;
+  readonly onRecipeMentionOpenChange: (open: boolean) => void;
   readonly pastPromptsOpen: boolean;
   readonly onPastPromptsOpenChange: (open: boolean) => void;
   readonly modeDialogOpen: boolean;
@@ -76,6 +86,19 @@ export function ComposerToolbarDialogs({
         onSelectSession={(reference) => {
           onSelectSessionReference?.(reference);
         }}
+      />
+      <PluginMentionDialog
+        open={pluginMentionOpen}
+        onOpenChange={onPluginMentionOpenChange}
+        client={client}
+        onAddReference={(reference) => onAddReference?.(reference)}
+      />
+      <RecipeMentionDialog
+        open={recipeMentionOpen}
+        onOpenChange={onRecipeMentionOpenChange}
+        client={client}
+        cwd={session.cwd}
+        onAddReference={(reference) => onAddReference?.(reference)}
       />
       <PastPromptsDialog
         open={pastPromptsOpen}

@@ -22,6 +22,7 @@ import { Robot } from '@phosphor-icons/react';
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { buildAgentProfileReference } from './mention-sources.ts';
+import { handlePickerNavigationKey } from './mentions/picker-keyboard.ts';
 
 export type SpawnAgentDialogClient = {
   readonly coordinationCatalog?: CoordinationApi['coordinationCatalog'] | undefined;
@@ -129,27 +130,7 @@ function SpawnAgentPanel({
   };
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Home' && displayed.length > 0) {
-      event.preventDefault();
-      setActiveIndex(0);
-      return;
-    }
-    if (event.key === 'End' && displayed.length > 0) {
-      event.preventDefault();
-      setActiveIndex(displayed.length - 1);
-      return;
-    }
-    if (event.key === 'ArrowDown' && displayed.length > 0) {
-      event.preventDefault();
-      setActiveIndex((prev) => Math.min(displayed.length - 1, prev + 1));
-      return;
-    }
-    if (event.key === 'ArrowUp' && displayed.length > 0) {
-      event.preventDefault();
-      setActiveIndex((prev) => Math.max(0, prev - 1));
-      return;
-    }
+    if (handlePickerNavigationKey(event, displayed.length, setActiveIndex)) return;
     if (event.key === 'Enter') {
       const profile = displayed[activeIndex];
       if (profile !== undefined) {

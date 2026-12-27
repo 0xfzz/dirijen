@@ -61,7 +61,63 @@ export function parseMentionTokenAt(text: string, cursor: number): MentionTokenS
 export function findMentionPaletteMatch(text: string, cursor: number): MentionMatch | null {
   const raw = parseMentionTokenAt(text, cursor);
   if (raw === null) return null;
+  if (isInlineMentionQuery(raw.query)) return null;
   return { ...raw, prefix: 'plain', term: raw.query };
+}
+
+/** Inline `@plugin:<id>` / `@recipe:<id>` queries never open the workspace file palette. */
+export function isInlineMentionQuery(query: string): boolean {
+  const lowered = query.toLowerCase();
+  return lowered.startsWith('plugin:') || lowered.startsWith('recipe:');
+}
+
+export type InlineMentionPrefix = 'plugin' | 'recipe';
+
+export interface InlineMentionToken {
+  /** Index of the `@`. */
+  readonly start: number;
+  /** Index one past the last token character. */
+  readonly end: number;
+  readonly raw: string;
+  readonly prefix: InlineMentionPrefix;
+  readonly id: string;
+}
+
+const INLINE_MENTION_RE = /(^|[\s([{'"`,])@(plugin|recipe):([a-z][a-z0-9-]{1,47})(?![a-z0-9-])/g;
+
+/** Canonical inline token for a plugin mention. */
+export function pluginMentionToken(id: string): string {
+  return `@plugin:${id}`;
+}
+
+/** Canonical inline token for a recipe mention. */
+export function recipeMentionToken(id: string): string {
+  return `@recipe:${id}`;
+}
+
+/** Every inline `@plugin:<id>` / `@recipe:<id>` token in text, in source order. */
+export function findInlineMentionTokens(text: string): InlineMentionToken[] {
+  INLINE_MENTION_RE.lastIndex = 0;
+  const tokens: InlineMentionToken[] = [];
+  let match = INLINE_MENTION_RE.exec(text);
+  while (match !== null) {
+    const prefix = match[1] ?? '';
+    const kind = match[2] === 'plugin' ? 'plugin' : 'recipe';
+    const id = match[3] ?? '';
+    if (id !== '') {
+      const tokenLength = 1 + kind.length + 1 + id.length;
+      const start = match.index + prefix.length;
+      tokens.push({
+        start,
+        end: start + tokenLength,
+        raw: text.slice(start, start + tokenLength),
+        prefix: kind,
+        id,
+      });
+    }
+    match = INLINE_MENTION_RE.exec(text);
+  }
+  return tokens;
 }
 
 /**
@@ -79,10 +135,12 @@ export function sessionSearchTerm(query: string): string {
   return lowered.startsWith('session:') ? query.slice('session:'.length) : query;
 }
 
-/** File-mention match excluding session triggers. */
+/** File-mention match excluding session triggers and inline `@plugin:` / `@recipe:` queries. */
 export function findFileMentionMatch(text: string, cursor: number): MentionTokenSpan | null {
   const match = parseMentionTokenAt(text, cursor);
-  if (match === null || isSessionMentionQuery(match.query)) return null;
+  if (match === null || isSessionMentionQuery(match.query) || isInlineMentionQuery(match.query)) {
+    return null;
+  }
   return match;
 }
 
