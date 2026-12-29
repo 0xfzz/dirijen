@@ -8,8 +8,9 @@ package overview and quick start, see [README.md](../README.md).
 | Doc | What is in it |
 |---|---|
 | [01 — Architecture & primitives](./01-architecture-and-primitives.md) | `CoordService` composition, `P1`–`P10` contracts, `participant-fsm.ts` state machine, `runs.ts`, canonical journal events, `parent-wake.ts`, and `CoordHooksPort`. |
-| [02 — Broker & security](./02-broker-and-security.md) | P4 NDJSON wire framing, host discovery (`coord-host.json`, `coord.token`, `coord.sock`), 31 built-in `MethodRegistry` methods and scopes, P5 bearer leases, monotonic attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
+| [02 — Broker & security](./02-broker-and-security.md) | P4 NDJSON wire framing, host discovery (`coord-host.json`, `coord.token`, `coord.sock`), 32 built-in `MethodRegistry` methods and scopes, P5 bearer leases, monotonic attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
 | [03 — Storage, catalog & workspaces](./03-storage-and-catalog.md) | SQLite `coord_*` schema (8 tables), `CoordStore` port, WAL/migrations/pruning, P9 catalog tier registry & live enrichment, and P6 git worktree leases & integration strategies. |
+| [05 — Coordinator, delivery & port](./05-coordinator-and-delivery.md) | The coordinator seat (detach/adopt), persisted message delivery with retry and boot replay, outcome policy, rewrite hooks, and the typed `CoordinationPort` for custom orchestrators. |
 | [04 — Recipes & testing](./04-recipes-and-testing.md) | `RecipePorts` boundary, the 4 built-in recipes (`runCouncil`, `runWorkflow`, `runPairReview`, `runMapReduce`), tier-aware custom recipe registry (`builtin < plugin < user < workspace`), test suite & `fast-check` property invariants, and honest limitations. |
 
 ## Source module map

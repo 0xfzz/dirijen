@@ -56,25 +56,38 @@ function formatQuestionsDetail(questions: readonly Question[]): string {
     .join('\n');
 }
 
-/** An option is either a bare string or an object with a label/value field. */
-function readOption(option: unknown, index: number): AttentionOption {
-  if (typeof option === 'string') {
-    return { id: `${index + 1}:${option}`, label: option, kind: 'other', severity: 'normal' };
+/** Convert primitive wire values only; records, arrays, and functions are never stringified. */
+function optionPrimitiveText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  return undefined;
+}
+
+/** Preserve documented object options without coercing arbitrary object fields. */
+function readOption(option: unknown, index: number): AttentionOption | undefined {
+  const primitive = optionPrimitiveText(option);
+  if (primitive !== undefined) {
+    return { id: `${index + 1}:${primitive}`, label: primitive, kind: 'other', severity: 'normal' };
   }
   const record = obj(option);
-  if (!record) {
-    const text = String(option);
-    return { id: `${index + 1}:${text}`, label: text, kind: 'other', severity: 'normal' };
-  }
-  const label = String(record['label'] ?? record['name'] ?? record['value'] ?? option);
-  const id = String(record['value'] ?? record['id'] ?? `${index + 1}:${label}`);
+  if (!record) return undefined;
+  const label =
+    optionPrimitiveText(record['label']) ??
+    optionPrimitiveText(record['name']) ??
+    optionPrimitiveText(record['value']) ??
+    `Option ${index + 1}`;
+  const selectedId = optionPrimitiveText(record['value']) ?? optionPrimitiveText(record['id']);
+  const id = selectedId !== undefined && selectedId.trim() !== '' ? selectedId : `${index + 1}:${label}`;
   return { id, label, kind: 'other', severity: 'normal' };
 }
 
 /**
  * `ask_question` -> a turn-ending attention draft, or `null` when this update is
- * not a question. Ported verbatim from the old declared spec: same frames, same
- * `args.questions[]` shape, same option reading.
+ * not a question. It preserves the declared frame and `args.questions[]` shape;
+ * bare options and object-option fields accept primitives without coercing
+ * whole objects or non-primitive values.
  */
 export function questionFromUpdate(update: unknown): AttentionRequestDraft | null {
   const frame = obj(update);
@@ -93,10 +106,13 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
     if (typeof prompt !== 'string' || prompt.trim() === '') continue;
 
     const rawOptions = get(base, 'options');
-    const options =
-      Array.isArray(rawOptions) && rawOptions.length > 0
-        ? rawOptions.map((option, i) => readOption(option, i))
-        : undefined;
+    const options: AttentionOption[] = [];
+    if (Array.isArray(rawOptions)) {
+      for (const [optionIndex, option] of rawOptions.entries()) {
+        const parsed = readOption(option, optionIndex);
+        if (parsed !== undefined) options.push(parsed);
+      }
+    }
 
     const multi = get(base, 'is_multi_select');
     const id = get(base, 'id');
@@ -104,7 +120,7 @@ export function questionFromUpdate(update: unknown): AttentionRequestDraft | nul
     questions.push({
       id: typeof id === 'string' && id ? id : `q${index + 1}`,
       prompt: prompt.trim(),
-      ...(options === undefined ? {} : { options }),
+      ...(options.length > 0 ? { options } : {}),
       multi: multi === true,
     });
   }

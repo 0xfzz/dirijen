@@ -15,6 +15,7 @@ import {
   isPlainRecord,
   JSON_RPC_INTERNAL_ERROR,
   JSON_RPC_INVALID_PARAMS,
+  JSON_RPC_INVALID_REQUEST,
   JSON_RPC_METHOD_NOT_FOUND,
   type JsonRpcId,
   type JsonRpcRequest,
@@ -36,6 +37,10 @@ import {
 } from './protocol.ts';
 import { type SkillsService, skillGetResult, skillListResult } from './skills.ts';
 
+export const DEFAULT_MCP_MAX_FRAME_BYTES = 1024 * 1024;
+export const DEFAULT_MCP_MAX_CONCURRENT_REQUESTS = 8;
+export const DEFAULT_MCP_MAX_PENDING_REQUESTS = 32;
+
 export interface RegisteredMcpTool {
   readonly spec: McpToolSpec;
   readonly handler: McpToolHandler;
@@ -55,6 +60,8 @@ export interface McpServerOptions {
   /** Explicit capabilities override (legacy recall alias uses tool-only). */
   readonly capabilities?: Readonly<Record<string, unknown>>;
   readonly maxOutputBytes?: number;
+  /** Maximum UTF-8 bytes accepted in one JSON-RPC frame. Default 1 MiB. */
+  readonly maxFrameBytes?: number;
   readonly onClose?: () => Promise<void> | void;
 }
 
@@ -79,7 +86,30 @@ interface ServerInternals {
   readonly resolveToolDescriptions: ToolDescriptionResolver | undefined;
   readonly capabilities: Readonly<Record<string, unknown>>;
   readonly maxOutputBytes: number;
+  readonly maxFrameBytes: number;
   readonly onClose: (() => Promise<void> | void) | undefined;
+}
+
+function positiveBound(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(1, Math.floor(value));
+}
+
+function nonNegativeBound(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.floor(value));
+}
+
+function frameLimitError(maxFrameBytes: number): Record<string, unknown> {
+  return jsonRpcError(null, JSON_RPC_INVALID_REQUEST, `JSON-RPC frame exceeds ${maxFrameBytes} UTF-8 bytes`);
+}
+
+function concurrencyLimitError(id: JsonRpcId, maxPendingRequests: number): Record<string, unknown> {
+  return jsonRpcError(
+    id,
+    JSON_RPC_INVALID_REQUEST,
+    `request queue exceeds ${maxPendingRequests} pending requests`,
+  );
 }
 
 function buildCapabilities(
@@ -300,6 +330,7 @@ function buildInternals(options: McpServerOptions): ServerInternals {
     resolveToolDescriptions: options.resolveToolDescriptions,
     capabilities: buildCapabilities(options, skills),
     maxOutputBytes: options.maxOutputBytes ?? MAX_TOOL_OUTPUT_BYTES,
+    maxFrameBytes: positiveBound(options.maxFrameBytes, DEFAULT_MCP_MAX_FRAME_BYTES),
     onClose: options.onClose,
   };
 }
@@ -323,6 +354,9 @@ export function createMcpServer(options: McpServerOptions): McpServer {
     raw: string,
     messageOptions: { readonly signal?: AbortSignal } = {},
   ): Promise<Record<string, unknown> | null> => {
+    if (new TextEncoder().encode(raw).length > internals.maxFrameBytes) {
+      return frameLimitError(internals.maxFrameBytes);
+    }
     const parsed: ParsedRpcMessage = parseJsonRpcLine(raw);
     if (parsed.kind === 'parse_error') return parsed.response;
     if (parsed.kind === 'notification') return null;
@@ -354,6 +388,12 @@ export interface StdioStreams {
 export interface RunStdioOptions {
   readonly signal?: AbortSignal;
   readonly streams?: StdioStreams;
+  /** Maximum UTF-8 bytes in one input frame. Default 1 MiB. */
+  readonly maxFrameBytes?: number;
+  /** Maximum concurrently executing requests. Default 8. */
+  readonly maxConcurrentRequests?: number;
+  /** Maximum queued requests behind active execution. Default 32. */
+  readonly maxPendingRequests?: number;
 }
 
 function linkAbort(parent: AbortSignal | undefined, target: AbortController): () => void {
@@ -375,33 +415,141 @@ function cancelPending(pending: ReadonlyMap<string, AbortController>, params: un
   if (controller !== undefined) controller.abort('cancelled');
 }
 
-async function* readStdioLines(
-  input: NodeJS.ReadableStream | AsyncIterable<Uint8Array | string>,
-): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const chunk of input as AsyncIterable<Uint8Array | string>) {
-    buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
-    for (;;) {
-      const newline = buffer.indexOf('\n');
-      if (newline < 0) break;
-      const rawLine = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      yield rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+type StdioFrame =
+  | { readonly kind: 'line'; readonly line: string }
+  | { readonly kind: 'error'; readonly response: Record<string, unknown> };
+
+interface StdioFrameBuffer {
+  buffer: string;
+  discardingOversizedFrame: boolean;
+}
+
+function continueAfterOversizedFrame(state: StdioFrameBuffer, text: string): string {
+  if (!state.discardingOversizedFrame) return text;
+  const newline = text.indexOf('\n');
+  if (newline < 0) return '';
+  state.discardingOversizedFrame = false;
+  return text.slice(newline + 1);
+}
+
+function takeCompleteStdioFrames(state: StdioFrameBuffer, maxFrameBytes: number): StdioFrame[] {
+  const encoder = new TextEncoder();
+  const frames: StdioFrame[] = [];
+  for (;;) {
+    const newline = state.buffer.indexOf('\n');
+    if (newline < 0) break;
+    const rawLine = state.buffer.slice(0, newline);
+    state.buffer = state.buffer.slice(newline + 1);
+    if (encoder.encode(rawLine).length > maxFrameBytes) {
+      frames.push({ kind: 'error', response: frameLimitError(maxFrameBytes) });
+      continue;
     }
+    frames.push({ kind: 'line', line: rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine });
   }
-  buffer += decoder.decode();
-  if (buffer !== '') yield buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer;
+  return frames;
+}
+
+function takeBufferedStdioFrames(
+  state: StdioFrameBuffer,
+  chunkText: string,
+  maxFrameBytes: number,
+): StdioFrame[] {
+  const text = continueAfterOversizedFrame(state, chunkText);
+  if (state.discardingOversizedFrame) return [];
+  state.buffer += text;
+  const frames = takeCompleteStdioFrames(state, maxFrameBytes);
+  if (new TextEncoder().encode(state.buffer).length > maxFrameBytes) {
+    state.buffer = '';
+    state.discardingOversizedFrame = true;
+    frames.push({ kind: 'error', response: frameLimitError(maxFrameBytes) });
+  }
+  return frames;
+}
+
+function takeFinalStdioFrame(state: StdioFrameBuffer, maxFrameBytes: number): StdioFrame | null {
+  if (state.discardingOversizedFrame || state.buffer === '') return null;
+  if (new TextEncoder().encode(state.buffer).length > maxFrameBytes) {
+    return { kind: 'error', response: frameLimitError(maxFrameBytes) };
+  }
+  return {
+    kind: 'line',
+    line: state.buffer.endsWith('\r') ? state.buffer.slice(0, -1) : state.buffer,
+  };
+}
+
+async function* readStdioFrames(
+  input: NodeJS.ReadableStream | AsyncIterable<Uint8Array | string>,
+  maxFrameBytes: number,
+): AsyncGenerator<StdioFrame> {
+  const decoder = new TextDecoder();
+  const state: StdioFrameBuffer = { buffer: '', discardingOversizedFrame: false };
+  for await (const chunk of input as AsyncIterable<Uint8Array | string>) {
+    const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+    for (const frame of takeBufferedStdioFrames(state, text, maxFrameBytes)) yield frame;
+  }
+  state.buffer += decoder.decode();
+  const finalFrame = takeFinalStdioFrame(state, maxFrameBytes);
+  if (finalFrame !== null) yield finalFrame;
+}
+
+interface ScheduledRequest {
+  readonly request: JsonRpcRequest;
+  readonly controller: AbortController;
+  readonly key: string;
+  readonly unlinkRequestRoot: () => void;
+}
+
+interface RequestLoad {
+  readonly activeRequests: number;
+  readonly queuedRequests: number;
+  readonly maxConcurrentRequests: number;
+  readonly maxPendingRequests: number;
+}
+
+type RequestAdmission =
+  | { readonly kind: 'admitted'; readonly scheduled: ScheduledRequest }
+  | { readonly kind: 'overloaded'; readonly response: Record<string, unknown> };
+
+/** Admit only work within the configured active and queued bounds; unlink rejected listeners. */
+function admitStdioRequest(
+  request: JsonRpcRequest,
+  rootSignal: AbortSignal,
+  load: RequestLoad,
+): RequestAdmission {
+  const controller = new AbortController();
+  const scheduled: ScheduledRequest = {
+    request,
+    controller,
+    key: requestIdKey(request.id),
+    unlinkRequestRoot: linkAbort(rootSignal, controller),
+  };
+  if (load.activeRequests >= load.maxConcurrentRequests && load.queuedRequests >= load.maxPendingRequests) {
+    scheduled.unlinkRequestRoot();
+    return {
+      kind: 'overloaded',
+      response: concurrencyLimitError(request.id, load.maxPendingRequests),
+    };
+  }
+  return { kind: 'admitted', scheduled };
 }
 
 /** Run newline-delimited JSON-RPC over streams with MCP cancellation support. */
 export async function runMcpStdio(server: McpServer, options: RunStdioOptions = {}): Promise<void> {
   const input = options.streams?.input ?? process.stdin;
   const output = options.streams?.output ?? process.stdout;
+  const maxFrameBytes = positiveBound(options.maxFrameBytes, DEFAULT_MCP_MAX_FRAME_BYTES);
+  const maxConcurrentRequests = positiveBound(
+    options.maxConcurrentRequests,
+    DEFAULT_MCP_MAX_CONCURRENT_REQUESTS,
+  );
+  const maxPendingRequests = nonNegativeBound(options.maxPendingRequests, DEFAULT_MCP_MAX_PENDING_REQUESTS);
   const root = new AbortController();
   const unlinkRoot = linkAbort(options.signal, root);
   const pending = new Map<string, AbortController>();
+  const queued: ScheduledRequest[] = [];
   const inflight = new Set<Promise<void>>();
+  let activeRequests = 0;
+  let stopping = false;
   const write = (response: Record<string, unknown>): void => {
     try {
       output.write(`${serializeRpcMessage(response)}\n`);
@@ -409,8 +557,54 @@ export async function runMcpStdio(server: McpServer, options: RunStdioOptions = 
       // Output closed; nothing else to deliver.
     }
   };
+
+  const settleScheduled = (scheduled: ScheduledRequest): void => {
+    scheduled.unlinkRequestRoot();
+    if (pending.get(scheduled.key) === scheduled.controller) pending.delete(scheduled.key);
+  };
+  const drainQueued = (): void => {
+    if (stopping) return;
+    while (activeRequests < maxConcurrentRequests && queued.length > 0) {
+      const scheduled = queued.shift();
+      if (scheduled === undefined) return;
+      activeRequests += 1;
+      const runTask = async (): Promise<void> => {
+        try {
+          if (scheduled.controller.signal.aborted) return;
+          const response = await server.handleParsedRequest(scheduled.request, {
+            signal: scheduled.controller.signal,
+          });
+          write(response);
+        } catch {
+          write(jsonRpcError(scheduled.request.id, JSON_RPC_INTERNAL_ERROR, 'internal error'));
+        } finally {
+          settleScheduled(scheduled);
+        }
+      };
+      const task = runTask();
+      inflight.add(task);
+      void task.then(
+        () => {
+          inflight.delete(task);
+          activeRequests -= 1;
+          drainQueued();
+        },
+        () => {
+          inflight.delete(task);
+          activeRequests -= 1;
+          drainQueued();
+        },
+      );
+    }
+  };
+
   try {
-    for await (const line of readStdioLines(input)) {
+    for await (const frame of readStdioFrames(input, maxFrameBytes)) {
+      if (frame.kind === 'error') {
+        write(frame.response);
+        continue;
+      }
+      const line = frame.line;
       if (line.trim() === '') continue;
       const parsed = parseJsonRpcLine(line);
       if (parsed.kind === 'parse_error') {
@@ -423,36 +617,27 @@ export async function runMcpStdio(server: McpServer, options: RunStdioOptions = 
         }
         continue;
       }
-      const { request } = parsed;
-      const controller = new AbortController();
-      const unlinkRequestRoot = linkAbort(root.signal, controller);
-      const key = requestIdKey(request.id);
-      pending.set(key, controller);
-      const runTask = async (): Promise<void> => {
-        try {
-          const response = await server.handleParsedRequest(request, { signal: controller.signal });
-          write(response);
-        } catch {
-          write(jsonRpcError(request.id, JSON_RPC_INTERNAL_ERROR, 'internal error'));
-        } finally {
-          unlinkRequestRoot();
-          if (pending.get(key) === controller) pending.delete(key);
-        }
-      };
-      const task = runTask();
-      inflight.add(task);
-      void task.then(
-        () => {
-          inflight.delete(task);
-        },
-        () => {
-          inflight.delete(task);
-        },
-      );
+      const admission = admitStdioRequest(parsed.request, root.signal, {
+        activeRequests,
+        queuedRequests: queued.length,
+        maxConcurrentRequests,
+        maxPendingRequests,
+      });
+      if (admission.kind === 'overloaded') {
+        write(admission.response);
+        continue;
+      }
+      const scheduled = admission.scheduled;
+      pending.set(scheduled.key, scheduled.controller);
+      queued.push(scheduled);
+      drainQueued();
     }
   } finally {
+    stopping = true;
     root.abort('shutdown');
     for (const controller of pending.values()) controller.abort('shutdown');
+    for (const scheduled of queued) settleScheduled(scheduled);
+    queued.length = 0;
     await Promise.allSettled([...inflight]);
     unlinkRoot();
     await server.close();

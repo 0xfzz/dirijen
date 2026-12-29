@@ -18,6 +18,7 @@ import {
   isTerminalParticipantState,
   transitionParticipant,
 } from './participant-fsm.ts';
+import { earlyEndReport, type TurnEndVerdict, tailChars } from './policy/outcome.ts';
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 import { CoordError, type Participant, type ParticipantId, type ParticipantReport } from './types.ts';
 import {
@@ -169,11 +170,42 @@ export function createWatch(opts: WatchOptions): WatchService {
     warn: (message) => console.warn(message),
   };
 
+  /**
+   * A coordinator's turn error is a fact about one turn, not the end of its seat:
+   * record it and leave the run and its children running.
+   */
+  const recordCoordinatorTurnError = async (
+    coordinator: Participant,
+    message: string,
+    reason?: string,
+  ): Promise<Participant | null> => {
+    clearSettleTimer(coordinator.id);
+    clearTimeoutTimer(coordinator.id);
+    transitionParticipant(
+      store,
+      coordinator.id,
+      'waiting',
+      (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
+      { skipIfTerminal: true },
+    );
+    await journal.append({
+      type: 'participant.turn.failed',
+      rootId: coordinator.rootId,
+      subjectId: coordinator.id,
+      data: { participantId: coordinator.id, message, ...(reason !== undefined ? { reason } : {}) },
+    });
+    return store.getParticipant(coordinator.id);
+  };
+
   const markFailed = async (
     participantId: ParticipantId,
     message: string,
     reason?: string,
   ): Promise<Participant | null> => {
+    const current = store.getParticipant(participantId);
+    if (current !== null && isRootCoordinator(current) && !isTerminalParticipantState(current.state)) {
+      return recordCoordinatorTurnError(current, message, reason);
+    }
     return settleParticipant(settlementDeps, {
       participantId,
       nextState: 'failed',
@@ -204,11 +236,19 @@ export function createWatch(opts: WatchOptions): WatchService {
 
   const finalizeSettlement = async (
     participantId: ParticipantId,
-    report: ParticipantReport,
+    reported: ParticipantReport,
     source: 'explicit_cli' | 'implicit_turn_end',
   ): Promise<Participant> => {
     const nextState =
-      report.outcome === 'failed' ? 'failed' : report.outcome === 'blocked' ? 'blocked' : 'completed';
+      reported.outcome === 'failed' ? 'failed' : reported.outcome === 'blocked' ? 'blocked' : 'completed';
+    const current = store.getParticipant(participantId);
+    let report = reported;
+    if (current !== null && hooks?.beforeSettle !== undefined) {
+      const rewrite = await hooks.beforeSettle({ participant: current, report });
+      if (rewrite?.summary !== undefined && rewrite.summary.trim() !== '') {
+        report = { ...report, summary: rewrite.summary };
+      }
+    }
     const updated = await settleParticipant(settlementDeps, {
       participantId,
       nextState,
@@ -256,6 +296,7 @@ export function createWatch(opts: WatchOptions): WatchService {
       wakeParent: {
         summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) ${p.state}: ${report.summary}`,
         timing: 'before-hook',
+        viaReport: true,
       },
       hook: { source, onlyIfTerminal: true },
       cascade: { reason: 'parent_failed', whenState: 'failed' },
@@ -267,6 +308,20 @@ export function createWatch(opts: WatchOptions): WatchService {
       throw new CoordError('PARTICIPANT_NOT_FOUND', `no participant '${participantId}'`);
     }
     return updated;
+  };
+
+  const failEarlyTurn = async (
+    participantId: ParticipantId,
+    verdict: Exclude<TurnEndVerdict, 'complete'>,
+    stopReason: string,
+  ): Promise<Participant | null> => {
+    const current = store.getParticipant(participantId);
+    if (current === null || isTerminalParticipantState(current.state)) return null;
+    if (current.reportSource === 'explicit_cli') return null;
+    const partial = current.sessionId !== null ? (textBuffers.get(current.sessionId) ?? '') : '';
+    if (current.sessionId !== null) textBuffers.delete(current.sessionId);
+    const report = earlyEndReport(verdict, stopReason, partial, limits.summaryMaxChars);
+    return finalizeSettlement(participantId, report, 'implicit_turn_end');
   };
 
   const armTimeout = (participantId: ParticipantId, timeoutMs: number): void => {
@@ -313,7 +368,7 @@ export function createWatch(opts: WatchOptions): WatchService {
       const buffered = textBuffers.get(participant.sessionId)?.trim();
       if (buffered) {
         textBuffers.delete(participant.sessionId);
-        return buffered.slice(0, limits.summaryMaxChars);
+        return tailChars(buffered, limits.summaryMaxChars);
       }
       if (dirijen) {
         try {
@@ -330,6 +385,25 @@ export function createWatch(opts: WatchOptions): WatchService {
     return 'Turn completed without explicit summary.';
   };
 
+  /**
+   * A participant whose turn ended with a question still open is parked: it keeps
+   * its place in the run but releases its concurrency slot, and the answer wakes it.
+   */
+  const parkWaiting = async (participant: Participant): Promise<void> => {
+    const tx = transitionParticipant(
+      store,
+      participant.id,
+      'waiting',
+      (cur) => {
+        if (cur.state !== 'running' || cur.reportSource === 'explicit_cli') return null;
+        if (cur.sessionId && (queuedCounts.get(cur.sessionId) ?? 0) > 0) return null;
+        return { updatedAt: now() };
+      },
+      { skipIfTerminal: true },
+    );
+    if (tx !== null && opts.onSlotFreed !== undefined && !closed) await opts.onSlotFreed(tx.updated.rootId);
+  };
+
   const scheduleImplicitSettle = (participantId: ParticipantId): void => {
     scheduleTimer(settleTimers, participantId, settleDelayMs, 'implicit settle', async () => {
       {
@@ -338,7 +412,6 @@ export function createWatch(opts: WatchOptions): WatchService {
         if (!current || isTerminalParticipantState(current.state)) return;
         if (current.reportSource === 'explicit_cli') return;
         if (current.state === 'blocked') return;
-        if (hasPendingAsks(current)) return;
 
         if (current.sessionId) {
           if ((queuedCounts.get(current.sessionId) ?? 0) > 0) return;
@@ -360,25 +433,12 @@ export function createWatch(opts: WatchOptions): WatchService {
         }
 
         if (
+          hasPendingAsks(current) ||
           isRootCoordinator(current) ||
           hasActiveChildren(store, current) ||
           current.autoSettle === 'explicit_only'
         ) {
-          const tx = transitionParticipant(
-            store,
-            current.id,
-            'waiting',
-            (cur) => {
-              if (cur.state !== 'running') return null;
-              if (cur.reportSource === 'explicit_cli' || hasPendingAsks(cur)) return null;
-              if (cur.sessionId && (queuedCounts.get(cur.sessionId) ?? 0) > 0) return null;
-              return { updatedAt: now() };
-            },
-            { skipIfTerminal: true },
-          );
-          if (tx !== null && opts.onSlotFreed !== undefined && !closed) {
-            await opts.onSlotFreed(tx.updated.rootId);
-          }
+          await parkWaiting(current);
           return;
         }
 
@@ -476,6 +536,7 @@ export function createWatch(opts: WatchOptions): WatchService {
       resumeTimeout,
       markFailed,
       armTimeout,
+      failEarlyTurn,
       hasPendingAsks,
       scheduleImplicitSettle,
       reconcileRuntimeAttention,

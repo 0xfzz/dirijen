@@ -9,12 +9,16 @@
  * Bounds: two plugins (`builtin` layer `builtin`, `user` layer `user`); both
  * enabled and bootable; action ids cover both. `Date.now` is pinned to `0` so
  * `persist()` is deterministic.
- * No constraints or symmetry reductions.
+ * **At most two explicit enable and two disable attempts per plugin after
+ * boot:** monotonic activation epochs otherwise make repeated reactivation
+ * generate infinitely many histories. This is a bounded-history proof; every
+ * existing safe-mode invariant still runs on every reachable state.
  * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch (covered in
  * `lifecycle-guards.tla.ts`), non-safe-mode behavior (separate
  * `plugin-manager.tla.ts`), `reorder`, `remove`, `shutdown`, real module
  * loading, disposer callbacks, HTTP transport.
  */
+
 import { PluginLifecycleManager } from '../src/plugins/lifecycle.ts';
 import type {
   PluginLifecycleStore,
@@ -24,6 +28,7 @@ import type {
 import type { PluginLifecycleState } from '../src/plugins/manifest.ts';
 import type { ResolvedPlugin } from '../src/plugins/resolver.ts';
 import type { PluginServerContext } from '../src/server/context.ts';
+import { createBoundedActivationHistory } from './bounded-activation-history.ts';
 
 type Id = 'builtin' | 'user';
 type ActionName = 'none' | 'boot' | 'enable' | 'disable' | 'register';
@@ -125,6 +130,8 @@ let lastStatusAfter: StatusOrNone = 'none';
 let lastEnabledBefore = false;
 let lastEnabledAfter = false;
 
+const activationHistory = createBoundedActivationHistory();
+
 export const boot = async () => {
   if (booted) return;
   booted = true;
@@ -136,6 +143,7 @@ export const boot = async () => {
 
 export const enable = async (id: Id) => {
   if (!booted) return;
+  if (!activationHistory.admit('enable', id)) return;
   const before = manager.get(id);
   lastAction = 'enable';
   lastId = id;
@@ -171,6 +179,7 @@ export const register = async (id: Id) => {
 
 export const disable = async (id: Id) => {
   if (!booted) return;
+  if (!activationHistory.admit('disable', id)) return;
   const before = manager.get(id);
   lastAction = 'disable';
   lastId = id;
@@ -209,6 +218,8 @@ export const rejectedSafeModeEnableLeavesStateUnchanged = () => {
     lastEnabledAfter === lastEnabledBefore
   );
 };
+
+export const attemptsStayWithinBoundedHistory = () => activationHistory.holds();
 
 export const builtinCanReactivateInSafeMode = () => {
   if (lastAction !== 'enable' || lastOutcome !== 'ok' || lastId !== 'builtin') return true;

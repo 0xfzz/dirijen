@@ -6,7 +6,7 @@
  * exceeds its 2GB-heap size limit (and `Deferred` waiters are async), so the
  * queue/waiter lifecycle is abstracted here.
  *
- * State: `items`, `closed`, `failed`.
+ * State: `items`, `closed`, `failed` (including overflow).
  * Bounds: queue length 0..2; items `a|b`.
  * No constraints or symmetry reductions.
  * Exclusions: AbortSignal/Deferred wake mechanics, `next()` promise rejection payload.
@@ -18,7 +18,11 @@ let closed = false;
 let failed = false;
 
 export const push = (item: Item) => {
-  if (closed || failed || items.length >= 2) return;
+  if (closed || failed) return;
+  if (items.length >= 2) {
+    failed = true;
+    return;
+  }
   items = [...items, item];
 };
 

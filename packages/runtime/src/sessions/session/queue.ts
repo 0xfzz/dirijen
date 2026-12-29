@@ -7,6 +7,8 @@ import { DirijenError } from '@dirijen/protocol';
 import { Effect, Option, Queue } from 'effect';
 import type { Bus } from '../../bus.ts';
 
+import { DEFAULT_MAX_QUEUED_PROMPTS } from '../../defaults.ts';
+
 interface QueuedPrompt {
   text: string;
   opts: PromptOpts;
@@ -21,8 +23,17 @@ export interface PromptQueue {
   rejectAll(reason: string): void;
 }
 
-export function createPromptQueue(bus: Bus): PromptQueue {
+export interface PromptQueueOptions {
+  /** Maximum prompts waiting behind one session's running turn. */
+  maxQueuedPrompts?: number;
+}
+
+export function createPromptQueue(bus: Bus, opts: PromptQueueOptions = {}): PromptQueue {
   const queues = new Map<string, Queue.Queue<QueuedPrompt>>();
+  const requested = opts.maxQueuedPrompts ?? DEFAULT_MAX_QUEUED_PROMPTS;
+  const maxQueuedPrompts = Number.isFinite(requested)
+    ? Math.max(1, Math.floor(requested))
+    : DEFAULT_MAX_QUEUED_PROMPTS;
 
   const queueFor = (sessionId: string): Queue.Queue<QueuedPrompt> => {
     const existing = queues.get(sessionId);
@@ -44,6 +55,16 @@ export function createPromptQueue(bus: Bus): PromptQueue {
 
   return {
     enqueue(sessionId, text, opts) {
+      const queue = queues.get(sessionId);
+      if (queue !== undefined && Effect.runSync(Queue.size(queue)) >= maxQueuedPrompts) {
+        return Promise.reject(
+          new DirijenError(
+            'INVALID_STATE',
+            `session '${sessionId}' prompt queue is full at ${maxQueuedPrompts} prompts`,
+            'Wait for the running turn, interrupt it, or retry after a queued prompt starts.',
+          ),
+        );
+      }
       return new Promise<Turn>((resolve, reject) => {
         const queue = queueFor(sessionId);
         const item: QueuedPrompt = { text, opts, resolve, reject };

@@ -4,7 +4,7 @@
 
 Pi's RPC mode runs one subprocess over JSONL on stdin/stdout, supporting multi-turn sessions, mid-turn `steer`, `abort`, live model and thinking-level switches, manual `compact`, `bash` shell execution, image attachments, and extension UI dialogs (`select`, `confirm`, `input`, `editor`).
 
-This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about Pi; everything specific to Pi lives in this package. Shared adapter metadata, CLI vocabulary, paths, limits, and timeouts live in `src/descriptor.ts`, which the manifest/unit parity test keeps aligned with `dirijen.adapter.json`.
+This is a **wrapper**: it translates one harness into the [Dirijen Protocol](../protocol/AGENTS.md). The protocol and runtime know nothing about Pi; everything specific to Pi lives in this package. Shared adapter metadata, CLI vocabulary, paths, limits, and timeouts live in `src/descriptor.ts`, which the manifest/unit parity test keeps aligned with `dirijen.adapter.json`. Setup RPCs use the 10s `setupRequestMs` deadline; long-running turn and compaction calls keep their own lifecycles.
 
 ## Use it
 
@@ -24,7 +24,7 @@ From the CLI: `dirijen adapters --adapter @dirijen/adapter-pi`.
 - **Models & thinking level**: lists configured models via `get_available_models` (`provider/id`), switches models via `set_model`, and maps `thinkingLevel` to both `effort` and `configOptions` (`setConfig('thinkingLevel', ...)`, plus a live `setEffort`). Levels are per-model (`get_available_thinking_levels`): a non-reasoning model reports only `off`, which clears the option entirely and leaves any stale selection unapplied; a model switch re-reads the levels and returns the refreshed `config` and `usage` (context window) events immediately.
 - **Compaction, shell & commands**: implements `compact`, `shell` (`bash` + `bash_execution_update`), and advertises slash commands from `get_commands`.
 - **Extension UI attention**: translates `extension_ui_request` dialogs (`confirm`, `select`, `input`, `editor`) into Dirijen `AttentionRequest`s and forwards fire-and-forget `notify` / `setTitle` events.
-- **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first.
+- **Native sessions & history**: `listPiSessions` and `readPiHistory` read Pi's `~/.pi/agent/sessions/` JSONL store newest-first. Missing roots are empty history; discovery/read failures remain failures rather than masquerading as missing sessions.
 - **MCP discovery & session delivery**: `listPiMcpServers` (`src/pi-mcp.ts`) reads built-in `mcp.json` and loads project `.pi/mcp.json` overrides only when trusted via `trust.json`, redacting secrets. Session-scoped MCP (`SessionLaunch.mcpServers` / `RunOptions.mcpServers`) is delivered in memory: `buildLaunchArgv` (`src/pi-session-setup.ts`) adds `--extension` pointing at the shipped `src/pi-session-mcp-extension.ts`, `openPiSession` (`src/pi-session.ts`) passes the mapped specs as JSON in `DIRIJEN_PI_MCP_SERVERS`, and the extension calls `pi.registerMcpServer()` for each server (`exposure: 'direct'`). Registrations are never saved and user/project `mcp.json` files stay untouched; legacy `sse` entries and incomplete specs are skipped, and older Pi builds without `registerMcpServer` simply keep the session running without MCP.
 - **Subagents & background tasks**: Pi's core RPC protocol exposes neither child
   sessions nor background shell tasks (subagents are extension-provided, and the

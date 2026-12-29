@@ -197,6 +197,11 @@ export function createCommandCodeSubagentMarker(): UpdateMarker {
     if (kind === 'tool_call') {
       const status = str(update['status']);
       const terminal = status !== undefined && TERMINAL_STATUSES.has(status);
+      // Correlation belongs to one tool-call generation. A replacement owns
+      // the id immediately, while healthy detached children on other ids live on.
+      const previousSpawn = spawnsByTool.get(toolCallId);
+      if (previousSpawn) forget(previousSpawn);
+      outputsByTool.delete(toolCallId);
       if (isAgentSpawnFrame(title, input)) {
         const description = str(input?.['description']);
         const background = input?.['run_in_background'] === true;

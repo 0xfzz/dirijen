@@ -30,22 +30,32 @@ import { normalizeCodexEvent } from './codex-normalize.ts';
 import { CODEX_THREAD_POLICY_BY_MODE, codexDescriptor } from './descriptor.ts';
 import { type RpcClient, startRpc } from './rpc.ts';
 
+export interface ConnectOptions {
+  /** Bound each request made during connection establishment. */
+  requestTimeoutMs?: number;
+}
+
 /** Open one app server, run `initialize`, and hand back its client. */
 export async function connect(
   ctx: AdapterCtx,
   argv: string[],
   cwd?: string,
   env?: Record<string, string>,
+  opts: ConnectOptions = {},
 ): Promise<RpcClient> {
   const rpc = startRpc(ctx, argv, {
     ...(cwd === undefined ? {} : { cwd }),
     ...(env === undefined ? {} : { env }),
   });
   try {
-    await rpc.request('initialize', {
-      clientInfo: { name: 'dirijen', title: 'Dirijen', version: codexDescriptor.version },
-      capabilities: { experimentalApi: true },
-    });
+    await rpc.request(
+      'initialize',
+      {
+        clientInfo: { name: 'dirijen', title: 'Dirijen', version: codexDescriptor.version },
+        capabilities: { experimentalApi: true },
+      },
+      { timeoutMs: opts.requestTimeoutMs ?? codexDescriptor.timeouts.setupMs },
+    );
   } catch (error) {
     // Do not leak the spawned server when the handshake fails.
     await rpc.close();
@@ -76,11 +86,25 @@ async function startOrResumeThread(rpc: RpcClient, launch: SessionLaunch): Promi
   let thread: unknown;
   try {
     if (launch.fork) {
-      thread = await rpc.request('thread/fork', { threadId: launch.fork, ...threadParams });
+      thread = await rpc.request(
+        'thread/fork',
+        { threadId: launch.fork, ...threadParams },
+        {
+          timeoutMs: codexDescriptor.timeouts.setupMs,
+        },
+      );
     } else if (launch.resume) {
-      thread = await rpc.request('thread/resume', { threadId: launch.resume, ...threadParams });
+      thread = await rpc.request(
+        'thread/resume',
+        { threadId: launch.resume, ...threadParams },
+        {
+          timeoutMs: codexDescriptor.timeouts.setupMs,
+        },
+      );
     } else {
-      thread = await rpc.request('thread/start', threadParams);
+      thread = await rpc.request('thread/start', threadParams, {
+        timeoutMs: codexDescriptor.timeouts.setupMs,
+      });
     }
   } catch (error) {
     await rpc.close();
@@ -120,6 +144,7 @@ export async function openThread(
   // The attention channel and turn id of the turn running now, if any.
   let attention: RunOptions['attention'] | undefined;
   let activeTurn: string | undefined;
+  let activeTurnOwner: object | undefined;
   let turnErrorSeen = false;
   let announced = false;
   let currentMcp: McpServerStatus[] = [];
@@ -167,6 +192,18 @@ export async function openThread(
 
   rpc.onNotification(({ method, params }) => {
     noteChildThreads(params);
+    const turn = obj(obj(params)?.['turn']);
+    const reportedTurn = str(turn?.['id']);
+    if (
+      method === 'turn/completed' &&
+      activeTurn !== undefined &&
+      reportedTurn !== undefined &&
+      reportedTurn !== activeTurn
+    ) {
+      // A completed notification from the prior native turn must never settle
+      // the consumer that is already bound to its replacement.
+      return;
+    }
     if (method === 'mcpServer/startupStatus/updated') {
       const noteThread = threadOf(params);
       if (noteThread && noteThread !== threadId) return;
@@ -193,7 +230,6 @@ export async function openThread(
     }
     // A failed turn is reported once: if an error notification already said why, the
     // turn's own end adds nothing; if none did, its error is the reason.
-    const turn = obj(obj(params)?.['turn']);
     if (method === 'turn/completed' && str(turn?.['status']) === 'failed' && !turnErrorSeen) {
       queue.push({
         type: 'error',
@@ -265,13 +301,26 @@ export async function openThread(
     },
 
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
+      if (activeTurnOwner !== undefined) {
+        throw new DirijenError('INVALID_STATE', 'another turn is already running on this session');
+      }
+      const owner = {};
+      activeTurnOwner = owner;
       attention = turn.attention;
+      let completed = false;
       try {
-        const started = await rpc.request<{ turn: { id: string } }>('turn/start', {
-          threadId,
-          input: [{ type: 'text', text: turn.prompt, text_elements: [] }],
-          ...(turn.model ? { model: turn.model } : {}),
-        });
+        const started = await rpc.request<{ turn: { id: string } }>(
+          'turn/start',
+          {
+            threadId,
+            input: [{ type: 'text', text: turn.prompt, text_elements: [] }],
+            ...(turn.model ? { model: turn.model } : {}),
+          },
+          {
+            timeoutMs: codexDescriptor.timeouts.setupMs,
+            ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
+          },
+        );
         activeTurn = started.turn.id;
         turnErrorSeen = false;
         if (!announced) {
@@ -291,13 +340,27 @@ export async function openThread(
           if (event.type === 'turn.completed') {
             for (const extra of await reconcileBackgroundTerminals()) yield normalizeCodexEvent(extra);
           }
+          if (event.type === 'turn.completed') completed = true;
           yield event;
           if (event.type === 'turn.completed') return;
         }
       } finally {
-        // Also runs when the consumer stops early or `next()` throws.
-        activeTurn = undefined;
-        attention = undefined;
+        // Only this owner may cancel its native turn or clear its attention.
+        if (activeTurnOwner === owner) {
+          const unfinished = activeTurn;
+          activeTurn = undefined;
+          attention = undefined;
+          activeTurnOwner = undefined;
+          if (!completed && unfinished !== undefined) {
+            await rpc
+              .request(
+                'turn/interrupt',
+                { threadId, turnId: unfinished },
+                { timeoutMs: codexDescriptor.timeouts.setupMs },
+              )
+              .catch(() => undefined);
+          }
+        }
       }
     },
 

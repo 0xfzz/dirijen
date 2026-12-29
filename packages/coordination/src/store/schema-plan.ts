@@ -95,6 +95,11 @@ export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
       col('created_at', 'INTEGER NOT NULL'),
       col('resolved_at', 'INTEGER'),
       col('idempotency_key', 'TEXT', true),
+      // Delivery tracking; NULL delivery_state means inbox-only (never woken).
+      col('delivery_state', 'TEXT', true),
+      col('delivery_attempts', 'INTEGER NOT NULL DEFAULT 0', true),
+      col('next_attempt_at', 'INTEGER', true),
+      col('delivered_at', 'INTEGER', true),
     ],
   },
   {
@@ -271,6 +276,13 @@ export const COORD_SCHEMA_INDEXES: readonly CoordIndexSpec[] = [
     columns: 'root_id, idempotency_key',
     unique: true,
     where: 'idempotency_key IS NOT NULL',
+    phase: 'post',
+  },
+  {
+    name: 'idx_coord_messages_delivery',
+    table: 'coord_messages',
+    columns: 'delivery_state, to_address, seq ASC',
+    where: 'delivery_state IS NOT NULL',
     phase: 'post',
   },
   {

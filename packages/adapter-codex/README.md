@@ -27,7 +27,9 @@ kept for one-shot runs (supporting `--model`, `--add-dir`, `--image`, `--output-
 fixture-verified.
 Both exports share one descriptor (`src/descriptor.ts`): the same id/name/homepage,
 permission-mode table, thread policy table, and `orchestratorConsumerOAuth: 'discouraged'`
-compliance footer, so choosing the exec fallback never changes compliance metadata.
+compliance footer, so choosing the exec fallback never changes compliance metadata. Setup,
+catalogue reads, and native-history reads have bounded RPC waits (15s defaults), with the
+native-history reader accepting a narrower `requestTimeoutMs` for synthetic/test hosts.
 
 ## What the app-server wrapper maps
 
@@ -35,7 +37,7 @@ compliance footer, so choosing the exec fallback never changes compliance metada
 |---|---|
 | session | one `thread` (`thread/start`, `thread/resume` or `thread/fork`) |
 | MCP servers | per-session `config.mcp_servers` override on `thread/start`/`thread/resume`/`thread/fork`; merged over Codex config without editing `config.toml` (`capabilities.mcp: true`) |
-| turn | `turn/start`; events until `turn/completed` |
+| turn | `turn/start`; events until the matching native turn's `turn/completed`; overlapping consumers are refused and unfinished early returns request native interruption |
 | steer / interrupt | `turn/steer` (to the active turn) / `turn/interrupt` |
 | compact / rollback | `thread/compact/start` / `thread/revert` |
 | import | `thread/list` |

@@ -3,7 +3,7 @@ import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import type { AdapterInstallRequest, AdapterInstallResponse, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
-import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
+import { HttpError } from '@dirijen/web-sdk/server';
 import { Effect, Exit, Scope } from 'effect';
 import { runEffectHttp } from '../../effect-bridge.ts';
 import { type DiscoveredHarness, describeHarnessPath } from '../discovery.ts';
@@ -12,9 +12,12 @@ import { type HarnessStoragePort, isModuleFile } from '../storage.ts';
 import type { HarnessLifecycleStore, HarnessStateRecord } from '../store.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
 import { adapterToggleResponse, toggleResult, validateHarnessSettings } from './envelope.ts';
+import type { HarnessOperationCoordinator } from './operations.ts';
+import { createHarnessOperationCoordinator, executeSerializedHarnessOperation } from './operations.ts';
 import { type EntrySnapshot, type HarnessEntry, harnessLoadFailureToHttp } from './shared.ts';
 
 export interface ManagerInstallDeps {
+  readonly operations?: HarnessOperationCoordinator;
   readonly options: AdapterHarnessManagerOptions;
   readonly fs?: FileSystem;
   readonly storage: HarnessStoragePort;
@@ -49,6 +52,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     upsertDiscovered,
   } = deps;
   const fs = deps.fs ?? nodeFileSystem;
+  const operations = deps.operations ?? createHarnessOperationCoordinator();
   const now = options.now ?? Date.now;
 
   const snapshotEntry = (entry: HarnessEntry): EntrySnapshot => ({
@@ -80,7 +84,7 @@ export function createManagerInstall(deps: ManagerInstallDeps) {
     request: AdapterInstallRequest,
     placement: { copyFrom?: string; packageSpec?: string },
   ): Promise<AdapterInstallResponse> => {
-    const after = await executeHookedOperation({
+    const after = await executeSerializedHarnessOperation(operations, {
       hooks: options.hooks,
       beforeHook: 'adapter.beforeInstall',
       afterHook: 'adapter.afterInstall',

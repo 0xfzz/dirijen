@@ -21,7 +21,6 @@ import type {
   Usage,
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
-import { Duration, Effect } from 'effect';
 import type { AcpHoldTimeouts, CompactSpec } from './spec.ts';
 import {
   applyEffort,
@@ -40,6 +39,7 @@ import {
   replyErrorMessage,
   thoughtOptionOffers,
 } from './transport/protocol.ts';
+import { answeredWithin, DEFAULT_SETUP_REPLY_MS } from './transport/setup-timeout.ts';
 import {
   type AcpProcess,
   buildPromptContent,
@@ -52,39 +52,11 @@ import {
 } from './transport/turn.ts';
 import { type AcpHarnessOptions, processOptionsFromHarness } from './transport.ts';
 
-/** How long setup may take before the session fails to open. */
-export const DEFAULT_SETUP_REPLY_MS = 30_000;
+export { answeredWithin, DEFAULT_SETUP_REPLY_MS } from './transport/setup-timeout.ts';
 /** How long a control request (model, mode) may take before it fails. */
 export const DEFAULT_CONTROL_REPLY_MS = 10_000;
 /** Max compaction reply text chars retained for fromTurn synthesis. */
 export const DEFAULT_COMPACT_TEXT_MAX_CHARS = 4_096;
-
-/**
- * `work`, but never longer than `ms`, and never past the process's exit.
- *
- * `rpc.request` resolves only when the harness answers. A harness that hangs, or
- * dies before it answers, would otherwise hold the caller forever.
- */
-export function answeredWithin<T>(
-  label: string,
-  ms: number,
-  exited: Promise<number>,
-  work: Promise<T>,
-): Promise<T> {
-  const workEffect = Effect.tryPromise({
-    try: () => work,
-    catch: (error) => error,
-  });
-  const exitEffect = Effect.promise(() => exited).pipe(
-    Effect.andThen(
-      Effect.fail(new DirijenError('INVALID_STATE', `${label} failed: the harness process exited`)),
-    ),
-  );
-  const timeoutEffect = Effect.sleep(Duration.millis(Math.max(0, ms))).pipe(
-    Effect.andThen(Effect.fail(new DirijenError('INVALID_STATE', `${label} did not answer in time`))),
-  );
-  return Effect.runPromise(Effect.raceFirst(Effect.raceFirst(workEffect, exitEffect), timeoutEffect));
-}
 
 function mergePartialUsage(prev: Usage | undefined, next: Usage): Usage {
   const merged: Record<string, unknown> = { ...(prev ?? {}) };

@@ -12,6 +12,38 @@ export interface KeyValueStoragePort {
   keysWithPrefix(prefix: string): Promise<readonly string[]>;
 }
 
+const storageKeyQueues = new WeakMap<KeyValueStoragePort, Map<string, Promise<void>>>();
+
+/**
+ * Serialize short read/modify/write sections shared by cache instances using
+ * the same adapter. Queue entries remove themselves after settling; no new
+ * storage capability or persistence format is required.
+ */
+export function serializeStorageKey<T>(
+  storage: KeyValueStoragePort,
+  key: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  let queues = storageKeyQueues.get(storage);
+  if (queues === undefined) {
+    queues = new Map<string, Promise<void>>();
+    storageKeyQueues.set(storage, queues);
+  }
+  const previous = queues.get(key) ?? Promise.resolve();
+  const result = previous.then(operation, operation);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(key, settled);
+  void settled.then(() => {
+    if (queues?.get(key) !== settled) return;
+    queues.delete(key);
+    if (queues.size === 0) storageKeyQueues.delete(storage);
+  });
+  return result;
+}
+
 /** In-memory adapter: the fallback when IndexedDB is unavailable. */
 export class MemoryStorageAdapter implements KeyValueStoragePort {
   readonly #map = new Map<string, string>();

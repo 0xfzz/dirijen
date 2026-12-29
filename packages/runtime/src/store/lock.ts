@@ -55,11 +55,12 @@ export function createStateLock(ctx: AdapterCtx, dir: string, lockPath: string):
     async release(): Promise<void> {
       if (!locked) return;
       locked = false;
-      ctx.process.releaseLock(lockPath);
       try {
+        ctx.process.releaseLock(lockPath);
+      } finally {
+        // Ownership is scoped to this lock holder. An actual removal failure must
+        // reach the close caller rather than masquerade as a successful cleanup.
         await ctx.fs.remove(lockPath);
-      } catch {
-        /* ignore lock cleanup error */
       }
     },
   };

@@ -174,7 +174,7 @@ function piServerEntry(server: McpServerSpec): Record<string, unknown> {
   };
 }
 
-async function updateJsonConfigObject(
+async function updateJsonConfigObjectExclusive(
   ctx: AdapterCtx,
   path: string,
   mutate: (data: Record<string, unknown>) => void,
@@ -197,6 +197,24 @@ async function updateJsonConfigObject(
   }
   mutate(data);
   await ctx.fs.write(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+const pendingConfigWrites = new Map<string, Promise<void>>();
+
+async function updateJsonConfigObject(
+  ctx: AdapterCtx,
+  path: string,
+  mutate: (data: Record<string, unknown>) => void,
+): Promise<void> {
+  const previous = pendingConfigWrites.get(path) ?? Promise.resolve();
+  const update = () => updateJsonConfigObjectExclusive(ctx, path, mutate);
+  const current = previous.then(update, update);
+  pendingConfigWrites.set(path, current);
+  try {
+    await current;
+  } finally {
+    if (pendingConfigWrites.get(path) === current) pendingConfigWrites.delete(path);
+  }
 }
 
 /** Persist one MCP server in Pi's user `${agentDir}/mcp.json`. */

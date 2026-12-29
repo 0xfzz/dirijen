@@ -985,9 +985,21 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
     sFlaky.putSession(sItem);
     failUpsert = true;
     sFlaky.touchSession({ ...sItem, title: 'T2' });
-    await new Promise((r) => setTimeout(r, 0)); // microtask flush fails & catches (store.ts:225-226, 240)
+    await new Promise((r) => setTimeout(r, 0)); // The scheduled write fails and schedules a bounded retry.
     sFlaky.touchSession({ ...sItem, title: 'T3' });
-    await sFlaky.close(); // close flush fails & catches (store.ts:749)
+    await assert.rejects(() => sFlaky.flush(), /upsert fail/);
+    failUpsert = false;
+    await sFlaky.flush();
+    await sFlaky.close();
+    const persisted = createDefaultSqlDriver().open(join(errDir, 'dirijen.db'));
+    try {
+      const row = persisted.prepare('SELECT data_json FROM core_sessions WHERE id = ?').get('s_flaky') as
+        | { data_json?: string }
+        | undefined;
+      assert.equal(JSON.parse(row?.data_json ?? '{}').title, 'T3');
+    } finally {
+      persisted.close();
+    }
 
     // Reopen with empty chunks + failChunkInsert -> inner backfill catch + clean line 729 exit
     const flakyDb = createDefaultSqlDriver().open(join(errDir, 'dirijen.db'));

@@ -55,6 +55,8 @@ bun add -g @dirijen/cli
 
 The `dirijen` executable is also used by the unified Dirijen MCP server (`dirijen mcp`; `dirijen recall mcp` remains as a deprecated read-only alias). Built-in and recipe skills are bundled with `@dirijen/runtime` under `src/skills/assets/` and injected or served on demand for every Dirijen-launched session; no harness skill install step is required. Maintainers refresh the bundled copies from the repository-root `skills/` tree with `bun run --cwd packages/cli skills:sync` (verified by `bun scripts/check-skills-sync.ts`).
 
+MCP embedding defaults bound each stdio frame to **1 MiB**, concurrent execution to **8 requests**, and the pending queue to **32 requests** (`maxFrameBytes`, `maxConcurrentRequests`, and `maxPendingRequests`). Oversized/overloaded input receives a JSON-RPC `-32600` error and never reaches the tool handler; admitted requests still run.
+
 ```bash
 # List and probe loaded wrappers (run from packages/cli/)
 bun src/cli.ts adapters --adapter @dirijen/adapter-claude

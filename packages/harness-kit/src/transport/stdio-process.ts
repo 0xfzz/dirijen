@@ -56,6 +56,7 @@ export interface StdioSpawnOptions {
   readonly emptyArgvMessage?: string | undefined;
   /** Drain stderr line by line into this callback (errors are swallowed). */
   readonly onStderr?: ((line: string) => void) | undefined;
+  readonly maxFrameBytes?: number | undefined;
   readonly onStderrError?: ((error: unknown) => void) | undefined;
 }
 
@@ -67,6 +68,8 @@ export interface SpawnedStdioProcess {
   writeLine(data: string): void;
   /** Serialize one JSON payload as a single LF-terminated line. */
   writeFrame(payload: unknown): void;
+  /** Wait for writes that reported backpressure or reject their transport failure. */
+  waitForDrain(): Promise<void>;
 }
 
 type SpawnCtx = Pick<AdapterCtx, 'spawn' | 'lines'>;
@@ -81,8 +84,19 @@ export function spawnStdioProcess(ctx: SpawnCtx, opts: StdioSpawnOptions): Spawn
     throw new DirijenError('ADAPTER_INVALID', opts.emptyArgvMessage ?? 'argv is empty');
   }
   const child = ctx.spawn(command, [...args], spawnOptionsFor(opts));
+  const maxFrameBytes = opts.maxFrameBytes ?? 1_048_576;
+  if (!Number.isSafeInteger(maxFrameBytes) || maxFrameBytes < 1) {
+    throw new RangeError('maxFrameBytes must be a positive integer');
+  }
+  let pendingDrain: Promise<void> | undefined;
   const writeLine = (data: string): void => {
-    child.write(data.endsWith('\n') ? data : `${data}\n`);
+    const accepted = child.write(data.endsWith('\n') ? data : `${data}\n`);
+    if (accepted) return;
+    pendingDrain =
+      child.drain?.() ??
+      Promise.reject(new DirijenError('INVALID_STATE', 'child reported backpressure without a drain signal'));
+    // Attach an observer immediately; request/close paths still receive the same rejection.
+    void pendingDrain.catch(() => undefined);
   };
   const stderrDone =
     opts.onStderr === undefined
@@ -100,7 +114,16 @@ export function spawnStdioProcess(ctx: SpawnCtx, opts: StdioSpawnOptions): Spawn
     child,
     stderrDone,
     writeLine,
-    writeFrame: (payload) => writeLine(JSON.stringify(payload)),
+    writeFrame: (payload) => {
+      const frame = JSON.stringify(payload);
+      if (new TextEncoder().encode(frame).byteLength > maxFrameBytes) {
+        throw new DirijenError('ADAPTER_INVALID', `stdio frame exceeds ${maxFrameBytes} UTF-8 bytes`);
+      }
+      writeLine(frame);
+    },
+    async waitForDrain() {
+      await pendingDrain;
+    },
   };
 }
 

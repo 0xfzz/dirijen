@@ -237,6 +237,12 @@ export function createCommandCodeTaskMarker(): UpdateMarker {
     const terminal = status !== undefined && TERMINAL_STATUSES.has(status);
 
     if (kind === 'tool_call') {
+      // A tool_call is a new owner for its id. Drop only pending correlation
+      // from an older generation; settled native tasks stay independent.
+      spawns.delete(toolCallId);
+      reads.delete(toolCallId);
+      kills.delete(toolCallId);
+      listCalls.delete(toolCallId);
       if (isBackgroundShellInput(input) || isMonitorInput(title, input)) {
         const taskKind: TaskKind = isMonitorInput(title, input) ? 'monitor' : 'shell';
         const taskTitle = str(input?.['description']) ?? str(input?.['command']);

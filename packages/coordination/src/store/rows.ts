@@ -18,6 +18,7 @@ import type {
   CoordScope,
   CoordStateEntry,
   CostTier,
+  DeliveryState,
   LeaseClaims,
   LeaseId,
   MessageId,
@@ -459,7 +460,13 @@ const MessageRowSchema = v.object({
   meta_json: metaJsonField(),
   created_at: NumberField,
   resolved_at: NullableNumberField,
+  delivery_state: OptionalTextField,
+  delivery_attempts: field((value) => cleanNullableNumber(value) ?? 0, 0),
+  next_attempt_at: NullableNumberField,
+  delivered_at: NullableNumberField,
 });
+
+const DELIVERY_STATES: readonly string[] = ['pending', 'sending', 'delivered', 'undeliverable'];
 
 export function parseMessage(row: unknown): CoordMessage {
   const r = v.parse(MessageRowSchema, asRow(row));
@@ -479,6 +486,14 @@ export function parseMessage(row: unknown): CoordMessage {
     ...(r.meta_json !== undefined ? { meta: r.meta_json } : {}),
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
+    ...(r.delivery_state !== undefined && DELIVERY_STATES.includes(r.delivery_state)
+      ? {
+          deliveryState: r.delivery_state as DeliveryState,
+          deliveryAttempts: r.delivery_attempts,
+          nextAttemptAt: r.next_attempt_at,
+          deliveredAt: r.delivered_at,
+        }
+      : {}),
   };
 }
 

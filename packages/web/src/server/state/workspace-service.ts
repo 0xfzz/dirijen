@@ -5,7 +5,7 @@
  * directories (`cwd`) belong strictly to each session.
  */
 
-import type { Workspace, WorkspacePane } from '@dirijen/web-sdk';
+import type { Pane, Workspace, WorkspacePane } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
 import { clonePane, normalizePaneRecord, normalizePaneSettings } from './pane-service.ts';
 
@@ -34,6 +34,14 @@ function normalizeWorkspacePanes(
   return out;
 }
 
+/** Rollback copies must not share pane/session arrays with live registry state. */
+function cloneWorkspaceRecord(record: WorkspaceRecord): WorkspaceRecord {
+  return {
+    ...record,
+    ...(record.panes === undefined ? {} : { panes: record.panes.map(clonePane) }),
+  };
+}
+
 export function toPublicWorkspace(stored: WorkspaceRecord): Workspace {
   return {
     id: stored.id,
@@ -57,13 +65,51 @@ export interface WorkspaceRegistry {
   removeSessionFromPanes(sessionId: string): boolean;
   deleteWorkspace(id: string): Promise<void>;
 }
-
-export function createWorkspaceRegistry(hooks: {
+export interface WorkspaceRegistryHooks {
   persist: () => Promise<void>;
-  onWorkspaceDeleted: (workspaceId: string) => void;
-}): WorkspaceRegistry {
+  execute?: <T>(operation: () => T | Promise<T>) => Promise<T>;
+  onWorkspaceDeleted(workspaceId: string): undefined | readonly Pane[];
+  capture?: () => unknown;
+  restore?: (snapshot: unknown) => void;
+  onPanesChanged?: (panes: readonly Pane[]) => void;
+}
+
+export function createWorkspaceRegistry(hooks: WorkspaceRegistryHooks): WorkspaceRegistry {
   const workspaces = new Map<string, WorkspaceRecord>();
   let wsCounter = 0;
+  let localSequence: Promise<unknown> = Promise.resolve();
+  const execute =
+    hooks.execute ??
+    (<T>(operation: () => T | Promise<T>): Promise<T> => {
+      const next = localSequence.then(operation, operation);
+      localSequence = next.catch(() => undefined);
+      return next;
+    });
+
+  const mutate = async <T>(operation: (checkpoint: () => Promise<void>) => T | Promise<T>): Promise<T> => {
+    return execute(async () => {
+      const captured = {
+        records: [...workspaces.entries()].map(([id, record]) => [id, cloneWorkspaceRecord(record)] as const),
+        counter: wsCounter,
+        cascade: hooks.capture?.(),
+      };
+      let durable = false;
+      try {
+        return await operation(async () => {
+          await hooks.persist();
+          durable = true;
+        });
+      } catch (error) {
+        if (!durable) {
+          workspaces.clear();
+          for (const [id, record] of captured.records) workspaces.set(id, record);
+          wsCounter = captured.counter;
+          hooks.restore?.(captured.cascade);
+        }
+        throw error;
+      }
+    });
+  };
 
   const nextWorkspaceId = (): string => {
     let candidate: string;
@@ -122,39 +168,46 @@ export function createWorkspaceRegistry(hooks: {
     requireWorkspaceRecord,
 
     async createWorkspace(input) {
-      const name = input.name.trim();
-      if (name === '') {
-        throw new HttpError(400, 'INVALID_BODY', "workspace requires a non-empty 'name'");
-      }
-      const ws: WorkspaceRecord = {
-        id: nextWorkspaceId(),
-        name,
-        createdAt: Date.now(),
-      };
-      workspaces.set(ws.id, ws);
-      await hooks.persist();
-      return toPublicWorkspace(ws);
+      return mutate(async (checkpoint) => {
+        const name = input.name.trim();
+        if (name === '') {
+          throw new HttpError(400, 'INVALID_BODY', "workspace requires a non-empty 'name'");
+        }
+        const ws: WorkspaceRecord = {
+          id: nextWorkspaceId(),
+          name,
+          createdAt: Date.now(),
+        };
+        workspaces.set(ws.id, ws);
+        await checkpoint();
+        return toPublicWorkspace(ws);
+      });
     },
 
     async updateWorkspace(id, input) {
-      const ws = requireWorkspaceRecord(id);
-      if (input.name !== undefined) {
-        const trimmed = input.name.trim();
-        if (trimmed === '') {
-          throw new HttpError(400, 'INVALID_BODY', 'workspace name must be non-empty');
+      return mutate(async (checkpoint) => {
+        const current = requireWorkspaceRecord(id);
+        let next = current;
+        if (input.name !== undefined) {
+          const trimmed = input.name.trim();
+          if (trimmed === '') {
+            throw new HttpError(400, 'INVALID_BODY', 'workspace name must be non-empty');
+          }
+          next = { ...next, name: trimmed };
         }
-        ws.name = trimmed;
-      }
-      if (input.panes !== undefined) {
-        const normalized = normalizeWorkspacePanes(input.panes, input.allowedSessionIds);
-        if (normalized.length > 0) {
-          ws.panes = normalized;
-        } else {
-          delete ws.panes;
+        if (input.panes !== undefined) {
+          const normalized = normalizeWorkspacePanes(input.panes, input.allowedSessionIds);
+          if (normalized.length > 0) {
+            next = { ...next, panes: normalized };
+          } else {
+            next = { ...next };
+            delete next.panes;
+          }
         }
-      }
-      await hooks.persist();
-      return toPublicWorkspace(ws);
+        workspaces.set(next.id, next);
+        await checkpoint();
+        return toPublicWorkspace(next);
+      });
     },
 
     removeSessionFromPanes(sessionId) {
@@ -184,12 +237,15 @@ export function createWorkspaceRegistry(hooks: {
     },
 
     async deleteWorkspace(id) {
-      const trimmed = id.trim();
-      if (!workspaces.delete(trimmed)) {
-        throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${trimmed}'`);
-      }
-      hooks.onWorkspaceDeleted(trimmed);
-      await hooks.persist();
+      return mutate(async (checkpoint) => {
+        const trimmed = id.trim();
+        if (!workspaces.delete(trimmed)) {
+          throw new HttpError(404, 'WORKSPACE_NOT_FOUND', `no workspace '${trimmed}'`);
+        }
+        const updated = hooks.onWorkspaceDeleted(trimmed);
+        await checkpoint();
+        if (Array.isArray(updated) && updated.length > 0) hooks.onPanesChanged?.(updated);
+      });
     },
   };
 }

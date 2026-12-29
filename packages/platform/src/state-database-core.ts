@@ -255,16 +255,28 @@ export function openStateDatabaseCore(
     (opts.driver ?? defaults.driver).open(connectionPath, readonly ? { readonly: true } : undefined);
 
   if (!readonly) {
-    applyStateDatabasePragmas(db, opts.pragmas, { lenient: opts.lenientPragmas === true });
-    applyStateSchema(db, opts.schemaSql, opts.steps);
-    if (opts.optimize === true) {
-      try {
-        db.exec('PRAGMA optimize;');
-      } catch {
-        // Statistics refresh is best-effort.
+    try {
+      applyStateDatabasePragmas(db, opts.pragmas, { lenient: opts.lenientPragmas === true });
+      applyStateSchema(db, opts.schemaSql, opts.steps);
+      if (opts.optimize === true) {
+        try {
+          db.exec('PRAGMA optimize;');
+        } catch {
+          // Statistics refresh is best-effort.
+        }
       }
+      if (realPath) secureStateDatabasePermissionsSync(connectionPath, fs, fileMode);
+    } catch (error) {
+      if (!owned) throw error;
+      try {
+        db.close();
+      } catch (closeError) {
+        throw new AggregateError([error, closeError], 'state database initialization and cleanup failed', {
+          cause: error,
+        });
+      }
+      throw error;
     }
-    if (realPath) secureStateDatabasePermissionsSync(connectionPath, fs, fileMode);
   }
 
   let closed = false;
@@ -280,13 +292,24 @@ export function openStateDatabaseCore(
     if (closed) return false;
     closed = true;
     if (!owned) return false;
+    const failures: unknown[] = [];
+    const attempt = (cleanup: () => void): void => {
+      try {
+        cleanup();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    // A failed checkpoint must not strand the connection or its permission
+    // cleanup. Mark first so repeated close calls cannot run partial work again.
     if (!readonly && dbPath !== null && checkpointOnClose) {
-      checkpointStateDatabase(db, 'TRUNCATE');
+      attempt(() => checkpointStateDatabase(db, 'TRUNCATE'));
     }
-    try {
-      db.close();
-    } finally {
-      if (!readonly && dbPath !== null) secureSync();
+    attempt(() => db.close());
+    if (!readonly && dbPath !== null) attempt(secureSync);
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, 'state database close failed', { cause: failures[0] });
     }
     return true;
   };

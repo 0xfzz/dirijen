@@ -68,6 +68,7 @@ export async function* runExec(ctx: AdapterCtx, opts: ExecOptions): AsyncIterabl
   if (opts.stdinPayload !== undefined) child.write(opts.stdinPayload);
   if (!opts.keepStdinOpen) child.end();
 
+  let streamFailure: unknown;
   try {
     for await (const line of ctx.lines(child.stdout)) {
       opts.signal?.throwIfAborted();
@@ -82,15 +83,24 @@ export async function* runExec(ctx: AdapterCtx, opts: ExecOptions): AsyncIterabl
         yield event;
       }
     }
+  } catch (error) {
+    streamFailure = error;
   } finally {
     exited = true;
     await child.stop();
     void stderrDone;
   }
 
+  if (streamFailure !== undefined && child.exitError === undefined) throw streamFailure;
   const code = await child.exited;
   if (!sawTurnEnd) {
-    if (code !== 0) {
+    if (child.exitError !== undefined) {
+      yield {
+        type: 'error',
+        message: `${command} failed to start: ${child.exitError.message}`,
+        code: child.exitError.code ?? 'SPAWN_ERROR',
+      };
+    } else if (code !== 0) {
       yield { type: 'error', message: `${command} exited with ${code}`, code: 'EXIT_NONZERO' };
     }
     yield { type: 'turn.completed', stopReason: exitStopReason(code) };

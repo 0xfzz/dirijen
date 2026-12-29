@@ -26,12 +26,14 @@
  * any other model that hits the parallel-worker TlaError is retried once with
  * one worker. Set DIRIJEN_FORMAL_JOBS to override model concurrency.
  * Node 26 must be on PATH for the `tla` binary's shebang.
+ * Optional arguments are literal repo files/directories; unknown selections fail.
  */
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectFormalModels } from './lib/formal-model-selection.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TLA_BIN = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tla.cmd' : 'tla');
@@ -73,7 +75,7 @@ const resolveConcurrency = (): number => {
   return Math.max(1, Math.min(2, Math.floor(availableParallelism() / 4)));
 };
 
-const models = await listModels();
+const models = selectFormalModels(await listModels(), process.argv.slice(2), ROOT);
 if (models.length === 0) {
   console.error('formal: no packages/*/formal/*.tla.ts or plugins/*/formal/*.tla.ts models found');
   process.exit(1);
@@ -89,6 +91,8 @@ const SINGLE_WORKER_SUFFIXES = [
   join('runtime', 'formal', 'recovery.tla.ts'),
   join('runtime', 'formal', 'transcript.tla.ts'),
   join('web', 'formal', 'sse-coalescer.tla.ts'),
+  // Promise-backed cache/permission state duplicates across TLC workers.
+  join('web-sdk', 'formal', 'plugin-storage-cache.tla.ts'),
 ];
 
 const unitRoot = await mkdtemp(join(tmpdir(), 'dirijen-tla-units-'));

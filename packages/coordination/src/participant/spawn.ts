@@ -1,7 +1,8 @@
+import { errorMessage } from '@dirijen/protocol';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
 import { buildAgentEnv, sanitizeChildEnv } from '../env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
-import { isActiveWorkerSlot, isTerminalParticipantState } from '../participant-fsm.ts';
+import { isActiveWorkerSlot, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
 import type { CoordCaps, LeaseClaims, Participant, SpawnParticipantInput, WorkspaceLease } from '../types.ts';
 import {
   ALL_COORD_SCOPES,
@@ -34,6 +35,7 @@ export interface SpawnDeps {
   readonly assertWithinRunBudgets: Ops['assertWithinRunBudgets'];
   readonly uniqueNameInRoot: Ops['uniqueNameInRoot'];
   readonly dispatchTurnAsync: Ops['dispatchTurnAsync'];
+  readonly markFailed: ParticipantServiceOptions['watch']['markFailed'];
 }
 
 export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
@@ -55,6 +57,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
     assertWithinRunBudgets,
     uniqueNameInRoot,
     dispatchTurnAsync,
+    markFailed,
   } = deps;
   return async (input: SpawnParticipantInput, callerClaims?: LeaseClaims) => {
     if (callerClaims !== undefined && callerClaims.kind !== 'coordinator') {
@@ -193,6 +196,16 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       }
     }
 
+    // A plugin may rewrite the brief's wording; it cannot change who the child is or what it may do.
+    let dispatchBrief = brief;
+    if (!deferPrompt && hooks?.beforeDispatch !== undefined) {
+      const decision = await hooks.beforeDispatch({ input, brief });
+      if (decision?.cancel === true) {
+        throw new CoordError('UNAUTHORISED', decision.reason ?? 'dispatch cancelled by hook');
+      }
+      if (decision?.brief !== undefined && decision.brief.trim() !== '') dispatchBrief = decision.brief;
+    }
+
     const participantId = newParticipantId();
     const effort = input.effort ?? resolved.effort;
     const permissionMode = input.permissionMode ?? resolved.permissionMode;
@@ -200,6 +213,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
     let workspaceLease: WorkspaceLease | undefined;
     let issuedLeaseToken: string | undefined;
     let createdSessionId: string | null = null;
+    let persistedParticipant: Participant | null = null;
 
     try {
       if (input.workspaceMode === 'isolated' || input.workspaceMode === 'readonly') {
@@ -328,7 +342,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
         };
         store.putParticipant(participant, idempotencyKey);
         const envelope = !deferPrompt
-          ? buildDispatchEnvelope(participant, brief, childCaps.maxCostTier)
+          ? buildDispatchEnvelope(participant, dispatchBrief, childCaps.maxCostTier)
           : undefined;
         if (shouldQueue && envelope !== undefined) {
           store.setQueuedBrief(participant.id, { brief: envelope, timeoutMs: childCaps.turnTimeoutMs });
@@ -344,6 +358,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       }
 
       const { participant, shouldQueue, envelope } = commitOutcome;
+      persistedParticipant = participant;
       if (createdSessionId !== null && issuedLeaseToken !== undefined) {
         sessionTokenCache.set(createdSessionId, { token: issuedLeaseToken, participant });
       }
@@ -384,6 +399,49 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
 
       return participant;
     } catch (error) {
+      if (persistedParticipant !== null) {
+        const participant = persistedParticipant;
+        const message = errorMessage(error);
+        if (createdSessionId !== null) sessionTokenCache.delete(createdSessionId);
+        try {
+          store.setQueuedBrief(participant.id, null);
+        } catch {
+          // Preserve the original spawn failure; the terminal state below remains authoritative.
+        }
+        try {
+          await markFailed(participant.id, message, 'spawn_post_commit');
+        } catch {
+          // A journal or secondary settlement side effect may be the original failure.
+        }
+        const current = store.getParticipant(participant.id);
+        if (current !== null && !isTerminalParticipantState(current.state)) {
+          transitionParticipant(
+            store,
+            participant.id,
+            'failed',
+            () => ({ error: message, updatedAt: now() }),
+            { skipIfTerminal: true },
+          );
+        }
+        if (issuedLeaseToken !== undefined) {
+          try {
+            await authority.revoke(participantId);
+          } catch {
+            // The persisted terminal participant and retained evidence take precedence over cleanup.
+          }
+        }
+        if (createdSessionId !== null && dirijen) {
+          try {
+            await dirijen.sessions.interrupt(createdSessionId);
+          } catch {
+            // Keep the session record: the participant may fail before its first turn starts.
+          }
+        }
+        // The participant is already durable. Retain its session and workspace so operators can
+        // inspect or recover the failed spawn; deleting either would make the persisted receipt lie.
+        throw error;
+      }
+
       await cleanupCreatedSession(createdSessionId);
       if (issuedLeaseToken !== undefined) {
         try {

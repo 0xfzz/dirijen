@@ -155,11 +155,12 @@ export const workspaceRoutes: WireModule = {
         const allSessions = await dirijen.sessions.list();
         const wsSessions = allSessions
           .filter((s) => wsSessionIds.has(s.id))
-          .sort((a, b) => b.updatedAt - a.updatedAt);
+          .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
         for (const session of wsSessions) {
           const inspected = await inspectGitWorktrees(session.cwd);
-          if (inspected.length > 0 && repoCwd === undefined) {
+          if (inspected.length > 0) {
             repoCwd = inspected[0]?.repoRoot ?? session.cwd;
+            break;
           }
         }
       }

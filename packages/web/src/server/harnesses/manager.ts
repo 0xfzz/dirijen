@@ -11,7 +11,7 @@
 
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { AdapterInstallRequest } from '@dirijen/web-sdk';
-import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
+import { HttpError } from '@dirijen/web-sdk/server';
 import { Cause, Effect, Exit, FiberSet, Scope } from 'effect';
 import { createNodeModuleResolver } from '../module-resolver.ts';
 import { computeIconUrls, readContainedIcon } from './assets.ts';
@@ -20,6 +20,10 @@ import { classifyInstallSource, packageRootOf } from './installer.ts';
 import { entrySourcePath } from './manager/entry.ts';
 import { adapterToggleResponse, toggleResult } from './manager/envelope.ts';
 import { createManagerInstall } from './manager/install.ts';
+import {
+  createHarnessOperationCoordinator,
+  executeSerializedHarnessOperation,
+} from './manager/operations.ts';
 import { createPluginProviderRegistrar } from './manager/plugin-providers.ts';
 import { createManagerProbe } from './manager/probe.ts';
 import { createManagerSettings } from './manager/settings.ts';
@@ -44,6 +48,7 @@ export async function createAdapterHarnessManager(
   options: AdapterHarnessManagerOptions,
 ): Promise<AdapterHarnessManager> {
   const { cwd } = options;
+  const operations = createHarnessOperationCoordinator();
   const fs: FileSystem = options.fs ?? nodeFileSystem;
   const moduleResolver = options.moduleResolver ?? createNodeModuleResolver();
   const now = options.now ?? Date.now;
@@ -97,6 +102,7 @@ export async function createAdapterHarnessManager(
     upsertDiscovered,
     refreshDiscovery,
   } = createManagerState({
+    operations,
     options,
     fs,
     store,
@@ -106,6 +112,7 @@ export async function createAdapterHarnessManager(
   });
 
   const { installDiscovered } = createManagerInstall({
+    operations,
     options,
     fs,
     storage,
@@ -124,6 +131,7 @@ export async function createAdapterHarnessManager(
   const resolveLocal = (request: AdapterInstallRequest): Promise<DiscoveredHarness> =>
     resolveLocalHarness(request, cwd, fs);
   const { preview, probe } = createManagerProbe({
+    operations,
     options,
     entryFor,
     adapters,
@@ -132,6 +140,7 @@ export async function createAdapterHarnessManager(
     resolveLocal,
   });
   const { updateSettings } = createManagerSettings({
+    operations,
     options,
     entryFor,
     persist,
@@ -155,6 +164,7 @@ export async function createAdapterHarnessManager(
     FiberSet.addUnsafe(disposals, fiber);
   };
   const registerPluginProvider = createPluginProviderRegistrar({
+    operations,
     entries,
     instantiateAndSwap,
     adapters,
@@ -172,23 +182,26 @@ export async function createAdapterHarnessManager(
 
       // Package installs have no directory under a discovery root; re-resolve them.
       for (const record of store.all()) {
-        if (record.packageSpec === null || entries.has(record.id)) continue;
-        const root = await packageRootOf(record.packageSpec, cwd, fs, moduleResolver);
-        if (root === null) {
-          log('warn', `harness '${record.id}' package is no longer installed`, {
-            packageSpec: record.packageSpec,
-          });
-          continue;
-        }
-        const discovered = await describeHarnessPath(root, 'npm', undefined, fs);
-        if (discovered === null) continue;
-        const entry = await upsertDiscovered(discovered);
-        entry.record = { ...entry.record, ...record };
+        const packageSpec = record.packageSpec;
+        if (packageSpec === null || entries.has(record.id)) continue;
+        await operations.run(record.id, async () => {
+          const root = await packageRootOf(packageSpec, cwd, fs, moduleResolver);
+          if (root === null) {
+            log('warn', `harness '${record.id}' package is no longer installed`, {
+              packageSpec: record.packageSpec,
+            });
+            return;
+          }
+          const discovered = await describeHarnessPath(root, 'npm', undefined, fs);
+          if (discovered === null) return;
+          const entry = await upsertDiscovered(discovered);
+          entry.record = { ...entry.record, ...record };
+        });
       }
 
       for (const entry of entries.values()) {
         if (!entry.record.enabled) continue;
-        await instantiateAndSwap(entry);
+        await operations.run(entry.id, () => instantiateAndSwap(entry));
       }
     },
 
@@ -248,7 +261,7 @@ export async function createAdapterHarnessManager(
 
     async enable(id) {
       entryFor(id);
-      const after = await executeHookedOperation({
+      const after = await executeSerializedHarnessOperation(operations, {
         hooks: options.hooks,
         beforeHook: 'adapter.beforeEnable',
         afterHook: 'adapter.afterEnable',
@@ -268,7 +281,7 @@ export async function createAdapterHarnessManager(
 
     async disable(id, disableOpts = {}) {
       entryFor(id);
-      const after = await executeHookedOperation({
+      const after = await executeSerializedHarnessOperation(operations, {
         hooks: options.hooks,
         beforeHook: 'adapter.beforeDisable',
         afterHook: 'adapter.afterDisable',
@@ -288,7 +301,7 @@ export async function createAdapterHarnessManager(
 
     async reload(id) {
       entryFor(id);
-      const after = await executeHookedOperation({
+      const after = await executeSerializedHarnessOperation(operations, {
         hooks: options.hooks,
         beforeHook: 'adapter.beforeReload',
         afterHook: 'adapter.afterReload',
@@ -335,7 +348,7 @@ export async function createAdapterHarnessManager(
       if (target.source === 'builtin') {
         throw new HttpError(400, 'INVALID_BODY', 'a builtin harness cannot be uninstalled');
       }
-      const after = await executeHookedOperation({
+      const after = await executeSerializedHarnessOperation(operations, {
         hooks: options.hooks,
         beforeHook: 'adapter.beforeUninstall',
         afterHook: 'adapter.afterUninstall',
@@ -367,8 +380,10 @@ export async function createAdapterHarnessManager(
       await Effect.runPromise(FiberSet.awaitEmpty(disposals));
       for (const entry of entries.values()) {
         if (entry.adapter === null) continue;
-        await adapters.unregister(entry.id, { force: true }).catch(() => false);
-        entry.adapter = null;
+        await operations.run(entry.id, async () => {
+          await adapters.unregister(entry.id, { force: true }).catch(() => false);
+          entry.adapter = null;
+        });
       }
       await Effect.runPromise(Scope.close(managerScope, Exit.void));
     },

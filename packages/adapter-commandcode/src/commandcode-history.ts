@@ -14,6 +14,7 @@ import {
   normalizeToolHistoryBlock,
   obj,
   pageNewestFirst,
+  releaseEvictedToolCalls,
   str,
 } from '@dirijen/harness-kit';
 import { normalizeTranscriptUserText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
@@ -131,128 +132,151 @@ function contentParts(content: unknown): unknown[] {
   return [];
 }
 
-function foldCommandCodeEntries(entries: EntryRecord[], sessionId: string): Message[] {
-  const messages: Message[] = [];
-  const toolBlocks = new Map<string, ToolBlock>();
+interface CommandCodeFoldState {
+  sessionId: string;
+  toolBlocks: Map<string, ToolBlock>;
+}
 
-  for (const entry of activeEntries(entries)) {
-    if (entry.record['type'] !== 'message') continue;
-    const message = entry.record['message'];
-    if (!isRecord(message)) continue;
-    const role = str(message['role']);
-    if (!role) continue;
-    const at = timestampMs(entry.record);
-    const entryIndex = entry.lineIndex;
+function commandCodeMediaBlock(part: Record<string, unknown>, isImage: boolean): Block {
+  const placeholder = sanitizeTranscriptMedia(part);
+  return {
+    type: 'text',
+    text: typeof placeholder === 'string' ? placeholder : isImage ? '[image]' : '[document]',
+  };
+}
 
-    if (role === 'user') {
-      const blocks: Block[] = [];
-      for (const part of contentParts(message['content'])) {
-        if (typeof part === 'string') {
-          const normalized = normalizeTranscriptUserText(part);
-          if (normalized !== undefined) blocks.push({ type: 'text', text: normalized });
-          continue;
-        }
-        if (!isRecord(part)) continue;
-        if (part['type'] === 'text') {
-          const said = str(part['text']);
-          const normalized = said === undefined ? undefined : normalizeTranscriptUserText(said);
-          if (normalized !== undefined) blocks.push({ type: 'text', text: normalized });
-        } else if (part['type'] === 'image' || part['type'] === 'document' || part['type'] === 'file') {
-          const placeholder = sanitizeTranscriptMedia(part);
-          blocks.push({
-            type: 'text',
-            text:
-              typeof placeholder === 'string'
-                ? placeholder
-                : part['type'] === 'image'
-                  ? '[image]'
-                  : '[document]',
-          });
-        } else if (part['type'] === 'tool-result') {
-          attachToolResult(part, toolBlocks);
-        }
-      }
-      if (blocks.length === 0) continue;
-      messages.push({
-        id: `native_${entryIndex}`,
-        sessionId,
-        seq: entryIndex,
-        at,
-        role: 'user',
-        blocks,
-      });
-      continue;
-    }
-
-    if (role === 'tool') {
-      for (const part of contentParts(message['content'])) {
-        if (isRecord(part) && part['type'] === 'tool-result') attachToolResult(part, toolBlocks);
-      }
-      continue;
-    }
-
-    if (role !== 'assistant') continue;
-    const blocks: Block[] = [];
-    for (const part of contentParts(message['content'])) {
-      if (typeof part === 'string') {
-        const normalized = normalizeCommandCodeAssistantText(part);
-        if (normalized !== '') blocks.push({ type: 'text', text: normalized });
-        continue;
-      }
-      if (!isRecord(part)) continue;
-      const partType = str(part['type']);
-      if (partType === 'text') {
-        const said = str(part['text']);
-        if (said !== undefined) {
-          const normalized = normalizeCommandCodeAssistantText(said);
-          if (normalized !== '') blocks.push({ type: 'text', text: normalized });
-        }
-      } else if (partType === 'reasoning' || partType === 'thinking') {
-        const thought = str(part['text']) ?? str(part['thinking']);
-        if (thought !== undefined) {
-          const normalized = normalizeCommandCodeAssistantText(thought);
-          if (normalized !== '') blocks.push({ type: 'thinking', text: normalized });
-        }
-      } else if (partType === 'tool-call') {
-        const id = str(part['toolCallId']) ?? str(part['id']);
-        if (!id) continue;
-        const name = str(part['toolName']) ?? str(part['name']) ?? 'tool';
-        const input = sanitizeTranscriptMedia(part['input'] ?? part['arguments']);
-        const toolBlock: ToolBlock = {
-          type: 'tool_call',
-          id,
-          name,
-          ...(input === undefined ? {} : { input }),
-          status: 'in_progress',
-          ...(isInternalCommandCodeTool(name) ? { briefHidden: true } : {}),
-        };
-        normalizeToolHistoryBlock(toolBlock, commandCodeTools);
-        toolBlocks.set(id, toolBlock);
-        blocks.push(toolBlock);
-      } else if (partType === 'tool-result') {
-        attachToolResult(part, toolBlocks);
-      } else if (partType === 'image' || partType === 'document' || partType === 'file') {
-        const placeholder = sanitizeTranscriptMedia(part);
-        blocks.push({
-          type: 'text',
-          text:
-            typeof placeholder === 'string' ? placeholder : partType === 'image' ? '[image]' : '[document]',
-        });
-      }
-    }
-    if (blocks.length === 0) continue;
-    const model = str(entry.record['model']) ?? str(message['model']);
-    messages.push({
-      id: `native_${entryIndex}`,
-      sessionId,
-      seq: entryIndex,
-      at,
-      role: 'assistant',
-      blocks,
-      ...(model === undefined ? {} : { model }),
-    });
+function foldCommandCodeUserPart(part: unknown, toolBlocks: Map<string, ToolBlock>): Block | undefined {
+  if (typeof part === 'string') {
+    const normalized = normalizeTranscriptUserText(part);
+    return normalized === undefined ? undefined : { type: 'text', text: normalized };
   }
+  if (!isRecord(part)) return undefined;
+  if (part['type'] === 'text') {
+    const said = str(part['text']);
+    const normalized = said === undefined ? undefined : normalizeTranscriptUserText(said);
+    return normalized === undefined ? undefined : { type: 'text', text: normalized };
+  }
+  if (part['type'] === 'image' || part['type'] === 'document' || part['type'] === 'file') {
+    return commandCodeMediaBlock(part, part['type'] === 'image');
+  }
+  if (part['type'] === 'tool-result') attachToolResult(part, toolBlocks);
+  return undefined;
+}
 
+function foldCommandCodeUser(
+  entry: EntryRecord,
+  message: Record<string, unknown>,
+  state: CommandCodeFoldState,
+): Message | undefined {
+  const blocks = contentParts(message['content'])
+    .map((part) => foldCommandCodeUserPart(part, state.toolBlocks))
+    .filter((block): block is Block => block !== undefined);
+  if (blocks.length === 0) return undefined;
+  return {
+    id: `native_${entry.lineIndex}`,
+    sessionId: state.sessionId,
+    seq: entry.lineIndex,
+    at: timestampMs(entry.record),
+    role: 'user',
+    blocks,
+  };
+}
+
+function foldCommandCodeAssistantToolCall(
+  part: Record<string, unknown>,
+  toolBlocks: Map<string, ToolBlock>,
+): ToolBlock | undefined {
+  const id = str(part['toolCallId']) ?? str(part['id']);
+  if (!id) return undefined;
+  const name = str(part['toolName']) ?? str(part['name']) ?? 'tool';
+  const input = sanitizeTranscriptMedia(part['input'] ?? part['arguments']);
+  const toolBlock: ToolBlock = {
+    type: 'tool_call',
+    id,
+    name,
+    ...(input === undefined ? {} : { input }),
+    status: 'in_progress',
+    ...(isInternalCommandCodeTool(name) ? { briefHidden: true } : {}),
+  };
+  normalizeToolHistoryBlock(toolBlock, commandCodeTools);
+  toolBlocks.set(id, toolBlock);
+  return toolBlock;
+}
+
+function foldCommandCodeAssistantPart(part: unknown, toolBlocks: Map<string, ToolBlock>): Block | undefined {
+  if (typeof part === 'string') {
+    const normalized = normalizeCommandCodeAssistantText(part);
+    return normalized === '' ? undefined : { type: 'text', text: normalized };
+  }
+  if (!isRecord(part)) return undefined;
+  const partType = str(part['type']);
+  if (partType === 'text' || partType === 'reasoning' || partType === 'thinking') {
+    const raw = partType === 'text' ? str(part['text']) : (str(part['text']) ?? str(part['thinking']));
+    if (raw === undefined) return undefined;
+    const normalized = normalizeCommandCodeAssistantText(raw);
+    if (normalized === '') return undefined;
+    return { type: partType === 'text' ? 'text' : 'thinking', text: normalized };
+  }
+  if (partType === 'tool-call') return foldCommandCodeAssistantToolCall(part, toolBlocks);
+  if (partType === 'tool-result') {
+    attachToolResult(part, toolBlocks);
+    return undefined;
+  }
+  if (partType === 'image' || partType === 'document' || partType === 'file') {
+    return commandCodeMediaBlock(part, partType === 'image');
+  }
+  return undefined;
+}
+
+function foldCommandCodeAssistant(
+  entry: EntryRecord,
+  message: Record<string, unknown>,
+  state: CommandCodeFoldState,
+): Message | undefined {
+  const blocks = contentParts(message['content'])
+    .map((part) => foldCommandCodeAssistantPart(part, state.toolBlocks))
+    .filter((block): block is Block => block !== undefined);
+  if (blocks.length === 0) return undefined;
+  const model = str(entry.record['model']) ?? str(message['model']);
+  return {
+    id: `native_${entry.lineIndex}`,
+    sessionId: state.sessionId,
+    seq: entry.lineIndex,
+    at: timestampMs(entry.record),
+    role: 'assistant',
+    blocks,
+    ...(model === undefined ? {} : { model }),
+  };
+}
+
+function foldCommandCodeEntry(entry: EntryRecord, state: CommandCodeFoldState): Message | undefined {
+  if (entry.record['type'] !== 'message' || !isRecord(entry.record['message'])) return undefined;
+  const message = entry.record['message'];
+  const role = str(message['role']);
+  if (role === 'user') return foldCommandCodeUser(entry, message, state);
+  if (role === 'assistant') return foldCommandCodeAssistant(entry, message, state);
+  if (role !== 'tool') return undefined;
+  for (const part of contentParts(message['content'])) {
+    if (isRecord(part) && part['type'] === 'tool-result') attachToolResult(part, state.toolBlocks);
+  }
+  return undefined;
+}
+
+function createCommandCodeEntryFold(
+  sessionId: string,
+  toolBlocks = new Map<string, ToolBlock>(),
+): (entry: EntryRecord) => Message | undefined {
+  const state: CommandCodeFoldState = { sessionId, toolBlocks };
+  return (entry) => foldCommandCodeEntry(entry, state);
+}
+
+function foldCommandCodeEntries(entries: EntryRecord[], sessionId: string): Message[] {
+  const foldEntry = createCommandCodeEntryFold(sessionId);
+  const messages: Message[] = [];
+  for (const entry of activeEntries(entries)) {
+    const message = foldEntry(entry);
+    if (message) messages.push(message);
+  }
   return messages.sort((a, b) => a.seq - b.seq);
 }
 
@@ -274,29 +298,120 @@ export function foldCommandCodeTranscript(text: string, sessionId: string): Mess
   return foldCommandCodeEntries(entries, sessionId);
 }
 
-async function foldCommandCodeTranscriptStream(
+interface CommandCodeBranchNode {
+  id?: string;
+  parentId?: string;
+  type?: string;
+  lineIndex: number;
+}
+
+type CommandCodeParsedLine =
+  | { kind: 'skip' }
+  | { kind: 'header' }
+  | { kind: 'invalid-header' }
+  | { kind: 'entry'; entry: EntryRecord };
+
+function parseCommandCodeLine(raw: string, lineIndex: number, headerSeen: boolean): CommandCodeParsedLine {
+  const line = stripTrailingCr(raw);
+  if (!headerSeen) {
+    if (line.trim() === '') return { kind: 'skip' };
+    return parseCommandCodeSessionHeader(line) ? { kind: 'header' } : { kind: 'invalid-header' };
+  }
+  if (line.trim() === '') return { kind: 'skip' };
+  const record = parseRecord(line);
+  return record ? { kind: 'entry', entry: { lineIndex, record } } : { kind: 'skip' };
+}
+
+interface CommandCodeBranchState {
+  byId: Map<string, CommandCodeBranchNode>;
+  last: CommandCodeBranchNode | undefined;
+}
+
+function traceCommandCodeBranch(state: CommandCodeBranchState): { active: Set<number>; hasMessage: boolean } {
+  const active = new Set<number>();
+  const seen = new Set<string>();
+  let hasMessage = false;
+  let current = state.last;
+  while (current) {
+    const id = current.id;
+    if (!id || seen.has(id)) break;
+    seen.add(id);
+    active.add(current.lineIndex);
+    hasMessage ||= current.type === 'message';
+    current = current.parentId ? state.byId.get(current.parentId) : undefined;
+  }
+  return { active, hasMessage };
+}
+
+/** Return physical line indexes on the active parent chain, or all message lines. */
+async function commandCodeActiveLines(
   lines: AsyncIterable<string>,
-  sessionId: string,
-): Promise<Message[]> {
+): Promise<Set<number> | 'messages' | undefined> {
+  const state: CommandCodeBranchState = { byId: new Map(), last: undefined };
+  let hasParentLinks = false;
   let headerSeen = false;
   let lineIndex = -1;
-  const entries: EntryRecord[] = [];
   for await (const raw of lines) {
     lineIndex += 1;
-    const line = stripTrailingCr(raw);
-    if (!headerSeen) {
-      if (line.trim() === '') continue;
-      if (!parseCommandCodeSessionHeader(line)) return [];
+    const parsed = parseCommandCodeLine(raw, lineIndex, headerSeen);
+    if (parsed.kind === 'invalid-header') return undefined;
+    if (parsed.kind === 'header') {
       headerSeen = true;
       continue;
     }
-    if (line.trim() === '') continue;
-    const record = parseRecord(line);
-    if (!record) continue;
-    entries.push({ lineIndex, record });
+    if (parsed.kind !== 'entry') continue;
+    const { record } = parsed.entry;
+    hasParentLinks ||= record['parentId'] !== undefined && record['parentId'] !== null;
+    const id = str(record['id']);
+    const parentId = str(record['parentId']);
+    const type = str(record['type']);
+    const node: CommandCodeBranchNode = {
+      lineIndex,
+      ...(id ? { id } : {}),
+      ...(parentId === undefined ? {} : { parentId }),
+      ...(type === undefined ? {} : { type }),
+    };
+    if (id) state.byId.set(id, node);
+    state.last = node;
   }
-  if (!headerSeen) return [];
-  return foldCommandCodeEntries(entries, sessionId);
+  if (!headerSeen) return undefined;
+  if (!hasParentLinks) return 'messages';
+
+  const chain = traceCommandCodeBranch(state);
+  return chain.hasMessage ? chain.active : 'messages';
+}
+
+async function readCommandCodeWindow(
+  lines: () => AsyncIterable<string>,
+  sessionId: string,
+  cursor: string | undefined,
+  requestedLimit: number | undefined,
+): Promise<NativeHistoryPage> {
+  const window = pageNewestFirst(cursor, requestedLimit);
+  const activeLines = await commandCodeActiveLines(lines());
+  if (activeLines === undefined) return { messages: [] };
+
+  const toolBlocks = new Map<string, ToolBlock>();
+  const foldEntry = createCommandCodeEntryFold(sessionId, toolBlocks);
+  let headerSeen = false;
+  let lineIndex = -1;
+  for await (const raw of lines()) {
+    lineIndex += 1;
+    const parsed = parseCommandCodeLine(raw, lineIndex, headerSeen);
+    if (parsed.kind === 'invalid-header') return { messages: [] };
+    if (parsed.kind === 'header') {
+      headerSeen = true;
+      continue;
+    }
+    if (parsed.kind !== 'entry') continue;
+    const { entry } = parsed;
+    const { record } = entry;
+    if (activeLines === 'messages' ? record['type'] !== 'message' : !activeLines.has(lineIndex)) continue;
+    const message = foldEntry(entry);
+    if (!message) continue;
+    releaseEvictedToolCalls(window.add(message).released, toolBlocks);
+  }
+  return window.page();
 }
 
 export async function readCommandCodeHistory(
@@ -309,10 +424,5 @@ export async function readCommandCodeHistory(
     ctx,
   });
   if (!path) return { messages: [] };
-  try {
-    const messages = await foldCommandCodeTranscriptStream(ctx.fs.readLines(path), opts.nativeId);
-    return pageNewestFirst(messages, opts.cursor, opts.limit);
-  } catch {
-    return { messages: [] };
-  }
+  return readCommandCodeWindow(() => ctx.fs.readLines(path), opts.nativeId, opts.cursor, opts.limit);
 }

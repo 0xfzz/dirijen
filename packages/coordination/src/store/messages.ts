@@ -16,6 +16,10 @@ export type CoordMessagesStore = Pick<
   | 'markMessagesDelivered'
   | 'answerQuestion'
   | 'expireQuestion'
+  | 'setMessageDelivery'
+  | 'listDeliveries'
+  | 'markDeliveryDelivered'
+  | 'resetSendingDeliveries'
 >;
 
 export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore {
@@ -29,8 +33,8 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
       const result = db
         .prepare(
           `INSERT INTO coord_messages
-            (id, root_id, from_address, to_address, thread_id, reply_to_id, kind, status, body, options_json, answer, meta_json, idempotency_key, created_at, resolved_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, root_id, from_address, to_address, thread_id, reply_to_id, kind, status, body, options_json, answer, meta_json, idempotency_key, created_at, resolved_at, delivery_state, delivery_attempts, next_attempt_at, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           message.id,
@@ -48,6 +52,10 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
           idempotencyKey ?? null,
           message.createdAt,
           message.resolvedAt,
+          message.deliveryState ?? null,
+          message.deliveryAttempts ?? 0,
+          message.nextAttemptAt ?? null,
+          message.deliveredAt ?? null,
         );
       return { ...message, seq: Number(result.lastInsertRowid) };
     },
@@ -151,6 +159,68 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
         )
         .run(resolvedAt, messageId);
       return Number(result.changes) > 0;
+    },
+
+    setMessageDelivery(id, patch) {
+      if (ctx.readonly) return false;
+      const result = db
+        .prepare(
+          `UPDATE coord_messages
+           SET delivery_state = ?,
+               delivery_attempts = COALESCE(?, delivery_attempts),
+               next_attempt_at = CASE WHEN ? THEN ? ELSE next_attempt_at END,
+               delivered_at = CASE WHEN ? THEN ? ELSE delivered_at END
+           WHERE id = ?`,
+        )
+        .run(
+          patch.state,
+          patch.attempts ?? null,
+          patch.nextAttemptAt !== undefined ? 1 : 0,
+          patch.nextAttemptAt ?? null,
+          patch.deliveredAt !== undefined ? 1 : 0,
+          patch.deliveredAt ?? null,
+          id,
+        );
+      return Number(result.changes) > 0;
+    },
+
+    listDeliveries(filter) {
+      if (filter.states.length === 0) return [];
+      const clauses = [`delivery_state IN (${filter.states.map(() => '?').join(', ')})`];
+      const params: unknown[] = [...filter.states];
+      if (filter.to !== undefined) {
+        clauses.push('to_address = ?');
+        params.push(filter.to);
+      }
+      if (filter.dueAt !== undefined) {
+        clauses.push('(next_attempt_at IS NULL OR next_attempt_at <= ?)');
+        params.push(filter.dueAt);
+      }
+      const limit = filter.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
+      const rows = db
+        .prepare(`SELECT * FROM coord_messages WHERE ${clauses.join(' AND ')} ORDER BY seq ASC${limit}`)
+        .all(...params) as unknown[];
+      return rows.map((row) => parseMessage(row));
+    },
+
+    markDeliveryDelivered(ids, deliveredAt) {
+      if (ctx.readonly || ids.length === 0) return 0;
+      const result = db
+        .prepare(
+          `UPDATE coord_messages
+           SET delivery_state = 'delivered', delivered_at = ?, next_attempt_at = NULL
+           WHERE id IN (${ids.map(() => '?').join(', ')}) AND delivery_state IN ('pending', 'sending')`,
+        )
+        .run(deliveredAt, ...ids);
+      return Number(result.changes);
+    },
+
+    resetSendingDeliveries() {
+      if (ctx.readonly) return 0;
+      const result = db
+        .prepare(`UPDATE coord_messages SET delivery_state = 'pending' WHERE delivery_state = 'sending'`)
+        .run();
+      return Number(result.changes);
     },
   };
 }

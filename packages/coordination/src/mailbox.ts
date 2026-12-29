@@ -9,6 +9,7 @@
 
 import { isChannelAddress, newMessageId } from './ids.ts';
 import type { JournalService } from './journal.ts';
+import { assertSameMessagePayload, messagePayloadFingerprint } from './messaging/idempotency.ts';
 import type { CoordStore } from './store.ts';
 import {
   type Address,
@@ -47,6 +48,30 @@ function assertValidBodyText(value: string, label: string, maxBytes = MAX_MESSAG
   }
 }
 
+const ALLOWED_KINDS: readonly string[] = [
+  'instruction',
+  'question',
+  'answer',
+  'progress',
+  'report',
+  'escalation',
+  'notice',
+];
+
+/** Input checks that need no storage; shared with the messaging service so errors keep their precedence. */
+export function assertSendable(input: SendMessageInput, maxBytes = MAX_MESSAGE_BYTES): void {
+  if (!ALLOWED_KINDS.includes(input.kind)) {
+    throw new CoordError('INVALID_STATE', `unknown message kind '${input.kind}'`);
+  }
+  if (typeof input.from !== 'string' || input.from.trim() === '') {
+    throw new CoordError('INVALID_STATE', 'message sender is required');
+  }
+  if (typeof input.to !== 'string' || input.to.trim() === '') {
+    throw new CoordError('INVALID_STATE', 'message recipient is required');
+  }
+  assertValidBodyText(input.body, 'message body', maxBytes);
+}
+
 export function createMailbox(opts: MailboxOptions): MailboxPort {
   const { store, journal, hooks } = opts;
   const now = opts.now ?? (() => Date.now());
@@ -77,25 +102,7 @@ export function createMailbox(opts: MailboxOptions): MailboxPort {
   };
 
   const send = async (input: SendMessageInput): Promise<CoordMessage> => {
-    const allowedKinds: readonly string[] = [
-      'instruction',
-      'question',
-      'answer',
-      'progress',
-      'report',
-      'escalation',
-      'notice',
-    ];
-    if (!allowedKinds.includes(input.kind)) {
-      throw new CoordError('INVALID_STATE', `unknown message kind '${input.kind}'`);
-    }
-    if (typeof input.from !== 'string' || input.from.trim() === '') {
-      throw new CoordError('INVALID_STATE', 'message sender is required');
-    }
-    if (typeof input.to !== 'string' || input.to.trim() === '') {
-      throw new CoordError('INVALID_STATE', 'message recipient is required');
-    }
-    assertBody(input.body, 'message body');
+    assertSendable(input, maxMessageBytes);
 
     if (hooks?.beforeMessage !== undefined) {
       const decision = await hooks.beforeMessage({ input });
@@ -113,11 +120,18 @@ export function createMailbox(opts: MailboxOptions): MailboxPort {
       input.idempotencyKey !== undefined && input.idempotencyKey.trim() !== ''
         ? input.idempotencyKey.trim()
         : undefined;
+    // Validate metadata before SQLite sees it, including first writes with a fresh key.
+    const fingerprintInput = {
+      ...input,
+      ...(rootId !== undefined ? { rootId } : {}),
+    };
+    messagePayloadFingerprint(fingerprintInput);
 
     const inserted = store.transaction(() => {
       if (rootId !== undefined && idempotencyKey !== undefined) {
         const existing = store.getMessageByIdempotencyKey(rootId, idempotencyKey);
         if (existing !== null) {
+          assertSameMessagePayload(existing, fingerprintInput, idempotencyKey);
           return { message: existing, deduplicated: true };
         }
       }
@@ -298,6 +312,7 @@ export function createMailbox(opts: MailboxOptions): MailboxPort {
         ...(input.rootId !== undefined ? { rootId: input.rootId } : {}),
         afterSeq: messageAfter,
         ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
         ...(input.replyToId !== undefined ? { replyToId: input.replyToId } : {}),
         limit: 1,

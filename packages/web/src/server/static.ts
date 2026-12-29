@@ -1,9 +1,9 @@
 /**
  * Static assets for the chat UI.
  *
- * `public/` only, `GET`/`HEAD` only, and the resolved path must stay inside the
- * root. The containment check is a guard, not a convention: the browser chooses
- * the URL, so a `..` segment must be impossible to smuggle through decoding.
+ * `public/` only, `GET`/`HEAD` only. Both the requested path and its canonical
+ * target must stay inside the canonical root: a symlink is allowed only when it
+ * does not escape that root.
  */
 
 import { relative, resolve } from 'node:path';
@@ -117,25 +117,7 @@ export function createStaticFetch(root: string, options: StaticFetchOptions = {}
   const bun = options.bun === undefined ? (globalThis as { Bun?: BunFileGlobal }).Bun : options.bun;
   const hasBunFile = Boolean(bun && typeof bun.file === 'function');
   const cache = new Map<string, CachedAsset>();
-  const siblingCache = new Map<string, FileStat | null>();
   let cachedBytesTotal = 0;
-
-  const getSiblingInfo = async (siblingPath: string, info: FileStat): Promise<FileStat | null> => {
-    const key = `${siblingPath}|${info.size}|${Math.trunc(info.mtimeMs)}`;
-    const hit = siblingCache.get(key);
-    if (hit !== undefined) {
-      siblingCache.delete(key);
-      siblingCache.set(key, hit);
-      return hit;
-    }
-    const result = await fs.stat(siblingPath).catch(() => null);
-    if (siblingCache.size >= 256) {
-      const oldest = siblingCache.keys().next().value;
-      if (oldest !== undefined) siblingCache.delete(oldest);
-    }
-    siblingCache.set(key, result);
-    return result;
-  };
 
   const setCached = (key: string, value: CachedAsset): void => {
     const existing = cache.get(key);
@@ -172,20 +154,42 @@ export function createStaticFetch(root: string, options: StaticFetchOptions = {}
     const target = resolve(base, `.${decoded.startsWith('/') ? decoded : `/${decoded}`}`);
     if (!isPathInside(base, target)) return null;
 
-    let filePath = target;
-    let info: FileStat;
+    // A lexical prefix check cannot contain symlinks. Resolve the configured root
+    // and each file (including compressed siblings) through the injected fs port
+    // before any metadata/cache/read decision. This also allows safe, in-root links.
+    let canonicalBase: string;
     try {
-      info = await fs.stat(filePath);
-      if (info.isDirectory()) {
-        filePath = resolve(filePath, 'index.html');
-        info = await fs.stat(filePath);
-      }
+      canonicalBase = await fs.realpath(base);
     } catch {
       return null;
     }
+    const containedFileInfo = async (
+      candidate: string,
+    ): Promise<{ filePath: string; info: FileStat } | null> => {
+      try {
+        const filePath = await fs.realpath(candidate);
+        if (!isPathInside(canonicalBase, filePath)) return null;
+        return { filePath, info: await fs.stat(filePath) };
+      } catch {
+        return null;
+      }
+    };
+
+    const located = await containedFileInfo(target);
+    if (!located) return null;
+    let { filePath, info } = located;
+    if (info.isDirectory()) {
+      const index = await containedFileInfo(resolve(filePath, 'index.html'));
+      if (!index) return null;
+      filePath = index.filePath;
+      info = index.info;
+    }
+    // In particular, never open a FIFO or device merely because its metadata
+    // happened to match a cached file.
+    if (!info.isFile()) return null;
 
     const mime = assetMimeTypeFor(filePath);
-    const canonicalRelPath = `/${relative(base, filePath).replaceAll('\\', '/')}`;
+    const canonicalRelPath = `/${relative(canonicalBase, filePath).replaceAll('\\', '/')}`;
     const versioned = new URL(req.url, 'http://localhost').searchParams.has('v');
     const cacheControl = cacheControlFor(canonicalRelPath, versioned);
     const compressible = isCompressibleMime(mime);
@@ -200,7 +204,8 @@ export function createStaticFetch(root: string, options: StaticFetchOptions = {}
     // multi-MB bodies on the request path).
     const preferred = negotiateEncoding(req, mime, info.size);
     const siblingPath = preferred === 'identity' ? null : `${filePath}${PRECOMPRESSED_SUFFIX[preferred]}`;
-    const siblingInfo = siblingPath === null ? null : await getSiblingInfo(siblingPath, info);
+    const siblingFile = siblingPath === null ? null : await containedFileInfo(siblingPath);
+    const siblingInfo = siblingFile?.info ?? null;
     const hasSibling = siblingInfo?.isFile() === true;
     const encoding: AcceptedEncoding =
       preferred === 'identity' || (!hasSibling && info.size > CACHE_MAX_ASSET_BYTES) ? 'identity' : preferred;
@@ -218,7 +223,7 @@ export function createStaticFetch(root: string, options: StaticFetchOptions = {}
       });
     }
 
-    if (hasSibling && siblingPath !== null && siblingInfo !== null) {
+    if (hasSibling && siblingFile !== null && siblingInfo !== null) {
       const headers: Record<string, string> = {
         ...SECURITY_RESPONSE_HEADERS,
         'content-type': mime,
@@ -230,10 +235,10 @@ export function createStaticFetch(root: string, options: StaticFetchOptions = {}
       };
       if (req.method === 'HEAD') return new Response(null, { status: 200, headers });
       if (hasBunFile && bun) {
-        return new Response(bun.file(siblingPath), { status: 200, headers });
+        return new Response(bun.file(siblingFile.filePath), { status: 200, headers });
       }
       try {
-        const data = await fs.readFile(siblingPath);
+        const data = await fs.readFile(siblingFile.filePath);
         return new Response(bodyBytes(data), { status: 200, headers });
       } catch {
         return null;

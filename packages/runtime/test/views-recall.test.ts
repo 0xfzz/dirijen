@@ -301,7 +301,9 @@ test('tokenizer/truncation/emitDict match deterministic reference behavior', () 
   assert.match(dict, /a:\n\s+nested: true/);
   assert.match(dict, /text: \|\n\s+a\n\s+b/);
   assert.throws(() => compileSafePattern('(a+)+'), /unsafe nested quantifiers/);
-  assert.throws(() => compileSafePattern('['), /invalid search pattern/);
+  const literalFallback = compileSafePattern('[');
+  assert.equal(literalFallback.test('literal [ bracket'), true);
+  assert.equal(literalFallback.test('literal bracket'), false);
   assert.equal(pointerRef('s', 3, 3), 's:L3');
   assert.equal(pointerRef('s', 3, 5), 's:L3-L5');
 });

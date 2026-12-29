@@ -223,3 +223,57 @@ test('openStateDatabase lenient pragmas tolerate custom drivers and async permis
     '/workspace/dirijen.db-shm:600',
   ]);
 });
+
+test('state database close continues after a refused checkpoint and remains idempotent', () => {
+  const events: string[] = [];
+  const db = makeFakeDb(events);
+  const closeError = new Error('close failed');
+  const handle = openStateDatabase({
+    path: '/workspace/state/dirijen.db',
+    driver: {
+      open: () => ({
+        ...db,
+        exec: (sql) => {
+          if (sql.includes('wal_checkpoint')) {
+            events.push('checkpoint-refused');
+            throw new Error('checkpoint refused');
+          }
+        },
+        close: () => {
+          events.push('close');
+          throw closeError;
+        },
+      }),
+    },
+    fs: makeFakeFs(new Set()),
+  });
+  // checkpointStateDatabase is best-effort by public contract and returns false
+  // rather than throwing. The real close failure must still reach the caller.
+  assert.throws(
+    () => handle.close(),
+    (error: unknown) => error === closeError,
+  );
+  assert.equal(events.filter((event) => event === 'close').length, 1);
+  assert.equal(events.filter((event) => event === 'checkpoint-refused').length, 1);
+  handle.close();
+  assert.equal(events.filter((event) => event === 'close').length, 1);
+});
+
+test('owned database failures close the handle and preserve the original failure', () => {
+  const events: string[] = [];
+  const db = makeFakeDb(events);
+  const driver: SqlDriver = {
+    open: () => ({
+      ...db,
+      exec: (sql) => {
+        events.push(`exec:${sql}`);
+        if (sql.startsWith('PRAGMA foreign_keys')) throw new Error('pragma rejected');
+      },
+    }),
+  };
+  assert.throws(
+    () => openStateDatabase({ path: '/workspace/state/dirijen.db', driver, fs: makeFakeFs(new Set()) }),
+    /pragma rejected/,
+  );
+  assert.equal(events.filter((event) => event === 'close').length, 1);
+});

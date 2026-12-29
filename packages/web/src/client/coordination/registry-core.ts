@@ -155,6 +155,7 @@ export type CoordinationEventCategory =
   | 'state'
   | 'recipes';
 
+import { COORDINATOR_SEAT_FORMATTERS } from './detached/seat-formatters.ts';
 import { numberField, textField, titleCaseRecipe } from './lifecycle/recipe-event-labels.ts';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
 
@@ -399,6 +400,7 @@ export const COORD_JOURNAL_FORMATTERS = [
     summary: (ctx) => textField(ctx.data, 'updatedBy'),
     tone: 'neutral',
   },
+  ...COORDINATOR_SEAT_FORMATTERS,
 ] as const satisfies readonly CoordinationEventFormatterCore[];
 
 export type CoordinationJournalFormatterId = (typeof COORD_JOURNAL_FORMATTERS)[number]['id'];

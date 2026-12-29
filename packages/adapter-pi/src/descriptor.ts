@@ -46,6 +46,7 @@ export const PI_DESCRIPTOR = {
   },
   timeouts: {
     versionProbeMs: 5_000,
+    setupRequestMs: 10_000,
     rpcGracefulExitMs: 500,
   },
   limits: {

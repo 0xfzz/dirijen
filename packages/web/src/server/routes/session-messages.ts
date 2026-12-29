@@ -2,10 +2,24 @@
  * Session prompt execution, message/history/export projection, drafts, and prompt history routes.
  */
 
-import type { Dirijen, PromptOpts, Turn } from '@dirijen/protocol';
+import { type Dirijen, errorMessage, type PromptOpts, type Turn } from '@dirijen/protocol';
 import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
 import { HttpError } from '../http.ts';
-import { parseJsonBody, parseOptionalIntQuery, parseQuery, type WireModule } from '../router.ts';
+import {
+  createMemoryPromptRequestStore,
+  createPromptRequestCoordinator,
+  fingerprintPromptRequest,
+  type PromptAcceptedResponse,
+  PromptRequestConflictError,
+  PromptRequestOwnershipError,
+} from '../prompt-requests.ts';
+import {
+  parseJsonBody,
+  parseOptionalIntQuery,
+  parseQuery,
+  type WireModule,
+  type WireServices,
+} from '../router.ts';
 import { toMarkdown } from '../transcript-markdown.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 import { bindSubmittedPromptSeq, prepareInboundPromptContext } from './prompt-context.ts';
@@ -71,10 +85,36 @@ const nextQueuedGrantKey = (() => {
   };
 })();
 
+function reportAcceptedPromptFailure(
+  services: WireServices,
+  sessionId: string,
+  stage: string,
+  error: unknown,
+): void {
+  services.logBuffer.push({
+    level: 'error',
+    source: 'web',
+    message: `accepted prompt ${stage} failed`,
+    data: { sessionId, error: errorMessage(error) },
+  });
+}
+
+function throwPromptRequestHttpError(error: unknown): never {
+  if (error instanceof PromptRequestConflictError) {
+    throw new HttpError(409, 'CONFLICT', error.message);
+  }
+  if (error instanceof PromptRequestOwnershipError) {
+    throw new HttpError(409, 'INVALID_STATE', error.message);
+  }
+  throw error;
+}
+
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
   register(app, services) {
     const { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination, pluginManager } = services;
+    const promptRequests =
+      services.promptRequests ?? createPromptRequestCoordinator(createMemoryPromptRequestStore());
     app.post('/api/sessions/:id/prompt', async (c) => {
       const id = c.req.param('id');
       const body = await parseJsonBody(c, promptSchema);
@@ -95,125 +135,160 @@ export const sessionMessageRoutes: WireModule = {
         );
       }
 
-      const before = await dirijen.sessions.get(id);
       const clientRequestId = body.clientRequestId?.trim() ? body.clientRequestId.trim() : undefined;
-      const { coreAttachments, displayAttachments } =
-        attachmentInputs.length > 0
-          ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
-          : { coreAttachments: [], displayAttachments: [] };
-      const syntheticAttachmentText = rawText.trim() === '' && coreAttachments.length > 0;
-      let promptText = syntheticAttachmentText ? 'See attached.' : rawText;
-      const beforePrompt = await runBeforeHook(
-        hooks,
-        'session.beforePrompt',
-        { sessionId: id, text: promptText },
-        { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
-      );
-      promptText = beforePrompt.text;
+      const executePrompt = async (): Promise<PromptAcceptedResponse> => {
+        const before = await dirijen.sessions.get(id);
+        const { coreAttachments, displayAttachments } =
+          attachmentInputs.length > 0
+            ? await clientState.attachments.resolvePromptInputs(attachmentInputs)
+            : { coreAttachments: [], displayAttachments: [] };
+        const syntheticAttachmentText = rawText.trim() === '' && coreAttachments.length > 0;
+        let promptText = syntheticAttachmentText ? 'See attached.' : rawText;
+        const beforePrompt = await runBeforeHook(
+          hooks,
+          'session.beforePrompt',
+          { sessionId: id, text: promptText },
+          { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
+        );
+        promptText = beforePrompt.text;
 
-      const queueForBusy = body.onBusy === 'queue' && before.state === 'working';
-      const pluginGrantPlacement = queueForBusy
-        ? {
-            kind: 'queue' as const,
-            requestId: clientRequestId ?? nextQueuedGrantKey(id),
+        const queueForBusy = body.onBusy === 'queue' && before.state === 'working';
+        const pluginGrantPlacement = queueForBusy
+          ? {
+              kind: 'queue' as const,
+              requestId: clientRequestId ?? nextQueuedGrantKey(id),
+            }
+          : body.onBusy === 'steer' && before.state === 'working'
+            ? { kind: 'merge' as const }
+            : { kind: 'stage' as const };
+
+        const prepared = await prepareInboundPromptContext({
+          dirijen,
+          clientState,
+          session: before,
+          text: promptText,
+          initialSyntheticText: syntheticAttachmentText,
+          references: body.references,
+          coreAttachments,
+          displayAttachments,
+          recallBody: body.recall,
+          ...(hooks !== undefined ? { hooks } : {}),
+          ...(coordination !== undefined ? { coordination } : {}),
+          ...(pluginManager !== undefined ? { pluginDispatcher: pluginManager.agentToolDispatcher } : {}),
+          pluginGrantPlacement,
+          ...(services.fs !== undefined ? { fs: services.fs } : {}),
+          mode: 'prompt',
+        });
+        promptText = prepared.text;
+
+        // Correlation id for optimistic reconciliation: trimmed here, echoed by
+        // the runtime on prompt.submitted/steer.sent regardless of the text
+        // transforms above (synthetic text, reference digest, hook rewrites).
+        const options: PromptOpts = {
+          ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
+          ...(body.effort !== undefined ? { effort: body.effort } : {}),
+          ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
+          ...(clientRequestId !== undefined ? { clientRequestId } : {}),
+          timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
+          ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
+          ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
+          ...(prepared.referencedContext !== undefined
+            ? { referencedContext: prepared.referencedContext }
+            : {}),
+          ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
+          await: false,
+        };
+
+        const { hasAttachmentPayload, afterSeq, pendingPrompt } = prepared;
+
+        // Persist client-visible submission metadata exactly once before dispatch.
+        // A failing journal or metadata write therefore cannot execute the prompt.
+        const existingSnap = clientState.decorateSession(before).authSnapshot;
+        const authSnapshot = existingSnap
+          ? undefined
+          : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
+        await clientState.onPromptSubmitted(id, rawText, authSnapshot);
+
+        let result: { readonly kind: 'queued' } | { readonly kind: 'turn'; readonly turn: Turn };
+        try {
+          if (body.onBusy === 'queue' && before.state === 'working') {
+            const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () => {
+              prepared.pluginRollback?.rollback();
+              pendingPrompt.cancel();
+            });
+            if (early.kind === 'error') throw early.error;
+            result = early;
+          } else {
+            result = { kind: 'turn', turn: await dirijen.sessions.prompt(id, promptText, options) };
           }
-        : body.onBusy === 'steer' && before.state === 'working'
-          ? { kind: 'merge' as const }
-          : { kind: 'stage' as const };
+        } catch (error) {
+          prepared.pluginRollback?.rollback();
+          pendingPrompt.cancel();
+          throw error;
+        }
 
-      const prepared = await prepareInboundPromptContext({
-        dirijen,
-        clientState,
-        session: before,
-        text: promptText,
-        initialSyntheticText: syntheticAttachmentText,
-        references: body.references,
-        coreAttachments,
-        displayAttachments,
-        recallBody: body.recall,
-        ...(hooks !== undefined ? { hooks } : {}),
-        ...(coordination !== undefined ? { coordination } : {}),
-        ...(pluginManager !== undefined ? { pluginDispatcher: pluginManager.agentToolDispatcher } : {}),
-        pluginGrantPlacement,
-        ...(services.fs !== undefined ? { fs: services.fs } : {}),
-        mode: 'prompt',
-      });
-      promptText = prepared.text;
+        // The runtime has accepted irreversible work at this point. Later
+        // attachment/metadata/observer failures must be reported, not turned into
+        // a 500 that invites the client to execute the same prompt a second time.
+        if (result.kind === 'turn' && hasAttachmentPayload) {
+          try {
+            await bindSubmittedPromptSeq(dirijen, pendingPrompt, {
+              sessionId: id,
+              afterSeq,
+              text: promptText,
+              clientRequestId,
+              eventTypes: ['prompt.submitted', 'steer.sent'],
+            });
+          } catch (error) {
+            reportAcceptedPromptFailure(services, id, 'attachment binding', error);
+          }
+        }
 
-      // Correlation id for optimistic reconciliation: trimmed here, echoed by
-      // the runtime on prompt.submitted/steer.sent regardless of the text
-      // transforms above (synthetic text, reference digest, hook rewrites).
-      const options: PromptOpts = {
-        ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
-        ...(body.effort !== undefined ? { effort: body.effort } : {}),
-        ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
-        ...(clientRequestId !== undefined ? { clientRequestId } : {}),
-        timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
-        ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
-        ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
-        ...(prepared.referencedContext !== undefined
-          ? { referencedContext: prepared.referencedContext }
-          : {}),
-        ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
-        await: false,
+        let finalTurn = result.kind === 'turn' ? result.turn : undefined;
+        try {
+          const afterPrompt = await runAfterHook(
+            hooks,
+            'session.afterPrompt',
+            result.kind === 'queued' ? { sessionId: id, queued: true } : { sessionId: id, turn: result.turn },
+          );
+          if (result.kind === 'turn') finalTurn = afterPrompt.turn ?? result.turn;
+        } catch (error) {
+          reportAcceptedPromptFailure(services, id, 'afterPrompt hook', error);
+        }
+
+        if (result.kind === 'queued') {
+          return { sessionId: id, queued: true, accepted: true, state: before.state };
+        }
+
+        let state: string = before.state;
+        try {
+          state = clientState.decorateSession(await dirijen.sessions.get(id)).state;
+        } catch (error) {
+          reportAcceptedPromptFailure(services, id, 'response snapshot', error);
+        }
+        return {
+          sessionId: id,
+          turnId: finalTurn?.id ?? result.turn.id,
+          accepted: true,
+          state,
+        };
       };
 
-      const { hasAttachmentPayload, afterSeq, pendingPrompt } = prepared;
-
-      let result: { readonly kind: 'queued' } | { readonly kind: 'turn'; readonly turn: Turn };
+      if (clientRequestId === undefined) return c.json(await executePrompt(), 202);
       try {
-        if (body.onBusy === 'queue' && before.state === 'working') {
-          const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () => {
-            prepared.pluginRollback?.rollback();
-            pendingPrompt.cancel();
-          });
-          if (early.kind === 'error') throw early.error;
-          result = early;
-        } else {
-          result = { kind: 'turn', turn: await dirijen.sessions.prompt(id, promptText, options) };
-        }
-      } catch (error) {
-        prepared.pluginRollback?.rollback();
-        pendingPrompt.cancel();
-        throw error;
-      }
-
-      if (result.kind === 'turn' && hasAttachmentPayload) {
-        await bindSubmittedPromptSeq(dirijen, pendingPrompt, {
+        const execution = await promptRequests.execute({
           sessionId: id,
-          afterSeq,
-          text: promptText,
           clientRequestId,
-          eventTypes: ['prompt.submitted', 'steer.sent'],
+          fingerprint: fingerprintPromptRequest({ sessionId: id, body, defaultTurnTimeoutMs }),
+          run: executePrompt,
         });
+        if (execution.commitError !== undefined) {
+          reportAcceptedPromptFailure(services, id, 'request-journal commit', execution.commitError);
+        }
+        return c.json(execution.response, 202);
+      } catch (error) {
+        return throwPromptRequestHttpError(error);
       }
-
-      const existingSnap = clientState.decorateSession(before).authSnapshot;
-      const authSnapshot = existingSnap
-        ? undefined
-        : await resolveSessionAuthSnapshot(dirijen, before.adapterId);
-      await clientState.onPromptSubmitted(id, rawText, authSnapshot);
-      const afterPrompt = await runAfterHook(
-        hooks,
-        'session.afterPrompt',
-        result.kind === 'queued' ? { sessionId: id, queued: true } : { sessionId: id, turn: result.turn },
-      );
-
-      if (result.kind === 'queued') {
-        return c.json({ sessionId: id, queued: true, accepted: true, state: before.state }, 202);
-      }
-
-      const finalTurn = afterPrompt.turn ?? result.turn;
-      const session = clientState.decorateSession(await dirijen.sessions.get(id));
-      return c.json(
-        {
-          sessionId: id,
-          turnId: finalTurn.id,
-          accepted: true,
-          state: session.state,
-        },
-        202,
-      );
     });
 
     app.get('/api/sessions/:id/messages', async (c) => {

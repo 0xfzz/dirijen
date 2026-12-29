@@ -12,6 +12,7 @@ import { dispatchCoordRequest } from './dispatch.ts';
 import { MAX_FRAME_BYTES, parseTcpEndpoint } from './types.ts';
 
 export const DEFAULT_MAX_CONCURRENT_PER_SOCKET = 32;
+export const DEFAULT_MAX_PENDING_PER_SOCKET = 32;
 
 export interface CoordServerOptions {
   readonly service: CoordService;
@@ -26,6 +27,8 @@ export interface CoordServerOptions {
   readonly maxFrameBytes?: number;
   /** Max concurrently dispatched requests per connection. Default 32. */
   readonly maxConcurrentPerSocket?: number;
+  /** Max request frames queued behind an active dispatch per socket. Default 32. */
+  readonly maxPendingPerSocket?: number;
   /** Optional filesystem port override for socket cleanup/permissions; defaults to `defaultCoordinationFs`. */
   readonly fs?: CoordinationFsPort;
   /**
@@ -64,6 +67,11 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
   const maxConcurrentPerSocket = Math.max(
     1,
     Math.floor(opts.maxConcurrentPerSocket ?? DEFAULT_MAX_CONCURRENT_PER_SOCKET),
+  );
+
+  const maxPendingPerSocket = Math.max(
+    0,
+    Math.floor(opts.maxPendingPerSocket ?? DEFAULT_MAX_PENDING_PER_SOCKET),
   );
 
   const server: Server = createServer((socket) => {
@@ -133,7 +141,29 @@ export function createCoordServer(opts: CoordServerOptions): Promise<CoordServer
         }
         const line = rawLine.trim();
         if (line === '') continue;
+        if (pendingLines.length >= maxPendingPerSocket) {
+          let id = '';
+          try {
+            const parsed: unknown = JSON.parse(line);
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+              const candidate = (parsed as Record<string, unknown>)['id'];
+              if (typeof candidate === 'string') id = candidate;
+            }
+          } catch {
+            // Queue overflow is the first observable protocol error for this frame.
+          }
+          writeLine(
+            `${JSON.stringify({
+              id,
+              kind: 'err',
+              code: 'CAP_EXCEEDED',
+              message: `request queue exceeds ${maxPendingPerSocket} pending frames`,
+            })}\n`,
+          );
+          continue;
+        }
         pendingLines.push(line);
+        drainLines();
       }
       drainLines();
     });

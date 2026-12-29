@@ -9,12 +9,19 @@ import { TtlCoalescingCache } from '../caches.ts';
 
 const NATIVE_LIST_CACHE_TTL_MS = 30_000;
 const NATIVE_LIST_TIMEOUT_MS = 2_500;
+const NATIVE_LIST_CACHE_MAX_KEYS = 64;
+const NATIVE_LIST_CACHE_MAX_SESSIONS = 5_000;
+const NATIVE_LIST_CACHE_MAX_CONTENT_BYTES = 1_000_000;
 
 export interface NativeSearchCacheOptions {
   /** Clock, injectable for tests. Default `Date.now`. */
   readonly now?: () => number;
   /** Cache TTL; default 30s. */
   readonly ttlMs?: number;
+  /** Maximum retained native sessions across all adapter+cwd lists. */
+  readonly maxSessions?: number;
+  /** Maximum retained UTF-8 bytes of native ids, titles, and cwds. */
+  readonly maxContentBytes?: number;
 }
 
 export interface NativeSearchCache {
@@ -37,19 +44,108 @@ export function createNativeSearchCache(
   const options = typeof listTimeoutOrOptions === 'object' ? listTimeoutOrOptions : extraOptions;
   const listTimeoutMs = typeof listTimeoutOrOptions === 'number' ? listTimeoutOrOptions : undefined;
   const ttlMs = options.ttlMs ?? NATIVE_LIST_CACHE_TTL_MS;
+  const maxSessions = Math.max(1, Math.floor(options.maxSessions ?? NATIVE_LIST_CACHE_MAX_SESSIONS));
+  const maxContentBytes = Math.max(
+    1,
+    Math.floor(options.maxContentBytes ?? NATIVE_LIST_CACHE_MAX_CONTENT_BYTES),
+  );
+  const now = options.now ?? Date.now;
   const cache = new TtlCoalescingCache<readonly NativeSessionInfo[]>({
     ttlMs,
-    maxEntries: 64,
-    ...(options.now !== undefined ? { now: options.now } : {}),
+    maxEntries: NATIVE_LIST_CACHE_MAX_KEYS,
+    now,
   });
+  const encoder = new TextEncoder();
+  const weights = new Map<string, { sessions: number; bytes: number; at: number }>();
+  let retainedSessions = 0;
+  let retainedBytes = 0;
+
+  const forget = (key: string): void => {
+    const weight = weights.get(key);
+    if (weight === undefined) return;
+    retainedSessions -= weight.sessions;
+    retainedBytes -= weight.bytes;
+    weights.delete(key);
+  };
+  const evictExpired = (timestamp: number): void => {
+    for (const [key, weight] of weights) {
+      if (timestamp - weight.at < ttlMs) continue;
+      cache.invalidate(key);
+      forget(key);
+    }
+  };
 
   return {
     ...(listTimeoutMs !== undefined ? { listTimeoutMs } : {}),
     ttlMs,
-    getOrLoad: (key, loader) => cache.getOrLoad(key, loader),
-    invalidate: (key) => cache.invalidate(key),
-    invalidateAdapter: (adapterId) => cache.invalidatePrefix(`${adapterId}\0`),
-    clear: () => cache.clear(),
+    async getOrLoad(key, loader) {
+      const cached = cache.peek(key);
+      if (cached !== undefined) {
+        const weight = weights.get(key);
+        if (weight !== undefined) {
+          weights.delete(key);
+          weights.set(key, weight);
+        }
+        return cached;
+      }
+      // `peek` removed an expired value; forget its corresponding weight too.
+      forget(key);
+      return cache.getOrLoad(key, loader, {
+        cacheResult(items) {
+          const timestamp = now();
+          evictExpired(timestamp);
+          forget(key);
+          const weight = {
+            sessions: items.length,
+            bytes: items.reduce(
+              (total, item) =>
+                total +
+                encoder.encode(item.nativeId).byteLength +
+                encoder.encode(item.title ?? '').byteLength +
+                encoder.encode(item.cwd ?? '').byteLength,
+              0,
+            ),
+            at: timestamp,
+          };
+          // Oversized values still serve their current search but bypass
+          // retention, preserving independent matches instead of truncating
+          // the provider's list to an arbitrary prefix.
+          if (weight.sessions > maxSessions || weight.bytes > maxContentBytes) return false;
+          retainedSessions += weight.sessions;
+          retainedBytes += weight.bytes;
+          weights.set(key, weight);
+          for (const oldestKey of weights.keys()) {
+            if (
+              weights.size <= NATIVE_LIST_CACHE_MAX_KEYS &&
+              retainedSessions <= maxSessions &&
+              retainedBytes <= maxContentBytes
+            ) {
+              break;
+            }
+            if (oldestKey === key) continue;
+            cache.invalidate(oldestKey);
+            forget(oldestKey);
+          }
+          return true;
+        },
+      });
+    },
+    invalidate(key) {
+      forget(key);
+      cache.invalidate(key);
+    },
+    invalidateAdapter(adapterId) {
+      for (const key of weights.keys()) {
+        if (key.startsWith(`${adapterId}\0`)) forget(key);
+      }
+      cache.invalidatePrefix(`${adapterId}\0`);
+    },
+    clear() {
+      weights.clear();
+      retainedSessions = 0;
+      retainedBytes = 0;
+      cache.clear();
+    },
   };
 }
 

@@ -14,7 +14,7 @@ import {
 import { type ComposerDraft, runComposerInterceptors, type SessionApi } from '@dirijen/web-sdk/client';
 import { useToast } from '@dirijen/web-sdk/ui';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSessionSync } from '../hooks/app-context.tsx';
 import { extractCoordinationTargets } from '../lib/preflight.ts';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
@@ -186,6 +186,8 @@ export function useComposerSubmit({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [sending, setSending] = useState<BusyBehaviour | 'send' | null>(null);
   const [stopping, setStopping] = useState(false);
+  const sendingRef = useRef(false);
+  const stoppingRef = useRef(false);
 
   const clearRefusal = useCallback(() => setRefusal(null), []);
 
@@ -206,6 +208,8 @@ export function useComposerSubmit({
         readonly draftSnapshot: ComposerDraftSnapshot;
       },
     ): void => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
       setSending(opts.onBusy ?? 'send');
       setRefusal(null);
       onResetMenus();
@@ -299,7 +303,10 @@ export function useComposerSubmit({
           }
           setRefusal(refusalOf(error));
         })
-        .finally(() => setSending(null));
+        .finally(() => {
+          sendingRef.current = false;
+          setSending(null);
+        });
     },
     [
       client,
@@ -321,7 +328,7 @@ export function useComposerSubmit({
   const send = useCallback(
     (onBusy?: BusyBehaviour): void => {
       const trimmed = text.trim();
-      if (sending !== null || uploadingAny || hasAttachmentErrors) return;
+      if (sendingRef.current || sending !== null || uploadingAny || hasAttachmentErrors) return;
       if (trimmed === '' && readyAttachments.length === 0 && references.length === 0) return;
 
       const resolvedReferences = withInlineMentionReferences(text, references);
@@ -358,7 +365,7 @@ export function useComposerSubmit({
   const sendDirect = useCallback(
     (directText: string, onBusy?: BusyBehaviour): void => {
       const trimmed = directText.trim();
-      if (sending !== null || trimmed === '') return;
+      if (sendingRef.current || sending !== null || trimmed === '') return;
       dispatchPrompt(trimmed, trimmed, {
         onBusy,
         references: [],
@@ -372,15 +379,19 @@ export function useComposerSubmit({
   );
 
   const stop = useCallback((): void => {
-    if (stopping) return;
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
     setStopping(true);
     setRefusal(null);
     void client
       .interrupt(sessionId)
       .then(() => toast.push('Interrupt requested.', 'info'))
       .catch((error: unknown) => setRefusal(refusalOf(error)))
-      .finally(() => setStopping(false));
-  }, [client, sessionId, stopping, toast]);
+      .finally(() => {
+        stoppingRef.current = false;
+        setStopping(false);
+      });
+  }, [client, sessionId, toast]);
 
   return {
     refusal,

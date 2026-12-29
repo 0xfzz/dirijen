@@ -85,6 +85,7 @@
  * pipeline ordering (`hook-seams.ts` model), Hono middleware/body validation,
  * plugin manager provider registration (`server-plugin-lifecycle.tla.ts`).
  */
+import { createHarnessOperationCoordinator } from '../src/server/harnesses/manager/operations.ts';
 import { createManagerSettings } from '../src/server/harnesses/manager/settings.ts';
 
 type CaseId =
@@ -505,6 +506,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     };
     const options = { hooks: undefined };
     const settings = createManagerSettings({
+      operations: createHarnessOperationCoordinator(),
       options: options as never,
       entryFor: (id: string) => {
         if (id !== 'h1') throw new Error('missing');
@@ -553,6 +555,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     let swapCalls = 0;
     const make = (hooks: unknown) =>
       createManagerSettings({
+        operations: createHarnessOperationCoordinator(),
         options: { hooks } as never,
         entryFor: (id: string) => {
           if (id !== 'h1') throw new Error('missing');

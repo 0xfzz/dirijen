@@ -17,6 +17,7 @@ import { loadPluginServerModule } from '../server-entry.ts';
 
 export interface PluginBootIsolation {
   assertActivationOpen(pluginId: string): void;
+  isActivationOpen(pluginId: string): boolean;
   registerFinalizer(pluginId: string, finalizer: () => void): void;
   loadServerModule(plugin: ResolvedPlugin): Promise<PluginServerModule | null>;
 }
@@ -46,6 +47,8 @@ export function createPluginBootIsolation(options: {
     state.open = false;
     await Effect.runPromise(Scope.close(state.scope, Exit.void)).catch(() => undefined);
   };
+
+  const isActivationOpen = (pluginId: string): boolean => activationStates.get(pluginId)?.open === true;
 
   const assertActivationOpen = (pluginId: string): void => {
     const state = activationStates.get(pluginId);
@@ -161,5 +164,5 @@ export function createPluginBootIsolation(options: {
     }
   };
 
-  return { assertActivationOpen, registerFinalizer, loadServerModule };
+  return { assertActivationOpen, isActivationOpen, registerFinalizer, loadServerModule };
 }

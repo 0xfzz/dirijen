@@ -26,17 +26,19 @@ export async function writeFileAtomic(
   // Unique per call: two writes of one file in the same millisecond must not
   // share a temp file.
   const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  const handle = await target.open(tmp, 'w', opts.mode ?? 0o600);
   try {
-    await handle.writeFile(data, { encoding: 'utf8' });
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  try {
+    const handle = await target.open(tmp, 'w', opts.mode ?? 0o600);
+    try {
+      await handle.writeFile(data, { encoding: 'utf8' });
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await target.rename(tmp, path);
   } catch (error) {
-    await target.rm(tmp, { force: true });
+    // Only this call's unique sibling temp is removable. The prior target may
+    // be the sole committed copy, and a successful rename must never reach here.
+    await target.rm(tmp, { force: true }).catch(() => undefined);
     throw error;
   }
 }

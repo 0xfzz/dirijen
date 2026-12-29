@@ -2,13 +2,17 @@
  * Harness-manager settings update transaction.
  */
 import type { AdapterToggleResponse, ManagedAdapterSnapshot } from '@dirijen/web-sdk';
-import { executeHookedOperation, type HttpError } from '@dirijen/web-sdk/server';
+import type { HttpError } from '@dirijen/web-sdk/server';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
 import { entryManifest } from './entry.ts';
 import { adapterToggleResponse, toggleResult, validateHarnessSettings } from './envelope.ts';
+import type { HarnessOperationCoordinator } from './operations.ts';
+import { executeSerializedHarnessOperation } from './operations.ts';
+
 import type { HarnessEntry } from './shared.ts';
 
 export interface ManagerSettingsDeps {
+  readonly operations: HarnessOperationCoordinator;
   readonly options: AdapterHarnessManagerOptions;
   readonly entryFor: (id: string) => HarnessEntry;
   readonly persist: (record: HarnessEntry['record']) => void;
@@ -18,7 +22,7 @@ export interface ManagerSettingsDeps {
 }
 
 export function createManagerSettings(deps: ManagerSettingsDeps) {
-  const { options, entryFor, persist, snapshotOf, instantiateAndSwap, cancelHookError } = deps;
+  const { operations, options, entryFor, persist, snapshotOf, instantiateAndSwap, cancelHookError } = deps;
 
   const validateSettings = validateHarnessSettings;
 
@@ -27,7 +31,7 @@ export function createManagerSettings(deps: ManagerSettingsDeps) {
     settings: Record<string, unknown>,
   ): Promise<AdapterToggleResponse> => {
     entryFor(id);
-    const after = await executeHookedOperation({
+    const after = await executeSerializedHarnessOperation(operations, {
       hooks: options.hooks,
       beforeHook: 'adapter.beforeUpdateSettings',
       afterHook: 'adapter.afterUpdateSettings',

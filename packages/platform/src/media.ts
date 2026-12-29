@@ -182,6 +182,47 @@ function loadCanvasModule(): Promise<typeof import('@napi-rs/canvas') | undefine
   return canvasModulePromise;
 }
 
+type CanvasModule = typeof import('@napi-rs/canvas');
+type CanvasImage = Awaited<ReturnType<CanvasModule['loadImage']>>;
+
+async function loadCanvasImage(canvas: CanvasModule, data: Uint8Array): Promise<CanvasImage | undefined> {
+  try {
+    return await canvas.loadImage(Buffer.from(data));
+  } catch {
+    return undefined;
+  }
+}
+
+function encodeCanvasImage(
+  canvas: CanvasModule,
+  image: CanvasImage,
+  width: number,
+  height: number,
+  quality: number,
+): ImageTranscodeOutput | undefined {
+  try {
+    const target = canvas.createCanvas(width, height);
+    const context = target.getContext('2d');
+    context.drawImage(image, 0, 0, width, height);
+    const encoded = target.toBuffer('image/webp', quality);
+    const bytes = new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
+    return { bytes, mediaType: 'image/webp', width, height };
+  } catch {
+    return undefined;
+  }
+}
+
+async function decodeRasterCanvasImage(
+  input: ImageTranscodeInput,
+): Promise<{ canvas: CanvasModule; image: CanvasImage } | undefined> {
+  const declared = normalizeMediaType(input.mediaType);
+  if (declared === undefined || !SAFE_MEDIA_TYPE_SET.has(declared)) return undefined;
+  const canvas = await loadCanvasModule();
+  if (canvas === undefined) return undefined;
+  const image = await loadCanvasImage(canvas, input.data);
+  return image === undefined ? undefined : { canvas, image };
+}
+
 /**
  * Concrete image transcoder: decodes a safe raster image, strips metadata by
  * redrawing onto a fresh canvas, downscales to max edge and re-encodes as WebP
@@ -209,40 +250,22 @@ export function createCanvasImageTranscoder(opts: ImageTranscoderOptions = {}): 
 
   return {
     async transcode(input) {
-      const declared = normalizeMediaType(input.mediaType);
-      if (declared === undefined || !SAFE_MEDIA_TYPE_SET.has(declared)) return undefined;
-      const canvas = await loadCanvasModule();
-      if (canvas === undefined) return undefined;
-      let image: Awaited<ReturnType<typeof canvas.loadImage>>;
-      try {
-        image = await canvas.loadImage(Buffer.from(input.data));
-      } catch {
-        return undefined;
-      }
+      const decoded = await decodeRasterCanvasImage(input);
+      if (decoded === undefined) return undefined;
+      const { canvas, image } = decoded;
       const sourceWidth = image.width;
       const sourceHeight = image.height;
       if (!(sourceWidth > 0) || !(sourceHeight > 0)) return undefined;
-      const initialScale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
-      let scale = initialScale;
+      let scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
       let quality = initialQuality;
       let smallest: ImageTranscodeOutput | undefined;
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         const width = Math.max(1, Math.round(sourceWidth * scale));
         const height = Math.max(1, Math.round(sourceHeight * scale));
-        try {
-          const target = canvas.createCanvas(width, height);
-          const context = target.getContext('2d');
-          context.drawImage(image, 0, 0, width, height);
-          const encoded = target.toBuffer('image/webp', quality);
-          const bytes = new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
-          const output: ImageTranscodeOutput = { bytes, mediaType: 'image/webp', width, height };
-          if (smallest === undefined || output.bytes.byteLength < smallest.bytes.byteLength) {
-            smallest = output;
-          }
-          if (output.bytes.byteLength <= maxOutputBytes) return output;
-        } catch {
-          return smallest;
-        }
+        const output = encodeCanvasImage(canvas, image, width, height, quality);
+        if (output === undefined) return smallest;
+        if (smallest === undefined || output.bytes.byteLength < smallest.bytes.byteLength) smallest = output;
+        if (output.bytes.byteLength <= maxOutputBytes) return output;
         scale *= scaleStep;
         quality = Math.max(minQuality, quality - qualityStep);
       }
@@ -293,6 +316,82 @@ function parseStoredMeta(raw: unknown, mediaId: string, byteLength: number): Sto
   };
 }
 
+interface PreparedMedia {
+  bytes: Uint8Array;
+  mediaType: string;
+  width?: number;
+  height?: number;
+}
+
+function validTranscodedMedia(
+  output: ImageTranscodeOutput | undefined,
+  maxOutputBytes: number,
+): PreparedMedia | undefined {
+  if (output === undefined) return undefined;
+  const mediaType = normalizeMediaType(output.mediaType);
+  if (
+    output.bytes.byteLength === 0 ||
+    output.bytes.byteLength > maxOutputBytes ||
+    mediaType === undefined ||
+    !SAFE_MEDIA_TYPE_SET.has(mediaType) ||
+    !(output.width > 0) ||
+    !(output.height > 0)
+  ) {
+    return undefined;
+  }
+  return {
+    bytes: output.bytes,
+    mediaType,
+    width: Math.round(output.width),
+    height: Math.round(output.height),
+  };
+}
+
+async function prepareMediaForStorage(
+  input: MediaStorePutInput,
+  transcoder: ImageTranscoderPort,
+  maxOutputBytes: number,
+): Promise<PreparedMedia | undefined> {
+  let prepared: PreparedMedia | undefined;
+  try {
+    prepared = validTranscodedMedia(await transcoder.transcode(input), maxOutputBytes);
+  } catch {
+    prepared = undefined;
+  }
+  if (prepared !== undefined) return prepared;
+  // Codec unavailable/corrupt: keep a bounded original for safe raster types,
+  // never an unbounded or unsafe payload.
+  if (input.data.byteLength > maxOutputBytes) return undefined;
+  const mediaType = sniffRasterMediaType(input.data);
+  return mediaType === undefined ? undefined : { bytes: input.data, mediaType };
+}
+
+interface StoredMediaEntry {
+  id: string;
+  size: number;
+  mtimeMs: number;
+}
+
+async function collectStoredMediaEntries(
+  fs: FileSystem,
+  dir: string,
+): Promise<{ entries: StoredMediaEntry[]; total: number }> {
+  const files = await fs.readdir(dir);
+  const entries: StoredMediaEntry[] = [];
+  let total = 0;
+  for (const name of files) {
+    if (!MEDIA_ID_RE.test(name)) continue;
+    const info = await fs.stat(join(dir, name)).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    });
+    if (info === undefined || !info.isFile()) continue;
+    total += info.size;
+    entries.push({ id: name, size: info.size, mtimeMs: info.mtimeMs });
+  }
+  return { entries, total };
+}
+
 /**
  * Create a content-addressed media store rooted at `opts.dir`.
  * Deduplicates by compressed bytes' SHA-256 and evicts oldest media when the
@@ -330,19 +429,32 @@ export function createMediaStore(opts: MediaStoreOptions): MediaStorePort {
     }
   };
 
-  const enforceTotalCap = async (keepId: string): Promise<void> => {
-    const files = await fs.readdir(dir).catch(() => []);
-    const entries: Array<{ id: string; size: number; mtimeMs: number }> = [];
-    let total = 0;
-    for (const name of files) {
-      if (!MEDIA_ID_RE.test(name)) continue;
-      const info = await fs.stat(join(dir, name)).catch(() => undefined);
-      if (info === undefined || !info.isFile()) continue;
-      total += info.size;
-      entries.push({ id: name, size: info.size, mtimeMs: info.mtimeMs });
+  const removeMediaPaths = async (
+    paths: readonly string[],
+    shouldIgnore: (error: unknown) => boolean,
+  ): Promise<void> => {
+    for (const path of paths) {
+      try {
+        await fs.unlink(path);
+      } catch (error) {
+        if (!shouldIgnore(error)) throw error;
+      }
     }
-    if (total <= maxTotalBytes) return;
+  };
+
+  const removeStoredMedia = async (mediaId: string): Promise<void> => {
+    const paths = mediaPaths(dir, mediaId);
+    await removeMediaPaths(
+      [paths.bytes, paths.meta],
+      (error) => (error as NodeJS.ErrnoException).code === 'ENOENT',
+    );
+  };
+
+  const enforceTotalCap = async (keepId: string): Promise<boolean> => {
+    const { entries, total: initialTotal } = await collectStoredMediaEntries(fs, dir);
+    if (initialTotal <= maxTotalBytes) return true;
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    let total = initialTotal;
     for (const entry of entries) {
       if (total <= maxTotalBytes) break;
       if (entry.id === keepId && entries.length > 1) {
@@ -350,9 +462,53 @@ export function createMediaStore(opts: MediaStoreOptions): MediaStorePort {
         // rotate it to the end of the eviction order by breaking ties above.
         continue;
       }
-      await fs.unlink(mediaPaths(dir, entry.id).bytes).catch(() => undefined);
-      await fs.unlink(mediaPaths(dir, entry.id).meta).catch(() => undefined);
+      await removeStoredMedia(entry.id);
+      // Only successful removals free budget; never hide an eviction failure.
       total -= entry.size;
+      if (entry.id === keepId) return false;
+    }
+    return true;
+  };
+
+  const storePreparedMedia = async (
+    info: StoredMediaInfo,
+    bytes: Uint8Array,
+  ): Promise<StoredMediaInfo | undefined> => {
+    const paths = mediaPaths(dir, info.mediaId);
+    const existing = await fs.stat(paths.bytes).catch(() => undefined);
+    const metaExisted = (await fs.stat(paths.meta).catch(() => undefined))?.isFile() === true;
+    let insertedBytes = false;
+    let insertedMeta = false;
+    const rollbackNewFiles = async (): Promise<void> => {
+      // Best-effort compensation must preserve the original storage failure.
+      await removeMediaPaths(
+        [insertedBytes ? paths.bytes : undefined, insertedMeta ? paths.meta : undefined].filter(
+          (path): path is string => path !== undefined,
+        ),
+        () => true,
+      );
+    };
+    try {
+      if (existing === undefined || !existing.isFile()) {
+        await writeAtomic(paths.bytes, bytes);
+        insertedBytes = existing === undefined;
+      }
+      const existingInfo = await readMeta(info.mediaId, bytes.byteLength);
+      const meta = existingInfo ?? info;
+      // Metadata goes through the shared JSON + atomic-write helper (mkdir +
+      // temp file + fsync + rename), so a missing parent dir or crash cannot
+      // corrupt or tear it.
+      await writeJsonAtomic(paths.meta, meta, { mode: 0o600 }, fs);
+      insertedMeta = !metaExisted;
+      const retained = await enforceTotalCap(info.mediaId);
+      if (!retained) {
+        await rollbackNewFiles();
+        return undefined;
+      }
+      return meta;
+    } catch (error) {
+      await rollbackNewFiles();
+      throw error;
     }
   };
 
@@ -364,65 +520,27 @@ export function createMediaStore(opts: MediaStoreOptions): MediaStorePort {
       if (input.data.byteLength === 0 || input.data.byteLength > maxInputBytes) return undefined;
       if (sniffRasterMediaType(input.data) === undefined) return undefined;
       const name = cleanName(input.name, maxNameLength);
-
-      let bytes: Uint8Array | undefined;
-      let mediaType: string | undefined;
-      let width: number | undefined;
-      let height: number | undefined;
-      try {
-        const transcoded = await transcoder.transcode({
+      const prepared = await prepareMediaForStorage(
+        {
           data: input.data,
           mediaType: declared,
           ...(name !== undefined ? { name } : {}),
-        });
-        if (
-          transcoded !== undefined &&
-          transcoded.bytes.byteLength > 0 &&
-          transcoded.bytes.byteLength <= maxOutputBytes &&
-          SAFE_MEDIA_TYPE_SET.has(normalizeMediaType(transcoded.mediaType) ?? '') &&
-          transcoded.width > 0 &&
-          transcoded.height > 0
-        ) {
-          bytes = transcoded.bytes;
-          mediaType = normalizeMediaType(transcoded.mediaType);
-          width = Math.round(transcoded.width);
-          height = Math.round(transcoded.height);
-        }
-      } catch {
-        bytes = undefined;
-      }
-      if (bytes === undefined || mediaType === undefined) {
-        // Codec unavailable/corrupt: keep a bounded original for safe raster
-        // types, never an unbounded or unsafe payload.
-        if (input.data.byteLength > maxOutputBytes) return undefined;
-        bytes = input.data;
-        mediaType = sniffRasterMediaType(input.data);
-        if (mediaType === undefined) return undefined;
-      }
-
-      const mediaId = createHash('sha256').update(bytes).digest('hex');
+        },
+        transcoder,
+        maxOutputBytes,
+      );
+      if (prepared === undefined || prepared.bytes.byteLength > maxTotalBytes) return undefined;
+      const mediaId = createHash('sha256').update(prepared.bytes).digest('hex');
       const info: StoredMediaInfo = {
         mediaId,
-        mediaType,
+        mediaType: prepared.mediaType,
         ...(name !== undefined ? { name } : {}),
-        ...(width !== undefined ? { width } : {}),
-        ...(height !== undefined ? { height } : {}),
-        bytes: bytes.byteLength,
+        ...(prepared.width !== undefined ? { width: prepared.width } : {}),
+        ...(prepared.height !== undefined ? { height: prepared.height } : {}),
+        bytes: prepared.bytes.byteLength,
       };
       await ensureDir();
-      const paths = mediaPaths(dir, mediaId);
-      const existing = await fs.stat(paths.bytes).catch(() => undefined);
-      if (existing === undefined || !existing.isFile()) {
-        await writeAtomic(paths.bytes, bytes);
-      }
-      const existingInfo = await readMeta(mediaId, bytes.byteLength);
-      const meta = existingInfo ?? info;
-      // Metadata goes through the shared JSON + atomic-write helper (mkdir +
-      // temp file + fsync + rename), so a missing parent dir or crash cannot
-      // corrupt or tear it.
-      await writeJsonAtomic(paths.meta, meta, { mode: 0o600 }, fs);
-      await enforceTotalCap(mediaId);
-      return meta;
+      return storePreparedMedia(info, prepared.bytes);
     },
 
     async read(mediaId) {

@@ -75,7 +75,11 @@ export interface Child {
   readonly stderr: ByteStream;
   /** Resolves with the exit code (or -1 on signal). Never rejects. */
   readonly exited: Promise<number>;
+  /** Optional underlying spawn failure on error-exit; `exited` stays numeric and non-rejecting. */
+  readonly exitError?: (Error & { readonly code?: string }) | undefined;
   write(data: string): boolean;
+
+  drain?(): Promise<void>;
   end(): void;
   /** Signal the whole process tree (the child's process group on POSIX). */
   kill(signal?: ProcessSignal): void;

@@ -44,6 +44,25 @@ test('mailbox.property: arbitrary send/reply/ack/expire sequences never double-a
         const rootId = 'p_root' as ParticipantId;
         const from = 'agent:p_a' as Address;
         const to = 'agent:p_b' as Address;
+        // Mail may only be addressed to a participant that exists.
+        for (const id of ['p_a', 'p_b'] as ParticipantId[]) {
+          service.store.putParticipant({
+            id,
+            address: `agent:${id}` as Address,
+            rootId,
+            parentId: rootId,
+            depth: 1,
+            role: 'worker',
+            sessionId: null,
+            adapterId: null,
+            model: null,
+            cwd: '/workspace',
+            state: 'waiting',
+            turnCount: 0,
+            createdAt: 1,
+            updatedAt: 1,
+          });
+        }
         const sentIds: MessageId[] = [];
         const model = new Map<MessageId, { kind: MessageKind; status: string }>();
 

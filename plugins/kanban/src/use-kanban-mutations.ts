@@ -98,7 +98,14 @@ export function useKanbanMutations(deps: KanbanMutationDeps) {
         ...(index !== undefined ? { index } : {}),
         expectedRevision: expectedRevision ?? previous.revision,
       });
-      if (res === null) setWorkspace((prev) => replaceProjectBoard(prev, projectId, previous));
+      if (res === null) {
+        const optimisticRevision = optimistic.ok ? optimistic.value.board.revision : previous.revision;
+        setWorkspace((prev) => {
+          const current = prev.projects.find((entry) => entry.id === projectId);
+          if (current === undefined || current.board.revision !== optimisticRevision) return prev;
+          return replaceProjectBoard(prev, projectId, previous);
+        });
+      }
       return res;
     },
     [board, invoke, projectId, setWorkspace],

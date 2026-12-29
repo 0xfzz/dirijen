@@ -11,7 +11,7 @@
  */
 import type { Dirijen } from '@dirijen/protocol';
 import type { JournalService } from './journal.ts';
-import type { ParentWakeService } from './parent-wake.ts';
+import { isDurableWake, type ParentWakeService } from './parent-wake.ts';
 import {
   isActiveWorkerSlot,
   isTerminalParticipantState,
@@ -87,6 +87,8 @@ export interface SettlementHookOptions {
 export interface SettlementWakeOptions {
   readonly summaryLine: (participant: Participant) => string;
   readonly timing?: 'before-hook' | 'after-hook';
+  /** The participant already mailed its parent a report; wake from that report instead of adding a notice. */
+  readonly viaReport?: boolean;
 }
 
 export interface SettlementCascadeOptions {
@@ -129,16 +131,19 @@ export async function expireParticipantAsks(
   }
 }
 
-export function wakeParentOnSettlement(
+export async function wakeParentOnSettlement(
   deps: Pick<SettlementDeps, 'store' | 'parentWake'>,
   participant: Participant,
   summaryLine: string,
-  eventSeq?: number,
-): void {
+  options: { readonly eventSeq?: number; readonly viaReport?: boolean } = {},
+): Promise<void> {
   if (participant.wakeParentOnEvent === false || participant.parentId === null) return;
   const parent = deps.store.getParticipant(participant.parentId);
   if (parent === null) return;
-  deps.parentWake?.wakeForParticipant(parent, summaryLine, eventSeq);
+  const wake = deps.parentWake;
+  if (wake === undefined) return;
+  if (isDurableWake(wake)) await wake.notifySettlement(participant, parent, summaryLine, options);
+  else wake.wakeForParticipant(parent, summaryLine, options.eventSeq);
 }
 
 type SyncCleanupDeps = Pick<
@@ -317,9 +322,12 @@ export async function completeSettlement(
     settledEventSeq = event.seq;
   }
 
-  const wake = (): void => {
+  const wake = async (): Promise<void> => {
     if (request.wakeParent === undefined) return;
-    wakeParentOnSettlement(deps, updated, request.wakeParent.summaryLine(updated), settledEventSeq);
+    await wakeParentOnSettlement(deps, updated, request.wakeParent.summaryLine(updated), {
+      ...(settledEventSeq !== undefined ? { eventSeq: settledEventSeq } : {}),
+      ...(request.wakeParent.viaReport === true ? { viaReport: true } : {}),
+    });
   };
   const runHook = async (): Promise<void> => {
     if (request.hook === undefined) return;
@@ -335,9 +343,9 @@ export async function completeSettlement(
 
   if (request.wakeParent?.timing === 'after-hook') {
     await runHook();
-    wake();
+    await wake();
   } else {
-    wake();
+    await wake();
     await runHook();
   }
 

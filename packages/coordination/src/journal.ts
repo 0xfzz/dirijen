@@ -22,6 +22,8 @@ import type {
 
 export interface JournalService extends JournalPort {
   close(): void;
+  /** Deliver an already persisted event; does not append it a second time. */
+  publish?(event: CoordEvent): void;
 }
 
 export interface JournalOptions {
@@ -358,6 +360,10 @@ export function createJournal(opts: JournalOptions): JournalService {
         if (signal.aborted) settleUnresolved();
       }
       return runPromise(Deferred.await(deferred));
+    },
+
+    publish(event) {
+      notify(event);
     },
 
     subscribe(listener) {

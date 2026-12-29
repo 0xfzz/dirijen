@@ -9,12 +9,14 @@ import { type CatalogService, createCatalog } from './catalog.ts';
 import { CatalogTierRegistry } from './catalog-tiers.ts';
 import { EventTypeRegistry } from './events.ts';
 import { newParticipantId } from './ids.ts';
+import { createWorkspaceIntegrator } from './integrate/workspace.ts';
 import type { CoordinationFsPort } from './io-ports.ts';
 import { defaultCoordinationFs } from './io-ports.ts';
 import { createJournal, type JournalService } from './journal.ts';
 import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import { createMailbox } from './mailbox.ts';
-import { buildCoordMessageWakePrompt, createParentWake, type ParentWakeOptions } from './parent-wake.ts';
+import { createMessaging } from './messaging/service.ts';
+import { createParentWake, type ParentWakeOptions, type WakeDelivery } from './parent-wake.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantService, type ParticipantService, type SessionActorLease } from './participant.ts';
 import { isRootCoordinator, isTerminalParticipantState } from './participant-fsm.ts';
@@ -37,7 +39,6 @@ import type {
   StateStorePort,
   WorkspacePort,
 } from './types.ts';
-import { CoordError } from './types.ts';
 import type { WatchLimits } from './watch/contracts.ts';
 import { createWatch, type WatchService } from './watch.ts';
 import { createWorkspaceService, type GitRunner, type WorkspaceConfig } from './workspace.ts';
@@ -162,8 +163,9 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.retainEvents !== undefined ? { retainEvents: opts.retainEvents } : {}),
   });
   const now = opts.now;
-  const stateDir = opts.stateDir ?? (opts.path !== undefined ? dirname(opts.path) : undefined);
+  const clockNow = now ?? (() => Date.now());
   const withIntegrationLock = createKeyedMutex((rootCwd: string) => resolve(rootCwd));
+  const stateDir = opts.stateDir ?? (opts.path !== undefined ? dirname(opts.path) : undefined);
   const eventTypes = opts.eventTypes ?? new EventTypeRegistry();
   const methods = opts.methods ?? new MethodRegistry();
   const catalogTiers = opts.catalogTiers ?? new CatalogTierRegistry();
@@ -180,7 +182,9 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
     eventTypes,
   });
-  const mailbox = createMailbox({
+  // `rawMailbox` stores mail and never wakes; `mailbox` (the public port) adds the
+  // recipient check and the delivery policy. Internals that must not wake use the raw one.
+  const rawMailbox = createMailbox({
     store,
     journal,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
@@ -220,7 +224,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
         status: ['pending', 'delivered'],
       });
       for (const esc of pendingEscalations) {
-        await mailbox.expire(esc.id).catch(() => {});
+        await rawMailbox.expire(esc.id).catch(() => {});
       }
     },
     ...(now !== undefined ? { now } : {}),
@@ -235,12 +239,39 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     tiers: catalogTiers,
   });
 
+  const deliverWake: WakeDelivery = async (target, text, context) => {
+    const runtime = opts.dirijen;
+    if (runtime === undefined || target.sessionId === null) return;
+    if (context.via === 'participant' && participantsRef !== null) {
+      await participantsRef.prompt(target.id, text, { onBusy: context.onBusy });
+      return;
+    }
+    await runtime.sessions.prompt(target.sessionId, text, {
+      await: false,
+      onBusy: 'queue',
+      clientRequestId: context.clientRequestId,
+    });
+  };
   const parentWake = createParentWake({
     store,
+    ...(opts.dirijen !== undefined ? { deliver: deliverWake } : {}),
+    ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
+    // Late-bound: the messaging service needs the scheduler, and the scheduler sends notices through it.
+    mailbox: {
+      send: (input) => mailbox.send(input),
+      expire: (id) => rawMailbox.expire(id),
+    },
+    ...(now !== undefined ? { now } : {}),
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     ...(opts.wakeDebounceMs !== undefined ? { wakeDebounceMs: opts.wakeDebounceMs } : {}),
     ...(opts.parentWakeOptions !== undefined ? { ...opts.parentWakeOptions } : {}),
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
+  });
+  const mailbox = createMessaging({
+    store,
+    mailbox: rawMailbox,
+    wake: parentWake,
+    now: clockNow,
   });
   const workspace =
     opts.workspace ??
@@ -252,12 +283,20 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       ...(opts.git !== undefined ? { git: opts.git } : {}),
       ...(opts.workspaceConfig !== undefined ? { config: opts.workspaceConfig } : {}),
     });
+  const integrateWorkspace = createWorkspaceIntegrator({
+    store,
+    journal,
+    workspace,
+    hooks: opts.hooks,
+    now: clockNow,
+    withLock: withIntegrationLock,
+  });
   const attention =
     opts.attention ??
     createAttentionBridge({
       store,
       journal,
-      mailbox,
+      mailbox: rawMailbox,
       ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
       ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
       onEscalated: (message, eventSeq) => parentWake.wakeForMessage(message, eventSeq),
@@ -267,7 +306,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   const watch = createWatch({
     store,
     journal,
-    mailbox,
+    mailbox: rawMailbox,
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     parentWake,
@@ -288,7 +327,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   const participants = createParticipantService({
     store,
     journal,
-    mailbox,
+    mailbox: rawMailbox,
     authority,
     catalog,
     watch,
@@ -348,92 +387,16 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
           : {}),
       }),
     async wakeForMessage(message) {
-      const target = store.getParticipantByAddress(message.to);
-      if (!target || target.sessionId === null) return;
-      if (target.state === 'cancelled' || target.state === 'failed') return;
-      const prompt = buildCoordMessageWakePrompt(message, target, store);
-      await participants.prompt(target.id, prompt, { onBusy: 'queue' });
+      parentWake.wakeForMessage(message);
     },
     async reconcileOnBoot() {
       await participants.rehydrateActiveTokens();
       await watch.reconcileOnBoot();
+      // Mail that was owed when the host stopped is sent again, after boot has settled
+      // children lost to the restart so their notices are replayed too.
+      parentWake.recover();
     },
-    async integrateWorkspace(participantId, integrateOpts) {
-      const readTargetAndLease = (): {
-        target: Participant;
-        lease: NonNullable<Participant['workspace']>;
-      } => {
-        const target = store.getParticipant(participantId);
-        if (!target) {
-          throw new CoordError('PARTICIPANT_NOT_FOUND', `no participant '${participantId}'`);
-        }
-        const lease = target.workspace ?? store.getWorkspaceByParticipant(target.id);
-        if (!lease) {
-          throw new CoordError(
-            'WORKTREE_UNAVAILABLE',
-            `participant '${target.id}' has no isolated workspace`,
-          );
-        }
-        return { target, lease };
-      };
-      const initial = readTargetAndLease();
-      return withIntegrationLock(initial.lease.rootCwd, async () => {
-        const { target, lease } = readTargetAndLease();
-        if (lease.integratedAt !== null) {
-          throw new CoordError(
-            'INVALID_STATE',
-            `workspace '${lease.id}' was already integrated or discarded`,
-          );
-        }
-        if (opts.hooks?.beforeIntegrate !== undefined) {
-          const decision = await opts.hooks.beforeIntegrate({
-            participant: target,
-            lease,
-            strategy: integrateOpts.strategy,
-          });
-          if (decision?.cancel === true) {
-            throw new CoordError('UNAUTHORISED', decision.reason ?? 'integration cancelled by hook');
-          }
-        }
-
-        const result = await workspace.integrate(lease, integrateOpts);
-        const ts = (now ?? (() => Date.now()))();
-
-        if (result.status !== 'conflict' && integrateOpts.dryRun !== true) {
-          store.transaction(() => {
-            store.markWorkspaceIntegrated(lease.id, ts);
-            const freshTarget = store.getParticipant(target.id);
-            if (freshTarget !== null) {
-              store.putParticipant({
-                ...freshTarget,
-                workspace: { ...(freshTarget.workspace ?? lease), integratedAt: ts },
-                updatedAt: ts,
-              });
-            }
-          });
-          await journal.append({
-            type: integrateOpts.strategy === 'discard' ? 'workspace.discarded' : 'workspace.integrated',
-            rootId: target.rootId,
-            subjectId: target.id,
-            data: { workspaceId: lease.id, strategy: integrateOpts.strategy, status: result.status },
-          });
-        }
-
-        if (integrateOpts.dryRun !== true && opts.hooks?.afterIntegrate !== undefined) {
-          await opts.hooks.afterIntegrate({
-            participant: target,
-            lease,
-            strategy: integrateOpts.strategy,
-            status: result.status,
-          });
-        }
-
-        if (result.status === 'conflict' && integrateOpts.dryRun !== true) {
-          throw new CoordError('WORKTREE_CONFLICT', result.message ?? 'worktree integration conflict');
-        }
-        return result;
-      });
-    },
+    integrateWorkspace,
     launchOverrideForSession: (sessionId) => participants.launchOverrideForSession(sessionId),
     setEndpointResolver: (fn) => participants.setEndpointResolver(fn),
     async close() {

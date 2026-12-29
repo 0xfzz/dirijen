@@ -46,6 +46,8 @@ const EXPECTED_CORE: readonly CoordCoreEventType[] = [
   'participant.blocked',
   'participant.settled',
   'participant.cancelled',
+  'coordinator.detached',
+  'coordinator.adopted',
   'message.sent',
   'message.channel',
   'message.question',

@@ -84,8 +84,9 @@ Implemented:
   the protocol naming helpers (see [`@dirijen/harness-kit`](../harness-kit/README.md)).
 - Streaming native reads: session discovery and history consume `AdapterCtx.fs.readLines`
   through `src/commandcode-transcript.ts` instead of loading each transcript as one string;
-  sidecars remain small direct reads. Adapter metadata, paths, CLI args, limits, and timeouts
-  live in `src/descriptor.ts` and are parity-tested with `dirijen.adapter.json`.
+  sidecars remain small direct reads. Missing roots return empty history, while genuine
+  discovery/read failures are propagated rather than flattened into an empty transcript.
+  Adapter metadata, paths, CLI args, limits, and timeouts live in `src/descriptor.ts` and are parity-tested with `dirijen.adapter.json`.
 
 Deliberate boundaries:
 

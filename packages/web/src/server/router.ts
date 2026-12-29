@@ -23,6 +23,7 @@ import type { GitPanelReader } from './git/git-panel.ts';
 import { HttpError } from './http.ts';
 import type { LogBuffer } from './log-buffer.ts';
 import type { PluginEventBus } from './plugins/events.ts';
+import type { PromptRequestCoordinator } from './prompt-requests.ts';
 import type { NativeSearchCache } from './routes/native-session-search.ts';
 import type { PaneEventBus } from './state/pane-events.ts';
 
@@ -66,6 +67,8 @@ export interface WireServices {
   readonly metadataCache?: MetadataCache;
   /** Host-scoped native-session search cache (invalidated on adapter lifecycle changes). */
   readonly nativeSearchCache?: NativeSearchCache;
+  /** Host-scoped prompt intent journal (SQLite in the full server, memory for embedded/test wires). */
+  readonly promptRequests?: PromptRequestCoordinator;
   /** Host teardown hook for session-scoped resources (MCP bridge tokens, plugin session KV). */
   readonly onSessionTeardown?: (sessionId: string) => void;
 }

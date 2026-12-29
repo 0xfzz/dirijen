@@ -228,6 +228,9 @@ const registerRegistryContribution = (model: RegistryModel, id: string): (() => 
   };
 };
 
+const includesFormattedText = (text: string | null | undefined, fragment: string): boolean =>
+  text?.includes(fragment) ?? false;
+
 const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'text_formatter') {
     return formatWithProduction('text', { type: 'text', text: 'hello' }) === '\nhello';
@@ -248,11 +251,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       result: { code: 0 },
     });
     return (
-      text !== null &&
-      text.includes('**tool** `bash` — ok') &&
-      text.includes('```json\n{\n  "cmd": "ls"\n}\n```') &&
-      text.includes('```\nout\n```') &&
-      text.includes('"code": 0')
+      includesFormattedText(text, '**tool** `bash` — ok') &&
+      includesFormattedText(text, '```json\n{\n  "cmd": "ls"\n}\n```') &&
+      includesFormattedText(text, '```\nout\n```') &&
+      includesFormattedText(text, '"code": 0')
     );
   }
   if (id === 'diff_formatter') {
@@ -263,11 +265,9 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     const second = formatWithProduction('diff', { type: 'diff', change: 'create', path: 'b.ts' });
     return (
-      text !== null &&
-      text.includes('**diff** edit `a.ts`') &&
-      text.includes('```diff') &&
-      second !== null &&
-      second.includes('**diff** create `b.ts`')
+      includesFormattedText(text, '**diff** edit `a.ts`') &&
+      includesFormattedText(text, '```diff') &&
+      includesFormattedText(second, '**diff** create `b.ts`')
     );
   }
   if (id === 'task_formatter') {
@@ -280,11 +280,9 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     const fallback = formatWithProduction('task', { type: 'task', taskId: 't2', status: 'running' });
     return (
-      text !== null &&
-      text.includes('**task** Build — done') &&
-      text.includes('```\nok\n```') &&
-      fallback !== null &&
-      fallback.includes('**task** t2 — running')
+      includesFormattedText(text, '**task** Build — done') &&
+      includesFormattedText(text, '```\nok\n```') &&
+      includesFormattedText(fallback, '**task** t2 — running')
     );
   }
   if (id === 'subagent_formatter') {
@@ -313,8 +311,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       outcome: { type: 'selected', optionId: 'a' },
     });
     return (
-      text !== null &&
-      text.includes('**attention** (question) — Which?') &&
+      text?.includes('**attention** (question) — Which?') === true &&
       text.includes('→ {"type":"selected","optionId":"a"}')
     );
   }

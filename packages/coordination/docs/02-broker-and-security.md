@@ -41,7 +41,8 @@ Transport is **newline-delimited JSON (NDJSON)** over unix socket, named pipe,
 or TCP.
 
 - Maximum frame size: **`MAX_FRAME_BYTES` = 1 MiB** (`1024 * 1024` bytes). Oversized frames return `CAP_EXCEEDED` and close the socket.
-- Per-socket concurrency cap: **32** in-flight requests (`MAX_CONCURRENT_PER_SOCKET`), queued FIFO on the socket.
+- Per-socket concurrency cap: **32** in-flight requests (`DEFAULT_MAX_CONCURRENT_PER_SOCKET`), queued FIFO on the socket.
+- Per-socket pending backlog cap: **32** (`DEFAULT_MAX_PENDING_PER_SOCKET`). Overflow frames return `CAP_EXCEEDED` without dispatching; admitted calls still finish.
 - Socket disconnect aborts the per-connection `AbortSignal` passed to blocking RPC handlers (such as `wait` and `messages.wait`).
 
 Request frame:
@@ -61,11 +62,11 @@ Response frames:
 `dispatchCoordRequest(service, frame, now, signal?, methods?)`:
 
 1. Verifies `frame.auth` via `service.authority.verify(token)` (returns `UNAUTHORISED` if invalid, expired, or revoked).
-2. Looks up `frame.method` in the injected `MethodRegistry` (defaults to `service.methods`, seeded with the 31 built-in methods; returns `INVALID_STATE` if unknown). Plugins register methods/namespaces through `service.methods` or the `methods` service option without editing core tables; legacy `COORD_METHODS` remains a built-in snapshot.
+2. Looks up `frame.method` in the injected `MethodRegistry` (defaults to `service.methods`, seeded with the 32 built-in methods; returns `INVALID_STATE` if unknown). Plugins register methods/namespaces through `service.methods` or the `methods` service option without editing core tables; legacy `COORD_METHODS` remains a built-in snapshot.
 3. Enforces the method's static `scope` via `service.authority.authorize(claims, { scope })` (if non-null).
 4. Invokes the handler; maps `CoordError` to its typed `code` and unexpected errors to `INVALID_STATE`.
 
-### Built-in RPC method catalog (`COORD_METHODS` — 31 methods)
+### Built-in RPC method catalog (`COORD_METHODS` — 32 methods)
 
 | Method | Required scope | Notes |
 |---|---|---|
@@ -89,7 +90,7 @@ Response frames:
 | `participants.cancel` | dynamic (`cancel-self` or `cancel-child`) | Self-cancel checks `cancel-self`; cancelling another checks `cancel-child` + ownership |
 | `participants.progress` | `report` | Sends a `progress` message to parent/root |
 | `participants.report` | `report` | Records an explicit CLI report (`reportSource: 'explicit_cli'`) |
-| `messages.send` | `message` | Sends direct or channel message; wakes target for asks |
+| `messages.send` | `message` | Sends direct or channel message; the messaging service tracks delivery and wakes the target per the wake policy (see doc 05) |
 | `messages.reply` | `message` | CAS first-answer-wins reply to `question` or `escalation` |
 | `messages.inbox` | `inbox` | Reads inbox (`markDelivered` optional) |
 | `messages.wait` | `inbox` | Zero-polling wait for incoming message |
@@ -99,7 +100,8 @@ Response frames:
 | `state.delete` | `state-write` | Deletes/CAS a key in P10 Run Store |
 | `workspace.diff` | `workspace-diff` | Handler also enforces ownership or `inspectParticipantIds` grant |
 | `workspace.integrate` | `workspace-integrate` | Serialized integration; handler also enforces ownership |
-| `coord.status` | `journal-read` | Returns run/participant/message snapshot |
+| `coord.status` | `journal-read` | Returns run/participant/message snapshot (journal head is read first, for state-based `join`) |
+| `coord.hello` | `null` (any valid token) | Version handshake: `{ portVersion, methods }` for `createBrokerCoordination` |
 
 ## P5 — Authority & Lease (`src/authority.ts`)
 

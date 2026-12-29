@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { extractTextBlocks, isRecord, resolveHomeDir, str, truncateSessionTitle } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
-import { type AdapterCtx, type NativeSessionInfo, parseJson } from '@dirijen/protocol/adapter';
+import { type AdapterCtx, DirijenError, type NativeSessionInfo, parseJson } from '@dirijen/protocol/adapter';
 import { PI_DESCRIPTOR } from './descriptor.ts';
 
 /** Resolve Pi's agent config directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
@@ -128,8 +128,9 @@ async function readPiSessionHeaderId(ctx: AdapterCtx, path: string): Promise<str
       const id = str(entry['id']);
       if (id) return id;
     }
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return undefined;
+    throw new DirijenError('ADAPTER_FAILED', `cannot read native transcript header: ${String(error)}`);
   }
   return undefined;
 }
@@ -141,7 +142,10 @@ export async function findPiSessionFile(
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return undefined;
   const ctx = opts.ctx ?? createCtx({ quiet: true });
   const root = piSessionsRoot(opts.env, ctx.homeDir(), ctx);
-  const allFolders = await ctx.fs.readdir(root).catch(() => [] as string[]);
+  const allFolders = await ctx.fs.readdir(root).catch((error: unknown) => {
+    if ((error as { code?: string }).code === 'ENOENT') return [] as string[];
+    throw new DirijenError('ADAPTER_FAILED', `cannot list native transcript folders: ${String(error)}`);
+  });
   const cwdFolder = opts.cwd ? encodePiSessionDir(opts.cwd) : undefined;
   const folders =
     cwdFolder === undefined

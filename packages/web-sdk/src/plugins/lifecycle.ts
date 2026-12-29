@@ -61,6 +61,10 @@ interface Entry {
   context: PluginServerContext | null;
   /** Undo handles returned by `onStart` (route/hook deregistration). */
   disposers: Array<() => void>;
+  /** Invalidates the prior async activation; command methods serialize per plugin. */
+  activationEpoch: number;
+  activationTail: Promise<void>;
+  retiredEpoch: number | undefined;
 }
 
 export class PluginLifecycleManager {
@@ -111,6 +115,9 @@ export class PluginLifecycleManager {
         module: null,
         context: null,
         disposers: [],
+        activationEpoch: 0,
+        activationTail: Promise.resolve(),
+        retiredEpoch: undefined,
       });
       fallbackOrder += 1;
     }
@@ -249,59 +256,110 @@ export class PluginLifecycleManager {
     return this.list();
   }
 
-  private async activate(entry: Entry): Promise<void> {
-    const id = entry.resolved.id;
+  private async retireStaleModule(
+    entry: Entry,
+    epoch: number,
+    module: PluginServerModule | null,
+  ): Promise<void> {
+    if (entry.retiredEpoch === epoch) return;
+    entry.retiredEpoch = epoch;
+    const context = entry.context ?? this.contextFor(entry.resolved.id);
     try {
-      this.setStatus(entry, 'resolved');
-      this.onActivationStart?.(id);
-
-      const module = await this.loadServerModule(entry.resolved);
-      entry.module = module;
-      const context = this.contextFor(id);
-      entry.context = context;
-
-      if (module?.onLoad) await module.onLoad(context);
-      this.setStatus(entry, 'initialized');
-      this.setStatus(entry, 'starting');
-
-      if (module?.onStart) await module.onStart(context);
-      this.setStatus(entry, 'active');
-      this.log?.('info', `plugin '${id}' active`, { loadOrder: entry.loadOrder });
-    } catch (error) {
-      const message = errorMessage(error);
-      for (const dispose of entry.disposers.splice(0, entry.disposers.length)) {
-        try {
-          dispose();
-        } catch {
-          // Best-effort cleanup of partial registrations from failed boot.
-        }
-      }
-      entry.module = null;
-      entry.context = null;
-      this.onDeactivation?.(id);
-      this.setStatus(entry, 'error', message);
-      this.log?.('error', `plugin '${id}' failed to start`, { error: message });
+      await module?.onStop?.(context);
+    } catch {
+      /* stale activation must still relinquish all contributions */
     }
+    for (const dispose of entry.disposers.splice(0)) {
+      try {
+        dispose();
+      } catch {
+        /* one cleanup failure must not retain the remaining registrations */
+      }
+    }
+    entry.module = null;
+    entry.context = null;
+    this.onDeactivation?.(entry.resolved.id);
   }
 
-  /** Stop a plugin: `onStop` for the disposers, then `disabled`. */
+  private runCommand<T>(entry: Entry, operation: () => Promise<T>): Promise<T> {
+    const result = entry.activationTail.then(operation);
+    entry.activationTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private async activate(entry: Entry): Promise<void> {
+    const id = entry.resolved.id;
+    const epoch = ++entry.activationEpoch;
+    await this.runCommand(entry, async () => {
+      try {
+        this.setStatus(entry, 'resolved');
+        this.onActivationStart?.(id);
+
+        const module = await this.loadServerModule(entry.resolved);
+        if (entry.activationEpoch !== epoch || !entry.enabled) {
+          entry.module = module;
+          await this.retireStaleModule(entry, epoch, module);
+          this.setStatus(entry, 'disabled');
+          return;
+        }
+        entry.module = module;
+        const context = this.contextFor(id);
+        entry.context = context;
+
+        if (module?.onLoad) await module.onLoad(context);
+        if (entry.activationEpoch !== epoch || !entry.enabled) {
+          await this.retireStaleModule(entry, epoch, module);
+          this.setStatus(entry, 'disabled');
+          return;
+        }
+        this.setStatus(entry, 'initialized');
+        this.setStatus(entry, 'starting');
+
+        if (module?.onStart) await module.onStart(context);
+        if (entry.activationEpoch !== epoch || !entry.enabled) {
+          await this.retireStaleModule(entry, epoch, module);
+          this.setStatus(entry, 'disabled');
+          return;
+        }
+        this.setStatus(entry, 'active');
+        this.log?.('info', `plugin '${id}' active`, { loadOrder: entry.loadOrder });
+      } catch (error) {
+        const message = errorMessage(error);
+        await this.retireStaleModule(entry, epoch, entry.module);
+        this.setStatus(entry, 'error', message);
+        this.log?.('error', `plugin '${id}' failed to start`, { error: message });
+      }
+    });
+  }
+
   async disable(pluginId: string): Promise<PluginSnapshot> {
     const entry = this.require(pluginId);
     const stopsModule = this.isRunning(entry);
     // Validate an illegal transition before mutating `enabled`, so a rejected
     // disable leaves both the in-memory snapshot and persisted row unchanged.
-    if (!stopsModule && entry.status !== 'disabled') {
+    if (stopsModule || entry.status === 'starting') {
+      entry.enabled = false;
+      entry.activationEpoch += 1;
+    } else {
       assertTransition(entry.status, 'disabled', entry.resolved.id);
     }
-    entry.enabled = false;
-    if (stopsModule) {
-      await this.stop(entry);
-    } else if (entry.status !== 'disabled') {
-      this.setStatus(entry, 'disabled');
-    } else {
-      this.persist(entry);
-    }
-    return this.snapshot(entry);
+    return this.runCommand(entry, async () => {
+      entry.enabled = false;
+      if (entry.status === 'starting') {
+        await this.retireStaleModule(entry, entry.activationEpoch, entry.module);
+        this.setStatus(entry, 'disabled');
+      } else if (this.isRunning(entry)) {
+        await this.stop(entry);
+      } else if (entry.status !== 'disabled') {
+        this.setStatus(entry, 'disabled');
+      } else {
+        this.persist(entry);
+      }
+      return this.snapshot(entry);
+    });
   }
 
   /** Re-enable a disabled/errored plugin with full safeMode, apiVersion, and requires validation. */
@@ -350,6 +408,9 @@ export class PluginLifecycleManager {
       module: null,
       context: null,
       disposers: [],
+      activationEpoch: 0,
+      activationTail: Promise.resolve(),
+      retiredEpoch: undefined,
     };
     this.entries.set(resolved.id, entry);
     this.setStatus(entry, 'validated');
@@ -394,20 +455,35 @@ export class PluginLifecycleManager {
   async remove(pluginId: string): Promise<void> {
     const entry = this.entries.get(pluginId);
     if (!entry) return;
-    if (this.isRunning(entry)) {
-      await this.stop(entry);
+    if (entry.activationEpoch > 0 || this.isRunning(entry) || entry.status === 'starting') {
+      entry.enabled = false;
+      entry.activationEpoch += 1;
     }
-    if (canTransition(entry.status, 'unloaded')) {
-      this.setStatus(entry, 'unloaded');
-    }
-    this.entries.delete(pluginId);
-    this.store.remove(pluginId);
+    return this.runCommand(entry, async () => {
+      if (this.isRunning(entry)) {
+        await this.stop(entry);
+      } else if (entry.status === 'starting') {
+        entry.activationEpoch += 1;
+        await this.retireStaleModule(entry, entry.activationEpoch, entry.module);
+        this.setStatus(entry, 'disabled');
+      }
+      if (canTransition(entry.status, 'unloaded')) {
+        this.setStatus(entry, 'unloaded');
+      }
+      this.entries.delete(pluginId);
+      this.store.remove(pluginId);
+    });
   }
 
-  /** Stop every active plugin (server shutdown). */
+  /** Stop owned runtime work while preserving the user's enabled preference for restart. */
   async shutdown(): Promise<void> {
     for (const entry of this.entries.values()) {
-      if (this.isRunning(entry)) {
+      await entry.activationTail;
+      if (entry.status === 'starting') {
+        entry.activationEpoch += 1;
+        await this.retireStaleModule(entry, entry.activationEpoch, entry.module);
+        this.setStatus(entry, 'disabled');
+      } else if (this.isRunning(entry)) {
         await this.stop(entry);
       }
     }

@@ -10,7 +10,8 @@
  * `runningS1`/`runningS2`, and last-action records (`lastAction`, `lastSession`,
  * `lastPosition`, `lastEnqueued`, `lastDispatched`).
  * Bounds: sessions `s1|s2`; prompt ids `a|b` (may repeat within a session); queue
- * capacity 2; a drain outcome is `dispatched|rejected`.
+ * capacity 2 total, at most one waiting prompt per session; a drain outcome is
+ * `dispatched|rejected`. A full-session enqueue is rejected without mutation.
  * Properties: a queued prompt never sits in a session whose turn is not
  * running; `prompt.queued` position equals that session's queue size; drain
  * takes that session's head (FIFO) and leaves other sessions untouched;
@@ -29,6 +30,7 @@ type ActionKind =
   | 'none'
   | 'start'
   | 'enqueue'
+  | 'reject_full'
   | 'settle_empty'
   | 'settle_dispatch'
   | 'settle_reject'
@@ -40,7 +42,7 @@ let runningS1 = false;
 let runningS2 = false;
 let lastAction: ActionKind = 'none';
 let lastSession: SessionId | 'none' = 'none';
-let lastPosition: 0 | 1 | 2 = 0;
+let lastPosition: 0 | 1 = 0;
 let lastEnqueued: ItemId | 'none' = 'none';
 let lastDispatched: ItemId | 'none' = 'none';
 
@@ -89,14 +91,19 @@ export const startTurn = (session: SessionId) => {
 };
 
 export const enqueue = (session: SessionId, id: ItemId) => {
-  if (!isRunning(session) || items.length >= 2) return;
-  // Production appends every offered prompt (no (session,id) dedupe).
-  items = [...items, { session, id }];
+  if (!isRunning(session)) return;
   clearActionRecord();
-  lastAction = 'enqueue';
   lastSession = session;
+  if (countFor(session) >= 1) {
+    lastAction = 'reject_full';
+    return;
+  }
+  // Production appends accepted prompts (no (session,id) dedupe) only after
+  // synchronously rejecting a full queue with typed INVALID_STATE.
+  items = [...items, { session, id }];
+  lastAction = 'enqueue';
   lastEnqueued = id;
-  lastPosition = countFor(session) as 0 | 1 | 2;
+  lastPosition = countFor(session) as 0 | 1;
 };
 
 export const turnSettled = (session: SessionId, outcome: DrainOutcome) => {
@@ -138,7 +145,7 @@ export const rejectAll = () => {
   lastAction = 'reject_all';
 };
 
-export const queueLengthBounded = () => items.length <= 2;
+export const queueLengthBounded = () => items.length <= 2 && countFor('s1') <= 1 && countFor('s2') <= 1;
 
 export const queuedSessionIsRunning = () => {
   for (const item of items) {
@@ -149,7 +156,7 @@ export const queuedSessionIsRunning = () => {
 
 export const enqueueReportsSessionPosition = () => {
   if (lastAction !== 'enqueue') return true;
-  return lastPosition === countFor(lastSession) && lastPosition >= 1 && lastPosition <= 2;
+  return lastPosition === countFor(lastSession) && lastPosition === 1;
 };
 
 export const dispatchedTurnRunsSameSession = () => {
@@ -215,6 +222,9 @@ export const rejectSessionLeavesOtherQueuesAlone = (before: { items: Item[] }) =
 };
 
 export const rejectedDispatchDoesNotStrandRemaining = () => {
+  if (lastAction === 'reject_full') {
+    return lastSession !== 'none' && countFor(lastSession) === 1;
+  }
   if (lastAction !== 'settle_reject') return true;
   if (lastSession === 'none') return true;
   if (countFor(lastSession) === 0) return true;

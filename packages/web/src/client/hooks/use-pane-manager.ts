@@ -61,20 +61,90 @@ export function usePaneManager({
 }: UsePaneManagerOptions) {
   const toast = useToast();
   const [paneDialog, setPaneDialog] = useState<PaneDialogState>({ open: false, pane: null });
-  const panePersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const panesRef = useRef(panes);
+  panesRef.current = panes;
+  const currentPaneStateRef = useRef(currentPaneState);
+  currentPaneStateRef.current = currentPaneState;
+  const paneRevisionsRef = useRef(new Map<string, number>());
+  const pendingPaneWritesRef = useRef(
+    new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly flush: () => void }>(),
+  );
+
+  const findPaneById = useCallback((paneId: string | null | undefined): Pane | undefined => {
+    if (!paneId) return undefined;
+    return panesRef.current.find((pane) => pane.id === paneId);
+  }, []);
+
+  const publishPane = useCallback(
+    (pane: Pane): void => {
+      const current = panesRef.current;
+      const index = current.findIndex((candidate) => candidate.id === pane.id);
+      panesRef.current =
+        index < 0
+          ? [...current, pane]
+          : current.map((candidate) => (candidate.id === pane.id ? pane : candidate));
+      upsertPane(pane);
+    },
+    [upsertPane],
+  );
+
+  const nextPaneRevision = useCallback((paneId: string): number => {
+    const next = (paneRevisionsRef.current.get(paneId) ?? 0) + 1;
+    paneRevisionsRef.current.set(paneId, next);
+    return next;
+  }, []);
+
+  const sendPaneUpdate = useCallback(
+    (
+      paneId: string,
+      body: Parameters<PaneApi['updatePane']>[1],
+      revision: number,
+      handlers: {
+        readonly rollback?: Pane | undefined;
+        readonly onSuccess?: ((updated: Pane) => void) | undefined;
+        readonly onError?: ((error: unknown) => void) | undefined;
+      } = {},
+    ): void => {
+      void client
+        .updatePane(paneId, body)
+        .then((updated) => {
+          if (!mountedRef.current || paneRevisionsRef.current.get(paneId) !== revision) return;
+          publishPane(updated);
+          handlers.onSuccess?.(updated);
+        })
+        .catch((error: unknown) => {
+          if (!mountedRef.current || paneRevisionsRef.current.get(paneId) !== revision) return;
+          if (handlers.rollback !== undefined) publishPane(handlers.rollback);
+          handlers.onError?.(error);
+        });
+    },
+    [client, publishPane],
+  );
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (panePersistTimerRef.current !== null) clearTimeout(panePersistTimerRef.current);
+      // Debounced geometry is real user work: flush its latest payload, but do
+      // not let a late completion publish into a replacement hook instance.
+      for (const pending of pendingPaneWritesRef.current.values()) {
+        clearTimeout(pending.timer);
+        pending.flush();
+      }
+      pendingPaneWritesRef.current.clear();
+      mountedRef.current = false;
+      for (const [paneId, revision] of paneRevisionsRef.current) {
+        paneRevisionsRef.current.set(paneId, revision + 1);
+      }
     };
   }, []);
 
-  const findPaneById = useCallback(
-    (paneId: string | null | undefined): Pane | undefined => {
-      if (!paneId) return undefined;
-      return panes.find((p) => p.id === paneId);
+  const commitLatestPaneState = useCallback(
+    (next: PaneLayoutState): void => {
+      currentPaneStateRef.current = next;
+      commitPaneState(next);
     },
-    [panes],
+    [commitPaneState],
   );
 
   const persistActivePaneSettings = useCallback(
@@ -85,99 +155,89 @@ export function usePaneManager({
       if (!found) return;
       const nextSettings = extractWorkspacePaneSettings(nextState);
       const validIds = nextState.paneIds.filter((sid) => sessionById.has(sid));
-      const optimistic: Pane = {
-        ...found,
+      const body: Parameters<PaneApi['updatePane']>[1] = {
         sessionIds: validIds,
         ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
       };
-      // Sync local `panes` immediately so route/session re-renders in `usePaneView`
-      // never snap back to stale pane settings while the PATCH is debounced or in flight.
-      upsertPane(optimistic);
-      const flush = () => {
-        void client
-          .updatePane(found.id, {
-            sessionIds: validIds,
-            ...(nextSettings !== undefined ? { settings: nextSettings } : {}),
-          })
-          .then((updated) => {
-            upsertPane(updated);
-          })
-          .catch(() => {
-            upsertPane(found);
-          });
+      const revision = nextPaneRevision(targetId);
+      // Local edits win immediately, including when a previous request or an
+      // older rollback settles before the debounce has fired.
+      publishPane({ ...found, ...body });
+      const previous = pendingPaneWritesRef.current.get(targetId);
+      if (previous !== undefined) clearTimeout(previous.timer);
+      const flush = (): void => {
+        pendingPaneWritesRef.current.delete(targetId);
+        sendPaneUpdate(targetId, body, revision, { rollback: found });
       };
-      if (panePersistTimerRef.current !== null) {
-        clearTimeout(panePersistTimerRef.current);
-        panePersistTimerRef.current = null;
-      }
       if (immediate) {
         flush();
-      } else {
-        panePersistTimerRef.current = setTimeout(flush, 300);
+        return;
       }
+      const timer = setTimeout(flush, 300);
+      pendingPaneWritesRef.current.set(targetId, { timer, flush });
     },
-    [client, findPaneById, sessionById, upsertPane],
+    [findPaneById, nextPaneRevision, publishPane, sendPaneUpdate, sessionById],
   );
 
   const handleFocusPane = useCallback(
     (sessionId: string) => {
-      commitPaneState(focusPane(currentPaneState, sessionId));
+      commitLatestPaneState(focusPane(currentPaneStateRef.current, sessionId));
     },
-    [commitPaneState, currentPaneState],
+    [commitLatestPaneState],
   );
 
   const handleClosePane = useCallback(
     (sessionId: string) => {
-      const next = closePane(currentPaneState, sessionId);
-      commitPaneState(next);
+      const next = closePane(currentPaneStateRef.current, sessionId);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings],
+    [commitLatestPaneState, persistActivePaneSettings],
   );
 
   const handleCollapsePanes = useCallback(() => {
-    commitPaneState(collapseToActivePane(currentPaneState));
-  }, [commitPaneState, currentPaneState]);
+    commitLatestPaneState(collapseToActivePane(currentPaneStateRef.current));
+  }, [commitLatestPaneState]);
 
   const handleChangeTemplate = useCallback(
     (nextTemplate: PaneTemplateId) => {
-      const next = setPaneTemplate(currentPaneState, nextTemplate);
-      commitPaneState(next);
+      const next = setPaneTemplate(currentPaneStateRef.current, nextTemplate);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings],
+    [commitLatestPaneState, persistActivePaneSettings],
   );
 
   const handleChangeSizes = useCallback(
     (nextSizes: Record<string, number>) => {
-      const next = setPaneSizes(currentPaneState, nextSizes);
-      commitPaneState(next);
+      const next = setPaneSizes(currentPaneStateRef.current, nextSizes);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, false);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings],
+    [commitLatestPaneState, persistActivePaneSettings],
   );
 
   const handleResetSizes = useCallback(() => {
-    const next = setPaneSizes(currentPaneState, undefined);
-    commitPaneState(next);
+    const next = setPaneSizes(currentPaneStateRef.current, undefined);
+    commitLatestPaneState(next);
     persistActivePaneSettings(next, true);
-  }, [commitPaneState, currentPaneState, persistActivePaneSettings]);
+  }, [commitLatestPaneState, persistActivePaneSettings]);
 
   const handleToggleMaximizePane = useCallback(
     (sessionId: string) => {
-      const next = toggleMaximizePane(currentPaneState, sessionId);
-      commitPaneState(next);
+      const next = toggleMaximizePane(currentPaneStateRef.current, sessionId);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings],
+    [commitLatestPaneState, persistActivePaneSettings],
   );
 
   const handleOpenPane = useCallback(
     (pane: Pane, focusSessionId?: string) => {
       const validIds = new Set(sessionById.keys());
-      commitPaneState(openWorkspacePaneState(pane, validIds, focusSessionId));
+      commitLatestPaneState(openWorkspacePaneState(pane, validIds, focusSessionId));
     },
-    [commitPaneState, sessionById],
+    [commitLatestPaneState, sessionById],
   );
 
   /**
@@ -190,38 +250,42 @@ export function usePaneManager({
   const handleOpenInPane = useCallback(
     (sessionId: string) => {
       if (!sessionById.has(sessionId)) return;
-      if (currentPaneState.workspacePaneId && currentPaneState.paneIds.includes(sessionId)) {
-        commitPaneState(focusPane(currentPaneState, sessionId));
+      const paneState = currentPaneStateRef.current;
+      if (paneState.workspacePaneId && paneState.paneIds.includes(sessionId)) {
+        commitLatestPaneState(focusPane(paneState, sessionId));
         return;
       }
 
-      const openPane = findPaneById(currentPaneState.workspacePaneId);
+      const openPane = findPaneById(paneState.workspacePaneId);
       if (openPane) {
-        const next = paneWithMember(openPane, sessionId);
-        if (next === null) {
+        const update = paneWithMember(openPane, sessionId);
+        if (update === null) {
           toast.push(`“${openPane.name}” already holds ${MAX_OPEN_PANES} sessions.`, 'info');
           return;
         }
-        void client
-          .updatePane(openPane.id, next)
-          .then((updated) => {
-            upsertPane(updated);
-            commitPaneState(openWorkspacePaneState(updated, new Set(sessionById.keys()), sessionId));
-          })
-          .catch((error: unknown) => {
-            toast.push(refusalOf(error).message, 'destructive');
-          });
+        const revision = nextPaneRevision(openPane.id);
+        publishPane({ ...openPane, ...update });
+        sendPaneUpdate(openPane.id, update, revision, {
+          rollback: openPane,
+          onSuccess: (updated) => {
+            const latest = currentPaneStateRef.current;
+            if (latest.workspacePaneId === updated.id && !latest.paneIds.includes(sessionId)) {
+              commitLatestPaneState(openWorkspacePaneState(updated, new Set(sessionById.keys()), sessionId));
+            }
+          },
+          onError: (error) => toast.push(refusalOf(error).message, 'destructive'),
+        });
         return;
       }
 
-      const companionId = currentPaneState.activeId ?? currentPaneState.paneIds[0] ?? null;
-      const reusable = findReusablePaneForOpen(panes, sessionId, companionId);
+      const companionId = paneState.activeId ?? paneState.paneIds[0] ?? null;
+      const reusable = findReusablePaneForOpen(panesRef.current, sessionId, companionId);
       if (reusable) {
         handleOpenPane(reusable, sessionId);
         return;
       }
       if (companionId === null) {
-        commitPaneState({ paneIds: [sessionId], activeId: sessionId });
+        commitLatestPaneState({ paneIds: [sessionId], activeId: sessionId });
         return;
       }
 
@@ -233,60 +297,67 @@ export function usePaneManager({
           settings: { template: defaultTemplateForCount(members.length), slots: members },
         })
         .then((created) => {
-          upsertPane(created);
-          commitPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), sessionId));
+          if (!mountedRef.current) return;
+          publishPane(created);
+          commitLatestPaneState(openWorkspacePaneState(created, new Set(sessionById.keys()), sessionId));
         })
         .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
+          if (mountedRef.current) toast.push(refusalOf(error).message, 'destructive');
         });
     },
     [
       client,
-      commitPaneState,
-      currentPaneState,
+      commitLatestPaneState,
       findPaneById,
       handleOpenPane,
-      panes,
+      nextPaneRevision,
+      publishPane,
+      sendPaneUpdate,
       sessionById,
       toast,
-      upsertPane,
     ],
   );
 
   const handleAssignSlotSession = useCallback(
     (slotIndex: number, sessionId: string) => {
       if (!sessionById.has(sessionId)) return;
-      const next = assignSessionToGridSlot(currentPaneState, slotIndex, sessionId);
-      commitPaneState(next);
+      const next = assignSessionToGridSlot(currentPaneStateRef.current, slotIndex, sessionId);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings, sessionById],
+    [commitLatestPaneState, persistActivePaneSettings, sessionById],
   );
 
   const handleClearSlot = useCallback(
     (slotIndex: number) => {
-      const next = clearGridSlot(currentPaneState, slotIndex);
-      commitPaneState(next);
+      const next = clearGridSlot(currentPaneStateRef.current, slotIndex);
+      commitLatestPaneState(next);
       persistActivePaneSettings(next, true);
     },
-    [commitPaneState, currentPaneState, persistActivePaneSettings],
+    [commitLatestPaneState, persistActivePaneSettings],
   );
 
   const handleDeletePane = useCallback(
     (pane: Pane) => {
+      const revision = nextPaneRevision(pane.id);
       void client
         .deletePane(pane.id)
         .then(() => {
+          if (!mountedRef.current || paneRevisionsRef.current.get(pane.id) !== revision) return;
+          panesRef.current = panesRef.current.filter((candidate) => candidate.id !== pane.id);
           removePane(pane.id);
-          if (currentPaneState.workspacePaneId === pane.id) {
-            commitPaneState(collapseToActivePane(currentPaneState));
+          const latest = currentPaneStateRef.current;
+          if (latest.workspacePaneId === pane.id) {
+            commitLatestPaneState(collapseToActivePane(latest));
           }
         })
         .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
+          if (mountedRef.current && paneRevisionsRef.current.get(pane.id) === revision) {
+            toast.push(refusalOf(error).message, 'destructive');
+          }
         });
     },
-    [client, commitPaneState, currentPaneState, removePane, toast],
+    [client, commitLatestPaneState, nextPaneRevision, removePane, toast],
   );
 
   const handleAssignSessionToPane = useCallback(
@@ -301,26 +372,21 @@ export function usePaneManager({
         return;
       }
 
-      void client
-        .updatePane(targetPane.id, plan.update)
-        .then((updated) => {
-          upsertPane(updated);
-          if (currentPaneState.workspacePaneId === updated.id) {
-            commitPaneState(
-              openWorkspacePaneState(
-                updated,
-                new Set(sessionById.keys()),
-                currentPaneState.activeId ?? sessionId,
-              ),
+      const revision = nextPaneRevision(targetPane.id);
+      sendPaneUpdate(targetPane.id, plan.update, revision, {
+        onSuccess: (updated) => {
+          const latest = currentPaneStateRef.current;
+          if (latest.workspacePaneId === updated.id) {
+            commitLatestPaneState(
+              openWorkspacePaneState(updated, new Set(sessionById.keys()), latest.activeId ?? sessionId),
             );
           }
           toast.push(`Added to “${targetPane.name}”.`, 'success');
-        })
-        .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
-        });
+        },
+        onError: (error) => toast.push(refusalOf(error).message, 'destructive'),
+      });
     },
-    [client, commitPaneState, currentPaneState, findPaneById, sessionById, toast, upsertPane],
+    [commitLatestPaneState, findPaneById, nextPaneRevision, sendPaneUpdate, sessionById, toast],
   );
 
   const handleRemoveSessionFromPane = useCallback(
@@ -329,29 +395,29 @@ export function usePaneManager({
       if (!targetPane) return;
       const removed = removeSessionFromPane(targetPane, sessionId);
       if (removed === targetPane) return;
-      void client
-        .updatePane(targetPane.id, {
+      const revision = nextPaneRevision(targetPane.id);
+      sendPaneUpdate(
+        targetPane.id,
+        {
           sessionIds: removed.sessionIds,
           ...(removed.settings !== undefined ? { settings: removed.settings } : {}),
-        })
-        .then((updated) => {
-          upsertPane(updated);
-          if (currentPaneState.workspacePaneId === updated.id) {
-            commitPaneState(
-              openWorkspacePaneState(
-                updated,
-                new Set(sessionById.keys()),
-                currentPaneState.activeId ?? undefined,
-              ),
-            );
-          }
-          toast.push(`Removed from “${targetPane.name}”.`, 'success');
-        })
-        .catch((error: unknown) => {
-          toast.push(refusalOf(error).message, 'destructive');
-        });
+        },
+        revision,
+        {
+          onSuccess: (updated) => {
+            const latest = currentPaneStateRef.current;
+            if (latest.workspacePaneId === updated.id) {
+              commitLatestPaneState(
+                openWorkspacePaneState(updated, new Set(sessionById.keys()), latest.activeId ?? undefined),
+              );
+            }
+            toast.push(`Removed from “${targetPane.name}”.`, 'success');
+          },
+          onError: (error) => toast.push(refusalOf(error).message, 'destructive'),
+        },
+      );
     },
-    [client, commitPaneState, currentPaneState, findPaneById, sessionById, toast, upsertPane],
+    [commitLatestPaneState, findPaneById, nextPaneRevision, sendPaneUpdate, sessionById, toast],
   );
 
   const matchingSavedPane = useMemo(

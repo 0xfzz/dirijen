@@ -15,7 +15,7 @@
  */
 
 import { HOST_API_VERSION } from '@dirijen/web-sdk';
-import type { PluginHarnessProvider } from '@dirijen/web-sdk/server';
+import type { PluginHarnessProvider, PluginHostPorts } from '@dirijen/web-sdk/server';
 import {
   createAgentToolRegistry,
   createServerHookPipeline,
@@ -25,7 +25,11 @@ import {
 import { createPluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch.ts';
 import { discoverPlugins } from './discovery.ts';
 import { createPluginEventBus } from './events.ts';
-import { createWebHostPorts } from './host-ports.ts';
+import {
+  createPluginHostPortActivation,
+  createWebHostPorts,
+  type PluginHostPortActivation,
+} from './host-ports.ts';
 import { createPluginBootIsolation, makeIdempotentDispose } from './manager/boot-isolation.ts';
 import type {
   PluginManager,
@@ -70,6 +74,16 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   });
 
   const hostPorts = options.hostPorts ?? createWebHostPorts();
+  const retiredHostPorts = createPluginHostPortActivation(hostPorts);
+  retiredHostPorts.release();
+  const hostActivations = new Map<string, PluginHostPortActivation & { cleanupRegistered: boolean }>();
+  const beginHostActivation = (pluginId: string): void => {
+    hostActivations.get(pluginId)?.release();
+    hostActivations.set(pluginId, {
+      ...createPluginHostPortActivation(hostPorts),
+      cleanupRegistered: false,
+    });
+  };
   const stagedRoutes: PluginRouteMountStage[] = [];
   const stagedMiddleware: PluginMiddlewareStage[] = [];
   const providers: PluginHarnessProvider[] = (options.harnessProviders ?? []).map((p) => ({
@@ -96,6 +110,24 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     return once;
   };
 
+  const hostPortsFor = (pluginId: string): PluginHostPorts => {
+    let activation = hostActivations.get(pluginId);
+    if (activation === undefined && boot.isActivationOpen(pluginId)) {
+      beginHostActivation(pluginId);
+      activation = hostActivations.get(pluginId);
+    }
+    if (activation === undefined) {
+      // Lifecycle snapshots create a temporary settings context even after the
+      // module has stopped. Never give that incidental context live timers.
+      return retiredHostPorts.ports;
+    }
+    if (!activation.cleanupRegistered && boot.isActivationOpen(pluginId)) {
+      activation.cleanupRegistered = true;
+      registerCleanup(pluginId, activation.release);
+    }
+    return activation.ports;
+  };
+
   const contextFor = createPluginContextFactory({
     db: options.db,
     dirijen: options.dirijen,
@@ -106,7 +138,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     startedAt: options.startedAt,
     cwd: options.cwd,
     defaultTurnTimeoutMs: options.defaultTurnTimeoutMs,
-    hostPorts,
+    hostPortsFor,
     hooks,
     pluginEvents,
     harnesses: options.harnesses,
@@ -129,8 +161,14 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     onSettingsUpdated: pluginEvents.publishSettingsUpdated,
     onActivationStart: (pluginId) => {
       pluginAgentTools.beginGeneration(pluginId);
+      beginHostActivation(pluginId);
     },
     onDeactivation: (pluginId) => {
+      const activation = hostActivations.get(pluginId);
+      hostActivations.delete(pluginId);
+      // A context-bound activation is released by its normal disposer after
+      // onStop. Loads that failed before receiving a context have no disposer.
+      if (activation !== undefined && !activation.cleanupRegistered) activation.release();
       pluginAgentTools.endGeneration(pluginId);
       agentToolDispatcher?.cancelPluginCalls(pluginId);
       agentToolDispatcher?.grantStore.evictPlugin(pluginId);

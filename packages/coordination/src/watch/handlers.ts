@@ -7,7 +7,9 @@ import { errorMessage } from '@dirijen/protocol';
 import type { Effect as EffectValue } from 'effect';
 import { Cause, Duration, Effect, type FiberMap, FiberSet } from 'effect';
 import type { JournalService } from '../journal.ts';
+import { detachSeat } from '../participant/detach.ts';
 import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
+import { appendTail, classifyStopReason, isFatalTurnError, type TurnEndVerdict } from '../policy/outcome.ts';
 import { type SettlementDeps, settleParticipant } from '../settlement.ts';
 import type { CoordStore } from '../store.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
@@ -18,6 +20,7 @@ import {
   watchReconnectDelayMs,
   watchReconnectFilter,
 } from './contracts.ts';
+import { iteratorCleanupEffect, warnUnlessInterrupted } from './stream.ts';
 
 export interface WatchServicesPort {
   readonly store: CoordStore;
@@ -76,6 +79,12 @@ export interface WatchParticipantControlPort {
     reason?: string,
   ) => Promise<Participant | null>;
   readonly armTimeout: (participantId: ParticipantId, timeoutMs: number) => void;
+  /** Settle a participant whose turn ended early (cut off or refused), keeping its partial output. */
+  readonly failEarlyTurn: (
+    participantId: ParticipantId,
+    verdict: Exclude<TurnEndVerdict, 'complete'>,
+    stopReason: string,
+  ) => Promise<Participant | null>;
   readonly hasPendingAsks: (participant: Participant) => boolean;
   readonly scheduleImplicitSettle: (participantId: ParticipantId) => void;
   readonly reconcileRuntimeAttention: (
@@ -95,32 +104,6 @@ export interface WatchHandlerPorts {
   readonly participants: WatchParticipantControlPort;
 }
 
-function warnUnlessInterrupted(prefix: string, cause: Cause.Cause<unknown>): void {
-  if (!Cause.hasInterruptsOnly(cause)) {
-    console.warn(`[dirijen] ${prefix}:`, String(Cause.squash(cause)));
-  }
-}
-
-function iteratorCleanupEffect(iterator: AsyncIterator<StreamItem>, timeoutMs: number): Effect.Effect<void> {
-  return Effect.promise(() =>
-    Promise.resolve(iterator.return?.()).then(
-      () => undefined,
-      (error: unknown) => {
-        console.warn('[dirijen] watch event iterator cleanup failed:', String(error));
-      },
-    ),
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(timeoutMs),
-      orElse: () =>
-        Effect.sync(() => {
-          console.warn('[dirijen] watch event iterator cleanup timed out');
-        }),
-    }),
-    Effect.asVoid,
-  );
-}
-
 export function createWatchHandlers(ports: WatchHandlerPorts) {
   const { services, state, subscription, time, scheduler, participants } = ports;
   const { store, journal, runtime: dirijen, settlement } = services;
@@ -135,6 +118,7 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     resumeTimeout,
     markFailed,
     armTimeout,
+    failEarlyTurn,
     hasPendingAsks,
     scheduleImplicitSettle,
     reconcileRuntimeAttention,
@@ -147,13 +131,11 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     ev: Extract<StreamItem, { stream: 'agent' }>['event'],
   ): Promise<void> => {
     if (ev.type === 'text.delta') {
-      const prev = textBuffers.get(sessionId) ?? '';
-      if (prev.length < limits.textBufferMaxChars) {
-        textBuffers.set(
-          sessionId,
-          prev + ev.text.slice(0, Math.max(0, limits.textBufferMaxChars - prev.length)),
-        );
-      }
+      // Keep the newest text: the end of an answer is what a parent needs.
+      textBuffers.set(
+        sessionId,
+        appendTail(textBuffers.get(sessionId) ?? '', ev.text, limits.textBufferMaxChars),
+      );
       return;
     }
     if (ev.type === 'turn.completed') {
@@ -161,7 +143,8 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
       return;
     }
     if (ev.type === 'error') {
-      await markFailed(participant.id, ev.message);
+      // A non-fatal error is a report only; the harness keeps going.
+      if (isFatalTurnError(ev)) await markFailed(participant.id, ev.message);
       return;
     }
     if (ev.type === 'permission.request') {
@@ -175,6 +158,21 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     ev: Extract<Extract<StreamItem, { stream: 'agent' }>['event'], { type: 'turn.completed' }>,
   ): Promise<void> => {
     clearTimeoutTimer(participant.id);
+    const verdict = classifyStopReason(ev.stopReason);
+    if (verdict !== 'complete' && !isRootCoordinator(participant)) {
+      await journal.append({
+        type: 'participant.turn.completed',
+        rootId: participant.rootId,
+        subjectId: participant.id,
+        data: {
+          participantId: participant.id,
+          turnCount: participant.turnCount,
+          stopReason: ev.stopReason,
+        },
+      });
+      const failed = await failEarlyTurn(participant.id, verdict, ev.stopReason);
+      if (failed !== null) return;
+    }
     const canImplicit =
       participant.autoSettle === 'explicit_only' &&
       !hasPendingAsks(participant) &&
@@ -240,8 +238,17 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
       'running',
       (cur) => {
         if (cur.state === 'running') return null;
-        if (cur.state !== 'waiting' && cur.state !== 'blocked') return null;
-        return { updatedAt: now() };
+        // A person talking to the origin chat re-occupies a coordinator seat that
+        // had reported or errored; workers must be re-prompted through the host.
+        const resumable =
+          cur.state === 'waiting' ||
+          cur.state === 'blocked' ||
+          (isRootCoordinator(cur) && (cur.state === 'failed' || cur.state === 'completed'));
+        if (!resumable) return null;
+        return {
+          updatedAt: now(),
+          ...(cur.state === 'failed' || cur.state === 'completed' ? { clearTerminalMetadata: true } : {}),
+        };
       },
       { skipIfTerminal: true },
     );
@@ -254,22 +261,35 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     }
   };
 
+  /** A coordinator with no turn left to finish idles in `waiting`; its run is untouched. */
+  const parkCoordinator = (participant: Participant): void => {
+    transitionParticipant(
+      store,
+      participant.id,
+      'waiting',
+      (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
+      { skipIfTerminal: true },
+    );
+  };
+
+  /** The chat is gone but the run is not: a deleted session detaches the seat for a person to adopt. */
+  const endCoordinatorSession = async (
+    participant: Participant,
+    type: 'session.closed' | 'session.deleted',
+    reason: string,
+  ): Promise<void> => {
+    if (type === 'session.deleted') await detachSeat({ store, journal, now }, participant, reason);
+    else parkCoordinator(participant);
+    if (onSlotFreed !== undefined && !isClosed()) await onSlotFreed(participant.rootId);
+  };
+
   const handleSessionEnded = async (
     participant: Participant,
     type: 'session.closed' | 'session.deleted',
   ): Promise<void> => {
     const reason = type === 'session.deleted' ? 'session_deleted' : 'session_closed';
     if (isRootCoordinator(participant)) {
-      if (participant.state === 'running' || participant.state === 'blocked') {
-        transitionParticipant(
-          store,
-          participant.id,
-          'waiting',
-          (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
-          { skipIfTerminal: true },
-        );
-        if (onSlotFreed !== undefined && !isClosed()) await onSlotFreed(participant.rootId);
-      }
+      await endCoordinatorSession(participant, type, reason);
       return;
     }
     if (participant.state === 'running' || participant.state === 'blocked') {
@@ -406,13 +426,10 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     if (session === null || gone) {
       const reason = session === null ? 'session_deleted' : `session_${session.state}`;
       if (isRootCoordinator(p)) {
-        transitionParticipant(
-          store,
-          p.id,
-          'waiting',
-          (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
-          { skipIfTerminal: true },
-        );
+        if (session === null) await detachSeat({ store, journal, now }, p, reason);
+        else {
+          parkCoordinator(p);
+        }
         rootsToPromote.add(p.rootId);
       } else {
         await markFailed(p.id, reason, reason);
@@ -608,6 +625,32 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     FiberSet.addUnsafe(tasks, fork(subscriptionEffect));
   };
 
+  /** A coordinator whose chat is gone detaches; one whose chat is merely idle parks in `waiting`. */
+  const parkCoordinatorOnBoot = async (p: Participant, sessionGone: boolean): Promise<void> => {
+    if (sessionGone) {
+      await detachSeat({ store, journal, now }, p, 'session_deleted');
+    } else {
+      parkCoordinator(p);
+    }
+    watchedIds.add(p.id);
+  };
+
+  /** A child that was mid-turn when the host stopped is failed, its parent told, and hooks run. */
+  const settleLostChild = (p: Participant): Promise<Participant | null> =>
+    settleParticipant(settlement, {
+      participantId: p.id,
+      nextState: 'failed',
+      transform: () => ({ error: 'host_restarted', updatedAt: now() }),
+      skipIfTerminal: true,
+      cleanup: { expireAsks: true },
+      events: { settled: { outcome: 'failed', error: 'host_restarted' } },
+      wakeParent: {
+        summaryLine: (lost) => `- ${lost.name ?? lost.id} (${lost.role}) failed: host_restarted`,
+        timing: 'before-hook',
+      },
+      hook: { source: 'error' },
+    });
+
   const reconcileOnBoot: () => Promise<void> = async () => {
     ensureSubscribed();
     const all = store.listParticipants();
@@ -623,35 +666,20 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
       }
       if (!dirijen) continue;
       let alive = false;
+      let sessionGone = false;
       try {
         const session = await dirijen.sessions.get(p.sessionId);
         alive = session.state === 'starting' || session.state === 'working' || session.state === 'blocked';
       } catch {
-        alive = false;
+        sessionGone = true;
       }
       if (!alive) {
         if (isRootCoordinator(p)) {
-          transitionParticipant(
-            store,
-            p.id,
-            'waiting',
-            (cur) => (cur.state === 'running' || cur.state === 'blocked' ? { updatedAt: now() } : null),
-            { skipIfTerminal: true },
-          );
-          watchedIds.add(p.id);
+          await parkCoordinatorOnBoot(p, sessionGone);
           continue;
         }
-        const failed = await settleParticipant(settlement, {
-          participantId: p.id,
-          nextState: 'failed',
-          transform: () => ({ error: 'host_restarted', updatedAt: now() }),
-          skipIfTerminal: true,
-          cleanup: { expireAsks: true },
-          events: { settled: { outcome: 'failed', error: 'host_restarted' } },
-        });
-        if (failed !== null) {
-          rootsToPromote.add(failed.rootId);
-        }
+        const failed = await settleLostChild(p);
+        if (failed !== null) rootsToPromote.add(failed.rootId);
       } else {
         watchedIds.add(p.id);
         armTimeout(p.id, p.caps?.turnTimeoutMs ?? DEFAULT_COORD_CAPS.turnTimeoutMs);

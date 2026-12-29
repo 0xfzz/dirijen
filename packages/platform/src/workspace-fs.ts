@@ -8,6 +8,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { type FileEntry, type FileSystem, nodeFileSystem } from './fs.ts';
 import { defaultGitRunner, type GitRunner } from './git.ts';
+import { type CanonicalGitPathContext, gitStdout, validateGitFile } from './workspace-git-paths.ts';
+import { compareText, deriveDirectoriesFromFiles, normalizeLimit } from './workspace-indexing.ts';
 
 export interface WorkspaceFsDirEntry {
   name: string;
@@ -161,15 +163,6 @@ interface FileIndexEntry extends RootFileIndex {
   readonly mtimeSig: number | null;
 }
 
-function normalizeLimit(value: number | undefined, fallback: number, min = 1): number {
-  if (value === undefined || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.floor(value));
-}
-
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function isModuleDir(segment: string, skipDirs: ReadonlySet<string>): boolean {
   return (
     segment !== '' &&
@@ -178,22 +171,6 @@ function isModuleDir(segment: string, skipDirs: ReadonlySet<string>): boolean {
     !segment.startsWith('.') &&
     !skipDirs.has(segment)
   );
-}
-
-function isIndexableDirRel(rel: string, skipDirs: ReadonlySet<string>): boolean {
-  return rel.split('/').every((segment) => isModuleDir(segment, skipDirs));
-}
-
-function deriveDirectoriesFromFiles(files: readonly string[], skipDirs: ReadonlySet<string>): string[] {
-  const dirs = new Set<string>();
-  for (const rel of files) {
-    const parts = rel.replace(/\\/g, '/').split('/');
-    for (let index = 1; index < parts.length; index += 1) {
-      const candidate = parts.slice(0, index).join('/');
-      if (isIndexableDirRel(candidate, skipDirs)) dirs.add(candidate);
-    }
-  }
-  return [...dirs].sort(compareText);
 }
 
 function isSubsequence(haystack: string, needle: string): boolean {
@@ -217,19 +194,292 @@ function scoreFileMatch(relPath: string, name: string, qLower: string): number {
   return -1;
 }
 
-async function gitStdout(
-  git: GitRunner,
-  cwd: string,
-  args: readonly string[],
-  timeoutMs: number,
-  maxBytes: number,
-): Promise<string> {
-  const result = await git.exec(cwd, args, { timeoutMs, maxBytes });
-  if (!result.ok) throw new Error(result.message);
-  if (result.exitCode !== 0) {
-    throw new Error(result.stderr.trim() || `git ${args[0] ?? ''} exited with status ${result.exitCode}`);
+interface WorkspaceWalkLimits {
+  readonly skipDirs: ReadonlySet<string>;
+  readonly walkMaxFiles: number;
+  readonly walkMaxDirs: number;
+  readonly walkMaxDepth: number;
+}
+
+interface WorkspaceWalkEntry {
+  abs: string;
+  rel: string;
+  depth: number;
+}
+
+interface WorkspaceWalkState {
+  files: string[];
+  dirs: string[];
+  queue: WorkspaceWalkEntry[];
+}
+
+function appendWorkspaceWalkEntry(
+  state: WorkspaceWalkState,
+  current: WorkspaceWalkEntry,
+  entry: FileEntry,
+  limits: WorkspaceWalkLimits,
+): boolean {
+  if (entry.name === '.' || entry.name === '..') return true;
+  const rel = current.rel === '' ? entry.name : `${current.rel}/${entry.name}`;
+  if (entry.isDirectory()) {
+    if (current.depth >= limits.walkMaxDepth || !isModuleDir(entry.name, limits.skipDirs)) return true;
+    if (state.dirs.length < limits.walkMaxDirs) state.dirs.push(rel);
+    state.queue.push({ abs: join(current.abs, entry.name), rel, depth: current.depth + 1 });
+    return true;
   }
-  return result.stdout;
+  if (!entry.isFile()) return true;
+  state.files.push(rel);
+  return state.files.length < limits.walkMaxFiles;
+}
+
+async function walkRootRelIndex(
+  fs: FileSystem,
+  rootDir: string,
+  limits: WorkspaceWalkLimits,
+): Promise<RootFileIndex> {
+  const state: WorkspaceWalkState = {
+    files: [],
+    dirs: [],
+    queue: [{ abs: rootDir, rel: '', depth: 0 }],
+  };
+  let head = 0;
+  while (head < state.queue.length && state.files.length < limits.walkMaxFiles) {
+    const current = state.queue[head++];
+    if (!current) break;
+    const dirents: FileEntry[] = await fs.readdir(current.abs, { withFileTypes: true }).catch(() => []);
+    for (const entry of dirents) {
+      if (!appendWorkspaceWalkEntry(state, current, entry, limits)) break;
+    }
+  }
+  return { files: state.files, dirs: state.dirs };
+}
+
+interface WorkspaceRootRef {
+  dir: string;
+  primary: boolean;
+  label?: string;
+}
+
+interface WorkspaceRootList {
+  root: WorkspaceRootRef;
+  index: RootFileIndex;
+}
+
+interface WorkspaceFileQuery {
+  qLower: string;
+  plainQuery: string;
+  drillDown: boolean;
+  emptyQuery: boolean;
+}
+
+interface RankedWorkspaceFile {
+  entry: WorkspaceFsFileEntry;
+  score: number;
+  primaryRank: number;
+  depth: number;
+  kindRank: number;
+}
+
+function normalizeWorkspaceFileQuery(query: string | undefined): WorkspaceFileQuery {
+  const qLower = (query?.trim() ?? '').replace(/^@+/, '').replace(/\\/g, '/').toLowerCase();
+  const plainQuery = qLower.replace(/\/+$/, '');
+  return {
+    qLower,
+    plainQuery,
+    drillDown: qLower.endsWith('/') && plainQuery !== '',
+    emptyQuery: qLower === '',
+  };
+}
+
+function scoreDrillDownCandidate(
+  searchTarget: string,
+  name: string,
+  normalizedRel: string,
+  isDir: boolean,
+  query: WorkspaceFileQuery,
+): number | undefined {
+  const relLower = normalizedRel.toLowerCase();
+  if (isDir && relLower === query.plainQuery) return undefined;
+  if (relLower.startsWith(query.qLower)) {
+    const tail = relLower.slice(query.qLower.length);
+    const directChild = tail !== '' && !tail.includes('/');
+    return directChild ? (isDir ? 0 : 1) : isDir ? 2 : 3;
+  }
+  const fuzzy = scoreFileMatch(searchTarget, name, query.plainQuery);
+  return fuzzy < 0 ? undefined : 10 + fuzzy;
+}
+
+function workspaceCandidateScore(
+  root: WorkspaceRootRef,
+  normalizedRel: string,
+  name: string,
+  isDir: boolean,
+  query: WorkspaceFileQuery,
+): number | undefined {
+  if (query.emptyQuery) return 0;
+  const searchTarget = root.label ? `${root.label}/${normalizedRel}` : normalizedRel;
+  if (query.drillDown) return scoreDrillDownCandidate(searchTarget, name, normalizedRel, isDir, query);
+  const score = scoreFileMatch(searchTarget, name, query.qLower);
+  return score < 0 ? undefined : score;
+}
+
+function rankWorkspaceCandidate(
+  root: WorkspaceRootRef,
+  rel: string,
+  isDir: boolean,
+  query: WorkspaceFileQuery,
+): RankedWorkspaceFile | undefined {
+  const normalizedRel = rel.replace(/\\/g, '/');
+  const name = basename(normalizedRel) || normalizedRel;
+  const score = workspaceCandidateScore(root, normalizedRel, name, isDir, query);
+  if (score === undefined) return undefined;
+  const fullPath = join(root.dir, normalizedRel);
+  const entry: WorkspaceFsFileEntry = isDir
+    ? {
+        name,
+        relPath: normalizedRel,
+        mentionPath: root.primary ? `${normalizedRel}/` : `${fullPath}/`,
+        fullPath,
+        kind: 'directory',
+        ...(root.label ? { rootLabel: root.label } : {}),
+      }
+    : {
+        name,
+        relPath: normalizedRel,
+        mentionPath: root.primary ? normalizedRel : fullPath,
+        fullPath,
+        ...(root.label ? { rootLabel: root.label } : {}),
+      };
+  return {
+    entry,
+    score,
+    primaryRank: root.primary ? 0 : 1,
+    depth: normalizedRel.split('/').length,
+    kindRank: isDir ? 0 : 1,
+  };
+}
+
+function rankWorkspaceCandidates(
+  roots: readonly WorkspaceRootList[],
+  query: WorkspaceFileQuery,
+  includeDirs: boolean,
+): RankedWorkspaceFile[] {
+  const ranked: RankedWorkspaceFile[] = [];
+  for (const { root, index } of roots) {
+    for (const rel of index.files) {
+      const candidate = rankWorkspaceCandidate(root, rel, false, query);
+      if (candidate) ranked.push(candidate);
+    }
+    if (includeDirs) {
+      for (const rel of index.dirs) {
+        const candidate = rankWorkspaceCandidate(root, rel, true, query);
+        if (candidate) ranked.push(candidate);
+      }
+    }
+  }
+  return ranked.sort(
+    (a, b) =>
+      a.score - b.score ||
+      a.primaryRank - b.primaryRank ||
+      a.depth - b.depth ||
+      a.kindRank - b.kindRank ||
+      a.entry.relPath.length - b.entry.relPath.length ||
+      compareText(a.entry.relPath, b.entry.relPath),
+  );
+}
+
+interface WorkspaceBrowseContext {
+  fs: FileSystem;
+  homeDir: () => string;
+  cwd: () => string;
+  folderListLimit: number;
+}
+
+function resolveWorkspaceBrowsePath(
+  rawPath: string | undefined,
+  fallbackPath: string,
+  homePath: string,
+): string {
+  const requested = rawPath?.trim();
+  if (!requested || requested === '') return resolve(fallbackPath);
+  if (requested === '~') return homePath;
+  if (requested.startsWith('~/')) return resolve(join(homePath, requested.slice(2)));
+  return resolve(requested);
+}
+
+async function listWorkspaceDirectoryFolders(
+  context: WorkspaceBrowseContext,
+  rawPath?: string,
+  fallbackPath?: string,
+): Promise<WorkspaceFsDirsResponse> {
+  const homePath = resolve(context.homeDir());
+  const target = resolveWorkspaceBrowsePath(rawPath, fallbackPath ?? context.cwd(), homePath);
+  const info = await context.fs.stat(target).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new WorkspaceFsError('invalid-input', `not a directory: ${target}`);
+  }
+  const dirents = await context.fs.readdir(target, { withFileTypes: true }).catch((error) => {
+    throw new WorkspaceFsError('invalid-input', `cannot read directory '${target}': ${String(error)}`);
+  });
+  const dirs = dirents
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+    .sort((a, b) => compareText(a.name, b.name))
+    .slice(0, context.folderListLimit);
+  const entries: WorkspaceFsDirEntry[] = await Promise.all(
+    dirs.map(async (dir) => {
+      const full = join(target, dir.name);
+      const gitMeta = await context.fs.stat(join(full, '.git')).catch(() => null);
+      const isWorktree = gitMeta?.isFile() ?? false;
+      const isGitRepo = (gitMeta?.isDirectory() ?? false) || isWorktree;
+      return { name: dir.name, path: full, isGitRepo, isWorktree };
+    }),
+  );
+  const parentDir = dirname(target);
+  return { path: target, parent: parentDir !== target ? parentDir : null, home: homePath, entries };
+}
+
+function validWorkspaceFolderName(name: string): boolean {
+  return !(
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    name.startsWith('.') ||
+    name.includes('/') ||
+    name.includes('\\') ||
+    name.includes('\0')
+  );
+}
+
+async function createWorkspaceDirectory(
+  context: WorkspaceBrowseContext,
+  parentRaw: string | undefined,
+  rawName: string,
+  fallbackPath?: string,
+): Promise<WorkspaceFsDirsResponse> {
+  const parent = resolveWorkspaceBrowsePath(
+    parentRaw,
+    fallbackPath ?? context.cwd(),
+    resolve(context.homeDir()),
+  );
+  const name = rawName.trim();
+  if (!validWorkspaceFolderName(name)) {
+    throw new WorkspaceFsError('invalid-input', 'folder name must be a single visible path segment');
+  }
+  const info = await context.fs.stat(parent).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new WorkspaceFsError('invalid-input', `not a directory: ${parent}`);
+  }
+  const target = join(parent, name);
+  try {
+    await context.fs.mkdir(target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') {
+      throw new WorkspaceFsError('conflict', `'${name}' already exists in ${parent}`);
+    }
+    throw new WorkspaceFsError('invalid-input', `cannot create folder '${name}': ${String(error)}`);
+  }
+  return listWorkspaceDirectoryFolders(context, target);
 }
 
 export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): WorkspaceFsService {
@@ -256,15 +506,16 @@ export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): Work
   const fileIndexCache = new Map<string, FileIndexEntry>();
   const fileIndexInflight = new Map<string, Promise<RootFileIndex>>();
 
-  const home = (): string => resolve(homeDir());
-
-  const resolveBrowsePath = (rawPath: string | undefined, fallbackPath: string): string => {
-    const homePath = home();
-    const requested = rawPath?.trim();
-    if (!requested || requested === '') return resolve(fallbackPath);
-    if (requested === '~') return homePath;
-    if (requested.startsWith('~/')) return resolve(join(homePath, requested.slice(2)));
-    return resolve(requested);
+  const validateGitFiles = async (rootDir: string, rawFiles: readonly string[]): Promise<string[] | null> => {
+    const canonicalRoot = await fs.realpath(rootDir).catch(() => undefined);
+    if (canonicalRoot === undefined) return null;
+    const context: CanonicalGitPathContext = { fs, canonicalRoot };
+    const files: string[] = [];
+    for (const raw of rawFiles) {
+      const valid = await validateGitFile(context, raw);
+      if (valid !== undefined) files.push(valid);
+    }
+    return files;
   };
 
   const rootMtimeSig = async (rootDir: string): Promise<number | null> => {
@@ -282,11 +533,7 @@ export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): Work
     }
   };
 
-  const loadRootRelIndex = async (rootDir: string): Promise<RootFileIndex> => {
-    const mtimeSig = await rootMtimeSig(rootDir);
-    const at = now();
-
-    let files: string[] | null = null;
+  const readGitFiles = async (rootDir: string): Promise<string[] | null> => {
     try {
       const stdout = await gitStdout(
         git,
@@ -295,48 +542,29 @@ export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): Work
         limits.gitTimeoutMs,
         limits.gitMaxBytes,
       );
-      files = stdout
+      const rawFiles = stdout
         .split('\0')
         .filter((entry) => entry !== '')
         .slice(0, limits.gitMaxFiles);
+      return await validateGitFiles(rootDir, rawFiles);
     } catch {
-      files = null;
+      return null;
     }
+  };
 
-    let dirs: string[];
-    if (files === null) {
-      const walkedFiles: string[] = [];
-      const walkedDirs: string[] = [];
-      const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: rootDir, rel: '', depth: 0 }];
-      let head = 0;
-      while (head < queue.length && walkedFiles.length < limits.walkMaxFiles) {
-        const current = queue[head++];
-        if (!current) break;
-        const dirents: FileEntry[] = await fs.readdir(current.abs, { withFileTypes: true }).catch(() => []);
-        for (const entry of dirents) {
-          if (entry.name === '.' || entry.name === '..') continue;
-          if (entry.isDirectory()) {
-            if (current.depth >= limits.walkMaxDepth || !isModuleDir(entry.name, limits.skipDirs)) continue;
-            const nextRel = current.rel === '' ? entry.name : `${current.rel}/${entry.name}`;
-            if (walkedDirs.length < limits.walkMaxDirs) walkedDirs.push(nextRel);
-            queue.push({
-              abs: join(current.abs, entry.name),
-              rel: nextRel,
-              depth: current.depth + 1,
-            });
-          } else if (entry.isFile()) {
-            walkedFiles.push(current.rel === '' ? entry.name : `${current.rel}/${entry.name}`);
-            if (walkedFiles.length >= limits.walkMaxFiles) break;
-          }
-        }
-      }
-      files = walkedFiles;
-      dirs = walkedDirs;
-    } else {
-      dirs = deriveDirectoriesFromFiles(files, limits.skipDirs);
-    }
-
-    const index: RootFileIndex = { files, dirs };
+  const loadRootRelIndex = async (rootDir: string): Promise<RootFileIndex> => {
+    const mtimeSig = await rootMtimeSig(rootDir);
+    const at = now();
+    const files = await readGitFiles(rootDir);
+    const index =
+      files === null
+        ? await walkRootRelIndex(fs, rootDir, limits)
+        : {
+            files,
+            dirs: deriveDirectoriesFromFiles(files, (rel) =>
+              rel.split('/').every((segment) => isModuleDir(segment, limits.skipDirs)),
+            ),
+          };
     storeFileIndexEntry(rootDir, { at, ...index, mtimeSig });
     return index;
   };
@@ -365,87 +593,45 @@ export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): Work
       if (sig === null || cached.mtimeSig === null || sig === cached.mtimeSig) return cached;
     }
 
-    void refreshRootRelIndex(rootDir).catch(() => {});
+    void refreshRootRelIndex(rootDir).then(
+      () => undefined,
+      () => undefined,
+    );
     return cached;
   };
 
+  const browse: WorkspaceBrowseContext = { fs, homeDir, cwd, folderListLimit: limits.folderListLimit };
   const listDirectoryFolders = async (
     rawPath?: string,
     fallbackPath = cwd(),
-  ): Promise<WorkspaceFsDirsResponse> => {
-    const homePath = home();
-    const target = resolveBrowsePath(rawPath, fallbackPath);
-
-    const info = await fs.stat(target).catch(() => null);
-    if (!info?.isDirectory()) {
-      throw new WorkspaceFsError('invalid-input', `not a directory: ${target}`);
-    }
-
-    const dirents = await fs.readdir(target, { withFileTypes: true }).catch((error) => {
-      throw new WorkspaceFsError('invalid-input', `cannot read directory '${target}': ${String(error)}`);
-    });
-
-    const dirs = dirents
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
-      .sort((a, b) => compareText(a.name, b.name))
-      .slice(0, limits.folderListLimit);
-
-    const entries: WorkspaceFsDirEntry[] = await Promise.all(
-      dirs.map(async (dir) => {
-        const full = join(target, dir.name);
-        const gitMeta = await fs.stat(join(full, '.git')).catch(() => null);
-        const isWorktree = gitMeta?.isFile() ?? false;
-        const isGitRepo = (gitMeta?.isDirectory() ?? false) || isWorktree;
-        return { name: dir.name, path: full, isGitRepo, isWorktree };
-      }),
-    );
-
-    const parentDir = dirname(target);
-    return {
-      path: target,
-      parent: parentDir !== target ? parentDir : null,
-      home: homePath,
-      entries,
-    };
-  };
+  ): Promise<WorkspaceFsDirsResponse> => listWorkspaceDirectoryFolders(browse, rawPath, fallbackPath);
 
   const createDirectory = async (
     parentRaw: string | undefined,
     rawName: string,
     fallbackPath = cwd(),
-  ): Promise<WorkspaceFsDirsResponse> => {
-    const parent = resolveBrowsePath(parentRaw, fallbackPath);
-    const name = rawName.trim();
+  ): Promise<WorkspaceFsDirsResponse> => createWorkspaceDirectory(browse, parentRaw, rawName, fallbackPath);
 
-    if (
-      name === '' ||
-      name === '.' ||
-      name === '..' ||
-      name.startsWith('.') ||
-      name.includes('/') ||
-      name.includes('\\') ||
-      name.includes('\0')
-    ) {
-      throw new WorkspaceFsError('invalid-input', 'folder name must be a single visible path segment');
+  const resolveWorkspaceRoots = async (
+    primaryRoot: string,
+    extraRoots: readonly string[] | undefined,
+  ): Promise<WorkspaceRootRef[]> => {
+    const seenRoots = new Set<string>([primaryRoot]);
+    const roots: WorkspaceRootRef[] = [{ dir: primaryRoot, primary: true }];
+    for (const extra of extraRoots ?? []) {
+      const resolvedExtra = resolve(extra);
+      if (seenRoots.has(resolvedExtra)) continue;
+      const extraStat = await fs.stat(resolvedExtra).catch(() => null);
+      if (!extraStat?.isDirectory()) continue;
+      seenRoots.add(resolvedExtra);
+      roots.push({
+        dir: resolvedExtra,
+        primary: false,
+        label: basename(resolvedExtra) || resolvedExtra,
+      });
+      if (roots.length >= limits.maxRoots) break;
     }
-
-    const info = await fs.stat(parent).catch(() => null);
-    if (!info?.isDirectory()) {
-      throw new WorkspaceFsError('invalid-input', `not a directory: ${parent}`);
-    }
-
-    const target = join(parent, name);
-    try {
-      await fs.mkdir(target);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'EEXIST') {
-        throw new WorkspaceFsError('conflict', `'${name}' already exists in ${parent}`);
-      }
-      throw new WorkspaceFsError('invalid-input', `cannot create folder '${name}': ${String(error)}`);
-    }
-
-    return listDirectoryFolders(target);
+    return roots;
   };
 
   const listWorkspaceFiles = async (input: {
@@ -460,125 +646,16 @@ export function createWorkspaceFsService(options: WorkspaceFsOptions = {}): Work
     if (!primaryStat?.isDirectory()) {
       throw new WorkspaceFsError('invalid-input', `not a directory: ${primaryRoot}`);
     }
-
     const limit = Math.min(limits.maxFileLimit, Math.max(1, input.limit ?? limits.defaultFileLimit));
-    const includeDirs = input.includeDirs ?? true;
-    const rawQuery = input.query?.trim() ?? '';
-    const qLower = rawQuery.replace(/^@+/, '').replace(/\\/g, '/').toLowerCase();
-    const plainQuery = qLower.replace(/\/+$/, '');
-    const drillDown = qLower.endsWith('/') && plainQuery !== '';
-    const emptyQuery = qLower === '';
-
-    const seenRoots = new Set<string>([primaryRoot]);
-    const roots: Array<{ dir: string; primary: boolean; label?: string }> = [
-      { dir: primaryRoot, primary: true },
-    ];
-    for (const extra of input.extraRoots ?? []) {
-      const resolvedExtra = resolve(extra);
-      if (seenRoots.has(resolvedExtra)) continue;
-      const extraStat = await fs.stat(resolvedExtra).catch(() => null);
-      if (!extraStat?.isDirectory()) continue;
-      seenRoots.add(resolvedExtra);
-      roots.push({
-        dir: resolvedExtra,
-        primary: false,
-        label: basename(resolvedExtra) || resolvedExtra,
-      });
-      if (roots.length >= limits.maxRoots) break;
-    }
-
-    const rootLists = await Promise.all(
-      roots.map(async (root) => ({
-        root,
-        index: await collectRootRelIndex(root.dir),
-      })),
+    const query = normalizeWorkspaceFileQuery(input.query);
+    const roots = await resolveWorkspaceRoots(primaryRoot, input.extraRoots);
+    const rootLists: WorkspaceRootList[] = await Promise.all(
+      roots.map(async (root) => ({ root, index: await collectRootRelIndex(root.dir) })),
     );
-
-    const ranked: Array<{
-      entry: WorkspaceFsFileEntry;
-      score: number;
-      primaryRank: number;
-      depth: number;
-      kindRank: number;
-    }> = [];
-
-    const addCandidate = (
-      root: { dir: string; primary: boolean; label?: string },
-      rel: string,
-      isDir: boolean,
-    ): void => {
-      const normalizedRel = rel.replace(/\\/g, '/');
-      const name = basename(normalizedRel) || normalizedRel;
-      const relLower = normalizedRel.toLowerCase();
-      const searchTarget = root.label ? `${root.label}/${normalizedRel}` : normalizedRel;
-
-      let score = 0;
-      if (!emptyQuery) {
-        if (drillDown) {
-          if (isDir && relLower === plainQuery) return;
-          if (relLower.startsWith(qLower)) {
-            const tail = relLower.slice(qLower.length);
-            const directChild = tail !== '' && !tail.includes('/');
-            score = directChild ? (isDir ? 0 : 1) : isDir ? 2 : 3;
-          } else {
-            const fuzzy = scoreFileMatch(searchTarget, name, plainQuery);
-            if (fuzzy < 0) return;
-            score = 10 + fuzzy;
-          }
-        } else {
-          const fuzzy = scoreFileMatch(searchTarget, name, qLower);
-          if (fuzzy < 0) return;
-          score = fuzzy;
-        }
-      }
-
-      const fullPath = join(root.dir, normalizedRel);
-      const depth = normalizedRel.split('/').length;
-      const entry: WorkspaceFsFileEntry = isDir
-        ? {
-            name,
-            relPath: normalizedRel,
-            mentionPath: root.primary ? `${normalizedRel}/` : `${fullPath}/`,
-            fullPath,
-            kind: 'directory',
-            ...(root.label ? { rootLabel: root.label } : {}),
-          }
-        : {
-            name,
-            relPath: normalizedRel,
-            mentionPath: root.primary ? normalizedRel : fullPath,
-            fullPath,
-            ...(root.label ? { rootLabel: root.label } : {}),
-          };
-      ranked.push({
-        entry,
-        score,
-        primaryRank: root.primary ? 0 : 1,
-        depth,
-        kindRank: isDir ? 0 : 1,
-      });
-    };
-
-    for (const { root, index } of rootLists) {
-      for (const rel of index.files) addCandidate(root, rel, false);
-      if (includeDirs) {
-        for (const rel of index.dirs) addCandidate(root, rel, true);
-      }
-    }
-
-    ranked.sort(
-      (a, b) =>
-        a.score - b.score ||
-        a.primaryRank - b.primaryRank ||
-        a.depth - b.depth ||
-        a.kindRank - b.kindRank ||
-        a.entry.relPath.length - b.entry.relPath.length ||
-        compareText(a.entry.relPath, b.entry.relPath),
-    );
-
+    const ranked = rankWorkspaceCandidates(rootLists, query, input.includeDirs ?? true);
     return {
       root: primaryRoot,
-      query: rawQuery,
+      query: input.query?.trim() ?? '',
       files: ranked.slice(0, limit).map((item) => item.entry),
       truncated: ranked.length > limit,
     };

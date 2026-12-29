@@ -1,6 +1,7 @@
 import type { Command, Message, PromptReference } from '@dirijen/web-sdk';
-import type { SessionApi } from '@dirijen/web-sdk/client';
+import { describeError, type SessionApi } from '@dirijen/web-sdk/client';
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createDraftSaveCoordinator } from '../hooks/draft-save-coordinator.ts';
 import {
   clearCachedDraft,
   readCachedDraft,
@@ -42,7 +43,9 @@ export function usePromptDraftSync({
 }) {
   const initialDraft = useMemo(() => readCachedDraft(sessionId), [sessionId]);
   const [pastPrompts, setPastPrompts] = useState<string[]>([]);
-
+  const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
+  const saveErrorLiveRef = useRef(true);
+  const draftRevisionRef = useRef(0);
   const localDirtyRef = useRef(false);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -50,22 +53,21 @@ export function usePromptDraftSync({
     text: initialDraft.text,
     references: initialDraft.references,
   });
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historyIndexRef = useRef(-1);
   const historyStashRef = useRef('');
   const replaceReferencesRef = useRef<(refs: readonly PromptReference[]) => void>(() => {});
-
-  const persistDraftServer = useCallback(
-    (nextText: string, nextRefs: readonly PromptReference[]) => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        void client.saveDraft(sessionId, { text: nextText, references: [...nextRefs] }).catch(() => {});
-      }, 300);
-    },
+  const draftSaves = useMemo(
+    () =>
+      createDraftSaveCoordinator({
+        save: async (body) => {
+          await client.saveDraft(sessionId, { text: body.text, references: [...body.references] });
+        },
+        onError: (error) => {
+          if (saveErrorLiveRef.current) {
+            setDraftSaveError(error === null ? null : describeError(error, 'Could not save this draft.'));
+          }
+        },
+      }),
     [client, sessionId],
   );
 
@@ -73,11 +75,12 @@ export function usePromptDraftSync({
     (nextText: string): void => {
       localDirtyRef.current = true;
       historyIndexRef.current = -1;
+      draftRevisionRef.current += 1;
       draftStateRef.current.text = nextText;
       writeCachedDraft(sessionId, nextText, draftStateRef.current.references);
-      persistDraftServer(nextText, draftStateRef.current.references);
+      draftSaves.schedule({ text: nextText, references: draftStateRef.current.references });
     },
-    [persistDraftServer, sessionId],
+    [draftSaves, sessionId],
   );
 
   const input = useComposerInputEngine<Command>({
@@ -110,20 +113,23 @@ export function usePromptDraftSync({
   const commitDraftReferences = useCallback(
     (nextRefs: readonly PromptReference[]) => {
       localDirtyRef.current = true;
+      draftRevisionRef.current += 1;
       draftStateRef.current.references = nextRefs;
       writeCachedDraft(sessionId, draftStateRef.current.text, nextRefs);
-      persistDraftServer(draftStateRef.current.text, nextRefs);
+      draftSaves.schedule({ text: draftStateRef.current.text, references: nextRefs });
     },
-    [persistDraftServer, sessionId],
+    [draftSaves, sessionId],
   );
 
   // Hydrate server-persisted draft + past prompt list on mount, and flush pending edits on unmount.
   useEffect(() => {
     let live = true;
+    saveErrorLiveRef.current = true;
+    const hydrationRevision = draftRevisionRef.current;
     void client
       .getDraft(sessionId)
       .then((remote) => {
-        if (!live || localDirtyRef.current) return;
+        if (!live || localDirtyRef.current || hydrationRevision !== draftRevisionRef.current) return;
         const cached = readCachedDraft(sessionId);
         if (remote.updatedAt > cached.updatedAt && (remote.text !== '' || remote.references.length > 0)) {
           draftStateRef.current = { text: remote.text, references: remote.references };
@@ -144,20 +150,11 @@ export function usePromptDraftSync({
 
     return () => {
       live = false;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        if (localDirtyRef.current) {
-          void client
-            .saveDraft(sessionId, {
-              text: draftStateRef.current.text,
-              references: [...draftStateRef.current.references],
-            })
-            .catch(() => {});
-        }
-      }
+      saveErrorLiveRef.current = false;
+      draftSaves.flush();
+      draftSaves.dispose();
     };
-  }, [client, sessionId, setText]);
+  }, [client, draftSaves, sessionId, setText]);
 
   useEffect(() => {
     return subscribeComposerPromptLoad((incomingText) => {
@@ -167,10 +164,8 @@ export function usePromptDraftSync({
 
   const clearAfterSubmit = useCallback(
     (submittedText: string): void => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      draftRevisionRef.current += 1;
+      draftSaves.clearAfterSubmit();
       localDirtyRef.current = false;
       historyIndexRef.current = -1;
       draftStateRef.current = { text: '', references: [] };
@@ -180,8 +175,12 @@ export function usePromptDraftSync({
         setPastPrompts((prev) => (prev[0] === submittedText ? prev : [submittedText, ...prev.slice(0, 39)]));
       }
     },
-    [sessionId, setText],
+    [draftSaves, sessionId, setText],
   );
+
+  const retryDraftSave = useCallback((): void => {
+    draftSaves.retry();
+  }, [draftSaves]);
 
   const handleHistoryKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>): boolean => {
@@ -258,6 +257,8 @@ export function usePromptDraftSync({
       commitDraftReferences,
       focusWithCaret,
       clearAfterSubmit,
+      draftSaveError,
+      retryDraftSave,
       handleHistoryKeyDown,
       slashMenu,
       slashProvider,
@@ -269,9 +270,11 @@ export function usePromptDraftSync({
       commitDraftReferences,
       commitDraftText,
       cursorPos,
+      draftSaveError,
       focusWithCaret,
       handleHistoryKeyDown,
       initialDraft.references,
+      retryDraftSave,
       setCursorPos,
       slashMenu,
       slashProvider,

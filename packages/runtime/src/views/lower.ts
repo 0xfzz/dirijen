@@ -141,7 +141,12 @@ export function compileSafePattern(
   }
   try {
     const cleanFlags = flags.replace(/[gy]/g, '');
-    return new RegExp(pattern, cleanFlags);
+    try {
+      return new RegExp(pattern, cleanFlags);
+    } catch {
+      // Malformed user syntax is an ordinary literal search, not a failed recall.
+      return new RegExp(escapeRegex(pattern), cleanFlags);
+    }
   } catch (error) {
     throw new DirijenError('INVALID_STATE', `invalid search pattern: ${errorMessage(error)}`);
   }

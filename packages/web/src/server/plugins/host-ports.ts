@@ -42,6 +42,7 @@ import type {
 } from '@dirijen/web-sdk/server';
 
 const DEFAULT_WEBSOCKET_TIMEOUT_MS = 15_000;
+const noop = (): void => undefined;
 
 function errorFrom(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -57,7 +58,7 @@ function wrapChildProcess(child: ChildProcess): PluginChildProcess {
     },
     onStdout(listener) {
       const stream = child.stdout;
-      if (stream === null) return () => {};
+      if (stream === null) return noop;
       const handler = (chunk: Buffer): void => listener(new Uint8Array(chunk));
       stream.on('data', handler);
       return () => {
@@ -66,7 +67,7 @@ function wrapChildProcess(child: ChildProcess): PluginChildProcess {
     },
     onStderr(listener) {
       const stream = child.stderr;
-      if (stream === null) return () => {};
+      if (stream === null) return noop;
       const handler = (chunk: Buffer): void => listener(new Uint8Array(chunk));
       stream.on('data', handler);
       return () => {
@@ -240,8 +241,9 @@ function wrapWebSocket(socket: WebSocket): PluginWebSocket {
     close() {
       try {
         socket.close();
-      } catch {
-        // Already closed.
+      } catch (error) {
+        if (socket.readyState !== WebSocket.CLOSED) throw errorFrom(error);
+        // The requested closed state was already reached.
       }
     },
   };
@@ -302,12 +304,13 @@ function createNetworkPort(): PluginNetworkPort {
             if (settled) return;
             settled = true;
             cleanup();
+            let closeFailure: unknown;
             try {
               socket.close();
-            } catch {
-              // Best-effort close on connect timeout.
+            } catch (error) {
+              closeFailure = errorFrom(error);
             }
-            reject(new Error('Timed out connecting to host websocket.'));
+            reject(new Error('Timed out connecting to host websocket.', { cause: closeFailure }));
           },
           Math.max(1, options?.timeoutMs ?? DEFAULT_WEBSOCKET_TIMEOUT_MS),
         );
@@ -406,6 +409,87 @@ function createSchedulerPort(): PluginSchedulerPort {
     },
     sleep(delayMs, signal) {
       return sleep(Math.max(0, delayMs), signal);
+    },
+  };
+}
+
+export interface PluginHostPortActivation {
+  readonly ports: PluginHostPorts;
+  readonly release: () => void;
+}
+
+/**
+ * Bind timer/repeat handles to one plugin activation. The host still supplies
+ * every port through the existing API; only scheduler ownership is added.
+ * Calls from a retired context return inert handles instead of creating work
+ * that could outlive its activation.
+ */
+export function createPluginHostPortActivation(base: PluginHostPorts): PluginHostPortActivation {
+  let active = true;
+  const owned = new Set<PluginScheduledTask>();
+
+  const own = (task: PluginScheduledTask): PluginScheduledTask => {
+    let cancelled = false;
+    const handle: PluginScheduledTask = {
+      cancel() {
+        if (cancelled) return;
+        cancelled = true;
+        owned.delete(handle);
+        task.cancel();
+      },
+      ...(task.unref === undefined ? {} : { unref: () => task.unref?.() }),
+    };
+    owned.add(handle);
+    return handle;
+  };
+  const inert = (): PluginScheduledTask => ({ cancel: noop });
+
+  const scheduler: PluginSchedulerPort = {
+    setTimeout(callback, delayMs, options) {
+      if (!active) return inert();
+      let handle: PluginScheduledTask | undefined;
+      let fired = false;
+      const task = base.scheduler.setTimeout(
+        () => {
+          fired = true;
+          if (handle !== undefined) owned.delete(handle);
+          if (active) callback();
+        },
+        delayMs,
+        options,
+      );
+      handle = own(task);
+      if (fired) owned.delete(handle);
+      return handle;
+    },
+    setInterval(callback, intervalMs) {
+      if (!active) return inert();
+      return own(
+        base.scheduler.setInterval(() => {
+          if (active) callback();
+        }, intervalMs),
+      );
+    },
+    sleep: (delayMs, signal) => base.scheduler.sleep(delayMs, signal),
+  };
+
+  return {
+    ports: { ...base, scheduler },
+    release() {
+      if (!active) return;
+      active = false;
+      const failures: unknown[] = [];
+      for (const task of [...owned]) {
+        try {
+          task.cancel();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      owned.clear();
+      if (failures.length > 0) {
+        throw new AggregateError(failures, 'One or more plugin scheduler tasks failed to cancel');
+      }
     },
   };
 }

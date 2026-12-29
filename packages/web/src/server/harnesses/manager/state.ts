@@ -21,6 +21,7 @@ import { loadHarnessEffect } from '../loader.ts';
 import type { HarnessLifecycleStore, HarnessStateRecord } from '../store.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
 import { entryManifest, entrySourcePath, entryVersion } from './entry.ts';
+import type { HarnessOperationCoordinator } from './operations.ts';
 import { defaultRecord, type HarnessEntry, managedStatusOf } from './shared.ts';
 
 export type ManagerLog = (
@@ -30,6 +31,7 @@ export type ManagerLog = (
 ) => void;
 
 export interface ManagerStateInput {
+  readonly operations: HarnessOperationCoordinator;
   readonly options: AdapterHarnessManagerOptions;
   readonly fs: FileSystem;
   readonly store: HarnessLifecycleStore;
@@ -55,7 +57,7 @@ export interface ManagerState {
 }
 
 export function createManagerState(input: ManagerStateInput): ManagerState {
-  const { options, fs, store, adapters, log, now } = input;
+  const { options, fs, store, adapters, log, now, operations } = input;
   const { cwd } = options;
   const entries = new Map<string, HarnessEntry>();
 
@@ -216,7 +218,9 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
           detail: formatHarnessDiscoveryFailure(failure),
         }),
     });
-    for (const candidate of discovered) await upsertDiscovered(candidate);
+    for (const candidate of discovered) {
+      await operations.run(candidate.id, () => upsertDiscovered(candidate));
+    }
     return discovered;
   };
 

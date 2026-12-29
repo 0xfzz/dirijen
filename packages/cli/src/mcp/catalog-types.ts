@@ -6,8 +6,8 @@
 export const FORBIDDEN_OVERRIDE_KEYS = ['actor', 'actorId', 'claims', 'auth', 'token'] as const;
 export type ForbiddenOverrideKey = (typeof FORBIDDEN_OVERRIDE_KEYS)[number];
 
-/** Internal broker liveness method; not an agent tool. */
-export const INTERNAL_BROKER_METHODS = ['ping'] as const;
+/** Internal broker liveness/port-handshake methods; not agent tools. */
+export const INTERNAL_BROKER_METHODS = ['ping', 'coord.hello'] as const;
 
 export const BROKER_METHODS = [
   'catalog.list',

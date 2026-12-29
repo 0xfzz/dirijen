@@ -14,6 +14,7 @@ export * from './mcp-bridge/index.ts';
 export * from './parent-wake.ts';
 export * from './participant.ts';
 export * from './participant-fsm.ts';
+export * from './port/index.ts';
 export * from './recipes/guidance.ts';
 export * from './recipes/index.ts';
 export * from './runs.ts';

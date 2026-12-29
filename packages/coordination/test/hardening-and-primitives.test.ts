@@ -946,7 +946,7 @@ test('Wave 1 hardening: session.deleted slot promotion, stream.lagged reconcilia
       enabled: true,
     });
 
-    // 1. Spawn failure cleans up core_sessions via dirijen.sessions.delete
+    // 1. A post-commit spawn failure retains its participant/session evidence in a terminal state.
     const run = await service.runs.create({ cwd: dir, kind: 'workflow', title: 'Wave 1 Test' });
     const coord = await service.participants.get(run.id);
     assert.ok(coord !== null);
@@ -974,7 +974,14 @@ test('Wave 1 hardening: session.deleted slot promotion, stream.lagged reconcilia
       /simulated afterSpawn failure/,
     );
     const sessionsAfter = (await dirijen.sessions.list()).length;
-    assert.equal(sessionsAfter, sessionsBefore);
+    assert.equal(sessionsAfter, sessionsBefore + 1);
+    const failedSpawn = (await service.participants.list({ rootId: run.id })).find(
+      (participant) => participant.error === 'simulated afterSpawn failure',
+    );
+    assert.ok(failedSpawn);
+    assert.equal(failedSpawn.state, 'failed');
+    assert.ok(failedSpawn.sessionId !== null);
+    assert.equal((await dirijen.sessions.get(failedSpawn.sessionId)).id, failedSpawn.sessionId);
 
     // 2. Deleting a busy session externally frees maxConcurrent=1 slot and promotes queued sibling
     const p1 = await service.participants.spawn(

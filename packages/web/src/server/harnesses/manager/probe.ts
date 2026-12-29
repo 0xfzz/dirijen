@@ -8,14 +8,17 @@ import type {
   AdapterToggleResponse,
   ManagedAdapterSnapshot,
 } from '@dirijen/web-sdk';
-import { executeHookedOperation, HttpError } from '@dirijen/web-sdk/server';
+import { HttpError } from '@dirijen/web-sdk/server';
 import type { DiscoveredHarness } from '../discovery.ts';
 import { loadHarness } from '../loader.ts';
 import type { AdapterHarnessManagerOptions } from './contracts.ts';
 import { adapterToggleResponse, toggleResult } from './envelope.ts';
+import type { HarnessOperationCoordinator } from './operations.ts';
+import { executeSerializedHarnessOperation } from './operations.ts';
 import type { HarnessEntry } from './shared.ts';
 
 export interface ManagerProbeDeps {
+  readonly operations: HarnessOperationCoordinator;
   readonly options: AdapterHarnessManagerOptions;
   readonly entryFor: (id: string) => HarnessEntry;
   readonly adapters: {
@@ -27,7 +30,7 @@ export interface ManagerProbeDeps {
 }
 
 export function createManagerProbe(deps: ManagerProbeDeps) {
-  const { options, entryFor, adapters, snapshotOf, stateCancelError, resolveLocal } = deps;
+  const { operations, options, entryFor, adapters, snapshotOf, stateCancelError, resolveLocal } = deps;
 
   const preview = async (request: AdapterInstallRequest): Promise<AdapterInstallPreview> => {
     const discovered = await resolveLocal(request);
@@ -50,7 +53,7 @@ export function createManagerProbe(deps: ManagerProbeDeps) {
 
   const probe = async (id: string): Promise<AdapterToggleResponse> => {
     entryFor(id);
-    const after = await executeHookedOperation({
+    const after = await executeSerializedHarnessOperation(operations, {
       hooks: options.hooks,
       beforeHook: 'adapter.beforeProbe',
       afterHook: 'adapter.afterProbe',

@@ -69,7 +69,10 @@ function isTranscriptFileName(name: string): boolean {
 
 async function projectDirs(ctx: AdapterCtx, env?: Record<string, string>): Promise<string[]> {
   const root = commandCodeProjectsRoot(env, ctx.homeDir());
-  const entries = await ctx.fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  const entries = await ctx.fs.readdir(root, { withFileTypes: true }).catch((error: unknown) => {
+    if ((error as { code?: string }).code === 'ENOENT') return [];
+    throw error;
+  });
   return entries.filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name));
 }
 
