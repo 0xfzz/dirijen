@@ -468,3 +468,40 @@ test('bridge SKILL_NOT_FOUND maps to -32602 and agent_guide forwards role', asyn
   assert.equal(guideJson.role, 'reviewer');
   assert.ok(guideJson.content.includes('role=reviewer'));
 });
+
+test('generic MCP skill APIs expose the bundled dirijen-plugin skill', async () => {
+  const server = createDirijenMcpServer({
+    env: { DIRIJEN_SESSION_ID: 'ses_plugin', DIRIJEN_STATE_DIR: '/tmp/state' },
+  });
+  const list = await server.handleMessage(
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'skills/list', params: {} }),
+  );
+  assert.ok(list);
+  const skills = asRecord(list['result'])['skills'] as Array<Record<string, unknown>>;
+  assert.ok(skills.some((skill) => asRecord(skill['frontmatter'])['name'] === 'dirijen-plugin'));
+
+  const loaded = await server.handleMessage(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'skill_load', arguments: { name: 'dirijen-plugin' } },
+    }),
+  );
+  assert.ok(loaded);
+  const loadedText = parseToolText(loaded);
+  assert.equal(loadedText.isError, false);
+  assert.equal(asRecord(loadedText.json)['name'], 'dirijen-plugin');
+
+  const read = await server.handleMessage(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'resources/read',
+      params: { uri: 'skill://dirijen/dirijen-plugin/SKILL.md' },
+    }),
+  );
+  assert.ok(read);
+  const contents = asRecord(read['result'])['contents'] as Array<Record<string, unknown>>;
+  assert.match(String(contents[0]?.['text']), /loading it never grants plugin authority/);
+});

@@ -76,7 +76,10 @@ function recipeAsset(id: RecipeSkillId, version = '3.1'): SkillAsset {
   ]);
 }
 
-function builtinAsset(name: 'dirijen-agent' | 'dirijen-recall', version: string): SkillAsset {
+function builtinAsset(
+  name: 'dirijen-agent' | 'dirijen-recall' | 'dirijen-plugin',
+  version: string,
+): SkillAsset {
   return buildSkillAsset(name, [
     {
       path: 'SKILL.md',
@@ -93,6 +96,7 @@ function buildFixtures(): SkillAsset[] {
   return [
     builtinAsset('dirijen-recall', '1.4.0'),
     builtinAsset('dirijen-agent', '1.5.0'),
+    builtinAsset('dirijen-plugin', '1.0.0'),
     ...RECIPE_SKILL_IDS.map((id) => recipeAsset(id)),
   ];
 }
@@ -180,7 +184,10 @@ test('every recipe id renders live context, exact fixture steps, preserved front
 
 test('recipe constants map all ids/names and defaults render version when frontmatter omits it', () => {
   assert.equal(RECIPE_SKILL_NAMES.length, RECIPE_SKILL_IDS.length);
-  assert.deepEqual([...SKILL_NAMES], ['dirijen-recall', 'dirijen-agent', ...RECIPE_SKILL_NAMES]);
+  assert.deepEqual(
+    [...SKILL_NAMES],
+    ['dirijen-recall', 'dirijen-agent', 'dirijen-plugin', ...RECIPE_SKILL_NAMES],
+  );
   for (const id of RECIPE_SKILL_IDS) {
     const name = recipeSkillName(id);
     assert.equal(RECIPE_SKILL_NAMES.includes(name as (typeof RECIPE_SKILL_NAMES)[number]), true);
@@ -189,6 +196,7 @@ test('recipe constants map all ids/names and defaults render version when frontm
     assert.equal(recipeIdFromSkillName('dirijen-agent'), undefined);
     assert.equal(isSkillName(name), true);
   }
+  assert.equal(isSkillName('dirijen-plugin'), true);
   assert.equal(isSkillName('dirijen-unknown'), false);
 
   const noVersion = buildSkillAsset('dirijen-recipe-council', [
@@ -214,7 +222,7 @@ test('registry lists builtins/recipes with consistent static/dynamic resources, 
     summaries.map((summary) => summary.name),
     assets.map((asset) => asset.name),
   );
-  for (const name of ['dirijen-agent', 'dirijen-recall'] as const) {
+  for (const name of ['dirijen-agent', 'dirijen-recall', 'dirijen-plugin'] as const) {
     const summary = summaries.find((entry) => entry.name === name);
     assert.equal(summary?.kind, 'builtin');
     assert.equal(summary?.resources, 'static');

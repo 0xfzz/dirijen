@@ -11,7 +11,7 @@ import { sha256Hex } from '@dirijen/platform';
 import { DirijenError } from '@dirijen/protocol';
 import { findDirijenPromptBlocks } from '@dirijen/protocol/prompt-block';
 import type { SkillAsset, SkillAssetFile } from './assets.ts';
-import { RECIPE_SKILL_ID_PATTERN, type RecipeSkillId, recipeSkillName } from './constants.ts';
+import { isSkillName, RECIPE_SKILL_ID_PATTERN, type RecipeSkillId, recipeSkillName } from './constants.ts';
 
 export const RECIPE_SKILL_VERSION = '1';
 
@@ -274,11 +274,9 @@ export function selectRecipeId(input: {
 /** True when prompt text directly names a skill (for example `dirijen-recipe-council`). */
 export function requestedSkillNames(text: string): string[] {
   const names: string[] = [];
-  for (const match of text.matchAll(/dirijen-(?:recipe-[a-z][a-z0-9-]{1,47}|agent|recall)\b/g)) {
+  for (const match of text.matchAll(/dirijen-(?:recipe-[a-z][a-z0-9-]{1,47}|[a-z][a-z0-9-]*)\b/g)) {
     const name = match[0];
-    if (name.startsWith('dirijen-recipe-') || name === 'dirijen-agent' || name === 'dirijen-recall') {
-      names.push(name);
-    }
+    if (isSkillName(name)) names.push(name);
   }
   return [...new Set(names)];
 }

@@ -9,12 +9,13 @@ import { sha256Hex } from '@dirijen/platform';
 import { DirijenError } from '@dirijen/protocol';
 import * as fc from 'fast-check';
 import { buildSkillAsset, createStaticSkillAssetLoader, type SkillAsset } from '../src/skills/assets.ts';
-import { SKILL_NAMES, type SkillName } from '../src/skills/constants.ts';
+import { isSkillName, SKILL_NAMES, type SkillName } from '../src/skills/constants.ts';
 import { parseSkillFrontmatter } from '../src/skills/frontmatter.ts';
 import { createSkillRegistry, parseSkillResourceUri, skillResourceUri } from '../src/skills/registry.ts';
 import {
   collectPlaceholderKeys,
   renderSkillAsset,
+  requestedSkillNames,
   SKILL_PLACEHOLDER_KEYS,
   type SkillRenderContext,
 } from '../src/skills/render.ts';
@@ -276,6 +277,28 @@ test('property: any unknown placeholder key in a template is rejected', () => {
       assert.ok(thrown instanceof DirijenError, 'unknown placeholder throws DirijenError');
       assert.equal(thrown.code, 'INVALID_STATE');
       assert.match(thrown.message, new RegExp(`unknown skill template placeholder '\\{\\{${key}\\}\\}'`));
+    }),
+    fcParams,
+  );
+});
+
+test('property: requested skill names are deduped and constrained to known registry names', () => {
+  const candidateArb = fc.constantFrom(
+    'dirijen-recall',
+    'dirijen-agent',
+    'dirijen-plugin',
+    'dirijen-recipe-council',
+    'dirijen-recipe-x',
+    'dirijen-unknown',
+    'dirijen-agent-extra',
+    'dirijen-',
+  );
+  fc.assert(
+    fc.property(fc.array(candidateArb, { maxLength: 32 }), (candidates) => {
+      const actual = requestedSkillNames(candidates.join(' ; '));
+      const expected = [...new Set(candidates.filter((name) => isSkillName(name)))];
+      assert.deepEqual(actual, expected);
+      assert.equal(new Set(actual).size, actual.length);
     }),
     fcParams,
   );

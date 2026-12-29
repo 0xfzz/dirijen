@@ -124,6 +124,7 @@ test('runOnce attaches recall-only dirijen stdio MCP spec and injects the skill 
       assert.ok(turn.prompt.startsWith('<dirijen_skills'));
       assert.ok(turn.prompt.includes('name="dirijen-agent"'));
       assert.ok(turn.prompt.includes('name="dirijen-recall"'));
+      assert.ok(turn.prompt.includes('name="dirijen-plugin"'));
       assert.ok(turn.prompt.includes('name="dirijen-recipe-council"'));
       assert.ok(turn.prompt.endsWith('hello recall-only surface'));
 
