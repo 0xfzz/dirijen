@@ -18,6 +18,7 @@ import {
   DEFAULT_IDLE_HANDLE_TTL_MS,
   DEFAULT_MAX_OPEN_HANDLES,
 } from '../../defaults.ts';
+import { type AgentGate, gateLaunch } from '../gate/agent-gate.ts';
 import { mergeSessionMcpServers } from './mcp-surface.ts';
 
 /** An open long-lived session, with the launch facts it was opened with. */
@@ -45,9 +46,11 @@ export interface HandlePoolOptions {
   /** Handles that must never be evicted (a running turn, blocking attention, …). */
   isPinned?: (sessionId: string) => boolean;
   /** Per-session in-memory launch overrides (`env` / `addDirs`). */
-  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
+  launchOverrides?: (sessionId: string, session?: Session) => SessionLaunchOverride | undefined;
   /** Host-injected MCP specs for this session (memory-only, capability-gated). */
   sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
+  /** Host gate consulted once per real harness open (a shared in-flight open is not re-gated). */
+  agentGate?: AgentGate;
 }
 
 export type SessionMcpServersProvider = (
@@ -207,8 +210,8 @@ export function createHandlePool(
   const idleHandleTtlMs = opts.idleHandleTtlMs ?? DEFAULT_IDLE_HANDLE_TTL_MS;
   const openTimeoutMs = opts.openTimeoutMs ?? DEFAULT_HANDLE_OPEN_TIMEOUT_MS;
   const isPinned = (sessionId: string): boolean => opts.isPinned?.(sessionId) ?? false;
-  const launchOverrideFor = (sessionId: string): SessionLaunchOverride | undefined =>
-    opts.launchOverrides?.(sessionId);
+  const launchOverrideFor = (session: Session): SessionLaunchOverride | undefined =>
+    opts.launchOverrides?.(session.id, session);
   const hostMcpFor = (session: Session, adapter: AgentAdapter): readonly McpServerSpec[] | undefined =>
     opts.sessionMcpServers?.(session, adapter);
 
@@ -295,9 +298,22 @@ export function createHandlePool(
     if (existingOpen) {
       return existingOpen.promise;
     }
-
     const state = { cancelled: false };
     const openProgram = Effect.gen(function* () {
+      // Inside the shared in-flight open, so concurrent callers still share one gate check and one open.
+      // With no gate there is no extra await: a launch must not gain a scheduling hop it never had.
+      if (opts.agentGate?.beforeLaunch !== undefined) {
+        yield* Effect.tryPromise({
+          try: () =>
+            gateLaunch(opts.agentGate, {
+              sessionId: session.id,
+              adapterId: adapter.id,
+              cwd: session.cwd,
+              ...(typeof session.model === 'string' ? { model: session.model } : {}),
+            }),
+          catch: (error) => error,
+        });
+      }
       if (!handles.has(session.id)) {
         yield* Effect.promise(() => sweepExpired());
         yield* Effect.promise(() => evictOverflow(session.id));
@@ -464,7 +480,7 @@ export function createHandlePool(
         (await open(
           session,
           adapter,
-          effectiveLaunch(session, env, launchOverrideFor(session.id), {
+          effectiveLaunch(session, env, launchOverrideFor(session), {
             adapter,
             ...(hostMcpFor(session, adapter) !== undefined
               ? { hostMcpServers: hostMcpFor(session, adapter) }
@@ -490,7 +506,7 @@ export function createHandlePool(
         await open(
           session,
           adapter,
-          effectiveLaunch(session, env, launchOverrideFor(session.id), {
+          effectiveLaunch(session, env, launchOverrideFor(session), {
             adapter,
             ...(hostMcpFor(session, adapter) !== undefined
               ? { hostMcpServers: hostMcpFor(session, adapter) }

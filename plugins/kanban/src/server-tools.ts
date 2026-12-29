@@ -136,6 +136,7 @@ function registerProjectTools(ctx: PluginServerContext): void {
   ctx.agentTools.registerTool(
     {
       name: 'project_create',
+      destructive: false,
       description: 'Create a new global Kanban project with its own board.',
       inputSchema: {
         type: 'object',
@@ -311,6 +312,7 @@ function registerTaskWriteTools(ctx: PluginServerContext): void {
   ctx.agentTools.registerTool(
     {
       name: 'task_create',
+      destructive: false,
       description: 'Create a new task in a global Kanban project.',
       inputSchema: {
         type: 'object',
@@ -431,6 +433,7 @@ function registerTaskMoveDeleteTools(ctx: PluginServerContext): void {
   ctx.agentTools.registerTool(
     {
       name: 'task_move',
+      destructive: false,
       description: 'Move a Kanban task to a target column and optional index.',
       inputSchema: {
         type: 'object',

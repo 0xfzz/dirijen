@@ -68,6 +68,30 @@ export function createCoordHooks(hooks: ServerHookPipeline): CoordHooksPort {
     afterSpawn: async (payload) => {
       await runAfter(hooks, 'coord.afterSpawn', { participant: payload.participant });
     },
+    beforeDispatch: async (payload) => {
+      const hooked = await runBefore(hooks, 'coord.beforeDispatch', {
+        input: { ...payload.input },
+        brief: payload.brief,
+      });
+      return hooked.brief !== payload.brief ? { brief: hooked.brief } : undefined;
+    },
+    beforeWake: async (payload) => {
+      const hooked = await runBefore(hooks, 'coord.beforeWake', {
+        target: payload.target,
+        text: payload.text,
+        messageIds: payload.messageIds,
+      });
+      return hooked.text !== payload.text ? { text: hooked.text } : undefined;
+    },
+    beforeSettle: async (payload) => {
+      const hooked = await runBefore(hooks, 'coord.beforeSettle', {
+        participant: payload.participant,
+        report: { outcome: payload.report.outcome, summary: payload.report.summary },
+        summary: payload.report.summary,
+      });
+      const summary = hooked.summary ?? payload.report.summary;
+      return summary !== payload.report.summary ? { summary } : undefined;
+    },
     beforeMessage: (payload) => runBeforeCoord('coord.beforeMessage', { input: { ...payload.input } }),
     afterMessage: async (payload) => {
       await runAfter(hooks, 'coord.afterMessage', { message: payload.message });

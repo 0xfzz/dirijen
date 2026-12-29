@@ -15,7 +15,6 @@ import type {
   AgentSession,
   AttentionBinding,
   AttentionRequestDraft,
-  McpServerSpec,
   PromptOpts,
   RunOptions,
   RuntimeEvent,
@@ -35,14 +34,9 @@ import type { Bus } from '../../bus.ts';
 import { RUNTIME_DEFAULTS } from '../../defaults.ts';
 import type { MediaLimits, TranscriptLimits } from '../../limits.ts';
 import { ingestToolEvent, type MediaStoreError } from '../../media.ts';
+import { type HostSurface, hostSurfaceOptions } from '../gate/host-surface.ts';
 import { createSessionEventJournal } from './event-journal.ts';
-import {
-  createHandlePool,
-  effectiveLaunch,
-  type LiveHandleField,
-  launchFor,
-  type SessionLaunchOverride,
-} from './handles.ts';
+import { createHandlePool, effectiveLaunch, type LiveHandleField, launchFor } from './handles.ts';
 import type { Lifecycle } from './lifecycle.ts';
 import type { EventReducer } from './reducer.ts';
 import { consumeTurnEffect } from './turn-consume.ts';
@@ -58,7 +52,8 @@ export { endedState, launchFor, mergeSignals };
  */
 export const INTERRUPT_GRACE_MS = RUNTIME_DEFAULTS.handles.interruptGraceMs;
 
-export interface TurnRunnerDeps {
+export interface TurnRunnerDeps
+  extends Pick<HostSurface, 'launchOverrides' | 'sessionMcpServers' | 'agentGate'> {
   ctx: AdapterCtx;
   bus: Bus;
   router: AttentionRouter;
@@ -68,8 +63,6 @@ export interface TurnRunnerDeps {
   interactive: boolean;
   defaultTimeoutMs?: number;
   env?: Record<string, string>;
-  /** Per-session in-memory launch overrides (`env` / `addDirs`). */
-  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
   /** Media ingest/store port for tool events emitted by the adapter. */
   mediaStore?: import('@dirijen/platform').MediaStorePort;
   /** Media ingestion limits (inline binary thresholds / redaction depth). */
@@ -78,8 +71,6 @@ export interface TurnRunnerDeps {
   transcriptLimits?: Partial<TranscriptLimits>;
   /** Called after a turn has fully finished, so a queued prompt can start. */
   onSettled?: (sessionId: string) => void;
-  /** Host-injected session MCP specs (memory-only, capability-gated). */
-  sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
   /** Called when a compaction completes so skill preload guidance can reset. */
   onCompactionCompleted?: (sessionId: string) => void;
   /** Overridable for tests; the production value is {@link INTERRUPT_GRACE_MS}. */
@@ -202,10 +193,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   // a turn is running, the session is starting/working/blocked, or a question
   // is outstanding. The pool never evicts those (see `handles.ts`).
   const handlePool = createHandlePool(ctx, deps.env, {
-    ...(deps.sessionMcpServers !== undefined ? { sessionMcpServers: deps.sessionMcpServers } : {}),
+    ...hostSurfaceOptions(deps),
     ...(deps.maxOpenHandles !== undefined ? { maxOpenHandles: deps.maxOpenHandles } : {}),
     ...(deps.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: deps.idleHandleTtlMs } : {}),
-    ...(deps.launchOverrides !== undefined ? { launchOverrides: deps.launchOverrides } : {}),
     isPinned: (sessionId) => {
       if (live.has(sessionId)) return true;
       let session: Session;
@@ -309,7 +299,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       effort: _sessionEffort,
       model: _sessionModel,
       ...launch
-    } = effectiveLaunch(session, deps.env, deps.launchOverrides?.(session.id), {
+    } = effectiveLaunch(session, deps.env, deps.launchOverrides?.(session.id, session), {
       adapter,
       ...(hostMcpServers !== undefined ? { hostMcpServers } : {}),
     });

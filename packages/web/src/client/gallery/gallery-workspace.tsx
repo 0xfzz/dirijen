@@ -17,6 +17,7 @@ import {
   HeadersSection,
   InspectorSectionPreview,
   OnboardingSection,
+  PluginsSection,
   SidebarSection,
 } from './gallery-workspace-sections.tsx';
 
@@ -63,6 +64,11 @@ export const WORKSPACE_SECTIONS: readonly {
     id: 'coordination',
     keywords: 'coordination agents run roster participant delegation handoff frontier',
     render: () => <CoordinationSection />,
+  },
+  {
+    id: 'plugins',
+    keywords: 'plugins agent access auto mention mode claim job read write',
+    render: () => <PluginsSection />,
   },
 ];
 

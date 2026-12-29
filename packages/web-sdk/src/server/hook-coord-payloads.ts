@@ -158,3 +158,49 @@ export type AgentToolsAfterExecutePayload = {
   durationMs: number;
   [key: string]: unknown;
 };
+
+/** Rewrite the wording of a child's first brief; content only. */
+export type CoordBeforeDispatchPayload = {
+  input: Record<string, unknown>;
+  brief: string;
+  cancel?: boolean;
+  reason?: string;
+};
+/** Rewrite the text of a wake before it reaches the recipient; `cancel` skips the wake. */
+export type CoordBeforeWakePayload = {
+  target: CoordParticipantDto;
+  text: string;
+  messageIds: readonly string[];
+  cancel?: boolean;
+};
+/** Rewrite the summary a participant settles with; the outcome cannot change. */
+export type CoordBeforeSettlePayload = {
+  participant: CoordParticipantDto;
+  report: { outcome: string; summary: string };
+  summary?: string;
+};
+
+/** Fires before a harness session opens, whoever asked for it. A veto denies the launch. */
+export type AgentBeforeLaunchPayload = {
+  readonly sessionId: string;
+  readonly adapterId: string;
+  readonly cwd: string;
+  readonly model?: string;
+  cancel?: boolean;
+  reason?: string;
+};
+
+/**
+ * Fires before a prompt or steer reaches a harness, whoever sent it (web, coordinator, wake).
+ * A hook may rewrite `text` (the user message) or veto; it cannot touch anything else.
+ */
+export type AgentBeforePromptPayload = {
+  readonly sessionId: string;
+  readonly adapterId: string;
+  readonly cwd: string;
+  readonly model?: string;
+  readonly origin: 'prompt' | 'steer';
+  text: string;
+  cancel?: boolean;
+  reason?: string;
+};

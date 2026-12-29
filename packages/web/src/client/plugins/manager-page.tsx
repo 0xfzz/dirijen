@@ -12,6 +12,7 @@ import { Plus, PuzzlePiece, ShieldWarning, WarningCircle } from '@phosphor-icons
 import { useApp } from '../hooks/app-context.tsx';
 import { useInstallDrawer } from '../settings/install-drawer.ts';
 import { ManagerPageTemplate, StandalonePageTemplate } from '../templates/index.ts';
+import { PluginAgentAccess } from './agent-access/agent-access-panel.tsx';
 import { PluginCard } from './plugin-card.tsx';
 import { PluginInstallCard } from './plugin-install-card.tsx';
 import { usePluginsManager } from './use-plugins-manager.ts';
@@ -149,7 +150,12 @@ export function PluginsManagerContent({ embedded = false }: { embedded?: boolean
               </div>
             ) : null
           }
-          below={<Slot id="plugins.below" context={{ manager }} />}
+          below={
+            <>
+              <PluginAgentAccess api={client} />
+              <Slot id="plugins.below" context={{ manager }} />
+            </>
+          }
         >
           {manager.plugins.length > 0 ? (
             <ListFrame variant="bare">

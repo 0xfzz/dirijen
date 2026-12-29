@@ -5,6 +5,7 @@ export * from './composer-attachments.ts';
 export * from './composer-intercept.ts';
 export * from './context.ts';
 export * from './extension-points.ts';
+export * from './fence/code-fence.ts';
 export * from './host-store.ts';
 export * from './inspector-panels.ts';
 export * from './launcher.ts';

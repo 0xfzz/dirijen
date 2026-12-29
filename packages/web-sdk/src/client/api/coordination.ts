@@ -21,6 +21,7 @@ import type {
 } from '../../contracts/coordination.ts';
 import { enc, type HttpTransport } from '../runtime/http-transport.ts';
 import {
+  coordinationAdoptDecoder,
   coordinationCatalogDecoder,
   coordinationCatalogGetDecoder,
   coordinationDeletedDecoder,
@@ -121,6 +122,11 @@ export interface CoordinationApi {
       reason?: string;
     },
   ): Promise<{ run: CoordRunDto }>;
+  /** Person-only: bind a run whose coordinating session is gone to `sessionId`. */
+  adoptCoordinationRun(
+    rootId: string,
+    body: { sessionId: string },
+  ): Promise<{ participant: CoordParticipantDto; run: CoordRunDto | null }>;
   coordinationStateList(
     rootId: string,
     opts?: { prefix?: string; limit?: number },
@@ -303,6 +309,13 @@ export function createCoordinationApi(transport: HttpTransport): CoordinationApi
         path: `/api/coordination/runs/${enc(rootId)}/close`,
         body,
         decode: coordinationRunDecoder,
+      }),
+    adoptCoordinationRun: (rootId, body) =>
+      apiCall(transport, {
+        method: 'POST',
+        path: `/api/coordination/runs/${enc(rootId)}/adopt`,
+        body,
+        decode: coordinationAdoptDecoder,
       }),
     coordinationStateList: (rootId, o = {}) =>
       apiCall(transport, {

@@ -73,6 +73,12 @@ export interface PluginAgentToolSpec {
   readonly description: string;
   readonly inputSchema: AgentToolJsonSchema;
   readonly readOnly?: boolean;
+  /**
+   * Whether a write deletes or overwrites data. Defaults to true for any tool that is not
+   * `readOnly`, so a plugin must opt in to being safe. Only non-destructive tools can run
+   * from "Auto" mode without an `@plugin:` mention.
+   */
+  readonly destructive?: boolean;
   readonly timeoutMs?: number;
 }
 
@@ -141,6 +147,8 @@ export interface AgentToolDescriptor {
   readonly description: string;
   readonly inputSchema: AgentToolJsonSchema;
   readonly readOnly: boolean;
+  /** Effective flag: false for read-only tools, else the declared value (default true). */
+  readonly destructive: boolean;
   readonly timeoutMs: number;
 }
 

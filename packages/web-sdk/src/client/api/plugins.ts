@@ -1,3 +1,4 @@
+import type { PluginAutoMode } from '../../contracts/plugin-auto.ts';
 import type { PluginAgentToolsResponse } from '../../contracts/plugin-mentions.ts';
 import type {
   PluginBootstrapResponse,
@@ -27,7 +28,7 @@ import {
   pluginSettingsDecoder,
   pluginToggleDecoder,
 } from '../runtime/wire-domain-schemas.ts';
-import { pluginAgentToolsDecoder } from '../runtime/wire-feature-schemas.ts';
+import { pluginAgentModeDecoder, pluginAgentToolsDecoder } from '../runtime/wire-feature-schemas.ts';
 import { type ApiCallRequest, apiCall, invokeWireCall } from './call.ts';
 
 /** Interface-C port for `/api/plugins/*` control-plane operations. */
@@ -53,6 +54,11 @@ export interface PluginsApi {
     opts: { readonly scope?: PluginKvScopeKey; readonly key: string },
   ): Promise<{ readonly deleted: boolean }>;
   agentToolsPlugins?(): Promise<PluginAgentToolsResponse>;
+  /** Switch a plugin between needing a mention and Auto; refused (409) when another Auto plugin holds its job. */
+  setAgentMode?(
+    id: string,
+    mode: PluginAutoMode,
+  ): Promise<{ readonly id: string; readonly mode: PluginAutoMode }>;
 }
 
 /** `createPluginsApi` always exposes the explicit bootstrap alias as well. */
@@ -186,6 +192,13 @@ function createPluginsOperations(request: RequestFn): PluginsApiWithBootstrap {
         method: 'GET',
         path: '/api/plugins/agent-tools',
         decode: pluginAgentToolsDecoder,
+      }),
+    setAgentMode: (id, mode) =>
+      request({
+        method: 'PUT',
+        path: `/api/plugins/${enc(id)}/agent-mode`,
+        body: { mode },
+        decode: pluginAgentModeDecoder,
       }),
   };
 }

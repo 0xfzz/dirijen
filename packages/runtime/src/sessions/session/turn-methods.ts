@@ -3,6 +3,7 @@
  */
 import type { Prompt, PromptOpts, Session, Turn } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
+import { type AgentGate, gatePrompt, gatesPrompts } from '../gate/agent-gate.ts';
 import { byRecency, matches, normalise, type SessionsOptions } from './config.ts';
 import type { Sessions } from './contracts.ts';
 import { isEffortUsable, mirrorEffortToThoughtConfig } from './effort-projection.ts';
@@ -36,6 +37,7 @@ export interface SessionTurnMethodDeps {
     typeof import('./facade-helpers.ts').createFacadeHelpers
   >['seedModelContextWindow'];
   readonly skillPreloader?: SkillPreloadTracker;
+  readonly agentGate?: AgentGate;
   readonly log?: SessionsOptions['ctx']['log'];
 }
 
@@ -71,6 +73,7 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     resolve,
     seedModelContextWindow,
     skillPreloader,
+    agentGate,
     log,
   } = deps;
   const handleBusyPrompt = async (
@@ -120,8 +123,23 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     phase: 'prompt' | 'queued' = 'prompt',
   ): Promise<Turn> => {
     const session = lifecycle.require(id);
-    const text = typeof promptInput === 'string' ? promptInput : promptInput.text;
-    validateOutboundText(text, 'prompt');
+    const submitted = typeof promptInput === 'string' ? promptInput : promptInput.text;
+    validateOutboundText(submitted, 'prompt');
+    // A queue drain already passed the gate when it was accepted, and a busy steer is gated
+    // by `steer()` itself; everything else passes the gate exactly once, here.
+    const gatedBySteer = turns.isRunning(id) && promptOpts.onBusy === 'steer';
+    const text =
+      phase === 'queued' || gatedBySteer || !gatesPrompts(agentGate)
+        ? submitted
+        : await gatePrompt(agentGate, {
+            sessionId: session.id,
+            adapterId: session.adapterId,
+            cwd: session.cwd,
+            ...(typeof session.model === 'string' ? { model: session.model } : {}),
+            text: submitted,
+            origin: 'prompt',
+          });
+    if (text !== submitted) validateOutboundText(text, 'prompt');
 
     if (turns.isRunning(id)) {
       const busy = await handleBusyPrompt(session, text, promptOpts);
@@ -314,7 +332,7 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
       turns.abort(id, 'interrupted by consumer');
     },
 
-    async steer(id, text, opts) {
+    async steer(id, steerText, opts) {
       const { session, adapter } = resolve(id);
       const live = turns.current(id);
       if (!live) {
@@ -324,7 +342,18 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
           'Prompt the session, or use onBusy: "queue" to send it after the running turn.',
         );
       }
-      validateOutboundText(text, 'steer');
+      validateOutboundText(steerText, 'steer');
+      const text = !gatesPrompts(agentGate)
+        ? steerText
+        : await gatePrompt(agentGate, {
+            sessionId: session.id,
+            adapterId: session.adapterId,
+            cwd: session.cwd,
+            ...(typeof session.model === 'string' ? { model: session.model } : {}),
+            text: steerText,
+            origin: 'steer',
+          });
+      if (text !== steerText) validateOutboundText(text, 'steer');
       const handle = turns.handleOf(id);
       let steerWith: ((outbound: string) => Promise<void>) | null = null;
       if (handle?.steer !== undefined) {

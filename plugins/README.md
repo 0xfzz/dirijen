@@ -14,6 +14,8 @@ and, when applicable, a `README.md` covering behavior, settings, and verificatio
 | `virtual-android` | [`virtual-android/README.md`](./virtual-android/README.md) | Host-local Android mirror via `adb` + scrcpy server protocol, with device controls and annotated screenshot attachments. |
 | `virtual-browser` | [`virtual-browser/README.md`](./virtual-browser/README.md) | Headless-Chromium browser on the Dirijen host, streamed to `/browser` and an inspector panel, with annotations. |
 
+Adding a plugin here touches nothing outside `plugins/<id>/`: packages named `@dirijen-plugins/*` are matched by one glob in `.changeset/config.json#ignore`, so they never need a per-plugin changeset entry.
+
 ## Common commands
 
 Run from the repo root (or use `--cwd plugins/<id>` for single-plugin operations):

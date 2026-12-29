@@ -13,6 +13,7 @@ import {
   stripTailwindCommentHeader,
 } from './plugin-build-policy.ts';
 import type { ModuleLoaderPort, StyleCompilerPort } from './ports.ts';
+import { resolveStyleSourceDirs } from './style-sources.ts';
 
 export interface TailwindCompileDeps {
   readonly bin: string;
@@ -96,6 +97,9 @@ export function createDefaultStyleCompiler(runtime: StyleCompilerRuntime = {}): 
           `@import "${tailwindDeps.utilitiesCss.replace(/\\/g, '/')}" source(none);`,
           `@import "${tailwindDeps.tokensCss.replace(/\\/g, '/')}";`,
           `@source "${scanRoot}/**/*.{ts,tsx}";`,
+          ...resolveStyleSourceDirs(input.root, createNodeModuleLoader()).map(
+            (dir) => `@source "${dir.replace(/\\/g, '/')}/**/*.{ts,tsx}";`,
+          ),
           ...(body !== '' ? [body] : []),
         ];
         await writeFile(entryCssPath, entryLines.join('\n'), 'utf8');

@@ -126,6 +126,11 @@ export function CoordMessageCard({
           <StatusBadge tone={meta.tone} size="sm">
             {meta.label}
           </StatusBadge>
+          {message.deliveryState === 'undeliverable' ? (
+            <StatusBadge tone="warning" size="sm">
+              Not delivered
+            </StatusBadge>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <CopyButton

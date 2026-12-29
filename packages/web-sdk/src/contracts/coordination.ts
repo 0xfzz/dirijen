@@ -196,6 +196,8 @@ export interface CoordMessageDto {
   readonly idempotencyKey?: string;
   readonly createdAt: number;
   readonly resolvedAt: number | null;
+  /** Present for woken mail; `undeliverable` means the recipient can never receive it. */
+  readonly deliveryState?: 'pending' | 'sending' | 'delivered' | 'undeliverable';
 }
 
 export interface CoordChannelSummaryDto {

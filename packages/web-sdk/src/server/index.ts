@@ -87,6 +87,18 @@ export type {
 export { resolvePluginOrder } from '../plugins/resolver.ts';
 export { grantedCapabilities, isTrustedSource } from '../plugins/trust.ts';
 export type {
+  AgentSessionContext,
+  AgentSessionContributor,
+  AgentSessionMcpServer,
+  PluginAgentSessionAccess,
+} from './agent-session.ts';
+export {
+  AGENT_SESSION_MAX_ENV_VALUE_CHARS,
+  AGENT_SESSION_MAX_ENV_VARS,
+  AGENT_SESSION_MAX_MCP_SERVERS,
+  AGENT_SESSION_RESERVED_ENV_PREFIX,
+} from './agent-session.ts';
+export type {
   AgentToolDescriptor,
   AgentToolGuide,
   AgentToolGuideMetadata,
@@ -131,6 +143,7 @@ export type {
   PluginChildProcess,
   PluginClientState,
   PluginClockPort,
+  PluginCoordinationDrive,
   PluginCoordinationView,
   PluginDatabase,
   PluginEventsAccess,

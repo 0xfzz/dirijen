@@ -69,9 +69,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
     ...(opts.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: opts.defaultTimeoutMs } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
     ...(opts.sessionMcpServers !== undefined ? { sessionMcpServers: opts.sessionMcpServers } : {}),
+    ...(opts.agentGate !== undefined ? { agentGate: opts.agentGate } : {}),
     onCompactionCompleted: (sessionId) => skillPreloader.reset(sessionId),
-    launchOverrides: (sessionId) => {
-      const providerOverride = opts.launchOverrides?.(sessionId);
+    launchOverrides: (sessionId, session) => {
+      const providerOverride = opts.launchOverrides?.(sessionId, session);
       const sessionOverride = sessionLaunchOverrides.get(sessionId);
       const env: Record<string, string> = {
         DIRIJEN_SESSION_ID: sessionId,
@@ -209,6 +210,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     resolve,
     seedModelContextWindow,
     skillPreloader,
+    ...(opts.agentGate !== undefined ? { agentGate: opts.agentGate } : {}),
     log: ctx.log,
   });
   const { promptQueued: _promptQueued, ...sessionTurnMethods } = turnMethods;

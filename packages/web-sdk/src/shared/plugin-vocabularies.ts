@@ -70,6 +70,8 @@ export const PLUGIN_CAPABILITIES = [
   'db:own-tables',
   'events:publish',
   'agent:tools',
+  'agent:session',
+  'coordination:drive',
   'host:process',
   'host:fs',
   'host:net',

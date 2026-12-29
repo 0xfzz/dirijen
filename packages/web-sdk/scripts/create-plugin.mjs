@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_VERSION } from '@dirijen/platform/config';
 import { DEFAULT_PLUGIN_API_RANGE } from '../src/contracts/version.ts';
@@ -16,6 +16,7 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..', '..');
 const TEMPLATE = resolve(HERE, '..', 'template');
+const SDK_ROOT = resolve(HERE, '..');
 
 async function readWorkspacePackage(repoRoot, relativePath) {
   const result = await readPackageJsonResult(resolve(repoRoot, relativePath));
@@ -72,6 +73,13 @@ export async function scaffoldPlugin({
     readWorkspacePackage(repoRoot, 'packages/web-sdk'),
     readWorkspacePackage(repoRoot, 'packages/web'),
   ]);
+  /**
+   * Inside this repository the SDK resolves as a workspace package by version. Anywhere else the package is
+   * not published, so the plugin links the SDK folder of the host that ran this scaffold (build and types);
+   * at runtime the host supplies the SDK to every plugin, which is why the peer entry is optional.
+   */
+  const insideRepo = !relative(repoRoot, target).startsWith('..');
+  const webSdkRange = rangeOf(webSdkPkg.version);
   const values = {
     name: id,
     id,
@@ -79,7 +87,8 @@ export async function scaffoldPlugin({
     apiVersion: DEFAULT_PLUGIN_API_RANGE,
     packageVersion: APP_VERSION,
     bunEngine: webSdkPkg.engines?.bun ?? rootPkg.engines?.bun ?? '*',
-    webSdkRange: rangeOf(webSdkPkg.version),
+    webSdkRange,
+    webSdkDev: insideRepo ? webSdkRange : `link:${SDK_ROOT}`,
     reactRange: rangeOf(webPkg.dependencies?.react),
     reactDomRange: rangeOf(webPkg.dependencies?.['react-dom']),
     typesBunRange: rangeOf(rootPkg.devDependencies?.['@types/bun'] ?? webPkg.devDependencies?.['@types/bun']),

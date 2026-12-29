@@ -36,7 +36,7 @@ import type {
   Workspace,
   WorkspacePane,
 } from '@dirijen/web-sdk';
-import type { PluginCoordinationView } from '@dirijen/web-sdk/server';
+import type { PluginCoordinationDrive, PluginCoordinationView } from '@dirijen/web-sdk/server';
 import { createCoordinationAdapter } from './client-state/coordination.ts';
 import { ATTENTION_RANK } from './client-state/decoration.ts';
 import {
@@ -124,6 +124,8 @@ export interface ClientState {
   getRecallConfig(): RecallConfig;
   setRecallConfig(config: RecallConfig): Promise<RecallConfig>;
   readonly coordination: PluginCoordinationView;
+  /** Drive surface behind the `coordination:drive` capability; the plugin context gates it. */
+  readonly coordinationDrive: PluginCoordinationDrive;
   setCoordinationService(service: CoordService): void;
   close(): Promise<void>;
 }
@@ -624,6 +626,7 @@ export async function createClientState(
     },
 
     coordination: coordination.view,
+    coordinationDrive: coordination.drive,
 
     async close() {
       await flushPersistence();

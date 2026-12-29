@@ -43,6 +43,8 @@ import { createDefaultHttpServerAdapter } from './src/server/http-server.ts';
 import { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { createNodeModuleResolver } from './src/server/module-resolver.ts';
+import { createAgentGate } from './src/server/plugins/agent-gate.ts';
+import { createPluginAutoModeStore, PLUGIN_AUTO_MODES_FILE } from './src/server/plugins/auto-modes.ts';
 import { closeOwnedResources, type OwnedCloseStep } from './src/server/owned-close.ts';
 import { defaultPluginSources } from './src/server/plugins/discovery.ts';
 import { type HostResourceOptions, resolveHostResources } from './src/server/plugins/host-resources.ts';
@@ -189,6 +191,10 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
     const specs = [...wrappers.adapterSpecs, ...(opts.adapterSpecs ?? [])].map((spec) =>
       defineExecAdapter(spec),
     );
+    // ONE hook pipeline, shared by the harness and plugin control planes, so a
+    // plugin can veto an adapter install exactly like it vetoes a plugin one.
+    const hooks = createServerHookPipeline();
+
     dirijen = await createDirijen({
       stateDir,
       // A human is watching a browser: unanswered attention should wait, not
@@ -200,24 +206,36 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(opts.historyLimit !== undefined
         ? { historyLimit: opts.historyLimit, retain: opts.historyLimit }
         : {}),
-      launchOverrides: (sessionId) => coordService?.launchOverrideForSession(sessionId),
+      launchOverrides: (sessionId, session) => {
+        const core = coordService?.launchOverrideForSession(sessionId);
+        const plugins = pluginManager?.agentSessions;
+        if (plugins === undefined || session === undefined) return core;
+        const env = plugins.env({ sessionId, adapterId: session.adapterId, cwd: session.cwd }, core?.env);
+        return { ...core, env };
+      },
       sessionMcpServers: (session, adapter) => {
         mcpAvailability.set(session.adapterId, adapter.capabilities.mcp === true);
-        return sessionSurface?.mcpServers(session, adapter);
+        const core = sessionSurface?.mcpServers(session, adapter);
+        const plugins = pluginManager?.agentSessions;
+        if (plugins === undefined || adapter.capabilities.mcp !== true) return core;
+        const composed = plugins.mcpServers(
+          { sessionId: session.id, adapterId: session.adapterId, cwd: session.cwd },
+          core,
+        );
+        return composed.length === 0 ? core : composed;
       },
       sessionSkillPreload: (session) => sessionSurface?.skillPreload(session),
+      // Plugin launch/prompt policy runs here so coordinated spawns and wakes pass it too.
+      agentGate: createAgentGate(hooks),
       onSessionClosed: (sessionId) => {
         mcpBridge?.revokeSession(sessionId);
         pluginManager?.pruneSessionState(sessionId);
         pluginManager?.agentToolDispatcher.grantStore.clearSession(sessionId);
+        pluginManager?.agentToolDispatcher.autoModes?.resetIndex(sessionId);
       },
     });
 
     clientState = await createClientState(stateDir, undefined, webDb, { fs, now });
-
-    // ONE hook pipeline, shared by the harness and plugin control planes, so a
-    // plugin can veto an adapter install exactly like it vetoes a plugin one.
-    const hooks = createServerHookPipeline();
 
     const configuredAdapters = opts.adapters ?? (applyEnvOptions ? [...envConfig.adapters] : []);
     const configuredAdapterDirs =
@@ -341,6 +359,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       safeMode,
       pluginHookTimeoutMs,
       recipeRegistry: activeCoordService.recipes,
+      autoModes: await createPluginAutoModeStore(join(stateDir, PLUGIN_AUTO_MODES_FILE)),
       harnessProviders: registeredAdapters.map((a) => ({
         id: a.id,
         displayName: a.name,
@@ -410,6 +429,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         mcpBridge?.revokeSession(sessionId);
         pluginManager?.pruneSessionState(sessionId);
         pluginManager?.agentToolDispatcher.grantStore.clearSession(sessionId);
+        pluginManager?.agentToolDispatcher.autoModes?.resetIndex(sessionId);
       },
       onStreamItem: (item) => {
         const grants = pluginManager?.agentToolDispatcher.grantStore;
@@ -440,6 +460,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           grants.clearTurn(item.sessionId);
         } else if (item.event.type === 'compaction' && item.event.status === 'completed') {
           grants.clearSessionPins(item.sessionId);
+          pluginManager?.agentToolDispatcher.autoModes?.resetIndex(item.sessionId);
         }
       },
       staticOptions: opts.staticOptions ?? {

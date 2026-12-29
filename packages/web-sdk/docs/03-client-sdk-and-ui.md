@@ -19,7 +19,7 @@ Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` 
 | `sdk.scopes` | `active()`, `resolve(token, explicitScope?)`, `provide(token, scope, instance)` over the host hierarchical `ScopeTree` (`app -> workspace -> pane -> session -> textBuffer`) |
 | `sdk.commands` | `register(def, opts?)`, `intercept(commandId, fn, opts?)`, `execute(commandId, args?, explicitScope?)`, `list()` |
 | `sdk.keybindings` | `register({ id?, commandId, key, args?, allowInInput?, when?, priority? })` bound to the global `KeybindingRegistry` |
-| `sdk.actions` | `contribute(spec, opts?)` targeting declarative `<ActionBar>` / `<ActionMenuItems>` locations (e.g., `composer.addMenu`, `composer.toolbar.left`, `composer.toolbar.right`, `sidebar.actions.menu`, `sidebar.footer.menu`, `session.item.menu`, `thread.header.menu`) |
+| `sdk.actions` | `contribute(spec, opts?)` targeting declarative `<ActionBar>` / `<ActionMenuItems>` locations (e.g., `composer.addMenu`, `composer.toolbar.left`, `composer.toolbar.right`, `sidebar.actions.menu`, `sidebar.footer.menu`, `session.item.menu`, `thread.header.menu`, `transcript.message.actions`, `files.row.menu`) |
 | `sdk.composer` | `interceptSubmit(handler, opts?)`, `loadPrompt(text, opts?)` (`mode?: 'replace' \| 'append' \| 'send'`, `onBusy?: 'queue' \| 'steer'`, `scope?: ScopeSnapshot`; resolves `TextBufferCapabilityToken` via `ScopeTree` before active fallback) |
 | `sdk.thread` | `addEventFolder({ id?, initial?, reduce })` (folds incoming SSE `StreamItem`s) |
 | `sdk.sessions` | `extendFilter(fn, opts?)`, `extendSort(fn, opts?)` (integrated into the host session sidebar) |

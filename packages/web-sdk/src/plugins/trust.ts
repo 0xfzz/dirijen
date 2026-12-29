@@ -23,6 +23,10 @@ const PRIVILEGED_CAPABILITIES: ReadonlySet<PluginCapability> = new Set<PluginCap
   'hooks:core',
   'wire:override',
   'harness:provider',
+  // Spawns agents and spends the user's model budget; only trusted sources may drive a run.
+  'coordination:drive',
+  // Attaches MCP servers (which can run commands) and environment to every agent session.
+  'agent:session',
   // `db:own-tables` hands the plugin the raw kernel `DatabaseSync` (via scoped
   // migrations and, when granted, `ctx.db`), so it is host-controlled: only
   // trusted sources may hold it, and untrusted plugins keep the scoped KV/

@@ -1,0 +1,14 @@
+{
+  "id": "auto-board",
+  "displayName": "Probe: Auto board",
+  "description": "Synthetic probe board plugin for Auto mode tests.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["agent:tools"],
+  "agent": {
+    "claims": ["tasks.board"],
+    "useWhen": "Track or list tasks on a board shared with the user.",
+    "avoidWhen": "Your own checklist for the current turn."
+  }
+}

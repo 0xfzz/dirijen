@@ -1,0 +1,9 @@
+{
+  "id": "probe-gate",
+  "displayName": "Probe: agent gate",
+  "description": "Synthetic probe that denies or rewrites agent prompts through the agent gate hooks.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["hooks:core"]
+}

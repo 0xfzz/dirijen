@@ -34,6 +34,15 @@ server is the sole authority for grants and recipe binding:
   `<dirijen_coordination_mentions>` blocks inside untrusted excerpts are
   neutralized before prompt assembly.
 
+## Auto mode: using a plugin without a mention
+
+A mention does two jobs: it picks the plugin and it grants permission. **Settings → Plugins → Agent access** splits them. A plugin that declares a manifest `agent` block (`claims`, `useWhen`, `avoidWhen`) can be switched from `mention` to `auto-read` or `auto-write`. The mode lives in `plugin-auto-modes.json` in the state directory, written only by `PUT /api/plugins/:id/agent-mode`.
+
+- On each web prompt the host builds the same turn grant a mention builds, so `plugin_execute` still fails closed. `auto-read` grants read-only tools; `auto-write` adds writes the plugin declares `destructive: false`. A destructive tool is never granted without a mention (`PLUGIN_TOOL_NOT_AUTHORIZED`).
+- The agent chooses by meaning from a short `<dirijen_plugin_index>` card block written into the user message: at most 8 cards, sent on the first prompt, when the index changes, and after compaction.
+- One Auto plugin per claim. The user settles a collision when setting a mode (`409`); at prompt time two Auto plugins that share a claim are both skipped, and a plugin the prompt mentions wins any claim it shares.
+- Coordinator spawns, wake prompts and steers gain nothing from Auto; only the web prompt route resolves it.
+
 ## Built-in and custom recipes
 
 Built-in recipes are `council`, `workflow`, `pair-review`, and `map-reduce`;
@@ -71,7 +80,8 @@ All endpoints sit behind the auth/CSRF middleware in `wire.ts`.
 
 | Endpoint | Contract |
 |---|---|
-| `GET /api/plugins/agent-tools` | Returns `{ plugins }` from the host `agent:tools` dispatcher with no `sessionId` (composer picker only; never exposes grants to MCP callers). `503 INVALID_STATE` when the dispatcher is unavailable. |
+| `GET /api/plugins/agent-tools` | Returns `{ plugins }` from the host `agent:tools` dispatcher with no `sessionId` (composer picker only; never exposes grants to MCP callers). Each plugin carries its manifest `agent` block and saved `autoMode`; each tool carries `destructive`. `503 INVALID_STATE` when the dispatcher is unavailable. |
+| `PUT /api/plugins/:id/agent-mode` | Body `{ mode: 'mention' \| 'auto-read' \| 'auto-write' }`. Saves the plugin's Auto mode in a host-owned file (never plugin KV, so a plugin cannot switch itself). `409 INVALID_STATE` when the plugin declares no `agent` block, has no tool the mode allows, or another Auto plugin already holds one of its claims; `404 PLUGIN_NOT_FOUND` for an inactive or unknown plugin. |
 | `GET /api/coordination/recipes` | Lists recipes with optional `?cwd=` and `?scope=builtin\|plugin\|user\|workspace`; returns `{ recipes }`. |
 | `GET /api/coordination/recipes/:id` | Returns `{ recipe }` including `phases`, `initialPhase`, `skillDigest`, `viewerKind`, `body`, and `references`; `404 RECIPE_NOT_FOUND` for unknown ids. |
 | `PUT /api/coordination/recipes/:id` | Creates/updates a custom recipe in `?scope=user\|workspace` (default `user`) via `coord.beforeRecipeUpsert` / `coord.afterRecipeUpsert` hooks; enforces reserved ids, symlink/traversal rejection, placeholder allowlist, and size/count caps. |

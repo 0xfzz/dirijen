@@ -82,6 +82,10 @@ export const closeRunSchema = v.object({
   reason: v.optional(v.string()),
 });
 
+export const adoptRunSchema = v.object({
+  sessionId: v.pipe(v.string(), v.minLength(1)),
+});
+
 export const putStateSchema = v.object({
   value: v.unknown(),
   expectedVersion: v.optional(v.number()),

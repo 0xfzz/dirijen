@@ -253,6 +253,12 @@ function matchesComparatorSet(version: SemVer, comparators: readonly Comparator[
   );
 }
 
+/** Whether `range` parses at all. `*` and the empty-set forms are valid; `^^1` or `abc` are not. */
+export function isValidSemverRange(range: string): boolean {
+  const trimmed = range.trim();
+  return trimmed === '*' || trimmed.split('||').every((part) => parseComparatorSet(part) !== null);
+}
+
 /**
  * Evaluate `range` against a full numeric `version`. Returns `null` for an
  * invalid version or range so callers can preserve permissive behavior.

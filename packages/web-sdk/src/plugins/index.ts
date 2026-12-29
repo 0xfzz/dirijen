@@ -6,6 +6,7 @@
  * to know that the kernel keeps its lifecycle manager under `/server`.
  */
 
+export * from './agent-manifest.ts';
 export type {
   LifecycleManagerOptions,
   PluginLifecycleStore,

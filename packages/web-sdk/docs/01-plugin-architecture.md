@@ -17,6 +17,7 @@ Plugins declare metadata in `dirijen.plugin.json` (optional `{ manifest }` wrapp
 | `server`, `client`, `styles` | No | Entry paths relative to plugin root; `client`/`styles` assets must resolve inside `dist/` |
 | `capabilities` | No | Declared `PluginCapability[]` requested from the host |
 | `settingsSchema` | No | JSON-Schema object subset validated at settings save & boot (`validatePluginSettings`) |
+| `agent` | No | `{ claims, useWhen, avoidWhen? }`: the job the plugin does for an agent (`claims` such as `tasks.board`) and one-line cards. Requires `agent:tools`. Only a plugin with this block can be switched to **Auto** (usable without an `@plugin:` mention); at most one Auto plugin may hold a claim. Validated by `agentManifestProblems` |
 
 ## Capabilities (`src/plugins/manifest.ts` & `src/plugins/trust.ts`)
 

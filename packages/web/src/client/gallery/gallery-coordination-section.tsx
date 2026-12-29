@@ -14,6 +14,7 @@ import { RecipeMentionDialog } from '../composer/mentions/recipe-mention-dialog.
 import { ReferenceChipView } from '../composer/reference-chip-view.tsx';
 import { AgentAvatarCustomizer } from '../coordination/agent-avatar-customizer.tsx';
 import { DelegationBar } from '../coordination/delegation-bar.tsx';
+import { DetachedRunsNotice } from '../coordination/detached/detached-runs-notice.tsx';
 import { CrewDock } from '../coordination/lifecycle/crew-dock.tsx';
 import { CrewGlanceCard } from '../coordination/lifecycle/crew-glance-card.tsx';
 import { CrewStoryStripView } from '../coordination/lifecycle/crew-story-strip.tsx';
@@ -308,6 +309,27 @@ export function CoordinationSection() {
             <RunView run={galleryRun} sessionId={GALLERY_SESSION_ID} onOpenInbox={() => {}} />
           </div>
         </GalleryViewportFrame>
+
+        <div className="space-y-3 rounded-xl border border-border bg-background p-3">
+          <div className="text-ui-xs font-semibold text-foreground">Agents · Detached run (adopt)</div>
+          <DetachedRunsNotice
+            runs={[
+              { rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 2 },
+              { rootId: 'run_gallery_2', title: 'Docs sweep', runningChildren: 1 },
+            ]}
+            onAdopt={noAnswer}
+          />
+          <DetachedRunsNotice
+            runs={[{ rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 0 }]}
+            busyRootId="run_gallery_1"
+            onAdopt={noAnswer}
+          />
+          <DetachedRunsNotice
+            runs={[{ rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 1 }]}
+            error="session 'ses_other' is already part of run 'run_other'"
+            onAdopt={noAnswer}
+          />
+        </div>
 
         <div className="space-y-3 rounded-xl border border-border bg-background p-3">
           <div className="text-ui-xs font-semibold text-foreground">Agents · Dock</div>

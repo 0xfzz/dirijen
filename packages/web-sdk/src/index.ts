@@ -50,6 +50,7 @@ export {
 export * from './adapters/manifest.ts';
 export * from './contracts/index.ts';
 export * from './display/types.ts';
+export * from './plugins/agent-manifest.ts';
 export * from './plugins/manifest.ts';
 export { grantedCapabilities, isTrustedSource } from './plugins/trust.ts';
 export {

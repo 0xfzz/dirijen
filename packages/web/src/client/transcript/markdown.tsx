@@ -4,6 +4,7 @@ import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { Fragment, memo, type ReactNode } from 'react';
 import { isFileUrl, isSafeHttpUrl, type MarkdownToken } from '@/lib/engines/markdown.ts';
 import { splitTextLines } from '@/lib/text-lines.ts';
+import { CodeFence } from './code-fence.tsx';
 import { tokenizeCodeLine } from './code-highlight.tsx';
 import { lexMarkdownIncremental } from './markdown-cache.ts';
 
@@ -170,7 +171,14 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     case 'def':
       return null;
     case 'code':
-      return <CodeBlock key={key} language={token.lang} code={token.text} />;
+      return (
+        <CodeFence
+          key={key}
+          language={token.lang}
+          code={token.text}
+          fallback={<CodeBlock language={token.lang} code={token.text} />}
+        />
+      );
     case 'hr':
       return <Separator key={key} className="my-3" />;
     case 'heading': {

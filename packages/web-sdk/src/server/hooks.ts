@@ -76,6 +76,11 @@ export interface HookRegistrationOptions {
   readonly id?: string;
   /** Higher runs first. Default 0. */
   readonly priority?: number;
+  /**
+   * What a throwing handler means. Default: the error propagates, so a policy hook fails closed.
+   * `'skip'` opts out: the error is dropped and the chain continues as if this hook returned nothing.
+   */
+  readonly onError?: 'skip';
 }
 
 type HookSpecMeta = Pick<HookSpec<object>, 'kind' | 'mutable' | 'veto' | 'phase'>;
@@ -389,8 +394,13 @@ export function createServerHookPipeline(): ServerHookPipeline {
         seq: seq++,
         // Adapt the typed handler to the erased registry signature once, at
         // registration, so dispatch needs no casts on the hot path.
-        handler: (payload, next) =>
-          handler(payload as P, (nextPayload?: P) => next(nextPayload) as Promise<P>),
+        handler: (payload, next) => {
+          const adapted = (nextPayload?: P) => next(nextPayload) as Promise<P>;
+          if (options.onError !== 'skip') return handler(payload as P, adapted);
+          return Promise.resolve()
+            .then(() => handler(payload as P, adapted))
+            .catch(() => next());
+        },
       };
       const list = registry.get(name) ?? [];
       list.push(entry);

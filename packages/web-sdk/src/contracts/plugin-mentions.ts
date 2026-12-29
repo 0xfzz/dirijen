@@ -13,6 +13,8 @@ import {
   type DirijenBlockPrompt,
   parseDirijenPromptBlock,
 } from '@dirijen/protocol/prompt-block';
+import type { PluginAgentManifest } from '../plugins/agent-manifest.ts';
+import type { PluginAutoMode } from './plugin-auto.ts';
 import { buildPromptReference, type PromptReference } from './prompt-reference.ts';
 
 export const PLUGIN_MENTIONS_TAG = 'dirijen_plugin_mentions';
@@ -245,6 +247,7 @@ export interface PluginAgentToolInfoDto {
   readonly name: string;
   readonly description: string;
   readonly readOnly: boolean;
+  readonly destructive?: boolean | undefined;
 }
 
 export interface PluginAgentToolPluginDto {
@@ -258,6 +261,10 @@ export interface PluginAgentToolPluginDto {
   readonly readOnly: boolean;
   readonly destructive: boolean;
   readonly hasGuide: boolean;
+  /** The manifest `agent` block; its presence is what lets the plugin be switched to Auto. */
+  readonly agent?: PluginAgentManifest | undefined;
+  /** Saved Auto mode; `mention` when the user never changed it. */
+  readonly autoMode?: PluginAutoMode | undefined;
 }
 
 export interface PluginAgentToolsResponse {

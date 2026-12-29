@@ -17,7 +17,6 @@ import type {
 } from '@dirijen/web-sdk/client';
 import { recipeRunViewExtensionPoint } from '@dirijen/web-sdk/client';
 import { TooltipProvider } from '@dirijen/web-sdk/ui';
-import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -35,6 +34,7 @@ import {
   participantStateMeta,
 } from '../src/client/coordination/registry.ts';
 import { RunView } from '../src/client/coordination/run-view.tsx';
+import { withDom } from './dom-host.ts';
 
 function renderWithProviders(node: React.ReactNode): string {
   return renderToStaticMarkup(React.createElement(TooltipProvider, null, node));
@@ -356,70 +356,6 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   assert.match(workspaceHtml, /dirijen\/coord\/p_root\/backend/);
   assert.match(workspaceHtml, /Integrate/);
 });
-
-const GLOBAL_KEYS = [
-  'window',
-  'document',
-  'navigator',
-  'IS_REACT_ACT_ENVIRONMENT',
-  'HTMLElement',
-  'Element',
-  'Node',
-  'SVGElement',
-  'Event',
-  'MouseEvent',
-  'KeyboardEvent',
-  'PointerEvent',
-  'getComputedStyle',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'ResizeObserver',
-] as const;
-
-async function withDom(fn: (win: Window) => Promise<void>): Promise<void> {
-  const prev: Record<string, PropertyDescriptor | undefined> = {};
-  for (const key of GLOBAL_KEYS) prev[key] = Object.getOwnPropertyDescriptor(globalThis, key);
-  const win = new Window({ url: 'http://example.com/', width: 1280, height: 800 });
-  Object.assign(globalThis, {
-    window: win,
-    document: win.document,
-    navigator: win.navigator,
-    IS_REACT_ACT_ENVIRONMENT: true,
-    HTMLElement: win.HTMLElement,
-    Element: win.Element,
-    Node: win.Node,
-    SVGElement: win.SVGElement,
-    Event: win.Event,
-    MouseEvent: win.MouseEvent,
-    KeyboardEvent: win.KeyboardEvent,
-    PointerEvent: win.PointerEvent ?? win.MouseEvent,
-    getComputedStyle: win.getComputedStyle.bind(win),
-    requestAnimationFrame: win.requestAnimationFrame.bind(win),
-    cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
-    ResizeObserver: win.ResizeObserver,
-  });
-  if (typeof win.matchMedia !== 'function') {
-    Object.assign(win, {
-      matchMedia: () => ({
-        matches: false,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    });
-  }
-  try {
-    await fn(win);
-  } finally {
-    await win.close();
-    for (const key of GLOBAL_KEYS) {
-      const desc = prev[key];
-      if (desc === undefined) delete (globalThis as Record<string, unknown>)[key];
-      else Object.defineProperty(globalThis, key, desc);
-    }
-  }
-}
 
 function mockEventHub(): EventHub {
   const status = { connected: true, error: null, lastSeq: 0 };

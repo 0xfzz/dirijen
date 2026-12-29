@@ -323,8 +323,10 @@ class NodeFileSystemBinding implements NodeFileSystem {
   statSync(path: string): nodeFs.Stats;
   statSync(path: string, options: { readonly bigint: true }): nodeFs.BigIntStats;
   statSync(path: string, options?: nodeFs.StatSyncOptions): nodeFs.Stats | nodeFs.BigIntStats {
-    if (options?.bigint === true) return nodeFs.statSync(path, { ...options, bigint: true });
-    return nodeFs.statSync(path, options) as nodeFs.Stats;
+    // Always throw on a missing entry: this wrapper promises a stat, never `undefined`. Newer `@types/node`
+    // reports the `throwIfNoEntry: false` case in the return type, so it is pinned here, not cast away.
+    if (options?.bigint === true) return nodeFs.statSync(path, { bigint: true, throwIfNoEntry: true });
+    return nodeFs.statSync(path, { throwIfNoEntry: true });
   }
 
   unlinkSync(path: string): void {

@@ -3,10 +3,10 @@
   "note": "Ratchet baseline of pre-existing oversized files and over-budget directories. Counts are maximum allowed line totals (same line counting as scripts/check-line-count.ts). Allowlist entries may only shrink; baseline entries removed from the allowlist are tolerated as reduced debt.",
   "files": {},
   "directories": {
-    "packages/coordination/src": 6927,
+    "packages/coordination/src": 6908,
     "packages/runtime/src": 6118,
     "packages/web/src/client/composer": 7189,
-    "packages/web/src/client/coordination": 8795,
+    "packages/web/src/client/coordination": 8790,
     "packages/web/src/client/thread": 12020
   }
 }

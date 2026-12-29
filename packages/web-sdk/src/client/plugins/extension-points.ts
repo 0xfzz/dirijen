@@ -21,6 +21,7 @@ import {
   keybindingExtensionPoint,
 } from './command-bus.ts';
 import { composerInterceptorExtensionPoint } from './composer-intercept.ts';
+import { codeFenceExtensionPoint } from './fence/code-fence.ts';
 import { inspectorPanelExtensionPoint } from './inspector-panels.ts';
 import { createLegacyExtensionPoint } from './legacy-point.ts';
 import { getDefaultClientRuntime } from './legacy-runtime.ts';
@@ -175,5 +176,8 @@ export const ExtensionPoints = {
   },
   get recipeRunView() {
     return recipeRunViewExtensionPoint;
+  },
+  get codeFence() {
+    return codeFenceExtensionPoint;
   },
 } as const;

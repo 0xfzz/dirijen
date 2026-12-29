@@ -16,6 +16,13 @@
     "events:publish",
     "agent:tools"
   ],
+  "agent": {
+    "claims": [
+      "tasks.board"
+    ],
+    "useWhen": "Track, list, create or move tasks on a project board shared with the user.",
+    "avoidWhen": "Your own short checklist for the current turn."
+  },
   "settingsSchema": {
     "type": "object",
     "additionalProperties": false,

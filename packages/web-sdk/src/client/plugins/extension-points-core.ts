@@ -43,6 +43,7 @@ import {
   type ComposerInterceptorRegistration,
   createComposerInterceptorExtensionPoint,
 } from './composer-intercept-core.ts';
+import { type CodeFenceRendererSpec, createCodeFenceExtensionPoint } from './fence/code-fence-core.ts';
 import {
   createInspectorPanelExtensionPoint,
   type InspectorPanelRegistration,
@@ -520,6 +521,7 @@ export interface ClientExtensionPoints {
   readonly coordinationEventFormatter: ExtensionPoint<CoordinationEventFormatterSpec>;
   readonly recipeEditor: ExtensionPoint<RecipeEditorSpec>;
   readonly recipeRunView: ExtensionPoint<RecipeRunViewSpec>;
+  readonly codeFence: ExtensionPoint<CodeFenceRendererSpec>;
 }
 
 /** Create every client extension point owned by one runtime catalog. */
@@ -550,5 +552,6 @@ export function createClientExtensionPoints(registry: ExtensionPointRegistry): C
     coordinationEventFormatter: createCoordinationEventFormatterExtensionPoint(registry),
     recipeEditor: createRecipeEditorExtensionPoint(registry),
     recipeRunView: createRecipeRunViewExtensionPoint(registry),
+    codeFence: createCodeFenceExtensionPoint(registry),
   };
 }

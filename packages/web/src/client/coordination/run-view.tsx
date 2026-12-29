@@ -23,6 +23,7 @@ import { setParticipantSelection } from '../lib/participant-hover-store.ts';
 import { agentsFocusParticipantSignal } from '../lib/shell-signals.ts';
 import { INSPECTOR_SPLIT_MIN_WIDTH } from '../lib/viewport.ts';
 import { buildParticipantIndex, eventInvolvesParticipant } from './activity-model.ts';
+import { DetachedRunsGate } from './detached/detached-runs-gate.tsx';
 import { participantLabel } from './message-card.tsx';
 import { ParticipantDetail } from './participant-detail.tsx';
 import { ParticipantTree } from './participant-tree.tsx';
@@ -165,6 +166,7 @@ export function RunView({
           </span>
         ) : null}
       </div>
+      <DetachedRunsGate sessionId={sessionId} onAdopted={() => void run.refresh()} />
       {needsYou.length > 0 ? (
         <div
           data-ui="coordination-needs-you-strip"

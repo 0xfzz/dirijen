@@ -14,7 +14,7 @@
  * harness-provider pre-scan.
  */
 
-import { HOST_API_VERSION } from '@dirijen/web-sdk';
+import { HOST_API_VERSION, unknownManifestKeys } from '@dirijen/web-sdk';
 import type { PluginHarnessProvider, PluginHostPorts } from '@dirijen/web-sdk/server';
 import {
   createAgentToolRegistry,
@@ -23,6 +23,7 @@ import {
   resolvePluginOrder,
 } from '@dirijen/web-sdk/server';
 import { createPluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch.ts';
+import { createAgentSessionRegistry } from './agent-session.ts';
 import { discoverPlugins } from './discovery.ts';
 import { createPluginEventBus } from './events.ts';
 import {
@@ -57,6 +58,16 @@ const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 15_000;
 
 export async function createPluginManager(options: PluginManagerOptions): Promise<PluginManager> {
   const discovered = await discoverPlugins(options.sources);
+  for (const plugin of discovered) {
+    const unknown = unknownManifestKeys(plugin.manifest);
+    if (unknown.length > 0) {
+      options.logBuffer.push({
+        level: 'warn',
+        source: 'web',
+        message: `plugin '${plugin.manifest.id}' manifest has unknown keys (ignored): ${unknown.join(', ')}`,
+      });
+    }
+  }
   const store = createSqlitePluginLifecycleStore(options.db);
   const hooks = options.hooks ?? createServerHookPipeline();
   const pluginEvents = options.pluginEvents ?? createPluginEventBus();
@@ -99,6 +110,9 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   });
 
   const pluginAgentTools = createAgentToolRegistry();
+  const agentSessions = createAgentSessionRegistry({
+    warn: (message) => options.logBuffer.push({ level: 'warn', source: 'web', message }),
+  });
   let manager: PluginLifecycleManager;
   let agentToolDispatcher: ReturnType<typeof createPluginAgentToolDispatcher> | null = null;
 
@@ -149,6 +163,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     stagedRoutes,
     stagedMiddleware,
     agentToolsRegistry: pluginAgentTools,
+    agentSessions,
     ...(options.recipeRegistry !== undefined ? { recipeRegistry: options.recipeRegistry } : {}),
   });
 
@@ -179,6 +194,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
 
   const dispatcher = createPluginAgentToolDispatcher({
     registry: pluginAgentTools,
+    ...(options.autoModes !== undefined ? { autoModes: options.autoModes } : {}),
     hooks,
     logBuffer: options.logBuffer,
     events: pluginEvents,
@@ -207,6 +223,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     cwd: options.cwd,
     agentTools: pluginAgentTools,
     agentToolDispatcher: dispatcher,
+    agentSessions,
     scopedDb: (pluginId: string) => createPluginScopedDb(options.db, pluginId),
     pruneSessionState: (sessionId: string): number => {
       const normalized = sessionId.trim();

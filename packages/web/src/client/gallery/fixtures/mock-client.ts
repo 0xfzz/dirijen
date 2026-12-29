@@ -240,6 +240,9 @@ export function createGalleryMockClient(): WireClient {
     closeCoordinationRun: async () => {
       throw new Error('Not supported in gallery');
     },
+    adoptCoordinationRun: async () => {
+      throw new Error('Not supported in gallery');
+    },
     coordinationStateList: async () => ({ entries: [] }),
     coordinationStateGet: async () => ({ entry: null }),
     coordinationStatePut: async () => {

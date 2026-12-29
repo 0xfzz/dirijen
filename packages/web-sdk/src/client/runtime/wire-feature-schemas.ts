@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { PLUGIN_AUTO_MODES } from '../../contracts/plugin-auto.ts';
 import { RECIPE_SOURCES } from '../../contracts/recipe-mentions.ts';
 import { logEntrySchema, sessionSchema } from './wire-core-schemas.ts';
 import { schemaDecoder } from './wire-decode.ts';
@@ -264,6 +265,7 @@ const coordMessageSchema = v.object({
   idempotencyKey: v.exactOptional(str),
   createdAt: num,
   resolvedAt: v.nullable(num),
+  deliveryState: v.exactOptional(v.picklist(['pending', 'sending', 'delivered', 'undeliverable'])),
 });
 const coordJournalEventSchema = v.object({
   seq: num,
@@ -305,7 +307,13 @@ const coordinationRecipeSchema = v.object({
   defaultMaxCostTier: v.exactOptional(costTierSchema),
   editable: boolean,
 });
-const pluginAgentToolInfoSchema = v.object({ name: str, description: str, readOnly: boolean });
+const pluginAgentToolInfoSchema = v.object({
+  name: str,
+  description: str,
+  readOnly: boolean,
+  destructive: v.exactOptional(boolean),
+});
+const pluginAutoModeSchema = v.picklist(PLUGIN_AUTO_MODES);
 const pluginAgentToolPluginSchema = v.object({
   id: str,
   displayName: str,
@@ -317,6 +325,8 @@ const pluginAgentToolPluginSchema = v.object({
   readOnly: boolean,
   destructive: boolean,
   hasGuide: boolean,
+  agent: v.exactOptional(v.object({ claims: strArray, useWhen: str, avoidWhen: v.exactOptional(str) })),
+  autoMode: v.exactOptional(pluginAutoModeSchema),
 });
 
 const serverInfoSchema = v.object({
@@ -405,6 +415,9 @@ export const coordinationDiscoverDecoder = schemaDecoder(
 export const coordinationEntryDecoder = schemaDecoder(v.object({ entry: coordinationCatalogProfileSchema }));
 export const coordinationRemovedDecoder = schemaDecoder(v.object({ removed: boolean }));
 export const coordinationRunsDecoder = schemaDecoder(v.object({ runs: v.array(coordRunSchema) }));
+export const coordinationAdoptDecoder = schemaDecoder(
+  v.object({ participant: coordParticipantSchema, run: v.nullable(coordRunSchema) }),
+);
 export const coordinationRunDecoder = schemaDecoder(v.object({ run: coordRunSchema }));
 export const coordinationSnapshotDecoder = schemaDecoder(coordinationRunSnapshotSchema);
 export const coordinationStateListDecoder = schemaDecoder(
@@ -447,6 +460,7 @@ export const coordinationRecipeRemovedDecoder = schemaDecoder(v.object({ removed
 export const pluginAgentToolsDecoder = schemaDecoder(
   v.object({ plugins: v.array(pluginAgentToolPluginSchema) }),
 );
+export const pluginAgentModeDecoder = schemaDecoder(v.object({ id: str, mode: pluginAutoModeSchema }));
 
 export const serverInfoDecoder = schemaDecoder(serverInfoSchema);
 export const streamItemDecoder = schemaDecoder(streamItemSchema);

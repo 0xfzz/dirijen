@@ -21,6 +21,7 @@ import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 import { runCoordRoute, toHttpError } from '../coordination/http-errors.ts';
 import {
+  adoptRunSchema,
   appendRecipeEventSchema,
   cancelBodySchema,
   catalogQuerySchema,
@@ -316,6 +317,20 @@ export function createCoordinationRoutesModule(
         });
       });
 
+      // Host-only: this person-facing route is the only way to bind a detached run to a session.
+      app.post('/api/coordination/runs/:rootId/adopt', async (c) => {
+        const rootId = c.req.param('rootId') as ParticipantId;
+        const body = await parseJsonBody(c, adoptRunSchema);
+        return runCoordRoute(async () => {
+          const coordinator = await service.participants.adopt({
+            rootId,
+            sessionId: body.sessionId,
+            actor: 'web',
+          });
+          return c.json({ participant: coordinator, run: await service.runs.get(rootId) });
+        });
+      });
+
       app.post('/api/coordination/runs/:rootId/events', async (c) => {
         const rootId = c.req.param('rootId') as ParticipantId;
         const body = await parseJsonBody(c, appendRecipeEventSchema);
@@ -541,31 +556,22 @@ export function createCoordinationRoutesModule(
           }
           const fromAddress =
             (body.from as Address | undefined) ?? sender?.address ?? (`agent:${target.rootId}` as Address);
+          // The messaging service owns the wake: it tracks, retries and replays it.
           const message = await service.mailbox.send({
             from: fromAddress,
             to: target.address,
             rootId: target.rootId,
             kind,
             body: body.body,
+            ...(body.wake === false ? { wake: false } : {}),
             ...(body.threadId !== undefined ? { threadId: body.threadId } : {}),
             ...(body.replyToId !== undefined ? { replyToId: body.replyToId as MessageId } : {}),
             ...(body.options !== undefined ? { options: body.options } : {}),
-            ...(body.meta !== undefined ? { meta: body.meta } : {}),
+            ...(body.meta !== undefined || body.onBusy === 'steer'
+              ? { meta: { ...body.meta, ...(body.onBusy === 'steer' ? { onBusy: 'steer' } : {}) } }
+              : {}),
             ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
           });
-          const shouldWake =
-            body.wake !== false &&
-            (kind === 'instruction' || kind === 'question') &&
-            target.sessionId !== null;
-          if (shouldWake) {
-            if (kind === 'question') {
-              await service.wakeForMessage(message);
-            } else {
-              await service.participants.prompt(target.id, `[message from ${fromAddress}] ${body.body}`, {
-                onBusy: body.onBusy ?? 'queue',
-              });
-            }
-          }
           return c.json({ message });
         });
       });

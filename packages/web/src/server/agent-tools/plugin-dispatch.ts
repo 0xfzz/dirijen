@@ -46,6 +46,7 @@ export function createPluginAgentToolDispatcher(
   const execution = createPluginExecutionEngine(deps, executionStorage, grantStore);
   return {
     grantStore,
+    ...(deps.autoModes !== undefined ? { autoModes: deps.autoModes } : {}),
     guide,
     execute: execution.execute,
     cancelPluginCalls: execution.cancelPluginCalls,

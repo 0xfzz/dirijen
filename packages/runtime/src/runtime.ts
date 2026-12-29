@@ -6,28 +6,20 @@
  */
 
 import { createCtx, createStateMediaStore, type MediaStorePort, type SqlDriver } from '@dirijen/platform';
-import type {
-  AdapterCtx,
-  AgentAdapter,
-  Dirijen,
-  DirijenOptions,
-  McpServerSpec,
-  Session,
-} from '@dirijen/protocol';
+import type { AdapterCtx, AgentAdapter, Dirijen, DirijenOptions } from '@dirijen/protocol';
 import { createAttentionRouter, removePendingAttention } from './attention.ts';
 import { createBus } from './bus.ts';
 import { createFacade } from './facade.ts';
 import { createPolicy } from './policy.ts';
 import type { Redactor } from './redact.ts';
 import { createRegistry } from './registry.ts';
-import type { SessionLaunchOverride } from './sessions/session/handles.ts';
-import type { SessionSkillPreloadProvider } from './sessions/session/skill-preload.ts';
+import { type HostSurface, hostSurfaceOptions } from './sessions/gate/host-surface.ts';
 import { maxTurnSequence } from './sessions/session/turn-id.ts';
 import { createSessions } from './sessions/sessions.ts';
 import { createStore, defaultStateDir, type Store } from './store.ts';
 
 /** Runtime-injectable options extending public `DirijenOptions` with internal ports. */
-export interface DirijenRuntimeOptions extends DirijenOptions {
+export interface DirijenRuntimeOptions extends DirijenOptions, HostSurface {
   /** Override the platform I/O context (e.g. fake process/filesystem host in tests). */
   ctx?: AdapterCtx;
   /** Override the persistence store directly. */
@@ -36,13 +28,6 @@ export interface DirijenRuntimeOptions extends DirijenOptions {
   sqlDriver?: SqlDriver;
   /** Optional media store port overriding the default `<stateDir>/media` store. */
   mediaStore?: MediaStorePort;
-  /** Optional dynamic memory-only launch env/addDirs resolver per session. */
-  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
-  /** Memory-only host MCP specs attached to each session launch (capability-gated). */
-  sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
-  /** Memory-only builtin/dynamic skill preload surface for each session. */
-  sessionSkillPreload?: SessionSkillPreloadProvider;
-  onSessionClosed?: (sessionId: string) => void;
   /** Optional secret redactor for views, recall digests, previews, and search snippets. */
   redactor?: Redactor;
   /** Recall policy overrides (ranking/budgets/deterministic clock/instructions). */
@@ -125,10 +110,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     ...(opts.searchLimits !== undefined ? { searchLimits: opts.searchLimits } : {}),
     ...(opts.viewLimits !== undefined ? { viewLimits: opts.viewLimits } : {}),
     ...(opts.transcriptLimits !== undefined ? { transcriptLimits: opts.transcriptLimits } : {}),
-    ...(opts.launchOverrides !== undefined ? { launchOverrides: opts.launchOverrides } : {}),
-    ...(opts.sessionMcpServers !== undefined ? { sessionMcpServers: opts.sessionMcpServers } : {}),
-    ...(opts.sessionSkillPreload !== undefined ? { sessionSkillPreload: opts.sessionSkillPreload } : {}),
-    ...(opts.onSessionClosed !== undefined ? { onSessionClosed: opts.onSessionClosed } : {}),
+    ...hostSurfaceOptions(opts),
   });
 
   // A settled request leaves the session's pending list, so a UI badge clears.

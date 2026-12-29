@@ -39,6 +39,7 @@ const toolSummariesOf = (tools: readonly AgentToolDescriptor[]): readonly Plugin
     name: tool.name,
     description: tool.description,
     readOnly: tool.readOnly,
+    destructive: tool.destructive,
   }));
 
 const guideFlags = (
@@ -83,6 +84,7 @@ const buildGuideSummary = (
     readOnly: flags.readOnly,
     destructive: flags.destructive,
     hasGuide: guide !== null,
+    ...(manifest?.agent !== undefined ? { agent: manifest.agent } : {}),
   });
 };
 
@@ -112,6 +114,7 @@ const toolDescriptorsOf = (tools: readonly AgentToolDescriptor[]): readonly Plug
       name: tool.name,
       description: tool.description,
       readOnly: tool.readOnly,
+      destructive: tool.destructive,
       inputSchema: tool.inputSchema,
       timeoutMs: tool.timeoutMs,
     }),

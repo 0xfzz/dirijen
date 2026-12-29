@@ -30,10 +30,10 @@ export function PluginInstallCard({
 }: PluginInstallCardProps) {
   return (
     <LocalInstallPanel
-      title="Install local plugin"
-      description="Inspect requested capabilities before installing a plugin directory."
-      pathLabel="Plugin directory path"
-      pathPlaceholder="e.g. /opt/dirijen-plugins/my-plugin"
+      title="Install plugin"
+      description="Inspect requested capabilities before installing a plugin directory, or a package already installed on this host."
+      pathLabel="Plugin directory or package name"
+      pathPlaceholder="e.g. /opt/dirijen-plugins/my-plugin or @scope/my-plugin"
       inputId="plugin-install-path"
       overwriteId="plugin-install-overwrite"
       installPath={installPath}

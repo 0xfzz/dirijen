@@ -2,7 +2,7 @@
  * Shared contracts and internal task shapes for the host plugin agent-tool
  * dispatcher (`plugin_guide` / `plugin_execute`).
  */
-import type { DirijenPluginManifest } from '@dirijen/web-sdk';
+import type { DirijenPluginManifest, PluginAgentManifest } from '@dirijen/web-sdk';
 import type {
   AgentToolGuideMetadata,
   AgentToolJsonSchema,
@@ -13,6 +13,7 @@ import type {
   ServerHookPipeline,
 } from '@dirijen/web-sdk/server';
 import type { LogBuffer } from '../log-buffer.ts';
+import type { PluginAutoModeStore } from '../plugins/auto-modes.ts';
 import type { PluginEventBus } from '../plugins/events.ts';
 import type { PluginExecutionGrantStore } from './plugin-execution-grants.ts';
 
@@ -33,6 +34,8 @@ export interface PluginGuideToolSummary {
   readonly name: string;
   readonly description: string;
   readonly readOnly: boolean;
+  /** Effective flag: false for read-only tools; a write defaults to true. */
+  readonly destructive: boolean;
 }
 
 export interface PluginGuideToolDescriptor extends PluginGuideToolSummary {
@@ -59,6 +62,8 @@ export interface PluginGuideSummary {
   readonly readOnly: boolean;
   readonly destructive: boolean;
   readonly hasGuide: boolean;
+  /** The manifest `agent` block, when the plugin declares one. */
+  readonly agent?: PluginAgentManifest;
 }
 
 export interface PluginGuideDetail extends Omit<PluginGuideSummary, 'tools'> {
@@ -108,6 +113,8 @@ export type PluginExecuteResponse = PluginExecuteSuccess | PluginExecuteFailure;
 export interface PluginAgentToolDispatcher {
   /** Fail-closed per-session execution grants populated from composer mentions. */
   readonly grantStore: PluginExecutionGrantStore;
+  /** Saved Auto modes, when the host supports them. */
+  readonly autoModes?: PluginAutoModeStore;
   guide(request: PluginGuideRequest): Promise<PluginGuideResponse>;
   execute(request: PluginExecuteRequest): Promise<PluginExecuteResponse>;
   /** Reject queued/active calls for a plugin whose generation was retired (disable/reload/stop). */
@@ -120,6 +127,7 @@ export interface PluginAgentToolDispatcherDeps {
   readonly logBuffer: LogBuffer;
   readonly events: PluginEventBus;
   readonly grantStore?: PluginExecutionGrantStore;
+  readonly autoModes?: PluginAutoModeStore;
   readonly listPlugins: () => readonly PluginSnapshot[];
   readonly getPluginManifest: (pluginId: string) => DirijenPluginManifest;
   readonly getPluginSettings: (pluginId: string) => unknown;

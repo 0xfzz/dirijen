@@ -13,6 +13,8 @@ export * from './coordination.ts';
 export * from './coordination-mentions.ts';
 export * from './file-kind.ts';
 export * from './git-types.ts';
+export * from './plugin-auto.ts';
+export * from './plugin-index-block.ts';
 export * from './plugin-mentions.ts';
 export * from './plugins.ts';
 export * from './prompt-block.ts';

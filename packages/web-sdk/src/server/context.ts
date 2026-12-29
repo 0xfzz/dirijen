@@ -46,6 +46,7 @@ import type {
 import type { PluginKvScope } from '../contracts/plugins.ts';
 import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
 import type { HttpError } from '../shared/http-error.ts';
+import type { PluginAgentSessionAccess } from './agent-session.ts';
 import type { PluginAgentToolsAccess } from './agent-tools.ts';
 import type { ServerHookPipeline } from './hooks.ts';
 
@@ -146,6 +147,63 @@ export interface PluginCoordinationView {
     subjectId?: string;
     limit?: number;
   }): Promise<readonly CoordJournalEventDto[]>;
+}
+
+/**
+ * Drive a coordination run from a plugin (`coordination:drive` capability).
+ *
+ * Every call is bound to one run and acts as that run's coordinator, so it passes the
+ * same authority checks an agent would: spawning takes a catalog `profileId` (no
+ * model choice), caps and scopes are the coordinator defaults, and messages are always
+ * sent from the run's own address. A plugin cannot spoof another participant.
+ */
+export interface PluginCoordinationDrive {
+  openRun(input: {
+    cwd: string;
+    id?: string;
+    title?: string;
+    kind?: string;
+    deadlineAt?: number;
+  }): Promise<CoordRunDto>;
+  closeRun(rootId: string, state?: 'completed' | 'failed' | 'cancelled'): Promise<CoordRunDto>;
+  spawn(input: {
+    rootId: string;
+    profileId: string;
+    cwd: string;
+    role: string;
+    brief: string;
+    name?: string;
+    parentId?: string;
+    dependsOn?: readonly string[];
+    workspaceMode?: 'shared' | 'isolated' | 'readonly';
+  }): Promise<CoordParticipantDto>;
+  send(input: {
+    rootId: string;
+    to: string;
+    body: string;
+    kind?: 'instruction' | 'question' | 'notice' | 'progress';
+    wake?: boolean;
+  }): Promise<CoordMessageDto>;
+  ask(input: {
+    rootId: string;
+    to: string;
+    body: string;
+    options?: readonly string[];
+    timeoutMs?: number;
+  }): Promise<CoordMessageDto | null>;
+  receive(input: { rootId: string; afterSeq?: number; timeoutMs?: number }): Promise<CoordMessageDto | null>;
+  join(
+    rootId: string,
+    ids: readonly string[],
+    opts?: { mode?: 'all' | 'any'; timeoutMs?: number },
+  ): Promise<readonly CoordParticipantDto[]>;
+  getState(rootId: string, key: string): Promise<CoordStateEntryDto | null>;
+  putState(
+    rootId: string,
+    key: string,
+    value: unknown,
+    opts?: { expectedVersion?: number },
+  ): Promise<CoordStateEntryDto>;
 }
 
 /** Read-only workspace and pane view of the kernel's `ClientState` (no `@dirijen/web` import). */
@@ -539,11 +597,21 @@ export interface PluginServerContext {
    */
   readonly agentTools: PluginAgentToolsAccess;
   /**
+   * Contribute MCP servers or environment to agent sessions (`agent:session`, privileged).
+   * Absent in partial embedded/test contexts; the web kernel always supplies it.
+   */
+  readonly agentSession?: PluginAgentSessionAccess;
+  /**
    * Open coordination recipe seam: register a plugin-owned `RecipeProvider`
    * (tier `plugin`) and read tier-aware recipe definitions. Disposal runs
    * automatically on disable/reload/stop.
    */
   readonly recipes: PluginRecipesAccess;
+  /**
+   * Drive coordination runs (`coordination:drive` capability). Absent in partial
+   * embedded/test contexts; the web kernel always supplies it.
+   */
+  readonly coordinationDrive?: PluginCoordinationDrive;
   /** Route registrar; the web kernel always provides one. */
   readonly routes?: PluginRouteMount;
 }

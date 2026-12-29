@@ -16,7 +16,7 @@ import {
 
 test('HOOK_SPECS is the declarative single source for names, payloads, timing, veto and mutability', () => {
   const names = Object.keys(HOOK_SPECS);
-  assert.equal(names.length, 111);
+  assert.equal(names.length, 116);
   for (const required of [
     'session.beforeCreate',
     'session.afterCreate',
@@ -30,6 +30,11 @@ test('HOOK_SPECS is the declarative single source for names, payloads, timing, v
     'plugin.beforeInstall',
     'adapter.beforeProbe',
     'coord.beforeCatalogRemove',
+    'coord.beforeDispatch',
+    'coord.beforeWake',
+    'coord.beforeSettle',
+    'agent.beforeLaunch',
+    'agent.beforePrompt',
   ]) {
     assert.ok(required in HOOK_SPECS, `expected built-in hook '${required}'`);
   }

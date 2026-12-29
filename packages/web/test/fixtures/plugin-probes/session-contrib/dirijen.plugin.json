@@ -1,0 +1,9 @@
+{
+  "id": "probe-session",
+  "displayName": "Probe: session contributions",
+  "description": "Synthetic probe that adds an MCP server and environment to agent sessions.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["agent:session"]
+}

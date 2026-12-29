@@ -3,11 +3,21 @@
  * coordination service reference owned by the client-state instance.
  */
 
-import type { Address, CoordService, ParticipantId, ParticipantState } from '@dirijen/coordination';
-import type { PluginCoordinationView } from '@dirijen/web-sdk/server';
+import {
+  type Address,
+  type CoordService,
+  coordinatorDriveClaims,
+  createInProcessCoordination,
+  type ParticipantId,
+  type ParticipantState,
+  participantAddress,
+} from '@dirijen/coordination';
+import type { PluginCoordinationDrive, PluginCoordinationView } from '@dirijen/web-sdk/server';
 
 export interface CoordinationAdapter {
   readonly view: PluginCoordinationView;
+  /** Capability-checked by the plugin context; every call acts as the named run's coordinator. */
+  readonly drive: PluginCoordinationDrive;
   setService(service: CoordService): void;
 }
 
@@ -86,8 +96,96 @@ export function createCoordinationAdapter(): CoordinationAdapter {
     },
   };
 
+  const portFor = () => {
+    if (coordServiceRef === null) throw new Error('coordination is not available in this host');
+    return createInProcessCoordination(coordServiceRef, { spawnClaims: coordinatorDriveClaims });
+  };
+  const seat = (rootId: string): Address => participantAddress(rootId as ParticipantId);
+
+  const drive: PluginCoordinationDrive = {
+    async openRun(input) {
+      const run = await portFor().openRun({
+        cwd: input.cwd,
+        ...(input.id !== undefined ? { id: input.id as ParticipantId } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.deadlineAt !== undefined ? { deadlineAt: input.deadlineAt } : {}),
+      });
+      return { ...run };
+    },
+    async closeRun(rootId, state) {
+      return { ...(await portFor().closeRun(rootId as ParticipantId, state)) };
+    },
+    async spawn(input) {
+      // Only catalog-consumer fields are forwarded: no adapter/model, caps, scopes or env.
+      const participant = await portFor().spawn({
+        profileId: input.profileId,
+        cwd: input.cwd,
+        role: input.role,
+        brief: input.brief,
+        rootId: input.rootId as ParticipantId,
+        parentId: (input.parentId ?? input.rootId) as ParticipantId,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.dependsOn !== undefined ? { dependsOn: input.dependsOn as readonly ParticipantId[] } : {}),
+        ...(input.workspaceMode !== undefined ? { workspaceMode: input.workspaceMode } : {}),
+      });
+      return { ...participant };
+    },
+    async send(input) {
+      const message = await portFor().send({
+        from: seat(input.rootId),
+        to: input.to as Address,
+        rootId: input.rootId as ParticipantId,
+        kind: input.kind ?? 'instruction',
+        body: input.body,
+        ...(input.wake === false ? { wake: false } : {}),
+      });
+      return { ...message };
+    },
+    async ask(input) {
+      const answer = await portFor().ask({
+        from: seat(input.rootId),
+        to: input.to as Address,
+        rootId: input.rootId as ParticipantId,
+        body: input.body,
+        ...(input.options !== undefined ? { options: input.options } : {}),
+        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+      });
+      return answer === null ? null : { ...answer };
+    },
+    async receive(input) {
+      const message = await portFor().receive({
+        to: seat(input.rootId),
+        rootId: input.rootId as ParticipantId,
+        ...(input.afterSeq !== undefined ? { afterSeq: input.afterSeq } : {}),
+        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+      });
+      return message === null ? null : { ...message };
+    },
+    async join(rootId, ids, opts) {
+      const joined = await portFor().join(ids as readonly ParticipantId[], {
+        rootId: rootId as ParticipantId,
+        ...(opts?.mode !== undefined ? { mode: opts.mode } : {}),
+        ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      });
+      return joined.map((participant) => ({ ...participant }));
+    },
+    async getState(rootId, key) {
+      const entry = await portFor().state.get(rootId as ParticipantId, key);
+      return entry === null ? null : { ...entry };
+    },
+    async putState(rootId, key, value, opts) {
+      const entry = await portFor().state.put(rootId as ParticipantId, key, value, {
+        updatedBy: seat(rootId),
+        ...(opts?.expectedVersion !== undefined ? { expectedVersion: opts.expectedVersion } : {}),
+      });
+      return { ...entry };
+    },
+  };
+
   return {
     view,
+    drive,
     setService(service) {
       coordServiceRef = service;
     },

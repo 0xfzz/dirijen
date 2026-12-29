@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "dirijenStyleSource": "src",
   "description": "Optional image-annotation toolkit for Dirijen plugins: geometry, history, canvas editor, and prompt serialization. Never imported by the web host or SDK.",
   "license": "MIT",
   "engines": {

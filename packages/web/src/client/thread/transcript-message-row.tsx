@@ -6,8 +6,10 @@ import {
   type MessagePromptReference,
   type MessageSessionMention,
 } from '@dirijen/web-sdk';
+import type { ScopeSnapshot } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
+  ActionBar,
   AnimatedCollapsibleContent,
   AttachmentStrip,
   Badge,
@@ -57,6 +59,16 @@ import {
 } from './transcript-segments.ts';
 
 const EMPTY_DIFFS_MAP = new Map<string, DiffBlock[]>();
+
+/** What a plugin action sees: the message it was clicked on (`targetId`) and its role. */
+function messageActionScope(message: Message): ScopeSnapshot {
+  return {
+    surface: 'transcript.message',
+    sessionId: message.sessionId,
+    targetId: message.id,
+    meta: { messageId: message.id, role: message.role },
+  };
+}
 const ACTIVITY_WINDOW_SIZE = 40;
 
 function ActivityGroup({
@@ -560,6 +572,11 @@ export const MessageRow = memo(function MessageRow({
                       className="h-6 px-1.5 text-subtle-foreground touch-or-compact:size-11"
                     />
                   ) : null}
+                  <ActionBar
+                    location="transcript.message.actions"
+                    scope={messageActionScope(message)}
+                    size="icon-sm"
+                  />
                   {cleanModel !== null ? <span>{cleanModel}</span> : null}
                   {timeText !== '' ? <span>{timeText}</span> : null}
                   {detailsTooltip !== '' ? (
@@ -609,6 +626,11 @@ export const MessageRow = memo(function MessageRow({
                       <ArrowBendUpLeft size={12} aria-hidden="true" />
                     </IconButton>
                   ) : null}
+                  <ActionBar
+                    location="transcript.message.actions"
+                    scope={messageActionScope(message)}
+                    size="icon-sm"
+                  />
                   {timeText !== '' ? <span>{timeText}</span> : null}
                 </div>
               ) : null}

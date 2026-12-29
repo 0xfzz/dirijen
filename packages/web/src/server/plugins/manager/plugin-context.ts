@@ -44,6 +44,8 @@ import * as gitService from '../../git/git-panel.ts';
 import type { AdapterHarnessManager } from '../../harnesses/manager.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import { registerBlockFormatter, toMarkdown } from '../../transcript-markdown.ts';
+import type { AgentSessionRegistry } from '../agent-session.ts';
+import { gateCoordinationDrive } from '../coordination-drive-gate.ts';
 import type { PluginEventBus } from '../events.ts';
 import { createCapabilityGatedHostPorts } from '../host-port-gate.ts';
 import { createPluginAuthService, createPluginClientState } from '../readonly-ports.ts';
@@ -72,6 +74,7 @@ export interface PluginContextRuntime {
   readonly stagedRoutes: PluginRouteMountStage[];
   readonly stagedMiddleware: PluginMiddlewareStage[];
   readonly agentToolsRegistry: AgentToolRegistry;
+  readonly agentSessions: AgentSessionRegistry;
   readonly recipeRegistry?: RecipeRegistry;
 }
 
@@ -240,6 +243,7 @@ export function createPluginContextFactory(
         const dispose = runtime.hooks.use(name, handler, {
           id: hookOpts?.id ?? `${pluginId}:${name}`,
           ...(hookOpts?.priority !== undefined ? { priority: hookOpts.priority } : {}),
+          ...(hookOpts?.onError !== undefined ? { onError: hookOpts.onError } : {}),
         });
         return registerCleanup(dispose);
       },
@@ -362,7 +366,15 @@ export function createPluginContextFactory(
         },
       },
       agentTools: pluginAgentTools,
+      agentSession: {
+        register(contributor) {
+          runtime.assertActivationOpen(pluginId);
+          assertCap('agent:session', 'contribute to agent sessions');
+          return registerCleanup(runtime.agentSessions.register(pluginId, contributor));
+        },
+      },
       recipes: pluginRecipes,
+      coordinationDrive: gateCoordinationDrive(runtime.clientState.coordinationDrive, assertCap),
       routes: {
         mount(path, subApp) {
           runtime.assertActivationOpen(pluginId);

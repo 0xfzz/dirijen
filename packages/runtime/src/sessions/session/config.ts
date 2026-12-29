@@ -17,6 +17,7 @@ import type { Redactor } from '../../redact.ts';
 import type { Registry } from '../../registry.ts';
 import { matches } from '../../session-filter.ts';
 import type { Store } from '../../store.ts';
+import type { AgentGate } from '../gate/agent-gate.ts';
 import type { DeclaredCapability, GatingCapability } from './guards.ts';
 import type { SessionLaunchOverride } from './handles.ts';
 import type { SessionSkillPreloadProvider } from './skill-preload.ts';
@@ -65,11 +66,13 @@ export interface SessionsOptions {
   /** Transcript projection caps (projector cache size, iterator cleanup timeout). */
   transcriptLimits?: Partial<import('../../limits.ts').TranscriptLimits>;
   /** Optional dynamic memory-only launch env/addDirs resolver per session. */
-  launchOverrides?: (sessionId: string) => SessionLaunchOverride | undefined;
+  launchOverrides?: (sessionId: string, session?: Session) => SessionLaunchOverride | undefined;
   /** Memory-only host MCP specs per session (capability-gated; never persisted). */
   sessionMcpServers?: (session: Session, adapter: AgentAdapter) => readonly McpServerSpec[] | undefined;
   /** Memory-only builtin/dynamic skill preload surface per session. */
   sessionSkillPreload?: SessionSkillPreloadProvider;
+  /** One allow/deny checkpoint for every harness launch and prompt (host policy). */
+  agentGate?: AgentGate;
   /** Host callback fired synchronously when a session is closed (or deleted). */
   onSessionClosed?: (sessionId: string) => void;
 }

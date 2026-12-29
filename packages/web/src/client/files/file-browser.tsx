@@ -3,6 +3,7 @@ import { buildPromptReference, classifyFile, referencePath } from '@dirijen/web-
 import type { FilesApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import {
+  ActionBar,
   Alert,
   AlertDescription,
   Badge,
@@ -489,6 +490,17 @@ export function FileBrowser({
                       >
                         <At size={12} aria-hidden="true" />
                       </IconButton>
+                      <span className="flex shrink-0 items-center opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-within:opacity-100">
+                        <ActionBar
+                          location="files.row.menu"
+                          scope={{
+                            surface: 'files.row',
+                            targetId: entry.path,
+                            meta: { path: entry.path, name: entry.name, fileKind: kind },
+                          }}
+                          size="icon-sm"
+                        />
+                      </span>
                     </div>
                   );
                 }

@@ -150,11 +150,11 @@ test('the route table declares the expected number of routes', () => {
   // single-request boot snapshot `GET /api/bootstrap`) + 14 platform
   // plugin-control routes (`routes/plugins.ts`, incl. `GET /api/plugins/agent-tools`)
   // + 19 adapter routes (`routes/adapters.ts`, including built-in integration
-  // status/install) + 25 coordination routes (`routes/coordination.ts`) = 143.
+  // status/install) + 26 coordination routes (`routes/coordination.ts`) = 144.
   assert.equal(
     routes.length,
-    143,
-    `expected 143 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    144,
+    `expected 144 interface C routes across routes/*.ts, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

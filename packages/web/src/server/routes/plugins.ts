@@ -22,6 +22,7 @@ import {
 } from '@dirijen/web-sdk/server';
 import * as v from 'valibot';
 import { readBoundedFile, splitSafeSubpath } from '../files/fs-safety.ts';
+import { classifyInstallSource, packageRootOf } from '../harnesses/installer.ts';
 import { HttpError } from '../http.ts';
 import { binaryResponseHeaders } from '../http-response.ts';
 import { layerForSource, readPluginManifest } from '../plugins/discovery.ts';
@@ -36,14 +37,23 @@ import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
 import { trimmedNonEmptyString } from '../schema-primitives.ts';
 import { SECURITY_RESPONSE_HEADERS } from '../security-headers.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
+import { registerPluginAutoRoutes } from './mentions/plugin-auto-routes.ts';
 
 const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 
-const pluginInstallSchema = v.object({
-  path: trimmedNonEmptyString,
-  overwrite: v.optional(v.boolean()),
-  preview: v.optional(v.boolean()),
-});
+/** Install from a local folder (`path`) or an already-installed package (`package`), never both. */
+const pluginInstallSchema = v.pipe(
+  v.object({
+    path: v.optional(trimmedNonEmptyString),
+    package: v.optional(trimmedNonEmptyString),
+    overwrite: v.optional(v.boolean()),
+    preview: v.optional(v.boolean()),
+  }),
+  v.check(
+    (body) => (body.path === undefined) !== (body.package === undefined),
+    'provide exactly one of path or package',
+  ),
+);
 
 const reorderSchema = v.object({
   order: v.array(v.string()),
@@ -114,6 +124,29 @@ export interface PluginRoutesOptions {
   readonly fs?: FileSystem;
 }
 
+/**
+ * Where the plugin to install lives. A `package` spec is resolved from the host's own installed packages
+ * (nothing is downloaded and no install script runs), then handled exactly like a local folder.
+ */
+async function resolveInstallSource(
+  body: { readonly path?: string | undefined; readonly package?: string | undefined },
+  cwd: string,
+  fs: FileSystem,
+): Promise<string> {
+  // A bare `path` that is not a folder on this host is read as a package name, as for harness installs.
+  const target =
+    body.path !== undefined
+      ? await classifyInstallSource(body.path, cwd, undefined, fs)
+      : ({ kind: 'package', specifier: body.package ?? '' } as const);
+  if (target.kind === 'path') return target.path;
+  const specifier = target.specifier;
+  const root = await packageRootOf(specifier, cwd, fs);
+  if (root === null) {
+    throw new HttpError(400, 'INVALID_BODY', `package '${specifier}' is not installed on this host`);
+  }
+  return root;
+}
+
 export function createPluginRoutesModule(
   manager: PluginManager,
   options: PluginRoutesOptions = {},
@@ -149,14 +182,18 @@ export function createPluginRoutesModule(
             name: tool.name,
             description: tool.description,
             readOnly: tool.readOnly,
+            destructive: tool.destructive,
           })),
           ...(plugin.stateScopes !== undefined ? { stateScopes: plugin.stateScopes } : {}),
           readOnly: plugin.readOnly,
           destructive: plugin.destructive,
           hasGuide: plugin.hasGuide,
+          ...(plugin.agent !== undefined ? { agent: plugin.agent } : {}),
+          autoMode: manager.agentToolDispatcher.autoModes?.get(plugin.id) ?? 'mention',
         }));
         return c.json({ plugins });
       });
+      registerPluginAutoRoutes(app, manager);
 
       app.get('/api/plugins/bootstrap', async (c) => {
         const querySafe = parseBoolQuery(c.req.query('safeMode'), 'safeMode');
@@ -183,7 +220,7 @@ export function createPluginRoutesModule(
 
       app.post('/api/plugins/install', async (c) => {
         const body = await parseJsonBody(c, pluginInstallSchema);
-        const source = resolve(manager.cwd, body.path);
+        const source = await resolveInstallSource(body, manager.cwd, fs);
         const info = await fs.stat(source).catch(() => null);
         if (!info?.isDirectory()) {
           throw new HttpError(400, 'INVALID_BODY', `plugin path is not a directory: ${source}`);

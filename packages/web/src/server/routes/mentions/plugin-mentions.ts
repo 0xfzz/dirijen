@@ -23,6 +23,7 @@ import type {
   PluginGrantRollback,
 } from '../../agent-tools/plugin-execution-grants.ts';
 import { HttpError } from '../../http.ts';
+import { resolveAutoForPrompt } from './plugin-auto.ts';
 
 export type PluginGrantPlacement =
   | { readonly kind: 'stage' }
@@ -172,14 +173,23 @@ export async function compilePluginMentions(
   const placement = input.placement ?? { kind: 'stage' as const };
   const pluginReferences = (references ?? []).filter((raw) => raw['kind'] === 'plugin');
   if (pluginReferences.length === 0) {
+    // A steer joins a turn that already holds its Auto grants, so only new turns resolve Auto.
+    const auto =
+      placement.kind === 'merge' ? undefined : await resolveAutoForPrompt(dispatcher, sessionId, []);
     return {
       mentions: [],
       grants: [],
-      mentionBlock: undefined,
+      mentionBlock: auto?.indexBlock,
       text: proseText,
       syntheticText: false,
       ...(grantStore !== undefined && placement.kind !== 'merge'
-        ? { rollback: stageGrants(grantStore, sessionId, [], [], placement) }
+        ? {
+            rollback:
+              composeRollback(
+                stageGrants(grantStore, sessionId, auto?.grants ?? [], [], placement),
+                auto === undefined ? undefined : { rollback: auto.restore },
+              ) ?? NOOP_ROLLBACK,
+          }
         : {}),
     };
   }
@@ -244,11 +254,24 @@ export async function compilePluginMentions(
   }
   const mentionBlock = renderPluginMentionsBlock(mentions);
   const rewritten = replaceTokens(proseText, ordered);
-  const rollback = stageGrants(grantStore, sessionId, grants, mentions, placement);
+  const auto =
+    placement.kind === 'merge'
+      ? undefined
+      : await resolveAutoForPrompt(
+          dispatcher,
+          sessionId,
+          ordered.map((mention) => mention.id),
+        );
+  const rollback =
+    composeRollback(
+      stageGrants(grantStore, sessionId, [...grants, ...(auto?.grants ?? [])], mentions, placement),
+      auto === undefined ? undefined : { rollback: auto.restore },
+    ) ?? NOOP_ROLLBACK;
+  const blocks = [mentionBlock, auto?.indexBlock ?? ''].filter((block) => block !== '');
   return {
     mentions,
     grants,
-    mentionBlock: mentionBlock === '' ? undefined : mentionBlock,
+    mentionBlock: blocks.length === 0 ? undefined : blocks.join('\n\n'),
     text: rewritten.text,
     syntheticText: rewritten.synthetic,
     rollback,

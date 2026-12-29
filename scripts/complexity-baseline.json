@@ -316,6 +316,12 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/integrate/workspace.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/journal.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -328,12 +334,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/parent-wake.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/participant-fsm.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -342,7 +342,13 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/participant.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
+      "count": 2
+    },
+    {
+      "rule": "complexity/noExcessiveCognitiveComplexity",
+      "file": "packages/coordination/src/participant/attach.ts",
+      "detail": "complexity/noExcessiveCognitiveComplexity",
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -396,7 +402,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/service.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -2039,6 +2045,12 @@
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/coordination/src/mailbox.ts",
+      "detail": "complexity/noExcessiveLinesPerFunction",
+      "count": 1
+    },
+    {
+      "rule": "complexity/noExcessiveLinesPerFunction",
+      "file": "packages/coordination/src/parent-wake.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
     },

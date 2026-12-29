@@ -32,7 +32,9 @@ import {
   type PluginSettingType,
   type PluginSourceType,
 } from '../shared/plugin-vocabularies.ts';
+import { agentManifestProblems, type PluginAgentManifest } from './agent-manifest.ts';
 import { pluginDistAssetPath } from './plugin-paths.ts';
+import { isValidSemverRange } from './semver.ts';
 
 export type { PluginCapability, PluginLayer, PluginLifecycleState, PluginSettingType, PluginSourceType };
 export {
@@ -127,6 +129,8 @@ export interface DirijenPluginManifest {
   readonly styles?: string;
   readonly capabilities?: readonly PluginCapability[];
   readonly settingsSchema?: PluginSettingsSchema;
+  /** What job this plugin does for an agent; required to offer Auto mode. */
+  readonly agent?: PluginAgentManifest;
 }
 
 /** A discovered plugin: its manifest plus where it was found. */
@@ -164,7 +168,15 @@ const pluginManifestSchema = v.looseObject({
     (value) => typeof value === 'string' && value.trim() !== '',
     'displayName is required',
   ),
-  apiVersion: checked((value) => typeof value === 'string' && value.trim() !== '', 'apiVersion is required'),
+  apiVersion: v.pipe(
+    v.unknown(),
+    v.check((value) => typeof value === 'string' && value.trim() !== '', 'apiVersion is required'),
+    // Only a present string can be a bad range; a missing one is already reported above.
+    v.check(
+      (value) => typeof value !== 'string' || value.trim() === '' || isValidSemverRange(value),
+      'apiVersion must be a valid semver range such as ^2.0.0 (or *)',
+    ),
+  ),
   version: v.optional(
     checked(
       (value) => typeof value === 'string' && value.trim() !== '',
@@ -230,9 +242,37 @@ const pluginManifestSchema = v.looseObject({
   // Detailed settings validation runs via settingsSchemaProblems after parse so
   // every problem is reported individually.
   settingsSchema: v.optional(v.unknown()),
+  // Validated by `agentManifestProblems` after parse, for the same reason as `settingsSchema`.
+  agent: v.optional(v.unknown()),
 });
 
 const pluginManifestObjectSchema = checked((value) => isRecord(value), 'manifest is not an object');
+
+/** Every key a plugin manifest may carry. Anything else is ignored by the host and reported by {@link unknownManifestKeys}. */
+export const KNOWN_PLUGIN_MANIFEST_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'displayName',
+  'description',
+  'apiVersion',
+  'version',
+  'layer',
+  'priority',
+  'requires',
+  'after',
+  'before',
+  'server',
+  'client',
+  'styles',
+  'capabilities',
+  'settingsSchema',
+  'agent',
+]);
+
+/** Manifest keys the host does not know, so a misspelled `capabilites` is noticed instead of silently ignored. */
+export function unknownManifestKeys(manifest: unknown): string[] {
+  if (!isRecord(manifest)) return [];
+  return Object.keys(manifest).filter((key) => !KNOWN_PLUGIN_MANIFEST_KEYS.has(key));
+}
 
 /** Shared manifest validation used by discovery, dev tooling, and scaffolds. */
 /** Type-guard form of {@link validatePluginManifest}: true when the value is usable as a manifest. */
@@ -261,6 +301,10 @@ export function validatePluginManifest(manifest: unknown): string[] {
   const problems = parsed.success ? [] : parsed.issues.map((issue) => issue.message);
   if (isRecord(manifest) && manifest['settingsSchema'] !== undefined) {
     problems.push(...settingsSchemaProblems(manifest['settingsSchema']));
+  }
+  if (isRecord(manifest)) {
+    const capabilities = Array.isArray(manifest['capabilities']) ? manifest['capabilities'] : undefined;
+    problems.push(...agentManifestProblems(manifest['agent'], capabilities));
   }
   return problems;
 }

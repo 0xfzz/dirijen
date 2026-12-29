@@ -13,4 +13,5 @@ export { HarnessMarksSection } from './sections/harness-marks.tsx';
 export { HeadersSection } from './sections/headers.tsx';
 export { InspectorSectionPreview } from './sections/inspector.tsx';
 export { OnboardingSection } from './sections/onboarding.tsx';
+export { PluginsSection } from './sections/plugins.tsx';
 export { SidebarSection } from './sections/sidebar.tsx';

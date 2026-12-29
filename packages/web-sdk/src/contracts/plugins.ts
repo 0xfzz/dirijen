@@ -90,11 +90,14 @@ export interface PluginSettingsResponse {
   readonly plugin: PluginSnapshot;
 }
 
-export interface PluginInstallBody {
-  readonly path: string;
+/** Install from a local folder (`path`) or an already-installed package (`package`), never both. */
+export type PluginInstallBody = (
+  | { readonly path: string; readonly package?: undefined }
+  | { readonly package: string; readonly path?: undefined }
+) & {
   readonly overwrite?: boolean;
   readonly preview?: boolean;
-}
+};
 
 export interface PluginReorderBody {
   readonly order: readonly string[];

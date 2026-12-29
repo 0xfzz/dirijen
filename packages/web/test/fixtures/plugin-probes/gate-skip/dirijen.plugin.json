@@ -1,0 +1,9 @@
+{
+  "id": "probe-gate-skip",
+  "displayName": "Probe: crashing agent gate that opts out",
+  "description": "Synthetic probe whose policy hook throws, with onError skip, to show the opt-out is honoured.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["hooks:core"]
+}

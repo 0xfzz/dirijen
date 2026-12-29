@@ -111,3 +111,7 @@ Bounded TLA-ts models (`history`, `reference`) live under [`formal/`](./formal);
 [`formal/README.md`](./formal/README.md). For plugin authoring contracts, see
 [`@dirijen/web-sdk` docs](../web-sdk/docs/00-index.md) and the
 [`plugins/` directory](../../plugins/README.md).
+
+## Styles
+
+The package declares `"dirijenStyleSource": "src"` in its `package.json`. A plugin's CSS build scans the `dirijenStyleSource` directory of every dependency that sets it, so a plugin that depends on this package gets the toolkit's Tailwind classes in its own `dist/styles.css` with no edit to the host stylesheet.

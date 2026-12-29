@@ -1,0 +1,9 @@
+{
+  "id": "probe-gate-throws",
+  "displayName": "Probe: broken agent gate",
+  "description": "Synthetic probe whose policy hook throws, to show a broken policy fails closed.",
+  "apiVersion": "*",
+  "version": "1.0.0",
+  "server": "./dist/server.mjs",
+  "capabilities": ["hooks:core"]
+}

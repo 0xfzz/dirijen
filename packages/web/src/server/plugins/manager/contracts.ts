@@ -19,6 +19,8 @@ import type { AuthService } from '../../auth.ts';
 import type { ClientState } from '../../client-state.ts';
 import type { AdapterHarnessManager } from '../../harnesses/manager.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
+import type { AgentSessionRegistry } from '../agent-session.ts';
+import type { PluginAutoModeStore } from '../auto-modes.ts';
 import type { PluginSource } from '../discovery.ts';
 import type { PluginEventBus } from '../events.ts';
 
@@ -53,6 +55,8 @@ export interface PluginManagerOptions {
   readonly recipeRegistry?: RecipeRegistry;
   /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
   readonly pluginHookTimeoutMs?: number;
+  /** Host-owned Auto mode per plugin; absent means every plugin needs a mention. */
+  readonly autoModes?: PluginAutoModeStore;
   /**
    * Host port implementation for process/fs/net/env/clock/scheduler/IDs.
    * Defaults to the Node/Bun composition root; tests can inject fakes.
@@ -85,6 +89,8 @@ export interface PluginManager {
   readonly agentTools: AgentToolRegistry;
   /** Host `plugin_guide` / `plugin_execute` dispatcher (safe to inject as bridge pluginDispatch). */
   readonly agentToolDispatcher: PluginAgentToolDispatcher;
+  /** Plugin MCP/env contributions to agent sessions, composed after core entries. */
+  readonly agentSessions: AgentSessionRegistry;
   scopedDb(pluginId: string): PluginScopedDb;
   /** Delete every plugin's `plugin_kv` rows scoped to `session:<sessionId>`; returns removed row count. */
   pruneSessionState(sessionId: string): number;

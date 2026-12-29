@@ -39,6 +39,7 @@ interface ParsedToolSpec {
   readonly description: string;
   readonly inputSchema: AgentToolJsonSchema;
   readonly readOnly: boolean;
+  readonly destructive: boolean;
   readonly timeoutMs: number;
 }
 
@@ -105,6 +106,15 @@ const parseToolReadOnly = (rawSpec: Record<string, unknown>): boolean => {
   return rawReadOnly === true;
 };
 
+const parseToolDestructive = (rawSpec: Record<string, unknown>, readOnly: boolean): boolean => {
+  const rawDestructive = rawSpec['destructive'];
+  if (rawDestructive !== undefined && typeof rawDestructive !== 'boolean') {
+    throw new HttpError(400, 'INVALID_AGENT_TOOL', 'agent tool destructive must be a boolean');
+  }
+  if (readOnly) return false;
+  return rawDestructive !== false;
+};
+
 const parseToolTimeout = (rawSpec: Record<string, unknown>): number => {
   const rawTimeout = rawSpec['timeoutMs'];
   if (rawTimeout === undefined) return AGENT_TOOL_DEFAULT_TIMEOUT_MS;
@@ -121,11 +131,13 @@ const parseToolRegistrationSpec = (rawSpec: unknown, handler: unknown): ParsedTo
   if (!isPlainRecord(rawSpec)) {
     throw new HttpError(400, 'INVALID_AGENT_TOOL', 'agent tool spec must be an object');
   }
+  const readOnly = parseToolReadOnly(rawSpec);
   return {
     name: parseToolName(rawSpec),
     description: parseToolDescription(rawSpec),
     inputSchema: normalizeAgentToolSchema(rawSpec['inputSchema']),
-    readOnly: parseToolReadOnly(rawSpec),
+    readOnly,
+    destructive: parseToolDestructive(rawSpec, readOnly),
     timeoutMs: parseToolTimeout(rawSpec),
   };
 };
@@ -209,6 +221,7 @@ const registerToolFor = (
     description: parsed.description,
     inputSchema: parsed.inputSchema,
     readOnly: parsed.readOnly,
+    destructive: parsed.destructive,
     timeoutMs: parsed.timeoutMs,
     generation,
     handler,
@@ -322,6 +335,7 @@ const descriptorOf = (tool: RegisteredAgentTool): AgentToolDescriptor =>
     description: tool.description,
     inputSchema: tool.inputSchema,
     readOnly: tool.readOnly,
+    destructive: tool.destructive,
     timeoutMs: tool.timeoutMs,
   });
 

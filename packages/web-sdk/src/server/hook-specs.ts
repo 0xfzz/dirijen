@@ -49,6 +49,8 @@ import type {
 } from '../contracts/coordination.ts';
 import type { PromptReference } from '../contracts/prompt-reference.ts';
 import type {
+  AgentBeforeLaunchPayload,
+  AgentBeforePromptPayload,
   AgentToolsAfterExecutePayload,
   AgentToolsBeforeExecutePayload,
   CoordAfterIntegratePayload,
@@ -57,6 +59,7 @@ import type {
   CoordBeforeCancelPayload,
   CoordBeforeCatalogRemovePayload,
   CoordBeforeCatalogUpsertPayload,
+  CoordBeforeDispatchPayload,
   CoordBeforeEscalatePayload,
   CoordBeforeIntegratePayload,
   CoordBeforeMessagePayload,
@@ -64,9 +67,11 @@ import type {
   CoordBeforeRecipeRemovePayload,
   CoordBeforeRecipeUpsertPayload,
   CoordBeforeRunCreatePayload,
+  CoordBeforeSettlePayload,
   CoordBeforeSpawnPayload,
   CoordBeforeStateDeletePayload,
   CoordBeforeStateWritePayload,
+  CoordBeforeWakePayload,
   CoordCatalogEntryPayload,
 } from './hook-coord-payloads.ts';
 
@@ -575,8 +580,17 @@ export const HOOK_SPECS = {
     veto: true,
     mutable: ['item', 'event', 'sessionId', 'stream', 'pluginId'],
   }),
+  'agent.beforeLaunch': defineHook<AgentBeforeLaunchPayload>({ kind: 'before' }),
+  'agent.beforePrompt': defineHook<AgentBeforePromptPayload>({ kind: 'before', mutable: ['text'] }),
   'coord.beforeSpawn': defineHook<CoordBeforeSpawnPayload>({ kind: 'before' }),
   'coord.afterSpawn': defineHook<{ participant: CoordParticipantDto }>({ kind: 'after' }),
+  'coord.beforeDispatch': defineHook<CoordBeforeDispatchPayload>({ kind: 'before', mutable: ['brief'] }),
+  'coord.beforeWake': defineHook<CoordBeforeWakePayload>({ kind: 'before', mutable: ['text'] }),
+  'coord.beforeSettle': defineHook<CoordBeforeSettlePayload>({
+    kind: 'before',
+    veto: false,
+    mutable: ['summary'],
+  }),
   'coord.beforeMessage': defineHook<CoordBeforeMessagePayload>({ kind: 'before' }),
   'coord.afterMessage': defineHook<{ message: CoordMessageDto }>({ kind: 'after' }),
   'coord.beforeIntegrate': defineHook<CoordBeforeIntegratePayload>({ kind: 'before' }),
