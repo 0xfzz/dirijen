@@ -5,7 +5,7 @@
  * "lightweight" is the steady state rather than a mode.
  */
 import { DEFAULT_PLUGIN_IDLE_MINUTES, IdleController } from '@dirijen/plugin-annotation';
-import { errorMessage } from '@dirijen/web-sdk';
+import { errorMessage, isRecord } from '@dirijen/web-sdk';
 import type { PluginHostPorts, PluginScheduledTask } from '@dirijen/web-sdk/server';
 import {
   browserMissingMessage,
@@ -23,6 +23,7 @@ import {
   type BrowserStatus,
   clampViewport,
   DEFAULT_VIEWPORT,
+  validateNavigationUrl,
 } from './shared.ts';
 
 interface LatestFrame {
@@ -38,6 +39,10 @@ interface FrameWaiter {
   readonly timer: PluginScheduledTask;
   readonly onAbort?: () => void;
   readonly signal?: AbortSignal;
+}
+
+function isProcessRunning(process: LaunchedBrowser['process']): boolean {
+  return process.exitCode === null && process.signalCode === null;
 }
 
 /** Named browser timing/retry policy (ms) shared by server and client hooks. */
@@ -80,7 +85,11 @@ export class VirtualBrowserSession {
   readonly #idle: IdleController;
   #screencastActive = false;
   #lastTitleRefreshAt = 0;
-  #documentRequests = new Set<string>();
+  #documentRequests = new Map<string, string | undefined>();
+  #mainFrameId: string | null = null;
+  readonly #subframeIds = new Set<string>();
+  #generation = 0;
+  readonly #ownedProfileCleanup = new WeakMap<LaunchedBrowser, Promise<void>>();
 
   readonly #host: PluginHostPorts;
   private readonly log?: (message: string) => void;
@@ -121,15 +130,16 @@ export class VirtualBrowserSession {
     }
     if (this.#startPromise !== null) {
       await this.#startPromise;
+      if (this.getStatus().state !== 'running') return this.getStatus();
       if (options.url !== '' && options.url !== this.#url) await this.navigate(options.url);
       this.#touch();
       return this.getStatus();
     }
-    this.#startPromise = this.#start(options).finally(() => {
+    this.#startPromise = this.#start(options, ++this.#generation).finally(() => {
       this.#startPromise = null;
     });
     await this.#startPromise;
-    this.#touch();
+    if (this.getStatus().state === 'running') this.#touch();
     return this.getStatus();
   }
 
@@ -215,6 +225,7 @@ export class VirtualBrowserSession {
     timeoutMs: number,
     signal?: AbortSignal,
   ): Promise<BrowserFrameResponse> {
+    const generation = this.#generation;
     this.#touch();
     const frameResponse = (dataBase64: string | null): BrowserFrameResponse => ({
       ...this.getStatus(),
@@ -236,8 +247,7 @@ export class VirtualBrowserSession {
         resolve,
         timer: this.#host.scheduler.setTimeout(
           () => {
-            this.#waiters.delete(waiter);
-            resolve();
+            this.#settleWaiter(waiter);
           },
           Math.max(0, timeoutMs),
         ),
@@ -245,9 +255,7 @@ export class VirtualBrowserSession {
           ? {
               signal,
               onAbort: () => {
-                waiter.timer.cancel();
-                this.#waiters.delete(waiter);
-                resolve();
+                this.#settleWaiter(waiter);
               },
             }
           : {}),
@@ -257,6 +265,7 @@ export class VirtualBrowserSession {
         signal.addEventListener('abort', onAbort, { once: true });
       this.#waiters.add(waiter);
     });
+    if (generation !== this.#generation) return frameResponse(null);
     if (this.#latestFrame !== null && this.#frameSeq > afterSeq) {
       await this.#refreshTitleThrottled(BROWSER_TIMING.frameTitleRefreshMs);
       return frameResponse(this.#latestFrame?.dataBase64 ?? null);
@@ -265,76 +274,102 @@ export class VirtualBrowserSession {
   }
 
   async stop(): Promise<BrowserStatus> {
+    this.#generation += 1;
     if (this.#startPromise !== null) await this.#startPromise.catch(() => undefined);
     const launched = this.#launched;
     const cdp = this.#cdp;
+    this.#clearConnection();
+    this.#url = 'about:blank';
+    this.#title = '';
+    this.#canGoBack = false;
+    this.#canGoForward = false;
+    this.#mainFrameId = null;
+    cdp?.close();
+    if (launched !== null) await this.#terminateBrowser(launched);
+    return this.getStatus();
+  }
+
+  #clearConnection(): void {
     this.#launched = null;
     this.#cdp = null;
     this.#pageSessionId = null;
     this.#state = 'stopped';
-    this.#url = 'about:blank';
-    this.#title = '';
     this.#loading = false;
-    this.#canGoBack = false;
-    this.#canGoForward = false;
     this.#latestFrame = null;
     this.#screencastActive = false;
+    this.#subframeIds.clear();
+    this.#documentRequests.clear();
     this.#idle.clear();
     this.#releaseWaiters();
-    // Closing the socket terminates the page session (and its screencast);
-    // there is no separate clean-stop step worth awaiting here.
-    cdp?.close();
-    if (launched !== null) {
-      const proc = launched.process;
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill('SIGTERM');
-        if (proc.exitCode === null && proc.signalCode === null) {
-          this.#host.scheduler.setTimeout(
-            () => {
-              if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
-            },
-            BROWSER_TIMING.stopSigkillGraceMs,
-            { unref: true },
-          );
-        }
-      }
-      await this.#host.fs
-        .remove(launched.userDataDir, { recursive: true, force: true })
-        .catch(() => undefined);
-    }
-    return this.getStatus();
   }
 
-  async #start(options: BrowserOpenOptions): Promise<void> {
+  async #waitForExit(process: LaunchedBrowser['process'], timeoutMs: number): Promise<boolean> {
+    if (!isProcessRunning(process)) return true;
+    const timeout = new AbortController();
+    return new Promise<boolean>((resolve) => {
+      const unsubscribe = process.onExit(() => {
+        timeout.abort();
+        resolve(true);
+      });
+      void this.#host.scheduler
+        .sleep(timeoutMs, timeout.signal)
+        .then(
+          () => resolve(false),
+          () => resolve(false),
+        )
+        .finally(unsubscribe);
+    });
+  }
+
+  #removeOwnedProfile(launched: LaunchedBrowser): Promise<void> {
+    let cleanup = this.#ownedProfileCleanup.get(launched);
+    if (cleanup === undefined) {
+      cleanup = this.#host.fs
+        .remove(launched.userDataDir, { recursive: true, force: true })
+        .catch(() => undefined);
+      this.#ownedProfileCleanup.set(launched, cleanup);
+    }
+    return cleanup;
+  }
+
+  async #terminateBrowser(launched: LaunchedBrowser, force = false): Promise<void> {
+    const proc = launched.process;
+    if (isProcessRunning(proc)) {
+      proc.kill(force ? 'SIGKILL' : 'SIGTERM');
+      if (!(await this.#waitForExit(proc, BROWSER_TIMING.stopSigkillGraceMs)) && isProcessRunning(proc)) {
+        proc.kill('SIGKILL');
+        await this.#waitForExit(proc, BROWSER_TIMING.stopSigkillGraceMs);
+      }
+    }
+    await this.#removeOwnedProfile(launched);
+  }
+
+  #assertGeneration(generation: number): void {
+    if (generation !== this.#generation) throw new Error('Virtual browser startup was superseded.');
+  }
+
+  async #start(options: BrowserOpenOptions, generation: number): Promise<void> {
     const executablePath = await findBrowserExecutable(options.executablePath, this.#host);
     if (executablePath === null) {
       this.#state = 'error';
       this.#lastError = browserMissingMessage();
       throw new Error(this.#lastError);
     }
+    this.#assertGeneration(generation);
     this.#state = 'starting';
     this.#lastError = null;
     let launched: LaunchedBrowser | null = null;
     try {
       launched = await launchBrowser(this.#host, executablePath, this.#viewport);
-      this.#launched = launched;
-      const cdp = await CdpClient.connect(this.#host.net, this.#host.scheduler, launched.devToolsUrl);
+      const ownedLaunch: LaunchedBrowser = launched;
+      this.#launched = ownedLaunch;
+      const cdp = await CdpClient.connect(this.#host.net, this.#host.scheduler, ownedLaunch.devToolsUrl);
       cdp.attach();
       this.#cdp = cdp;
-      launched.process.onExit(() => {
-        if (this.#launched === launched) {
-          this.#launched = null;
-          this.#cdp = null;
-          this.#pageSessionId = null;
-          this.#state = 'stopped';
-          this.#loading = false;
-          this.#latestFrame = null;
-          this.#screencastActive = false;
-          this.#idle.clear();
-          this.#releaseWaiters();
-          void this.#host.fs
-            .remove(launched?.userDataDir ?? '', { recursive: true, force: true })
-            .catch(() => undefined);
+      ownedLaunch.process.onExit(() => {
+        if (generation === this.#generation && this.#launched === ownedLaunch) {
+          this.#clearConnection();
+          void this.#removeOwnedProfile(ownedLaunch);
         }
       });
       const target = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -344,20 +379,22 @@ export class VirtualBrowserSession {
       const sessionId = typeof attached['sessionId'] === 'string' ? attached['sessionId'] : '';
       if (sessionId === '') throw new Error('Chromium did not return a page session id.');
       this.#pageSessionId = sessionId;
-      // A freshly created target is not the active page, and headless
-      // Chromium refuses Page.startScreencast ("Not attached to an active
-      // page") until it is activated.
+      // A new target must be activated before headless Chromium accepts
+      // Page.startScreencast.
       await cdp.send('Target.activateTarget', { targetId }).catch(() => undefined);
 
       cdp.onEvent((method, params, eventSessionId) => {
-        if (eventSessionId !== undefined && eventSessionId !== this.#pageSessionId) return;
-        this.#handlePageEvent(method, params);
+        if (generation !== this.#generation) return;
+        if (eventSessionId !== undefined && eventSessionId !== sessionId) return;
+        this.#handlePageEvent(method, params, generation);
       });
 
       await this.#page('Page.enable', {});
       await this.#page('Runtime.enable', {});
       await this.#page('Network.enable', {});
+      await this.#page('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
       await this.#applyViewport();
+      this.#assertGeneration(generation);
       this.#state = 'running';
       await this.#startScreencast();
       const initialUrl = options.url !== '' ? options.url : 'about:blank';
@@ -375,32 +412,37 @@ export class VirtualBrowserSession {
       }
       this.log?.(`virtual browser started (${executablePath}) at ${this.#url}`);
     } catch (error) {
-      const message = errorMessage(error);
-      this.#state = 'error';
-      this.#lastError = message;
-      this.#screencastActive = false;
+      const obsolete = generation !== this.#generation;
       this.#cdp?.close();
-      this.#cdp = null;
-      this.#pageSessionId = null;
-      if (launched !== null) {
-        this.#launched = null;
-        launched.process.kill('SIGKILL');
-        await this.#host.fs
-          .remove(launched.userDataDir, { recursive: true, force: true })
-          .catch(() => undefined);
+      this.#clearConnection();
+      if (!obsolete) {
+        this.#state = 'error';
+        this.#lastError = errorMessage(error);
       }
+      if (launched !== null) await this.#terminateBrowser(launched, true);
+      if (obsolete) return;
       throw error;
     }
   }
 
-  #handlePageEvent(method: string, params: Record<string, unknown>): void {
+  #isSubframe(frameId: string | undefined): boolean {
+    if (frameId === undefined) return false;
+    return this.#subframeIds.has(frameId) || (this.#mainFrameId !== null && frameId !== this.#mainFrameId);
+  }
+
+  #finishPageLoad(): void {
+    this.#loading = false;
+    void this.#refreshTitle();
+    void this.#refreshHistory();
+    if (!this.#screencastActive && this.#state === 'running') void this.#startScreencast();
+  }
+
+  #handlePageEvent(method: string, params: Record<string, unknown>, generation: number): void {
+    if (generation !== this.#generation) return;
     switch (method) {
       case 'Page.screencastFrame': {
         const data = typeof params['data'] === 'string' ? params['data'] : '';
-        const metadata =
-          typeof params['metadata'] === 'object' && params['metadata'] !== null
-            ? (params['metadata'] as Record<string, unknown>)
-            : {};
+        const metadata = isRecord(params['metadata']) ? params['metadata'] : {};
         const frameSessionId = typeof params['sessionId'] === 'number' ? params['sessionId'] : undefined;
         if (data !== '') {
           this.#latestFrame = {
@@ -427,11 +469,9 @@ export class VirtualBrowserSession {
         return;
       }
       case 'Page.frameNavigated': {
-        const frame =
-          typeof params['frame'] === 'object' && params['frame'] !== null
-            ? (params['frame'] as Record<string, unknown>)
-            : null;
+        const frame = isRecord(params['frame']) ? params['frame'] : null;
         if (frame !== null && frame['parentId'] === undefined && typeof frame['url'] === 'string') {
+          if (typeof frame['id'] === 'string') this.#mainFrameId = frame['id'];
           this.#url = frame['url'];
           // BFCache restores do not emit Page.loadEventFired; keeping loading
           // true here would leave the UI stuck and the title stale.
@@ -443,30 +483,39 @@ export class VirtualBrowserSession {
             this.#loading = true;
           }
           void this.#refreshHistory();
+        } else if (frame !== null && typeof frame['id'] === 'string') {
+          this.#subframeIds.add(frame['id']);
+          for (const [requestId, frameId] of this.#documentRequests) {
+            if (frameId === frame['id']) this.#documentRequests.delete(requestId);
+          }
         }
         return;
       }
       case 'Page.frameStoppedLoading': {
-        this.#loading = false;
-        void this.#refreshTitle();
-        void this.#refreshHistory();
-        // Screencast can refuse to start while the first page is still
-        // loading; retry once a complete page exists.
-        if (!this.#screencastActive && this.#state === 'running') void this.#startScreencast();
+        if (this.#isSubframe(typeof params['frameId'] === 'string' ? params['frameId'] : undefined)) return;
+        this.#finishPageLoad();
         return;
       }
       case 'Page.loadEventFired': {
-        this.#loading = false;
-        void this.#refreshTitle();
-        void this.#refreshHistory();
-        // Screencast can refuse to start while the first page is still
-        // loading; retry once a complete page exists.
-        if (!this.#screencastActive && this.#state === 'running') void this.#startScreencast();
+        this.#finishPageLoad();
+        return;
+      }
+      case 'Fetch.requestPaused': {
+        const requestId = typeof params['requestId'] === 'string' ? params['requestId'] : '';
+        if (requestId === '') return;
+        const request = isRecord(params['request']) ? params['request'] : {};
+        const rawUrl = typeof request['url'] === 'string' ? request['url'] : '';
+        const allowed = params['resourceType'] !== 'Document' || validateNavigationUrl(rawUrl).ok;
+        const method = allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest';
+        const callArgs = { requestId, ...(allowed ? {} : { errorReason: 'BlockedByClient' }) };
+        void this.#page(method, callArgs).catch(() => undefined);
         return;
       }
       case 'Network.requestWillBeSent': {
         if (params['type'] === 'Document' && typeof params['requestId'] === 'string') {
-          this.#documentRequests.add(params['requestId']);
+          const frameId = typeof params['frameId'] === 'string' ? params['frameId'] : undefined;
+          const isSubframe = this.#isSubframe(frameId);
+          if (!isSubframe) this.#documentRequests.set(params['requestId'], frameId);
         }
         return;
       }
@@ -504,10 +553,7 @@ export class VirtualBrowserSession {
         expression: 'document.title',
         returnByValue: true,
       });
-      const value =
-        typeof result['result'] === 'object' && result['result'] !== null
-          ? (result['result'] as Record<string, unknown>)['value']
-          : undefined;
+      const value = isRecord(result['result']) ? result['result']['value'] : undefined;
       if (typeof value === 'string') this.#title = value;
     } catch {
       // Page may be navigating again; the next load event refreshes.
@@ -629,15 +675,19 @@ export class VirtualBrowserSession {
     return Math.min(this.#viewport.height - 1, Math.max(0, Math.round(y)));
   }
 
+  #settleWaiter(waiter: FrameWaiter): void {
+    if (!this.#waiters.delete(waiter)) return;
+    waiter.timer.cancel();
+    if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
+      waiter.signal.removeEventListener('abort', waiter.onAbort);
+    }
+    waiter.resolve();
+  }
+
   #releaseWaiters(): void {
     for (const waiter of [...this.#waiters]) {
       if (this.#frameSeq > waiter.afterSeq || this.#state !== 'running') {
-        waiter.timer.cancel();
-        if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
-          waiter.signal.removeEventListener('abort', waiter.onAbort);
-        }
-        this.#waiters.delete(waiter);
-        waiter.resolve();
+        this.#settleWaiter(waiter);
       }
     }
   }

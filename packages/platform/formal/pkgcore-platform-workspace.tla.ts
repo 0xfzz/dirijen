@@ -97,11 +97,15 @@ const makeWorld = (opts: {
       if (entry === undefined) throw new Error('ENOENT');
       return statObj(entry);
     },
-    lstat: async () => {
-      throw new Error('unused');
+    lstat: async (path: string) => {
+      const entry = stats[path];
+      if (entry === undefined) throw new Error('ENOENT');
+      return statObj(entry);
     },
-    realpath: async () => {
-      throw new Error('unused');
+    realpath: async (path: string) => {
+      const entry = stats[path];
+      if (entry === undefined) throw new Error('ENOENT');
+      return path;
     },
     mkdir: async (path: string) => {
       const failure = opts.mkdirError?.[path];

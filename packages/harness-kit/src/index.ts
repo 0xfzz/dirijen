@@ -10,7 +10,7 @@ export {
   capabilitiesFor,
   type LaunchCapabilitiesInput,
 } from './common/capabilities.ts';
-export { pageNewestFirst } from './common/history-page.ts';
+export { pageNewestFirst, releaseEvictedToolCalls } from './common/history-page.ts';
 export type { LoginStreams } from './common/probe.ts';
 export { loginWith, modelsWith, probeWith } from './common/probe.ts';
 export { validateSpec } from './common/validate.ts';

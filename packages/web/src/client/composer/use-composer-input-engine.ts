@@ -50,14 +50,6 @@ export function focusComposerSurface(surface: ComposerInputSurface | null): void
   surface?.focus();
 }
 
-function scheduleCaretFrame(callback: () => void): void {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(callback);
-  } else {
-    callback();
-  }
-}
-
 export interface ComposerInputCompletion<TItem> {
   readonly provider: CompletionProvider<TItem>;
   readonly hideWhenEmpty?: boolean | undefined;
@@ -108,18 +100,52 @@ export function useComposerInputEngine<TItem>(
   onTextChangeRef.current = onTextChange;
   const submitRef = useRef(submit);
   submitRef.current = submit;
+  const caretFrameRef = useRef<number | null>(null);
+  const caretGenerationRef = useRef(0);
+
+  const invalidateCaretFrame = useCallback((): void => {
+    caretGenerationRef.current += 1;
+    if (caretFrameRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(caretFrameRef.current);
+    }
+    caretFrameRef.current = null;
+  }, []);
+
+  const scheduleCaretFrame = useCallback(
+    (callback: () => void): void => {
+      invalidateCaretFrame();
+      const generation = caretGenerationRef.current;
+      const run = (): void => {
+        caretFrameRef.current = null;
+        if (generation === caretGenerationRef.current) callback();
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        caretFrameRef.current = requestAnimationFrame(run);
+      } else {
+        run();
+      }
+    },
+    [invalidateCaretFrame],
+  );
+
+  useLayoutEffect(() => invalidateCaretFrame, [invalidateCaretFrame]);
 
   const resize = useCallback((): void => {
     const surface = surfaceRef.current;
     if (isTextareaSurface(surface)) resizeComposerTextarea(surface);
   }, [surfaceRef]);
 
-  const setCursorPos = useCallback((caret: number): void => {
-    setCursorPosState(caret);
-  }, []);
+  const setCursorPos = useCallback(
+    (caret: number): void => {
+      invalidateCaretFrame();
+      setCursorPosState(caret);
+    },
+    [invalidateCaretFrame],
+  );
 
   const setText = useCallback(
     (nextText: string, nextCaret?: number, setOptions?: { readonly notify?: boolean | undefined }): void => {
+      invalidateCaretFrame();
       setTextState(nextText);
       if (nextCaret !== undefined) {
         setCursorPosState(nextCaret);
@@ -130,7 +156,7 @@ export function useComposerInputEngine<TItem>(
         onTextChangeRef.current?.(nextText);
       }
     },
-    [],
+    [invalidateCaretFrame],
   );
 
   const handleUserChange = useCallback(
@@ -164,7 +190,7 @@ export function useComposerInputEngine<TItem>(
         resize();
       });
     },
-    [resize, setText, surfaceRef],
+    [resize, scheduleCaretFrame, setText, surfaceRef],
   );
 
   const focusCaret = useCallback(
@@ -177,7 +203,7 @@ export function useComposerInputEngine<TItem>(
         resize();
       });
     },
-    [resize, surfaceRef],
+    [resize, scheduleCaretFrame, surfaceRef],
   );
 
   const focus = useCallback((): void => {

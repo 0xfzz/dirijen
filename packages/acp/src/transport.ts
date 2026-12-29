@@ -20,7 +20,7 @@
  */
 
 import type { ToolNormalizerSpec } from '@dirijen/harness-kit';
-import { DEFAULT_PROCESS_KILL_GRACE_MS } from '@dirijen/platform/timeouts';
+import { DEFAULT_PROCESS_KILL_GRACE_MS, resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import type { AdapterCtx, AgentEvent, ConfigOption, RunOptions } from '@dirijen/protocol/adapter';
 import { Duration, Effect } from 'effect';
 import type {
@@ -40,6 +40,7 @@ import type {
   AcpQuestion,
   RpcMessage,
 } from './transport/protocol.ts';
+import { answeredWithin, DEFAULT_SETUP_REPLY_MS } from './transport/setup-timeout.ts';
 import {
   type AcpProcessOptions,
   buildPromptContent,
@@ -234,12 +235,17 @@ export async function* runAcp(
   };
 
   try {
-    const established = await establishSession(proc.rpc, {
-      ...opts,
-      ...(extraModes.length > 0 ? { extraModes } : {}),
-      // The spec names what it can serve; initialize announces exactly that.
-      ...(opts.elicitations ? { elicitation: opts.elicitations.capabilities } : {}),
-    });
+    const established = await answeredWithin(
+      'ACP session setup',
+      resolveTimeoutMs(opts.setupTimeoutMs, DEFAULT_SETUP_REPLY_MS),
+      proc.child.exited,
+      establishSession(proc.rpc, {
+        ...opts,
+        ...(extraModes.length > 0 ? { extraModes } : {}),
+        // The spec names what it can serve; initialize announces exactly that.
+        ...(opts.elicitations ? { elicitation: opts.elicitations.capabilities } : {}),
+      }),
+    );
     const { sessionId } = established;
 
     // From here an abort is answerable, because we know which session to cancel.

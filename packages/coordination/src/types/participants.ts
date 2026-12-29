@@ -111,6 +111,14 @@ export interface AttachParticipantInput {
   readonly autoSettle?: 'on_turn_end' | 'explicit_only';
 }
 
+/** A person binds a run whose coordinating session is gone to a new session. */
+export interface AdoptRunInput {
+  readonly rootId: ParticipantId;
+  readonly sessionId: string;
+  /** Who adopted, for the journal; the host fills this from the authenticated person. */
+  readonly actor?: string;
+}
+
 export interface ParticipantPort {
   spawn(input: SpawnParticipantInput, callerClaims?: LeaseClaims): Promise<Participant>;
   attach(input: AttachParticipantInput, callerClaims?: LeaseClaims): Promise<Participant>;

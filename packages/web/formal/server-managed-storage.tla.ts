@@ -649,7 +649,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const disabled = store.load('d');
     return (
       rec !== undefined &&
-      rec.enabled &&
+      rec.enabled === true &&
       rec.loadOrder === 3 &&
       rec.priorityOverride === 5 &&
       rec.grantedCaps.join(',') === 'storage:kv' &&

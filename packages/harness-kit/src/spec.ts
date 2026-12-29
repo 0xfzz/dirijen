@@ -32,7 +32,7 @@ export type Line = Record<string, unknown>;
 export interface ProbeLimitsSpec {
   readonly commandTimeoutMs?: number;
   readonly commandMaxChars?: number;
-  /** Version probe timeout; omitted by default (no timeout). */
+  /** Version probe timeout; defaults to 5 seconds, explicit zero disables only for a spec override. */
   readonly versionTimeoutMs?: number;
   readonly versionMaxChars?: number;
   readonly modelListTimeoutMs?: number;
@@ -60,7 +60,8 @@ export interface SpecLimits {
   readonly transport?: TransportLimitsSpec;
 }
 
-export const DEFAULT_PROBE_LIMITS: Required<Omit<ProbeLimitsSpec, 'versionTimeoutMs'>> = Object.freeze({
+export const DEFAULT_PROBE_LIMITS: Required<ProbeLimitsSpec> = Object.freeze({
+  versionTimeoutMs: 5_000,
   commandTimeoutMs: 3_000,
   commandMaxChars: 65_536,
   versionMaxChars: 8_192,

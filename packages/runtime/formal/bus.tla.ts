@@ -11,7 +11,7 @@
  * State: `seq` 0..3, `log` ring ≤2, `buckets` (per-session seq lists),
  * subscriber state (`subState`, `subFilter`, `subQueue`, `subDroppedFrom`,
  * `subDroppedCount`, `subLastDelivered`, `noticeCount`, `lastNotice`),
- * `lastSeqFor` tracks the highest retained seq per session bucket/global,
+ * `lastSeqFor` tracks the highest retained seq per session bucket/global, while the optional `oldestRetained(sessionId?)` port returns the retained oldest boundary or `undefined` for an empty bucket. No public payload or `history`/`subscribe` shape changes.
  * `queryOk` (whether the last history query matched the oracle) plus `lastAction`.
  * Bounds: `historyLimit = 2`, 3 publishes max, `subscriberLimit = 1`, one
  * subscriber, sessions `s1|s2|global(null)`, streams agent/runtime, filters
@@ -28,7 +28,8 @@
  * records the observable notice then survivor); queued item and first dropped
  * seq are newer than the last delivered seq; notice fields are well formed;
  * publishing increments seq exactly; `lastSeqFor` query matches the oracle;
- * close clears the subscriber.
+ * close clears the subscriber. The optional `oldestRetained(sessionId?)` read
+ * returns the corresponding retained boundary, without replaying evicted items.
  * Exclusions: `agentHistory` flattening, `onItem` hook, buffered
  * `adapterId`/`turnId` filter fields, `close()` wake behavior, real
  * async backpressure, `stream.lagged` items published as data.
@@ -285,6 +286,18 @@ export const retentionWindowIsNewestSeqs = () => {
     seq >= 2 &&
     seq <= 3
   );
+};
+
+export const oldestRetainedBoundaryMatchesOracle = () => {
+  if (seq === 0)
+    return log.length === 0 && bucketSeqsOf('s1').length === 0 && bucketSeqsOf('s2').length === 0;
+  const first = log[0];
+  if (first === undefined) return false;
+  for (const wanted of bucketSeqsOf('s1')) {
+    if (wanted < first.seq) return false;
+    break;
+  }
+  return first.seq === seq - (log.length - 1);
 };
 
 const sameSeqList = (a: Seq[], b: Seq[]): boolean => {

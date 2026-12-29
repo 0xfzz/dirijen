@@ -394,19 +394,24 @@ const evaluate = (id: CaseId): boolean => {
   if (id === 'diff_and_misc_blocks') {
     const folder = createFolder([]);
     folder.apply(agent(1, 't1', { type: 'tool.call', id: 'tool1', name: 'Edit' }));
-    folder.apply(agent(2, 't1', { type: 'diff', path: 'a.ts', toolId: 'tool1', change: 'modified' }));
+    folder.apply(agent(2, 't1', { type: 'diff', path: 'a.ts', toolId: 'tool1', change: 'edit' }));
     folder.apply(agent(3, 't1', { type: 'plan', steps: [{ title: 'Step', status: 'pending' }] }));
     folder.apply(agent(4, 't1', { type: 'notice', level: 'info', message: 'n' }));
     folder.apply(agent(5, 't1', { type: 'retry', attempt: 1, reason: 'r', willRetry: true }));
     folder.apply(agent(6, 't1', { type: 'error', message: 'e', code: 'C' }));
+    folder.apply(agent(7, 't1', { type: 'diff', path: 'b.ts', change: 'create' }));
     const blocks = folder.messages()[0]?.blocks ?? [];
     return (
       blocks.length === 6 &&
-      blockTypes(folder.messages()[0]) === 'tool_call,diff,plan,notice,retry,error' &&
-      blocks[1]?.type === 'diff' &&
-      blocks[1].path === 'a.ts' &&
-      blocks[5]?.type === 'error' &&
-      blocks[5].message === 'e'
+      blockTypes(folder.messages()[0]) === 'tool_call,plan,notice,retry,error,diff' &&
+      blocks[0]?.type === 'tool_call' &&
+      blocks[0].activity?.changes?.[0]?.path === 'a.ts' &&
+      blocks[0].activity?.changes?.[0]?.change === 'edit' &&
+      blocks[4]?.type === 'error' &&
+      blocks[4].message === 'e' &&
+      blocks[5]?.type === 'diff' &&
+      blocks[5].path === 'b.ts' &&
+      blocks[5].change === 'create'
     );
   }
   if (id === 'batch_equals_sequential') {

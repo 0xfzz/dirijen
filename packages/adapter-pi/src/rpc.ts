@@ -13,7 +13,11 @@ import { PI_DESCRIPTOR } from './descriptor.ts';
 export { readLfLines };
 
 export interface PiRpcClient {
-  request<T = unknown>(type: string, payload?: Record<string, unknown>): Promise<T>;
+  request<T = unknown>(
+    type: string,
+    payload?: Record<string, unknown>,
+    options?: { readonly timeoutMs?: number },
+  ): Promise<T>;
   respondUi(response: Record<string, unknown>): void;
   onEvent(handler: (record: Record<string, unknown>) => void): void;
   onUiRequest(handler: (record: Record<string, unknown>) => void): void;
@@ -64,10 +68,21 @@ export function startPiRpc(
   });
 
   return {
-    request<T>(type: string, payload?: Record<string, unknown>): Promise<T> {
+    request<T>(
+      type: string,
+      payload?: Record<string, unknown>,
+      options?: { readonly timeoutMs?: number },
+    ): Promise<T> {
       seq += 1;
       const id = `pi-${seq}`;
-      return transport.request<T>(id, type, { ...(payload ?? {}), id, type });
+      return transport.request<T>(
+        id,
+        type,
+        { ...(payload ?? {}), id, type },
+        {
+          ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+        },
+      );
     },
 
     respondUi(response: Record<string, unknown>): void {

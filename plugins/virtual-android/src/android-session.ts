@@ -100,6 +100,12 @@ class SocketReader {
 
   dispose(): void {
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
+    this.#closed = true;
+    if (this.#waiter !== null) {
+      const waiter = this.#waiter;
+      this.#waiter = null;
+      waiter.resolve(null);
+    }
   }
 
   async #readChunk(): Promise<Uint8Array | null> {
@@ -168,6 +174,9 @@ export class VirtualAndroidSession {
   #subscribers = new Set<StreamSubscriber>();
   readonly #idle: IdleController;
   #inputChain: Promise<void> = Promise.resolve();
+  #lifecycleChain: Promise<void> = Promise.resolve();
+  #generation = 0;
+  #generationController: AbortController | null = null;
   readonly #host: PluginHostPorts;
 
   constructor(host: PluginHostPorts) {
@@ -195,7 +204,69 @@ export class VirtualAndroidSession {
     adbPath: string,
     serverPath: string,
   ): Promise<AndroidStatus> {
-    await this.stop();
+    const generation = this.#advanceGeneration();
+    return this.#enqueueLifecycle(() =>
+      this.#startAtGeneration(settingsInput, device, adbPath, serverPath, generation),
+    );
+  }
+
+  #advanceGeneration(): number {
+    this.#generation += 1;
+    this.#generationController?.abort(new Error('Virtual Android session was superseded.'));
+    this.#generationController = new AbortController();
+    return this.#generation;
+  }
+
+  #enqueueLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+    const running = this.#lifecycleChain.then(operation);
+    this.#lifecycleChain = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    return running;
+  }
+
+  #assertGeneration(generation: number): void {
+    if (generation !== this.#generation) throw new Error('Virtual Android session was superseded.');
+  }
+
+  #assertRunningGeneration(generation: number): void {
+    this.#assertGeneration(generation);
+    if (this.#state !== 'running' || this.#metadata === null || this.#protocol === null) {
+      throw new Error('Virtual Android is not running.');
+    }
+  }
+
+  async #awaitGeneration<T>(operation: Promise<T>, generation: number): Promise<T> {
+    this.#assertGeneration(generation);
+    const controller = this.#generationController;
+    if (controller === null) throw new Error('Virtual Android is not running.');
+    let onAbort: (() => void) | undefined;
+    const interrupted = new Promise<never>((_resolve, reject) => {
+      onAbort = () =>
+        reject(controller.signal.reason ?? new Error('Virtual Android session was superseded.'));
+      if (controller.signal.aborted) onAbort();
+      else controller.signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const value = await Promise.race([operation, interrupted]);
+      this.#assertGeneration(generation);
+      return value;
+    } finally {
+      if (onAbort !== undefined) controller.signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  async #startAtGeneration(
+    settingsInput: VirtualAndroidSettings,
+    device: AndroidDeviceInfo & { packageName?: string },
+    adbPath: string,
+    serverPath: string,
+    generation: number,
+  ): Promise<AndroidStatus> {
+    if (generation !== this.#generation) return this.getStatus();
+    await this.#stopCurrent();
+    if (generation !== this.#generation) return this.getStatus();
     const settings = normalizeSettings(settingsInput);
     this.#idle.configure(settings.idleMinutes);
     this.#serial = device.serial;
@@ -211,6 +282,7 @@ export class VirtualAndroidSession {
         configuredVersion === ''
           ? await detectScrcpyServerVersion(this.#host.fs, serverPath).catch(() => null)
           : configuredVersion;
+      this.#assertGeneration(generation);
       const version = detectedVersion ?? '4.0';
       const protocol = resolveScrcpyProtocol(version);
       const launch = await launchScrcpy({
@@ -222,13 +294,20 @@ export class VirtualAndroidSession {
         settings,
       });
       this.#launch = launch;
-      const videoSocket = await acceptWithRetry(this.#host, launch, ANDROID_TIMING.startupTimeoutMs);
+      this.#assertGeneration(generation);
+      const videoSocket = await this.#awaitGeneration(
+        acceptWithRetry(this.#host, launch, ANDROID_TIMING.startupTimeoutMs),
+        generation,
+      );
       this.#videoSocket = videoSocket;
       const reader = new SocketReader(videoSocket);
       this.#videoReader = reader;
-      const deviceMetaBytes = await reader.readExact(64);
+      const deviceMetaBytes = await this.#awaitGeneration(reader.readExact(64), generation);
       const deviceName = new TextDecoder().decode(deviceMetaBytes).replace(/\0+$/g, '').trim();
-      const headerBytes = await reader.readExact(protocol.videoHeaderBytes);
+      const headerBytes = await this.#awaitGeneration(
+        reader.readExact(protocol.videoHeaderBytes),
+        generation,
+      );
       const header = protocol.parseVideoHeader(headerBytes);
       if (header.codecId === 0) throw new Error('scrcpy server disabled the video stream.');
       if (header.codecId === 1) throw new Error('scrcpy server reported a video configuration error.');
@@ -238,7 +317,10 @@ export class VirtualAndroidSession {
       if (header.width <= 0 || header.height <= 0) {
         throw new Error('scrcpy server returned invalid video dimensions.');
       }
-      const controlSocket = await acceptWithRetry(this.#host, launch, ANDROID_TIMING.controlStartupTimeoutMs);
+      const controlSocket = await this.#awaitGeneration(
+        acceptWithRetry(this.#host, launch, ANDROID_TIMING.controlStartupTimeoutMs),
+        generation,
+      );
       this.#controlSocket = controlSocket;
       this.#protocol = protocol;
       this.#metadata = {
@@ -255,28 +337,34 @@ export class VirtualAndroidSession {
       this.#error = null;
       this.#touch();
       launch.process.onExit(() => {
-        if (this.#state === 'running') {
+        if (generation === this.#generation && this.#launch === launch && this.#state === 'running') {
           this.#state = 'error';
           this.#error = `scrcpy server exited.\n${launch.logs()}`.trim();
           this.#closeSubscribers(new Error(this.#error));
+          this.#generationController?.abort(new Error(this.#error));
           void this.#cleanupResources();
         }
       });
-      void this.#pumpVideo(reader).catch((error: unknown) => {
-        if (this.#state !== 'running') return;
+      void this.#pumpVideo(reader, protocol, generation).catch((error: unknown) => {
+        if (generation !== this.#generation || this.#state !== 'running') return;
         void this.#fail(errorMessage(error));
       });
       return this.getStatus();
     } catch (error) {
-      const message = errorMessage(error);
       await this.#cleanupResources();
+      if (generation !== this.#generation) return this.getStatus();
       this.#state = 'error';
-      this.#error = message;
+      this.#error = errorMessage(error);
       throw error;
     }
   }
 
   async stop(): Promise<AndroidStatus> {
+    this.#advanceGeneration();
+    return this.#enqueueLifecycle(() => this.#stopCurrent());
+  }
+
+  async #stopCurrent(): Promise<AndroidStatus> {
     this.#idle.clear();
     this.#state = 'stopped';
     this.#error = null;
@@ -292,6 +380,7 @@ export class VirtualAndroidSession {
   async #fail(message: string): Promise<void> {
     this.#state = 'error';
     this.#error = message;
+    this.#generationController?.abort(new Error(message));
     this.#closeSubscribers(new Error(message));
     await this.#cleanupResources();
   }
@@ -324,7 +413,8 @@ export class VirtualAndroidSession {
     }
   }
 
-  #applySessionSize(width: number, height: number): void {
+  #applySessionSize(width: number, height: number, generation: number): void {
+    this.#assertRunningGeneration(generation);
     if (width <= 0 || height <= 0) {
       throw new Error('scrcpy server returned invalid video dimensions.');
     }
@@ -342,28 +432,30 @@ export class VirtualAndroidSession {
     }
   }
 
-  async #pumpVideo(reader: SocketReader): Promise<void> {
-    const protocol = this.#protocol;
-    if (protocol === null) throw new Error('scrcpy protocol is not initialized.');
+  async #pumpVideo(reader: SocketReader, protocol: ScrcpyProtocol, generation: number): Promise<void> {
     for (;;) {
+      this.#assertGeneration(generation);
       const headerBytes = await reader.readExact(12);
+      this.#assertGeneration(generation);
       const record = protocol.parseRecordHeader(headerBytes);
       if (record.kind === 'session') {
-        this.#applySessionSize(record.width, record.height);
+        this.#applySessionSize(record.width, record.height, generation);
         continue;
       }
       if (record.size > MAX_VIDEO_FRAME_BYTES) {
         throw new Error(`scrcpy video packet is too large (${record.size} bytes).`);
       }
       const payload = await reader.readExact(record.size);
+      this.#assertGeneration(generation);
       if (record.config) {
         this.#codecConfig = payload;
-        this.#broadcast(ANDROID_STREAM_KIND.codecConfig, record.pts, payload);
+        this.#broadcast(ANDROID_STREAM_KIND.codecConfig, record.pts, payload, generation);
       } else {
         this.#broadcast(
           record.keyFrame ? ANDROID_STREAM_KIND.keyframe : ANDROID_STREAM_KIND.video,
           record.pts,
           payload,
+          generation,
         );
       }
     }
@@ -373,8 +465,9 @@ export class VirtualAndroidSession {
     kind: (typeof ANDROID_STREAM_KIND)[keyof typeof ANDROID_STREAM_KIND],
     pts: number,
     payload: Uint8Array,
+    generation: number,
   ): void {
-    if (this.#subscribers.size === 0) return;
+    if (generation !== this.#generation || this.#subscribers.size === 0) return;
     const frame = encodeAndroidStreamFrame(kind, pts, payload);
     for (const subscriber of [...this.#subscribers]) {
       if (
@@ -411,7 +504,8 @@ export class VirtualAndroidSession {
     return encodeAndroidStreamFrame(ANDROID_STREAM_KIND.metadata, 0, payload);
   }
 
-  #sendControl(bytes: Uint8Array): void {
+  #sendControl(bytes: Uint8Array, generation?: number): void {
+    if (generation !== undefined) this.#assertRunningGeneration(generation);
     const socket = this.#controlSocket;
     if (socket === null || socket.destroyed) throw new Error('Android control socket is not connected.');
     socket.write(bytes);
@@ -472,7 +566,8 @@ export class VirtualAndroidSession {
     if (this.#state !== 'running' || this.#metadata === null) {
       throw new Error('Virtual Android is not running.');
     }
-    const run = this.#inputChain.then(() => this.#applyInputSerialized(event));
+    const generation = this.#generation;
+    const run = this.#inputChain.then(() => this.#applyInputSerialized(event, generation));
     this.#inputChain = run.catch(() => undefined);
     return run;
   }
@@ -482,7 +577,12 @@ export class VirtualAndroidSession {
     return pointerId;
   }
 
-  #touchEvent(action: 'down' | 'move' | 'up', x: number, y: number, pointerId?: number): Uint8Array {
+  #touchEvent(
+    action: 'down' | 'move' | 'up',
+    x: number,
+    y: number,
+    pointerId: number | undefined,
+  ): Uint8Array {
     const metadata = this.#metadata;
     const protocol = this.#protocol;
     if (metadata === null || protocol === null) throw new Error('Virtual Android is not running.');
@@ -499,21 +599,22 @@ export class VirtualAndroidSession {
     });
   }
 
-  async #applyInputSerialized(event: AndroidInputEvent): Promise<void> {
-    if (this.#state !== 'running' || this.#metadata === null || this.#protocol === null) {
-      throw new Error('Virtual Android is not running.');
-    }
+  async #applyInputSerialized(event: AndroidInputEvent, generation: number): Promise<void> {
+    this.#assertRunningGeneration(generation);
     this.#touch();
-    await applyAndroidInput(event, this.#inputContext());
+    await applyAndroidInput(event, this.#inputContext(generation));
   }
 
-  #inputContext(): AndroidInputContext {
+  #inputContext(generation: number): AndroidInputContext {
     const protocol = this.#protocol;
     const metadata = this.#metadata;
-    if (protocol === null || metadata === null) throw new Error('Virtual Android is not running.');
+    const controller = this.#generationController;
+    if (protocol === null || metadata === null || controller === null) {
+      throw new Error('Virtual Android is not running.');
+    }
     return {
       sendTouch: (action, x, y, pointerId) => {
-        this.#sendControl(this.#touchEvent(action, x, y, pointerId));
+        this.#sendControl(this.#touchEvent(action, x, y, pointerId), generation);
       },
       sendScroll: (x, y, deltaX, deltaY) => {
         this.#sendControl(
@@ -526,6 +627,7 @@ export class VirtualAndroidSession {
             vscroll: clamp(deltaY / 400, -1, 1),
             buttons: ANDROID_MOTION_BUTTON.none,
           }),
+          generation,
         );
       },
       sendKeycode: (action, keycode, repeat, metastate) => {
@@ -536,15 +638,20 @@ export class VirtualAndroidSession {
             repeat: repeat ?? 0,
             metastate: metastate ?? 0,
           }),
+          generation,
         );
       },
       sendText: (text) => {
-        this.#sendControl(protocol.encodeInjectText(text));
+        this.#sendControl(protocol.encodeInjectText(text), generation);
       },
       keycodeForName: androidKeycodeForName,
       navigationKeycode: androidNavigationKeycode,
       metastate: androidMetastate,
-      sleep: (ms) => this.#host.scheduler.sleep(ms),
+      sleep: async (ms) => {
+        this.#assertRunningGeneration(generation);
+        await this.#host.scheduler.sleep(ms, controller.signal);
+        this.#assertRunningGeneration(generation);
+      },
     };
   }
 

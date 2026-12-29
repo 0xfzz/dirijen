@@ -501,9 +501,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       sent[0]?.['rootId'] === 'r1' &&
       sent[0]?.['kind'] === 'instruction' &&
       sent[0]?.['body'] === 'do it' &&
-      prompts[0]?.['targetId'] === 'p2' &&
-      prompts[0]?.['text'] === '[message from agent:root] do it' &&
-      (prompts[0]?.['opts'] as Record<string, unknown> | undefined)?.['onBusy'] === 'queue' &&
+      // The handler no longer wakes: it hands the wake flag and any `steer` request to the
+      // messaging service, which tracks delivery and wakes per the policy.
+      sent[0]?.['wake'] === true &&
+      (sent[0]?.['meta'] as Record<string, unknown> | undefined)?.['onBusy'] === undefined &&
       channelCoord.ok &&
       sent[1]?.['to'] === 'channel:team' &&
       sent[1]?.['rootId'] === 'r3' &&
@@ -512,15 +513,15 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       sent[2]?.['rootId'] === 'r1' &&
       sent[2]?.['kind'] === 'notice' &&
       steerChild.ok &&
-      prompts[1]?.['targetId'] === 'p2' &&
-      (prompts[1]?.['opts'] as Record<string, unknown> | undefined)?.['onBusy'] === 'steer' &&
+      sent[3]?.['to'] === 'agent:p2' &&
+      (sent[3]?.['meta'] as Record<string, unknown> | undefined)?.['onBusy'] === 'steer' &&
       question.ok &&
-      wakes.length === 1 &&
-      wakes[0]?.['id'] === 'msg_5' &&
-      prompts.length === 2 &&
+      sent[4]?.['kind'] === 'question' &&
+      sent[4]?.['wake'] === true &&
       noWake.ok &&
-      prompts.length === 2 &&
-      wakes.length === 1
+      sent[5]?.['wake'] === false &&
+      prompts.length === 0 &&
+      wakes.length === 0
     );
   }
   if (id === 'messages_send_rejections') {

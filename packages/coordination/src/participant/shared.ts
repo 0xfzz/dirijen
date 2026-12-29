@@ -6,6 +6,7 @@ import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
 import type { CoordStore } from '../store.ts';
 import type {
+  AdoptRunInput,
   AuthorityPort,
   CatalogPort,
   CoordHooksPort,
@@ -23,6 +24,11 @@ export interface SessionActorLease {
 }
 
 export interface ParticipantService extends ParticipantPort {
+  /**
+   * Host-only: bind a detached run to `sessionId`. Deliberately absent from the broker
+   * method registry and from every agent tool, so only a person (via the host) can call it.
+   */
+  adopt(input: AdoptRunInput): Promise<Participant>;
   promoteNextQueued(rootId: ParticipantId): Promise<void>;
   /**
    * Ensure this origin web session owns a unique coordination run root and is

@@ -5,10 +5,10 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
-import { Effect } from 'effect';
 
 export interface PersistQueue {
   enqueue(): Promise<void>;
+  execute<T>(operation: () => T | Promise<T>): Promise<T>;
   schedule(): void;
   flush(): Promise<void>;
 }
@@ -31,27 +31,25 @@ export function createPersistQueue(persist: () => Promise<void>): PersistQueue {
    * stalls later writes; the next save retries the full snapshot.
    */
   let persistChain: Promise<void> = Promise.resolve();
-  const enqueue = (): Promise<void> => {
-    const attempt = persistChain.then(async () => {
+  const execute = <T>(operation: () => T | Promise<T>): Promise<T> => {
+    const attempt: Promise<T> = persistChain.then(async () => {
       try {
-        await Effect.runPromise(
-          Effect.tryPromise({
-            try: persist,
-            catch: (error) => error,
-          }),
-        );
+        return await operation();
       } catch (error) {
         logPersistFailure(error);
         throw error;
       }
     });
-    // Keep the queue alive after a failed save while returning the failing
-    // attempt to awaited callers. Attach a no-op observer so a background caller
-    // that only logs cannot produce an unhandled-rejection event.
-    persistChain = attempt.catch(() => undefined);
-    void attempt.catch(() => undefined);
+    // Keep the queue alive after a failed command while preserving its rejection
+    // for the awaited caller. No later state change may be rolled back retroactively.
+    persistChain = attempt.then(
+      () => undefined,
+      () => undefined,
+    );
     return attempt;
   };
+
+  const enqueue = (): Promise<void> => execute(persist);
 
   /**
    * Background mutations (e.g. unread markers during stream decoration) cannot
@@ -90,5 +88,5 @@ export function createPersistQueue(persist: () => Promise<void>): PersistQueue {
     }
   };
 
-  return { enqueue, schedule, flush };
+  return { enqueue, execute, schedule, flush };
 }

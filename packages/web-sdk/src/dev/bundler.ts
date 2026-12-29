@@ -431,7 +431,7 @@ export interface WatchPluginOptions extends BuildPluginOptions {
  * Rebuild a plugin whenever files under `src/` change and optionally notify a
  * running Dirijen host via `POST /api/plugins/:id/reload` for live SSE hot-reload.
  */
-export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ close: () => void }> {
+export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ close: () => Promise<void> }> {
   const root = resolve(options.root ?? process.cwd());
   const srcDir = resolve(root, 'src');
   const timers = options.timers ?? createDefaultTimerPort();
@@ -445,7 +445,12 @@ export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ c
     return result.manifest?.id;
   };
 
-  const triggerReload = async (): Promise<void> => {
+  let closed = false;
+  let dirty = false;
+  let activeBuild: Promise<void> | null = null;
+  let backgroundError: unknown = null;
+
+  const buildOnce = async (): Promise<void> => {
     const res = await buildPlugin(options);
     options.onBuild?.(res);
     if (res.ok && options.serverUrl) {
@@ -456,23 +461,57 @@ export async function watchPlugin(options: WatchPluginOptions = {}): Promise<{ c
     }
   };
 
+  const triggerReload = (): Promise<void> => {
+    if (closed) return Promise.resolve();
+    dirty = true;
+    if (activeBuild !== null) return activeBuild;
+    const running = (async () => {
+      while (dirty && !closed) {
+        dirty = false;
+        await buildOnce();
+      }
+    })();
+    activeBuild = running;
+    void running
+      .catch((error: unknown) => {
+        backgroundError ??= error;
+      })
+      .finally(() => {
+        if (activeBuild === running) activeBuild = null;
+      });
+    return running;
+  };
+
+  const reportBackgroundError = (error: unknown): void => {
+    backgroundError ??= error;
+  };
   await triggerReload();
 
   let timer: unknown;
   let timerPending = false;
   const watcher = fileWatcher.watch(srcDir, () => {
+    if (closed) return;
     if (timerPending) timers.clearTimeout(timer);
     timerPending = true;
     timer = timers.setTimeout(() => {
       timerPending = false;
-      void triggerReload();
+      void triggerReload().catch(reportBackgroundError);
     }, debounceMs);
   });
 
+  let closePromise: Promise<void> | null = null;
   return {
     close() {
-      if (timerPending) timers.clearTimeout(timer);
-      watcher?.close();
+      closePromise ??= (async () => {
+        closed = true;
+        if (timerPending) timers.clearTimeout(timer);
+        timerPending = false;
+        await Promise.resolve(watcher?.close());
+        const pending = activeBuild;
+        if (pending !== null) await pending.catch(reportBackgroundError);
+        if (backgroundError !== null) throw backgroundError;
+      })();
+      return closePromise;
     },
   };
 }

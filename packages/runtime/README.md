@@ -59,9 +59,9 @@ the observer's connection.
 | Area | Source | Responsibility |
 |---|---|---|
 | Composition & facade | `runtime.ts`, `facade.ts`, `facade-readonly.ts`, `registry.ts`, `defaults.ts` | `createDirijen` / `createDirijenReadOnly`, read-only capability guard, adapter registry, runtime options, grouped `RUNTIME_DEFAULTS`, shutdown. |
-| Sessions & turns | `sessions/sessions.ts`, `sessions/session/*` | Create/prompt/steer/queue/interrupt/resume/fork/compact/rollback/models/modes/effort/config, native import & history, recovery, queueing, turn consumption, durable `turn_N` id restoration. Warm-up (`prepare({ warmup: true })`) and live `setModel` reports fold and publish over the bus, and `Session.availableEfforts` stays absent until learned (`[]` = learned none). |
+| Sessions & turns | `sessions/sessions.ts`, `sessions/session/*` | Create/prompt/steer/queue/interrupt/resume/fork/compact/rollback/models/modes/effort/config, native import & history, recovery, queueing (64 waiting prompts per session by default; overflow rejects with typed `INVALID_STATE`), turn consumption, durable `turn_N` id restoration. Warm-up (`prepare({ warmup: true })`) and live `setModel` reports fold and publish over the bus, and `Session.availableEfforts` stays absent until learned (`[]` = learned none). |
 | Lifecycle | `fsm.ts`, `sessions/session/guards.ts` | Table-driven 8-state `HarnessState` machine and promptable-operation guards. |
-| Event bus | `bus.ts`, `ring-buffer.ts` | Ordered per-session event stream, bounded in-memory ring, lag notices. |
+| Event bus | `bus.ts`, `ring-buffer.ts` | Ordered event stream, bounded in-memory tail, lag notices, optional `oldestRetained` boundary. Replays after an evicted prefix are incomplete by definition, not silently lossless. |
 | Attention & policy | `attention.ts`, `policy.ts` | Idempotent/generation-guarded attention routing and most-restrictive-wins policy rules with the chaining guard. |
 | Transcript & views | `transcript.ts`, `views/*` | Pure event-log projection (`project`) and compiled recall views (full/brief/adaptive/transposed with pointers). |
 | Persistence | `store.ts`, `store-*`, `store/*` | SQLite tables (`core_sessions`, `core_attention`, `core_events`), shared `openStateDatabase` bootstrap, migrations, locking, coalesced writes, FTS5 search + regex/chunk fallback. |

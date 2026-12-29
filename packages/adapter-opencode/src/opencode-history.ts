@@ -11,19 +11,22 @@
  * for exports created before v2.
  */
 
-import { join } from 'node:path';
 import { isRecord, normalizeToolHistoryBlock, num, pageNewestFirst } from '@dirijen/harness-kit';
 import { normalizeTranscriptText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
-import { createCtx } from '@dirijen/platform';
+import { consumeObjectStream, createCtx, mapObjectStream, type StreamPipelineStage } from '@dirijen/platform';
 import { toError } from '@dirijen/protocol';
 import {
   type AdapterCtx,
   type Block,
+  type ByteStream,
   DirijenError,
   type Message,
   type NativeHistoryPage,
   type NativeHistoryRequest,
 } from '@dirijen/protocol/adapter';
+import parser from 'stream-json';
+import { pick } from 'stream-json/filters/pick.js';
+import { type StreamValuesItem, streamValues } from 'stream-json/streamers/stream-values.js';
 import { opencodeDescriptor } from './descriptor.ts';
 import {
   isInternalOpencodeTool,
@@ -34,6 +37,15 @@ import {
 import { opencodeTools } from './opencode-tools.ts';
 
 const EXPORT_TIMEOUT_MS = opencodeDescriptor.timeouts.exportMs;
+const EXPORT_CHUNK_BYTES = 16 * 1024;
+const EXPORT_MAX_DEPTH = 256;
+const EXPORT_MAX_PACKED_UTF16 = 8 * 1024 * 1024;
+
+/*
+ * Parsing retains bounded chunks and one assembled entry alongside the count-
+ * limited history window. Message payloads are never truncated: one entry or
+ * returned page can still be large through many individually permitted fields.
+ */
 
 /** A history request plus the runtime it runs on. */
 export interface ReadOpencodeHistoryOptions extends NativeHistoryRequest {
@@ -170,63 +182,64 @@ function usageBlockFromTokens(raw: unknown): Extract<Block, { type: 'usage' }> |
   };
 }
 
+function messageFromExportEntry(entry: unknown, index: number, sessionId: string): Message | undefined {
+  if (!isRecord(entry)) return undefined;
+
+  // v2 export shape: top-level `type` (`user` | `assistant` | `system`), `text` / `content`.
+  if (typeof entry['type'] === 'string' && !isRecord(entry['info'])) {
+    if (entry['type'] !== 'user' && entry['type'] !== 'assistant') return undefined;
+    const role = entry['type'];
+    const created =
+      isRecord(entry['time']) && typeof entry['time']['created'] === 'number' ? entry['time']['created'] : 0;
+    const blocks: Block[] = Array.isArray(entry['content'])
+      ? blocksFromParts(entry['content'], role)
+      : typeof entry['text'] === 'string' && entry['text'] !== ''
+        ? (() => {
+            if (role === 'user') {
+              const normalized = normalizeOpencodeUserText(entry['text']);
+              return normalized === undefined || normalized === ''
+                ? []
+                : [{ type: 'text' as const, text: normalized }];
+            }
+            const normalized = normalizeTranscriptText(entry['text']);
+            return normalized === '' ? [] : [{ type: 'text' as const, text: normalized }];
+          })()
+        : [];
+    if (blocks.length === 0) return undefined;
+    const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
+    if (role === 'assistant') {
+      const model = modelFromEntry(entry);
+      if (model) message.model = model;
+      const usage = usageBlockFromTokens(entry['tokens']);
+      if (usage) blocks.push(usage);
+    }
+    return message;
+  }
+
+  // Legacy v1 fallback: `{ info: { role, time, modelID }, parts }`.
+  if (!isRecord(entry['info']) || !Array.isArray(entry['parts'])) return undefined;
+  const info = entry['info'];
+  const role = info['role'] === 'user' ? 'user' : 'assistant';
+  const created =
+    isRecord(info['time']) && typeof info['time']['created'] === 'number' ? info['time']['created'] : 0;
+  const blocks = blocksFromParts(entry['parts'], role);
+  if (blocks.length === 0) return undefined;
+  const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
+  if (role === 'assistant') {
+    if (typeof info['modelID'] === 'string') message.model = info['modelID'];
+    const usage = usageBlockFromTokens(info['tokens']);
+    if (usage) blocks.push(usage);
+  }
+  return message;
+}
+
 /** An export document -> the thread. Pure, so it is tested against recorded JSON. */
 export function messagesFromExport(doc: unknown, sessionId: string): Message[] {
   if (!isRecord(doc) || !Array.isArray(doc['messages'])) return [];
   const out: Message[] = [];
   doc['messages'].forEach((entry, index) => {
-    if (!isRecord(entry)) return;
-
-    // v2 export shape: top-level `type` (`user` | `assistant` | `system`), `text` / `content`.
-    if (typeof entry['type'] === 'string' && !isRecord(entry['info'])) {
-      if (entry['type'] !== 'user' && entry['type'] !== 'assistant') return;
-      const role = entry['type'];
-      const created =
-        isRecord(entry['time']) && typeof entry['time']['created'] === 'number'
-          ? entry['time']['created']
-          : 0;
-      const blocks: Block[] = Array.isArray(entry['content'])
-        ? blocksFromParts(entry['content'], role)
-        : typeof entry['text'] === 'string' && entry['text'] !== ''
-          ? (() => {
-              if (role === 'user') {
-                const normalized = normalizeOpencodeUserText(entry['text']);
-                return normalized === undefined || normalized === ''
-                  ? []
-                  : [{ type: 'text' as const, text: normalized }];
-              }
-              const normalized = normalizeTranscriptText(entry['text']);
-              return normalized === '' ? [] : [{ type: 'text' as const, text: normalized }];
-            })()
-          : [];
-      if (blocks.length === 0) return;
-      const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
-      if (role === 'assistant') {
-        const model = modelFromEntry(entry);
-        if (model) message.model = model;
-        const usage = usageBlockFromTokens(entry['tokens']);
-        if (usage) blocks.push(usage);
-      }
-      out.push(message);
-      return;
-    }
-
-    // Legacy v1 fallback: `{ info: { role, time, modelID }, parts }`.
-    if (!isRecord(entry['info']) || !Array.isArray(entry['parts'])) return;
-    const role = entry['info']['role'] === 'user' ? 'user' : 'assistant';
-    const created =
-      isRecord(entry['info']['time']) && typeof entry['info']['time']['created'] === 'number'
-        ? entry['info']['time']['created']
-        : 0;
-    const blocks = blocksFromParts(entry['parts'], role);
-    if (blocks.length === 0) return;
-    const message: Message = { id: `native_${index}`, sessionId, seq: index, at: created, role, blocks };
-    if (role === 'assistant') {
-      if (typeof entry['info']['modelID'] === 'string') message.model = entry['info']['modelID'];
-      const usage = usageBlockFromTokens(entry['info']['tokens']);
-      if (usage) blocks.push(usage);
-    }
-    out.push(message);
+    const message = messageFromExportEntry(entry, index, sessionId);
+    if (message) out.push(message);
   });
   return out;
 }
@@ -242,20 +255,79 @@ async function drainStream(stream: AsyncIterable<unknown>): Promise<void> {
 }
 
 /**
- * Run the export with its stdout streamed to `file`, then report the exit status.
- *
- * `ctx.spawn` gives this the process-group stop the raw child lacked (a `kill`
- * reached only the leader, orphaning anything `opencode` spawned) and a stdin
- * guard. Streaming to a file keeps a multi-megabyte export off the heap.
+ * Keep host chunks small enough that the parser's packed-value cap also applies
+ * when a fake or process runtime offers an entire large scalar in one chunk.
  */
-async function runToFile(
+async function* exportByteChunks(stream: ByteStream): AsyncIterable<Uint8Array> {
+  const encoder = new TextEncoder();
+  for await (const chunk of stream) {
+    const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
+    for (let offset = 0; offset < bytes.byteLength; offset += EXPORT_CHUNK_BYTES) {
+      yield bytes.subarray(offset, Math.min(offset + EXPORT_CHUNK_BYTES, bytes.byteLength));
+    }
+  }
+}
+
+interface ExportToken {
+  name: string;
+  value?: unknown;
+}
+
+/** Validate the one root field the incremental path consumes, before any entries are selected. */
+function exportRootGuard(): StreamPipelineStage {
+  let depth = 0;
+  let messagesSeen = false;
+  let expectsMessagesArray = false;
+  return mapObjectStream((token: ExportToken): ExportToken => {
+    if (expectsMessagesArray) {
+      if (token.name !== 'startArray') {
+        throw new SyntaxError('OpenCode export field "messages" must be an array');
+      }
+      expectsMessagesArray = false;
+    }
+    if (token.name === 'keyValue' && depth === 1 && token.value === 'messages') {
+      if (messagesSeen) {
+        throw new SyntaxError('OpenCode export contains duplicate root "messages" fields');
+      }
+      messagesSeen = true;
+      expectsMessagesArray = true;
+    }
+    if (token.name === 'startObject' || token.name === 'startArray') depth += 1;
+    else if (token.name === 'endObject' || token.name === 'endArray') depth -= 1;
+    return token;
+  });
+}
+
+/** Parse just `messages.<index>` values; ignored root subtrees are never assembled. */
+async function parseExportEntries(
+  stream: ByteStream,
+  onEntry: (entry: unknown, index: number) => void,
+): Promise<void> {
+  await consumeObjectStream(
+    exportByteChunks(stream),
+    [
+      parser({ maxDepth: EXPORT_MAX_DEPTH, maxPackedLength: EXPORT_MAX_PACKED_UTF16 }),
+      exportRootGuard(),
+      pick.asStream({ filter: /^messages\.\d+$/ }),
+      streamValues.asStream(),
+    ],
+    (item: StreamValuesItem) => onEntry(item.value, item.key),
+  );
+}
+
+/**
+ * Stream one export through the injected child and retain only converted entries.
+ * A parse/stream failure is reported only after the child status is known, so a
+ * nonzero export never turns into a successful partial page.
+ */
+async function runExport(
   ctx: AdapterCtx,
   cmd: string,
   args: string[],
-  file: string,
+  onEntry: (entry: unknown, index: number) => void,
   env?: Record<string, string>,
   signal?: AbortSignal,
-): Promise<number> {
+): Promise<void> {
   const child = ctx.spawn(cmd, args, {
     ...(env === undefined ? {} : { env }),
     ...(signal ? { signal } : {}),
@@ -268,29 +340,20 @@ async function runToFile(
   };
   timeout.addEventListener('abort', onTimeout, { once: true });
   if (timeout.aborted) onTimeout();
-  const encoder = new TextEncoder();
   const stderrDrain = drainStream(child.stderr);
+  let parseFailure: { error: unknown } | undefined;
   try {
     try {
-      const handle = await ctx.fs.open(file, 'w');
-      try {
-        for await (const chunk of child.stdout) {
-          const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
-          let offset = 0;
-          while (offset < bytes.byteLength) {
-            const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
-            offset += bytesWritten;
-          }
-        }
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      // stdout closed early or the write failed; the exit status is the real report.
+      await parseExportEntries(child.stdout, onEntry);
+    } catch (error) {
+      parseFailure = { error };
       await child.stop();
     }
     const [status] = await Promise.all([child.exited, stderrDrain]);
-    return status;
+    if (status !== 0) {
+      throw new DirijenError('ADAPTER_FAILED', `opencode session export failed (exit status ${status})`);
+    }
+    if (parseFailure) throw parseFailure.error;
   } finally {
     timeout.removeEventListener('abort', onTimeout);
     // SIGTERM the group even after the leader exited: whatever it spawned shares it.
@@ -298,33 +361,26 @@ async function runToFile(
   }
 }
 
-/**
- * `opencode session export` runs with stdout redirected to a FILE, never a pipe,
- * avoiding pipe truncation on multi-megabyte exports.
- */
+/** Read one bounded page directly from the native export's standard output. */
 export async function readOpencodeHistory(opts: ReadOpencodeHistoryOptions): Promise<NativeHistoryPage> {
   // The id is passed as one argv element, but an id that is not a plain token is not ours.
   if (!/^[A-Za-z0-9_-]+$/.test(opts.nativeId)) return { messages: [] };
   const ctx = opts.ctx ?? createCtx({ quiet: true });
-  const dir = await ctx.fs.mkdtemp(join(ctx.tmpDir(), 'opencode-export-'));
-  const file = join(dir, 'export.json');
   try {
-    const status = await runToFile(
+    const window = pageNewestFirst(opts.cursor, opts.limit);
+    await runExport(
       ctx,
       opts.binary ?? opencodeDescriptor.binary,
       ['session', 'export', opts.nativeId],
-      file,
+      (entry, index) => {
+        const message = messageFromExportEntry(entry, index, opts.nativeId);
+        if (message) window.add(message);
+      },
       opts.env,
       opts.signal,
     );
-    if (status !== 0) {
-      throw new DirijenError('ADAPTER_FAILED', `opencode session export failed (exit status ${status})`);
-    }
-    const doc: unknown = JSON.parse(await ctx.fs.readFile(file, 'utf8'));
-    return pageNewestFirst(messagesFromExport(doc, opts.nativeId), opts.cursor, opts.limit);
+    return window.page();
   } catch (caught) {
     throw toError(caught);
-  } finally {
-    await ctx.fs.rm(dir, { recursive: true, force: true });
   }
 }

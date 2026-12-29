@@ -1,3 +1,4 @@
+import { errorMessage } from '@dirijen/web-sdk';
 import {
   AQUARIUM_SAVE_INTERVAL_MS,
   AQUARIUM_STORAGE_KEY,
@@ -8,6 +9,7 @@ import {
 } from './shared.ts';
 import {
   type AquariumWorld,
+  type AquariumWorldSnapshot,
   createAquariumWorld,
   dropPellet,
   resizeAquariumWorld,
@@ -30,6 +32,16 @@ export interface AquariumStoreOptions {
   readonly rng?: () => number;
 }
 
+export type AquariumSaveStatus =
+  | { readonly state: 'idle' | 'saving' | 'saved' }
+  | { readonly state: 'error'; readonly message: string };
+export type AquariumSaveStatusListener = (status: AquariumSaveStatus) => void;
+
+interface PendingAquariumSave {
+  readonly port: AquariumStoragePort;
+  readonly snapshot: AquariumWorldSnapshot;
+}
+
 /**
  * Per-plugin-activation aquarium world store. All mutable state (shared world,
  * viewports, hydration/save timestamps, storage port, feed listeners) is owned
@@ -43,6 +55,11 @@ export class AquariumStore {
   #lastSaveMs = 0;
   #viewports = new Map<symbol, ViewportSize>();
   #feedListeners = new Set<AquariumFeedListener>();
+  #saveStatusListeners = new Set<AquariumSaveStatusListener>();
+  #saveStatus: AquariumSaveStatus = { state: 'idle' };
+  #saveInFlight = false;
+  #pendingSave: PendingAquariumSave | null = null;
+  #lastPersistenceError: unknown | undefined;
   readonly #now: () => number;
   readonly #rng: (() => number) | undefined;
   #disposed = false;
@@ -74,9 +91,21 @@ export class AquariumStore {
       if (saved !== undefined) {
         restoreAquariumSnapshot(world, saved, settings);
       }
-    } catch {
-      // Ignore malformed or unavailable local storage cleanly.
+    } catch (error) {
+      // Keep the usable current world and surface the failed restore instead of ignoring it.
+      this.#reportPersistenceError(
+        error,
+        'Aquarium saved state could not be restored; the current aquarium is still available.',
+      );
     }
+  }
+
+  #reportPersistenceError(error: unknown, fallback: string): void {
+    this.#lastPersistenceError = error;
+    this.#setSaveStatus({
+      state: 'error',
+      message: errorMessage(error, fallback),
+    });
   }
 
   attachStorage(
@@ -90,20 +119,106 @@ export class AquariumStore {
         const saved = port.getSync(AQUARIUM_STORAGE_KEY);
         if (saved !== undefined) restoreAquariumSnapshot(this.#world, saved, settings);
         this.#hydratedFromStorage = true;
-      } catch {
+      } catch (error) {
         this.#hydratedFromStorage = true;
+        // Keep the usable current world and surface the failed restore instead of ignoring it.
+        this.#reportPersistenceError(
+          error,
+          'Aquarium saved state could not be restored; the current aquarium is still available.',
+        );
       }
     }
   }
 
   flush(nowMs = this.#now()): void {
     if (this.#world === null || this.#storagePort === null) return;
+    const port = this.#storagePort;
     this.#lastSaveMs = nowMs;
     try {
-      void this.#storagePort.set(AQUARIUM_STORAGE_KEY, serializeAquariumSnapshot(this.#world, nowMs));
-    } catch {
-      // Ignore storage quota/serialization errors silently.
+      const snapshot = serializeAquariumSnapshot(this.#world, nowMs);
+      this.#lastPersistenceError = undefined;
+      // Coalesce bursts to the newest snapshot behind one in-flight write so
+      // writes stay ordered and a full queue cannot accumulate under load.
+      this.#pendingSave = { port, snapshot };
+      this.#setSaveStatus({ state: 'saving' });
+      this.#drainSaveQueue();
+    } catch (error) {
+      this.#reportPersistenceError(error, 'Aquarium changes could not be saved.');
     }
+  }
+
+  #setSaveStatus(status: AquariumSaveStatus): void {
+    if (
+      status.state === this.#saveStatus.state &&
+      (status.state !== 'error' ||
+        (this.#saveStatus.state === 'error' && status.message === this.#saveStatus.message))
+    ) {
+      return;
+    }
+    this.#saveStatus = status;
+    for (const listener of [...this.#saveStatusListeners]) listener(status);
+  }
+
+  #drainSaveQueue(): void {
+    if (this.#saveInFlight) return;
+    const pending = this.#pendingSave;
+    if (pending === null) {
+      if (this.#lastPersistenceError === undefined && this.#saveStatus.state === 'saving') {
+        this.#setSaveStatus({ state: 'saved' });
+      }
+      return;
+    }
+
+    this.#pendingSave = null;
+    this.#saveInFlight = true;
+    // A newly captured snapshot supersedes its predecessor's write failure,
+    // but does not erase a later serialization failure from this same flush.
+    this.#lastPersistenceError = undefined;
+    let write: Promise<void> | void;
+    try {
+      write = pending.port.set(AQUARIUM_STORAGE_KEY, pending.snapshot);
+    } catch (error) {
+      this.#failSave(error);
+      return;
+    }
+    if (write === undefined) {
+      this.#finishSave();
+      return;
+    }
+    // Handle rejected promises without an unhandled rejection or a poisoned
+    // save chain. Synchronous ports have already completed above.
+    void Promise.resolve(write).then(
+      () => this.#finishSave(),
+      (error: unknown) => this.#failSave(error),
+    );
+  }
+
+  #finishSave(): void {
+    this.#saveInFlight = false;
+    if (this.#pendingSave !== null) {
+      this.#drainSaveQueue();
+      return;
+    }
+    if (this.#lastPersistenceError === undefined) this.#setSaveStatus({ state: 'saved' });
+  }
+
+  #failSave(error: unknown): void {
+    this.#saveInFlight = false;
+    this.#reportPersistenceError(error, 'Aquarium changes could not be saved.');
+    // A newer captured snapshot supersedes a failed write, and the new drain
+    // must remain usable when the storage outage was only transient.
+    if (this.#pendingSave !== null) this.#drainSaveQueue();
+  }
+
+  getSaveStatus(): AquariumSaveStatus {
+    return this.#saveStatus;
+  }
+
+  subscribeSaveStatus(listener: AquariumSaveStatusListener): () => void {
+    if (!this.#disposed) this.#saveStatusListeners.add(listener);
+    return () => {
+      this.#saveStatusListeners.delete(listener);
+    };
   }
 
   acquireWorld(viewportId: symbol, width: number, height: number, settings: AquariumSettings): AquariumWorld {
@@ -184,8 +299,7 @@ export class AquariumStore {
   }
 
   subscribeFeed(listener: AquariumFeedListener): () => void {
-    if (this.#disposed) return () => {};
-    this.#feedListeners.add(listener);
+    if (!this.#disposed) this.#feedListeners.add(listener);
     return () => {
       this.#feedListeners.delete(listener);
     };
@@ -207,6 +321,7 @@ export class AquariumStore {
     this.#world = null;
     this.#viewports.clear();
     this.#feedListeners.clear();
+    this.#saveStatusListeners.clear();
     this.#hydratedFromStorage = false;
     this.#lastStepMs = 0;
     this.#lastSaveMs = 0;

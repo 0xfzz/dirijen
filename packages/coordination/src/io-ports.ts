@@ -6,7 +6,6 @@
  * in-memory fakes without touching the real host filesystem or process table.
  */
 
-import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 export interface CoordinationFsStat {
@@ -73,5 +72,5 @@ export const defaultHostProcess: HostProcessPort = {
   kill: (pid, signal = 0) => {
     process.kill(pid, signal);
   },
-  randomUUID: () => randomUUID(),
+  randomUUID: () => crypto.randomUUID(),
 };

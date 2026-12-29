@@ -54,7 +54,7 @@ single-home-segment override. Prefer this over emitting raw vendor payloads into
 |---|---|
 | Base spec & validation | `BaseSpec`, `validateSpec`, `SpecLimits` (`limits.probe` / `limits.transport`), `DEFAULT_SPEC_LIMITS`, `DEFAULT_PROBE_LIMITS`, `DEFAULT_TRANSPORT_LIMITS`, capability derivation (`capabilitiesFor`, `attentionFor`) |
 | Probe/auth helpers | `probeWith`, `modelsWith`, `loginWith`, `resolveConfigDir`, `resolveHomeDir` (delegates to platform `HOME` → `USERPROFILE` → fallback → host default), `xdgConfigHome`, `xdgDataHome`, `sanitizeAuthLabel` |
-| Data readers & helpers | `get`, `str`, `num`, `obj`, `isRecord`, `uniqueModels`, `permissionModesFrom`, `pageNewestFirst`, command markdown/discovery helpers, text/truncation/quota/env helpers |
+| Data readers & helpers | `get`, `str`, `num`, `obj`, `isRecord`, `uniqueModels`, `permissionModesFrom`, `pageNewestFirst`, `releaseEvictedToolCalls`, command markdown/discovery helpers, text/truncation/quota/env helpers |
 | MCP & integrations | `readJsonConfig`, `stripJsonc`, `normalizeMcpStatus`, `sanitizeMcpTarget`, `mcpStatusesFromRecord`, `createAdapterIntegrationMethods`, target inspection/install helpers |
 | Tool normalization | `normalizeToolEvent`, `normalizeToolEvents`, `classifyTool`, `buildToolActivity`, `extractToolContent`, `readableContentText`, `redactInlineBinary`, `containsInlineMedia`, `toolFileChangesFromInput`, `toolFileChangesFromResult`, `summarizeUnifiedDiff`, `unifiedDiffFor`, `operationForKind`, `subjectFromLocations`, plus `ToolNormalizerSpec` / `ClassifiedTool` / `ToolPayloadFormat` types and default format data (`DEFAULT_TOOL_FORMATS`, field key tables) |
 | Transports | `startJsonRpcStdioTransport` (shared pending registry + spawned stdio process/PWD env sync), `spawnStdioProcess`, `startLineReader`, `captureProcess` (shared probe/CLI capture), `createCoreCliRunner` (with optional timeout/capture/kill-grace/line-cleanup options), `createEventQueue`, `readLfLines` |
@@ -63,7 +63,10 @@ Spec-level `limits` let wrappers tune probe/auth/model/login timeouts and charac
 transport kill grace, JSON-RPC graceful-exit wait, CLI runner timeout/cap, and line-reader
 cleanup timeout without module edits; omitted fields preserve the defaults above and explicit
 per-spec fields (`ProbeAuthSpec.timeoutMs`, `ModelListSpec.timeoutMs`, `LoginSpec.timeoutMs`,
-etc.) take precedence.
+etc.) take precedence. Version probes default to 5s; an explicit `versionTimeoutMs: 0` keeps
+the unbounded opt-out.
+
+For streamed native transcripts, `pageNewestFirst(cursor, limit)` returns a bounded newest-page accumulator (default 40, maximum 200). Each `add()` reports released messages as well as admission. Pass those released messages and the adapter's own identity-checked block registry to `releaseEvictedToolCalls` when pruning tool pairing; do not delete a same-ID replacement merely because an older message left the window.
 
 ## Boundaries
 

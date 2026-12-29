@@ -50,6 +50,8 @@ export interface CreateDirijenMcpServerOptions {
   readonly skillContext?: SkillRenderContext;
   readonly closeInjectedRuntime?: boolean;
   readonly maxOutputBytes?: number;
+  /** Maximum UTF-8 bytes accepted in one JSON-RPC frame. Default 1 MiB. */
+  readonly maxFrameBytes?: number;
   readonly serverName?: string;
   readonly agentOptions?: DirijenMcpAgentOptions;
 }
@@ -57,6 +59,10 @@ export interface CreateDirijenMcpServerOptions {
 export interface RunDirijenMcpServerOptions extends CreateDirijenMcpServerOptions {
   readonly streams?: StdioStreams;
   readonly signal?: AbortSignal;
+  /** Maximum concurrently executing stdio requests. Default 8. */
+  readonly maxConcurrentRequests?: number;
+  /** Maximum stdio requests queued behind active execution. Default 32. */
+  readonly maxPendingRequests?: number;
   /** stderr sink for the fail-closed gate notice (defaults to process.stderr). */
   readonly stderr?: (text: string) => void;
 }
@@ -69,6 +75,7 @@ export function createDirijenMcpServer(options: CreateDirijenMcpServerOptions = 
     return createMcpServer({
       ...(options.serverName !== undefined ? { serverName: options.serverName } : {}),
       ...(options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
+      ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}),
       tools: [],
     });
   }
@@ -106,6 +113,7 @@ export function createDirijenMcpServer(options: CreateDirijenMcpServerOptions = 
   return createMcpServer({
     ...(options.serverName !== undefined ? { serverName: options.serverName } : {}),
     ...(options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
+    ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}),
     tools: registered,
     skills,
     onClose: async () => {
@@ -128,6 +136,11 @@ export async function runDirijenMcpServer(options: RunDirijenMcpServerOptions = 
     await runMcpStdio(server, {
       ...(options.streams !== undefined ? { streams: options.streams } : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}),
+      ...(options.maxConcurrentRequests !== undefined
+        ? { maxConcurrentRequests: options.maxConcurrentRequests }
+        : {}),
+      ...(options.maxPendingRequests !== undefined ? { maxPendingRequests: options.maxPendingRequests } : {}),
     });
     return 0;
   } finally {
@@ -178,8 +191,12 @@ export {
 } from './recall.ts';
 export {
   createMcpServer,
+  DEFAULT_MCP_MAX_CONCURRENT_REQUESTS,
+  DEFAULT_MCP_MAX_FRAME_BYTES,
+  DEFAULT_MCP_MAX_PENDING_REQUESTS,
   type McpServer,
   type RegisteredMcpTool,
+  type RunStdioOptions,
   runMcpStdio,
   type StdioStreams,
 } from './server.ts';

@@ -239,9 +239,7 @@ export function probeWith(ctx: AdapterCtx, probe: ProbeSpec, auth: AuthSpec, lim
     if (probe.version) {
       const text = await readStdout(ctx, binary, probe.version.args, env, {
         cap: Math.max(1, Math.floor(limits?.probe?.versionMaxChars ?? DEFAULT_PROBE_LIMITS.versionMaxChars)),
-        ...(limits?.probe?.versionTimeoutMs !== undefined
-          ? { timeoutMs: resolveTimeoutMs(limits.probe.versionTimeoutMs, 0) }
-          : {}),
+        timeoutMs: resolveTimeoutMs(limits?.probe?.versionTimeoutMs, DEFAULT_PROBE_LIMITS.versionTimeoutMs),
       });
       const match = probe.version.regex.exec(text);
       version = match?.[1] ?? match?.[0] ?? 'unknown';

@@ -6,6 +6,7 @@ import { pageNewestFirst } from '@dirijen/harness-kit';
 import type { AdapterCtx, NativeHistoryPage, NativeHistoryRequest } from '@dirijen/protocol/adapter';
 import { connect } from './app-server-session.ts';
 import { messagesFromCodexThread } from './codex-history-pure.ts';
+import { codexDescriptor } from './descriptor.ts';
 
 export { messagesFromCodexThread } from './codex-history-pure.ts';
 
@@ -13,15 +14,20 @@ export { messagesFromCodexThread } from './codex-history-pure.ts';
 export async function readCodexHistory(
   ctx: AdapterCtx,
   argv: string[],
-  opts: NativeHistoryRequest,
+  opts: NativeHistoryRequest & { requestTimeoutMs?: number },
 ): Promise<NativeHistoryPage> {
   if (!opts.nativeId.trim()) return { messages: [] };
-  const rpc = await connect(ctx, argv, opts.cwd, opts.env);
+  const requestTimeoutMs = opts.requestTimeoutMs ?? codexDescriptor.timeouts.nativeHistoryMs;
+  const rpc = await connect(ctx, argv, opts.cwd, opts.env, { requestTimeoutMs });
   try {
-    const result = await rpc.request<{ thread?: unknown }>('thread/read', {
-      threadId: opts.nativeId,
-      includeTurns: true,
-    });
+    const result = await rpc.request<{ thread?: unknown }>(
+      'thread/read',
+      {
+        threadId: opts.nativeId,
+        includeTurns: true,
+      },
+      { timeoutMs: requestTimeoutMs },
+    );
     return pageNewestFirst(messagesFromCodexThread(result.thread, opts.nativeId), opts.cursor, opts.limit);
   } finally {
     await rpc.close();

@@ -5,6 +5,7 @@ import { errorMessage, isRecord } from '@dirijen/protocol';
 import { isDescendant } from '../authority-descendant.ts';
 import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog-tiers.ts';
 import { COORD_ASK_EVENT_TYPES, DEFAULT_EVENT_TYPE_REGISTRY } from '../events.ts';
+import { COORDINATION_PORT_VERSION } from '../port/contract.ts';
 import { type CatalogMatchInput, CoordError, isCatalogAuthor, type ParticipantId } from '../types.ts';
 import { parseCostTierValue } from '../validation.ts';
 import {
@@ -164,6 +165,13 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
           ? stateRaw
           : 'completed';
       return ctx.service.runs.close(id, state);
+    },
+  },
+
+  'coord.hello': {
+    scope: null,
+    async handle(_params, _claims, ctx) {
+      return { portVersion: COORDINATION_PORT_VERSION, methods: ctx.service.methods.names() };
     },
   },
 

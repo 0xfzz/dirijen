@@ -10,6 +10,7 @@ import type {
   CoordRun,
   CoordRunState,
   CoordStateEntry,
+  DeliveryState,
   EventReadResult,
   MessageId,
   MessageKind,
@@ -72,6 +73,27 @@ export interface CoordStore {
   markMessagesDelivered(ids: readonly MessageId[], recipient: Address): number;
   answerQuestion(messageId: MessageId, answer: string, resolvedAt: number): boolean;
   expireQuestion(messageId: MessageId, resolvedAt: number): boolean;
+  /** Start (or update) delivery tracking for a message; a no-op for unknown ids. */
+  setMessageDelivery(
+    id: MessageId,
+    patch: {
+      readonly state: DeliveryState;
+      readonly attempts?: number;
+      readonly nextAttemptAt?: number | null;
+      readonly deliveredAt?: number | null;
+    },
+  ): boolean;
+  /** Tracked messages in any of `states`, oldest first; `dueAt` hides ones backing off. */
+  listDeliveries(filter: {
+    readonly states: readonly DeliveryState[];
+    readonly to?: Address;
+    readonly dueAt?: number;
+    readonly limit?: number;
+  }): CoordMessage[];
+  /** Mark tracked messages delivered; returns how many changed. */
+  markDeliveryDelivered(ids: readonly MessageId[], deliveredAt: number): number;
+  /** Boot recovery: a `sending` row was in flight when the host stopped, so make it pending again. */
+  resetSendingDeliveries(): number;
 
   appendEvent(input: {
     readonly type: string;

@@ -5,6 +5,12 @@
  */
 import type { Address, MessageId, MessageKind, MessageStatus, ParticipantId } from './primitives.ts';
 
+/**
+ * Where a message is on its way into the recipient's session.
+ * Absent means the message is inbox-only and is never woken.
+ */
+export type DeliveryState = 'pending' | 'sending' | 'delivered' | 'undeliverable';
+
 export interface CoordMessage {
   readonly id: MessageId;
   readonly seq: number;
@@ -21,6 +27,11 @@ export interface CoordMessage {
   readonly meta?: Readonly<Record<string, unknown>>;
   readonly createdAt: number;
   readonly resolvedAt: number | null;
+  /** Delivery tracking for woken messages; see {@link DeliveryState}. */
+  readonly deliveryState?: DeliveryState;
+  readonly deliveryAttempts?: number;
+  readonly nextAttemptAt?: number | null;
+  readonly deliveredAt?: number | null;
 }
 
 export interface CoordEvent {
@@ -43,6 +54,8 @@ export interface SendMessageInput {
   readonly options?: readonly string[];
   readonly meta?: Readonly<Record<string, unknown>>;
   readonly idempotencyKey?: string;
+  /** `false` keeps the message inbox-only: it is stored but never wakes the recipient. */
+  readonly wake?: boolean;
 }
 
 export interface ReplyInput {
@@ -71,6 +84,8 @@ export interface WaitForMessageInput {
   readonly kind?: readonly MessageKind[];
   readonly threadId?: string;
   readonly replyToId?: MessageId;
+  /** Only messages in these statuses; omitted matches every status. */
+  readonly status?: readonly MessageStatus[];
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }

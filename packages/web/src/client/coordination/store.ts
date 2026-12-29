@@ -230,6 +230,8 @@ export class CoordinationRunStore {
   #refreshTimer: ReturnType<typeof setTimeout> | null = null;
   #refreshInFlight: Promise<void> | null = null;
   #refreshQueued = false;
+  #refreshGeneration = 0;
+  #activeRefreshes = 0;
   #disposed = false;
 
   constructor(options: CoordinationRunStoreOptions) {
@@ -275,35 +277,36 @@ export class CoordinationRunStore {
   async load(): Promise<void> {
     if (this.#disposed) return;
     this.#setState({ ...this.#state, loading: !this.#state.hasLoaded, error: null });
-    try {
-      const snapshot = await this.#fetchSnapshot();
-      if (this.#disposed) return;
-      this.#setState(applyCoordinationRunSnapshot(this.#state, snapshot));
-    } catch (error) {
-      if (this.#disposed) return;
-      this.#setState({
-        ...this.#state,
-        loading: false,
-        refreshing: false,
-        error: describeError(error),
-      });
-    }
+    await this.refreshNow();
   }
 
   async refreshNow(): Promise<void> {
     if (this.#disposed) return;
+    this.#refreshGeneration += 1;
+    this.#refreshQueued = true;
+    await this.#runCoalescedRefresh();
+  }
+
+  async #performRefresh(generation: number): Promise<void> {
+    this.#activeRefreshes += 1;
     this.#setState({ ...this.#state, refreshing: true });
     try {
       const snapshot = await this.#fetchSnapshot();
-      if (this.#disposed) return;
-      this.#setState(applyCoordinationRunSnapshot(this.#state, snapshot));
+      if (this.#disposed || generation !== this.#refreshGeneration) return;
+      this.#setState({
+        ...applyCoordinationRunSnapshot(this.#state, snapshot),
+        refreshing: this.#refreshQueued || this.#activeRefreshes > 1,
+      });
     } catch (error) {
-      if (this.#disposed) return;
+      if (this.#disposed || generation !== this.#refreshGeneration) return;
       this.#setState({
         ...this.#state,
-        refreshing: false,
+        loading: false,
+        refreshing: this.#refreshQueued || this.#activeRefreshes > 1,
         error: describeError(error),
       });
+    } finally {
+      this.#activeRefreshes -= 1;
     }
   }
 
@@ -330,32 +333,41 @@ export class CoordinationRunStore {
     if (this.#disposed) return;
     if (this.#bridge !== undefined) {
       this.#bridge.scheduleDebounced(this.#debounceKey, () => {
-        void this.#runCoalescedRefresh();
+        void this.refreshNow();
       });
       return;
     }
     if (this.#refreshTimer !== null) clearTimeout(this.#refreshTimer);
     this.#refreshTimer = setTimeout(() => {
       this.#refreshTimer = null;
-      void this.#runCoalescedRefresh();
+      void this.refreshNow();
     }, this.#refreshDebounceMs);
   }
 
   async #runCoalescedRefresh(): Promise<void> {
     if (this.#disposed) return;
     if (this.#refreshInFlight !== null) {
-      this.#refreshQueued = true;
+      await this.#refreshInFlight;
       return;
     }
-    this.#refreshInFlight = this.refreshNow();
+    const running = (async (): Promise<void> => {
+      while (!this.#disposed) {
+        while (this.#refreshQueued && !this.#disposed) {
+          this.#refreshQueued = false;
+          // Superseded responses are dropped, not painted before the trailing
+          // read; every caller still awaits the full drain below.
+          await this.#performRefresh(this.#refreshGeneration);
+        }
+        if (this.#disposed) break;
+        this.#setState({ ...this.#state, refreshing: this.#activeRefreshes > 0 });
+        if (!this.#refreshQueued) break;
+      }
+    })();
+    this.#refreshInFlight = running;
     try {
-      await this.#refreshInFlight;
+      await running;
     } finally {
-      this.#refreshInFlight = null;
-    }
-    if (this.#refreshQueued && !this.#disposed) {
-      this.#refreshQueued = false;
-      await this.#runCoalescedRefresh();
+      if (this.#refreshInFlight === running) this.#refreshInFlight = null;
     }
   }
 
@@ -367,7 +379,7 @@ export class CoordinationRunStore {
       clearTimeout(this.#refreshTimer);
       this.#refreshTimer = null;
     }
-    await this.#runCoalescedRefresh();
+    await this.refreshNow();
   }
 
   async replyMessage(

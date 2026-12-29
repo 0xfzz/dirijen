@@ -65,6 +65,8 @@ export interface Bus {
   agentHistory(filter?: EventFilter): DirijenEvent[];
   /** Restore history after a restart. Does not notify subscribers. */
   seed(items: readonly StreamItem[]): void;
+  /** Optional capability: expose the retained boundary without widening the history API. */
+  oldestRetained?(sessionId?: string): StreamItem | undefined;
   lastSeq(): number;
   /** The newest retained `seq` for one session (the `null` bucket = runtime-global items), or 0. */
   lastSeqFor(sessionId: string | null): number;
@@ -280,6 +282,9 @@ export function createBus(opts: BusOptions = {}): Bus {
         if (flat) out.push(flat);
       }
       return out;
+    },
+    oldestRetained(sessionId) {
+      return sessionId === undefined ? log.at(0) : bySession.get(sessionId)?.at(0);
     },
     lastSeq: () => seq,
     lastSeqFor: (sessionId) => bySession.get(sessionId)?.at(-1)?.seq ?? 0,

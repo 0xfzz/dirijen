@@ -53,6 +53,9 @@ export const codexDescriptor = {
     authFile: 'auth.json',
   },
   timeouts: {
+    setupMs: 15_000,
+    nativeHistoryMs: 15_000,
+    readCatalogMs: 15_000,
     reconcileTerminalsMs: 2_000,
     fetchMcpMs: 2_000,
     bootstrapMcpMs: 500,

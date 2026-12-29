@@ -647,7 +647,7 @@ test('user MessageRow renders coordination target chips inside the message bubbl
   assert.ok(bodyStart > targetStart, 'message text should follow the context strip inside the bubble');
 });
 
-test('Wave 4 inspector UI: all 23 core events formatted, StateView, channel inbox, dependsOn & readonly diff preflight render', async () => {
+test('Wave 4 inspector UI: all core coordination events formatted, StateView, channel inbox, dependsOn & readonly diff preflight render', async () => {
   for (const eventType of COORD_CORE_EVENTS) {
     const formatter = coordinationEventFormatterFor(eventType);
     assert.ok(

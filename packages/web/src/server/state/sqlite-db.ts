@@ -87,6 +87,27 @@ const WEB_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_prompt_history_session_created
     ON prompt_history(session_id, created_at DESC, id DESC);
 
+  -- Durable prompt intent and accepted response. Only hashes and stable output
+  -- identifiers are stored; request bodies, transformed text, and auth never
+  -- enter this table. Prepared/in-flight rows are never pruned automatically.
+  CREATE TABLE IF NOT EXISTS prompt_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    client_request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    owner_token TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('prepared', 'in-flight', 'accepted')),
+    created_at INTEGER NOT NULL,
+    in_flight_at INTEGER,
+    accepted_at INTEGER,
+    queued INTEGER,
+    turn_id TEXT,
+    response_state TEXT,
+    UNIQUE(session_id, client_request_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_prompt_requests_accepted
+    ON prompt_requests(state, accepted_at DESC, id DESC);
+
   CREATE TABLE IF NOT EXISTS auth_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     jwt_secret TEXT NOT NULL,

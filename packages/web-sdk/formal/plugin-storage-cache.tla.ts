@@ -408,8 +408,8 @@ export const allowedRemoteFalseSkipsWireHolds = () => {
   if (!localOnlyRan) return true;
   return (
     localOnlyWireDelta === 0 &&
-    localOnlySetSync === 'blocked-val' &&
-    localOnlyLoaded === true &&
+    localOnlySetSync === 'undefined' &&
+    localOnlyLoaded === false &&
     localOnlyDeleteSync === 'undefined'
   );
 };

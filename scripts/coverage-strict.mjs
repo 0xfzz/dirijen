@@ -43,7 +43,7 @@ const DEFAULT_PACKAGES = [
   'web',
 ];
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const packages = [];
   const thresholds = {
     lines: Number(process.env.COVERAGE_LINES ?? 100),
@@ -56,10 +56,15 @@ function parseArgs(argv) {
     else if (arg.startsWith('--branches=')) thresholds.branches = Number(arg.slice('--branches='.length));
     else if (!arg.startsWith('--')) packages.push(arg);
   }
+  for (const [metric, threshold] of Object.entries(thresholds)) {
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+      throw new Error(`Invalid ${metric} coverage threshold: ${threshold}; expected a number from 0 to 100.`);
+    }
+  }
   return { packages: packages.length > 0 ? packages : DEFAULT_PACKAGES, thresholds };
 }
 
-function parseCoverageTable(output) {
+export function parseCoverageTable(output) {
   const rows = [];
   let columns = null;
   for (const line of output.split('\n')) {
@@ -88,8 +93,8 @@ function parseCoverageTable(output) {
   return rows;
 }
 
-function runPackage(name, thresholds) {
-  const dir = join(ROOT, 'packages', name);
+export function runPackage(name, thresholds, { root = ROOT, spawn = spawnSync } = {}) {
+  const dir = join(root, 'packages', name);
   if (!existsSync(join(dir, 'test'))) {
     console.log(`\n== ${name} ==\n  skipped: no test/ directory`);
     return true;
@@ -100,7 +105,7 @@ function runPackage(name, thresholds) {
     .map((entry) => `test/${entry}`);
   const timeoutMs = Number(process.env.COVERAGE_TIMEOUT_MS ?? 900_000);
   const extraFlags = name === 'web' ? ['--timeout', '60000', '--max-concurrency', '4'] : [];
-  const result = spawnSync('bun', ['test', '--coverage', ...extraFlags, ...testFiles], {
+  const result = spawn('bun', ['test', '--coverage', ...extraFlags, ...testFiles], {
     cwd: dir,
     encoding: 'utf8',
     timeout: timeoutMs,
@@ -112,11 +117,21 @@ function runPackage(name, thresholds) {
   const allRow = parseCoverageTable(output).find((row) => row.file === 'All files');
 
   const failures = [];
+  // Passing tests and a telemetry-only report are not evidence of coverage.
+  // Fail closed only for this measured command; the documented no-test-dir
+  // early return above remains a skip rather than an invented coverage claim.
+  if (srcRows.length === 0) {
+    failures.push(`coverage produced no src/** coverage rows for ${name}`);
+  }
   for (const row of srcRows) {
-    if (row.lines !== null && row.lines < thresholds.lines)
+    if (row.lines === null) failures.push(`${row.file}: missing or invalid line coverage`);
+    else if (row.lines < thresholds.lines)
       failures.push(`${row.file}: lines ${row.lines}% < ${thresholds.lines}%`);
-    if (row.funcs !== null && row.funcs < thresholds.funcs)
+    if (row.funcs === null) failures.push(`${row.file}: missing or invalid function coverage`);
+    else if (row.funcs < thresholds.funcs)
       failures.push(`${row.file}: funcs ${row.funcs}% < ${thresholds.funcs}%`);
+    // Bun currently omits the branch column. Keep that documented metric
+    // optional, but never silently emulate it with the unrelated line metric.
     if (row.branches !== null && row.branches < thresholds.branches)
       failures.push(`${row.file}: branches ${row.branches}% < ${thresholds.branches}%`);
   }
@@ -142,13 +157,20 @@ function runPackage(name, thresholds) {
   return failures.length === 0;
 }
 
-const { packages, thresholds } = parseArgs(process.argv.slice(2));
-console.log(
-  `coverage-strict: packages=${packages.join(', ')} lines>=${thresholds.lines} funcs>=${thresholds.funcs} branches>=${thresholds.branches}`,
-);
-let ok = true;
-for (const name of packages) {
-  if (!runPackage(name, thresholds)) ok = false;
+if (import.meta.main) {
+  let ok = true;
+  try {
+    const { packages, thresholds } = parseArgs(process.argv.slice(2));
+    console.log(
+      `coverage-strict: packages=${packages.join(', ')} lines>=${thresholds.lines} funcs>=${thresholds.funcs} branches>=${thresholds.branches}`,
+    );
+    for (const name of packages) {
+      if (!runPackage(name, thresholds)) ok = false;
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    ok = false;
+  }
+  console.log(ok ? '\ncoverage-strict: PASS' : '\ncoverage-strict: FAIL');
+  process.exit(ok ? 0 : 1);
 }
-console.log(ok ? '\ncoverage-strict: PASS' : '\ncoverage-strict: FAIL');
-process.exit(ok ? 0 : 1);

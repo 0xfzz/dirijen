@@ -42,6 +42,11 @@ const handle = await watchPlugin({
 });
 
 process.on('SIGINT', () => {
-  handle.close();
-  process.exit(0);
+  void handle.close().then(
+    () => process.exit(0),
+    (error) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );
 });

@@ -82,6 +82,8 @@ export function createGather(ctx: GatherRuntimeDeps) {
     let redactionCount = 0;
     const remaining = (): number => Math.max(RECALL.minRemainingTokens, maxTokens - totalTokens);
 
+    const redaction = input.config.redact === undefined ? {} : { redact: input.config.redact };
+    const withRedaction = (opts: SessionViewOptions): SessionViewOptions => ({ ...opts, ...redaction });
     const addReference = async (
       target: Session,
       viewOpts: SessionViewOptions,
@@ -90,16 +92,16 @@ export function createGather(ctx: GatherRuntimeDeps) {
     ): Promise<boolean> => {
       if (used.has(target.id)) return false;
       throwIfAborted(signal);
-      let view = await awaitWithSignal(viewFor(target, viewOpts, signal), signal);
+      let view = await awaitWithSignal(viewFor(target, withRedaction(viewOpts), signal), signal);
       throwIfAborted(signal);
       if (view.tokens === 0 && viewOpts.view === 'adaptive') {
         view = await awaitWithSignal(
           viewFor(
             target,
-            {
+            withRedaction({
               view: 'brief',
               ...(viewOpts.maxTokens !== undefined ? { maxTokens: viewOpts.maxTokens } : {}),
-            },
+            }),
             signal,
           ),
           signal,
@@ -111,15 +113,18 @@ export function createGather(ctx: GatherRuntimeDeps) {
       let markdown = view.markdown;
       if (view.tokens > budget) {
         const compiled = await awaitWithSignal(
-          compileFor(target, signal !== undefined ? { signal } : {}),
+          compileFor(target, signal !== undefined ? { ...redaction, signal } : { ...redaction }),
           signal,
         );
         throwIfAborted(signal);
-        const capped = buildSessionView(compiled, {
-          ...viewOpts,
-          view: view.view,
-          maxTokens: budget,
-        });
+        const capped = buildSessionView(
+          compiled,
+          withRedaction({
+            ...viewOpts,
+            view: view.view,
+            maxTokens: budget,
+          }),
+        );
         markdown = capped.markdown;
         view = capped;
       }

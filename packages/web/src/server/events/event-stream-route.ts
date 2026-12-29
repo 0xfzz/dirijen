@@ -306,6 +306,40 @@ export function handleEventStreamRequest(c: Context, deps: EventStreamRouteDeps)
 
     try {
       if (backfill || since !== undefined) {
+        if (since !== undefined) {
+          // Sequence gaps inside a session filtered view are normal because
+          // sequence numbers are global. Read the actual unfiltered retained
+          // boundary instead of mistaking another session's events for loss.
+          const retainedWindow = await raceWithAbort(Promise.resolve(history()), signal);
+          if (aborted || retainedWindow === undefined) {
+            cleanup();
+            return cleanup;
+          }
+          const oldest = retainedWindow[0];
+          if (oldest !== undefined && oldest.seq > since + 1) {
+            const fromSeq = since + 1;
+            const eventId = String(Math.max(0, fromSeq - 1));
+            // Preserve the runtime's existing lag identity: toSeq is the first
+            // retained item and the notice carries the previous cursor. Publish
+            // it directly because normal event deduping intentionally drops
+            // notices whose seq is at/below that cursor.
+            publishFrame(
+              {
+                stream: 'runtime',
+                seq: Math.max(0, fromSeq - 1),
+                at: now(),
+                sessionId: null,
+                event: {
+                  type: 'stream.lagged',
+                  fromSeq,
+                  toSeq: oldest.seq,
+                  missed: oldest.seq - fromSeq,
+                },
+              },
+              eventId,
+            );
+          }
+        }
         const pastEvents = await raceWithAbort(
           Promise.resolve(
             history({

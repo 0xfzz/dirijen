@@ -35,18 +35,66 @@ interface WorkspaceResponse {
   readonly state?: KanbanWorkspaceState;
 }
 
+function mergeWorkspaceSnapshot(current: KanbanWorkspaceState, rawIncoming: unknown): KanbanWorkspaceState {
+  const incoming = normalizeWorkspace(rawIncoming);
+  const globallyStale = incoming.updatedAt < current.updatedAt;
+  if (!globallyStale) {
+    // A fresh whole snapshot can add/delete projects and change global
+    // selection, but an older per-board payload cannot lower a revision.
+    return {
+      ...incoming,
+      projects: incoming.projects.map((next) => {
+        const previous = current.projects.find((entry) => entry.id === next.id);
+        if (
+          previous === undefined ||
+          previous.createdAt !== next.createdAt ||
+          next.board.revision >= previous.board.revision
+        ) {
+          return next;
+        }
+        return { ...next, board: previous.board, updatedAt: Math.max(next.updatedAt, previous.updatedAt) };
+      }),
+    };
+  }
+
+  // A stale snapshot may still carry a newer board committed by an earlier
+  // request. Merge those board advances without reviving deleted projects or
+  // rolling back global selection/metadata.
+  return {
+    ...current,
+    projects: current.projects.map((previous) => {
+      const next = incoming.projects.find(
+        (entry) => entry.id === previous.id && entry.createdAt === previous.createdAt,
+      );
+      if (next === undefined) return previous;
+      if (
+        next.board.revision > previous.board.revision ||
+        (next.board.revision === previous.board.revision && next.updatedAt >= previous.updatedAt)
+      ) {
+        return next;
+      }
+      return previous;
+    }),
+    updatedAt: Math.max(current.updatedAt, incoming.updatedAt),
+  };
+}
+
 function applyResponseWorkspace(
   res: MutationResponse,
   setWorkspace: Dispatch<SetStateAction<KanbanWorkspaceState>>,
 ): void {
   if (res.state !== undefined) {
-    setWorkspace(normalizeWorkspace(res.state));
+    setWorkspace((previous) => mergeWorkspaceSnapshot(previous, res.state));
     return;
   }
   if (res.board === undefined || typeof res.projectId !== 'string') return;
   const projectId = res.projectId;
   const nextBoard = normalizeBoard(res.board);
-  setWorkspace((prev) => replaceProjectBoard(prev, projectId, nextBoard));
+  setWorkspace((prev) => {
+    const current = prev.projects.find((entry) => entry.id === projectId);
+    if (current !== undefined && current.board.revision > nextBoard.revision) return prev;
+    return replaceProjectBoard(prev, projectId, nextBoard);
+  });
 }
 
 function isConflictMessage(message: string): boolean {
@@ -64,7 +112,7 @@ function applyWorkspaceKvEvent(
   const key = data['key'];
   if (key !== PROJECTS_KV_KEY && key !== BOARD_KV_KEY) return;
   if (key === PROJECTS_KV_KEY && data['deleted'] !== true && data['value'] !== undefined) {
-    setWorkspace(normalizeWorkspace(data['value']));
+    setWorkspace((previous) => mergeWorkspaceSnapshot(previous, data['value']));
     setError(null);
     return;
   }
@@ -74,7 +122,7 @@ function applyWorkspaceKvEvent(
 export function useKanbanWorkspace() {
   const sdk = useOptionalPluginSdk();
   const toast = useToast();
-  const [workspace, setWorkspace] = useState<KanbanWorkspaceState>(() => createDefaultWorkspace());
+  const [workspace, setWorkspace] = useState<KanbanWorkspaceState>(() => createDefaultWorkspace(0));
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +146,7 @@ export function useKanbanWorkspace() {
       try {
         const fresh = await api.call<WorkspaceResponse>({ method: 'GET', path: `${API_BASE}/projects` });
         if (mountedRef.current) {
-          setWorkspace(normalizeWorkspace(fresh?.state));
+          setWorkspace((previous) => mergeWorkspaceSnapshot(previous, fresh?.state));
           setError(null);
         }
       } catch (err) {

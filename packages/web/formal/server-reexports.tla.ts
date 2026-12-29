@@ -263,7 +263,7 @@ const evaluate = (id: CaseId): boolean => {
     return result.kind === 'spawn-error' && result.message === 'git could not be started';
   }
   // timeout_disabled_when_nonpositive
-  const clampTimeout = (ms: number): number => (ms > 0 ? ms : 0);
+  const clampTimeout = (ms: number): number => Math.max(ms, 0);
   return clampTimeout(1000) === 1000 && clampTimeout(0) === 0 && clampTimeout(-1) === 0;
 };
 

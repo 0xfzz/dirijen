@@ -30,11 +30,21 @@ interface Comparator {
 }
 
 function parsePrerelease(raw: string): readonly (string | number)[] | null {
-  if (raw === '') return [];
+  if (raw === '') return null;
   if (!/^[0-9A-Za-z.-]+$/.test(raw)) return null;
   const parts = raw.split('.');
   if (parts.some((part) => part === '')) return null;
+  if (parts.some((part) => /^\d+$/.test(part) && !isValidNumericIdentifier(part))) return null;
   return parts.map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+}
+
+function isValidNumericIdentifier(raw: string): boolean {
+  if (!/^\d+$/.test(raw)) return false;
+  if (raw.length > 1 && raw.startsWith('0')) return false;
+  const value = Number(raw);
+  // Range expansion increments components; do not accept values that cannot be
+  // incremented and compared without losing integer precision.
+  return Number.isSafeInteger(value) && value < Number.MAX_SAFE_INTEGER;
 }
 
 function parsePartial(input: string): PartialVersion | null {
@@ -42,7 +52,11 @@ function parsePartial(input: string): PartialVersion | null {
   if (trimmed === '' || trimmed === '*' || trimmed === 'x' || trimmed === 'X') {
     return { major: null, minor: null, patch: null, prerelease: [] };
   }
-  const withoutBuild = trimmed.split('+')[0] ?? '';
+  const buildParts = trimmed.split('+');
+  if (buildParts.length > 2) return null;
+  const build = buildParts[1];
+  if (build !== undefined && !/^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/.test(build)) return null;
+  const withoutBuild = buildParts[0] ?? '';
   const dash = withoutBuild.indexOf('-');
   const core = dash >= 0 ? withoutBuild.slice(0, dash) : withoutBuild;
   const prerelease = dash >= 0 ? parsePrerelease(withoutBuild.slice(dash + 1)) : [];
@@ -52,15 +66,16 @@ function parsePartial(input: string): PartialVersion | null {
   const numbers: Array<number | null> = [];
   for (const part of parts) {
     if (part === '*' || part === 'x' || part === 'X') numbers.push(null);
-    else if (/^\d+$/.test(part)) numbers.push(Number(part));
+    else if (isValidNumericIdentifier(part)) numbers.push(Number(part));
     else return null;
   }
   while (numbers.length < 3) numbers.push(null);
   let sawWildcard = false;
   for (const value of numbers) {
     if (value === null) sawWildcard = true;
-    else if (sawWildcard) return null;
+    else if (sawWildcard || !isValidNumericIdentifier(String(value))) return null;
   }
+  if (dash >= 0 && numbers.some((value) => value === null)) return null;
   return {
     major: numbers[0] ?? null,
     minor: numbers[1] ?? null,
@@ -224,11 +239,28 @@ function matchesComparator(version: SemVer, comparator: Comparator): boolean {
   }
 }
 
+function matchesComparatorSet(version: SemVer, comparators: readonly Comparator[]): boolean {
+  if (!comparators.every((comparator) => matchesComparator(version, comparator))) return false;
+  if (version.prerelease.length === 0) return true;
+  // A prerelease is accepted only by a comparator set that explicitly opts into
+  // its exact major/minor/patch tuple. This is the npm SemVer inclusion rule.
+  return comparators.some(
+    (comparator) =>
+      comparator.version.prerelease.length > 0 &&
+      comparator.version.major === version.major &&
+      comparator.version.minor === version.minor &&
+      comparator.version.patch === version.patch,
+  );
+}
+
 /**
  * Evaluate `range` against a full numeric `version`. Returns `null` for an
  * invalid version or range so callers can preserve permissive behavior.
  */
 export function satisfiesSemverRange(version: string, range: string): boolean | null {
+  if (/[\r\n\u2028\u2029]/.test(version) || /[\r\n\u2028\u2029]/.test(range)) return null;
+  const versionCore = version.trim().replace(/^v/i, '').split('+')[0]?.split('-')[0] ?? '';
+  if (versionCore.split('.').length !== 3) return null;
   const parsedVersion = parsePartial(version);
   if (
     parsedVersion === null ||
@@ -240,11 +272,12 @@ export function satisfiesSemverRange(version: string, range: string): boolean | 
   }
   const versionValue = toFull(parsedVersion);
   const parts = range.split('||');
+  if (parts.some((part) => part.trim() === '')) return null;
   const parsedSets: Comparator[][] = [];
   for (const part of parts) {
     const parsed = parseComparatorSet(part);
-    if (parsed === null) return null;
+    if (parsed === null || (parsed.length === 0 && !/^(?:\*|x|X)$/.test(part.trim()))) return null;
     parsedSets.push(parsed);
   }
-  return parsedSets.some((set) => set.every((comparator) => matchesComparator(versionValue, comparator)));
+  return parsedSets.some((set) => matchesComparatorSet(versionValue, set));
 }

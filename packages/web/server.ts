@@ -43,9 +43,14 @@ import { createDefaultHttpServerAdapter } from './src/server/http-server.ts';
 import { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { createNodeModuleResolver } from './src/server/module-resolver.ts';
+import { closeOwnedResources, type OwnedCloseStep } from './src/server/owned-close.ts';
 import { defaultPluginSources } from './src/server/plugins/discovery.ts';
 import { type HostResourceOptions, resolveHostResources } from './src/server/plugins/host-resources.ts';
 import { createPluginManager, type PluginManager } from './src/server/plugins/manager.ts';
+import {
+  createPromptRequestCoordinator,
+  createSqlitePromptRequestStore,
+} from './src/server/prompt-requests.ts';
 import { createCoordinationRoutesModule } from './src/server/routes/coordination.ts';
 import { createNativeSearchCache } from './src/server/routes/native-session-search.ts';
 import { createPluginRoutesModule } from './src/server/routes/plugins.ts';
@@ -155,6 +160,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       opts.integrations ?? createIntegrationRegistry({ hostResources: hostResourceOptions, env, fs, now });
     const metadataCache = opts.metadataCache ?? new MetadataCache({ now });
     const nativeSearchCache = opts.nativeSearchCache ?? createNativeSearchCache(undefined, { now });
+    const promptRequests = createPromptRequestCoordinator(createSqlitePromptRequestStore(webDb.db), { now });
     const gitReader = opts.git ?? createGitPanelReader({ fs, now });
     const moduleResolver = opts.moduleResolver ?? createNodeModuleResolver();
     const startedAt = now();
@@ -398,6 +404,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       git: gitReader,
       metadataCache,
       nativeSearchCache,
+      promptRequests,
       now,
       onSessionTeardown: (sessionId) => {
         mcpBridge?.revokeSession(sessionId);
@@ -503,21 +510,22 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
 
     let closing: Promise<void> | null = null;
     const close = (): Promise<void> => {
-      closing ??= (async () => {
-        detachLogTap();
-        unsubscribeCoordJournal?.();
-        await mcpBridge?.close();
-        await coordHost?.close();
-        await coordService?.close();
-        await wire.dispose();
-        await pluginManager?.manager.shutdown();
-        await harnessManager?.dispose();
-        await serverHandle.close();
-        await dirijen?.close();
-        await clientState?.close();
-        await auth?.close();
-        await webDb?.close();
-      })();
+      closing ??= closeOwnedResources([
+        { name: 'log tap', close: () => detachLogTap() },
+        { name: 'coordination journal', close: () => unsubscribeCoordJournal?.() },
+        // Refuse new work before underlying session/plugin/database owners drain.
+        { name: 'HTTP transport', close: () => serverHandle.close() },
+        { name: 'MCP bridge', close: () => mcpBridge?.close() },
+        { name: 'coordination host', close: () => coordHost?.close() },
+        { name: 'coordination service', close: () => coordService?.close() },
+        { name: 'wire', close: () => wire.dispose() },
+        { name: 'plugins', close: () => pluginManager?.manager.shutdown() },
+        { name: 'harnesses', close: () => harnessManager?.dispose() },
+        { name: 'runtime', close: () => dirijen?.close() },
+        { name: 'client state', close: () => clientState?.close() },
+        { name: 'auth', close: () => auth?.close() },
+        { name: 'database', close: () => webDb?.close() },
+      ] satisfies OwnedCloseStep[]);
       return closing;
     };
 
@@ -532,19 +540,24 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       close,
     };
   } catch (error) {
-    detachLogTap();
-    unsubscribeCoordJournal?.();
-    await mcpBridge?.close().catch(() => undefined);
-    await coordHost?.close().catch(() => {});
-    await coordService?.close().catch(() => {});
-    await activeWire?.dispose().catch(() => undefined);
-    await pluginManager?.manager.shutdown().catch(() => {});
-    await harnessManager?.dispose().catch(() => undefined);
-    await activeServerHandle?.close().catch(() => undefined);
-    await dirijen?.close().catch(() => {});
-    await clientState?.close().catch(() => {});
-    await auth?.close().catch(() => {});
-    await webDb?.close().catch(() => {});
+    await closeOwnedResources(
+      [
+        { name: 'log tap', close: () => detachLogTap() },
+        { name: 'coordination journal', close: () => unsubscribeCoordJournal?.() },
+        { name: 'HTTP transport', close: () => activeServerHandle?.close() },
+        { name: 'MCP bridge', close: () => mcpBridge?.close() },
+        { name: 'coordination host', close: () => coordHost?.close() },
+        { name: 'coordination service', close: () => coordService?.close() },
+        { name: 'wire', close: () => activeWire?.dispose() },
+        { name: 'plugins', close: () => pluginManager?.manager.shutdown() },
+        { name: 'harnesses', close: () => harnessManager?.dispose() },
+        { name: 'runtime', close: () => dirijen?.close() },
+        { name: 'client state', close: () => clientState?.close() },
+        { name: 'auth', close: () => auth?.close() },
+        { name: 'database', close: () => webDb?.close() },
+      ],
+      { firstError: error, label: 'server startup cleanup' },
+    );
     throw error;
   }
 }

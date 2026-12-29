@@ -126,12 +126,7 @@ export function satisfiesApiVersion(range: string | undefined, version: string |
   const trimmedRange = range.trim();
   const trimmedVersion = version.trim();
   if (!trimmedRange || trimmedRange === '*' || !trimmedVersion) return true;
-  const target = /^(\d+)\.(\d+)\.(\d+)/.exec(trimmedVersion);
-  if (!target) return true;
-  const result = satisfiesSemverRange(
-    `${target[1] ?? '0'}.${target[2] ?? '0'}.${target[3] ?? '0'}`,
-    trimmedRange,
-  );
+  const result = satisfiesSemverRange(trimmedVersion, trimmedRange);
   // Preserve permissive behavior for ranges the parser cannot understand.
   return result === null ? true : result;
 }

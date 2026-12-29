@@ -3,6 +3,9 @@ node_modules/
 
 # Build and test output
 dist/
+
+# This fixture is a canonical test asset, not transient build output.
+!packages/web/test/fixtures/agent-tools-device-plugin/dist/
 build/
 coverage/
 *.tsbuildinfo

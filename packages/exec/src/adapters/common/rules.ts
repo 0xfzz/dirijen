@@ -270,10 +270,11 @@ export function compileRules(
 
       const event: Record<string, unknown> = { type: rule.event };
       for (const [field, read] of Object.entries(rule.set ?? {})) {
+        if (!isSafeMappedFieldName(field)) continue;
         const value = read(payload);
         if (value === undefined) continue;
         if (field.includes('.')) assignNested(event, field, value);
-        else event[field] = value;
+        else defineMappedValue(event, field, value);
       }
 
       if (event['type'] === 'session.started') {
@@ -300,18 +301,33 @@ export function compileRules(
   };
 }
 
+const unsafeMappingSegments: ReadonlySet<string> = new Set(['__proto__', 'prototype', 'constructor']);
+
+/** Reject only path segments that address inherited object machinery. */
+function isSafeMappedFieldName(field: string): boolean {
+  return field.split('.').every((part) => !unsafeMappingSegments.has(part));
+}
+
+function defineMappedValue(target: Record<string, unknown>, field: string, value: unknown): void {
+  // defineProperty avoids the legacy __proto__ setter; validity was checked on
+  // the complete path before any adapter-supplied field reader was evaluated.
+  Object.defineProperty(target, field, { value, enumerable: true, configurable: true, writable: true });
+}
+
 /** `usage.inputTokens` -> `{ usage: { inputTokens } }`, sharing prefixes. */
 function assignNested(target: Record<string, unknown>, field: string, value: unknown): void {
+  if (!isSafeMappedFieldName(field)) return;
   const parts = field.split('.');
   let cursor = target;
   for (const part of parts.slice(0, -1)) {
-    const next = cursor[part];
+    const next = Object.hasOwn(cursor, part) ? cursor[part] : undefined;
     if (isRecord(next)) cursor = next;
     else {
       const created: Record<string, unknown> = {};
-      cursor[part] = created;
+      defineMappedValue(cursor, part, created);
       cursor = created;
     }
   }
-  cursor[parts[parts.length - 1] as string] = value;
+  const last = parts[parts.length - 1];
+  if (last !== undefined) defineMappedValue(cursor, last, value);
 }

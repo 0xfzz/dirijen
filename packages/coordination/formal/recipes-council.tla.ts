@@ -1,9 +1,12 @@
 /**
- * DIRECT — exercises `runCouncil` from the recipe public barrel
- * `packages/coordination/src/recipes/index.ts` (implementation in
- * `packages/coordination/src/recipes/council.ts`) with in-memory fake ports.
- * The barrel is loaded directly and its exports are exercised, covering both
- * `recipes/index.ts` and `recipes/council.ts`.
+ * DIRECT — exercises the production `runCouncil` in
+ * `packages/coordination/src/recipes/council.ts`, re-exported unchanged by
+ * `packages/coordination/src/recipes/index.ts`, with in-memory fake ports.
+ *
+ * The direct implementation is imported because the full public barrel eagerly
+ * loads unrelated recipe host dependencies, including native platform context.
+ * Those public-barrel host dependencies are outside this model's scope; this is
+ * not a claim that every other recipe entrypoint is loadable in TLA-ts.
  *
  * State: `caseId` selects one council scenario; `caseHolds` records the
  * evaluated result of the real recipe.
@@ -28,7 +31,7 @@
  * message propagation, real channel mailbox contents.
  * @covers packages/coordination/src/recipes/council.ts packages/coordination/src/recipes/index.ts
  */
-import * as recipes from '../src/recipes/index.ts';
+import * as recipes from '../src/recipes/council.ts';
 import type { RecipePorts } from '../src/recipes/types.ts';
 
 // Pin the host clock so thread/deadline timestamps are deterministic in TLC.
@@ -453,9 +456,3 @@ export const checkCouncilCase = async (id: CaseId) => {
 };
 
 export const councilCasesHold = () => caseId === 'none' || caseHolds;
-
-export const recipeIndexExportsRecipeSurface = () =>
-  typeof recipes.runCouncil === 'function' &&
-  typeof recipes.runMapReduce === 'function' &&
-  typeof recipes.runPairReview === 'function' &&
-  typeof recipes.runWorkflow === 'function';

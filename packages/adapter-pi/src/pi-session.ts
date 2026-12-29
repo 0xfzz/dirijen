@@ -23,6 +23,7 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
+import { PI_DESCRIPTOR } from './descriptor.ts';
 import { preparePiPromptAttachments } from './pi-attachments.ts';
 import { createPiEventRouter } from './pi-event-channel.ts';
 import {
@@ -39,11 +40,21 @@ import { createPiTurnState } from './pi-turn-state.ts';
 import { uiNoticeEvents, uiRequestDraft, uiResponseFor } from './pi-ui.ts';
 import { startPiRpc } from './rpc.ts';
 
+export interface OpenPiSessionOptions {
+  /** Bound setup requests; turn and compaction calls keep their own lifecycles. */
+  setupRequestMs?: number;
+}
+
 export async function openPiSession(
   ctx: AdapterCtx,
   baseArgv: readonly string[],
   launch: SessionLaunch,
+  opts: OpenPiSessionOptions = {},
 ): Promise<AgentSession> {
+  const requested = opts.setupRequestMs ?? PI_DESCRIPTOR.timeouts.setupRequestMs;
+  const setupRequestMs = Number.isFinite(requested)
+    ? Math.max(1, Math.floor(requested))
+    : PI_DESCRIPTOR.timeouts.setupRequestMs;
   const argv = buildLaunchArgv(baseArgv, launch);
   const sessionMcp = piSessionMcpEntries(launch.mcpServers);
   const env =
@@ -70,12 +81,14 @@ export async function openPiSession(
   let levelsData: Record<string, unknown> = {};
   let commandsData: Record<string, unknown> = {};
   try {
-    const rawState = await rpc.request('get_state');
+    const rawState = await rpc.request('get_state', undefined, { timeoutMs: setupRequestMs });
     stateData = isRecord(rawState) ? rawState : {};
     const [rawModels, rawLevels, rawCommands] = await Promise.all([
-      rpc.request('get_available_models').catch(() => ({})),
-      rpc.request('get_available_thinking_levels').catch(() => ({})),
-      rpc.request('get_commands').catch(() => ({})),
+      rpc.request('get_available_models', undefined, { timeoutMs: setupRequestMs }).catch(() => ({})),
+      rpc
+        .request('get_available_thinking_levels', undefined, { timeoutMs: setupRequestMs })
+        .catch(() => ({})),
+      rpc.request('get_commands', undefined, { timeoutMs: setupRequestMs }).catch(() => ({})),
     ]);
     // The optional catalog requests degrade to `{}` on failure, so a process
     // exit during them would otherwise be swallowed and return a dead handle.

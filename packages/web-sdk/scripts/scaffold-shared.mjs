@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /** Parse `name words --dir <path>` (also accepts `--dir=<path>`). */
@@ -37,15 +37,18 @@ export function displayNameFor(rawName, fallback) {
   return source.replace(/[-_]+/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-/** Write a scaffold file only when absent; returns true when it was created. */
+/** Write a scaffold file atomically only when absent; returns true when it was created. */
 export async function writeFileIfAbsent(path, contents) {
   await mkdir(dirname(path), { recursive: true });
   try {
-    await readFile(path);
-    return false;
-  } catch {
-    await writeFile(path, contents);
+    await writeFile(path, contents, { flag: 'wx' });
     return true;
+  } catch (error) {
+    // EEXIST includes files, directories, and symlinks (including dangling
+    // ones). They all already own the target name; I/O/permission errors from
+    // actual creation must remain visible rather than looking like absence.
+    if (error?.code === 'EEXIST') return false;
+    throw error;
   }
 }
 

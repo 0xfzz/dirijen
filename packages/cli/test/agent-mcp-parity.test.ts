@@ -37,7 +37,7 @@ function allCliBindings(): readonly (CliBinding & { readonly source: string })[]
   return bindings;
 }
 
-test('catalog covers every live broker method exactly once (ping is internal)', () => {
+test('catalog covers every live broker method exactly once (liveness and port handshake are internal)', () => {
   const liveMethods = Object.keys(COORD_METHODS).sort();
   const mapped = [...BROKER_METHODS].sort();
   assert.equal(new Set(mapped).size, mapped.length, 'mapped methods must be unique');

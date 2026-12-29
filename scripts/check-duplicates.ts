@@ -272,6 +272,26 @@ function runSelfTest(): void {
     'string/comment content does not trigger',
   );
 
+  const loopBindingFixtures = {
+    'packages/demo-k/src/for-loop.ts': [
+      'for (const entry of entries) {',
+      '  await read(entry);',
+      '}',
+      'const record = async () => { return await Promise.resolve({ id: 1, complete: true }); };',
+    ].join('\n'),
+    'packages/demo-l/src/for-await-loop.ts': [
+      'for await (const entry of entries) {',
+      '  await read(entry);',
+      '}',
+      'const record = async () => { return await Promise.resolve({ id: 1, complete: true }); };',
+    ].join('\n'),
+  };
+  const loopClusters = analyzeDuplicateFiles(loopBindingFixtures);
+  assertSelfTest(
+    !loopClusters.some((cluster) => cluster.kind === 'helper-body'),
+    'for and for-await const bindings are not helper declarations',
+  );
+
   const baseline = baselineFromClusters(clusters);
   assertSelfTest(compareWithBaseline(clusters, baseline).failures.length === 0, 'at-baseline fixture passes');
   const roundTrip = loadBaselineData(JSON.parse(serializeBaseline(clusters)));

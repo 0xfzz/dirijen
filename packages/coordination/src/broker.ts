@@ -23,6 +23,8 @@ export {
   type CoordServer,
   type CoordServerOptions,
   createCoordServer,
+  DEFAULT_MAX_CONCURRENT_PER_SOCKET,
+  DEFAULT_MAX_PENDING_PER_SOCKET,
 } from './broker/server.ts';
 export {
   type CoordMethodContext,

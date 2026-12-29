@@ -63,6 +63,11 @@ function makeWorld(opts: {
   const fs: FileSystem = {
     ...base,
     stat: async (path: string) => statOf(path),
+    realpath: async (path: string) => {
+      statOf(path);
+      return path;
+    },
+    lstat: async (path: string) => statOf(path),
     readdir: (async (path: string, options?: { readonly withFileTypes?: boolean }) => {
       const found = listing(path);
       return options?.withFileTypes === true ? found : found.map((entry) => entry.name);

@@ -62,9 +62,13 @@ async function listThreads(
 ): Promise<NativeSessionInfo[]> {
   const rpc = await connect(ctx, argv, cwd, env);
   try {
-    const page = await rpc.request<{ data?: unknown[] }>('thread/list', {
-      limit: codexDescriptor.limits.threadListLimit,
-    });
+    const page = await rpc.request<{ data?: unknown[] }>(
+      'thread/list',
+      {
+        limit: codexDescriptor.limits.threadListLimit,
+      },
+      { timeoutMs: codexDescriptor.timeouts.readCatalogMs },
+    );
     return threadsFromThreadList(page, cwd);
   } finally {
     await rpc.close();
@@ -83,7 +87,11 @@ async function readQuota(
 ): Promise<QuotaWindow[]> {
   const rpc = await connect(ctx, argv, undefined, env);
   try {
-    const page = await rpc.request<{ rateLimits?: unknown }>('account/rateLimits/read', {});
+    const page = await rpc.request<{ rateLimits?: unknown }>(
+      'account/rateLimits/read',
+      {},
+      { timeoutMs: codexDescriptor.timeouts.readCatalogMs },
+    );
     return quotaWindowsFromSnapshot(page.rateLimits);
   } finally {
     await rpc.close();
@@ -93,7 +101,13 @@ async function readQuota(
 async function listModels(ctx: AdapterCtx, argv: string[], env?: Record<string, string>): Promise<Model[]> {
   const rpc = await connect(ctx, argv, undefined, env);
   try {
-    const page = await rpc.request<{ data?: unknown[] }>('model/list', {});
+    const page = await rpc.request<{ data?: unknown[] }>(
+      'model/list',
+      {},
+      {
+        timeoutMs: codexDescriptor.timeouts.readCatalogMs,
+      },
+    );
     return modelsFromModelList(page);
   } finally {
     await rpc.close();

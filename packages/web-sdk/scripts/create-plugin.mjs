@@ -1,5 +1,5 @@
-import { readdir, readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_VERSION } from '@dirijen/platform/config';
 import { DEFAULT_PLUGIN_API_RANGE } from '../src/contracts/version.ts';
@@ -17,8 +17,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..', '..');
 const TEMPLATE = resolve(HERE, '..', 'template');
 
-async function readWorkspacePackage(relativePath) {
-  const result = await readPackageJsonResult(resolve(REPO_ROOT, relativePath));
+async function readWorkspacePackage(repoRoot, relativePath) {
+  const result = await readPackageJsonResult(resolve(repoRoot, relativePath));
   if (result.pkg === null) throw new Error(`cannot read package manifest at ${relativePath}/package.json`);
   return result.pkg;
 }
@@ -40,47 +40,93 @@ async function walk(dir) {
   return files;
 }
 
-const { name: rawName, dir: explicitDir } = parseScaffoldArgs(process.argv.slice(2));
-const id = slugifyId(rawName, 'my-plugin');
-if (!SLUG_ID_RE.test(id)) throw new Error(`invalid plugin id '${id}'`);
-const displayName = displayNameFor(rawName, 'My Plugin');
-const target = resolve(process.cwd(), explicitDir ?? join('plugins', id));
-
-const [rootPkg, webSdkPkg, webPkg] = await Promise.all([
-  readWorkspacePackage('.'),
-  readWorkspacePackage('packages/web-sdk'),
-  readWorkspacePackage('packages/web'),
-]);
-
-const values = {
-  name: id,
-  id,
-  displayName,
-  apiVersion: DEFAULT_PLUGIN_API_RANGE,
-  packageVersion: APP_VERSION,
-  bunEngine: webSdkPkg.engines?.bun ?? rootPkg.engines?.bun ?? '*',
-  webSdkRange: rangeOf(webSdkPkg.version),
-  reactRange: rangeOf(webPkg.dependencies?.react),
-  reactDomRange: rangeOf(webPkg.dependencies?.['react-dom']),
-  typesBunRange: rangeOf(rootPkg.devDependencies?.['@types/bun'] ?? webPkg.devDependencies?.['@types/bun']),
-  typescriptRange: rangeOf(webPkg.devDependencies?.typescript ?? rootPkg.devDependencies?.typescript),
-};
-
-let createdManifest = false;
-for (const source of await walk(TEMPLATE)) {
-  const rel = source.slice(TEMPLATE.length + 1);
-  const destinationRel = rel.replace(/\.tmpl$/, '');
-  const raw = await readFile(source, 'utf8');
-  const rendered = renderTemplate(raw, values);
-  const created = await writeFileIfAbsent(join(target, destinationRel), rendered);
-  if (created && destinationRel === 'package.json') createdManifest = true;
-}
-
-if (createdManifest) {
-  const result = await readPluginManifestResult(target);
-  if (result.manifest === null || result.manifest.id !== id) {
-    const detail = result.diagnostics.map((d) => d.reason ?? d.kind).join('; ');
-    throw new Error(`scaffold produced an invalid plugin manifest${detail ? `: ${detail}` : ''}`);
+async function targetExists(target) {
+  try {
+    await stat(target);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
   }
 }
-console.log(`created plugin at ${target}`);
+
+/**
+ * Stage and prevalidate a plugin before changing a new target. Existing
+ * targets retain merge/write-if-absent behavior after the same validation.
+ */
+export async function scaffoldPlugin({
+  rawName,
+  explicitDir,
+  cwd = process.cwd(),
+  repoRoot = REPO_ROOT,
+  template = TEMPLATE,
+  log = console.log,
+}) {
+  const id = slugifyId(rawName, 'my-plugin');
+  if (!SLUG_ID_RE.test(id)) throw new Error(`invalid plugin id '${id}'`);
+  const displayName = displayNameFor(rawName, 'My Plugin');
+  const target = resolve(cwd, explicitDir ?? join('plugins', id));
+
+  const [rootPkg, webSdkPkg, webPkg] = await Promise.all([
+    readWorkspacePackage(repoRoot, '.'),
+    readWorkspacePackage(repoRoot, 'packages/web-sdk'),
+    readWorkspacePackage(repoRoot, 'packages/web'),
+  ]);
+  const values = {
+    name: id,
+    id,
+    displayName,
+    apiVersion: DEFAULT_PLUGIN_API_RANGE,
+    packageVersion: APP_VERSION,
+    bunEngine: webSdkPkg.engines?.bun ?? rootPkg.engines?.bun ?? '*',
+    webSdkRange: rangeOf(webSdkPkg.version),
+    reactRange: rangeOf(webPkg.dependencies?.react),
+    reactDomRange: rangeOf(webPkg.dependencies?.['react-dom']),
+    typesBunRange: rangeOf(rootPkg.devDependencies?.['@types/bun'] ?? webPkg.devDependencies?.['@types/bun']),
+    typescriptRange: rangeOf(webPkg.devDependencies?.typescript ?? rootPkg.devDependencies?.typescript),
+  };
+
+  const renderedFiles = [];
+  for (const source of await walk(template)) {
+    const rel = source.slice(template.length + 1);
+    const destinationRel = rel.replace(/\.tmpl$/, '');
+    const raw = await readFile(source, 'utf8');
+    renderedFiles.push({ destinationRel, contents: renderTemplate(raw, values) });
+  }
+
+  const exists = await targetExists(target);
+  const parent = dirname(target);
+  await mkdir(parent, { recursive: true });
+  const stage = await mkdtemp(join(parent, `.${basename(target)}.scaffold-`));
+  let promoted = false;
+  try {
+    for (const file of renderedFiles) {
+      await writeFileIfAbsent(join(stage, file.destinationRel), file.contents);
+    }
+    const result = await readPluginManifestResult(stage);
+    if (result.manifest === null || result.manifest.id !== id) {
+      const detail = result.diagnostics.map((d) => d.reason ?? d.kind).join('; ');
+      throw new Error(`scaffold produced an invalid plugin manifest${detail ? `: ${detail}` : ''}`);
+    }
+
+    if (exists) {
+      for (const file of renderedFiles) {
+        await writeFileIfAbsent(join(target, file.destinationRel), file.contents);
+      }
+    } else {
+      // Same-filesystem rename publishes a complete new tree at once. If a
+      // target appears concurrently, the error leaves that external tree alone.
+      await rename(stage, target);
+      promoted = true;
+    }
+  } finally {
+    if (!promoted) await rm(stage, { recursive: true, force: true }).catch(() => undefined);
+  }
+  log(`created plugin at ${target}`);
+  return { id, target, created: !exists };
+}
+
+if (import.meta.main) {
+  const { name: rawName, dir: explicitDir } = parseScaffoldArgs(process.argv.slice(2));
+  await scaffoldPlugin({ rawName, explicitDir });
+}

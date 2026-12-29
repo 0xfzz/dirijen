@@ -43,6 +43,7 @@ Also implemented in this wrapper:
   `~/.claude/projects/*/*.jsonl` using `last-prompt` / `summary` and real `line.cwd`;
   `readClaudeHistory` (`src/claude-history.ts`) pages a conversation's JSONL transcript
   newest-first, folding `assistant` chunks and pairing `tool_result` blocks onto `tool_call`.
+  Missing transcript roots are empty history; discovery/read failures remain visible.
 - **Interactive attention & slash commands:** when running interactively (or in a long-lived
   session), `--input-format stream-json --permission-prompt-tool stdio` handles tool
   permissions, `AskUserQuestion` (`question`), and `EnterPlanMode`/`ExitPlanMode` (`plan`),

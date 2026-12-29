@@ -1,7 +1,6 @@
 import type { PaneTemplateSpec } from '../../contracts/api.ts';
 import type { ExtensionContributionInput, ExtensionPoint } from '../../shared/extension-registry.ts';
 import type { OverlayPageSpec } from './extension-points.ts';
-import { isLegacyExtensionPoint } from './legacy-point.ts';
 import { contributePaneTemplate } from './pane-templates.ts';
 import type { SdkFactoryContext } from './sdk-build.ts';
 import type { ClientPluginSdk } from './sdk-types.ts';
@@ -124,14 +123,8 @@ export function createExtensionsApi(ctx: SdkFactoryContext): ExtensionsApi {
       pointOrId: ExtensionPoint<TSpec, TContext> | string,
       input: Omit<ExtensionContributionInput<TSpec, TContext>, 'pluginId' | 'sdk'>,
     ) => {
-      let point: ExtensionPoint<TSpec, TContext> | undefined;
-      if (typeof pointOrId === 'string') {
-        point = runtime.extensions.getPoint<TSpec, TContext>(pointOrId);
-      } else if (isLegacyExtensionPoint(pointOrId)) {
-        point = runtime.extensions.getPoint<TSpec, TContext>(pointOrId.descriptor.id) ?? pointOrId;
-      } else {
-        point = pointOrId;
-      }
+      const pointId = typeof pointOrId === 'string' ? pointOrId : pointOrId.descriptor.id;
+      const point = runtime.extensions.getPoint<TSpec, TContext>(pointId);
       if (!point) {
         gate.deny('extensions.contribute', 'unknown_extension_point', []);
         return gate.withheld;

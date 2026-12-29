@@ -7,10 +7,12 @@
 
 import { errorMessage } from '@dirijen/protocol';
 import { Cause, Effect, Fiber } from 'effect';
-import { attenuateChildCaps, attenuateChildScopes, isDescendant } from './authority.ts';
-import { newParticipantId, participantAddress } from './ids.ts';
+import { newParticipantId } from './ids.ts';
+import { createAdopt } from './participant/adopt.ts';
+import { createAttach } from './participant/attach.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
 import { createParticipantOperations } from './participant/operations.ts';
+import { createSessionLeases } from './participant/session-leases.ts';
 import type {
   ParticipantService,
   ParticipantServiceOptions,
@@ -28,14 +30,8 @@ import { type SettlementDeps, settleParticipant } from './settlement.ts';
 export { DEFAULT_MAX_NAME_ATTEMPTS } from './participant/shared.ts';
 export type { ParticipantService, ParticipantServiceOptions, SessionActorLease };
 
-import type { AttachParticipantInput, LeaseClaims, Participant } from './types.ts';
-import {
-  COORDINATOR_DEFAULT_SCOPES,
-  CoordError,
-  DEFAULT_COORD_CAPS,
-  PARTICIPANT_DEFAULT_CAPS,
-  PARTICIPANT_DEFAULT_SCOPES,
-} from './types.ts';
+import type { Participant } from './types.ts';
+import { COORDINATOR_DEFAULT_SCOPES, CoordError, DEFAULT_COORD_CAPS } from './types.ts';
 export function createParticipantService(opts: ParticipantServiceOptions): ParticipantService {
   const {
     store,
@@ -108,6 +104,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     assertWithinRunBudgets,
     uniqueNameInRoot,
     dispatchTurnAsync,
+    markFailed: watch.markFailed,
   });
   const settlementDeps: SettlementDeps = {
     store,
@@ -123,164 +120,32 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
       sessionTokenCache.delete(sessionId);
     },
   };
-  const attach: ParticipantService['attach'] = async (
-    input: AttachParticipantInput,
-    callerClaims?: LeaseClaims,
-  ) => {
-    const cwd = input.cwd ?? resolveCwd();
-    const isNonCoordCaller = callerClaims !== undefined && callerClaims.kind !== 'coordinator';
-    if (isNonCoordCaller && input.rootId !== undefined && input.rootId !== callerClaims.rootId) {
-      throw new CoordError('UNAUTHORISED', 'non-coordinator cannot attach into another root');
-    }
-
-    if (input.sessionId === undefined) {
-      if (isNonCoordCaller) {
-        throw new CoordError('UNAUTHORISED', 'non-coordinator attach requires a sessionId');
-      }
-      const existingRoot =
-        input.rootId !== undefined ? store.getParticipant(input.rootId) : store.findCoordinatorByCwd(cwd);
-      if (existingRoot && existingRoot.sessionId === null) {
-        return existingRoot;
-      }
-      return ensureRootCoordinator(cwd, input.rootId);
-    }
-
-    const existingBySession = store.getParticipantBySessionId(input.sessionId);
-    if (existingBySession !== null) {
-      const targetRoot = isNonCoordCaller ? callerClaims.rootId : input.rootId;
-      if (targetRoot !== undefined && existingBySession.rootId !== targetRoot) {
-        throw new CoordError(
-          'TARGET_IN_OTHER_RUN',
-          `session '${input.sessionId}' is already attached to run '${existingBySession.rootId}'`,
-          'Detach it from that run or choose another session.',
-        );
-      }
-      if (!sessionTokenCache.has(input.sessionId)) {
-        await recycleIdleHandleForEnv(input.sessionId);
-        await ensureSessionTokenCached(existingBySession);
-      }
-      return existingBySession;
-    }
-
-    const parentBySession =
-      input.parentSessionId !== undefined ? store.getParticipantBySessionId(input.parentSessionId) : null;
-    const requestedRootId = isNonCoordCaller
-      ? callerClaims.rootId
-      : (input.rootId ?? parentBySession?.rootId);
-    const rootCoord = ensureRootCoordinator(cwd, requestedRootId);
-    const parentId = isNonCoordCaller
-      ? (input.parentId ?? callerClaims.subjectId)
-      : (input.parentId ?? parentBySession?.id ?? rootCoord.id);
-    if (
-      isNonCoordCaller &&
-      parentId !== callerClaims.subjectId &&
-      !isDescendant(store, callerClaims.subjectId, parentId)
-    ) {
-      throw new CoordError('UNAUTHORISED', 'non-coordinator cannot spoof attach parentId');
-    }
-    const parent = store.getParticipant(parentId) ?? rootCoord;
-    if (parent.rootId !== rootCoord.id) {
-      throw new CoordError('UNAUTHORISED', 'parentId belongs to a different root');
-    }
-    const depth = parent.depth + 1;
-    const caps = isNonCoordCaller
-      ? attenuateChildCaps(callerClaims.caps, PARTICIPANT_DEFAULT_CAPS)
-      : PARTICIPANT_DEFAULT_CAPS;
-    const scopes = isNonCoordCaller
-      ? attenuateChildScopes(callerClaims.scopes, PARTICIPANT_DEFAULT_SCOPES)
-      : PARTICIPANT_DEFAULT_SCOPES;
-    if (depth > caps.maxDepth) {
-      throw new CoordError('MAX_DEPTH_EXCEEDED', `attach depth ${depth} exceeds maxDepth ${caps.maxDepth}`);
-    }
-    if (store.countParticipantsByRoot(rootCoord.id) >= caps.maxParticipants) {
-      throw new CoordError(
-        'CAP_EXCEEDED',
-        `root '${rootCoord.id}' reached maxParticipants (${caps.maxParticipants})`,
-      );
-    }
-
-    await recycleIdleHandleForEnv(input.sessionId);
-
-    let adapterId: string | null = null;
-    let model: string | null = null;
-    let sessionCwd = cwd;
-    if (dirijen) {
-      const session = await dirijen.sessions.get(input.sessionId);
-      adapterId = session.adapterId;
-      model = session.model ?? null;
-      sessionCwd = session.cwd;
-    }
-
-    const attachSessionId = input.sessionId;
-    const participant = store.transaction(() => {
-      const raced = store.getParticipantBySessionId(attachSessionId);
-      if (raced !== null) {
-        if (raced.rootId !== rootCoord.id) {
-          throw new CoordError(
-            'TARGET_IN_OTHER_RUN',
-            `session '${attachSessionId}' is already attached to run '${raced.rootId}'`,
-          );
-        }
-        return raced;
-      }
-      if (store.countParticipantsByRoot(rootCoord.id) >= caps.maxParticipants) {
-        throw new CoordError(
-          'CAP_EXCEEDED',
-          `root '${rootCoord.id}' reached maxParticipants (${caps.maxParticipants})`,
-        );
-      }
-      const id = newParticipantId();
-      const name = uniqueNameInRoot(rootCoord.id, input.name);
-      const ts = now();
-      const created: Participant = {
-        id,
-        address: participantAddress(id),
-        rootId: rootCoord.id,
-        parentId: parent.id,
-        depth,
-        role: input.role,
-        ...(name !== undefined ? { name } : {}),
-        sessionId: attachSessionId,
-        adapterId,
-        model,
-        cwd: sessionCwd,
-        state: 'waiting',
-        turnCount: 0,
-        caps,
-        ...(input.autoSettle !== undefined ? { autoSettle: input.autoSettle } : {}),
-        createdAt: ts,
-        updatedAt: ts,
-      };
-      store.putParticipant(created);
-      return created;
-    });
-
-    const lease = await authority.issue({
-      subjectId: participant.id,
-      kind: 'participant',
-      rootId: participant.rootId,
-      parentId: participant.parentId,
-      depth: participant.depth,
-      scopes,
-      caps,
-    });
-    sessionTokenCache.set(input.sessionId, { token: lease.token, participant });
-    await watch.watch(participant.id);
-
-    await journal.append({
-      type: 'participant.spawned',
-      rootId: participant.rootId,
-      subjectId: participant.id,
-      data: {
-        participantId: participant.id,
-        address: participant.address,
-        role: participant.role,
-        sessionId: participant.sessionId,
-        attached: true,
-      },
-    });
-    return participant;
-  };
+  const adopt = createAdopt({
+    store,
+    journal,
+    authority,
+    watch,
+    parentWake,
+    dirijen,
+    now,
+    sessionTokenCache,
+    recycleIdleHandleForEnv,
+    ensureSessionTokenCached,
+  });
+  const attach = createAttach({
+    store,
+    journal,
+    authority,
+    watch,
+    dirijen,
+    now,
+    resolveCwd,
+    sessionTokenCache,
+    ensureRootCoordinator,
+    recycleIdleHandleForEnv,
+    ensureSessionTokenCached,
+    uniqueNameInRoot,
+  });
 
   const ensureOriginRun: ParticipantService['ensureOriginRun'] = async (input) => {
     const sessionId = input.sessionId.trim();
@@ -371,36 +236,13 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
     }
   };
 
-  const requireSessionLease = (sessionId: string): { participant: Participant; token: string } => {
-    const cached = sessionTokenCache.get(sessionId);
-    if (cached === undefined) {
-      throw new CoordError('INVALID_STATE', `no coordination lease is available for session '${sessionId}'`);
-    }
-    return { participant: cached.participant, token: cached.token };
-  };
-
-  const existingSessionLease = async (
-    sessionId: string,
-    participant: Participant,
-    allowWorkingSession: boolean,
-  ): Promise<{ participant: Participant; token: string }> => {
-    let cached = sessionTokenCache.get(sessionId);
-    if (cached !== undefined && (await authority.verify(cached.token)) === null) {
-      sessionTokenCache.delete(sessionId);
-      cached = undefined;
-    }
-    if (cached !== undefined) return { participant: cached.participant, token: cached.token };
-    if (isTerminalParticipantState(participant.state)) {
-      throw new CoordError(
-        'INVALID_STATE',
-        `session '${sessionId}' participant is ${participant.state}`,
-        'Resume or re-prompt the participant before using coordination tools.',
-      );
-    }
-    await recycleIdleHandleForEnv(sessionId, allowWorkingSession);
-    await ensureSessionTokenCached(participant);
-    return requireSessionLease(sessionId);
-  };
+  const { requireSessionLease, existingSessionLease } = createSessionLeases({
+    store,
+    authority,
+    sessionTokenCache,
+    recycleIdleHandleForEnv,
+    ensureSessionTokenCached,
+  });
 
   const resolveSessionActor: ParticipantService['resolveSessionActor'] = async (input) => {
     const sessionId = input.sessionId.trim();
@@ -476,6 +318,13 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
               if (closed || Cause.hasInterruptsOnly(cause)) return;
+              // The harness cannot steer a running turn (or the turn ended first):
+              // deliver the same text after the turn instead of failing the child.
+              const fallback = yield* Effect.tryPromise({
+                try: () => dispatchTurnAsync(updated, text, turnTimeoutMs, { onBusy: 'queue' }),
+                catch: (error) => error,
+              }).pipe(Effect.exit);
+              if (fallback._tag === 'Success') return;
               const message = errorMessage(Cause.squash(cause));
               yield* Effect.promise(() => watch.markFailed(updated.id, message));
             }),
@@ -558,6 +407,7 @@ export function createParticipantService(opts: ParticipantServiceOptions): Parti
   return {
     spawn,
     attach,
+    adopt,
     get,
     resolve,
     list,

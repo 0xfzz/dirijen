@@ -93,7 +93,14 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
   const { child } = spawned;
 
   const registry = createJsonRpcPendingRegistry({
-    write: (payload) => spawned.writeFrame(payload),
+    write: (payload) => {
+      spawned.writeFrame(payload);
+      void spawned.waitForDrain().catch((error) => {
+        registry.latchClosed(
+          `${label} stdin drain failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    },
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
     makeError: (failure: JsonRpcFailureInfo): unknown => {
       const suffix =
@@ -208,6 +215,7 @@ export function startJsonRpcStdioTransport(opts: JsonRpcStdioOptions): JsonRpcSt
         closed = true;
         registry.latchClosed(`${label} closed`);
         try {
+          await spawned.waitForDrain();
           child.end();
           const gracefulExitMs = opts.gracefulExitMs;
           if (gracefulExitMs !== undefined && gracefulExitMs > 0) {

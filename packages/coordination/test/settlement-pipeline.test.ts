@@ -45,9 +45,11 @@ test('settlement: cancel expires asks, emits cancelled+settled, hooks, and recur
     });
     service.store.putParticipant(blocker);
     service.store.putParticipant(child);
+    const client = participant('client', { state: 'waiting' });
+    service.store.putParticipant(client);
     const sent = await service.mailbox.send({
       from: blocker.address,
-      to: 'agent:client' as Participant['address'],
+      to: client.address,
       rootId: blocker.rootId,
       kind: 'question',
       body: 'Need input',
@@ -256,7 +258,7 @@ test('settlement: dependency failure delegates through shared pipeline for cance
   }
 });
 
-test('settlement: boot crash reconciliation emits settled only and does not run hooks/cascade', async () => {
+test('settlement: boot crash reconciliation emits settled, runs onSettled and does not cascade', async () => {
   const hookCalls: string[] = [];
   const fakeDirijen = {
     sessions: {
@@ -288,9 +290,11 @@ test('settlement: boot crash reconciliation emits settled only and does not run 
     service.store.putParticipant(root);
     service.store.putParticipant(subject);
     service.store.putParticipant(child);
+    const client = participant('client', { state: 'waiting' });
+    service.store.putParticipant(client);
     const sent = await service.mailbox.send({
       from: subject.address,
-      to: 'agent:client' as Participant['address'],
+      to: client.address,
       rootId: subject.rootId,
       kind: 'question',
       body: 'Pending ask',
@@ -312,7 +316,8 @@ test('settlement: boot crash reconciliation emits settled only and does not run 
     );
     assert.equal(events[0]?.data['error'], 'host_restarted');
     assert.equal(events[0]?.data['state'], 'failed');
-    assert.equal(hookCalls.length, 0);
+    // A child lost to a restart is a settlement like any other: hooks run.
+    assert.deepEqual(hookCalls, ['p_boot:error']);
   } finally {
     await service.close();
   }
@@ -360,9 +365,11 @@ test('settlement: waiting session.deleted stream event cancels via shared pipeli
     const waiting = participant('p_wait', { state: 'waiting', parentId: root.id, sessionId: 's_wait' });
     service.store.putParticipant(root);
     service.store.putParticipant(waiting);
+    const client = participant('client', { state: 'waiting' });
+    service.store.putParticipant(client);
     const sent = await service.mailbox.send({
       from: waiting.address,
-      to: 'agent:client' as Participant['address'],
+      to: client.address,
       rootId: waiting.rootId,
       kind: 'question',
       body: 'Waiting ask',

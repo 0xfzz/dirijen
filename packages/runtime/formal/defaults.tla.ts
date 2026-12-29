@@ -19,6 +19,7 @@ import {
   DEFAULT_HISTORY_LIMIT,
   DEFAULT_IDLE_HANDLE_TTL_MS,
   DEFAULT_MAX_OPEN_HANDLES,
+  DEFAULT_MAX_QUEUED_PROMPTS,
   DEFAULT_SUBSCRIBER_LIMIT,
   DEFAULT_TURN_CLEANUP_MS,
   DEFAULT_VIEW_CACHE_ENTRIES,
@@ -53,6 +54,7 @@ export const defaultBoundsMatchDocumentedContract = () =>
   DEFAULT_SUBSCRIBER_LIMIT === 2_000 &&
   DEFAULT_HANDLE_OPEN_TIMEOUT_MS === 60_000 &&
   DEFAULT_TURN_CLEANUP_MS === 250 &&
+  RUNTIME_DEFAULTS.turns.maxQueuedPrompts === 64 &&
   DEFAULT_VIEW_CACHE_ENTRIES === 32 &&
   RUNTIME_DEFAULTS.store.searchChunkChars === 8_000 &&
   RUNTIME_DEFAULTS.store.deltaMaxChars === 4_000 &&
@@ -79,6 +81,7 @@ export const defaultBoundsStayPositiveAndFinite = () => {
     RUNTIME_DEFAULTS.handles.openTimeoutMs,
     RUNTIME_DEFAULTS.handles.interruptGraceMs,
     RUNTIME_DEFAULTS.turns.iteratorCleanupMs,
+    RUNTIME_DEFAULTS.turns.maxQueuedPrompts,
     RUNTIME_DEFAULTS.store.searchChunkChars,
     RUNTIME_DEFAULTS.store.deltaMaxChars,
     RUNTIME_DEFAULTS.store.pruneMinInterval,
@@ -135,6 +138,7 @@ export const namedExportsMatchGroupedDefaults = () =>
   DEFAULT_SUBSCRIBER_LIMIT === RUNTIME_DEFAULTS.bus.subscriberLimit &&
   DEFAULT_HANDLE_OPEN_TIMEOUT_MS === RUNTIME_DEFAULTS.handles.openTimeoutMs &&
   DEFAULT_TURN_CLEANUP_MS === RUNTIME_DEFAULTS.turns.iteratorCleanupMs &&
+  DEFAULT_MAX_QUEUED_PROMPTS === RUNTIME_DEFAULTS.turns.maxQueuedPrompts &&
   DEFAULT_VIEW_CACHE_ENTRIES === RUNTIME_DEFAULTS.views.compiledCacheEntries;
 
 export const selectedBoundMatchesLiveConstant = () => {

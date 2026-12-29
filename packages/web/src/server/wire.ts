@@ -24,6 +24,7 @@ import { API_COMPRESS_MIN_BYTES, selectAcceptedEncoding, withVaryToken } from '.
 import { LogBuffer } from './log-buffer.ts';
 import type { PluginEventBus } from './plugins/events.ts';
 import type { PluginManager } from './plugins/manager.ts';
+import { createMemoryPromptRequestStore, createPromptRequestCoordinator } from './prompt-requests.ts';
 import { DEFAULT_TURN_TIMEOUT_MS, type WireModule, type WireServices } from './router.ts';
 import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
@@ -79,6 +80,8 @@ export interface WireDeps {
   readonly git?: GitPanelReader;
   readonly metadataCache?: MetadataCache;
   readonly nativeSearchCache?: NativeSearchCache;
+  /** Durable when supplied by the full server; memory-only when embedded without a web DB. */
+  readonly promptRequests?: WireServices['promptRequests'];
   readonly staticOptions?: StaticFetchOptions;
   /** Injectable clock for startedAt/cache defaults. */
   readonly now?: () => number;
@@ -193,6 +196,11 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
       ...(fs !== undefined ? { fs } : {}),
       ...(deps.now !== undefined ? { now: deps.now } : {}),
     });
+  const promptRequests =
+    deps.promptRequests ??
+    createPromptRequestCoordinator(createMemoryPromptRequestStore(), {
+      ...(deps.now !== undefined ? { now: deps.now } : {}),
+    });
   const services: WireServices = {
     dirijen: deps.dirijen,
     clientState: deps.clientState,
@@ -213,6 +221,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     git,
     metadataCache,
     nativeSearchCache,
+    promptRequests,
     ...(deps.onSessionTeardown !== undefined ? { onSessionTeardown: deps.onSessionTeardown } : {}),
   };
 

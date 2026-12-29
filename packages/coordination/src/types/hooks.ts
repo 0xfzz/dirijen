@@ -7,7 +7,7 @@ import type { AttentionRequest } from '@dirijen/protocol';
 
 import type { ResolvedSpawnTarget } from './catalog.ts';
 import type { CoordMessage, SendMessageInput } from './messages.ts';
-import type { Participant, SpawnParticipantInput } from './participants.ts';
+import type { Participant, ParticipantReport, SpawnParticipantInput } from './participants.ts';
 import type { ParticipantId } from './primitives.ts';
 import type { CoordRun, CoordStateEntry, CreateRunInput } from './runs-state.ts';
 import type { IntegrateStrategy, WorkspaceLease } from './workspaces.ts';
@@ -21,6 +21,28 @@ export interface CoordHooksPort {
     readonly rootId: ParticipantId;
   }): Promise<{ readonly cancel?: boolean; readonly reason?: string } | undefined>;
   afterSpawn?(payload: { readonly participant: Participant }): Promise<void>;
+  /**
+   * Rewrite the wording of a child's first brief. Content only: the hook cannot change
+   * the child's model, scopes, caps or cost tier. `cancel` stops the spawn.
+   */
+  beforeDispatch?(payload: {
+    readonly input: SpawnParticipantInput;
+    readonly brief: string;
+  }): Promise<{ readonly brief?: string; readonly cancel?: boolean; readonly reason?: string } | undefined>;
+  /**
+   * Rewrite the text of a wake before it reaches the recipient's session. `cancel` skips the
+   * wake; the mail stays in the inbox.
+   */
+  beforeWake?(payload: {
+    readonly target: Participant;
+    readonly text: string;
+    readonly messageIds: readonly string[];
+  }): Promise<{ readonly text?: string; readonly cancel?: boolean } | undefined>;
+  /** Rewrite the summary a participant settles with. Content only; the outcome cannot change. */
+  beforeSettle?(payload: {
+    readonly participant: Participant;
+    readonly report: ParticipantReport;
+  }): Promise<{ readonly summary?: string } | undefined>;
   beforeMessage?(payload: {
     readonly input: SendMessageInput;
   }): Promise<{ readonly cancel?: boolean; readonly reason?: string } | undefined>;

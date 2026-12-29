@@ -56,7 +56,7 @@ import {
   savePromptAttachmentRecord,
 } from './state/attachment-correlator.ts';
 import { createPaneEventBus, type PaneEventBus } from './state/pane-events.ts';
-import { createPaneRegistry } from './state/pane-service.ts';
+import { createPaneRegistry, type PaneRegistry } from './state/pane-service.ts';
 import { RECALL_CONFIG_FILE_NAME } from './state/recall-config.ts';
 import type { StoredSessionMeta } from './state/schemas.ts';
 import { openWebDatabase, type WebDatabase } from './state/sqlite-db.ts';
@@ -164,28 +164,74 @@ export async function createClientState(
     });
   };
 
+  const persistenceQueue = createPersistQueue(persist);
   const {
     enqueue: enqueuePersist,
+    execute: executePersist,
     schedule: schedulePersist,
     flush: flushPersistence,
-  } = createPersistQueue(persist);
+  } = persistenceQueue;
+
+  let paneRegistry: PaneRegistry;
+  const captureDeferredState = () => ({
+    meta: structuredClone([...meta]),
+    pendingTurns: structuredClone([...pendingTurns]),
+    panes: paneRegistry.listPanes(),
+  });
+  const restoreDeferredState = (snapshot: ReturnType<typeof captureDeferredState>): void => {
+    meta.clear();
+    for (const [id, entry] of snapshot.meta) meta.set(id, entry);
+    pendingTurns.clear();
+    for (const [id, queue] of snapshot.pendingTurns) pendingTurns.set(id, queue);
+    paneRegistry.seedFromLoaded(snapshot.panes);
+  };
+  const mutateMetadata = <T>(
+    operation: () => { readonly value: T; readonly changedPanes?: readonly Pane[] },
+  ): Promise<T> =>
+    executePersist(async () => {
+      const snapshot = captureDeferredState();
+      const { value, changedPanes = [] } = operation();
+      try {
+        await persist();
+      } catch (error) {
+        restoreDeferredState(snapshot);
+        throw error;
+      }
+      for (const pane of changedPanes) paneEvents.publish({ type: 'pane.updated', pane });
+      return value;
+    });
 
   const workspaceRegistry = createWorkspaceRegistry({
-    persist: enqueuePersist,
+    persist,
+    execute: executePersist,
+    capture: captureDeferredState,
+    restore: (snapshot) => restoreDeferredState(snapshot as ReturnType<typeof captureDeferredState>),
+    onPanesChanged(panes) {
+      for (const pane of panes) paneEvents.publish({ type: 'pane.updated', pane });
+    },
     onWorkspaceDeleted(workspaceId) {
+      const changed: Pane[] = [];
       for (const [sessionId, entry] of meta.entries()) {
         if (entry.workspaceId === workspaceId) {
-          paneRegistry.removeSessionFromPanes(sessionId);
+          const removedFromSessionIds = new Set(paneRegistry.listPanes().map((pane) => pane.id));
+          paneRegistry.removeSessionFromPanes(sessionId, false);
+          for (const pane of paneRegistry.listPanes()) {
+            if (removedFromSessionIds.has(pane.id) && !pane.sessionIds.includes(sessionId)) {
+              changed.push(pane);
+            }
+          }
           pendingTurns.delete(sessionId);
           meta.delete(sessionId);
         }
       }
+      return changed;
     },
   });
 
   const paneEvents = createPaneEventBus();
-  const paneRegistry = createPaneRegistry({
-    persist: enqueuePersist,
+  paneRegistry = createPaneRegistry({
+    persist,
+    execute: executePersist,
     publishEvent: paneEvents.publish,
   });
 
@@ -320,56 +366,67 @@ export async function createClientState(
     setRecallConfig: recallSettings.set,
 
     async onSessionCreated(session, workspaceId) {
-      const targetWs = requireWorkspaceRecord(workspaceId);
-      meta.set(session.id, {
-        workspaceId: targetWs.id,
-        seen: false,
-        unreadTurn: false,
-        ...(session.title ? { titleSource: 'user' as const } : {}),
+      return mutateMetadata(() => {
+        const targetWs = requireWorkspaceRecord(workspaceId);
+        meta.set(session.id, {
+          workspaceId: targetWs.id,
+          seen: false,
+          unreadTurn: false,
+          ...(session.title ? { titleSource: 'user' as const } : {}),
+        });
+        return { value: decorateSession(session) };
       });
-      await enqueuePersist();
-      return decorateSession(session);
     },
 
     async onPromptSubmitted(id, rawText, authSnapshot) {
-      const prev = requireSessionMeta(id);
-      meta.set(id, {
-        ...prev,
-        seen: false,
-        unreadTurn: true,
-        ...(authSnapshot ? { authSnapshot } : {}),
+      return mutateMetadata(() => {
+        const prev = requireSessionMeta(id);
+        meta.set(id, {
+          ...prev,
+          seen: false,
+          unreadTurn: true,
+          ...(authSnapshot ? { authSnapshot } : {}),
+        });
+        if (rawText !== undefined && rawText.trim() !== '') {
+          store.recordPromptHistory?.(id, prev.workspaceId, rawText);
+        }
+        store.clearDraft?.(id);
+        return { value: undefined };
       });
-      await enqueuePersist();
-      if (rawText !== undefined && rawText.trim() !== '') {
-        store.recordPromptHistory?.(id, prev.workspaceId, rawText);
-      }
-      store.clearDraft?.(id);
     },
 
     async onResumed(session) {
-      const prev = requireSessionMeta(session.id);
-      meta.set(session.id, { ...prev, seen: false, unreadTurn: false });
-      await enqueuePersist();
-      return decorateSession(session);
+      return mutateMetadata(() => {
+        const prev = requireSessionMeta(session.id);
+        meta.set(session.id, { ...prev, seen: false, unreadTurn: false });
+        return { value: decorateSession(session) };
+      });
     },
 
     async onDeleted(id) {
-      pendingTurns.delete(id);
-      store.clearDraft?.(id);
-      const removedMeta = meta.get(id);
-      const orphanIds = new Set<string>();
-      if (removedMeta) {
-        for (const map of attachmentMapsOf(removedMeta)) {
-          for (const turn of Object.values(map)) {
-            for (const att of turn.attachments) {
-              if (att.id) orphanIds.add(att.id);
+      const orphanIds = await mutateMetadata(() => {
+        pendingTurns.delete(id);
+        store.clearDraft?.(id);
+        const removedMeta = meta.get(id);
+        const orphanIds = new Set<string>();
+        if (removedMeta) {
+          for (const map of attachmentMapsOf(removedMeta)) {
+            for (const turn of Object.values(map)) {
+              for (const att of turn.attachments) {
+                if (att.id) orphanIds.add(att.id);
+              }
             }
           }
         }
-      }
-      const wsPanesChanged = workspaceRegistry.removeSessionFromPanes(id);
-      const panesChanged = paneRegistry.removeSessionFromPanes(id);
-      if (meta.delete(id) || wsPanesChanged || panesChanged) await enqueuePersist();
+        const oldPanes = new Map(paneRegistry.listPanes().map((pane) => [pane.id, pane.sessionIds]));
+        workspaceRegistry.removeSessionFromPanes(id);
+        paneRegistry.removeSessionFromPanes(id, false);
+        const changedPanes = paneRegistry
+          .listPanes()
+          .filter((pane) => (oldPanes.get(pane.id) ?? []).includes(id));
+        meta.delete(id);
+        return { value: orphanIds, changedPanes };
+      });
       for (const attId of orphanIds) {
         if (!isAttachmentReferenced(attId)) {
           await attachments.remove(attId);
@@ -474,40 +531,48 @@ export async function createClientState(
     isAttachmentReferenced,
 
     async markSeen(session) {
-      const prev = requireSessionMeta(session.id);
-      meta.set(session.id, { ...prev, seen: true, unreadTurn: false });
-      await enqueuePersist();
-      return decorateSession(session);
+      return mutateMetadata(() => {
+        const prev = requireSessionMeta(session.id);
+        meta.set(session.id, { ...prev, seen: true, unreadTurn: false });
+        return { value: decorateSession(session) };
+      });
     },
 
     async rename(session, title) {
       const trimmed = title.trim();
       if (!trimmed) throw new HttpError(400, 'INVALID_BODY', 'a session needs a non-empty title');
-      const prev = requireSessionMeta(session.id);
-      meta.set(session.id, { ...prev, customTitle: trimmed, titleSource: 'user' });
-      await enqueuePersist();
-      return decorateSession(session);
+      return mutateMetadata(() => {
+        const prev = requireSessionMeta(session.id);
+        meta.set(session.id, { ...prev, customTitle: trimmed, titleSource: 'user' });
+        return { value: decorateSession(session) };
+      });
     },
 
     async archive(session, archived) {
-      const prev = requireSessionMeta(session.id);
-      const next = { ...prev };
-      if (archived) next.archived = true;
-      else delete next.archived;
-      meta.set(session.id, next);
-      await enqueuePersist();
-      return decorateSession(session);
+      return mutateMetadata(() => {
+        const prev = requireSessionMeta(session.id);
+        const next = { ...prev };
+        if (archived) next.archived = true;
+        else delete next.archived;
+        meta.set(session.id, next);
+        return { value: decorateSession(session) };
+      });
     },
 
     async setWorkspace(session, workspaceId) {
-      const targetWs = requireWorkspaceRecord(workspaceId);
-      const prev = requireSessionMeta(session.id);
-      if (prev.workspaceId !== targetWs.id) {
-        workspaceRegistry.removeSessionFromPanes(session.id);
-      }
-      meta.set(session.id, { ...prev, workspaceId: targetWs.id });
-      await enqueuePersist();
-      return decorateSession(session);
+      return mutateMetadata(() => {
+        const targetWs = requireWorkspaceRecord(workspaceId);
+        const prev = requireSessionMeta(session.id);
+        const oldPanes = new Map(paneRegistry.listPanes().map((pane) => [pane.id, pane.sessionIds]));
+        if (prev.workspaceId !== targetWs.id) {
+          workspaceRegistry.removeSessionFromPanes(session.id);
+        }
+        const changedPanes = paneRegistry
+          .listPanes()
+          .filter((pane) => (oldPanes.get(pane.id) ?? []).includes(session.id));
+        meta.set(session.id, { ...prev, workspaceId: targetWs.id });
+        return { value: decorateSession(session), changedPanes };
+      });
     },
 
     getDraft(sessionId) {

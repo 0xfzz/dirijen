@@ -46,9 +46,11 @@ export function spawnChild(
     /* the child is gone; writes become no-ops */
   });
   let done = false;
+  let underlyingError: (Error & { readonly code?: string }) | undefined;
   const exited = new Promise<number>((resolve) => {
-    child.on('error', () => {
+    child.on('error', (error: Error & { readonly code?: string }) => {
       done = true;
+      underlyingError = error;
       resolve(-1);
     });
     child.on('close', (code, signal) => {
@@ -101,6 +103,9 @@ export function spawnChild(
     stdout: child.stdout ?? EMPTY_STREAM,
     stderr: child.stderr ?? EMPTY_STREAM,
     exited,
+    get exitError() {
+      return underlyingError;
+    },
     stop,
     // Writing to a child that already exited raises EPIPE asynchronously and
     // would crash the caller. A dead process accepts nothing silently.
@@ -112,6 +117,32 @@ export function spawnChild(
       } catch {
         return false;
       }
+    },
+    drain: () => {
+      const stdin = child.stdin;
+      if (!stdin || stdin.destroyed || !stdin.writable || stdin.writableNeedDrain !== true) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve, reject) => {
+        const cleanup = (): void => {
+          stdin.removeListener('drain', onDrain);
+          stdin.removeListener('error', onError);
+        };
+        const onDrain = (): void => {
+          cleanup();
+          resolve();
+        };
+        const onError = (error: Error): void => {
+          cleanup();
+          reject(error);
+        };
+        stdin.once('drain', onDrain);
+        stdin.once('error', onError);
+        void exited.then(() => {
+          cleanup();
+          resolve();
+        });
+      });
     },
     end: () => {
       const stdin = child.stdin;

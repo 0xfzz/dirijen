@@ -89,15 +89,18 @@ function withoutHomeEnv(env: Record<string, string | undefined>): Record<string,
 }
 
 async function readJsonObject(ctx: AdapterCtx, path: string): Promise<Record<string, unknown> | undefined> {
+  let text: string;
   try {
-    const parsed: unknown = JSON.parse(await ctx.fs.readFile(path, 'utf8'));
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
+    text = await ctx.fs.readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return undefined;
+    throw new DirijenError('ADAPTER_FAILED', `cannot read harness config: ${String(error)}`);
   }
+  const parsed: unknown = JSON.parse(text);
+  return isRecord(parsed) ? parsed : undefined;
 }
 
-async function updateJsonObject(
+async function updateJsonObjectExclusive(
   ctx: AdapterCtx,
   path: string,
   mutate: (data: Record<string, unknown>) => void,
@@ -125,6 +128,24 @@ async function updateJsonObject(
   }
   mutate(data);
   await ctx.fs.write(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+const pendingConfigWrites = new Map<string, Promise<void>>();
+
+async function updateJsonObject(
+  ctx: AdapterCtx,
+  path: string,
+  mutate: (data: Record<string, unknown>) => void,
+): Promise<void> {
+  const previous = pendingConfigWrites.get(path) ?? Promise.resolve();
+  const update = () => updateJsonObjectExclusive(ctx, path, mutate);
+  const current = previous.then(update, update);
+  pendingConfigWrites.set(path, current);
+  try {
+    await current;
+  } finally {
+    if (pendingConfigWrites.get(path) === current) pendingConfigWrites.delete(path);
+  }
 }
 
 /** Discover configured Claude MCP servers across `~/.claude.json` and `<cwd>/.mcp.json`. */

@@ -11,7 +11,7 @@ import {
   parseEpochMarker,
   recordInvalidatedEpoch,
 } from './envelope.ts';
-import type { KeyValueStoragePort } from './storage.ts';
+import { type KeyValueStoragePort, serializeStorageKey } from './storage.ts';
 
 export interface OfflineCacheOptions {
   /** User/session scope; entries are invisible across scopes and clearable per scope. */
@@ -148,6 +148,21 @@ export class OfflineCache {
       // Best-effort prune/eviction: the next instance's hydration re-checks.
       // Callers that must prove deletion (clear) inspect the boolean.
       return false;
+    }
+  }
+
+  /**
+   * Best-effort removal of an epoch-abandoned write. The caller holds the
+   * adapter's key serial section, so another cache instance cannot replace
+   * this value between the identity check and delete.
+   */
+  async #deleteOwnRawBestEffort(storageKey: string, expectedRaw: string): Promise<void> {
+    try {
+      const persisted = await this.#withTimeout(this.#storage.get(storageKey));
+      if (persisted !== expectedRaw) return;
+      await this.#withTimeout(this.#storage.delete(storageKey));
+    } catch {
+      // Orphaned old epochs remain unreachable; a later hydration may retry.
     }
   }
 
@@ -363,15 +378,36 @@ export class OfflineCache {
     }
 
     // Persist FIRST. On failure the index is left untouched, so it never
-    // claims entries that storage does not hold (and vice versa). An epoch
-    // tombstone landing mid-persist orphans the row under the old scope:
-    // never indexed, never readable by the new identity.
+    // claims entries that storage does not hold (and vice versa). Keep the
+    // write and any stale-generation conditional cleanup in one adapter-key
+    // serial section, so cleanup cannot delete a newer cache value.
+    let staleCleanupAttempted = false;
     try {
-      await this.#withTimeout(this.#storage.set(storageKey, raw));
+      await serializeStorageKey(this.#storage, storageKey, async () => {
+        // This operation may have waited behind another same-key write while
+        // a clear advanced the epoch. Re-check immediately before persisting.
+        this.#syncEpochFromRegistry();
+        if (this.#epoch !== epoch) return;
+        await this.#withTimeout(this.#storage.set(storageKey, raw));
+        this.#syncEpochFromRegistry();
+        if (this.#epoch === epoch) return;
+        staleCleanupAttempted = true;
+        await this.#deleteOwnRawBestEffort(storageKey, raw);
+      });
     } catch {
       return false;
     }
-    if (this.#epoch !== epoch) return false;
+    this.#syncEpochFromRegistry();
+    if (this.#epoch !== epoch) {
+      // A tombstone may land just after the serial section released. Make at
+      // most one conditional cleanup attempt for this exact abandoned raw.
+      if (!staleCleanupAttempted) {
+        await serializeStorageKey(this.#storage, storageKey, () =>
+          this.#deleteOwnRawBestEffort(storageKey, raw),
+        );
+      }
+      return false;
+    }
     // Now mutate the index to match the plan. Evicted rows are deleted
     // best-effort; a failed delete is rediscovered and pruned by the next
     // instance's hydration.

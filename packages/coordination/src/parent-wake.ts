@@ -1,37 +1,67 @@
 /**
- * Debounced wakeups for an agent session that has pending coordination asks.
+ * Durable wake scheduler.
  *
- * Escalations are created by the attention bridge without going through the
- * broker `messages.send` wake path, so without this hook a coordinator can end
- * its turn while a child is blocked on permission. The wake digest is sent only
- * if at least one request is still pending when the debounce fires.
+ * Mail is the source of truth; a wake is only a nudge to read it. Every woken
+ * message carries a persisted delivery state (`pending` → `sending` →
+ * `delivered` | `undeliverable`), so a wake that was buffered when the host
+ * stopped is rebuilt from the database at boot, and a failed send is retried
+ * with backoff instead of being dropped. Delivery is at least once: the wake
+ * text names the message id, so a repeat is recognisable.
+ *
+ * Wakes for one recipient inside the debounce window coalesce into one prompt.
+ * Lifecycle lines that have no stored message (`wakeForParticipant`) stay
+ * in-memory; settlements that need to survive a restart are sent as mail.
  */
 
 import type { Dirijen } from '@dirijen/protocol';
-import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/protocol/prompt-block';
 import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Scope } from 'effect';
+import { nextAttemptDelayMs, shouldWake } from './policy/delivery.ts';
 import type { CoordStore } from './store.ts';
-import type { CoordMessage, Participant, ParticipantId } from './types.ts';
+import type { CoordHooksPort, CoordMessage, MailboxPort, Participant, ParticipantId } from './types.ts';
+import {
+  buildAskPrompt,
+  buildLifecyclePrompt,
+  DEFAULT_MAX_SUMMARY_CHARS,
+  instructionPrompt,
+  isAskMessage,
+  suppressesAskGuidance,
+  type WakeItem,
+  wakeItemFromMessage,
+} from './wake/format.ts';
+
+export { buildCoordMessageWakePrompt, hasActiveChildren } from './wake/format.ts';
+
+/** A notice that cannot be sent must not break the delivery that triggered it. */
+const ignoreFailure = (): undefined => undefined;
 
 export const DEFAULT_WAKE_DEBOUNCE_MS = 500;
-export const DEFAULT_MAX_SUMMARY_CHARS = 240;
+export { DEFAULT_MAX_SUMMARY_CHARS };
 export const DEFAULT_MAX_OBSERVED_EVENTS = 256;
 export const DEFAULT_MAX_WAKE_BUFFER_ITEMS = 1000;
-
-interface WakeItem {
-  readonly line: string;
-  readonly attributes?: DirijenBlockAttributes | undefined;
-  readonly eventSeq?: number;
-  readonly message?: CoordMessage | undefined;
-  readonly stillRelevant?: () => boolean;
-}
 
 interface WakeBuffer {
   readonly items: WakeItem[];
 }
 
+interface Batch {
+  readonly items: WakeItem[];
+  readonly text: string;
+}
+
+/** Sends text into a participant's session; resolves once the runtime has taken it. */
+export type WakeDelivery = (
+  target: Participant,
+  text: string,
+  context: {
+    readonly clientRequestId: string;
+    /** `participant` for mail that is a turn of the recipient's own task (instructions, answers, questions). */
+    readonly via: 'participant' | 'session';
+    readonly onBusy: 'queue' | 'steer';
+  },
+) => Promise<void>;
+
 export interface ParentWakeService {
-  /** Wake the message recipient when a question/escalation is still pending. */
+  /** Track `message` for delivery and wake its recipient (debounced, retried, replayed at boot). */
   wakeForMessage(message: CoordMessage, eventSeq?: number): void;
   /** Append a lifecycle summary line to the recipient's debounced wake digest. */
   wakeForParticipant(participant: Participant, summaryLine: string, eventSeq?: number): void;
@@ -40,9 +70,37 @@ export interface ParentWakeService {
   close(): Promise<void>;
 }
 
+/** The durable half of the scheduler: stored settlement notices, seat refills and boot replay. */
+export interface DurableWakeService extends ParentWakeService {
+  /**
+   * Tell `parent` that `child` settled. With a mailbox the notice is stored mail, so it survives
+   * a restart; `viaReport` reuses the report the child already sent instead of adding a notice.
+   */
+  notifySettlement(
+    child: Participant,
+    parent: Participant,
+    summaryLine: string,
+    opts?: { readonly eventSeq?: number; readonly viaReport?: boolean },
+  ): Promise<void>;
+  /** Re-send anything still owed to `participantId` now (a detached seat was just filled). */
+  wakeRecipient(participantId: ParticipantId): void;
+  /** Boot replay: make interrupted sends pending again and wake every recipient that has mail owed. */
+  recover(): void;
+}
+
+export function isDurableWake(wake: ParentWakeService): wake is DurableWakeService {
+  return 'notifySettlement' in wake;
+}
+
 export interface ParentWakeOptions {
   readonly store: CoordStore;
   readonly dirijen?: Dirijen;
+  /** How a wake reaches a session; defaults to a queued prompt on the participant's session. */
+  readonly deliver?: WakeDelivery;
+  /** Used to expire an undeliverable question and tell its sender. */
+  readonly mailbox?: Pick<MailboxPort, 'send' | 'expire'>;
+  /** Plugin hook that may reword a wake or skip it. */
+  readonly hooks?: Pick<CoordHooksPort, 'beforeWake'>;
   readonly wakeDebounceMs?: number;
   /** Max characters kept per lifecycle summary line. */
   readonly maxSummaryChars?: number;
@@ -50,361 +108,496 @@ export interface ParentWakeOptions {
   readonly maxObservedEvents?: number;
   /** Max coalesced wake items retained before a debounce flush. */
   readonly maxBufferedItems?: number;
+  readonly now?: () => number;
   /** Optional Effect clock; tests use TestClock. */
   readonly clock?: Clock.Clock;
 }
 
-function oneLine(text: string, maxChars = DEFAULT_MAX_SUMMARY_CHARS): string {
-  const collapsed = text.replace(/\s+/g, ' ').trim();
-  return collapsed.length > maxChars ? `${collapsed.slice(0, Math.max(0, maxChars - 1))}…` : collapsed;
+type WakeRunFork = <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>;
+
+interface ParentWakeHost {
+  readonly now: () => number;
+  readonly deliver: WakeDelivery | undefined;
+  readonly effectContext: Context.Context<Clock.Clock> | undefined;
 }
 
-function sanitizeTagBody(text: string): string {
-  return text.replace(/<\//g, '&lt;/');
-}
-
-interface OptionPair {
-  readonly id: string;
-  readonly label: string;
-}
-
-function messageOptions(message: CoordMessage): OptionPair[] {
-  const pairs: OptionPair[] = [];
-  for (const raw of message.options ?? []) {
-    const colon = raw.indexOf(':');
-    if (colon > 0) {
-      pairs.push({ id: raw.slice(0, colon).trim(), label: raw.slice(colon + 1).trim() });
-    } else {
-      pairs.push({ id: raw.trim(), label: raw.trim() });
-    }
-  }
-  if (pairs.length > 0) return pairs;
-  const metaIds = message.meta?.['optionIds'];
-  if (Array.isArray(metaIds)) {
-    for (const item of metaIds) {
-      if (typeof item === 'string' && item.trim() !== '') {
-        pairs.push({ id: item.trim(), label: item.trim() });
-      }
-    }
-  }
-  return pairs;
-}
-
-function optionsSummary(message: CoordMessage): string | undefined {
-  const pairs = messageOptions(message);
-  if (pairs.length === 0) return undefined;
-  return pairs.map((pair) => (pair.id === pair.label ? pair.id : `${pair.id} (${pair.label})`)).join(', ');
-}
-
-function senderLabelFor(message: CoordMessage, store: CoordStore): string {
-  const sender = store.getParticipantByAddress(message.from);
-  return sender?.name?.trim() || sender?.role || message.from;
-}
-
-function isDelegatedAllowed(message: CoordMessage): boolean {
-  return message.meta?.['delegatedAllowed'] !== false;
-}
-
-function attentionKindFor(message: CoordMessage): string | undefined {
-  const value = message.meta?.['attentionKind'];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function messageEventAttributes(message: CoordMessage, store: CoordStore): DirijenBlockAttributes {
-  const attributes: Record<string, string | boolean | undefined> = {
-    kind: message.kind,
-    'message-id': message.id,
-    from: senderLabelFor(message, store),
-  };
-  if (message.kind === 'escalation') {
-    const attentionKind = attentionKindFor(message);
-    if (attentionKind !== undefined) attributes['attention-kind'] = attentionKind;
-    attributes['delegated-allowed'] = isDelegatedAllowed(message);
-  }
-  return attributes;
-}
-
-function messageEventBody(
-  message: CoordMessage,
+async function markMessageUndeliverable(
   store: CoordStore,
-  maxSummaryChars = DEFAULT_MAX_SUMMARY_CHARS,
-): string {
-  const sender = senderLabelFor(message, store);
-  const base = `${message.kind} ${message.id} from ${sender}: ${oneLine(message.body, maxSummaryChars)}`;
-  const opts = optionsSummary(message);
-  return opts !== undefined ? `${base}\nOptions: ${opts}` : base;
+  mailbox: Pick<MailboxPort, 'send' | 'expire'> | undefined,
+  message: CoordMessage,
+  reason: string,
+): Promise<void> {
+  store.setMessageDelivery(message.id, { state: 'undeliverable', nextAttemptAt: null });
+  if (mailbox === undefined) return;
+  if (isAskMessage(message)) await mailbox.expire(message.id).catch(ignoreFailure);
+  // Notices and answers are never reported back, which keeps a dead pair from looping.
+  if (message.kind === 'notice' || message.kind === 'answer' || message.kind === 'report') return;
+  await mailbox
+    .send({
+      from: message.to,
+      to: message.from,
+      ...(message.rootId !== undefined ? { rootId: message.rootId } : {}),
+      kind: 'notice',
+      body: `Message ${message.id} (${message.kind}) was not delivered: ${reason}.`,
+      meta: { lifecycle: true, undeliverable: true, messageId: message.id },
+    })
+    .catch(ignoreFailure);
 }
 
-function guidanceForMessage(message: CoordMessage, target: Participant): string {
-  const pairs = messageOptions(message);
-  const optionIds = pairs.map((pair) => pair.id);
-  const optionsHint = optionIds.length > 0 ? ` (valid options: ${optionIds.join(' | ')})` : '';
-  if (message.kind === 'escalation') {
-    const attentionKind = attentionKindFor(message);
-    if (attentionKind === 'question') {
-      const optionMcp = optionIds.length > 0 ? ` (or \`option: "<one of: ${optionIds.join(' | ')}>"\`)` : '';
-      const optionPart = optionIds.length > 0 ? ` (or \`--option <one of: ${optionIds.join(' | ')}>\`)` : '';
-      return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`${optionMcp}, or inspect the question first if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
-    }
-    if (!isDelegatedAllowed(message) && target.role !== 'coordinator') {
-      return `- Escalation ${message.id} requires coordinator or human approval; you cannot approve it directly. Wait for human approval or escalate to the coordinator. Do not attempt to reply to this escalation directly.`;
-    }
-    if (optionIds.length > 0) {
-      return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", option:"<optionId>"})\`${optionsHint}, for example \`agent_reply({messageId:"${message.id}", option:"${optionIds[0]}"})\`. Inspect the request first or ask the user if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --option <optionId>\`${optionsHint}, for example \`dirijen agent reply ${message.id} --option ${optionIds[0]}\`.`;
-    }
-    return `- Escalation ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`, or inspect the request and ask the user if you are unsure. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`.`;
+async function sendWakePrompt(
+  deliver: WakeDelivery | undefined,
+  hooks: Pick<CoordHooksPort, 'beforeWake'> | undefined,
+  input: { readonly target: Participant; readonly batch: Batch; readonly clientRequestId: string },
+): Promise<void> {
+  if (deliver === undefined) return;
+  const { target, batch } = input;
+  let text = batch.text;
+  if (hooks?.beforeWake !== undefined) {
+    const decision = await hooks.beforeWake({
+      target,
+      text,
+      messageIds: batch.items.flatMap((item) => (item.message !== undefined ? [item.message.id] : [])),
+    });
+    if (decision?.cancel === true) return;
+    if (decision?.text !== undefined && decision.text.trim() !== '') text = decision.text;
   }
-  const optionMcp = optionIds.length > 0 ? `, or \`option: "<one of: ${optionIds.join(' | ')}>"\`` : '';
-  const optionPart = optionIds.length > 0 ? `, or \`--option <one of: ${optionIds.join(' | ')}>\`` : '';
-  return `- Question ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`${optionMcp}. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
-}
-
-function askInstructions(items: readonly WakeItem[], target: Participant): string {
-  const lines = [
-    'Call `agent_status({})` and `agent_inbox({status:["pending"]})`, answer every pending question/escalation with `agent_reply({messageId, option?, answer?})` (`option` for escalations, `answer` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep. CLI fallback: `dirijen agent status --json`, `dirijen agent inbox --unread --json`, `dirijen agent reply <messageId>` (`--option <id>` for escalations, `--answer "<text>"` for questions).',
-  ];
-  for (const item of items) {
-    if (item.message !== undefined) {
-      lines.push(guidanceForMessage(item.message, target));
-    }
-  }
-  return lines.join('\n');
-}
-
-function buildAskPrompt(items: readonly WakeItem[], target: Participant): string {
-  const block = createDirijenBlockPrompt('coordination_wakeup', {
-    note: 'Pending coordination request(s) require your reply.',
-    attributes: { kind: 'ask' },
-    indent: '  ',
+  const kinds = new Set(batch.items.map((item) => item.message?.kind));
+  const steer = batch.items.some((item) => item.message?.meta?.['onBusy'] === 'steer');
+  await deliver(target, text, {
+    clientRequestId: input.clientRequestId,
+    via: kinds.has('instruction') || kinds.has('answer') || kinds.has('question') ? 'participant' : 'session',
+    onBusy: steer ? 'steer' : 'queue',
   });
-  for (const item of items) {
-    block.custom('event', {
-      ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
-      body: sanitizeTagBody(item.line.replace(/^- /, '')),
+}
+
+/** Instructions are separate prompts; all other pending work shares one digest. */
+function buildWakeBatches(active: readonly WakeItem[], target: Participant): Batch[] {
+  const batches: Batch[] = [];
+  const digestItems: WakeItem[] = [];
+  for (const item of active) {
+    if (item.message?.kind === 'instruction') {
+      batches.push({ items: [item], text: instructionPrompt(item.message) });
+    } else {
+      digestItems.push(item);
+    }
+  }
+  if (digestItems.length > 0) {
+    const hasAsk = digestItems.some((item) => isAskMessage(item.message));
+    batches.push({
+      items: digestItems,
+      text: hasAsk ? buildAskPrompt(digestItems, target) : buildLifecyclePrompt(digestItems),
     });
   }
-  block.custom('instructions', { body: askInstructions(items, target) });
-  return block.render();
+  return batches;
 }
 
-/**
- * Build a complete structured ask prompt for a single coordination question or
- * escalation. Shared by debounced parent wakeups and direct message wakes so
- * the recipient always receives the message id, options, and reply command.
- */
-export function buildCoordMessageWakePrompt(
-  message: CoordMessage,
-  target: Participant,
-  store: CoordStore,
-): string {
-  const item: WakeItem = {
-    line: messageEventBody(message, store),
-    attributes: messageEventAttributes(message, store),
-    message,
-  };
-  return buildAskPrompt([item], target);
+/** Bind the host runtime clock and optional default session transport once. */
+function createParentWakeHost(opts: ParentWakeOptions): ParentWakeHost {
+  const clock = opts.clock;
+  const now =
+    opts.now ??
+    (clock !== undefined
+      ? () => clock.currentTimeMillisUnsafe()
+      : () => Effect.runSync(Clock.currentTimeMillis));
+  const dirijen = opts.dirijen;
+  const deliver =
+    opts.deliver ??
+    (dirijen === undefined
+      ? undefined
+      : async (target, text, context) => {
+          const sessionId = target.sessionId;
+          if (sessionId === null) return;
+          await dirijen.sessions.prompt(sessionId, text, {
+            await: false,
+            onBusy: 'queue',
+            clientRequestId: context.clientRequestId,
+          });
+        });
+  const effectContext: ParentWakeHost['effectContext'] =
+    clock === undefined ? undefined : Context.make<Clock.Clock, Clock.Clock>(Clock.Clock, clock);
+  return { now, deliver, effectContext };
 }
 
-function hasActiveChildren(store: CoordStore, participant: Participant): boolean {
-  return store
-    .listParticipants({ parentId: participant.id })
-    .some(
-      (child) =>
-        child.state === 'queued' ||
-        child.state === 'running' ||
-        child.state === 'waiting' ||
-        child.state === 'blocked',
+interface MessageFanoutOptions {
+  readonly store: CoordStore;
+  readonly deliver: WakeDelivery | undefined;
+  readonly isClosed: () => boolean;
+  readonly scope: Scope.Scope;
+  readonly runFork: WakeRunFork;
+  readonly flush: (targetId: ParticipantId) => void;
+  readonly debounceMs: number;
+  readonly maxObservedEvents: number;
+  readonly maxBufferedItems: number;
+}
+
+interface WakeScheduler {
+  schedule(target: Participant, item: WakeItem, askGuidance: boolean): void;
+  recordObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
+  consumeObserved(participantId: ParticipantId, eventSeq: number | undefined): boolean;
+  takeBuffered(targetId: ParticipantId): readonly WakeItem[];
+  debounce(targetId: ParticipantId, delayMs: number): void;
+  clear(): void;
+}
+
+/** Bounded per-recipient fanout, event observation, and debounce ownership. */
+function createMessageFanout(opts: MessageFanoutOptions): WakeScheduler {
+  const buffers = new Map<ParticipantId, WakeBuffer>();
+  const observedSeqs = new Map<ParticipantId, Set<number>>();
+  const debounceTimers = Effect.runSync(FiberMap.make<ParticipantId, void>().pipe(Scope.provide(opts.scope)));
+  const debounce = (targetId: ParticipantId, delayMs: number): void => {
+    if (opts.isClosed()) return;
+    const fiber = opts.runFork(
+      Effect.sleep(Duration.millis(delayMs)).pipe(Effect.andThen(Effect.sync(() => opts.flush(targetId)))),
     );
+    FiberMap.setUnsafe(debounceTimers, targetId, fiber);
+  };
+  return {
+    schedule(target, item, askGuidance) {
+      if (opts.isClosed() || opts.deliver === undefined) return;
+      if (askGuidance && suppressesAskGuidance(opts.store, target)) return;
+      if (item.eventSeq !== undefined && observedSeqs.get(target.id)?.has(item.eventSeq) === true) return;
+      const existing = buffers.get(target.id);
+      if (existing !== undefined) {
+        if (
+          item.message !== undefined &&
+          existing.items.some((held) => held.message?.id === item.message?.id)
+        ) {
+          return;
+        }
+        existing.items.push(item);
+        if (existing.items.length > opts.maxBufferedItems) {
+          existing.items.splice(0, existing.items.length - opts.maxBufferedItems);
+        }
+        return;
+      }
+      buffers.set(target.id, { items: [item] });
+      debounce(target.id, opts.debounceMs);
+    },
+    recordObserved(participantId, eventSeqs) {
+      if (eventSeqs.length === 0) return;
+      const existing = observedSeqs.get(participantId) ?? new Set<number>();
+      for (const seq of eventSeqs) existing.add(seq);
+      while (existing.size > opts.maxObservedEvents) {
+        const oldest = existing.values().next().value;
+        if (oldest === undefined) break;
+        existing.delete(oldest);
+      }
+      observedSeqs.set(participantId, existing);
+    },
+    consumeObserved(participantId, eventSeq) {
+      if (eventSeq === undefined) return false;
+      const observed = observedSeqs.get(participantId);
+      if (observed?.has(eventSeq) !== true) return false;
+      observed.delete(eventSeq);
+      return true;
+    },
+    takeBuffered(targetId) {
+      const buffer = buffers.get(targetId);
+      buffers.delete(targetId);
+      return buffer?.items ?? [];
+    },
+    debounce,
+    clear() {
+      buffers.clear();
+    },
+  };
 }
 
-function suppressesAskGuidance(store: CoordStore, target: Participant): boolean {
-  if (target.state === 'cancelled' || target.state === 'failed') return true;
-  if (
-    target.role !== 'coordinator' &&
-    target.reportSource === 'explicit_cli' &&
-    !hasActiveChildren(store, target)
-  ) {
-    return true;
-  }
-  return false;
+type MessageUndeliverable = (message: CoordMessage, reason: string) => Promise<void>;
+
+interface DurableWakeApiOptions {
+  readonly store: CoordStore;
+  readonly scheduler: WakeScheduler;
+  readonly deliver: WakeDelivery | undefined;
+  readonly mailbox: Pick<MailboxPort, 'send' | 'expire'> | undefined;
+  readonly maxSummaryChars: number;
+  readonly markUndeliverable: MessageUndeliverable;
+  readonly isClosed: () => boolean;
+  readonly close: () => Promise<void>;
 }
 
-export function createParentWake(opts: ParentWakeOptions): ParentWakeService {
-  const { store, dirijen } = opts;
+/** Durable wake methods stay separate from the per-flush send machinery. */
+function createDurableWakeApi(opts: DurableWakeApiOptions): DurableWakeService {
+  const { store, scheduler, mailbox } = opts;
+  const wakeForMessage: ParentWakeService['wakeForMessage'] = (message, eventSeq) => {
+    if (!shouldWake(message.kind, { lifecycle: message.meta?.['lifecycle'] === true })) return;
+    const target = store.getParticipantByAddress(message.to);
+    if (target === null) return;
+    // Persist before buffering so a restart can rebuild this wake.
+    if (message.deliveryState === undefined) store.setMessageDelivery(message.id, { state: 'pending' });
+    if (target.state === 'failed' || target.state === 'cancelled') {
+      void opts.markUndeliverable(message, `recipient is ${target.state}`);
+      return;
+    }
+    const item = wakeItemFromMessage(message, store, opts.maxSummaryChars);
+    scheduler.schedule(target, eventSeq !== undefined ? { ...item, eventSeq } : item, isAskMessage(message));
+  };
+  const wakeForParticipant: ParentWakeService['wakeForParticipant'] = (
+    participant,
+    summaryLine,
+    eventSeq,
+  ) => {
+    scheduler.schedule(
+      participant,
+      {
+        line: summaryLine,
+        attributes: { kind: 'lifecycle' },
+        ...(eventSeq !== undefined ? { eventSeq } : {}),
+      },
+      false,
+    );
+  };
+  return {
+    wakeForMessage,
+    wakeForParticipant,
+    markObserved: scheduler.recordObserved,
+    async notifySettlement(child, parent, summaryLine, notifyOpts = {}) {
+      if (opts.isClosed() || opts.deliver === undefined) return;
+      const { eventSeq, viaReport } = notifyOpts;
+      if (viaReport === true) {
+        const report = store
+          .listMessages({ from: child.address, to: parent.address, kind: ['report'] })
+          .at(-1);
+        if (report !== undefined) {
+          wakeForMessage(report, eventSeq);
+          return;
+        }
+      }
+      if (mailbox === undefined) {
+        wakeForParticipant(parent, summaryLine, eventSeq);
+        return;
+      }
+      await mailbox
+        .send({
+          from: child.address,
+          to: parent.address,
+          rootId: child.rootId,
+          kind: 'notice',
+          body: summaryLine,
+          meta: { lifecycle: true, childId: child.id, ...(eventSeq !== undefined ? { eventSeq } : {}) },
+        })
+        .catch((error: unknown) => {
+          console.warn('[coordination] settlement notice failed:', String(error));
+        });
+    },
+    wakeRecipient(participantId) {
+      if (!opts.isClosed()) scheduler.debounce(participantId, 0);
+    },
+    recover() {
+      if (opts.isClosed()) return;
+      store.resetSendingDeliveries();
+      const recipients = new Set<ParticipantId>();
+      for (const message of store.listDeliveries({ states: ['pending'] })) {
+        const target = store.getParticipantByAddress(message.to);
+        if (target !== null) recipients.add(target.id);
+      }
+      for (const id of recipients) scheduler.debounce(id, 0);
+    },
+    close: opts.close,
+  };
+}
+
+export function createParentWake(opts: ParentWakeOptions): DurableWakeService {
+  const { store, mailbox } = opts;
+  const { now, deliver, effectContext } = createParentWakeHost(opts);
   const wakeDebounceMs = opts.wakeDebounceMs ?? DEFAULT_WAKE_DEBOUNCE_MS;
   const maxSummaryChars = Math.max(1, Math.floor(opts.maxSummaryChars ?? DEFAULT_MAX_SUMMARY_CHARS));
   const maxObservedEvents = Math.max(1, Math.floor(opts.maxObservedEvents ?? DEFAULT_MAX_OBSERVED_EVENTS));
   const maxBufferedItems = Math.max(1, Math.floor(opts.maxBufferedItems ?? DEFAULT_MAX_WAKE_BUFFER_ITEMS));
-  const buffers = new Map<ParticipantId, WakeBuffer>();
-  const observedSeqs = new Map<ParticipantId, Set<number>>();
+  const flushing = new Map<ParticipantId, { rerun: boolean }>();
   const wakeScope = Scope.makeUnsafe();
-  const debounceTimers = Effect.runSync(FiberMap.make<ParticipantId, void>().pipe(Scope.provide(wakeScope)));
+  const retryTimers = Effect.runSync(FiberMap.make<ParticipantId, void>().pipe(Scope.provide(wakeScope)));
   const promptFibers = new Set<Fiber.Fiber<void>>();
-  const effectContext = opts.clock === undefined ? undefined : Context.make(Clock.Clock, opts.clock);
-  const runFork = <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> =>
+  const runFork: WakeRunFork = (effect) =>
     effectContext === undefined ? Effect.runFork(effect) : Effect.runForkWith(effectContext)(effect);
   let closed = false;
+  const scheduler = createMessageFanout({
+    store,
+    deliver,
+    isClosed: () => closed,
+    scope: wakeScope,
+    runFork,
+    flush: (targetId) => startFlush(targetId),
+    debounceMs: wakeDebounceMs,
+    maxObservedEvents,
+    maxBufferedItems,
+  });
 
-  const recordObserved = (participantId: ParticipantId, eventSeqs: readonly number[]): void => {
-    if (eventSeqs.length === 0) return;
-    const existing = observedSeqs.get(participantId) ?? new Set<number>();
-    for (const seq of eventSeqs) existing.add(seq);
-    // Keep the dedupe window bounded; pending debounces only live briefly.
-    while (existing.size > maxObservedEvents) {
-      const oldest = existing.values().next().value;
-      if (oldest === undefined) break;
-      existing.delete(oldest);
-    }
-    observedSeqs.set(participantId, existing);
+  /** Tracked messages stop being owed once delivered, expired or undeliverable. */
+  const releaseOwed = (items: readonly WakeItem[]): void => {
+    const ids = items.flatMap((item) => (item.message !== undefined ? [item.message.id] : []));
+    if (ids.length > 0) store.markDeliveryDelivered(ids, now());
   };
 
-  const flush = (targetId: ParticipantId, buffer: WakeBuffer): void => {
-    buffers.delete(targetId);
-    if (closed || dirijen === undefined) return;
-    const observed = observedSeqs.get(targetId);
-    const active = buffer.items.filter((item) => {
-      if (item.eventSeq !== undefined && observed?.has(item.eventSeq) === true) {
-        observed.delete(item.eventSeq);
-        return false;
-      }
-      return item.stillRelevant?.() !== false;
-    });
-    if (active.length === 0) return;
-    const target = store.getParticipant(targetId);
-    if (target?.sessionId === null || target?.sessionId === undefined) return;
-    if (target.state === 'cancelled' || target.state === 'failed') return;
-    const targetSessionId = target.sessionId;
+  const markUndeliverable: MessageUndeliverable = (message, reason) =>
+    markMessageUndeliverable(store, mailbox, message, reason);
 
-    const askItems = active.filter((item) => item.message !== undefined);
-    const lifecycleItems = active.filter((item) => item.message === undefined);
-    const visibleItems =
-      askItems.length > 0 && suppressesAskGuidance(store, target) ? lifecycleItems : active;
-    if (visibleItems.length === 0) return;
+  /** Messages owed to `target` that are due now, rebuilt from the database. */
+  const owedItems = (target: Participant): WakeItem[] =>
+    store
+      .listDeliveries({ states: ['pending'], to: target.address, dueAt: now() })
+      .map((message) => wakeItemFromMessage(message, store, maxSummaryChars));
 
-    const hasAskItems = visibleItems.some((item) => item.message !== undefined);
-    let digest: string;
-    if (hasAskItems) {
-      digest = buildAskPrompt(visibleItems, target);
-    } else {
-      const block = createDirijenBlockPrompt('coordination_wakeup', {
-        note: 'Coordination participant update.',
-        attributes: { kind: 'lifecycle' },
-        indent: '  ',
-      });
-      for (const item of visibleItems) {
-        block.custom('event', {
-          ...(item.attributes !== undefined ? { attributes: item.attributes } : {}),
-          body: sanitizeTagBody(item.line.replace(/^- /, '')),
-        });
+  const scheduleRetry = (targetId: ParticipantId, delayMs: number): void => {
+    if (closed) return;
+    const fiber = runFork(
+      Effect.sleep(Duration.millis(delayMs)).pipe(Effect.andThen(Effect.sync(() => startFlush(targetId)))),
+    );
+    FiberMap.setUnsafe(retryTimers, targetId, fiber);
+  };
+
+  /** Count a failed send; back off, or give up once attempts are spent. */
+  const recordFailure = async (targetId: ParticipantId, items: readonly WakeItem[], error: unknown) => {
+    console.warn('[coordination] wake delivery failed:', String(error));
+    let retryIn: number | null = null;
+    for (const item of items) {
+      const message = item.message === undefined ? null : store.getMessage(item.message.id);
+      if (message === null || message.deliveryState === undefined) continue;
+      const attempts = (message.deliveryAttempts ?? 0) + 1;
+      const delay = nextAttemptDelayMs(attempts);
+      if (delay === null) {
+        await markUndeliverable(message, 'delivery retries were spent');
+        continue;
       }
-      block.custom('instructions', {
-        body: 'Call `agent_status({})`; inspect reports/diffs with `agent_diff` and integrate or report as needed, then finish your turn. CLI fallback: `dirijen agent status --json`.',
-      });
-      digest = block.render();
+      store.setMessageDelivery(message.id, { state: 'pending', attempts, nextAttemptAt: now() + delay });
+      retryIn = retryIn === null ? delay : Math.min(retryIn, delay);
     }
+    if (retryIn !== null) scheduleRetry(targetId, retryIn);
+  };
+
+  /** Buffered wakes plus everything the database says is owed, one item per message. */
+  const gatherItems = (targetId: ParticipantId, target: Participant | null): WakeItem[] => {
+    const owned = scheduler.takeBuffered(targetId);
+    const owed = target === null ? [] : owedItems(target);
+    const known = new Set(owed.map((item) => item.message?.id));
+    const buffered = owned.filter((item) => item.message === undefined || !known.has(item.message.id));
+    return [...buffered, ...owed];
+  };
+
+  /** Drop wakes the recipient already saw, read elsewhere, or that no longer matter. */
+  const keepActive = (targetId: ParticipantId, items: readonly WakeItem[]): WakeItem[] => {
+    const active: WakeItem[] = [];
+    for (const item of items) {
+      if (scheduler.consumeObserved(targetId, item.eventSeq)) {
+        releaseOwed([item]);
+        continue;
+      }
+      const fresh = item.message === undefined ? null : store.getMessage(item.message.id);
+      if (fresh?.deliveryState === 'delivered' || fresh?.deliveryState === 'undeliverable') continue;
+      if (item.stillRelevant?.() === false) {
+        releaseOwed([item]);
+        continue;
+      }
+      active.push(item);
+    }
+    return active;
+  };
+
+  const failAll = async (items: readonly WakeItem[], reason: string): Promise<void> => {
+    const messages = items.flatMap((item) => item.message ?? []);
+    for (const message of messages) await markUndeliverable(message, reason);
+  };
+
+  /** What can still be sent to `target` once its own state is taken into account. */
+  const reachable = (active: readonly WakeItem[], target: Participant): WakeItem[] => {
+    // An answer to a participant that already finished its task has nothing left to resolve.
+    const live =
+      target.state === 'completed' ? active.filter((item) => item.message?.kind !== 'answer') : [...active];
+    if (live.length !== active.length) {
+      releaseOwed(active.filter((item) => item.message?.kind === 'answer'));
+    }
+    const asks = live.filter((item) => isAskMessage(item.message));
+    if (asks.length === 0 || !suppressesAskGuidance(store, target)) return live;
+    releaseOwed(asks);
+    return live.filter((item) => !isAskMessage(item.message));
+  };
+
+  const sendBatch = async (target: Participant, batch: Batch): Promise<void> => {
+    for (const item of batch.items) {
+      if (item.message !== undefined) store.setMessageDelivery(item.message.id, { state: 'sending' });
+    }
+    const requestId = batch.items.find((item) => item.message !== undefined)?.message?.id ?? `wake_${now()}`;
+    try {
+      await sendWakePrompt(deliver, opts.hooks, { target, batch, clientRequestId: requestId });
+      releaseOwed(batch.items);
+    } catch (error) {
+      if (!closed) await recordFailure(target.id, batch.items, error);
+    }
+  };
+
+  const runFlush = async (targetId: ParticipantId): Promise<void> => {
+    const target = store.getParticipant(targetId);
+    const merged = gatherItems(targetId, target);
+    if (target === null) return failAll(merged, 'recipient is gone');
+    const active = keepActive(targetId, merged);
+    if (active.length === 0) return;
+    if (target.state === 'cancelled' || target.state === 'failed') {
+      return failAll(active, `recipient is ${target.state}`);
+    }
+    // A detached seat has no session yet; the mail stays owed until someone fills it.
+    if (target.sessionId === null) return;
+    for (const batch of buildWakeBatches(reachable(active, target), target)) {
+      if (closed) return;
+      await sendBatch(target, batch);
+    }
+  };
+
+  /** Run one flush per recipient at a time; a request that arrives mid-flush runs again after it. */
+  function startFlush(targetId: ParticipantId): void {
+    if (closed) return;
+    const running = flushing.get(targetId);
+    if (running !== undefined) {
+      running.rerun = true;
+      return;
+    }
+    const state = { rerun: false };
+    flushing.set(targetId, state);
     let promptFiber!: Fiber.Fiber<void>;
     promptFiber = runFork(
-      Effect.tryPromise({
-        try: () => dirijen.sessions.prompt(targetSessionId, digest, { await: false, onBusy: 'queue' }),
-        catch: (error) => error,
-      }).pipe(
-        Effect.asVoid,
+      Effect.tryPromise({ try: () => runFlush(targetId), catch: (error) => error }).pipe(
         Effect.catchCause((cause) => {
           if (!Cause.hasInterruptsOnly(cause)) {
-            // Best-effort wakeup; the pending ask remains visible in status/inbox.
-            console.warn('[coordination] parent wake prompt failed:', String(Cause.squash(cause)));
+            console.warn('[coordination] parent wake failed:', String(Cause.squash(cause)));
           }
           return Effect.void;
         }),
         Effect.ensuring(
           Effect.sync(() => {
             promptFibers.delete(promptFiber);
+            flushing.delete(targetId);
+            if (state.rerun) startFlush(targetId);
           }),
         ),
       ),
     );
     promptFibers.add(promptFiber);
-  };
+  }
 
-  const schedule = (target: Participant, item: WakeItem, askGuidance: boolean): void => {
-    if (closed || dirijen === undefined || target.sessionId === null) return;
-    if (askGuidance && suppressesAskGuidance(store, target)) return;
-    if (item.eventSeq !== undefined && observedSeqs.get(target.id)?.has(item.eventSeq) === true) return;
-    const existing = buffers.get(target.id);
-    if (existing !== undefined) {
-      existing.items.push(item);
-      if (existing.items.length > maxBufferedItems) {
-        existing.items.splice(0, existing.items.length - maxBufferedItems);
-      }
-      return;
-    }
-    const buffer: WakeBuffer = { items: [item] };
-    buffers.set(target.id, buffer);
-    const fiber = runFork(
-      Effect.sleep(Duration.millis(wakeDebounceMs)).pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            const current = buffers.get(target.id);
-            if (current === buffer) flush(target.id, buffer);
-          }),
-        ),
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    scheduler.clear();
+    for (const fiber of promptFibers) fiber.interruptUnsafe();
+    await Promise.all(
+      [...promptFibers].map((fiber) =>
+        Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
+          console.warn('[coordination] interrupting parent wake prompt failed:', String(error));
+        }),
       ),
     );
-    FiberMap.setUnsafe(debounceTimers, target.id, fiber);
+    promptFibers.clear();
+    await Effect.runPromise(Scope.close(wakeScope, Exit.void)).catch((error: unknown) => {
+      console.warn('[coordination] closing parent wake scope failed:', String(error));
+    });
   };
-
-  return {
-    wakeForMessage(message, eventSeq) {
-      if (message.kind !== 'question' && message.kind !== 'escalation') return;
-      const target = store.getParticipantByAddress(message.to);
-      if (target === null) return;
-      schedule(
-        target,
-        {
-          line: messageEventBody(message, store, maxSummaryChars),
-          attributes: messageEventAttributes(message, store),
-          message,
-          ...(eventSeq !== undefined ? { eventSeq } : {}),
-          stillRelevant: () => {
-            const current = store.getMessage(message.id);
-            return current !== null && (current.status === 'pending' || current.status === 'delivered');
-          },
-        },
-        true,
-      );
-    },
-    wakeForParticipant(participant, summaryLine, eventSeq) {
-      schedule(
-        participant,
-        {
-          line: summaryLine,
-          attributes: { kind: 'lifecycle' },
-          ...(eventSeq !== undefined ? { eventSeq } : {}),
-        },
-        false,
-      );
-    },
-    markObserved(participantId, eventSeqs) {
-      recordObserved(participantId, eventSeqs);
-    },
-    async close() {
-      if (closed) return;
-      closed = true;
-      buffers.clear();
-      for (const fiber of promptFibers) fiber.interruptUnsafe();
-      await Promise.all(
-        [...promptFibers].map((fiber) =>
-          Effect.runPromise(Fiber.interrupt(fiber)).catch((error: unknown) => {
-            console.warn('[coordination] interrupting parent wake prompt failed:', String(error));
-          }),
-        ),
-      );
-      promptFibers.clear();
-      await Effect.runPromise(Scope.close(wakeScope, Exit.void)).catch((error: unknown) => {
-        console.warn('[coordination] closing parent wake scope failed:', String(error));
-      });
-    },
-  };
+  return createDurableWakeApi({
+    store,
+    scheduler,
+    deliver,
+    mailbox,
+    maxSummaryChars,
+    markUndeliverable,
+    isClosed: () => closed,
+    close,
+  });
 }
-
-export { hasActiveChildren };

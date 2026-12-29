@@ -1,19 +1,7 @@
 /**
- * The session store: sessions, attention, and the event log backed by SQLite
- * (`bun:sqlite` via `SqlDriver` in WAL mode).
- *
- * All mutable state lives inside each `Store` instance — there is no shared
- * database handle across runtimes. The event log is the durable record; the
- * transcript is rebuilt by replaying it through the projector, so the two can
- * never disagree (FR-9).
- *
- * Core owns the `core_*` tables in `<stateDir>/dirijen.db`. A client such as the
- * web server opens that same file for its own tables; schema ownership stays
- * split by table prefix, never by file.
- *
- * This module is the facade; SQL/statement preparation, open/load orchestration,
- * search indexing, coalesced writes, locking/permissions, and row decoding live
- * in focused `store/*` modules.
+ * SQLite-backed sessions, attention, and event history. State and database
+ * leases are owned per runtime; transcript projections are replayed from the
+ * event log. Open/load, writes, search, and release live in `store/*` modules.
  */
 
 import { resolveHomeDir, resolveStateDir, type SqlDriver } from '@dirijen/platform';
@@ -29,6 +17,7 @@ import type {
 import { RUNTIME_DEFAULTS } from './defaults.ts';
 import { putAttentionInMemory } from './store/attention.ts';
 import { createCoalescedSessionWriter } from './store/coalesce.ts';
+import { closeStoreResources } from './store/lifecycle.ts';
 import { loadStoreState } from './store/load.ts';
 import { createStateLock, secureDbPermissions } from './store/lock.ts';
 import { decodeStreamItemRows } from './store/rows.ts';
@@ -145,7 +134,9 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     isClosed: () => closed,
     writeDirty: (dirty) => {
       const { db, statements } = database;
-      if (!db || !statements.upsertSession) return;
+      if (!db || !statements.upsertSession) {
+        throw new Error('writable store must be loaded before flushing sessions');
+      }
       db.exec('BEGIN IMMEDIATE;');
       try {
         for (const session of dirty) {
@@ -279,30 +270,24 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
 
     async close() {
       if (closed) return;
-      // Coalesced touches must reach disk before the checkpoint/close below.
+      let flushFailure: { readonly error: unknown } | undefined;
       try {
         coalesced.flush();
         indexer.flushPendingDeltas();
       } catch (error) {
+        flushFailure = { error };
         ctx.log.error({ msg: 'flushing dirty sessions on close failed', error: String(error) });
       }
       closed = true;
-      try {
-        const { db, statements, handle } = database;
-        if (db) {
-          if (!readOnly) {
-            statements.pruneEvents?.run(retain);
-            handle?.checkpoint('TRUNCATE');
-          }
-          if (handle !== null) await handle.closeAsync();
-          else db.close();
-          database.db = null;
-          database.handle = null;
-        }
-        if (!readOnly) await secureDbPermissions(ctx, file(DB_FILE));
-      } finally {
-        await stateLock.release();
-      }
+      await closeStoreResources({
+        ctx,
+        database,
+        flushFailure,
+        readOnly,
+        retain,
+        stateFile: file(DB_FILE),
+        stateLock,
+      });
     },
   };
 

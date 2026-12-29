@@ -181,7 +181,7 @@ increasing `seq`.
 registered core events (`COORD_CORE_EVENTS`) are accepted verbatim, and any
 registered namespace accepts `<namespace>.<non-empty-suffix>` events. The
 default registry (and fresh registries created by the service) is seeded with
-the 23 core events and the `recipe` namespace (`RECIPE_EVENT_PREFIX`, e.g.,
+the 25 core events and the `recipe` namespace (`RECIPE_EVENT_PREFIX`, e.g.,
 `recipe.workflow.step.completed`) for backward compatibility. Plugins add a
 namespace with `service.eventTypes.registerNamespace('acme')` or inject a
 registry via `createCoordService({ eventTypes })` / `createJournal({ eventTypes })`;
@@ -189,10 +189,11 @@ unknown/invalid types still throw `CoordError('INVALID_STATE', ...)`. Legacy
 `isCoreEventType`, `isRecipeEventType`, and `assertEventType` helpers remain
 bound to the default registry.
 
-Core events (23 total):
+Core events (25 total):
 
 - **Runs:** `run.created`, `run.updated`, `run.closed`
 - **Participants:** `participant.spawned`, `participant.prompted`, `participant.turn.started`, `participant.turn.completed`, `participant.turn.failed`, `participant.blocked`, `participant.settled`, `participant.cancelled`
+- **Coordinator seat:** `coordinator.detached`, `coordinator.adopted`
 - **Messages:** `message.sent`, `message.channel`, `message.question`, `message.answered`, `message.expired`
 - **State store:** `state.updated`, `state.deleted`
 - **Workspaces:** `workspace.created`, `workspace.integrated`, `workspace.discarded`

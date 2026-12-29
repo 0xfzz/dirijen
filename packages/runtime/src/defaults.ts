@@ -18,6 +18,7 @@ export const RUNTIME_DEFAULTS = Object.freeze({
   }),
   turns: Object.freeze({
     iteratorCleanupMs: 250,
+    maxQueuedPrompts: 64,
   }),
   store: Object.freeze({
     searchChunkChars: 8_000,
@@ -112,6 +113,9 @@ export const DEFAULT_INTERRUPT_GRACE_MS = RUNTIME_DEFAULTS.handles.interruptGrac
 
 /** Default per-subscriber queue bound before a lag notice is injected. */
 export const DEFAULT_SUBSCRIBER_LIMIT = RUNTIME_DEFAULTS.bus.subscriberLimit;
+
+/** Default per-session bound on prompts waiting behind a running turn. */
+export const DEFAULT_MAX_QUEUED_PROMPTS = RUNTIME_DEFAULTS.turns.maxQueuedPrompts;
 
 /** Default bound on turn-iterator cleanup before giving up. */
 export const DEFAULT_TURN_CLEANUP_MS = RUNTIME_DEFAULTS.turns.iteratorCleanupMs;

@@ -81,7 +81,7 @@ const indexOfColumn = (table: string, column: string): number => {
 
 const declaredTablesAreIdempotent = () =>
   COORD_SCHEMA_TABLES.length === 8 &&
-  COORD_SCHEMA_INDEXES.length === 19 &&
+  COORD_SCHEMA_INDEXES.length === 20 &&
   COORD_SCHEMA_TABLES.every((table) => has(`CREATE TABLE IF NOT EXISTS ${table.name}`)) &&
   COORD_SCHEMA_INDEXES.every(
     (index) =>
@@ -116,11 +116,16 @@ const sqlStepsAreNonDestructive = () => {
   );
 };
 
-const expectedColumns: readonly (readonly [string, string])[] = [
-  ['coord_participants', 'queued_brief_json'],
-  ['coord_participants', 'idempotency_key'],
-  ['coord_messages', 'idempotency_key'],
-  ['coord_workspaces', 'seeded_skill_path'],
+const expectedColumns: readonly (readonly [string, string, string])[] = [
+  ['coord_participants', 'queued_brief_json', 'TEXT'],
+  ['coord_participants', 'idempotency_key', 'TEXT'],
+  ['coord_messages', 'idempotency_key', 'TEXT'],
+  // Delivery tracking: NULL `delivery_state` means inbox-only, so old rows are never replayed.
+  ['coord_messages', 'delivery_state', 'TEXT'],
+  ['coord_messages', 'delivery_attempts', 'INTEGER NOT NULL DEFAULT 0'],
+  ['coord_messages', 'next_attempt_at', 'INTEGER'],
+  ['coord_messages', 'delivered_at', 'INTEGER'],
+  ['coord_workspaces', 'seeded_skill_path', 'TEXT'],
 ];
 
 const columnsAreAdditiveAndComplete = () => {
@@ -130,9 +135,9 @@ const columnsAreAdditiveAndComplete = () => {
   let index = 0;
   for (const step of actual) {
     if (step.kind !== 'column') return false;
-    if (step.definition !== 'TEXT') return false;
     const expected = expectedColumns[index];
     if (expected === undefined || step.table !== expected[0] || step.column !== expected[1]) return false;
+    if (step.definition !== expected[2]) return false;
     if (COORD_SCHEMA_SQL.includes(step.column)) return false;
     if (indexOfSql('CREATE TABLE IF NOT EXISTS') < 0) return false;
     if (indexOfColumn(step.table, step.column) <= indexOfSql('CREATE TABLE IF NOT EXISTS')) return false;

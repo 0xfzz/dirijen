@@ -155,10 +155,15 @@ export function evaluateBudget(
   direction: BenchDirection,
   budget?: BenchBudget,
 ): BenchStatus {
-  // A metric with no numeric bound gates nothing: it is telemetry, reported
-  // for information and excluded from pass counts. (Previously returned
-  // 'ok', inflating headline pass claims with unbudgeted metrics.)
+  // Non-finite evidence is invalid rather than harmless telemetry. A finite
+  // metric with no numeric bound is reported for information and excluded from
+  // pass counts; an empty gated selection must never be reported as all-green.
+  if (!Number.isFinite(value)) return 'slow';
   if (!budget || (budget.max === undefined && budget.min === undefined)) return 'telemetry';
+  const boundIsInvalid =
+    (budget.max !== undefined && !Number.isFinite(budget.max)) ||
+    (budget.min !== undefined && !Number.isFinite(budget.min));
+  if (boundIsInvalid) return 'slow';
   if (direction === 'lower' && budget.max !== undefined && value > budget.max) return 'slow';
   if (direction === 'higher' && budget.min !== undefined && value < budget.min) return 'slow';
   return 'ok';
@@ -348,9 +353,27 @@ export function gateRequested(argv: readonly string[] = process.argv.slice(2)): 
   return argv.includes('--gate');
 }
 
-/** Exit-code gate: 1 when any metric breached its hard budget, else 0. */
+/** Exit-code gate: 1 for invalid/breached metrics or an empty gated selection. */
 export function gateExitCode(metrics: readonly BenchMetric[]): 0 | 1 {
-  return metrics.some((metric) => metric.status === 'slow') ? 1 : 0;
+  let gated = 0;
+  for (const metric of metrics) {
+    if (!Number.isFinite(metric.value)) return 1;
+    const budget = metric.budget;
+    const isGated = budget !== undefined && (budget.max !== undefined || budget.min !== undefined);
+    if (!isGated) continue;
+    gated += 1;
+    if (
+      metric.status !== 'ok' ||
+      !Number.isFinite(metric.value) ||
+      (budget.max !== undefined && !Number.isFinite(budget.max)) ||
+      (budget.min !== undefined && !Number.isFinite(budget.min))
+    ) {
+      return 1;
+    }
+  }
+  // Missing measurement data is not a successful gate. Unbudgeted metrics may
+  // accompany the selection, but cannot be the only evidence that it passed.
+  return gated > 0 ? 0 : 1;
 }
 
 export function printSuiteSummary(suite: string, metrics: readonly BenchMetric[]): void {

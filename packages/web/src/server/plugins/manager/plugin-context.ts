@@ -61,7 +61,7 @@ export interface PluginContextRuntime {
   readonly startedAt: number;
   readonly cwd: string;
   readonly defaultTurnTimeoutMs: number;
-  readonly hostPorts: PluginHostPorts;
+  readonly hostPortsFor: (pluginId: string) => PluginHostPorts;
   readonly hooks: ServerHookPipeline;
   readonly pluginEvents: PluginEventBus;
   readonly harnesses: AdapterHarnessManager | undefined;
@@ -348,7 +348,7 @@ export function createPluginContextFactory(
           },
         }),
       },
-      host: createCapabilityGatedHostPorts(runtime.hostPorts, assertCap),
+      host: createCapabilityGatedHostPorts(runtime.hostPortsFor(pluginId), assertCap),
       promptReferences: {
         register(spec, registerOpts) {
           runtime.assertActivationOpen(pluginId);

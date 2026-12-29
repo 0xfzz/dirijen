@@ -13,12 +13,17 @@
  * ids (`blocked` is inspected at boot only to keep the FSM bounded). `Date.now`
  * is pinned to `0` so `persist()` is deterministic (timestamps are not part of
  * the checked behavior).
- * No constraints or symmetry reductions.
+ * **At most two explicit enable and two disable attempts per mutable plugin
+ * after boot:** production activation epochs are monotonic, so otherwise
+ * repeated reactivations/rejected retries generate infinitely many histories.
+ * This is a bounded-history proof; every declared lifecycle invariant still
+ * runs on every reachable state. No symmetry reductions or disabled checks.
  * Exclusions: `satisfiesApiVersion` / apiVersion-mismatch branch (covered in
  * `lifecycle-guards.tla.ts`), `safeMode` (separate
  * `plugin-safemode.tla.ts`), `registerPlugin`, `reorder`, `shutdown`,
  * `onSettingsChange`, real module loading, disposer callbacks, HTTP transport.
  */
+
 import { PluginLifecycleManager } from '../src/plugins/lifecycle.ts';
 import type {
   PluginLifecycleStore,
@@ -28,6 +33,7 @@ import type {
 import type { PluginLifecycleState } from '../src/plugins/manifest.ts';
 import type { ResolvedPlugin } from '../src/plugins/resolver.ts';
 import type { PluginServerContext } from '../src/server/context.ts';
+import { createBoundedActivationHistory } from './bounded-activation-history.ts';
 
 type Id = 'core' | 'needs' | 'flaky';
 type ActionName = 'none' | 'boot' | 'enable' | 'disable' | 'remove';
@@ -187,6 +193,10 @@ let lastEnabledBefore = false;
 let lastEnabledAfter = false;
 const removed: (Id | 'blocked')[] = [];
 
+const activationHistory = createBoundedActivationHistory();
+
+export const attemptsStayWithinBoundedHistory = () => activationHistory.holds();
+
 export const boot = async () => {
   if (booted) return;
   booted = true;
@@ -198,6 +208,7 @@ export const boot = async () => {
 
 export const enable = async (id: Id) => {
   if (!booted) return;
+  if (!activationHistory.admit('enable', id)) return;
   if (removed.includes(id)) {
     lastAction = 'enable';
     lastId = id;
@@ -232,6 +243,7 @@ export const enable = async (id: Id) => {
 export const disable = async (id: Id) => {
   if (!booted) return;
   if (removed.includes(id)) return;
+  if (!activationHistory.admit('disable', id)) return;
   const before = manager.get(id);
   lastAction = 'disable';
   lastId = id;

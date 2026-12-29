@@ -10,7 +10,7 @@
  * network, environment, or process reads.
  * No constraints or symmetry reductions.
  * Properties: broker methods are unique and each has one MCP tool/action
- * binding plus internal ping; all 28 expected MCP tools exist with explicit
+ * binding plus internal ping/port handshake; all 28 expected MCP tools exist with explicit
  * action unions for catalog/run/state/channel/ask; every tool/action route
  * references real catalog params/methods; CLI bindings reference real
  * `dirijen agent` commands/options and cover every command except daemon;
@@ -108,8 +108,13 @@ const hasExpectedAction = (toolName: string, actionParam: string, expected: read
 const checkBrokerCoverage = (): boolean => {
   if (!uniqueStrings(BROKER_METHODS)) return false;
   if (!uniqueStrings(INTERNAL_BROKER_METHODS)) return false;
-  if (INTERNAL_BROKER_METHODS.length !== 1 || INTERNAL_BROKER_METHODS[0] !== 'ping') return false;
-  if (BROKER_METHODS.some((method) => String(method) === 'ping')) return false;
+  if (INTERNAL_BROKER_METHODS.length !== 2) return false;
+  if (INTERNAL_BROKER_METHODS[0] !== 'ping' || INTERNAL_BROKER_METHODS[1] !== 'coord.hello') return false;
+  if (
+    INTERNAL_BROKER_METHODS.some((internal) => BROKER_METHODS.some((method) => String(method) === internal))
+  ) {
+    return false;
+  }
   if (BROKER_METHOD_BINDINGS.length !== BROKER_METHODS.length) return false;
   for (const method of BROKER_METHODS) {
     const bindings = BROKER_METHOD_BINDINGS.filter((binding) => binding.method === method);

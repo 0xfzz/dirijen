@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_VERSION, CONTRACT_VERSION } from '@dirijen/platform/config';
+import { scaffoldPlugin } from '../scripts/create-plugin.mjs';
+import { writeFileIfAbsent } from '../scripts/scaffold-shared.mjs';
 import { type BuildPluginResult, type BundlerPort, watchPlugin } from '../src/dev/index.ts';
 import { validatePluginManifest } from '../src/plugins/manifest.ts';
 import type { ResolvedPlugin } from '../src/plugins/resolver.ts';
@@ -574,4 +576,68 @@ test('plugin path helpers, protected route registry, and wire error serializer a
     status: 500,
     body: { error: { code: 'INTERNAL', message: 'internal server error' } },
   });
+});
+
+test('write-if-absent treats only true absence as creatable and never follows a dangling symlink', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'dirijen-create-plugin-absence-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const externalTarget = join(temp, 'external-created-by-symlink');
+  const dangling = join(temp, 'dangling-target');
+  await symlink(externalTarget, dangling);
+
+  assert.equal(await writeFileIfAbsent(dangling, 'must-not-cross-the-link'), false);
+  await assert.rejects(
+    readFile(externalTarget, 'utf8'),
+    (error: { code?: string }) => error.code === 'ENOENT',
+  );
+
+  const fresh = join(temp, 'fresh-file');
+  assert.equal(await writeFileIfAbsent(fresh, 'synthetic contents'), true);
+  assert.equal(await writeFileIfAbsent(fresh, 'must-not-replace'), false);
+  assert.equal(await readFile(fresh, 'utf8'), 'synthetic contents');
+});
+
+test('create-plugin prevalidates staged metadata before atomic new-target promotion', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'dirijen-create-plugin-atomic-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const invalidTemplate = join(temp, 'invalid-template');
+  await mkdir(invalidTemplate, { recursive: true });
+  await writeFile(
+    join(invalidTemplate, 'package.json.tmpl'),
+    JSON.stringify({
+      name: '@dirijen-plugins/{{id}}',
+      version: '0.0.0',
+      dirijen: { id: 'different-plugin', displayName: 'Different Plugin', apiVersion: '{{apiVersion}}' },
+    }),
+  );
+  const sentinel = join(temp, 'outside-sentinel');
+  await writeFile(sentinel, 'preserve me');
+  const target = join(temp, 'invalid-target');
+
+  await assert.rejects(
+    scaffoldPlugin({
+      rawName: 'Synthetic Plugin',
+      explicitDir: target,
+      template: invalidTemplate,
+      log: () => {},
+    }),
+    /invalid plugin manifest/,
+  );
+  await assert.rejects(stat(target), (error: { code?: string }) => error.code === 'ENOENT');
+  assert.equal(await readFile(sentinel, 'utf8'), 'preserve me');
+  assert.equal(
+    (await readdir(temp)).some((entry) => entry.startsWith('.invalid-target.scaffold-')),
+    false,
+    'failed staging cleans only its exact temporary directory',
+  );
+
+  const created = await scaffoldPlugin({ rawName: 'Synthetic Plugin', explicitDir: target, log: () => {} });
+  assert.equal(created.created, true);
+  const result = await readPluginManifestResult(target);
+  assert.equal(result.manifest?.id, 'synthetic-plugin');
+  assert.equal(await readFile(sentinel, 'utf8'), 'preserve me');
+  assert.equal(
+    (await readdir(temp)).some((entry) => entry.startsWith('.invalid-target.scaffold-')),
+    false,
+  );
 });

@@ -259,6 +259,12 @@ function addVariableHelpers(tokens: readonly SourceToken[], out: HelperDeclarati
     }
     const nameToken = tokens[i + 1];
     if (nameToken?.kind !== 'identifier') continue;
+    // A for/for-await binding is not an assignment helper declaration.
+    const open = tokens[i - 1]?.text === '(';
+    const owner = tokens[i - 2]?.text;
+    if (open && (owner === 'for' || (owner === 'await' && tokens[i - 3]?.text === 'for'))) {
+      continue;
+    }
     let cursor = i + 2;
     let paren = 0;
     let bracket = 0;

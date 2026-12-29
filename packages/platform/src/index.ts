@@ -112,6 +112,7 @@ export {
   importContainedModule,
   resolveContainedEntry,
 } from './module-loader.ts';
+export { closeOwnedResources, type OwnedCloseOptions, type OwnedCloseStep } from './owned-close.ts';
 export {
   isProcessAlive,
   type KillableChild,
@@ -150,6 +151,7 @@ export {
   secureStateDatabasePermissions,
   secureStateDatabasePermissionsSync,
 } from './state-database.ts';
+export { consumeObjectStream, mapObjectStream, type StreamPipelineStage } from './stream-pipeline.ts';
 export {
   DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES,
   DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS,

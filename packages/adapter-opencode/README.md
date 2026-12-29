@@ -45,7 +45,7 @@ spawned OpenCode process and on probes. The auth file probe resolves
 - `/compact` is sent as an ACP prompt, and the harness's `compaction_update` plus its
   following `usage_update` become one transcript divider and a fresh meter reading;
 - a permission ask raises a real `session/request_permission` with `allow_once`, `allow_always`, and `reject_once` options;
-- native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2) and history export via `opencode session export`;
+- native session listing via `opencode acp` `session/list` (`opencode db` was removed in v2). `opencode session export` is streamed through the injected child-output port rather than accumulated and parsed as one JSON document. Both legacy and v2 exports preserve the shared newest-first paging and tool-payload folding. Input nesting and scalar budgets reject hostile exports, and a malformed or truncated export never produces a partial history page. One entry and retained payload bytes remain uncapped; this is a bounded history window, not a guarantee that arbitrary individual messages are small.
 - MCP config discovery (`src/opencode-mcp.ts`, merging user + project JSON/JSONC configs with secret stripping);
 - **subagents as child sessions**: opencode answers the parent's `session/prompt` while a child it
   spawned is still working. With `initialize.clientCapabilities._meta['opencode/child-session-updates']`

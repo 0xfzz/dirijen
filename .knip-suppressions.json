@@ -1827,11 +1827,6 @@
         "BlockOf": {}
       }
     },
-    "packages/web/src/client/transcript/legacy-tool-presenter.tsx": {
-      "exports": {
-        "LegacyPayload": {}
-      }
-    },
     "packages/web/src/client/transcript/markdown-cache.ts": {
       "exports": {
         "MARKDOWN_LEX_CACHE_MAX_CHARS": {}

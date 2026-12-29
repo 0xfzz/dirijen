@@ -185,32 +185,22 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         );
       }
 
-      const msg = await ctx.service.mailbox.send({
+      return ctx.service.mailbox.send({
         from,
         to,
         rootId: effectiveRootId,
         kind,
         body,
+        wake,
         ...(threadId !== undefined ? { threadId } : {}),
         ...(replyToId !== undefined ? { replyToId: replyToId as CoordMessage['id'] } : {}),
         ...(options !== undefined ? { options } : {}),
-        ...(meta !== undefined ? { meta } : {}),
+        // `steer` rides with the message so the dispatcher honours it on every retry.
+        ...(meta !== undefined || onBusy === 'steer'
+          ? { meta: { ...meta, ...(onBusy === 'steer' ? { onBusy: 'steer' } : {}) } }
+          : {}),
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
       });
-
-      const shouldWake =
-        target !== null &&
-        wake &&
-        (kind === 'instruction' || kind === 'question') &&
-        target.sessionId !== null;
-      if (shouldWake) {
-        if (kind === 'question') {
-          await ctx.service.wakeForMessage(msg);
-        } else {
-          await ctx.service.participants.prompt(target.id, `[message from ${from}] ${body}`, { onBusy });
-        }
-      }
-      return msg;
     },
   },
 
@@ -463,6 +453,8 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
       const rootId = resolvedRootId(params, claims);
       const roleFilter = paramString(params, 'role');
       const stateFilter = parseParticipantStateParam(params, 'state');
+      // Head first: anything that settles after this read has a higher seq and wakes a joiner.
+      const headSeq = ctx.service.store.headSeq();
       const participants = ctx.service.store.listParticipants({
         ...(rootId !== undefined ? { rootId } : {}),
         ...(roleFilter !== undefined ? { role: roleFilter } : {}),
@@ -474,7 +466,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
         kind: ['question', 'escalation'],
       });
       return {
-        headSeq: ctx.service.store.headSeq(),
+        headSeq,
         participants,
         pendingQuestions,
       };
