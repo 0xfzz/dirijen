@@ -11,9 +11,9 @@
  * inject an honest `stream.lagged` notice telling the consumer to backfill. No
  * unbounded buffering, no silent loss, no producer stall.
  *
- * Retention is a ring buffer (O(1) push/evict — no array splice on the hot
- * path), mirrored into a per-session bucket that shares the same eviction
- * order, so `itemsFor` / session-scoped `history` never scan the whole log.
+ * Retention uses ring buffers (O(1) push/evict — no array splice on the hot
+ * path). Each session has its own, so a chatty session never evicts another's
+ * history; one more, shared, backs cross-session backfill.
  *
  * Subscriber buffering uses Effect `Queue` behind the existing `Bus` port; the
  * async-iterable consumer stays a thin wake-based bridge rather than an Effect
@@ -22,6 +22,7 @@
 import type { AgentEvent, DirijenEvent, EventFilter, RuntimeEvent, StreamItem } from '@dirijen/protocol';
 import { toDirijenEvent } from '@dirijen/protocol';
 import { Effect, Exit, Option, Queue } from 'effect';
+import { compactionGap } from './bus/resume-gap.ts';
 import { DEFAULT_HISTORY_LIMIT, RUNTIME_DEFAULTS } from './defaults.ts';
 import { RingBuffer } from './ring-buffer.ts';
 import { firstIndexAfterSeq } from './sequence.ts';
@@ -36,7 +37,7 @@ export interface PublishAgent {
 }
 
 export interface BusOptions {
-  /** How many items to retain for backfill. */
+  /** How many items to retain per session, and in the cross-session backfill ring. */
   historyLimit?: number;
   /** Per-subscriber queued items before we declare it lagging. */
   subscriberLimit?: number;
@@ -63,8 +64,12 @@ export interface Bus {
   history(filter?: EventFilter): StreamItem[];
   /** The same replay, flattened to agent events with provenance. */
   agentHistory(filter?: EventFilter): DirijenEvent[];
-  /** Restore history after a restart. Does not notify subscribers. */
-  seed(items: readonly StreamItem[]): void;
+  /**
+   * Restore history after a restart. Does not notify subscribers. Events up to
+   * `compactedThrough` may have been merged, so resuming from inside that range
+   * is answered with `stream.lagged` (reload) instead of a partial tail.
+   */
+  seed(items: readonly StreamItem[], compactedThrough?: number): void;
   /** Optional capability: expose the retained boundary without widening the history API. */
   oldestRetained?(sessionId?: string): StreamItem | undefined;
   lastSeq(): number;
@@ -123,6 +128,7 @@ export function createBus(opts: BusOptions = {}): Bus {
   const log = new RingBuffer<StreamItem>(historyLimit);
   const bySession = new Map<string | null, RingBuffer<StreamItem>>();
   let seq = 0;
+  let restoredCompaction = 0;
 
   interface Subscriber {
     filter: EventFilter | undefined;
@@ -145,22 +151,8 @@ export function createBus(opts: BusOptions = {}): Bus {
     return bucket;
   };
 
-  /**
-   * Retain one item in the global ring and its session bucket. When the global
-   * ring evicts its head, the same item leaves the head of its bucket (buckets
-   * are appended in the same order), and an emptied bucket is dropped so the
-   * map cannot grow one entry per historical session forever.
-   */
   const retain = (item: StreamItem): void => {
-    const evicted = log.push(item);
-    if (evicted !== undefined) {
-      const evictedKey = evicted.sessionId ?? null;
-      const evictedBucket = bySession.get(evictedKey);
-      if (evictedBucket) {
-        evictedBucket.shift();
-        if (evictedBucket.size === 0) bySession.delete(evictedKey);
-      }
-    }
+    log.push(item);
     bucketFor(item.sessionId ?? null).push(item);
   };
 
@@ -268,13 +260,14 @@ export function createBus(opts: BusOptions = {}): Bus {
 
     items: () => log.toArray(),
     itemsFor: (sessionId) => bySession.get(sessionId)?.toArray() ?? [],
-    seed(items) {
+    seed(items, compactedThrough = 0) {
+      restoredCompaction = compactedThrough;
       for (const item of items) {
         retain(item);
         if (item.seq > seq) seq = item.seq;
       }
     },
-    history: (filter) => historyItems(filter),
+    history: (filter) => [...compactionGap(filter, restoredCompaction, now), ...historyItems(filter)],
     agentHistory(filter) {
       const out: DirijenEvent[] = [];
       for (const item of historyItems(filter)) {

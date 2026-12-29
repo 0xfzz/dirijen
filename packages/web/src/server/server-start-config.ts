@@ -11,10 +11,9 @@ import { DEFAULT_WEB_PORT } from '@dirijen/platform/config';
 import { legacyStateDirs, resolveHomeDir, resolveStateDir } from '@dirijen/platform/env';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS, DEFAULT_WEB_TURN_TIMEOUT_MS } from '@dirijen/platform/timeouts';
+import { LOOPBACK_HOSTS } from './auth/loopback-guard.ts';
 import type { ServerPathPort, StartOptions } from './server-types.ts';
 import { parseWebEnv, type WebEnvConfig } from './state/server-env.ts';
-
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'localhost']);
 
 export interface ResolvedStartConfig {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -90,7 +89,7 @@ export async function resolveStartConfig(
     opts.pluginHookTimeoutMs ??
     (applyEnvOptions ? envConfig.pluginHookTimeoutMs : undefined) ??
     DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS;
-  const isLoopback = LOOPBACK.has(host);
+  const isLoopback = LOOPBACK_HOSTS.has(host);
   const explicitNoAuth = opts.noAuth ?? envNoAuth;
   const trustProxy = opts.trustProxy ?? envTrustProxy;
   const safeMode = opts.safeMode ?? envSafeMode;

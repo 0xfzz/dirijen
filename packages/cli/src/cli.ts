@@ -26,6 +26,7 @@ import {
   readCoordHostDescriptor,
   readCoordToken,
 } from '@dirijen/coordination';
+import { shutdownSignals } from '@dirijen/platform';
 import { resolveHomeDir } from '@dirijen/platform/env';
 import { nodeFileSystem, readFileSync } from '@dirijen/platform/fs';
 import { type AgentAdapter, errorMessage } from '@dirijen/protocol';
@@ -106,19 +107,18 @@ function createOsContext(args: ReturnType<typeof parseArgs>): CliContext {
     },
     waitForShutdownSignal: () =>
       new Promise<void>((done) => {
+        const signals = shutdownSignals();
         const finish = (): void => {
-          process.off('SIGTERM', finish);
-          process.off('SIGINT', finish);
+          for (const signal of signals) process.off(signal, finish);
           done();
         };
-        process.once('SIGTERM', finish);
-        process.once('SIGINT', finish);
+        for (const signal of signals) process.once(signal, finish);
       }),
     coordHost: {
       readDescriptor: (dir) => readCoordHostDescriptor(dir),
       readToken: (dir) => readCoordToken(dir),
       ping: (dir, timeoutMs) => pingCoordHost(dir, timeoutMs),
-      isPidAlive: (pid) => isPidAlive(pid),
+      isPidAlive: (pid, startId) => isPidAlive(pid, undefined, startId),
     },
     startCoordDaemon: (request) => startCoordDaemon(request),
     loadWrappers: loadWrappersOnce,

@@ -17,6 +17,7 @@ import type { Hono, MiddlewareHandler } from 'hono';
 import type { PluginAgentToolDispatcher } from '../../agent-tools/plugin-dispatch.ts';
 import type { AuthService } from '../../auth.ts';
 import type { ClientState } from '../../client-state.ts';
+import type { CodeTrust } from '../../code-trust.ts';
 import type { AdapterHarnessManager } from '../../harnesses/manager.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import type { AgentSessionRegistry } from '../agent-session.ts';
@@ -35,6 +36,8 @@ export interface PluginManagerOptions {
   readonly cwd: string;
   readonly defaultTurnTimeoutMs: number;
   readonly sources: readonly PluginSource[];
+  /** Approval gate checked before a plugin is loaded; omit only when `sources` are pre-vetted. */
+  readonly trust?: CodeTrust;
   /** `--safe-mode`: only plugins discovered from the trusted `builtin` source tier boot. */
   readonly safeMode?: boolean;
   /** Provider ids the harness registry contributes (informational for plugins). */

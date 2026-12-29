@@ -44,6 +44,11 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
   return match?.[1] ?? null;
 }
 
+/** Methods that cannot mutate state, so they are exempt from same-origin enforcement. */
+export function isSafeMethod(method: string): boolean {
+  return ['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+}
+
 function firstHeaderToken(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const first = raw.split(',')[0]?.trim();

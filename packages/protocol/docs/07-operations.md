@@ -38,7 +38,7 @@ harness fixture tests in `packages/adapter-*/test/`):
 | `mcp.test.ts` | MCP status discovery (`mcpServers`), adapter metadata, and redaction |
 | `permissions.test.ts` | canonical mode catalog and `AdapterInfo.permissions` |
 | `policy.test.ts` | matching, restrictiveness, chaining guard |
-| `store.test.ts` | persistence, lock, append-only bounded log |
+| `store.test.ts` | persistence, lock, bounded log |
 | `history.test.ts` | replay half: `history` vs `subscribe`, backfill joins, `nativeHistory` |
 | `session-modules.test.ts` | session helper modules (queue, reducer, models, guards, turn) |
 | `ctx-modules.test.ts` | `AdapterCtx` env, fs, process helpers (`packages/platform/test/`) |
@@ -60,7 +60,7 @@ The runtime persists state in a WAL-mode SQLite database (`<stateDir>/dirijen.db
 |---|---|
 | `core_sessions` | sessions snapshot |
 | `core_attention` | pending attention requests |
-| `core_events` | the **append-only** event log — the source of truth |
+| `core_events` | the ordered event log — the source of truth (see [A bounded log](#a-bounded-log)) |
 
 Legacy JSON/NDJSON files (`sessions.json`, `attention.json`, `events.ndjson`) are migrated once on startup by `packages/runtime/src/store-migrate.ts` when initializing a fresh SQLite store. Tool images referenced by events are stored as content-addressed files under `<stateDir>/media` (managed by `@dirijen/platform`'s `MediaStorePort`); events and transcripts persist only `ToolMediaRef` metadata.
 
@@ -70,17 +70,27 @@ Three guarantees:
    table-prefix ownership (`core_*` for the engine; host clients such as
    `@dirijen/web` share the same `dirijen.db` file with their own table prefixes).
 2. **Owner-only permissions.** Files are `0600`, directories `0700`.
-3. **One runtime per `stateDir`.** A lock file (`dirijen.lock`, holding the pid)
-   enforces it; a second runtime raises **`STATE_LOCKED`**. A lock left by a
-   **dead** pid is stale and is taken over. Locks held by *this* process are
-   tracked in memory, because a pid alone cannot distinguish two runtimes in one
-   process.
+3. **One runtime per `stateDir`.** A lock file (`dirijen.lock`, holding the pid
+   and the process start identity) enforces it; a second runtime raises
+   **`STATE_LOCKED`**. A lock left by a **dead** process, including one whose pid
+   has since been reused, is stale and is taken over. Locks held by *this*
+   process are tracked in memory, because a pid alone cannot distinguish two
+   runtimes in one process.
 
 ### A bounded log
 
-Only the newest **20 000** items are kept in memory, while durable history stays
-queryable in `core_events` (alongside FTS5 recall indexes). This keeps a
-long-lived runtime from growing memory without bound.
+Retention is **per session**, so a busy session never evicts another's history:
+
+- `retain` (default **20 000**) bounds each session's rows in `core_events`.
+  Events that belong to no session form their own group, and all deleted
+  sessions share one more `retain` budget.
+- A retention pass runs when a turn completes, and during long turns. It first
+  merges runs of `text.delta` / `thinking.delta` events (the merged event keeps
+  the first `seq`), then drops the oldest rows beyond `retain`.
+- `historyLimit` bounds the in-memory tail per session, and the cross-session
+  tail used for backfill. Memory therefore grows with the number of sessions.
+- `history({ since })` from inside a range that was compacted before a restart
+  starts with `stream.lagged`, telling the client to reload.
 
 ### Transcript reconstruction
 
@@ -99,8 +109,15 @@ sends `SIGTERM` to the **whole group**, waits a **2 s** grace period, then sends
 
 - `interrupt(id)`, `sessions.close(id)` and `dirijen.close()` all go through the
   same `stop()`.
-- A **process-exit hook** `SIGKILL`s any tree still alive, so even a hard crash of
-  the runtime does not leave a harness running.
+- A **process-exit hook** `SIGKILL`s any tree still alive when the runtime exits
+  normally or on an uncaught error.
+- A host that is `SIGKILL`ed or OOM-killed runs no hook. Each spawn is therefore
+  recorded under `<stateDir>/processes`, and the next runtime to take the state
+  lock kills the trees whose owner is gone. A record is only acted on when the
+  process start identity still matches, so a reused pid is never signalled.
+  Windows has no start identity, so nothing is recorded there.
+- The CLI and web server shut down gracefully on `SIGINT` and `SIGTERM`, and on
+  `SIGHUP` when attached to a terminal (so `nohup` keeps working).
 - `dispose()` waits for running turns to finish unwinding before returning.
 
 Why a process *group* matters: the harness is usually a wrapper that spawns its

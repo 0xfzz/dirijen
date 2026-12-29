@@ -1,9 +1,9 @@
 /** Host descriptor/token discovery and single-writer host lifecycle. */
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { isProcessAlive } from '@dirijen/platform';
 import { Cause, Clock, Context, Effect, Fiber } from 'effect';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
+import { isPidAlive, ownStartId } from './host/liveness.ts';
 import {
   CoordHostConflictError,
   type CoordHostConflictReason,
@@ -20,6 +20,7 @@ import {
 import { type CoordService, ensureCoordinatorParticipant } from './service.ts';
 import { ALL_COORD_SCOPES, CoordError, type Participant } from './types.ts';
 
+export { isPidAlive } from './host/liveness.ts';
 export * from './host/lock-owner.ts';
 export type { CoordHostDescriptor };
 export interface CoordHostPaths {
@@ -76,14 +77,6 @@ export function readCoordHostDescriptor(
     return null;
   }
 }
-export function isPidAlive(pid: number, proc: HostProcessPort = defaultHostProcess): boolean {
-  if (proc === defaultHostProcess) return isProcessAlive(pid);
-  return isProcessAlive(pid, {
-    kill: (t, s) => proc.kill(t, s),
-    platform: proc.platform,
-    readProcStat: false,
-  });
-}
 export function readCoordToken(
   stateDir: string,
   fs: CoordinationFsPort = defaultCoordinationFs,
@@ -130,7 +123,7 @@ export async function pingCoordHost(
   const descriptor = readCoordHostDescriptor(stateDir, fs);
   const token = readCoordToken(stateDir, fs);
   if (descriptor === null || token === null) return false;
-  if (!isPidAlive(descriptor.pid, proc)) return false;
+  if (!isPidAlive(descriptor.pid, proc, descriptor.startId)) return false;
   try {
     const client = createCoordClient({
       endpoint: descriptor.endpoint,
@@ -261,7 +254,7 @@ async function probeHostConflict(
   if (await pingCoordHost(stateDir, pingTimeoutMs, { fs, proc })) {
     return { descriptor, reason: 'live_host', owner };
   }
-  if (descriptor !== null && isPidAlive(descriptor.pid, proc)) {
+  if (descriptor !== null && isPidAlive(descriptor.pid, proc, descriptor.startId)) {
     return { descriptor, reason: 'unresponsive_host', owner };
   }
   return null;
@@ -302,7 +295,7 @@ function inspectContestedLock(
     const removed = previousInvalidRaw === raw && removeStaleLockIfUnchanged(lockPath, raw, fs);
     return { owner: null, invalidRaw: removed ? null : raw, removed };
   }
-  if (isPidAlive(parsed.pid, proc)) {
+  if (isPidAlive(parsed.pid, proc, parsed.startId)) {
     return { owner: parsed, invalidRaw: null, removed: false };
   }
   const removed = removeStaleLockIfUnchanged(lockPath, raw, fs);
@@ -322,6 +315,7 @@ async function electCoordHostLock(input: ElectCoordHostLockInput): Promise<HostL
   const owner: CoordHostLockOwner = {
     version: 1,
     pid: proc.pid,
+    ...ownStartId(proc),
     token: proc.randomUUID(),
     mode: opts.mode,
     startedAt,
@@ -603,6 +597,7 @@ export async function startCoordHost(opts: StartCoordHostOptions): Promise<Coord
     const descriptor: CoordHostDescriptor = {
       version: 1,
       pid: proc.pid,
+      ...ownStartId(proc),
       mode: opts.mode,
       transport,
       endpoint: server.endpoint,

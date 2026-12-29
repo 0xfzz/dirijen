@@ -4,7 +4,7 @@
  */
 
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
-import { isRepoPath } from '@dirijen/web-sdk';
+import { type GitPanelScope, isCommitSha, isRepoPath } from '@dirijen/web-sdk';
 import { resolveWithinRoot } from '../files/files-policy.ts';
 import { isPathInside } from '../files/fs-safety.ts';
 import type { GitExecResult, GitRunner } from './git-runner.ts';
@@ -17,6 +17,19 @@ export const GIT_PANEL_MAX_PATCH_BYTES = 512 * 1024;
 export const GIT_PANEL_MAX_BLOB_BYTES = 1024 * 1024;
 export const GIT_PANEL_MAX_PATCH_PATHS = 40;
 const GIT_TIMEOUT_MS = 4_000;
+
+/** The scope's commit, only when it is a well-formed SHA. */
+export function commitRevision(scope: GitPanelScope): string | undefined {
+  return scope.commit !== undefined && isCommitSha(scope.commit) ? scope.commit : undefined;
+}
+
+/**
+ * Pass a revision so git can never read it as a flag (e.g. `--output=<file>`).
+ * Place after every option: git treats all later arguments as non-options.
+ */
+export function revisionArgs(revision: string): readonly string[] {
+  return ['--end-of-options', revision];
+}
 
 export function runGit(
   runner: GitRunner,

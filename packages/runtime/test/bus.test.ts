@@ -44,12 +44,10 @@ test('wraparound parity: ring, buckets and history match a brute-force filter', 
     else if (i % 11 === 10) published.push(runtimeFor(bus, sessions[i % 3] as string));
     else published.push(agent(bus, sessions[i % 3] as string, `t${i}`));
 
-    // Oracle: the retained window is the newest LIMIT published items.
-    const retained = published.slice(-LIMIT);
-    const retainedSeqs = new Set(retained.map((item) => item.seq));
-    assert.deepEqual(bus.items(), retained, `items() at publish ${i}`);
+    // Oracle: the shared ring keeps the newest LIMIT items; each session its own newest LIMIT.
+    assert.deepEqual(bus.items(), published.slice(-LIMIT), `items() at publish ${i}`);
     for (const sessionId of sessions) {
-      const expected = published.filter((item) => item.sessionId === sessionId && retainedSeqs.has(item.seq));
+      const expected = published.filter((item) => item.sessionId === sessionId).slice(-LIMIT);
       assert.deepEqual(bus.itemsFor(sessionId), expected, `itemsFor(${sessionId}) at publish ${i}`);
       assert.deepEqual(bus.history({ sessionId }), expected, `history(${sessionId}) at publish ${i}`);
     }
@@ -96,29 +94,46 @@ test('history({ since }) binary-searches the bucket/global ring without duplicat
   bus.close();
 });
 
-test('eviction drops emptied session buckets; lastSeqFor tracks the bucket tail', () => {
+test('a chatty session never evicts another session or the runtime-global history', () => {
   const bus = createBus({ historyLimit: 5 });
   agent(bus, 'ses_a', 'old');
   agent(bus, 'ses_a', 'old');
-  assert.equal(bus.lastSeqFor('ses_a'), 2);
-  assert.equal(bus.lastSeqFor('ses_missing'), 0);
   runtimeGlobal(bus);
-  assert.equal(bus.lastSeqFor(null), 3, 'runtime-global items live in the null bucket');
+  assert.equal(bus.lastSeqFor('ses_missing'), 0);
 
-  for (let i = 0; i < 5; i += 1) agent(bus, 'ses_b', `b${i}`);
-  // ses_a and the runtime-global item have all wrapped out of the window.
-  assert.deepEqual(bus.itemsFor('ses_a'), []);
-  assert.equal(bus.lastSeqFor('ses_a'), 0);
-  assert.equal(bus.lastSeqFor(null), 0);
-  assert.equal(bus.itemsFor('ses_b').length, 5);
-  assert.equal(bus.lastSeqFor('ses_b'), bus.lastSeq());
-
-  // A bucket recreated after eviction starts clean.
-  const again = agent(bus, 'ses_a', 'new');
+  for (let i = 0; i < 50; i += 1) agent(bus, 'ses_b', `b${i}`);
   assert.deepEqual(
     bus.itemsFor('ses_a').map((i) => i.seq),
-    [again.seq],
+    [1, 2],
   );
+  assert.equal(bus.lastSeqFor(null), 3, 'runtime-global items live in the null bucket');
+  assert.equal(bus.itemsFor('ses_b').length, 5, 'the busy session is bounded on its own');
+  assert.equal(bus.lastSeqFor('ses_b'), bus.lastSeq());
+  assert.equal(bus.items().length, 5, 'the cross-session ring stays bounded');
+  bus.close();
+});
+
+test('resuming from inside a compacted range is answered with stream.lagged', () => {
+  const bus = createBus({ now: () => 0 });
+  const item = (seq: number): StreamItem => ({
+    stream: 'agent',
+    seq,
+    at: 0,
+    sessionId: 'ses_a',
+    adapterId: 'synthetic',
+    parentSessionId: null,
+    event: { type: 'text.delta', text: 'merged' },
+  });
+  bus.seed([item(1), item(10)], 8);
+
+  const [notice, ...tail] = bus.history({ since: 4 });
+  assert.equal(notice?.event.type, 'stream.lagged');
+  assert.equal(notice?.seq, 4, 'the notice must not move the consumer cursor backwards');
+  assert.deepEqual(tail, [item(10)]);
+  // A fresh read, or a cursor past the compacted range, is complete as it stands.
+  for (const since of [0, 8, 9]) {
+    assert.ok(bus.history({ since }).every((entry) => entry.event.type !== 'stream.lagged'));
+  }
   bus.close();
 });
 
@@ -184,7 +199,7 @@ test('seed() restores without notifying and continues the sequence', async () =>
   );
   assert.deepEqual(
     bus.itemsFor('ses_a').map((i) => i.seq),
-    [12, 14],
+    [10, 12, 14],
   );
   assert.equal(bus.lastSeq(), 14);
   assert.equal(bus.lastSeqFor('ses_a'), 14);

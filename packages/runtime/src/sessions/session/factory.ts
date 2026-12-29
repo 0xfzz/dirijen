@@ -23,7 +23,7 @@ export interface SessionFactory {
 
 export interface FactoryDeps {
   store: Store;
-  bus?: Pick<Bus, 'items'>;
+  bus?: Pick<Bus, 'items' | 'lastSeqFor'>;
   policy: PolicyEngine;
   defaultOnNoAnswer: NoAnswerPolicy;
   now: () => number;
@@ -57,13 +57,8 @@ export function createSessionFactory(deps: FactoryDeps): SessionFactory {
 
   let counter = maxSeen;
 
-  const hasBusHistory = (id: string): boolean => {
-    if (!bus) return false;
-    for (const item of bus.items()) {
-      if (item.sessionId === id) return true;
-    }
-    return false;
-  };
+  // Per-session retention outlives the cross-session ring `items()` exposes.
+  const hasBusHistory = (id: string): boolean => bus !== undefined && bus.lastSeqFor(id) > 0;
 
   // Never reuse an id that already exists in the store OR in the event log
   // (even after a session is closed/deleted and the process restarts): reusing

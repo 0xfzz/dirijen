@@ -70,7 +70,12 @@ export class HarnessRegisterError extends Data.TaggedError('HarnessRegisterError
   readonly cause: unknown;
 }> {}
 
-export type HarnessActivationFailure = HarnessLoadFailure | HarnessRegisterError;
+export class HarnessUntrustedError extends Data.TaggedError('HarnessUntrustedError')<{
+  readonly harnessId: string;
+  readonly cause: unknown;
+}> {}
+
+export type HarnessActivationFailure = HarnessLoadFailure | HarnessRegisterError | HarnessUntrustedError;
 
 /** Format a human-readable message for any `HarnessLoadFailure` variant. */
 export function formatHarnessLoadFailure(error: HarnessLoadFailure): string {
@@ -92,6 +97,7 @@ export function formatHarnessLoadFailure(error: HarnessLoadFailure): string {
 export function formatHarnessActivationFailure(error: HarnessActivationFailure): string {
   switch (error._tag) {
     case 'HarnessRegisterError':
+    case 'HarnessUntrustedError':
       return errorMessage(error.cause);
     default:
       return formatHarnessLoadFailure(error);

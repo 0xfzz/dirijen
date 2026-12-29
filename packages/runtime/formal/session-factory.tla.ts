@@ -107,6 +107,7 @@ const makeStore = (ids: string[]) => ({
 
 const makeBus = (ids: string[]) => ({
   items: () => ids.map((sessionId) => ({ sessionId })),
+  lastSeqFor: (id: string | null) => (id !== null && ids.includes(id) ? 1 : 0),
 });
 
 const makeFactory = () => {

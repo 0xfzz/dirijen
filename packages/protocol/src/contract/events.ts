@@ -527,6 +527,23 @@ export type DirijenEvent = AgentEvent & {
   turnId?: string;
 };
 
+/** A streamed fragment of assistant text or thinking. */
+export type DeltaStreamItem = Extract<StreamItem, { stream: 'agent' }> & {
+  event: Extract<AgentEvent, { type: 'text.delta' | 'thinking.delta' }>;
+};
+
+export const isDeltaStreamItem = (item: StreamItem): item is DeltaStreamItem =>
+  item.stream === 'agent' && (item.event.type === 'text.delta' || item.event.type === 'thinking.delta');
+
+/** Whether two deltas continue one block, so their text may be concatenated. */
+export const isSameDeltaBlock = (a: DeltaStreamItem, b: DeltaStreamItem): boolean =>
+  a.event.type === b.event.type &&
+  a.event.agentId === b.event.agentId &&
+  a.sessionId === b.sessionId &&
+  a.adapterId === b.adapterId &&
+  a.parentSessionId === b.parentSessionId &&
+  a.turnId === b.turnId;
+
 export const toDirijenEvent = (item: StreamItem): DirijenEvent | null => {
   if (item.stream !== 'agent') return null;
   return {

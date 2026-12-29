@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { createFsPluginStorage, userPluginsDirFromSources } from '../src/server/plugins/storage.ts';
 import { runAfterHook, runBeforeHook } from '../src/server/routes/hook-seams.ts';
@@ -59,6 +60,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

@@ -36,3 +36,7 @@ documented in [`@dirijen/web-sdk`](../packages/web-sdk/README.md) and its
 `.ansambel/plugins/`, `--plugin` roots, and global user plugins under `~/.dirijen/plugins`, and the
 `/plugins` manager page in [`@dirijen/web`](../packages/web/README.md) handles install,
 settings, enable/disable, and live reload.
+
+Plugins outside the host bundle and `~/.dirijen` (including `.ansambel/plugins/` and `--plugin`
+roots) load only after you approve them by starting the server once with `--trust-local-code`;
+changing their files requires approving again.

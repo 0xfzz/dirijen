@@ -9,20 +9,21 @@ export interface StoreCloseResourcesOptions {
   readonly database: StoreDatabase;
   readonly flushFailure?: unknown;
   readonly readOnly: boolean;
-  readonly retain: number;
+  /** Final compaction and trim before the checkpoint. */
+  readonly applyRetention: () => void;
   readonly stateFile: string;
   readonly stateLock: StateLock;
 }
 
 /** Finalize only this store's DB lease, without disguising a failed final write. */
 export async function closeStoreResources(options: StoreCloseResourcesOptions): Promise<void> {
-  const { ctx, database, flushFailure, readOnly, retain, stateFile, stateLock } = options;
-  const { db, statements, handle } = database;
+  const { ctx, database, flushFailure, readOnly, applyRetention, stateFile, stateLock } = options;
+  const { db, handle } = database;
   await closeOwnedResources(
     [
       {
         name: 'event retention',
-        close: () => (db && !readOnly ? statements.pruneEvents?.run(retain) : undefined),
+        close: () => (db && !readOnly ? applyRetention() : undefined),
       },
       { name: 'checkpoint', close: () => (db && !readOnly ? handle?.checkpoint('TRUNCATE') : undefined) },
       {

@@ -104,6 +104,7 @@ export type {
   AgentIdEvent,
   AgentIdEventType,
   ConfigOption,
+  DeltaStreamItem,
   DirijenEvent,
   EventFilter,
   FailureClass,
@@ -122,6 +123,8 @@ export {
   AGENT_ID_EVENT_TYPES,
   carriesAgentId,
   isAgentIdEventType,
+  isDeltaStreamItem,
+  isSameDeltaBlock,
   TOOL_KINDS,
   toDirijenEvent,
 } from './contract/events.ts';

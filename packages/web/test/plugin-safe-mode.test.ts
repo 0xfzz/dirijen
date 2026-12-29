@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 
 const SERVER_MODULE = `
@@ -35,6 +36,7 @@ async function fixture(): Promise<{ root: string; cleanup: () => Promise<void> }
 
 async function boot(root: string, stateDir: string, safeMode: boolean) {
   return startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,
@@ -148,6 +150,7 @@ test('safe mode boots bundled builtin plugins and skips workspace/user plugins',
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

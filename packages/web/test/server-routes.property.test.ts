@@ -222,18 +222,14 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
 
     // auth routes when auth is disabled -> 400 AUTH_DISABLED
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/auth/login', post({ password: 'x' })))).status,
+      (await wireNoHarn(new Request('http://localhost/api/auth/login', post({ password: 'x' })))).status,
       400,
     );
-    assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/auth/refresh', post({})))).status,
-      400,
-    );
+    assert.equal((await wireNoHarn(new Request('http://localhost/api/auth/refresh', post({})))).status, 400);
 
     // adapters control-plane route without harnesses -> 501 NOT_IMPLEMENTED (line 55)
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/adapters/install', post({ source: 'x' }))))
-        .status,
+      (await wireNoHarn(new Request('http://localhost/api/adapters/install', post({ source: 'x' })))).status,
       501,
     );
 
@@ -241,108 +237,99 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     const missingFile = join(dir, 'file.txt');
     await writeFile(missingFile, 'x');
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/plugins/install', post({ path: missingFile }))))
+      (await wireNoHarn(new Request('http://localhost/api/plugins/install', post({ path: missingFile }))))
         .status,
       400,
     );
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/plugins/install', post({ path: pBadJson }))))
+      (await wireNoHarn(new Request('http://localhost/api/plugins/install', post({ path: pBadJson }))))
         .status,
       400,
     );
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/plugins/install', post({ path: pGood })))).status,
+      (await wireNoHarn(new Request('http://localhost/api/plugins/install', post({ path: pGood })))).status,
       409,
     );
     await wireNoHarn(
-      new Request('http://example.com/api/plugins/kv-plug/kv', {
+      new Request('http://localhost/api/plugins/kv-plug/kv', {
         method: 'PUT',
         body: JSON.stringify({ scope: 'global', key: 'k1', value: 'v1' }),
       }),
     );
-    const kvAll = await wireNoHarn(new Request('http://example.com/api/plugins/kv-plug/kv?scope=global'));
+    const kvAll = await wireNoHarn(new Request('http://localhost/api/plugins/kv-plug/kv?scope=global'));
     assert.equal(kvAll.status, 200);
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/plugins/kv-plug/kv', { method: 'DELETE' })))
-        .status,
+      (await wireNoHarn(new Request('http://localhost/api/plugins/kv-plug/kv', { method: 'DELETE' }))).status,
       400,
     );
-    const escRes = await wireNoHarn(
-      new Request('http://example.com/api/plugins/kv-plug/assets/../secret.txt'),
-    );
+    const escRes = await wireNoHarn(new Request('http://localhost/api/plugins/kv-plug/assets/../secret.txt'));
     assert.equal(escRes.status, 404);
 
     // policy.add throwing error -> 400 INVALID_BODY
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/policy', post([{ action: 'allow' }])))).status,
+      (await wireNoHarn(new Request('http://localhost/api/policy', post([{ action: 'allow' }])))).status,
       400,
     );
 
     // session-files & session-git error routes, HEAD download, abort signal
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/files?path=../bad'))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/files?path=../bad'))).status,
       400,
     );
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/files/download?path=missing.txt')))
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/files/download?path=missing.txt')))
         .status,
       404,
     );
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/sessions/s_1/files/download?path=a.txt', { method: 'HEAD' }),
+          new Request('http://localhost/api/sessions/s_1/files/download?path=a.txt', { method: 'HEAD' }),
         )
       ).status,
       200,
     );
     const dlAc = new AbortController();
     const dlRes = await wireNoHarn(
-      new Request('http://example.com/api/sessions/s_1/files/download?path=a.txt', { signal: dlAc.signal }),
+      new Request('http://localhost/api/sessions/s_1/files/download?path=a.txt', { signal: dlAc.signal }),
     );
     dlAc.abort();
     await dlRes.body?.cancel().catch(() => {});
+    assert.equal((await wireNoHarn(new Request('http://localhost/api/sessions/s_1/git/patch'))).status, 400);
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/git/patch'))).status,
-      400,
-    );
-    assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/git/blob?path=a.txt&side=bad')))
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/git/blob?path=a.txt&side=bad')))
         .status,
       400,
     );
 
     // session-controls steer + session-messages history + prompt + hooks cancel
     assert.equal(
-      (
-        await wireNoHarn(
-          new Request('http://example.com/api/sessions/s_1/steer', post({ text: '  nudge  ' })),
-        )
-      ).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/steer', post({ text: '  nudge  ' }))))
+        .status,
       202,
     );
     assert.ok(authSpyCalls.some((s) => s.startsWith('steer:') && s.includes('nudge')));
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/history?limit=10'))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/history?limit=10'))).status,
       200,
     );
     // Busy prompt queued path (lines 145-153), immediate busy prompt turn return (line 155), & error rethrow
     busyMode = true;
     const pQueued = await wireNoHarn(
-      new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'hi busy', onBusy: 'queue' })),
+      new Request('http://localhost/api/sessions/s_1/prompt', post({ text: 'hi busy', onBusy: 'queue' })),
     );
     assert.equal(pQueued.status, 202);
     assert.equal(((await pQueued.json()) as { queued?: boolean }).queued, true);
     promptDelayMs = 0;
     const pImmediate = await wireNoHarn(
-      new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'hi fast', onBusy: 'queue' })),
+      new Request('http://localhost/api/sessions/s_1/prompt', post({ text: 'hi fast', onBusy: 'queue' })),
     );
     assert.equal(pImmediate.status, 202);
     assert.equal(((await pImmediate.json()) as { queued?: boolean }).queued, undefined);
     promptDelayMs = 20;
     // Empty search query error branch (session-files line 37)
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/files/search?q='))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/files/search?q='))).status,
       400,
     );
     // Busy turn-ending attention answer triggers background prompt lines 196-205
@@ -350,7 +337,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-sel/answer',
+            'http://localhost/api/attention/att-sel/answer',
             post({ type: 'selected', optionId: 'opt1' }),
           ),
         )
@@ -362,7 +349,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/sessions/s_1/prompt',
+            'http://localhost/api/sessions/s_1/prompt',
             post({ text: 'hi busy err', onBusy: 'queue' }),
           ),
         )
@@ -371,7 +358,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     );
     busyMode = false;
     const pErr = await wireNoHarn(
-      new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'hi err', onBusy: 'queue' })),
+      new Request('http://localhost/api/sessions/s_1/prompt', post({ text: 'hi err', onBusy: 'queue' })),
     );
     assert.equal(pErr.status, 500);
     promptReject = false;
@@ -379,7 +366,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     // Hook cancellation paths across prompt, draft save/delete, session create/delete, attention
     const hPrompt = hooks.use('session.beforePrompt', async () => ({ cancel: true, reason: 'no prompt' }));
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/prompt', post({ text: 'blocked' }))))
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/prompt', post({ text: 'blocked' }))))
         .status,
       409,
     );
@@ -388,7 +375,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/sessions/s_1/draft', {
+          new Request('http://localhost/api/sessions/s_1/draft', {
             method: 'PUT',
             body: JSON.stringify({ text: 'x' }),
           }),
@@ -399,8 +386,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     hDraftSave();
     const hDraftDel = hooks.use('session.beforeDraftDelete', async () => ({ cancel: true }));
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/draft', { method: 'DELETE' })))
-        .status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/draft', { method: 'DELETE' }))).status,
       409,
     );
     hDraftDel();
@@ -409,7 +395,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/sessions',
+            'http://localhost/api/sessions',
             post({ adapterId: 'auth-adp', cwd: repoDir, workspaceId: ws.id }),
           ),
         )
@@ -419,7 +405,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     hCreate();
     const hDel = hooks.use('session.beforeDelete', async () => ({ cancel: true }));
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1', { method: 'DELETE' }))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1', { method: 'DELETE' }))).status,
       409,
     );
     hDel();
@@ -429,7 +415,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/sessions/resume-native',
+            'http://localhost/api/sessions/resume-native',
             post({ adapterId: 'auth-adp', nativeId: 'nat-1', cwd: repoDir, workspaceId: ws.id, title: 'N' }),
           ),
         )
@@ -440,42 +426,42 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            `http://example.com/api/sessions/search?q=hi&workspaceId=${ws.id}&cwd=${encodeURIComponent(repoDir)}`,
+            `http://localhost/api/sessions/search?q=hi&workspaceId=${ws.id}&cwd=${encodeURIComponent(repoDir)}`,
           ),
         )
       ).status,
       200,
     );
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/resume', post({})))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/resume', post({})))).status,
       200,
     );
     getReject = true;
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_1/resume', post({})))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_1/resume', post({})))).status,
       200,
     );
     getReject = false;
     prepareReject = true;
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/sessions/s_prep_fail/resume', post({})))).status,
+      (await wireNoHarn(new Request('http://localhost/api/sessions/s_prep_fail/resume', post({})))).status,
       200,
     );
     prepareReject = false;
 
     // attention routes: ?kind=, empty {} invalid body (line 71), selected missing optionId, answers missing, ...
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/attention?kind=permission'))).status,
+      (await wireNoHarn(new Request('http://localhost/api/attention?kind=permission'))).status,
       200,
     );
     assert.equal(
-      (await wireNoHarn(new Request('http://example.com/api/attention/att-sel/answer', post({})))).status,
+      (await wireNoHarn(new Request('http://localhost/api/attention/att-sel/answer', post({})))).status,
       400,
     );
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/attention/att-sel/answer', post({ type: 'selected' })),
+          new Request('http://localhost/api/attention/att-sel/answer', post({ type: 'selected' })),
         )
       ).status,
       400,
@@ -483,7 +469,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/attention/att-sel/answer', post({ type: 'answers' })),
+          new Request('http://localhost/api/attention/att-sel/answer', post({ type: 'answers' })),
         )
       ).status,
       400,
@@ -492,7 +478,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-sel/answer',
+            'http://localhost/api/attention/att-sel/answer',
             post({ type: 'selected', optionId: 'opt1' }),
           ),
         )
@@ -503,7 +489,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-form/answer',
+            'http://localhost/api/attention/att-form/answer',
             post({ type: 'submitted', values: { f: 'v' } }),
           ),
         )
@@ -514,7 +500,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-multi/answer',
+            'http://localhost/api/attention/att-multi/answer',
             post({ type: 'answers', answers: { q1: ['a'], q2: 'b' } }),
           ),
         )
@@ -525,7 +511,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-fb/answer',
+            'http://localhost/api/attention/att-fb/answer',
             post({ type: 'answers', answers: { k: ['x', 'y'] } }),
           ),
         )
@@ -536,7 +522,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       (
         await wireNoHarn(
           new Request(
-            'http://example.com/api/attention/att-sel/answer',
+            'http://localhost/api/attention/att-sel/answer',
             post({ type: 'approved', input: 'yes' }),
           ),
         )
@@ -546,7 +532,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/attention/att-sel/answer', post({ type: 'rejected' })),
+          new Request('http://localhost/api/attention/att-sel/answer', post({ type: 'rejected' })),
         )
       ).status,
       200,
@@ -555,7 +541,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request('http://example.com/api/attention/att-sel/answer', post({ type: 'approved' })),
+          new Request('http://localhost/api/attention/att-sel/answer', post({ type: 'approved' })),
         )
       ).status,
       409,
@@ -568,7 +554,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     });
     const evAc = new AbortController();
     const sseRes = await wireNoHarn(
-      new Request('http://example.com/api/events?backfill=0', { signal: evAc.signal }),
+      new Request('http://localhost/api/events?backfill=0', { signal: evAc.signal }),
     );
     assert.equal(sseRes.status, 200);
     await new Promise((r) => setTimeout(r, 35));
@@ -581,7 +567,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request(`http://example.com/api/workspaces/${emptyWs.id}/worktrees`, post({ branch: 'b1' })),
+          new Request(`http://localhost/api/workspaces/${emptyWs.id}/worktrees`, post({ branch: 'b1' })),
         )
       ).status,
       400,
@@ -589,7 +575,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
     assert.equal(
       (
         await wireNoHarn(
-          new Request(`http://example.com/api/workspaces/${ws.id}/worktrees`, {
+          new Request(`http://localhost/api/workspaces/${ws.id}/worktrees`, {
             method: 'DELETE',
             body: JSON.stringify({}),
           }),
@@ -598,26 +584,26 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       400,
     );
     const createdWtRes = await wireNoHarn(
-      new Request(`http://example.com/api/workspaces/${ws.id}/worktrees`, post({ branch: 'feat-inf' })),
+      new Request(`http://localhost/api/workspaces/${ws.id}/worktrees`, post({ branch: 'feat-inf' })),
     );
     assert.equal(createdWtRes.status, 201);
     const createdWt = await createdWtRes.json();
     await wireNoHarn(
-      new Request(`http://example.com/api/workspaces/${ws.id}/worktrees`, {
+      new Request(`http://localhost/api/workspaces/${ws.id}/worktrees`, {
         method: 'DELETE',
         body: JSON.stringify({ worktreeCwd: createdWt.subworkspace.cwd, force: true }),
       }),
     );
     const expWtRes = await wireNoHarn(
       new Request(
-        `http://example.com/api/workspaces/${emptyWs.id}/worktrees`,
+        `http://localhost/api/workspaces/${emptyWs.id}/worktrees`,
         post({ branch: 'feat-exp', repoCwd: repoDir }),
       ),
     );
     assert.equal(expWtRes.status, 201);
     const expWt = await expWtRes.json();
     await wireNoHarn(
-      new Request(`http://example.com/api/workspaces/${emptyWs.id}/worktrees`, {
+      new Request(`http://localhost/api/workspaces/${emptyWs.id}/worktrees`, {
         method: 'DELETE',
         body: JSON.stringify({ worktreeCwd: expWt.subworkspace.cwd, force: true }),
       }),

@@ -1,7 +1,11 @@
 /**
  * `dirijen agent daemon` command.
  */
-import { CoordHostConflictError, type CoordHostDescriptor } from '@dirijen/coordination';
+import {
+  CoordHostConflictError,
+  type CoordHostDescriptor,
+  DEFAULT_PING_TIMEOUT_MS,
+} from '@dirijen/coordination';
 import { resolveCliConfig } from '../../config.ts';
 import { printJson } from '../../parsing.ts';
 import type { CoordDaemonHandle } from '../../ports.ts';
@@ -29,9 +33,17 @@ export const daemon: AgentCommand = async (ctx) => {
   }
   if (ctx.args.has('stop')) {
     const descriptor: CoordHostDescriptor | null = ctx.coordHost.readDescriptor(stateDir);
-    if (descriptor === null || !ctx.coordHost.isPidAlive(descriptor.pid)) {
+    if (descriptor === null || !ctx.coordHost.isPidAlive(descriptor.pid, descriptor.startId)) {
       if (ctx.args.has('json')) return printJson(ctx, { stopped: false });
       return ctx.out('no coordination host');
+    }
+    // A bare PID may since belong to an unrelated process. Signal it only when the
+    // recorded identity matched above, or the host itself answers.
+    const verified =
+      descriptor.startId !== undefined || (await ctx.coordHost.ping(stateDir, DEFAULT_PING_TIMEOUT_MS));
+    if (!verified) {
+      if (ctx.args.has('json')) return printJson(ctx, { stopped: false });
+      return ctx.out(`not stopping pid ${descriptor.pid}: it does not answer as a coordination host`);
     }
     ctx.killProcess(descriptor.pid, 'SIGTERM');
     if (ctx.args.has('json')) return printJson(ctx, { stopped: true, pid: descriptor.pid });

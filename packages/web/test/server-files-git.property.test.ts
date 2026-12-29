@@ -476,7 +476,7 @@ test('server/git/*: git-runner, git-panel, and git-worktree cover all branches',
     );
     const badCommitStubRunner: GitRunner = {
       async exec() {
-        return { ok: true, exitCode: 0, stdout: '', stderr: '', truncated: false };
+        throw new Error('git must not run for an invalid commit');
       },
     };
     const badPatchRes = await readGitPatches(
@@ -485,8 +485,7 @@ test('server/git/*: git-runner, git-panel, and git-worktree cover all branches',
       ['sub/a.txt'],
       badCommitStubRunner,
     );
-    assert.equal(badPatchRes.state, 'ok');
-    if (badPatchRes.state === 'ok') assert.equal(badPatchRes.fragments[0]?.state, 'error');
+    assert.equal(badPatchRes.state === 'error' ? badPatchRes.code : undefined, 'invalid_commit');
     const badShaBlob = await readGitBlob(repo, 'old', 'sub/a.txt', {
       sessionId: 's',
       mode: 'commit',

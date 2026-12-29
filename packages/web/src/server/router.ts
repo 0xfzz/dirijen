@@ -13,7 +13,7 @@
 import type { CoordService } from '@dirijen/coordination';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
-import type { GitPanelScope } from '@dirijen/web-sdk';
+import { type GitPanelScope, isCommitSha } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
 import type { AuthService } from './auth.ts';
 import type { IntegrationRegistry } from './builtin-tools.ts';
@@ -104,7 +104,11 @@ export function parseGitScopeQuery(
     if (commitRaw === undefined || commitRaw.trim() === '') {
       throw new HttpError(400, 'INVALID_QUERY', "git scope 'commit' is required when mode=commit");
     }
-    return { sessionId, mode: 'commit', commit: commitRaw.trim() };
+    const commit = commitRaw.trim();
+    if (!isCommitSha(commit)) {
+      throw new HttpError(400, 'INVALID_QUERY', "git scope 'commit' must be a commit SHA");
+    }
+    return { sessionId, mode: 'commit', commit };
   }
   return { sessionId, mode: 'uncommitted' };
 }

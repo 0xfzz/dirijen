@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { CONTRACT_VERSION } from '@dirijen/protocol';
 import { isProtectedApiPath, pluginApiBase } from '@dirijen/web-sdk/server';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import { resolveHarnessProviders } from '../src/server/harness-registry.ts';
 import { discoverHarnesses, readAdapterManifest } from '../src/server/harnesses/discovery.ts';
 import { discoverPlugins, type PluginSource, readPluginManifest } from '../src/server/plugins/discovery.ts';
@@ -113,6 +114,7 @@ test('plugin asset URLs and revisions are driven by manifest entries', async (t)
   await writeFile(join(pluginDir, 'dist', 'custom.css'), '.custom { color: inherit; }\n');
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,
@@ -177,6 +179,7 @@ test('local plugin install resolves relative paths against the host cwd; KV requ
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     cwd: project,
@@ -250,6 +253,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

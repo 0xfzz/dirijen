@@ -7,6 +7,9 @@
  * and this module is the single place that turns a discovered plugin into the
  * capabilities it actually receives. The kernel injects this policy into the
  * lifecycle manager, so changing it never changes a plugin-facing interface.
+ *
+ * Grants shape the context a plugin is handed; they do not sandbox its code.
+ * Whether a package may be imported at all is the host's decision.
  */
 
 import type { PluginCapability, PluginLayer, PluginSourceType } from './manifest.ts';

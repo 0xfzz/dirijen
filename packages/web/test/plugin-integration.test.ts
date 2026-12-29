@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import * as v from 'valibot';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post } from './helpers.ts';
@@ -81,6 +82,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,
@@ -149,6 +151,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,
@@ -344,6 +347,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

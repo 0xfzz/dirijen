@@ -1,9 +1,9 @@
 /**
  * Bus retention invariants, quantified against a brute-force oracle: after
  * publishing an arbitrary mixed agent/runtime stream into a bus with a small
- * history limit, the retained log is exactly the last `historyLimit` items,
- * `history({ sessionId, since })` is the retained log filtered by seq/session,
- * and `itemsFor` / `lastSeqFor` agree with the same oracle.
+ * history limit, the cross-session ring is exactly the last `historyLimit`
+ * items, and each session keeps its own last `historyLimit` items regardless of
+ * how much other sessions publish.
  */
 
 import assert from 'node:assert/strict';
@@ -45,9 +45,11 @@ test('property: retained history equals the brute-force slice/filter oracle', ()
         assert.equal(bus.lastSeq(), all.length, 'lastSeq is every published seq, evicted or not');
         assert.deepEqual(bus.items(), retained, 'global ring keeps the last historyLimit items in order');
 
+        const retainedFor = (sessionId: string): StreamItem[] =>
+          all.filter((item) => item.sessionId === sessionId).slice(-historyLimit);
         const sessionFilter = querySessionId ? querySessionId : undefined;
-        const expectedHistory = retained.filter(
-          (item) => item.seq > since && (sessionFilter === undefined || item.sessionId === sessionFilter),
+        const expectedHistory = (sessionFilter === undefined ? retained : retainedFor(sessionFilter)).filter(
+          (item) => item.seq > since,
         );
         assert.deepEqual(
           bus.history({
@@ -55,11 +57,11 @@ test('property: retained history equals the brute-force slice/filter oracle', ()
             since,
           }),
           expectedHistory,
-          'session history matches the oracle filter over the retained log',
+          'history matches the oracle for its scope',
         );
 
         for (const probe of [querySessionId ?? '', 'never-published-session']) {
-          const expectedFor = retained.filter((item) => item.sessionId === probe);
+          const expectedFor = retainedFor(probe);
           assert.deepEqual(bus.itemsFor(probe), expectedFor, `itemsFor(${JSON.stringify(probe)})`);
           assert.equal(
             bus.lastSeqFor(probe),

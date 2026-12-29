@@ -98,8 +98,13 @@ export interface AdapterCtx {
   process: {
     readonly pid: number;
     readonly platform: string;
-    /** True when `pid` names a live process (a process we may not signal still counts). */
-    isAlive(pid: number): boolean;
+    /**
+     * True when `pid` names a live process (a process we may not signal still counts).
+     * Pass the recorded `startId` to reject a recycled PID.
+     */
+    isAlive(pid: number, startId?: string): boolean;
+    /** Identity of the process holding `pid`, when the OS can report one. */
+    startId?(pid: number): string | undefined;
     /** Record that THIS process holds the lock at `path`. */
     claimLock(path: string): void;
     releaseLock(path: string): void;

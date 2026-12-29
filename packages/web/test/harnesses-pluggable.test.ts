@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { Cause, Effect, Exit, Option } from 'effect';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import { discoverHarnesses } from '../src/server/harnesses/discovery.ts';
 import { loadHarnessEffect } from '../src/server/harnesses/loader.ts';
 
@@ -96,6 +97,7 @@ interface Booted {
 async function bootHarnessServer(adaptersDir: string): Promise<Booted> {
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-harness-state-'));
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,
@@ -427,6 +429,7 @@ export function onStart(ctx) {
 
   const stateDir = await mkdtemp(join(tmpdir(), 'dirijen-harness-hard-state-'));
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

@@ -37,6 +37,7 @@ type CaseId =
   | 'scope_invalid_mode'
   | 'scope_commit_missing'
   | 'scope_commit_blank'
+  | 'scope_commit_flag_rejected'
   | 'turn_timeout_constant'
   | 'require_directory_blank'
   | 'require_directory_nul'
@@ -124,8 +125,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     return scope.mode === 'uncommitted' && scope.sessionId === 's1' && !('commit' in scope);
   }
   if (id === 'scope_commit_trimmed') {
-    const scope = parseGitScopeQuery('s1', 'commit', '  abc123  ');
-    return scope.mode === 'commit' && scope.commit === 'abc123' && scope.sessionId === 's1';
+    const scope = parseGitScopeQuery('s1', 'commit', '  abc1234  ');
+    return scope.mode === 'commit' && scope.commit === 'abc1234' && scope.sessionId === 's1';
   }
   if (id === 'scope_invalid_mode') {
     const err = errorOf(() => {
@@ -136,6 +137,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'scope_commit_missing') {
     const err = errorOf(() => {
       parseGitScopeQuery('s1', 'commit', undefined);
+    });
+    return err !== null && err.status === 400 && err.code === 'INVALID_QUERY';
+  }
+  if (id === 'scope_commit_flag_rejected') {
+    const err = errorOf(() => {
+      parseGitScopeQuery('s1', 'commit', '--output=/tmp/x');
     });
     return err !== null && err.status === 400 && err.code === 'INVALID_QUERY';
   }

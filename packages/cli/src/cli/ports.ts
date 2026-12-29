@@ -23,7 +23,7 @@ export interface CoordHostPort {
   readDescriptor(stateDir: string): CoordHostDescriptor | null;
   readToken(stateDir: string): string | null;
   ping(stateDir: string, timeoutMs: number): Promise<boolean>;
-  isPidAlive(pid: number): boolean;
+  isPidAlive(pid: number, startId?: string): boolean;
 }
 
 export interface CoordDaemonStartRequest {
@@ -72,7 +72,7 @@ export interface CliPorts {
   spawnDaemon(request: DaemonSpawnRequest): void | Promise<void>;
   /** Send a signal to a process by pid (`daemon --stop`). */
   killProcess(pid: number, signal?: NodeJS.Signals): void;
-  /** Resolve on SIGTERM or SIGINT (`daemon` lifecycle). */
+  /** Resolve on a shutdown signal (`daemon` lifecycle). */
   waitForShutdownSignal(): Promise<void>;
   /** Read coordinator host descriptor/token files and probe liveness. */
   readonly coordHost: CoordHostPort;

@@ -21,9 +21,15 @@ export const STORE_SQL = {
   insertEvent:
     'INSERT OR REPLACE INTO core_events (seq, session_id, stream, event_type, data_json) VALUES (?, ?, ?, ?, ?)',
   readLog:
-    'SELECT data_json FROM (SELECT seq, data_json FROM core_events ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC',
-  pruneEvents:
-    'DELETE FROM core_events WHERE seq <= (SELECT seq FROM core_events ORDER BY seq DESC LIMIT 1 OFFSET ?)',
+    'SELECT data_json FROM (SELECT seq, data_json, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY seq DESC) AS newest FROM core_events) WHERE newest <= ? ORDER BY seq ASC',
+  eventSessionIds: 'SELECT DISTINCT session_id FROM core_events',
+  sessionEventsAfter: 'SELECT data_json FROM core_events WHERE session_id IS ? AND seq > ? ORDER BY seq ASC',
+  updateEvent: 'UPDATE core_events SET data_json = ? WHERE seq = ?',
+  deleteEvent: 'DELETE FROM core_events WHERE seq = ?',
+  trimSessionEvents:
+    'DELETE FROM core_events WHERE session_id IS ? AND seq <= (SELECT seq FROM core_events WHERE session_id IS ? ORDER BY seq DESC LIMIT 1 OFFSET ?)',
+  trimDeletedSessionEvents:
+    "DELETE FROM core_events WHERE seq IN (SELECT seq FROM core_events WHERE session_id IN (SELECT session_id FROM core_events WHERE event_type = 'session.deleted') ORDER BY seq DESC LIMIT -1 OFFSET ?)",
   searchInsert:
     'INSERT INTO core_session_search (session_id, seq, role, title, cwd, body) VALUES (?, ?, ?, ?, ?, ?)',
   searchDeleteChunk: 'DELETE FROM core_session_search WHERE session_id = ? AND seq = ?',

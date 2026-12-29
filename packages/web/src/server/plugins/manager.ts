@@ -23,6 +23,7 @@ import {
   resolvePluginOrder,
 } from '@dirijen/web-sdk/server';
 import { createPluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch.ts';
+import { TRUST_ALL_CODE } from '../code-trust.ts';
 import { createAgentSessionRegistry } from './agent-session.ts';
 import { discoverPlugins } from './discovery.ts';
 import { createPluginEventBus } from './events.ts';
@@ -107,6 +108,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
   const boot = createPluginBootIsolation({
     logBuffer: options.logBuffer,
     timeoutMs: pluginHookTimeoutMs,
+    trust: options.trust ?? TRUST_ALL_CODE,
   });
 
   const pluginAgentTools = createAgentToolRegistry();

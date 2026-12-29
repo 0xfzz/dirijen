@@ -8,6 +8,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import type { AdapterCtx, ByteStream, Child, ProcessSignal, SpawnOpts } from '@dirijen/protocol';
 import { withSyncedPwd } from '@dirijen/protocol';
 import { signalProcessTree } from '../process.ts';
+import { trackSpawn } from '../process-ledger.ts';
 import { DEFAULT_PROCESS_KILL_GRACE_MS } from '../timeouts.ts';
 
 /** An empty byte stream — for an inherited/absent pipe. */
@@ -58,6 +59,9 @@ export function spawnChild(
       resolve(signal ? -1 : (code ?? -1));
     });
   });
+
+  // Outlives us on disk if we die without running any handler.
+  if (child.pid !== undefined) void exited.then(trackSpawn(child.pid));
 
   const signalTree = (signal: ProcessSignal): void => {
     if (child.pid === undefined) return;

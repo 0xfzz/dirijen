@@ -11,6 +11,7 @@ import {
   startMcpBridge,
 } from '@dirijen/coordination';
 import { defineExecAdapter } from '@dirijen/exec';
+import { shutdownSignals } from '@dirijen/platform';
 import { APP_VERSION, CONTRACT_VERSION, type EnvRecord } from '@dirijen/platform/config';
 /**
  * `dirijen-web` — the Dirijen web server.
@@ -35,6 +36,7 @@ import { createAuthService } from './src/server/auth.ts';
 import { createIntegrationRegistry } from './src/server/builtin-tools.ts';
 import { MetadataCache } from './src/server/caches.ts';
 import { createClientState } from './src/server/client-state.ts';
+import { CODE_TRUST_FILE, createLocalCodeTrust, hostOwnedRoots } from './src/server/code-trust.ts';
 import { createGitPanelReader } from './src/server/git/git-panel.ts';
 import { resolveHarnessProviders } from './src/server/harness-registry.ts';
 import { defaultHarnessSources } from './src/server/harnesses/discovery.ts';
@@ -43,11 +45,15 @@ import { createDefaultHttpServerAdapter } from './src/server/http-server.ts';
 import { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts';
 import { LogBuffer, tapStderrLogs } from './src/server/log-buffer.ts';
 import { createNodeModuleResolver } from './src/server/module-resolver.ts';
+import { closeOwnedResources, type OwnedCloseStep } from './src/server/owned-close.ts';
 import { createAgentGate } from './src/server/plugins/agent-gate.ts';
 import { createPluginAutoModeStore, PLUGIN_AUTO_MODES_FILE } from './src/server/plugins/auto-modes.ts';
-import { closeOwnedResources, type OwnedCloseStep } from './src/server/owned-close.ts';
 import { defaultPluginSources } from './src/server/plugins/discovery.ts';
-import { type HostResourceOptions, resolveHostResources } from './src/server/plugins/host-resources.ts';
+import {
+  DIRIJEN_STATE_DIR_NAME,
+  type HostResourceOptions,
+  resolveHostResources,
+} from './src/server/plugins/host-resources.ts';
 import { createPluginManager, type PluginManager } from './src/server/plugins/manager.ts';
 import {
   createPromptRequestCoordinator,
@@ -158,6 +164,21 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(opts.builtinAdapterDirs !== undefined ? { adapterDirs: opts.builtinAdapterDirs } : {}),
     };
     const hostResources = await resolveHostResources(hostResourceOptions, fs);
+    const trust =
+      opts.codeTrust ??
+      (await createLocalCodeTrust({
+        trustedRoots: await hostOwnedRoots(
+          homeDir,
+          {
+            ...hostResourceOptions,
+            ...(opts.builtinAdapterDirs !== undefined ? { adapterDirs: opts.builtinAdapterDirs } : {}),
+          },
+          fs,
+        ),
+        storePath: join(homeDir, DIRIJEN_STATE_DIR_NAME, CODE_TRUST_FILE),
+        approve: opts.trustLocalCode === true,
+        fs,
+      }));
     const integrations =
       opts.integrations ?? createIntegrationRegistry({ hostResources: hostResourceOptions, env, fs, now });
     const metadataCache = opts.metadataCache ?? new MetadataCache({ now });
@@ -267,6 +288,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
             dirijen,
             db: webDb.db,
             sources: harnessSources,
+            trust,
             cwd,
             fs,
             moduleResolver,
@@ -357,6 +379,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       defaultTurnTimeoutMs: turnTimeoutMs,
       sources: pluginSources,
       safeMode,
+      trust,
       pluginHookTimeoutMs,
       recipeRegistry: activeCoordService.recipes,
       autoModes: await createPluginAutoModeStore(join(stateDir, PLUGIN_AUTO_MODES_FILE)),
@@ -598,8 +621,7 @@ async function main(argv: string[]): Promise<void> {
     process.stdout.write(`\n  ${signal} — closing sessions and shutting down…\n`);
     void running.close().then(() => process.exit(0));
   };
-  process.on('SIGINT', () => stop('SIGINT'));
-  process.on('SIGTERM', () => stop('SIGTERM'));
+  for (const signal of shutdownSignals()) process.on(signal, () => stop(signal));
 }
 
 // Run only when executed directly (`bun server.ts`), not when imported by a test.
