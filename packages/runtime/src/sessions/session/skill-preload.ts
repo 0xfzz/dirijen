@@ -11,8 +11,9 @@
 import { sha256Hex } from '@dirijen/platform';
 import type { FileSystem, PromptOpts, Session } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
+import { findDirijenPromptBlocks } from '@dirijen/protocol/prompt-block';
 import { createSkillAssetLoader, type SkillAssetLoader } from '../../skills/assets.ts';
-import { recipeSkillName } from '../../skills/constants.ts';
+import { isSkillName, recipeSkillName } from '../../skills/constants.ts';
 import { createSkillRegistry, type SkillRegistry, type SkillSummary } from '../../skills/registry.ts';
 import { requestedSkillNames, type SkillRenderContext, selectRecipeId } from '../../skills/render.ts';
 
@@ -93,6 +94,14 @@ function isCoordinationTriggered(
   return false;
 }
 
+function isPluginTriggered(input: SkillPreloadInput, text: string): boolean {
+  if (requestedSkillNames(text).includes('dirijen-plugin')) return true;
+  const referencedContext = input.opts?.referencedContext ?? '';
+  return findDirijenPromptBlocks(referencedContext).some(
+    ({ block }) => block.slug === 'plugin_mentions' || block.slug === 'plugin_index',
+  );
+}
+
 export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = {}): SkillPreloadTracker {
   const states = new Map<string, SessionTrackState>();
   const registries = new Map<SkillAssetLoader, SkillRegistry>();
@@ -164,10 +173,11 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
     const recipeId = selectRecipeId({ text, context });
     if (recipeId !== undefined) selected.push(recipeSkillName(recipeId));
     if (isRecallTriggered(input, text)) selected.push('dirijen-recall');
+    if (isPluginTriggered(input, text)) selected.push('dirijen-plugin');
     const requested = [...requestedSkillNames(text), ...force];
     for (let index = 0; index < requested.length; index += 1) {
       const name = requested[index];
-      if (name !== undefined && name.startsWith('dirijen-')) selected.push(name);
+      if (name !== undefined && isSkillName(name)) selected.push(name);
     }
     return [...new Set(selected)];
   };

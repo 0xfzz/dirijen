@@ -23,6 +23,7 @@ const RUNTIME_ASSETS_ROOT = resolve(PACKAGE_ROOT, '..', 'runtime', 'src', 'skill
 test('skills resource helpers — re-exported from runtime and strictly contained', () => {
   assert.ok(SKILL_NAMES.includes('dirijen-recall'));
   assert.ok(SKILL_NAMES.includes('dirijen-agent'));
+  assert.ok(SKILL_NAMES.includes('dirijen-plugin'));
   assert.ok(SKILL_NAMES.includes('dirijen-recipe-council'));
   assert.ok(SKILL_NAMES.includes('dirijen-recipe-workflow'));
   assert.ok(SKILL_NAMES.includes('dirijen-recipe-pair-review'));
@@ -79,6 +80,17 @@ test('runtime bundled assets — all canonical skills exist with frontmatter and
     const content = await readFile(join(skillDir, SKILL_FILE_NAME), 'utf8');
     assert.match(content, new RegExp(`^---\\n\\n?name: ${name}\\n`));
     assert.match(content, /\ndescription: \S/);
+    if (name === 'dirijen-agent') {
+      assert.doesNotMatch(content, /plugin_execute|<dirijen_plugin|@plugin:|PLUGIN_NOT_MENTIONED/);
+    }
+    if (name === 'dirijen-plugin') {
+      assert.ok(content.trimEnd().split('\n').length <= 90);
+      assert.equal((content.match(/^## /gm) ?? []).length, 3);
+      assert.match(content, /Mention \(default\)/);
+      assert.match(content, /Auto: read and write/);
+      assert.match(content, /loading it never grants plugin authority/);
+      assert.deepEqual(await readdir(skillDir), [SKILL_FILE_NAME]);
+    }
     if (name.startsWith('dirijen-recipe-')) {
       const references = await readdir(join(skillDir, 'references'));
       assert.ok(references.length > 0, `${name} needs progressive references`);

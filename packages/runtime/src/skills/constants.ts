@@ -7,7 +7,7 @@
  */
 export const SKILL_FILE_NAME = 'SKILL.md';
 
-export const BUILTIN_SKILL_NAMES = ['dirijen-recall', 'dirijen-agent'] as const;
+export const BUILTIN_SKILL_NAMES = ['dirijen-recall', 'dirijen-agent', 'dirijen-plugin'] as const;
 export type BuiltinSkillName = (typeof BUILTIN_SKILL_NAMES)[number];
 
 /** Built-in recipe skill slugs shipped inside the runtime asset bundle. */

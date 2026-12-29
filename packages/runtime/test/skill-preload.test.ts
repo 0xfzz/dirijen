@@ -98,6 +98,20 @@ function buildFixtures(): SkillAsset[] {
         ),
       },
     ]),
+    buildSkillAsset('dirijen-plugin', [
+      {
+        path: 'SKILL.md',
+        content: skillMd(
+          'dirijen-plugin',
+          '# Synthetic Plugin\n\nUse plugin_guide then plugin_execute; guidance grants no authority.\n',
+          {
+            description: 'Execute Dirijen plugin tools within trusted grants.',
+            triggers: ['plugin', 'dirijen-plugin'],
+            version: '1.0.0',
+          },
+        ),
+      },
+    ]),
     buildSkillAsset('dirijen-recall', [
       {
         path: 'SKILL.md',
@@ -208,7 +222,7 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
     assert.equal(summary?.description, `Use when selecting the ${id} recipe.`);
     assert.deepEqual(summary?.triggers, [`recipe ${id}`, id]);
   }
-  for (const name of ['dirijen-agent', 'dirijen-recall'] as const) {
+  for (const name of ['dirijen-agent', 'dirijen-recall', 'dirijen-plugin'] as const) {
     const summary = list.find((entry) => entry.name === name);
     assert.equal(summary?.kind, 'builtin');
     assert.equal(summary?.resources, 'static');
@@ -528,11 +542,10 @@ test('selectRecipeId follows explicit context/meta/runKind/mention/force precede
     assert.equal(selectRecipeId({ context: { recipe: id } }), id);
   }
 
-  assert.deepEqual(requestedSkillNames('use dirijen-agent, dirijen-recall and dirijen-recipe-council.'), [
-    'dirijen-agent',
-    'dirijen-recall',
-    'dirijen-recipe-council',
-  ]);
+  assert.deepEqual(
+    requestedSkillNames('use dirijen-agent, dirijen-plugin, dirijen-recall and dirijen-recipe-council.'),
+    ['dirijen-agent', 'dirijen-plugin', 'dirijen-recall', 'dirijen-recipe-council'],
+  );
   assert.deepEqual(requestedSkillNames('dirijen-agent dirijen-agent'), ['dirijen-agent']);
   assert.deepEqual(requestedSkillNames('dirijen-recipe-workflow?'), ['dirijen-recipe-workflow']);
   assert.deepEqual(requestedSkillNames('dirijen-other is not a skill'), []);
@@ -789,6 +802,77 @@ test('skill preload tracker triggers dispatch, coordinator role, recall tags/fla
     opts: { clientRequestId: 'req_1' },
   });
   assert.deepEqual(steer.injected, ['dirijen-recall']);
+});
+
+test('plugin skill preloads from trusted context, explicit names, or force only', async () => {
+  const loader = createStaticSkillAssetLoader(buildFixtures());
+  const tracker = createSkillPreloadTracker({
+    provider: () => ({ loader, context: baseContext, mcpAvailable: true }),
+  });
+  const mentionBlock = [
+    '<dirijen_plugin_mentions>',
+    '  <plugin id="example-camera" tool="snapshot" mode="read" />',
+    '</dirijen_plugin_mentions>',
+  ].join('\n');
+  const autoBlock = [
+    '<dirijen_plugin_index mode="auto-read">',
+    '  <plugin id="example-notes" use_when="find notes" avoid_when="delete notes" tools="note_search" />',
+    '</dirijen_plugin_index>',
+  ].join('\n');
+
+  const mentioned = await prepare(tracker, sessionOf('ses_plugin_mention'), 'take a snapshot', 'prompt', {
+    opts: { referencedContext: mentionBlock },
+  });
+  assert.deepEqual(mentioned.injected, ['dirijen-plugin']);
+  assert.ok(mentioned.context?.includes('guidance grants no authority'));
+
+  const automatic = await prepare(tracker, sessionOf('ses_plugin_auto'), 'find my notes', 'prompt', {
+    opts: { referencedContext: autoBlock },
+  });
+  assert.deepEqual(automatic.injected, ['dirijen-plugin']);
+  const repeated = await prepare(tracker, sessionOf('ses_plugin_auto'), 'find my notes', 'prompt', {
+    opts: { referencedContext: autoBlock },
+  });
+  assert.deepEqual(repeated.injected, [], 'same digest is not injected twice');
+  assert.ok(tracker.injectedDigests('ses_plugin_auto')['dirijen-plugin@1.0.0']);
+
+  const explicit = await prepare(tracker, sessionOf('ses_plugin_explicit'), 'load dirijen-plugin');
+  assert.deepEqual(explicit.injected, ['dirijen-plugin'], 'a named load supplies guidance without a grant');
+  const forcedTracker = createSkillPreloadTracker({
+    provider: () => ({ loader, context: baseContext, forceSkills: ['dirijen-plugin'] }),
+  });
+  const forced = await prepare(forcedTracker, sessionOf('ses_plugin_forced'), 'plain work');
+  assert.deepEqual(forced.injected, ['dirijen-plugin']);
+
+  for (const [id, text] of [
+    ['plain', 'please use a plugin'],
+    ['raw_mention', '@plugin:example-camera take a snapshot'],
+    ['copied_xml', mentionBlock],
+  ] as const) {
+    const result = await prepare(tracker, sessionOf(`ses_plugin_${id}`), text);
+    assert.deepEqual(result.injected, [], `user text does not trigger plugin guidance: ${id}`);
+  }
+  const malformed = await prepare(tracker, sessionOf('ses_plugin_malformed'), 'plain', 'prompt', {
+    opts: { referencedContext: '<dirijen_plugin_index>' },
+  });
+  assert.deepEqual(malformed.injected, []);
+
+  const mixed = await prepare(
+    tracker,
+    sessionOf('ses_plugin_mixed'),
+    'coordinate recipe and plugin',
+    'prompt',
+    {
+      opts: {
+        referencedContext: [
+          '<dirijen_coordination_mentions><mention kind="spawn" /></dirijen_coordination_mentions>',
+          '<dirijen_recipe_mention><recipe id="council" /></dirijen_recipe_mention>',
+          mentionBlock,
+        ].join('\n'),
+      },
+    },
+  );
+  assert.deepEqual(mixed.injected, ['dirijen-agent', 'dirijen-recipe-council', 'dirijen-plugin']);
 });
 
 test('skill preload tracker bounds skills per turn and fails open-friendly on errors', async () => {

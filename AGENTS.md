@@ -52,13 +52,13 @@ Follow any package-level `AGENTS.md` and `README.md` instructions when working i
 
 ### Skills separation
 
-- **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-recall`) synced verbatim into `packages/cli/src/skills/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
+- **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-plugin`, `dirijen-recall`) synced verbatim into `packages/runtime/src/skills/assets/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
 - **Maintainer dev skills (`.agents/skills/`):** Repository workflow skills only — never bundled into `@dirijen/cli`:
   - `dirijen-plan` — Plan → Verify → Human Review → Execute → Sync Document (`.artifact/YYYY-MM-DD-HHMM-name.md`), diagram-first with Mermaid UML diagrams, diagrammed decisions, readability verification, and a mandatory plan changelog.
   - `dirijen-execute` — 5-layer quality gate (static/smell, `tsc`, unit, `fast-check`, `tla-ts`) and commit/changeset rules.
   - `dirijen-frontend` — design system, `@dirijen/web-sdk/ui` primitives, 100% gallery coverage, motion/theme parity, extensibility, and client boundaries.
 
-`scripts/check-skills-sync.ts` enforces this split and byte-identical CLI bundling during `bun run check`.
+`scripts/check-skills-sync.ts` enforces this split and byte-identical runtime bundling during `bun run check`.
 
 ### Commits & per-package SemVer
 
