@@ -2,9 +2,15 @@
  * Search indexer for the core store: chunk writes, coalesced stream deltas,
  * session metadata chunks, and full rebuilds.
  */
-import type { AdapterCtx, RecallStats, Session, StreamItem } from '@dirijen/protocol';
+import {
+  type AdapterCtx,
+  isDeltaStreamItem,
+  type RecallStats,
+  type Session,
+  type StreamItem,
+} from '@dirijen/protocol';
 import { RUNTIME_DEFAULTS } from '../defaults.ts';
-import { extractIndexText, isDeltaStreamItem, SEARCH_INDEX_VERSION } from '../store-search.ts';
+import { extractIndexText, SEARCH_INDEX_VERSION } from '../store-search.ts';
 import { collectRecallStats } from '../store-search-query.ts';
 import { appendPendingDelta, type PendingDelta } from './deltas.ts';
 import { STORE_SQL } from './queries.ts';

@@ -7,15 +7,18 @@
  * `AdapterCtx.process`, so tests can substitute a fake.
  */
 import type { AdapterCtx } from '@dirijen/protocol';
-import { isProcessAlive } from '../process.ts';
+import { isProcessAlive, processStartId } from '../process.ts';
 
 const HELD = new Set<string>();
 
-export function createProcessInfo(isAlive: (pid: number) => boolean = isProcessAlive): AdapterCtx['process'] {
+export function createProcessInfo(
+  isAlive: (pid: number, startId?: string) => boolean = (pid, startId) => isProcessAlive(pid, { startId }),
+): AdapterCtx['process'] {
   return {
     pid: process.pid,
     platform: process.platform,
     isAlive,
+    startId: (pid) => processStartId(pid),
     claimLock: (path) => void HELD.add(path),
     releaseLock: (path) => void HELD.delete(path),
     holdsLock: (path) => HELD.has(path),

@@ -6,11 +6,13 @@
  * speaks the same NDJSON convention a real CLI does, so the suite needs no
  * installed binary and no API key.
  */
+
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExecAdapterSpec } from '@dirijen/exec';
 import { type Running, type StartOptions, startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import { demoSpec } from './fixtures/spec.ts';
 
 export interface Reply<T = any> {
@@ -62,6 +64,7 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
   const noAuth = options.noAuth ?? passphrase === undefined;
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

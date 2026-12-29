@@ -13,7 +13,7 @@ atomically (temp file + `chmod 0600` + `renameSync`):
 
 | File | Default path | Mode | Contents |
 |---|---|---|---|
-| Descriptor | `<stateDir>/coord-host.json` | `0600` | `{ version: 1, pid, mode: 'web' \| 'daemon', transport: 'unix' \| 'pipe' \| 'tcp', endpoint, startedAt, webUrl? }` |
+| Descriptor | `<stateDir>/coord-host.json` | `0600` | `{ version: 1, pid, startId?, mode: 'web' \| 'daemon', transport: 'unix' \| 'pipe' \| 'tcp', endpoint, startedAt, webUrl? }` |
 | Coordinator token | `<stateDir>/coord.token` | `0600` | Plaintext `drj_coord_*` bearer secret (newline-terminated) |
 | Socket | `<stateDir>/coord.sock` | `0600` (unix) | Unix domain socket (falls back to `<tmpdir>/dirijen-<uid>/coord-<sha12>.sock` in a `0700` dir when path exceeds 100 UTF-8 bytes) |
 
@@ -32,8 +32,12 @@ Helper functions:
 - `coordHostPaths(stateDir)` / `coordHostPath` / `coordTokenPath` / `coordSocketPath`
 - `readCoordHostDescriptor(stateDir)` — validates `version === 1` and field types
 - `readCoordToken(stateDir)` / `requireCoordToken(stateDir)`
-- `isPidAlive(pid)` — `process.kill(pid, 0)` probe
+- `isPidAlive(pid, proc?, startId?)` — `process.kill(pid, 0)` probe; with a
+  recorded `startId`, a reused pid counts as dead
 - `pingCoordHost(stateDir, timeoutMs = 500)` — verifies descriptor, token, live PID, and `ping` RPC
+
+`dirijen agent daemon --stop` signals the recorded pid only when its `startId`
+still matches, or (for a descriptor without one) when the host answers `ping`.
 
 ## P4 — Wire protocol (`src/broker.ts`)
 

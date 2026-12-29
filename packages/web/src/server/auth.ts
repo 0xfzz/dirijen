@@ -41,8 +41,10 @@ import {
   createAuthRequestHelpers,
   createWebConnInfoResolver,
   extractBearerToken,
+  isSafeMethod,
   REFRESH_COOKIE_NAME,
 } from './auth/http-helpers.ts';
+import { createHostGuard } from './auth/loopback-guard.ts';
 import { LoginRateLimiter } from './auth/rate-limiter.ts';
 import { AuthStatePersistence, type RefreshFamilyRecord, type TokenDelivery } from './auth/store.ts';
 import { HttpError } from './http.ts';
@@ -75,6 +77,8 @@ export interface AuthOptions {
   readonly webDb?: WebDatabase;
   /** Trust `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` from reverse proxy. */
   readonly trustProxy?: boolean;
+  /** Extra `Host` names accepted when auth is disabled (loopback names are always accepted). */
+  readonly allowedHosts?: readonly string[];
   /** Optional connection metadata resolver overriding the default Node/Hono lookup. */
   readonly resolveConnInfo?: ConnInfoResolver;
   /** Optional password KDF port overriding the default scrypt hasher. */
@@ -138,7 +142,21 @@ export interface AuthService {
   close(): Promise<void>;
 }
 
-export function createDisabledAuthService(trustProxy = false): AuthService {
+/**
+ * No credentials are checked, but requests are still vetted: the `Host` must be
+ * allowed and browser mutations must be same-origin.
+ */
+export function createDisabledAuthService(
+  options: Pick<AuthOptions, 'trustProxy' | 'allowedHosts'> = {},
+): AuthService {
+  const trustProxy = Boolean(options.trustProxy);
+  const assertAllowedHost = createHostGuard(options.allowedHosts);
+  const { enforceSameOrigin } = createAuthRequestHelpers({
+    trustProxy,
+    resolveConnInfo: createWebConnInfoResolver(),
+    accessTtlSeconds: 0,
+    refreshTtlSeconds: 0,
+  });
   const unauthenticatedError = () =>
     new HttpError(400, 'AUTH_DISABLED', 'authentication is disabled on this server');
   return {
@@ -162,11 +180,14 @@ export function createDisabledAuthService(trustProxy = false): AuthService {
     clientIpOf() {
       return '127.0.0.1';
     },
-    enforceSameOrigin() {},
+    // No cookies exist, so a missing header (non-browser client) is never required.
+    enforceSameOrigin: (c) => enforceSameOrigin(c),
     setAuthCookies() {},
     clearAuthCookies() {},
     middleware() {
-      return async (_c, next) => {
+      return async (c, next) => {
+        assertAllowedHost(c);
+        if (!isSafeMethod(c.req.method)) enforceSameOrigin(c);
         await next();
       };
     },
@@ -176,7 +197,7 @@ export function createDisabledAuthService(trustProxy = false): AuthService {
 
 export async function createAuthService(options: AuthOptions = {}): Promise<AuthService> {
   if (options.enabled === false) {
-    return createDisabledAuthService(Boolean(options.trustProxy));
+    return createDisabledAuthService(options);
   }
 
   const password = options.password;
@@ -505,8 +526,7 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
         }
 
         // Cookie-authenticated mutations require same-origin CSRF verification.
-        const method = c.req.method.toUpperCase();
-        if (authed.via === 'cookie' && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        if (authed.via === 'cookie' && !isSafeMethod(c.req.method)) {
           enforceSameOrigin(c, { requireHeader: true });
         }
 

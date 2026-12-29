@@ -13,7 +13,8 @@ export class RingBuffer<T> {
 
   constructor(capacity: number) {
     this.capacity = Math.max(1, Math.floor(capacity));
-    this.backing = new Array<T | undefined>(this.capacity);
+    // Grows on demand: most per-session buffers never come close to `capacity`.
+    this.backing = [];
   }
 
   get size(): number {

@@ -25,7 +25,12 @@ export function createStateLock(ctx: AdapterCtx, dir: string, lockPath: string):
      * over; a live holder is a typed refusal, never silent interleaving.
      */
     async acquire(): Promise<void> {
-      const mine = JSON.stringify({ pid: ctx.process.pid, at: ctx.clock.now() });
+      const startId = ctx.process.startId?.(ctx.process.pid);
+      const mine = JSON.stringify({
+        pid: ctx.process.pid,
+        at: ctx.clock.now(),
+        ...(startId !== undefined ? { startId } : {}),
+      });
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (await ctx.fs.createExclusive(lockPath, mine)) {
           ctx.process.claimLock(lockPath);
@@ -33,16 +38,18 @@ export function createStateLock(ctx: AdapterCtx, dir: string, lockPath: string):
           return;
         }
         let holder = 0;
+        let holderStartId: string | undefined;
         try {
           const decoded = await readJsonFrom(ctx.fs, lockPath);
           if (isRecord(decoded) && typeof decoded['pid'] === 'number') holder = decoded['pid'];
+          if (isRecord(decoded) && typeof decoded['startId'] === 'string') holderStartId = decoded['startId'];
         } catch {
           /* torn or empty lock: treat as stale */
         }
         if (holder === ctx.process.pid && ctx.process.holdsLock(lockPath)) {
           throw new StateLockedError(dir, holder);
         }
-        if (holder === ctx.process.pid || !ctx.process.isAlive(holder)) {
+        if (holder === ctx.process.pid || !ctx.process.isAlive(holder, holderStartId)) {
           ctx.log.warn({ msg: 'removing stale state lock', holder });
           await ctx.fs.remove(lockPath);
         } else {

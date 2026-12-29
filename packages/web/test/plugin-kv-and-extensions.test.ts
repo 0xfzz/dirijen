@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildPlugin } from '@dirijen/web-sdk/dev';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import { toMarkdown } from '../src/server/transcript-markdown.ts';
 import { demoSpec } from './fixtures/spec.ts';
 
@@ -67,6 +68,7 @@ export function activate(_sdk: ClientPluginSdk) {}
   assert.equal(builtNoKv.ok, true, builtNoKv.error);
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

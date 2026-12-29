@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import * as v from 'valibot';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 
 const waitFor = async (predicate: () => boolean, timeoutMs = 1500): Promise<void> => {
@@ -108,6 +109,7 @@ test('throwing and hung plugin hooks are quarantined and roll back registrations
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

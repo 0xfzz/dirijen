@@ -11,6 +11,7 @@ import type { AgentAdapter } from '@dirijen/protocol/adapter';
 import type { AuthOptions } from './auth.ts';
 import type { IntegrationRegistry } from './builtin-tools.ts';
 import type { MetadataCache } from './caches.ts';
+import type { CodeTrust } from './code-trust.ts';
 import type { GitPanelReader } from './git/git-panel.ts';
 import type { HarnessProvider } from './harness-registry.ts';
 import type { HarnessSource } from './harnesses/discovery.ts';
@@ -79,6 +80,13 @@ export interface StartOptions {
   httpServer?: HttpServerAdapter;
   /** `--safe-mode`: boot only `layer === 'builtin'` plugins (PRD §8.3). */
   safeMode?: boolean;
+  /**
+   * `--trust-local-code`: approve the plugins/adapters loaded from outside the
+   * host bundle and `~/.dirijen` at their current contents.
+   */
+  trustLocalCode?: boolean;
+  /** Replace the approval gate (embedders that vet their own plugin/adapter sources). */
+  codeTrust?: CodeTrust;
   /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
   pluginHookTimeoutMs?: number;
   /** Explicit CLI/config plugin directories (each a plugin root or a dir of plugin roots). */

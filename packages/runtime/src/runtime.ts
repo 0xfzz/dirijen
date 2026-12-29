@@ -5,7 +5,13 @@
  * of its own: every harness arrives through an `AgentAdapter` the caller passes in.
  */
 
-import { createCtx, createStateMediaStore, type MediaStorePort, type SqlDriver } from '@dirijen/platform';
+import {
+  attachProcessLedger,
+  createCtx,
+  createStateMediaStore,
+  type MediaStorePort,
+  type SqlDriver,
+} from '@dirijen/platform';
 import type { AdapterCtx, AgentAdapter, Dirijen, DirijenOptions } from '@dirijen/protocol';
 import { createAttentionRouter, removePendingAttention } from './attention.ts';
 import { createBus } from './bus.ts';
@@ -59,6 +65,9 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     });
   const readOnly = store.readonly === true || opts.readOnly === true;
   await store.load();
+  // Holding the state lock: harness trees left by a dead host are ours to reap.
+  const processes = readOnly ? undefined : attachProcessLedger(`${stateDir}/processes`);
+  if (processes?.reaped) ctx.log.warn({ msg: 'reaped orphaned harness processes', count: processes.reaped });
 
   // One ordered log, restored then kept in step. This is what makes the
   // transcript survive a restart (FR-9) and what a subscriber backfills from.
@@ -68,7 +77,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     ...(opts.historyLimit !== undefined ? { historyLimit: opts.historyLimit } : {}),
   });
   const priorLog = await store.readLog();
-  bus.seed(priorLog);
+  bus.seed(priorLog, store.compactedThrough?.() ?? 0);
   // Turn ids are durable; derive the next sequence from the persisted tail so
   // a restart never re-emits a restored `turn_N` id.
   const restoredTurnSequence = maxTurnSequence(priorLog);
@@ -142,6 +151,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     sessions,
     env: opts.env,
     readOnly,
+    ...(processes !== undefined ? { onClose: processes.detach } : {}),
   });
 }
 

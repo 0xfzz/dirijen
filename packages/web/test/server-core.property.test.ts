@@ -72,10 +72,12 @@ test('server/caches, router, policy-file, and transcript-markdown property & edg
     await assert.rejects(() => requireDirectory(join(dir, 'missing')), /does not exist/);
     assert.throws(() => parseGitScopeQuery('s1', 'bogus', undefined), /uncommitted.*commit/);
     assert.throws(() => parseGitScopeQuery('s1', 'commit', '  '), /required/);
-    assert.deepEqual(parseGitScopeQuery('s1', 'commit', 'HEAD~1'), {
+    assert.throws(() => parseGitScopeQuery('s1', 'commit', 'HEAD~1'), /commit SHA/);
+    assert.throws(() => parseGitScopeQuery('s1', 'commit', '--output=/tmp/x'), /commit SHA/);
+    assert.deepEqual(parseGitScopeQuery('s1', 'commit', ' abc1234 '), {
       sessionId: 's1',
       mode: 'commit',
-      commit: 'HEAD~1',
+      commit: 'abc1234',
     });
 
     // policy-file: missing, invalid JSON, {policy}, {rules}, empty array
@@ -144,7 +146,7 @@ test('server/caches, router, policy-file, and transcript-markdown property & edg
 
 test('server/auth, http-helpers, and wire error serialization cover all edge branches', async () => {
   // Disabled auth service
-  const dis = createDisabledAuthService(false);
+  const dis = createDisabledAuthService();
   assert.equal(dis.enabled, false);
   assert.equal(dis.refreshTtlSeconds, 0);
   await assert.rejects(() => dis.login({ password: 'x', delivery: 'json', clientIp: '1.1.1.1' }), /disabled/);
@@ -158,7 +160,7 @@ test('server/auth, http-helpers, and wire error serialization cover all edge bra
   dummyApp.get('/p', async (c) =>
     c.json({ sec: dis.isSecureRequest(c), ip: dis.clientIpOf(c), auth: await dis.authenticateRequest(c) }),
   );
-  const disRes = await dummyApp.fetch(new Request('http://example.com/p'));
+  const disRes = await dummyApp.fetch(new Request('http://localhost/p'));
   assert.deepEqual(await disRes.json(), { sec: false, ip: '127.0.0.1', auth: null });
 
   // Auth helpers edge branches (x-forwarded-proto=http, malformed URL, origin mismatches, requireHeader)
@@ -379,11 +381,11 @@ test('server/auth, http-helpers, and wire error serialization cover all edge bra
       version: '0.1.0',
       extraModules: [throwMod],
     });
-    const rStr = await wireFetch(new Request('http://example.com/api/boom-str'));
+    const rStr = await wireFetch(new Request('http://localhost/api/boom-str'));
     assert.equal(rStr.status, 500);
-    const rCode = await wireFetch(new Request('http://example.com/api/boom-internal-code'));
+    const rCode = await wireFetch(new Request('http://localhost/api/boom-internal-code'));
     assert.equal(rCode.status, 500);
-    const rNf = await wireFetch(new Request('http://example.com/api/boom-not-found'));
+    const rNf = await wireFetch(new Request('http://localhost/api/boom-not-found'));
     assert.equal(rNf.status, 404);
     assert.equal((await rNf.json()).error.hint, 'try again');
     const rBadSpa = await wireFetch(new Request('http://example.com/%E0%A4%A'));

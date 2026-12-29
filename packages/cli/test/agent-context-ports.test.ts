@@ -466,6 +466,21 @@ test('daemon status/stop uses ctx.coordHost and ctx.killProcess', async () => {
   });
   await dispatchAgentCommand(dead.ctx);
   assert.deepEqual(dead.out, ['no coordination host']);
+
+  // A live PID that neither carries a recorded identity nor answers may be anything.
+  const stranger = agentContext(['agent', '--state-dir', '/state', 'daemon', '--stop'], {
+    coordHost: {
+      readDescriptor: () => descriptor,
+      readToken: () => 'tok',
+      ping: async () => false,
+      isPidAlive: () => true,
+    },
+    killProcess: () => {
+      throw new Error('must not signal an unverified process');
+    },
+  });
+  await dispatchAgentCommand(stranger.ctx);
+  assert.deepEqual(stranger.out, ['not stopping pid 4242: it does not answer as a coordination host']);
 });
 
 test('daemon start delegates the host lifecycle to ctx.startCoordDaemon and waits for shutdown', async () => {

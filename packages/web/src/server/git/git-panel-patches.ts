@@ -8,16 +8,17 @@ import {
   type GitPanelPatchFragment,
   type GitPanelPatchOutcome,
   type GitPanelScope,
-  isCommitSha,
   isRepoPath,
 } from '@dirijen/web-sdk';
 import {
+  commitRevision,
   GIT_PANEL_MAX_PATCH_BYTES,
   GIT_PANEL_MAX_PATCH_PATHS,
   GIT_PANEL_SAFETY_ARGS,
   GLOBAL_SAFETY_ARGS,
   isUnbornHead,
   resolveContained,
+  revisionArgs,
   runGit,
 } from './git-panel-exec.ts';
 import { capPatch, type Numstat, parseNumstatZ, parsePorcelainV2 } from './git-panel-parsers.ts';
@@ -56,9 +57,7 @@ async function readSinglePatch(
   knownUntracked?: ReadonlySet<string>,
   fs: FileSystem = nodeFileSystem,
 ): Promise<GitPanelPatchOutcome> {
-  if (scope.mode === 'commit' && (!scope.commit || !isCommitSha(scope.commit))) {
-    return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
-  }
+  const commit = commitRevision(scope);
   const contained = await resolveContained(root, path, fs);
   if (contained === undefined) {
     return { state: 'error', code: 'unsafe-path', message: 'path is outside the session root' };
@@ -82,7 +81,7 @@ async function readSinglePatch(
       '/dev/null',
       path,
     ];
-  } else if (scope.mode === 'commit') {
+  } else if (commit !== undefined && scope.mode === 'commit') {
     args = [
       ...GLOBAL_SAFETY_ARGS,
       'show',
@@ -90,8 +89,8 @@ async function readSinglePatch(
       '--no-color',
       '-M',
       '-U3',
-      scope.commit as string,
       ...GIT_PANEL_SAFETY_ARGS,
+      ...revisionArgs(commit),
       '--',
       path,
     ];
@@ -145,6 +144,9 @@ export async function readGitPatchesUncached(
   runner: GitRunner = defaultGitRunner,
   fs: FileSystem = nodeFileSystem,
 ): Promise<GitPanelPatchesOutcome> {
+  if (scope.mode === 'commit' && commitRevision(scope) === undefined) {
+    return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
+  }
   const targetPaths = paths.slice(0, GIT_PANEL_MAX_PATCH_PATHS);
   const [countsRaw, untracked] = await Promise.all([
     readNumstat(runner, root, scope),

@@ -8,6 +8,7 @@ export const COORD_HOST_STOP_DAEMON_COMMAND = 'dirijen agent daemon --stop';
 export interface CoordHostLockOwner {
   readonly version: 1;
   readonly pid: number;
+  readonly startId?: string;
   readonly token: string;
   readonly mode: 'web' | 'daemon';
   readonly startedAt: number;
@@ -28,6 +29,7 @@ export function parseCoordHostLockOwner(value: unknown): CoordHostLockOwner | nu
   return {
     version: 1,
     pid: record['pid'],
+    ...(typeof record['startId'] === 'string' ? { startId: record['startId'] } : {}),
     token: record['token'],
     mode: record['mode'],
     startedAt: record['startedAt'],

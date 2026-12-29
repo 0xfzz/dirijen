@@ -5,6 +5,7 @@
 import { errorMessage } from '@dirijen/protocol';
 import type { SqlDatabase } from '@dirijen/web-sdk/server';
 import { grantedCapabilities, resolvePluginOrder } from '@dirijen/web-sdk/server';
+import type { CodeTrust } from '../../code-trust.ts';
 import type { HarnessProvider } from '../../harness-registry.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import { discoverPlugins, type PluginSource } from '../discovery.ts';
@@ -15,6 +16,7 @@ export async function discoverPluginHarnessProviders(options: {
   readonly db: SqlDatabase;
   readonly sources: readonly PluginSource[];
   readonly safeMode?: boolean;
+  readonly trust?: CodeTrust;
   readonly logBuffer?: LogBuffer;
 }): Promise<HarnessProvider[]> {
   const discovered = await discoverPlugins(options.sources);
@@ -33,6 +35,7 @@ export async function discoverPluginHarnessProviders(options: {
 
     try {
       if (!plugin.manifest.server) continue;
+      await options.trust?.assertTrusted(plugin.root);
       const mod = await importPluginEntryModule(plugin);
       if (mod === null) continue;
       const typed = mod as {

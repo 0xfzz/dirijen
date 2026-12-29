@@ -15,6 +15,7 @@
 > `server-workspace-service.tla.ts`. See each file's header for
 > state, bounds, properties, and exclusions, and run it (or `bun run formal`) for a result.
 
+- No model covers `src/server/auth/loopback-guard.ts` or `src/server/code-trust.ts`: TLA-ts cannot run `URL` or `node:crypto`, and a hand-copied mirror would not test the code. `test/loopback-guard.property.test.ts` and `test/code-trust.property.test.ts` run the real modules.
 - `dirijen-tool-bridge.tla.ts` (**MODELED**) — mirrors the loopback MCP bridge (`/v1/agent`, `/v1/skills`, `/v1/plugin`, `/health`) token issuance/revocation/constant-time auth, body cap, agent actor-claim binding, bounded wait cancellation, skill-context rendering/URI containment, and plugin dispatch/error redaction over bounded request scenarios. Result: 10,485 distinct states, pass.
 - `legacy-builtin-cleanup.tla.ts` (**MODELED**) — mirrors startup cleanup policy: global-root containment/symlink rejection, historical+current SHA-256 allowlist matching, preserving user-modified/unrelated files, idempotent retry, and safe legacy MCP config handling without touching workspace/project paths. Result: 22 distinct states, pass.
 - Updated T-11 models: `server-transcript-builtin.tla.ts` (empty built-in catalog/generic registry, **40 states**), `server-host-resources.tla.ts` (no `.agents/skills` fallback, **48 states**), `client-b-theme-pwa-settings.tla.ts` (8 built-in sections, **72 states**).

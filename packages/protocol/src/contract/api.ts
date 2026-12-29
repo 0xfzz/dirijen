@@ -393,16 +393,17 @@ export interface DirijenOptions {
   interruptGraceMs?: number;
   env?: Record<string, string>;
   /**
-   * Newest event-log items kept in SQLite and in memory. Default 20 000.
-   * Raising it lets long sessions keep their earliest turns reachable, at the
-   * cost of memory and disk; lowering it bounds both. The bound is a tail slice,
-   * not a cursor walk, so events older than it are gone from core's view.
+   * Newest event-log items kept per session in SQLite. Default 20 000.
+   * Streamed deltas are merged before the oldest events are dropped. Raising it
+   * lets long sessions keep their earliest turns reachable, at the cost of
+   * memory and disk; events older than it are gone from core's view. All deleted
+   * sessions share one further budget of this size.
    */
   retain?: number;
   /**
-   * How many items the in-memory bus retains for backfill/reconnect. Default
-   * 20 000. Must be >= the number of items a reconnecting client may need to
-   * replay after a gap.
+   * How many items the in-memory bus retains per session, and across sessions for
+   * backfill/reconnect. Default 20 000. Must be >= the number of items a
+   * reconnecting client may need to replay after a gap.
    */
   historyLimit?: number;
   /**
@@ -617,8 +618,9 @@ export interface Dirijen {
      */
     prepare(id: string, opts?: { warmup?: boolean }): Promise<Session>;
     /**
-     * Remove a session: its harness process ends and its record is removed. The
-     * event log is not rewritten, so the history stays in the log.
+     * Remove a session: its harness process ends and its record is removed. Its
+     * history stays in the log, within the `retain` budget that all deleted
+     * sessions share.
      */
     delete(id: string): Promise<void>;
     /** Search past sessions by keyword or safe regex (ranked, with pointers/snippets). */

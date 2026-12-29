@@ -9,6 +9,7 @@ import type { DecoratedAdapterInfo, ManagedAdapterSnapshot } from '@dirijen/web-
 import { formatIdentifierLabel } from '@dirijen/web-sdk';
 import { HttpError } from '@dirijen/web-sdk/server';
 import { Cause, Effect, Exit, Option } from 'effect';
+import { TRUST_ALL_CODE } from '../../code-trust.ts';
 import { computeIconUrls } from '../assets.ts';
 import { type DiscoveredHarness, discoverHarnesses } from '../discovery.ts';
 import {
@@ -16,6 +17,7 @@ import {
   formatHarnessDiscoveryFailure,
   HarnessExportMissingError,
   HarnessRegisterError,
+  HarnessUntrustedError,
 } from '../errors.ts';
 import { loadHarnessEffect } from '../loader.ts';
 import type { HarnessLifecycleStore, HarnessStateRecord } from '../store.ts';
@@ -58,6 +60,14 @@ export interface ManagerState {
 
 export function createManagerState(input: ManagerStateInput): ManagerState {
   const { options, fs, store, adapters, log, now, operations } = input;
+  const trust = options.trust ?? TRUST_ALL_CODE;
+
+  /** Load from disk, refusing packages the operator has not approved. */
+  const loadApproved = (discovered: DiscoveredHarness, settings: Record<string, unknown>) =>
+    Effect.tryPromise({
+      try: () => trust.assertTrusted(discovered.root),
+      catch: (cause) => new HarnessUntrustedError({ harnessId: discovered.id, cause }),
+    }).pipe(Effect.andThen(() => loadHarnessEffect(discovered, settings)));
   const { cwd } = options;
   const entries = new Map<string, HarnessEntry>();
 
@@ -127,7 +137,7 @@ export function createManagerState(input: ManagerStateInput): ManagerState {
         entry.provided ??
         (candidateDiscovered === undefined
           ? null
-          : (yield* loadHarnessEffect(candidateDiscovered, entry.record.settings)).adapter);
+          : (yield* loadApproved(candidateDiscovered, entry.record.settings)).adapter);
       if (adapter === null) {
         return yield* Effect.fail(new HarnessExportMissingError({ harnessId: entry.id }));
       }

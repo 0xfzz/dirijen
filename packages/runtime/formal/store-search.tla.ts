@@ -1,6 +1,6 @@
 /**
  * DIRECT — exercises `packages/runtime/src/store-search.ts`
- * (`extractIndexText`, `isDeltaStreamItem`) and shared `excerptAround`/`stringifyValue`
+ * (`extractIndexText`), protocol's `isDeltaStreamItem` and shared `excerptAround`/`stringifyValue`
  * from `src/text.ts`.
  *
  * State: `lastExtract` selects one of 15 stream-item shapes; `lastExcerpt`
@@ -15,7 +15,8 @@
  * the covered fixtures.
  */
 import type { StreamItem } from '@dirijen/protocol';
-import { extractIndexText, isDeltaStreamItem } from '../src/store-search.ts';
+import { isDeltaStreamItem } from '@dirijen/protocol';
+import { extractIndexText } from '../src/store-search.ts';
 import { excerptAround, stringifyValue } from '../src/text.ts';
 
 type ExtractCase =

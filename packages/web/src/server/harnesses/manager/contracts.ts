@@ -11,6 +11,7 @@ import type {
 } from '@dirijen/web-sdk';
 import type { PluginHarnessProvider, ServerHookPipeline, SqlDatabase } from '@dirijen/web-sdk/server';
 import type { Layer } from 'effect';
+import type { CodeTrust } from '../../code-trust.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import type { ModuleResolver } from '../../module-resolver.ts';
 import type { HostResourceOptions } from '../../plugins/host-resources.ts';
@@ -26,6 +27,8 @@ export interface AdapterHarnessManagerOptions {
   /** SQLite handle; optional when `store` or a `services` Layer is supplied. */
   readonly db?: SqlDatabase;
   readonly sources: readonly HarnessSource[];
+  /** Approval gate checked before a harness is loaded; omit only when `sources` are pre-vetted. */
+  readonly trust?: CodeTrust;
   /** Working directory used to resolve relative install paths. */
   readonly cwd: string;
   /** `--no-default-adapters`: discovery already skipped builtins; kept for reporting. */

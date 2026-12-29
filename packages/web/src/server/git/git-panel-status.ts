@@ -2,18 +2,15 @@
  * Read-only git history/status queries for the web Changes panel.
  */
 
+import type { GitPanelHistoryOutcome, GitPanelScope, GitPanelStatusOutcome } from '@dirijen/web-sdk';
 import {
-  type GitPanelHistoryOutcome,
-  type GitPanelScope,
-  type GitPanelStatusOutcome,
-  isCommitSha,
-} from '@dirijen/web-sdk';
-import {
+  commitRevision,
   GIT_PANEL_MAX_FILES,
   GIT_PANEL_SAFETY_ARGS,
   GLOBAL_SAFETY_ARGS,
   isNotGitRepo,
   isUnbornHead,
+  revisionArgs,
   runGit,
 } from './git-panel-exec.ts';
 import {
@@ -32,7 +29,8 @@ export async function readNumstat(
   scope: GitPanelScope,
 ): Promise<string | undefined> {
   if (scope.mode === 'commit') {
-    if (!scope.commit) return undefined;
+    const commit = commitRevision(scope);
+    if (commit === undefined) return undefined;
     const res = await runGit(runner, root, [
       ...GLOBAL_SAFETY_ARGS,
       'show',
@@ -41,7 +39,7 @@ export async function readNumstat(
       '-z',
       '-M',
       ...GIT_PANEL_SAFETY_ARGS,
-      scope.commit,
+      ...revisionArgs(commit),
     ]);
     return res.ok && res.exitCode === 0 ? res.stdout : undefined;
   }
@@ -107,7 +105,8 @@ export async function readGitStatusUncached(
   runner: GitRunner = defaultGitRunner,
 ): Promise<GitPanelStatusOutcome> {
   if (scope.mode === 'commit') {
-    if (!scope.commit || !isCommitSha(scope.commit)) {
+    const commit = commitRevision(scope);
+    if (commit === undefined) {
       return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
     }
     const [counts, names] = await Promise.all([
@@ -120,7 +119,7 @@ export async function readGitStatusUncached(
         '-z',
         '-M',
         ...GIT_PANEL_SAFETY_ARGS,
-        scope.commit,
+        ...revisionArgs(commit),
       ]),
     ]);
     if (counts === undefined) {

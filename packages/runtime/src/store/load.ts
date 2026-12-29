@@ -31,6 +31,8 @@ export interface StoreLoadState {
   readonly sessions: Map<string, Session>;
   readonly requests: Map<string, PendingAttention>;
   readonly rebuildIndex: () => RecallStats;
+  /** Trim a log written under an earlier `retain`. */
+  readonly trimEvents: () => void;
 }
 
 function countRows(db: SqlDatabase, sql: string): number {
@@ -131,7 +133,7 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
         upsertAttentionStmt: statements.upsertAttention,
         insertEventStmt: statements.insertEvent,
       });
-      statements.pruneEvents?.run(state.retain);
+      state.trimEvents();
     }
 
     const db = database.db;

@@ -3,18 +3,15 @@
  */
 
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
-import {
-  type GitPanelBlobOutcome,
-  type GitPanelScope,
-  type GitPanelSide,
-  isCommitSha,
-} from '@dirijen/web-sdk';
+import type { GitPanelBlobOutcome, GitPanelScope, GitPanelSide } from '@dirijen/web-sdk';
 import { readBoundedFile } from '../files/fs-safety.ts';
 import {
+  commitRevision,
   GIT_PANEL_MAX_BLOB_BYTES,
   GIT_PANEL_SAFETY_ARGS,
   GLOBAL_SAFETY_ARGS,
   resolveContained,
+  revisionArgs,
   runGit,
 } from './git-panel-exec.ts';
 import { capPatch } from './git-panel-parsers.ts';
@@ -30,7 +27,8 @@ export async function readGitBlobUncached(
   runner: GitRunner = defaultGitRunner,
   fs: FileSystem = nodeFileSystem,
 ): Promise<GitPanelBlobOutcome> {
-  if (scope.mode === 'commit' && (!scope.commit || !isCommitSha(scope.commit))) {
+  const commit = commitRevision(scope);
+  if (scope.mode === 'commit' && commit === undefined) {
     return { state: 'error', code: 'invalid_commit', message: 'a valid commit is required' };
   }
   const contained = await resolveContained(root, path, fs);
@@ -53,8 +51,8 @@ export async function readGitBlobUncached(
   }
 
   let rev: string;
-  if (scope.mode === 'commit') {
-    rev = side === 'old' ? `${scope.commit}^` : (scope.commit as string);
+  if (commit !== undefined && scope.mode === 'commit') {
+    rev = side === 'old' ? `${commit}^` : commit;
   } else {
     rev = side === 'old' ? 'HEAD' : ':';
   }
@@ -62,7 +60,7 @@ export async function readGitBlobUncached(
   const res = await runGit(
     runner,
     root,
-    [...GLOBAL_SAFETY_ARGS, 'show', ...GIT_PANEL_SAFETY_ARGS, `${rev}:${path}`],
+    [...GLOBAL_SAFETY_ARGS, 'show', ...GIT_PANEL_SAFETY_ARGS, ...revisionArgs(`${rev}:${path}`)],
     GIT_PANEL_MAX_BLOB_BYTES,
   );
   if (!res.ok) return { state: 'error', code: res.code, message: res.message };

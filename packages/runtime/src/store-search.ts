@@ -139,10 +139,6 @@ const AGENT_EXTRACTORS: Extractors<AgentEvent> = {
   raw: ignoreEvent,
 };
 
-/** True for streamed text/thinking delta items (coalesced by the indexer). */
-export const isDeltaStreamItem = (item: StreamItem): boolean =>
-  item.stream === 'agent' && (item.event.type === 'text.delta' || item.event.type === 'thinking.delta');
-
 /**
  * The searchable text one log item contributes, or `null` when it carries
  * none. Covers prompts, streamed assistant/thinking deltas, tool calls and

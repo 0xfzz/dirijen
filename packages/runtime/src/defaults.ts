@@ -93,7 +93,7 @@ export const RUNTIME_DEFAULTS = Object.freeze({
 
 export type RuntimeDefaults = typeof RUNTIME_DEFAULTS;
 
-/** One bound for retained history, shared by the bus and the durable event log. */
+/** Events retained per session, shared by the bus and the durable event log. */
 export const DEFAULT_HISTORY_LIMIT = RUNTIME_DEFAULTS.history.limit;
 
 /** How many per-session transcript projectors `sessions.messages()` keeps cached. */

@@ -26,6 +26,7 @@ export const WEB_ENV_KEYS = {
   turnTimeoutMs: 'DIRIJEN_WEB_TURN_TIMEOUT_MS',
   pluginHookTimeoutMs: 'DIRIJEN_WEB_PLUGIN_HOOK_TIMEOUT_MS',
   auth: {
+    allowedHosts: 'DIRIJEN_WEB_ALLOWED_HOSTS',
     accessTtlSeconds: 'DIRIJEN_WEB_ACCESS_TTL_SECONDS',
     refreshTtlSeconds: 'DIRIJEN_WEB_REFRESH_TTL_SECONDS',
     maxSessionSeconds: 'DIRIJEN_WEB_MAX_SESSION_SECONDS',
@@ -37,6 +38,7 @@ export const WEB_ENV_KEYS = {
 } as const;
 
 export interface WebAuthEnvConfig {
+  readonly allowedHosts?: readonly string[];
   readonly accessTtlSeconds?: number;
   readonly refreshTtlSeconds?: number;
   readonly maxSessionSeconds?: number;
@@ -79,6 +81,7 @@ export function parseWebEnv(env: EnvRecord = process.env): WebEnvConfig {
   const turnTimeoutMs = reader.durationMs(WEB_ENV_KEYS.turnTimeoutMs, { minMs: 0 });
   const pluginHookTimeoutMs = reader.durationMs(WEB_ENV_KEYS.pluginHookTimeoutMs, { minMs: 0 });
 
+  const allowedHosts = reader.list(WEB_ENV_KEYS.auth.allowedHosts);
   const accessTtlSeconds = reader.int(WEB_ENV_KEYS.auth.accessTtlSeconds, { min: 1 });
   const refreshTtlSeconds = reader.int(WEB_ENV_KEYS.auth.refreshTtlSeconds, { min: 1 });
   const maxSessionSeconds = reader.int(WEB_ENV_KEYS.auth.maxSessionSeconds, { min: 1 });
@@ -87,6 +90,7 @@ export function parseWebEnv(env: EnvRecord = process.env): WebEnvConfig {
   const rateLimitWindowMs = reader.int(WEB_ENV_KEYS.auth.rateLimitWindowMs, { min: 1 });
   const lockoutMs = reader.int(WEB_ENV_KEYS.auth.lockoutMs, { min: 1 });
   const auth: WebAuthEnvConfig = {
+    ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
     ...(accessTtlSeconds !== undefined ? { accessTtlSeconds } : {}),
     ...(refreshTtlSeconds !== undefined ? { refreshTtlSeconds } : {}),
     ...(maxSessionSeconds !== undefined ? { maxSessionSeconds } : {}),

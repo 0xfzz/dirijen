@@ -12,6 +12,7 @@ import type {
   PluginWebSocket,
 } from '@dirijen/web-sdk/server';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
 import { createCapabilityGatedHostPorts } from '../src/server/plugins/host-port-gate.ts';
 import { demoSpec } from './fixtures/spec.ts';
@@ -247,6 +248,7 @@ export function onStart(ctx) {
   );
 
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

@@ -5,6 +5,8 @@
 Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/server/wire.ts`:
 
 - **Fail-closed startup:** `server.ts` refuses to start unless a passphrase (`--password`, `--password-file`, `--token`) is configured. `--no-auth` is allowed **only** on loopback binds (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`, `localhost`).
+- **`--no-auth` still vets requests:** the `Host` header must name loopback (or an entry in `DIRIJEN_WEB_ALLOWED_HOSTS`), which blocks DNS rebinding, and browser mutations must be same-origin, which blocks cross-site requests. It does not protect against other processes or users on the same machine.
+- **Local code needs approval:** plugin and adapter entries run inside the server process with its full privileges. Packages outside the bundled resources and `~/.dirijen` (workspace `./plugins`, `./.ansambel/{plugins,adapters}`, `--plugin`, `--adapter-dir`, and their env variables) are not loaded until you review them and start once with `--trust-local-code`. Approval pins a content hash in `~/.dirijen/code-trust.json`, so any change to the package needs approval again. The flag has no environment variable, so a workspace `.env` cannot set it. The hash covers the package folder, not code it imports from elsewhere. A `plugin:dev` / `adapter:dev` watch loop changes files on purpose, so keep the flag on that development server.
 - **Passphrase verification:** Passphrases are derived with `scrypt` (`N=16384, r=8, p=1`, 64-byte key) and checked using `timingSafeEqual` at `POST /api/auth/login`. Raw passphrases are never accepted on other routes or in URL query parameters.
 - **Short-lived JWT + rotating refresh families:**
   - Access tokens are `HS256` JWTs (`hono/jwt`), 900 s default TTL (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`).
@@ -57,6 +59,8 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--password-file` | `DIRIJEN_WEB_PASSWORD_FILE` | — | Read passphrase from file |
 | `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Disable auth (loopback only) |
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Honor `X-Forwarded-*` proxy headers |
+| `--trust-local-code` | — (flag only) | `false` | Approve local plugins/adapters at their current contents (see below) |
+| — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the trusted bundled `builtin` plugin tier; workspace/user plugins stay skipped |
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
 | `--adapter` | `DIRIJEN_ADAPTERS` | — | Additional adapter module/specifier (repeatable CLI flag or comma-separated env var) |

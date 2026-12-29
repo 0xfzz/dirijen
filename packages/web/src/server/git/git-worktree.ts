@@ -317,7 +317,8 @@ export async function createGitWorktree(
     suffix += 1;
   }
 
-  const args = ['worktree', 'add', '-b', branch, targetPath];
+  // `--end-of-options` keeps a caller-supplied base ref from being read as a flag.
+  const args = ['worktree', 'add', '-b', branch, '--end-of-options', targetPath];
   if (opts.baseBranch?.trim()) args.push(opts.baseBranch.trim());
 
   try {

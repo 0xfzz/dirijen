@@ -11,6 +11,7 @@ import { errorMessage } from '@dirijen/protocol';
 import type { PluginServerContext, PluginServerModule, ResolvedPlugin } from '@dirijen/web-sdk/server';
 import { HttpError } from '@dirijen/web-sdk/server';
 import { Cause, Duration, Effect, Exit, Option, Scope } from 'effect';
+import type { CodeTrust } from '../../code-trust.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import { type PluginBootHook, PluginBootHookError, PluginBootTimeoutError } from '../errors.ts';
 import { loadPluginServerModule } from '../server-entry.ts';
@@ -38,6 +39,7 @@ export function makeIdempotentDispose(dispose: () => void): () => void {
 export function createPluginBootIsolation(options: {
   readonly logBuffer: LogBuffer;
   readonly timeoutMs: number;
+  readonly trust: CodeTrust;
 }): PluginBootIsolation {
   const activationStates = new Map<string, { open: boolean; scope: Scope.Closeable }>();
 
@@ -120,6 +122,8 @@ export function createPluginBootIsolation(options: {
     activationStates.set(plugin.id, { open: true, scope });
     let module: PluginServerModule | null;
     try {
+      // Also covers client-only plugins: their bundle runs with the user's browser session.
+      await options.trust.assertTrusted(plugin.root);
       module = await runTimedStage(plugin.id, 'load', () => loadPluginServerModule(plugin));
     } catch (error) {
       await closeActivation(plugin.id);

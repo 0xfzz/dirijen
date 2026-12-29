@@ -13,7 +13,12 @@ export interface StoreStatements {
   deleteAttentionForSession: SqlStatement | null;
   insertEvent: SqlStatement | null;
   readLog: SqlStatement | null;
-  pruneEvents: SqlStatement | null;
+  eventSessionIds: SqlStatement | null;
+  sessionEventsAfter: SqlStatement | null;
+  updateEvent: SqlStatement | null;
+  deleteEvent: SqlStatement | null;
+  trimSessionEvents: SqlStatement | null;
+  trimDeletedSessionEvents: SqlStatement | null;
   search: SqlStatement | null;
   searchInsert: SqlStatement | null;
   searchDeleteChunk: SqlStatement | null;
@@ -41,7 +46,12 @@ export function emptyStoreStatements(): StoreStatements {
     deleteAttentionForSession: null,
     insertEvent: null,
     readLog: null,
-    pruneEvents: null,
+    eventSessionIds: null,
+    sessionEventsAfter: null,
+    updateEvent: null,
+    deleteEvent: null,
+    trimSessionEvents: null,
+    trimDeletedSessionEvents: null,
     search: null,
     searchInsert: null,
     searchDeleteChunk: null,
@@ -71,6 +81,7 @@ export function prepareStoreStatements(
     return {
       ...emptyStoreStatements(),
       readLog: tables.has('core_events') ? db.prepare(STORE_SQL.readLog) : null,
+      metaGet: tables.has('core_meta') ? db.prepare(STORE_SQL.metaGet) : null,
       search: tables.has('core_session_search') ? db.prepare(STORE_SQL.search) : null,
       chunkList: tables.has('core_search_chunks') ? db.prepare(STORE_SQL.chunkList) : null,
     };
@@ -82,7 +93,12 @@ export function prepareStoreStatements(
     deleteAttentionForSession: db.prepare(STORE_SQL.deleteAttentionForSession),
     insertEvent: db.prepare(STORE_SQL.insertEvent),
     readLog: db.prepare(STORE_SQL.readLog),
-    pruneEvents: db.prepare(STORE_SQL.pruneEvents),
+    eventSessionIds: db.prepare(STORE_SQL.eventSessionIds),
+    sessionEventsAfter: db.prepare(STORE_SQL.sessionEventsAfter),
+    updateEvent: db.prepare(STORE_SQL.updateEvent),
+    deleteEvent: db.prepare(STORE_SQL.deleteEvent),
+    trimSessionEvents: db.prepare(STORE_SQL.trimSessionEvents),
+    trimDeletedSessionEvents: db.prepare(STORE_SQL.trimDeletedSessionEvents),
     search: db.prepare(STORE_SQL.search),
     searchInsert: db.prepare(STORE_SQL.searchInsert),
     searchDeleteChunk: db.prepare(STORE_SQL.searchDeleteChunk),

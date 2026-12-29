@@ -117,6 +117,8 @@ export function resolveCliStartOptions(
   const noAuth = argv.includes('--no-auth') || envConfig.noAuth;
   const trustProxy = argv.includes('--trust-proxy') || envConfig.trustProxy;
   const safeMode = argv.includes('--safe-mode') || envConfig.safeMode;
+  // Deliberately argv-only: a workspace `.env` must never be able to approve code.
+  const trustLocalCode = argv.includes('--trust-local-code');
   const pluginDirs = [...argValues(argv, '--plugin'), ...envConfig.pluginDirs];
   // Harness selection mirrors `@dirijen/cli` exactly: `--adapter` repeatable +
   // `DIRIJEN_ADAPTERS`, so one harness list works in both clients.
@@ -140,6 +142,7 @@ export function resolveCliStartOptions(
     ...(noAuth ? { noAuth: true } : {}),
     ...(trustProxy ? { trustProxy: true } : {}),
     ...(safeMode ? { safeMode: true } : {}),
+    ...(trustLocalCode ? { trustLocalCode: true } : {}),
     ...(pluginDirs.length > 0 ? { pluginDirs: pluginDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),
     ...(adapters.length > 0 ? { adapters } : {}),
     ...(adapterDirs.length > 0 ? { adapterDirs: adapterDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),

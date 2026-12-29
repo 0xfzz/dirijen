@@ -117,8 +117,17 @@ export {
   isProcessAlive,
   type KillableChild,
   type ProcessAliveOptions,
+  type ProcessStartIdOptions,
+  processStartId,
   signalProcessTree,
 } from './process.ts';
+export {
+  attachProcessLedger,
+  createProcessLedger,
+  type ProcessLedger,
+  type ProcessLedgerDeps,
+  shutdownSignals,
+} from './process-ledger.ts';
 export { randomHex, randomId, randomToken } from './random.ts';
 export { sleep } from './sleep.ts';
 export type {

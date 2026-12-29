@@ -14,7 +14,7 @@ The package exports three entrypoints (listed alongside the companion runtime an
 
 | Import | For | Contents |
 |---|---|---|
-| `@dirijen/protocol` | clients | all consumer types (`Dirijen`, `Session`, `FileSystem`, …), `AGENT_EVENT_TYPES`, `AGENT_ID_EVENT_TYPES`, `ATTENTION_KINDS`, `ON_NO_ANSWER_VALUES`, `CONTRACT_VERSION`, `TOOL_OPERATIONS`, `ToolActivity`/`ToolContent`/`ToolMediaRef`, `isCommandName`, `validCommands`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `mergeToolActivity`, `carriesAgentId`/`isAgentIdEventType`, `parseMcpToolName`/`formatMcpToolName`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId`, branded-id guards, typed errors, canonical pure helpers (`isRecord`, `parseJson`, `escapeRegex`, `fnv1a32`/`fnv1a32Hex`) |
+| `@dirijen/protocol` | clients | all consumer types (`Dirijen`, `Session`, `FileSystem`, …), `AGENT_EVENT_TYPES`, `AGENT_ID_EVENT_TYPES`, `ATTENTION_KINDS`, `ON_NO_ANSWER_VALUES`, `CONTRACT_VERSION`, `TOOL_OPERATIONS`, `ToolActivity`/`ToolContent`/`ToolMediaRef`, `isCommandName`, `validCommands`, `mergeMcpStatus`, `toAttentionOptionKind`, `toDirijenEvent`, `isDeltaStreamItem`/`isSameDeltaBlock`, `mergeToolActivity`, `carriesAgentId`/`isAgentIdEventType`, `parseMcpToolName`/`formatMcpToolName`, `PERMISSION_MODE_IDS`, `CanonicalPermissionModeId`, branded-id guards, typed errors, canonical pure helpers (`isRecord`, `parseJson`, `escapeRegex`, `fnv1a32`/`fnv1a32Hex`) |
 | `@dirijen/protocol/adapter` | wrapper authors | `defineAdapter`, `AdapterDefinition`, `normalizeLaunchEnv`, `withLaunchEnv`, `withSyncedPwd`, the adapter contract types (except `api.ts`), the `AdapterCtx` interface + canonical `FileSystem` port, `FetchLike`, typed errors (`DirijenError`, `AdapterInvalidError`, `ModelError`), `PERMISSION_MODE_IDS`, canonical pure helpers |
 | `@dirijen/protocol/prompt-block` | browser-safe consumers | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports (`@dirijen/runtime/prompt-block` is a compatibility re-export) |
 | `@dirijen/platform` | hosts & wrappers | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`, `MediaStorePort`/`createStateMediaStore`, JSON/git/workspace-fs helpers |
@@ -189,14 +189,14 @@ prompt still rejects *this call*, before anything starts.
 | `steer(id, text)` | Send text INTO the running turn. Refused when no turn is running, or the harness cannot steer. Recorded as a `steer.sent` event and a user block in the transcript. |
 | `prompt(..., { onBusy })` | While a turn runs: `'reject'` (default, refuses), `'queue'` (runs after it, in order; a `prompt.queued` event reports the position), or `'steer'` (sends the text into the running turn). |
 | `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events, and it resolves with a `CompactionOutcome` (`status`, `tokensBefore?`, `tokensAfter?`, `message?`) so a caller can report "64k -> 18k" or the harness's reason for failing instead of guessing from the absence of an error. |
-| `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. The log is append-only, so the events remain. Gated by `capabilities.rollback`; needs a live session. |
+| `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. Rollback removes no events; only [retention](./07-operations.md#a-bounded-log) does. Gated by `capabilities.rollback`; needs a live session. |
 | `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
 | `stopTask(id, taskId)` | Stop a background task (gated by `capabilities.tasks`). When no live session can stop a still-`running` task and no turn is in flight, the task is instead marked cancelled in the transcript (with a notice) — its finish was lost, and core owns that reconciliation. |
 | `importNative(adapterId, nativeId, init)` | Adopt a harness session from `adapters.listNative(id, { cwd })` as a new session (`adopted: true`). Its next prompt resumes it. |
 | `nativeHistory(id, opts?)` | Page a session's native harness history newest-first (`{ cursor?, limit? }`). Any session with a `nativeId` may use it; an adopted session opens on it, and any session whose bounded core log has pruned its turns can fall back to it. Gated by `session.history`. |
 | `resume(id)` | Re-open the harness session from its persisted `nativeId`. |
 | `close(id)` | Ends the session and its process group. |
-| `delete(id)` | Closes/stops the session and removes its persisted record while keeping the append-only event log. |
+| `delete(id)` | Closes/stops the session and removes its persisted record. Its events stay in the log, within the [retention](./07-operations.md#a-bounded-log) budget shared by deleted sessions. |
 | `messages(id, opts?)` | The transcript — see below. |
 
 `Session` fields you will actually read:

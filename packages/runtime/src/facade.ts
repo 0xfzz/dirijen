@@ -38,6 +38,8 @@ export interface FacadeParts {
   env: DirijenOptions['env'];
   /** Guard the returned facade with the read-only capability. */
   readOnly?: boolean;
+  /** Release host-scoped resources once sessions are disposed. */
+  onClose?: () => void;
 }
 
 /**
@@ -328,6 +330,7 @@ export function createFacade(parts: FacadeParts): Dirijen {
       }
       bus.close();
       await store.close();
+      parts.onClose?.();
     },
   };
 

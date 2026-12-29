@@ -9,6 +9,7 @@ import type { PluginHostPorts } from '@dirijen/web-sdk/server';
 import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { Hono } from 'hono';
 import { startServer } from '../server.ts';
+import { TRUST_ALL_CODE } from '../src/server/code-trust.ts';
 import { attachEventLogBridge } from '../src/server/events/event-log-bridge.ts';
 import {
   type EventStreamBroadcaster,
@@ -438,6 +439,7 @@ test('plugin scheduler handles are canceled by the real disable lifecycle', asyn
     }`,
   );
   const server = await startServer({
+    codeTrust: TRUST_ALL_CODE,
     port: 0,
     stateDir,
     quiet: true,

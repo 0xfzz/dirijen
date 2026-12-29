@@ -20,6 +20,7 @@ import { createCoalescedSessionWriter } from './store/coalesce.ts';
 import { closeStoreResources } from './store/lifecycle.ts';
 import { loadStoreState } from './store/load.ts';
 import { createStateLock, secureDbPermissions } from './store/lock.ts';
+import { createEventRetention } from './store/retention.ts';
 import { decodeStreamItemRows } from './store/rows.ts';
 import { createSearchIndexer } from './store/search-index.ts';
 import {
@@ -58,12 +59,14 @@ export interface Store {
   /** Append to the durable log. Synchronous in WAL mode; ordered. */
   append(item: StreamItem): void;
   /**
-   * Read the log back — how a transcript is rebuilt. Returns only the newest
-   * `retain` items in ascending `seq` order, so memory stays bounded. This is a
-   * tail slice, not a cursor walk: events older than `retain` are gone from
-   * core's view (adopted sessions can still page their harness's own record).
+   * Read the log back — how a transcript is rebuilt — in ascending `seq` order.
+   * Each session keeps its newest `retain` events, so one busy session never
+   * costs another its history (adopted sessions can also page their harness's
+   * own record).
    */
   readLog(): Promise<StreamItem[]>;
+  /** Highest `seq` whose text was folded into an earlier event of the durable log. */
+  compactedThrough?(): number;
 
   load(): Promise<void>;
   flush(): Promise<void>;
@@ -76,7 +79,7 @@ export interface Store {
 
 export interface StoreOptions {
   dir: string;
-  /** Newest log items kept in SQLite and memory. Default 20 000. */
+  /** Newest log items kept per session. Default 20 000. */
   retain?: number;
   /** Skip the stateDir lock (tests that deliberately share a dir). */
   unlocked?: boolean;
@@ -117,15 +120,14 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
   const requests = new Map<string, PendingAttention>();
   const dirtySessions = new Map<string, Session>();
   const retain = Math.max(1, opts.retain ?? RUNTIME_DEFAULTS.history.limit);
-  const pruneInterval = Math.max(RUNTIME_DEFAULTS.store.pruneMinInterval, Math.floor(retain / 2));
   const readOnly = opts.readOnly ?? false;
   const database: StoreDatabase = { db: null, statements: emptyStoreStatements(), handle: null };
   let closed = false;
-  let appendsSincePrune = 0;
 
   const sessionMaps = { sessions, requests, dirtySessions };
   const stateLock = createStateLock(ctx, dir, file(LOCK));
   const indexer = createSearchIndexer({ ctx, sessions, readOnly, database });
+  const retention = createEventRetention({ ctx, database, retain });
 
   const coalesced = createCoalescedSessionWriter({
     ctx,
@@ -218,11 +220,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       const { sessionId, eventType } = eventMeta(item);
       statements.insertEvent.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
       indexer.indexItem(item);
-      appendsSincePrune += 1;
-      if (appendsSincePrune >= pruneInterval && statements.pruneEvents) {
-        appendsSincePrune = 0;
-        statements.pruneEvents.run(retain);
-      }
+      retention.recordAppend(item);
     },
 
     async readLog() {
@@ -231,6 +229,8 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       const rows = readLogStmt.all(retain) as Array<{ data_json: string }>;
       return decodeStreamItemRows(rows, (msg) => ctx.log.warn({ msg }));
     },
+
+    compactedThrough: () => retention.compactedThrough(),
 
     async load() {
       await loadStoreState({
@@ -246,6 +246,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         sessions,
         requests,
         rebuildIndex: () => indexer.rebuild(),
+        trimEvents: () => retention.trimAll(),
       });
     },
 
@@ -261,9 +262,9 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     async flush() {
       coalesced.flush();
       indexer.flushPendingDeltas();
-      const { db, statements } = database;
+      const { db } = database;
       if (readOnly || !db || closed) return;
-      statements.pruneEvents?.run(retain);
+      retention.flush();
       db.exec('PRAGMA wal_checkpoint(PASSIVE);');
       await secureDbPermissions(ctx, file(DB_FILE));
     },
@@ -284,7 +285,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         database,
         flushFailure,
         readOnly,
-        retain,
+        applyRetention: () => retention.flush(),
         stateFile: file(DB_FILE),
         stateLock,
       });
