@@ -6,7 +6,7 @@ import type { Dirijen, StreamItem } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import { Cause, Duration, Effect, FiberSet } from 'effect';
 import { detachSeat } from '../participant/detach.ts';
-import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
+import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant/fsm.ts';
 import { appendTail, classifyStopReason, isFatalTurnError } from '../policy/outcome.ts';
 import { settleParticipant } from '../settlement.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';

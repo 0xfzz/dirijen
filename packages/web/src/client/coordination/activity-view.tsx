@@ -31,7 +31,7 @@ import {
   stringifyActivityData,
   timestampRowOnDemand,
 } from './activity-view-parts.tsx';
-import { coordinationErrorCopy } from './coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import {
   COORDINATION_EVENT_CATEGORIES,
   type CoordinationEventCategory,

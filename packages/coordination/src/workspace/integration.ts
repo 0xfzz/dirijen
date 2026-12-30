@@ -3,9 +3,9 @@
  * all-or-nothing behaviour around the strategy.
  */
 import { randomHex } from '@dirijen/platform';
-import { CommitRejectedError } from '../errors.ts';
+import { CommitRejectedError } from '../errors/index.ts';
 import { CoordError, type WorkspaceLease } from '../types.ts';
-import { sanitizeSlug } from '../validation.ts';
+import { sanitizeSlug } from '../validation/index.ts';
 import {
   blockingLocalChanges,
   type Checkpoint,

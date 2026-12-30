@@ -24,7 +24,7 @@ import {
 import { ArrowsClockwise, CaretDown, CaretRight, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AgentAvatarCustomizer } from '../coordination/agent-avatar-customizer.tsx';
-import { coordinationErrorCopy } from '../coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { useApp } from '../hooks/app-context.tsx';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';

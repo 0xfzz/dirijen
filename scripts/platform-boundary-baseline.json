@@ -172,9 +172,6 @@
       "packages/adapter-opencode/src/integration-methods.ts": {
         "node:path": 1
       },
-      "packages/adapter-opencode/src/opencode-history.ts": {
-        "node:path": 1
-      },
       "packages/adapter-opencode/src/opencode-mcp.ts": {
         "node:path": 1
       },
@@ -204,22 +201,12 @@
       "packages/cli/src/cli/commands.ts": {
         "node:path": 1
       },
-      "packages/cli/src/cli/skills-resource.ts": {
-        "node:path": 1
-      },
-      "packages/cli/src/cli/skills.ts": {
-        "node:path": 1,
-        "node:url": 1
-      },
       "packages/cli/src/cli/wrapper-spec.ts": {
         "node:path": 1
       },
       "packages/cli/src/cli/wrappers.ts": {
         "node:path": 1,
         "node:url": 1
-      },
-      "packages/cli/src/recall-mcp.ts": {
-        "node:readline": 1
       },
       "packages/coordination/src/authority.ts": {
         "node:crypto": 1
@@ -243,14 +230,12 @@
         "node:crypto": 1
       },
       "packages/coordination/src/io-ports.ts": {
-        "node:crypto": 1,
         "node:os": 1
       },
       "packages/coordination/src/service.ts": {
         "node:path": 1
       },
       "packages/coordination/src/workspace.ts": {
-        "node:crypto": 1,
         "node:path": 1
       },
       "packages/exec/src/adapters/common/launch.ts": {

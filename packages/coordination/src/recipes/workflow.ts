@@ -1,4 +1,4 @@
-import { isTerminalParticipantState } from '../participant-fsm.ts';
+import { isTerminalParticipantState } from '../participant/fsm.ts';
 import type { CatalogMatchInput, CostTier, Participant, ParticipantId } from '../types.ts';
 import { cleanupRecipeFailure } from './cleanup.ts';
 import {

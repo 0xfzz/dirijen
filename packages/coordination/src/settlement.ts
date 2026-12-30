@@ -17,7 +17,7 @@ import {
   isTerminalParticipantState,
   type ParticipantTransitionPatch,
   transitionParticipant,
-} from './participant-fsm.ts';
+} from './participant/fsm.ts';
 import type { CoordStore } from './store.ts';
 import type {
   AuthorityPort,

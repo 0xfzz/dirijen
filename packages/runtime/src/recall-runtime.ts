@@ -63,7 +63,7 @@ export interface PromptRecallOutcome {
   event?: Omit<RecallAppliedEvent, 'sessionId' | 'turnId'> | Omit<RecallSkippedEvent, 'sessionId' | 'turnId'>;
 }
 
-import type { TranscriptLimits, ViewLimits } from './limits.ts';
+import type { TranscriptLimits, ViewLimits } from './config/limits.ts';
 import {
   DEFAULT_RECALL,
   type RecallPolicy,

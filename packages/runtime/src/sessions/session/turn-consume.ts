@@ -12,7 +12,7 @@ import {
   type MediaLimits,
   resolveMediaLimits,
   type TranscriptLimits,
-} from '../../limits.ts';
+} from '../../config/limits.ts';
 import { ingestToolEvent, type MediaStoreError } from '../../media.ts';
 import { createSessionEventJournal } from './event-journal.ts';
 import type { EventReducer } from './reducer.ts';

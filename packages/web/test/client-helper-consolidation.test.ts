@@ -6,7 +6,7 @@ import { describeError, WireError } from '@dirijen/web-sdk/client';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { stringifyActivityData } from '../src/client/coordination/activity-view-parts.tsx';
-import { coordinationErrorCopy } from '../src/client/coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { formatClockTime } from '../src/client/coordination/message-text.ts';
 import {
   splitTextLines as perfSplitTextLines,

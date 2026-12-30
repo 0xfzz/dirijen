@@ -2,7 +2,7 @@
  * Commits made on a person's behalf: their configured identity and signing
  * settings, their hooks, and a trailer crediting the participant.
  */
-import { CommitRejectedError, type CommitRejectionReason } from '../errors.ts';
+import { CommitRejectedError, type CommitRejectionReason } from '../errors/index.ts';
 import type { WorkspaceGitIdentity } from './config.ts';
 import { type GitRunResult, gitMessage, type WorkspaceGit } from './git.ts';
 

@@ -3,7 +3,7 @@
  * framing rules can be model-checked without `node:net`.
  */
 import type { CoordEvent, CoordMessage } from '../types.ts';
-import { parseCoordErrorCode } from '../validation.ts';
+import { parseCoordErrorCode } from '../validation/index.ts';
 import type { CoordResponseFrame } from './types.ts';
 
 export type ParsedResponse =

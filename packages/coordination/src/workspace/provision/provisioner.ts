@@ -4,7 +4,7 @@
  */
 import type { ApprovalPins } from '@dirijen/platform';
 import { nodeFileSystem } from '@dirijen/platform/fs';
-import { sanitizeChildEnv } from '../../env-contract.ts';
+import { sanitizeChildEnv } from '../../config/env-contract.ts';
 import type { CoordStore } from '../../store.ts';
 import type { ProvisionedPath, WorkspaceLease } from '../../types.ts';
 import type { WorkspaceConfig } from '../config.ts';

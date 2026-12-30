@@ -84,7 +84,7 @@ export interface ParticipantServiceOptions {
   readonly maxNameAttempts?: number;
 }
 
-export { sanitizeSlug } from '../validation.ts';
+export { sanitizeSlug } from '../validation/index.ts';
 
 export function buildDispatchEnvelope(participant: Participant, brief: string, maxCostTier: string): string {
   const label = participant.name ? `${participant.role} (${participant.name})` : participant.role;

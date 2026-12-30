@@ -11,7 +11,7 @@ import {
   BrokerRpcError,
   BrokerTimeoutError,
   brokerFailureToCoordError,
-} from '../errors.ts';
+} from '../errors/index.ts';
 import { CoordError } from '../types.ts';
 import { parseResponseLine } from './client-framing.ts';
 import {

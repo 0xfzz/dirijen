@@ -4,7 +4,7 @@
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import type { RunBudgetGate } from '../budget/service.ts';
-import { buildAgentEnv as buildAgentEnvContract, leaseLaunchEnv } from '../env-contract.ts';
+import { buildAgentEnv as buildAgentEnvContract, leaseLaunchEnv } from '../config/env-contract.ts';
 import { newParticipantId } from '../ids.ts';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
@@ -13,7 +13,7 @@ import {
   isRootCoordinator,
   isTerminalParticipantState,
   transitionParticipant,
-} from '../participant-fsm.ts';
+} from '../participant/fsm.ts';
 import {
   applySettlementTransition,
   completeSettlement,

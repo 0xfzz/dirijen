@@ -1,6 +1,6 @@
 import type { AgentAdapter, CompactionOutcome, CreateSession, Session } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
-import { resolveViewLimits } from '../limits.ts';
+import { resolveViewLimits } from '../config/limits.ts';
 import { buildDigest } from '../recall.ts';
 import { createRecallRuntime, digestFromView } from '../recall-runtime.ts';
 import { DEFAULT_REDACTOR } from '../redact.ts';

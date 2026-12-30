@@ -24,7 +24,7 @@ import {
   brokerFailureToCoordError,
   type GitRunFailure,
   gitFailureToCoordError,
-} from '../src/errors.ts';
+} from '../src/errors/index.ts';
 import { CoordError } from '../src/types.ts';
 
 type CaseId =

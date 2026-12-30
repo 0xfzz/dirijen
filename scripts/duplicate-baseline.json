@@ -81,30 +81,6 @@
         "packages/runtime/src/policy.ts": 1
       }
     },
-    "helper-body:1085:d7cc45ea:6835b73e": {
-      "label": "fiber/handleLine repeated helper body",
-      "files": {
-        "packages/coordination/src/broker/server.ts": 2
-      }
-    },
-    "helper-body:1256:b587640e:3a1c4612": {
-      "label": "hit/line/recall repeated helper body",
-      "files": {
-        "packages/cli/src/cli/commands.ts": 3
-      }
-    },
-    "helper-body:128:20d3c569:22b2426d": {
-      "label": "getAllSorted/listener repeated helper body",
-      "files": {
-        "packages/web-sdk/src/shared/extension-registry.ts": 2
-      }
-    },
-    "helper-body:1331:baa22193:1eaed71f": {
-      "label": "child/runTla repeated helper body",
-      "files": {
-        "scripts/run-formal.ts": 2
-      }
-    },
     "helper-body:1369:621a09f7:6759ccf3": {
       "label": "inspectSkillTarget repeated helper body",
       "files": {
@@ -113,24 +89,6 @@
         "packages/adapter-codex/src/integration-methods.ts": 1,
         "packages/adapter-opencode/src/integration-methods.ts": 1,
         "packages/adapter-pi/src/integration-methods.ts": 1
-      }
-    },
-    "helper-body:137:6060557b:754c8357": {
-      "label": "succeed/unsubscribe repeated helper body",
-      "files": {
-        "plugins/virtual-browser/src/cdp.ts": 2
-      }
-    },
-    "helper-body:140:7c27b71b:87331047": {
-      "label": "waitForIdle/wake repeated helper body",
-      "files": {
-        "packages/adapter-pi/src/pi-turn-state.ts": 2
-      }
-    },
-    "helper-body:144:1da75aac:c421a558": {
-      "label": "item/nextId repeated helper body",
-      "files": {
-        "packages/runtime/src/sessions/session/factory.ts": 2
       }
     },
     "helper-body:152:1f237a9a:f11d7b76": {
@@ -169,24 +127,6 @@
       "files": {
         "packages/web/src/client/plugins/plugin-dom.ts": 1,
         "packages/web/src/client/thread/use-transcript-viewport.ts": 1
-      }
-    },
-    "helper-body:166:f4942428:eac8910c": {
-      "label": "finish/unsubscribe repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/adb.ts": 2
-      }
-    },
-    "helper-body:168:4d3297a9:b998aced": {
-      "label": "event/handleError repeated helper body",
-      "files": {
-        "packages/runtime/src/sessions/session/turn-consume.ts": 2
-      }
-    },
-    "helper-body:168:bfc3a416:14b6d5d2": {
-      "label": "assertType/listener repeated helper body",
-      "files": {
-        "packages/web-sdk/src/display/registry.ts": 2
       }
     },
     "helper-body:169:74d235ea:9f9dac76": {
@@ -235,23 +175,11 @@
         "packages/adapter-opencode/src/integration-methods.ts": 1
       }
     },
-    "helper-body:208:f526254f:35cd520b": {
-      "label": "emitError/listener repeated helper body",
-      "files": {
-        "packages/web-sdk/src/display/registry.ts": 2
-      }
-    },
     "helper-body:215:3353a925:1bbf9609": {
       "label": "fenceFor/referenceFenceFor repeated helper body",
       "files": {
         "packages/protocol/src/prompt-block.ts": 1,
         "packages/web-sdk/src/contracts/prompt-reference.ts": 1
-      }
-    },
-    "helper-body:223:f7edf461:26ee90dd": {
-      "label": "listener/pushRecent repeated helper body",
-      "files": {
-        "packages/web/src/client/hooks/event-hub.ts": 2
       }
     },
     "helper-body:226:81ce7e2:7b750d4e": {
@@ -276,28 +204,10 @@
         "packages/harness-kit/src/data/helpers-pure.ts": 1
       }
     },
-    "helper-body:233:15e53478:2d3d28ac": {
-      "label": "requireSessionMeta/ws repeated helper body",
-      "files": {
-        "packages/web/src/server/client-state.ts": 2
-      }
-    },
-    "helper-body:243:62939f7a:5b4b581e": {
-      "label": "notify/sub/waiter repeated helper body",
-      "files": {
-        "packages/coordination/src/journal.ts": 3
-      }
-    },
-    "helper-body:255:132281c7:995c1a9b": {
-      "label": "cleanupReverse/socket repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/scrcpy-launcher.ts": 3
-      }
-    },
     "helper-body:257:c84b181e:9fabadc2": {
-      "label": "participant/resolve/resolveParticipant repeated helper body",
+      "label": "resolve/resolveParticipant repeated helper body",
       "files": {
-        "packages/web/src/client/coordination/activity-model.ts": 2,
+        "packages/web/src/client/coordination/activity-model.ts": 1,
         "packages/web/src/client/coordination/lifecycle/model-core.ts": 1
       }
     },
@@ -306,12 +216,6 @@
       "files": {
         "packages/adapter-codex/src/codex-history-pure.ts": 1,
         "packages/harness-kit/src/data/helpers-pure.ts": 1
-      }
-    },
-    "helper-body:277:f8f27f5a:d4e7de76": {
-      "label": "handleInput/key repeated helper body",
-      "files": {
-        "packages/web/src/client/composer/prompt-editor.tsx": 2
       }
     },
     "helper-body:287:55e7f7b2:93857366": {
@@ -342,12 +246,6 @@
         "packages/web/src/client/lib/use-field-focus.ts": 1
       }
     },
-    "helper-body:347:925dcb37:37cfdfab": {
-      "label": "settle/window repeated helper body",
-      "files": {
-        "packages/exec/src/adapters/common/rules.ts": 2
-      }
-    },
     "helper-body:374:614d1259:2f77bfd5": {
       "label": "wrapPluginLayer repeated helper body",
       "files": {
@@ -355,23 +253,11 @@
         "packages/web-sdk/src/shared/plugin-css-layer.ts": 1
       }
     },
-    "helper-body:393:741d9965:ec808969": {
-      "label": "adapter/getModelsForAdapter repeated helper body",
-      "files": {
-        "packages/coordination/src/catalog.ts": 2
-      }
-    },
     "helper-body:419:83767b41:ae07c665": {
       "label": "get repeated helper body",
       "files": {
         "packages/adapter-agy/src/agy-events-pure.ts": 1,
         "packages/harness-kit/src/data/get.ts": 1
-      }
-    },
-    "helper-body:447:1b8fd6a8:71fed71c": {
-      "label": "model/resolveConcurrency repeated helper body",
-      "files": {
-        "scripts/run-formal.ts": 2
       }
     },
     "helper-body:470:c3a57430:d05ec19c": {
@@ -382,36 +268,6 @@
         "packages/harness-kit/src/data/helpers-pure.ts": 1
       }
     },
-    "helper-body:513:84b2a2c7:1b682f2b": {
-      "label": "listener/watch repeated helper body",
-      "files": {
-        "packages/web-sdk/src/ui/runtime/motion-runtime.ts": 2
-      }
-    },
-    "helper-body:515:4b425d8e:33c8dc22": {
-      "label": "attention/line repeated helper body",
-      "files": {
-        "packages/cli/src/cli/commands.ts": 2
-      }
-    },
-    "helper-body:528:49b46e24:7caf2e00": {
-      "label": "model repeated helper body",
-      "files": {
-        "packages/cli/src/cli/commands.ts": 2
-      }
-    },
-    "helper-body:529:d613a9a3:8b04007f": {
-      "label": "dispatchConnection/waiter repeated helper body",
-      "files": {
-        "plugins/virtual-android/src/scrcpy-launcher.ts": 2
-      }
-    },
-    "helper-body:553:9c689f9a:f37f82ce": {
-      "label": "event/onSubagentFrame repeated helper body",
-      "files": {
-        "packages/acp/src/transport/inbound.ts": 2
-      }
-    },
     "helper-body:600:a27d2776:9c5af542": {
       "label": "installSkillTarget repeated helper body",
       "files": {
@@ -419,12 +275,6 @@
         "packages/adapter-claude/src/integration-methods.ts": 1,
         "packages/adapter-codex/src/integration-methods.ts": 1,
         "packages/adapter-opencode/src/integration-methods.ts": 1
-      }
-    },
-    "helper-body:733:6de988a9:679f1785": {
-      "label": "answer/option/request repeated helper body",
-      "files": {
-        "packages/cli/src/cli/commands.ts": 3
       }
     },
     "helper-body:94:33f0a2f0:8994dd1c": {

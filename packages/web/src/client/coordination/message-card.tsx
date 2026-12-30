@@ -13,7 +13,7 @@ import { ArrowRight, ChatCircle, PaperPlaneRight, WarningCircle } from '@phospho
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
-import { coordinationErrorCopy } from './coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { messageKindMeta } from './registry.ts';
 import { isAttentionMessageKind, isPendingMessage } from './selectors.ts';
 

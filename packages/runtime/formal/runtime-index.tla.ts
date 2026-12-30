@@ -15,7 +15,7 @@
  * @covers packages/runtime/src/index.ts
  */
 
-import * as promptBlock from '../src/prompt-block.ts';
+import * as promptBlock from '@dirijen/protocol/prompt-block';
 import { createRedactor, DEFAULT_REDACTION_RULES, REDACTED, redactSecrets } from '../src/redact.ts';
 import { project } from '../src/transcript.ts';
 import {

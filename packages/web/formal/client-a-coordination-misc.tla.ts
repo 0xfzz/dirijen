@@ -26,7 +26,7 @@
  * time, which TLA-ts rejects).
  */
 import type { CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { coordinationErrorCopy } from '../src/client/coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { playCrewChime } from '../src/client/coordination/lifecycle/chime.ts';
 import type {
   CrewInteractions,

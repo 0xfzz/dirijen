@@ -33,7 +33,7 @@ import {
 } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
 import { RUNTIME_DEFAULTS } from '../../defaults.ts';
-import type { MediaLimits, TranscriptLimits } from '../../limits.ts';
+import type { MediaLimits, TranscriptLimits } from '../../config/limits.ts';
 import { ingestToolEvent, type MediaStoreError } from '../../media.ts';
 import { type HostSurface, hostSurfaceOptions } from '../gate/host-surface.ts';
 import { createSessionEventJournal } from './event-journal.ts';

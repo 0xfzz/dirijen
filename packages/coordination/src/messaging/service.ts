@@ -11,7 +11,7 @@
 import { isChannelAddress } from '../ids.ts';
 import { assertSendable } from '../mailbox.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
-import { isTerminalParticipantState } from '../participant-fsm.ts';
+import { isTerminalParticipantState } from '../participant/fsm.ts';
 import { shouldWake } from '../policy/delivery.ts';
 import type { CoordStore } from '../store.ts';
 import { CoordError, type CoordMessage, type MailboxPort } from '../types.ts';

@@ -17,7 +17,7 @@ import {
   isRootCoordinator,
   isTerminalParticipantState,
   transitionParticipant,
-} from './participant-fsm.ts';
+} from './participant/fsm.ts';
 import { earlyEndReport, type TurnEndVerdict, tailChars } from './policy/outcome.ts';
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 import { CoordError, type Participant, type ParticipantId, type ParticipantReport } from './types.ts';

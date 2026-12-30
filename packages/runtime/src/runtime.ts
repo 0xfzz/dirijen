@@ -39,13 +39,13 @@ export interface DirijenRuntimeOptions extends DirijenOptions, HostSurface {
   /** Recall policy overrides (ranking/budgets/deterministic clock/instructions). */
   recallPolicy?: Partial<import('./recall/config.ts').RecallPolicy>;
   /** Media ingestion limits (inline binary thresholds / redaction depth). */
-  mediaLimits?: Partial<import('./limits.ts').MediaLimits>;
+  mediaLimits?: Partial<import('./config/limits.ts').MediaLimits>;
   /** Search index/cap overrides. */
-  searchLimits?: Partial<import('./limits.ts').SearchLimits>;
+  searchLimits?: Partial<import('./config/limits.ts').SearchLimits>;
   /** View cache/truncation/pattern limits. */
-  viewLimits?: Partial<import('./limits.ts').ViewLimits>;
+  viewLimits?: Partial<import('./config/limits.ts').ViewLimits>;
   /** Transcript projection caps (projector cache size, iterator cleanup timeout). */
-  transcriptLimits?: Partial<import('./limits.ts').TranscriptLimits>;
+  transcriptLimits?: Partial<import('./config/limits.ts').TranscriptLimits>;
 }
 
 export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<Dirijen> {

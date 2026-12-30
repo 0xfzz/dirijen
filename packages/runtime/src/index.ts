@@ -34,9 +34,9 @@ export {
   type SearchLimits,
   type TranscriptLimits,
   type ViewLimits,
-} from './limits.ts';
+} from './config/limits.ts';
 export { ingestToolEvent, mediaIdsFromStreamItem } from './media.ts';
-export * from './prompt-block.ts';
+export * from '@dirijen/protocol/prompt-block';
 export {
   DEFAULT_RECALL_POLICY,
   type RecallInstructionNotes,

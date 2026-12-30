@@ -4,11 +4,11 @@
 import { errorMessage, isRecord } from '@dirijen/protocol';
 import { isDescendant } from '../authority-descendant.ts';
 import { agentPayer } from '../budget/service.ts';
-import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog-tiers.ts';
+import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog/tiers.ts';
 import { COORD_ASK_EVENT_TYPES, DEFAULT_EVENT_TYPE_REGISTRY } from '../events.ts';
 import { COORDINATION_PORT_VERSION } from '../port/contract.ts';
 import { type CatalogMatchInput, CoordError, isCatalogAuthor, type ParticipantId } from '../types.ts';
-import { parseCostTierValue } from '../validation.ts';
+import { parseCostTierValue } from '../validation/index.ts';
 import {
   observeReturnedEvents,
   paramBoolean,

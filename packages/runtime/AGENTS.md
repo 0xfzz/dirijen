@@ -67,7 +67,7 @@ defaulting to `createDefaultSqlDriver`).
 |---|---|---|
 | `@dirijen/runtime` | hosts (CLI, web server, scripts, tests) | `createDirijen`, `createDirijenReadOnly`, `DirijenRuntimeOptions`, `SessionLaunchOverride`, `project`, `redactSecrets`, `REDACTED`, `createRedactor`, `DEFAULT_REDACTION_RULES`, redaction types, `ingestToolEvent`, `mediaIdsFromStreamItem`, view helpers (`compileTranscript`, `buildSessionView`, `resolveCompiledPointer`, `invalidateCompiledViews`), plus convenience re-exports of `@dirijen/platform` and `@dirijen/protocol/prompt-block` |
 | `@dirijen/platform` | wrappers, toolkits, hosts | `createCtx`, `SqlDriver`/`SqlDatabase`, `createBunSqliteDriver`, `createDefaultSqlDriver`, `openSqlDatabase`, `MediaStorePort`/`createStateMediaStore`, JSON/git/workspace-fs helpers (zero engine imports) |
-| `@dirijen/protocol/prompt-block` (canonical) / `@dirijen/runtime/prompt-block` (compatibility re-export) | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
+| `@dirijen/protocol/prompt-block` | browser-safe web-sdk contracts, plugins, coordination | Pure Dirijen prompt-block builder/parser and referenced-context formatter; zero imports, safe to bundle for browser code |
 
 Everything else — `Dirijen`, `Session`, `AgentEvent`, `CONTRACT_VERSION`, the
 `AdapterCtx` types, `ToolActivity` — is imported from `@dirijen/protocol` (and

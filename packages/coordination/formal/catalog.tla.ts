@@ -33,7 +33,7 @@
  * `localeCompare` tie-break beyond ids `p1|p2|p3`, filesystem path rendering
  * for custom tiers.
  */
-import { BUILTIN_CATALOG_TIERS, CatalogTierRegistry } from '../src/catalog-tiers.ts';
+import { BUILTIN_CATALOG_TIERS, CatalogTierRegistry } from '../src/catalog/tiers.ts';
 import { COST_TIER_RANK, CoordError } from '../src/types.ts';
 
 type Source = 'db' | 'user' | 'workspace';

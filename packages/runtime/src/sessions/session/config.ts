@@ -60,13 +60,13 @@ export interface SessionsOptions {
   /** Injectable secret redactor for views, recall, and digests (defaults to baseline rules). */
   redactor?: Redactor;
   /** Media ingestion limits (inline binary thresholds / redaction depth). */
-  mediaLimits?: Partial<import('../../limits.ts').MediaLimits>;
+  mediaLimits?: Partial<import('../../config/limits.ts').MediaLimits>;
   /** Search index/cap overrides. */
-  searchLimits?: Partial<import('../../limits.ts').SearchLimits>;
+  searchLimits?: Partial<import('../../config/limits.ts').SearchLimits>;
   /** View cache/truncation/pattern limits. */
-  viewLimits?: Partial<import('../../limits.ts').ViewLimits>;
+  viewLimits?: Partial<import('../../config/limits.ts').ViewLimits>;
   /** Transcript projection caps (projector cache size, iterator cleanup timeout). */
-  transcriptLimits?: Partial<import('../../limits.ts').TranscriptLimits>;
+  transcriptLimits?: Partial<import('../../config/limits.ts').TranscriptLimits>;
   /** Optional dynamic memory-only launch env/addDirs resolver per session. */
   launchOverrides?: (sessionId: string, session?: Session) => SessionLaunchOverride | undefined;
   /** Memory-only host MCP specs per session (capability-gated; never persisted). */

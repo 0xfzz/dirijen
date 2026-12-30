@@ -33,7 +33,7 @@ import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { CaretDown, CheckCircle, GitBranch, GitDiff, WarningCircle } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { coordinationErrorCopy } from './coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 
 export type IntegrateStrategy = 'merge' | 'patch' | 'cherry-pick' | 'discard';
 

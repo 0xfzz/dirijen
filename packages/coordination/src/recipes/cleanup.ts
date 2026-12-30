@@ -1,4 +1,4 @@
-import { isTerminalParticipantState } from '../participant-fsm.ts';
+import { isTerminalParticipantState } from '../participant/fsm.ts';
 import { CoordError, type Participant, type ParticipantId } from '../types.ts';
 import type { RecipePorts } from './types.ts';
 

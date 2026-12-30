@@ -4,7 +4,7 @@
  * Restoring is only safe because of what was checked first: nothing was staged,
  * and no file the integration touches had local edits.
  */
-import { CommitRejectedError } from '../errors.ts';
+import { CommitRejectedError } from '../errors/index.ts';
 import { gitMessage, nulList, type WorkspaceGit } from './git.ts';
 
 const RESTORE_ATTEMPTS = 20;

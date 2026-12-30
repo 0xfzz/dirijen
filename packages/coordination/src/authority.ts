@@ -27,7 +27,7 @@ import {
   PARTICIPANT_DEFAULT_SCOPES,
   type ParticipantId,
 } from './types.ts';
-import { minCostTier } from './validation.ts';
+import { minCostTier } from './validation/index.ts';
 
 export interface AuthorityOptions {
   readonly store: CoordStore;
@@ -43,7 +43,7 @@ const NUMERIC_CAP_KEYS = [
   'turnTimeoutMs',
 ] as const;
 
-export { minCostTier } from './validation.ts';
+export { minCostTier } from './validation/index.ts';
 
 function resolveOptionalPositiveCap(name: string, val: number | undefined): number | undefined {
   if (val === undefined) return undefined;

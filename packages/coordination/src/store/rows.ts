@@ -32,7 +32,7 @@ import type {
   WorkspaceLease,
 } from '../types.ts';
 import { COORD_SCOPES, COST_TIERS, CoordError, DEFAULT_COORD_CAPS } from '../types.ts';
-import { parseCostTier } from '../validation.ts';
+import { parseCostTier } from '../validation/index.ts';
 
 export interface LeaseRecord {
   readonly id: LeaseId;
@@ -262,7 +262,7 @@ export function parseStringArray(raw: unknown): readonly string[] | undefined {
     : undefined;
 }
 
-export { parseCostTier } from '../validation.ts';
+export { parseCostTier } from '../validation/index.ts';
 
 function parseReportValue(value: unknown): ParticipantReport | undefined {
   if (!isRecord(value)) return undefined;

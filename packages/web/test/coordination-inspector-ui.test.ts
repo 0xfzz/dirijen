@@ -21,7 +21,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityView } from '../src/client/coordination/activity-view.tsx';
-import { coordinationErrorCopy } from '../src/client/coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { InboxView } from '../src/client/coordination/inbox-view.tsx';
 import { derivePhaseLabel, deriveRunLabel } from '../src/client/coordination/lifecycle/model-core.ts';
 import { CoordMessageCard } from '../src/client/coordination/message-card.tsx';

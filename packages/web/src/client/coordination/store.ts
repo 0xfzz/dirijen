@@ -382,38 +382,44 @@ export class CoordinationRunStore {
     await this.refreshNow();
   }
 
+  async #mutate<T>(op: () => Promise<T>, refresh = true): Promise<T> {
+    const result = await op();
+    if (refresh) await this.refreshNow();
+    return result;
+  }
+
+  #updatedBy(): { readonly updatedBy?: string } {
+    return this.#state.selfParticipant !== null ? { updatedBy: this.#state.selfParticipant.id } : {};
+  }
+
   async replyMessage(
     messageId: string,
     payload: { readonly answer?: string; readonly option?: string; readonly detail?: string },
   ): Promise<void> {
-    await this.#client.replyCoordinationMessage(messageId, payload);
-    await this.refreshNow();
+    await this.#mutate(() => this.#client.replyCoordinationMessage(messageId, payload));
   }
 
   async sendInstruction(
     input: Parameters<CoordinationRunClient['sendCoordinationMessage']>[0],
   ): Promise<void> {
-    await this.#client.sendCoordinationMessage(input);
-    await this.refreshNow();
+    await this.#mutate(() => this.#client.sendCoordinationMessage(input));
   }
 
   async cancelParticipant(
     id: string,
     body: { readonly reason?: string; readonly cascade?: boolean },
   ): Promise<void> {
-    await this.#client.cancelCoordinationParticipant(id, body);
-    await this.refreshNow();
+    await this.#mutate(() => this.#client.cancelCoordinationParticipant(id, body));
   }
 
   async integrateParticipant(
     id: string,
     body: Parameters<CoordinationRunClient['integrateCoordinationParticipant']>[1],
   ): Promise<CoordIntegrateResultDto> {
-    const result = await this.#client.integrateCoordinationParticipant(id, body);
-    if (body.dryRun !== true) {
-      await this.refreshNow();
-    }
-    return result;
+    return this.#mutate(
+      () => this.#client.integrateCoordinationParticipant(id, body),
+      body.dryRun !== true,
+    );
   }
 
   async closeRun(
@@ -421,13 +427,15 @@ export class CoordinationRunStore {
     opts?: { readonly cancelActive?: boolean; readonly reason?: string },
   ): Promise<void> {
     const rootId = this.#state.rootId;
-    if (rootId === null || this.#client.closeCoordinationRun === undefined) return;
-    await this.#client.closeCoordinationRun(rootId, {
-      state,
-      ...(opts?.cancelActive !== undefined ? { cancelActive: opts.cancelActive } : {}),
-      ...(opts?.reason !== undefined ? { reason: opts.reason } : {}),
-    });
-    await this.refreshNow();
+    const close = this.#client.closeCoordinationRun;
+    if (rootId === null || close === undefined) return;
+    await this.#mutate(() =>
+      close(rootId, {
+        state,
+        ...(opts?.cancelActive !== undefined ? { cancelActive: opts.cancelActive } : {}),
+        ...(opts?.reason !== undefined ? { reason: opts.reason } : {}),
+      }),
+    );
   }
 
   async putStateEntry(
@@ -436,24 +444,28 @@ export class CoordinationRunStore {
     expectedVersion?: number,
   ): Promise<CoordStateEntryDto | null> {
     const rootId = this.#state.rootId;
-    if (rootId === null || this.#client.coordinationStatePut === undefined) return null;
-    const res = await this.#client.coordinationStatePut(rootId, key, {
-      value,
-      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-      ...(this.#state.selfParticipant !== null ? { updatedBy: this.#state.selfParticipant.id } : {}),
-    });
-    await this.refreshNow();
+    const put = this.#client.coordinationStatePut;
+    if (rootId === null || put === undefined) return null;
+    const res = await this.#mutate(() =>
+      put(rootId, key, {
+        value,
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        ...this.#updatedBy(),
+      }),
+    );
     return res.entry;
   }
 
   async deleteStateEntry(key: string, expectedVersion?: number): Promise<boolean> {
     const rootId = this.#state.rootId;
-    if (rootId === null || this.#client.coordinationStateDelete === undefined) return false;
-    const res = await this.#client.coordinationStateDelete(rootId, key, {
-      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-      ...(this.#state.selfParticipant !== null ? { updatedBy: this.#state.selfParticipant.id } : {}),
-    });
-    await this.refreshNow();
+    const del = this.#client.coordinationStateDelete;
+    if (rootId === null || del === undefined) return false;
+    const res = await this.#mutate(() =>
+      del(rootId, key, {
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        ...this.#updatedBy(),
+      }),
+    );
     return res.deleted;
   }
 

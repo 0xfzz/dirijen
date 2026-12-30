@@ -26,7 +26,7 @@ import {
   canTransitionParticipant,
   isActiveSlotState,
   isTerminalParticipantState,
-} from '../src/participant-fsm.ts';
+} from '../src/participant/fsm.ts';
 import type { ParticipantState } from '../src/types.ts';
 
 type Spot = 'absent' | ParticipantState;

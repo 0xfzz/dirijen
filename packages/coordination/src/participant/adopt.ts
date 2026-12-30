@@ -11,7 +11,7 @@ import type { Dirijen } from '@dirijen/protocol';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
 import { isDurableWake } from '../parent-wake.ts';
-import { isRootCoordinator } from '../participant-fsm.ts';
+import { isRootCoordinator } from '../participant/fsm.ts';
 import { adoptRefusal } from '../policy/seat.ts';
 import type { CoordStore } from '../store.ts';
 import type { AdoptRunInput, AuthorityPort, Participant } from '../types.ts';

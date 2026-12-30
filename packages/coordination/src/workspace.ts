@@ -15,14 +15,14 @@ import {
   type GitRunner,
   sleep as platformSleep,
 } from '@dirijen/platform';
-import { sanitizeChildEnv } from './env-contract.ts';
+import { sanitizeChildEnv } from './config/env-contract.ts';
 import { newWorkspaceId } from './ids.ts';
 import { type CoordinationFsPort, defaultCoordinationFs } from './io-ports.ts';
 import type { JournalService } from './journal.ts';
 import { createRepositoryLock, lockFilesFrom, type RepositoryLock } from './lock/repository-lock.ts';
 import type { CoordStore } from './store.ts';
 import { CoordError, type WorkspaceLease, type WorkspacePort } from './types.ts';
-import { sanitizeSlug } from './validation.ts';
+import { sanitizeSlug } from './validation/index.ts';
 import { identityConfigArgs } from './workspace/commit.ts';
 import { resolveWorkspaceConfig, type WorkspaceConfigOptions } from './workspace/config.ts';
 import { createWorkspaceGit, type WorkspaceGit } from './workspace/git.ts';

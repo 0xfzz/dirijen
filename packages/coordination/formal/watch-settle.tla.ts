@@ -45,7 +45,7 @@
  * sleeps/iterator cleanup, `sessionTokenCache`/authority revocation,
  * spawn/direct `prompt()` paths.
  */
-import { canTransitionParticipant, isTerminalParticipantState } from '../src/participant-fsm.ts';
+import { canTransitionParticipant, isTerminalParticipantState } from '../src/participant/fsm.ts';
 import type { ParticipantState } from '../src/types.ts';
 import {
   advanceWatchLastSeq,

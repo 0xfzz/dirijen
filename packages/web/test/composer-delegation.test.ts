@@ -28,7 +28,7 @@ import {
   findMentionPaletteMatch,
   recallReferenceForSessionItem,
 } from '../src/client/composer/mention-sources.ts';
-import { coordinationErrorCopy } from '../src/client/coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import {
   extractCoordinationTargets,
   hasBlockingCoordinationIssue,

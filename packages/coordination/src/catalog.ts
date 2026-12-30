@@ -14,7 +14,7 @@
 import { join, resolve } from 'node:path';
 import type { AdapterInfo, Dirijen, Model } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { CatalogTierRegistry, type CatalogTierSpec } from './catalog-tiers.ts';
+import { CatalogTierRegistry, type CatalogTierSpec } from './catalog/tiers.ts';
 import { type CoordinationFsPort, defaultCoordinationFs } from './io-ports.ts';
 import { createKeyedMutex } from './lock/keyed-mutex.ts';
 import type { CoordStore } from './store.ts';
@@ -30,7 +30,7 @@ import {
   isCatalogAuthor,
   type ResolvedCatalogEntry,
 } from './types.ts';
-import { assertCostTier, isCostTier, maxCostTier, minCostTier } from './validation.ts';
+import { assertCostTier, isCostTier, maxCostTier, minCostTier } from './validation/index.ts';
 
 export interface CatalogOptions {
   readonly store: CoordStore;

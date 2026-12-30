@@ -6,7 +6,7 @@ import type {
   SessionSearchQuery,
   SessionSnippet,
 } from '@dirijen/protocol';
-import { resolveSearchLimits, type SearchLimits } from './limits.ts';
+import { resolveSearchLimits, type SearchLimits } from './config/limits.ts';
 import { type RecallPolicy, resolveRecallPolicy } from './recall/config.ts';
 import { matchesSessionSearchQuery } from './session-filter.ts';
 import { STORE_SQL } from './store/queries.ts';

@@ -19,7 +19,7 @@ import {
   GitSpawnError,
   GitTimeoutError,
   gitFailureToCoordError,
-} from '../errors.ts';
+} from '../errors/index.ts';
 
 export interface GitRunResult {
   readonly stdout: string;

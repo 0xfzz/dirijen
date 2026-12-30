@@ -8,7 +8,7 @@
  */
 
 import { Clock, Effect } from 'effect';
-import { isTerminalParticipantState } from '../participant-fsm.ts';
+import { isTerminalParticipantState } from '../participant/fsm.ts';
 import { CoordError, type Participant, type ParticipantId } from '../types.ts';
 import type { JoinOptions } from './contract.ts';
 

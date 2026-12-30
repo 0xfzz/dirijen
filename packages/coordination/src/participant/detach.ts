@@ -8,7 +8,7 @@
  */
 
 import type { JournalService } from '../journal.ts';
-import { isRootCoordinator } from '../participant-fsm.ts';
+import { isRootCoordinator } from '../participant/fsm.ts';
 import type { CoordStore } from '../store.ts';
 import type { Participant } from '../types.ts';
 

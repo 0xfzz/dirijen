@@ -1,9 +1,9 @@
 import { errorMessage } from '@dirijen/protocol';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
 import { agentPayer } from '../budget/service.ts';
-import { buildAgentEnv, leaseLaunchEnv, sanitizeChildEnv } from '../env-contract.ts';
+import { buildAgentEnv, leaseLaunchEnv, sanitizeChildEnv } from '../config/env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
-import { isActiveWorkerSlot, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
+import { isActiveWorkerSlot, isTerminalParticipantState, transitionParticipant } from '../participant/fsm.ts';
 import type { CoordCaps, LeaseClaims, Participant, SpawnParticipantInput, WorkspaceLease } from '../types.ts';
 import {
   ALL_COORD_SCOPES,

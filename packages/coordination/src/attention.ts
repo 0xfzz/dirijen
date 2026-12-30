@@ -9,7 +9,7 @@
 import type { AttentionOutcome, AttentionRequest, Dirijen } from '@dirijen/protocol';
 import { participantAddress } from './ids.ts';
 import type { JournalService } from './journal.ts';
-import { transitionParticipant } from './participant-fsm.ts';
+import { transitionParticipant } from './participant/fsm.ts';
 import type { CoordStore } from './store.ts';
 import {
   type AttentionBridgePort,

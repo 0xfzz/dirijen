@@ -16,7 +16,7 @@ import {
   type ToolMediaInput,
   type ToolMediaRef,
 } from '@dirijen/protocol';
-import { type MediaLimits, resolveMediaLimits } from './limits.ts';
+import { type MediaLimits, resolveMediaLimits } from './config/limits.ts';
 
 const DATA_URL_PREFIX_RE = /^data:([^;,]+)?(?:;base64)?,/i;
 const EMBEDDED_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]{16,}/gi;

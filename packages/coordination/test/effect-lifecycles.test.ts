@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { Cause, Effect, Exit, Option, Scope } from 'effect';
 import { TestClock } from 'effect/testing';
 import { coordCallEffect, createCoordClient } from '../src/broker.ts';
-import { GitSpawnError, gitFailureToCoordError } from '../src/errors.ts';
+import { GitSpawnError, gitFailureToCoordError } from '../src/errors/index.ts';
 import {
   CoordHostConflictError,
   coordHostLockPath,

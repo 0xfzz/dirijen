@@ -21,17 +21,17 @@ All public symbols are re-exported from [`src/index.ts`](../src/index.ts) (packa
 | File | Primitive / role | Key exports |
 |---|---|---|
 | `src/types.ts` | Contracts & constants | Branded IDs, `CoordError`, `COST_TIERS`/`CostTier`, `COORD_SCOPES`/`CoordScope`, `CoordCaps`, `CAP_CEILINGS`, all port interfaces, `CoordHooksPort` |
-| `src/validation.ts` | Shared validation/normalization | `sanitizeSlug`, `isCostTier`/`parseCostTier`/`assertCostTier`, `minCostTier`/`maxCostTier`, enum/scope/caps parsers |
-| `src/env-contract.ts` | Child env contract | `AGENT_ENV_KEYS`, `AGENT_ENV_PREFIX`, `WEB_ENV_PREFIX`, `DEFAULT_ENV_STRIP_PREFIXES`, `DANGEROUS_EXTRA_ENV_KEYS`, `buildAgentEnv`, `sanitizeChildEnv` |
+| `src/validation/index.ts` | Shared validation/normalization | `sanitizeSlug`, `isCostTier`/`parseCostTier`/`assertCostTier`, `minCostTier`/`maxCostTier`, enum/scope/caps parsers |
+| `src/config/env-contract.ts` | Child env contract | `AGENT_ENV_KEYS`, `AGENT_ENV_PREFIX`, `WEB_ENV_PREFIX`, `DEFAULT_ENV_STRIP_PREFIXES`, `DANGEROUS_EXTRA_ENV_KEYS`, `buildAgentEnv`, `sanitizeChildEnv` |
 | `src/io-ports.ts` | Injectable I/O ports (internal) | `CoordinationFsPort`, `HostProcessPort`, `defaultCoordinationFs`, `defaultHostProcess` |
 | `src/ids.ts` | IDs & addresses | `newParticipantId`, `newMessageId`, `newLeaseId`, `newWorkspaceId`, `participantAddress`, `channelAddress`, `isChannelAddress` |
 | `src/events.ts` | Event vocabulary & registry | `COORD_CORE_EVENTS`, `COORD_ASK_EVENT_TYPES`, `EventTypeRegistry`, `createEventTypeRegistry`, `DEFAULT_EVENT_TYPE_REGISTRY`, legacy `RECIPE_EVENT_PREFIX`/`isCoreEventType`/`isRecipeEventType`/`assertEventType` |
-| `src/participant-fsm.ts` | P1 FSM | `PARTICIPANT_TRANSITIONS`, `canTransitionParticipant`, `assertParticipantTransition`, `isTerminalParticipantState`, `isActiveSlotState`, `isRootCoordinator`, `isActiveWorkerSlot`, `transitionParticipant` |
+| `src/participant/fsm.ts` | P1 FSM | `PARTICIPANT_TRANSITIONS`, `canTransitionParticipant`, `assertParticipantTransition`, `isTerminalParticipantState`, `isActiveSlotState`, `isRootCoordinator`, `isActiveWorkerSlot`, `transitionParticipant` |
 | `src/participant.ts` | P1 Participant | `createParticipantService`, `ParticipantService`, `ParticipantServiceOptions` |
 | `src/mailbox.ts` | P2 Mailbox | `createMailbox`, `MAX_MESSAGE_BYTES`, `MailboxOptions` |
 | `src/journal.ts` | P3 Journal & Wait | `createJournal`, `JournalService`, `JournalOptions` |
 | `src/broker.ts` | P4 Broker RPC | `COORD_METHODS` (legacy snapshot), `MethodRegistry`, `MAX_FRAME_BYTES`, `dispatchCoordRequest`, `createCoordServer`, `createCoordClient` |
-| `src/catalog-tiers.ts` | Catalog tier registry | `CatalogTierRegistry`, `CatalogTierSpec`, `BUILTIN_CATALOG_TIERS`, `DEFAULT_CATALOG_TIER_REGISTRY` |
+| `src/catalog/tiers.ts` | Catalog tier registry | `CatalogTierRegistry`, `CatalogTierSpec`, `BUILTIN_CATALOG_TIERS`, `DEFAULT_CATALOG_TIER_REGISTRY` |
 | `src/host.ts` | P4 Host discovery | `startCoordHost`, `coordHostPaths`, `readCoordHostDescriptor`, `readCoordToken`, `requireCoordToken`, `pingCoordHost`, `isPidAlive` |
 | `src/authority.ts` | P5 Authority & Lease | `createAuthority`, `attenuateChildScopes`, `attenuateChildCaps`, `minCostTier`, `isDescendant`, `hashToken` |
 | `src/workspace.ts` | P6 Workspace Lease | `createWorkspaceService`, `approveWorktreeConfig`, `GitRunner`, `GitRunResult`, `WorkspaceServiceOptions` |

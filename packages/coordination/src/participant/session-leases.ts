@@ -2,7 +2,7 @@
  * Session-scoped lease lookup: the token a session uses to call coordination tools.
  */
 
-import { isRootCoordinator, isTerminalParticipantState } from '../participant-fsm.ts';
+import { isRootCoordinator, isTerminalParticipantState } from '../participant/fsm.ts';
 import type { CoordStore } from '../store.ts';
 import type { AuthorityPort, Participant } from '../types.ts';
 import { CoordError } from '../types.ts';

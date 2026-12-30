@@ -13,7 +13,7 @@ import {
   isActiveWorkerSlot,
   isRootCoordinator,
   isTerminalParticipantState,
-} from '../src/participant-fsm.ts';
+} from '../src/participant/fsm.ts';
 import type { ParticipantId, ParticipantState } from '../src/types.ts';
 
 type WorkerId = 'w1' | 'w2';

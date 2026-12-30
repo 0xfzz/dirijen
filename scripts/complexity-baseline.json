@@ -40,12 +40,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/adapter-agy/src/agy-history.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/adapter-agy/src/agy-markers.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -130,12 +124,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/adapter-commandcode/src/commandcode-history.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/adapter-commandcode/src/commandcode-subagents.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -179,12 +167,6 @@
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/adapter-pi/src/pi-attachments.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/adapter-pi/src/pi-history.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
     },
@@ -316,12 +298,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/integrate/workspace.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/journal.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -334,21 +310,9 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/participant-fsm.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/participant.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/coordination/src/participant/attach.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -456,7 +420,7 @@
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/coordination/src/workspace.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
+      "count": 2
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -550,21 +514,9 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/platform/src/media.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/platform/src/state-database-core.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/platform/src/workspace-fs.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
@@ -1672,12 +1624,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/server/harnesses/manager/plugin-providers.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/server/log-buffer.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1769,12 +1715,6 @@
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/src/server/server-start-config.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/server/state/pane-service.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
     },
@@ -2104,12 +2044,6 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/platform/src/workspace-fs.ts",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/plugin-annotation/src/editor.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2171,12 +2105,6 @@
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web-sdk/src/client/api/sessions.ts",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web-sdk/src/client/plugins/storage-core.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
     },
@@ -2974,12 +2902,6 @@
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/platform/src/workspace-fs.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/plugin-annotation/src/dom-ports.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
@@ -3126,7 +3048,7 @@
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/server.ts",
       "detail": "suspicious/noEmptyBlockStatements",
-      "count": 8
+      "count": 1
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
@@ -3156,7 +3078,7 @@
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/src/client/composer/use-prompt-draft-sync.ts",
       "detail": "suspicious/noEmptyBlockStatements",
-      "count": 5
+      "count": 3
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
@@ -3342,7 +3264,7 @@
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/src/server/auth.ts",
       "detail": "suspicious/noEmptyBlockStatements",
-      "count": 5
+      "count": 4
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
@@ -3370,12 +3292,6 @@
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/src/server/plugins/host-ports.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 2
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/src/server/routes/attention.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
@@ -3389,18 +3305,6 @@
     {
       "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/src/server/server-coordination-bridge.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/src/server/state/pane-service.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "plugins/aquarium/src/aquarium-store.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 1
     },

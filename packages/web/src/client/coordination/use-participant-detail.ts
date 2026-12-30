@@ -1,6 +1,6 @@
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useMemo, useState } from 'react';
-import { coordinationErrorCopy } from './coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { buildParticipantDetailModel } from './participant-detail-model.ts';
 import type { DetailTab, ParticipantDetailProps } from './participant-detail-types.ts';
 import { participantStateMeta } from './registry.ts';

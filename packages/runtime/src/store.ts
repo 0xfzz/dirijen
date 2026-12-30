@@ -98,7 +98,7 @@ export interface StoreOptions {
   /** Recall ranking/search policy overrides used by store.search fallback paths. */
   recallPolicy?: Partial<import('./recall/config.ts').RecallPolicy>;
   /** Search index/cap overrides. */
-  searchLimits?: Partial<import('./limits.ts').SearchLimits>;
+  searchLimits?: Partial<import('./config/limits.ts').SearchLimits>;
 }
 
 const DB_FILE = 'dirijen.db';

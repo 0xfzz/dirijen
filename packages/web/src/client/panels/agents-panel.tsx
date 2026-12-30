@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DelegateSessionDialog } from '../composer/delegate-session-dialog.tsx';
 import { SpawnAgentDialog } from '../composer/spawn-agent-dialog.tsx';
 import { ActivityView } from '../coordination/activity-view.tsx';
-import { coordinationErrorCopy } from '../coordination/coordination-target-errors.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { InboxView } from '../coordination/inbox-view.tsx';
 import { RunView } from '../coordination/run-view.tsx';
 import { StateView } from '../coordination/state-view.tsx';

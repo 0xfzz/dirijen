@@ -24,7 +24,7 @@ import {
   isRootCoordinator,
   isTerminalParticipantState,
   transitionParticipant,
-} from './participant-fsm.ts';
+} from './participant/fsm.ts';
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 
 export { DEFAULT_MAX_NAME_ATTEMPTS } from './participant/shared.ts';

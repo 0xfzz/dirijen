@@ -80,7 +80,7 @@ row (and matching `coord_runs` row) exists for a `cwd` or explicit `rootId`.
 Use `isChannelAddress(address)` to distinguish pub/sub-style shared channels
 from direct participant addresses.
 
-## P1 — Participant & FSM (`src/participant.ts`, `src/participant-fsm.ts`)
+## P1 — Participant & FSM (`src/participant.ts`, `src/participant/fsm.ts`)
 
 A `Participant` binds a unique `ParticipantId` and `Address` to a Dirijen
 `sessionId`, a run `rootId`, an optional `parentId`, a hierarchy `depth`, a
@@ -122,7 +122,7 @@ stateDiagram-v2
   cancelled --> running: follow-up prompt
 ```
 
-Important slot helpers in `participant-fsm.ts`:
+Important slot helpers in `participant/fsm.ts`:
 
 - `isTerminalParticipantState(state)` — `completed | failed | cancelled`.
 - `isActiveSlotState(state)` — `running | blocked`.

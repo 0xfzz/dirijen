@@ -11,7 +11,7 @@ import {
   resolveSearchLimits,
   resolveTranscriptLimits,
   resolveViewLimits,
-} from '../src/limits.ts';
+} from '../src/config/limits.ts';
 import { ingestToolEvent } from '../src/media.ts';
 import { resolveRecallPolicy } from '../src/recall/config.ts';
 import { buildContext, capabilityInstructions, prepareRecallContext } from '../src/recall/context.ts';

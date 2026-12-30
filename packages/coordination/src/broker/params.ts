@@ -27,7 +27,7 @@ import {
   parseMessageStatusList,
   parseParticipantState,
   parseRunState,
-} from '../validation.ts';
+} from '../validation/index.ts';
 
 export function paramString(
   params: Record<string, unknown>,

@@ -33,7 +33,7 @@ import {
   parseParticipantState,
   parseRunState,
   sanitizeSlug,
-} from '../src/validation.ts';
+} from '../src/validation/index.ts';
 
 type CaseId =
   | 'slug_rules'
