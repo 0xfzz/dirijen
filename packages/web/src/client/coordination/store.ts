@@ -416,10 +416,7 @@ export class CoordinationRunStore {
     id: string,
     body: Parameters<CoordinationRunClient['integrateCoordinationParticipant']>[1],
   ): Promise<CoordIntegrateResultDto> {
-    return this.#mutate(
-      () => this.#client.integrateCoordinationParticipant(id, body),
-      body.dryRun !== true,
-    );
+    return this.#mutate(() => this.#client.integrateCoordinationParticipant(id, body), body.dryRun !== true);
   }
 
   async closeRun(

@@ -38,8 +38,8 @@ import {
 } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { buildParticipantIndex } from './activity-model.ts';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
+import { buildParticipantIndex } from './activity-model.ts';
 import { selectParticipantByRef } from './selectors.ts';
 
 function formatEntryValue(value: unknown, pretty = false): string {

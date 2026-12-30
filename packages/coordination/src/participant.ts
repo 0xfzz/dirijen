@@ -11,6 +11,12 @@ import { newParticipantId } from './ids.ts';
 import { createAdopt } from './participant/adopt.ts';
 import { createAttach } from './participant/attach.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
+import {
+  isActiveWorkerSlot,
+  isRootCoordinator,
+  isTerminalParticipantState,
+  transitionParticipant,
+} from './participant/fsm.ts';
 import { createParticipantOperations } from './participant/operations.ts';
 import { createSessionLeases } from './participant/session-leases.ts';
 import type {
@@ -19,12 +25,6 @@ import type {
   SessionActorLease,
 } from './participant/shared.ts';
 import { createSpawn } from './participant/spawn.ts';
-import {
-  isActiveWorkerSlot,
-  isRootCoordinator,
-  isTerminalParticipantState,
-  transitionParticipant,
-} from './participant/fsm.ts';
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 
 export { DEFAULT_MAX_NAME_ATTEMPTS } from './participant/shared.ts';

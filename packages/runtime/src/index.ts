@@ -21,6 +21,7 @@ export {
   type SqlRunResult,
   type SqlStatement,
 } from '@dirijen/platform';
+export * from '@dirijen/protocol/prompt-block';
 export {
   DEFAULT_MEDIA_LIMITS,
   DEFAULT_SEARCH_LIMITS,
@@ -35,8 +36,8 @@ export {
   type TranscriptLimits,
   type ViewLimits,
 } from './config/limits.ts';
+export * from './daemon/index.ts';
 export { ingestToolEvent, mediaIdsFromStreamItem } from './media.ts';
-export * from '@dirijen/protocol/prompt-block';
 export {
   DEFAULT_RECALL_POLICY,
   type RecallInstructionNotes,
@@ -55,7 +56,6 @@ export {
   type Redactor,
   redactSecrets,
 } from './redact.ts';
-export * from './daemon/index.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export * from './sessions/gate/agent-gate.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';

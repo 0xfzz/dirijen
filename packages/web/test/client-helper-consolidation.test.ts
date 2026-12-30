@@ -6,13 +6,13 @@ import { describeError, WireError } from '@dirijen/web-sdk/client';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { stringifyActivityData } from '../src/client/coordination/activity-view-parts.tsx';
-import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { formatClockTime } from '../src/client/coordination/message-text.ts';
 import {
   splitTextLines as perfSplitTextLines,
   tryFormatJson,
 } from '../src/client/files/code-preview-perf.ts';
 import { formatTokens } from '../src/client/lib/context-usage.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { lexMarkdown } from '../src/client/lib/engines/markdown.ts';
 import { BoundedLruCache } from '../src/client/lib/lru-cache.ts';
 import {

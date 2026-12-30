@@ -31,9 +31,9 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { buildParticipantIndex } from './activity-model.ts';
 import { DEFAULT_COORD_CHANNEL_SLUG } from './constants.ts';
-import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { CoordMessageCard } from './message-card.tsx';
 import { COORD_UPDATE_MESSAGE_KINDS } from './registry-core.ts';
 import { isPendingMessage, pendingMessages, selectChannels } from './selectors.ts';

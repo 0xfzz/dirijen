@@ -21,6 +21,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { ArrowDown, CaretRight, Clock, FunnelSimple, WarningCircle } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { buildParticipantIndex, correlateActivityItems, eventMatchesParticipant } from './activity-model.ts';
 import {
   ActivityFilterSelects,
@@ -31,7 +32,6 @@ import {
   stringifyActivityData,
   timestampRowOnDemand,
 } from './activity-view-parts.tsx';
-import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import {
   COORDINATION_EVENT_CATEGORIES,
   type CoordinationEventCategory,

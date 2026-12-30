@@ -12,8 +12,8 @@ import type {
   ViewPointer,
 } from '@dirijen/protocol';
 import { assertNever, DirijenError } from '@dirijen/protocol';
-import { RUNTIME_DEFAULTS } from '../defaults.ts';
 import type { ViewLimits } from '../config/limits.ts';
+import { RUNTIME_DEFAULTS } from '../defaults.ts';
 import type { Redactor } from '../redact.ts';
 import { buildTranscriptIr, type CompiledTranscript, emitNodes } from './ir.ts';
 import {

@@ -26,8 +26,8 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { createKeyboardPort, type KeyboardPort } from '../../thread/keyboard-port.ts';
 import { coordinationErrorCopy } from '../../lib/coordination-target-errors.ts';
+import { createKeyboardPort, type KeyboardPort } from '../../thread/keyboard-port.ts';
 import { CrewCreature } from './crew-creature.tsx';
 import type { CrewMotion, CrewReplyPayload } from './crew-shared.ts';
 import { type CrewParticipantView, sanitizeCrewText } from './model.ts';

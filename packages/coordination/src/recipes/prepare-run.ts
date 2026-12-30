@@ -1,6 +1,6 @@
 import type { Dirijen } from '@dirijen/protocol';
-import type { ParticipantService } from '../participant.ts';
 import { isRootCoordinator, isTerminalParticipantState } from '../participant/fsm.ts';
+import type { ParticipantService } from '../participant.ts';
 import type { CoordStore } from '../store.ts';
 import type { RunPort } from '../types.ts';
 import { CoordError, type CoordRun, type ParticipantId } from '../types.ts';

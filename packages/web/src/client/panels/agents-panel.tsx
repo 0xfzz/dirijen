@@ -20,7 +20,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { DelegateSessionDialog } from '../composer/delegate-session-dialog.tsx';
 import { SpawnAgentDialog } from '../composer/spawn-agent-dialog.tsx';
 import { ActivityView } from '../coordination/activity-view.tsx';
-import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { InboxView } from '../coordination/inbox-view.tsx';
 import { RunView } from '../coordination/run-view.tsx';
 import { StateView } from '../coordination/state-view.tsx';
@@ -28,6 +27,7 @@ import { type CoordinationRunHook, useCoordinationRun } from '../coordination/us
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { useEventStatus } from '../hooks/event-hub.ts';
 import { requestComposerMention } from '../lib/composer-mention.ts';
+import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
 import {

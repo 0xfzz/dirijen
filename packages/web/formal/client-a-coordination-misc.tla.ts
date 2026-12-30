@@ -26,7 +26,6 @@
  * time, which TLA-ts rejects).
  */
 import type { CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import { playCrewChime } from '../src/client/coordination/lifecycle/chime.ts';
 import type {
   CrewInteractions,
@@ -36,6 +35,7 @@ import type {
 } from '../src/client/coordination/lifecycle/crew-shared.ts';
 import { classifyAnswer, summarizeMessageBody } from '../src/client/coordination/message-text.ts';
 import { participantAvatarId } from '../src/client/coordination/participant-avatar-id.ts';
+import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 
 type CaseId =
   | 'summarize_body'
