@@ -11,7 +11,8 @@ export function onStart(ctx) {
   );
   ctx.hooks.use(
     'agent.beforeLaunch',
-    async (payload, next) => (payload.cwd.includes('forbidden') ? { cancel: true, reason: 'probe cwd' } : next()),
+    async (payload, next) =>
+      payload.cwd.includes('forbidden') ? { cancel: true, reason: 'probe cwd' } : next(),
     { id: 'probe-gate:launch' },
   );
 }
