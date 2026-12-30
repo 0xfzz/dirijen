@@ -16,6 +16,7 @@
  */
 export { acpCapabilities, defineAcpAdapter } from './define.ts';
 export { modelsFromHandshakeSpec } from './models.ts';
+export { type AcpSessionUpdateNotification, agentEventToAcpUpdate } from './server-updates.ts';
 export type {
   AcpAdapterSpec,
   AcpAttentionSpec,

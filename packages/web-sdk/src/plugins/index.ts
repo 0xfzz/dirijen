@@ -31,4 +31,5 @@ export type {
   ResolvedPluginStatus,
   ResolveOptions,
 } from './resolver.ts';
+export * from './sandbox-port.ts';
 export * from './trust.ts';
