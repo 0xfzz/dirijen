@@ -9,6 +9,7 @@
  */
 import type { ComponentType } from 'react';
 import { type SchemaFieldConstraints, validateSchemaValue } from '../lib/form-validation.ts';
+import { stringList } from '../lib/string-list.ts';
 
 export type FieldKind = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multi-enum' | 'array';
 export type FieldValue = string | boolean | string[];
@@ -92,10 +93,6 @@ export interface FieldKindRegistry {
 
 function assertNever(value: never): never {
   throw new Error(`Unhandled form field kind: ${String(value)}`);
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
 function finiteNumber(value: unknown): number | undefined {

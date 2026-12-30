@@ -20,6 +20,7 @@ import { Badge, PluginErrorBoundary, renderFileGlyph } from '@dirijen/web-sdk/ui
 import { folderName } from '@dirijen/web-sdk/ui/format';
 import {
   ChatCircle,
+  ChatText,
   Code,
   CookingPot,
   FolderSimple,
@@ -37,6 +38,7 @@ export {
 import type { ReactNode } from 'react';
 import { lazy, Suspense } from 'react';
 import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
+import { ReviewReferencePreview } from '../git/review/review-reference-preview.tsx';
 import { splitRawLines } from '../lib/text-lines.ts';
 
 const LazyTargetConfigFields = lazy(() =>
@@ -113,6 +115,20 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     renderIcon: ({ layout }) => (
       <GitDiff size={layout === 'inline' ? 12 : 13} className="shrink-0 text-warning" aria-hidden="true" />
     ),
+  },
+  {
+    kind: 'review',
+    label: 'Review comments',
+    order: 14,
+    tone: 'info',
+    sans: true,
+    draggable: true,
+    placeable: true,
+    displayText: (reference) => reference.detail,
+    renderIcon: ({ layout }) => (
+      <ChatText size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+    ),
+    renderPreview: ({ reference }) => <ReviewReferencePreview reference={reference} />,
   },
   {
     kind: 'session',

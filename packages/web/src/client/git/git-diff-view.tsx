@@ -34,26 +34,18 @@ import {
   SpinnerGap,
   TextAlignLeft,
 } from '@phosphor-icons/react';
-import {
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { SelectionMentionBar } from '@/files/selection-mention-bar.tsx';
 import { SelectionMentionPill } from '@/files/selection-mention-pill.tsx';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { clampFloatingAnchor, type FloatingAnchor } from '@/lib/mention-anchor.ts';
 import { openFileSignal } from '@/lib/shell-signals.ts';
-import { useFloatingSelectionAnchor, usePointerDragEnd } from '@/lib/use-floating-selection.ts';
-import { useEscapeDismiss } from '@/lib/use-selection-mention.ts';
-import { INSPECTOR_SPLIT_MIN_WIDTH, isWideViewport } from '@/lib/viewport.ts';
+import { INSPECTOR_SPLIT_MIN_WIDTH } from '@/lib/viewport.ts';
 import { GitDiffHeader, SplitDiffTable, UnifiedDiffTable } from './diff-tables.tsx';
 import { gitFileName, gitPanelFileBadge, gitPanelPatchNote, gitToneBadgeVariant } from './git-panel-view.ts';
 import type { ParsedHunk, ParsedPatchFile } from './patch-parser.ts';
+import { useFileReview } from './review/use-file-review.tsx';
 import { useDiffExpansion } from './use-diff-expansion.ts';
+import { useDiffLineSelection } from './use-diff-line-selection.ts';
 
 interface GitDiffViewProps {
   readonly file: GitPanelFileRow;
@@ -122,109 +114,26 @@ export function GitDiffView({
   const canExpandTrailingLines = !file.untracked && file.status !== 'A' && file.status !== 'D';
 
   const visibleRows = useMemo(() => sections.flatMap((s) => s.allRows), [sections]);
-  const rowIndexMap = useMemo(() => new Map(visibleRows.map((row, idx) => [row.key, idx])), [visibleRows]);
-
-  const [selectedRows, setSelectedRows] = useState<ReadonlySet<string>>(new Set());
-  const [rangeExtending, setRangeExtending] = useState(false);
-  const [rangeAnchorIdx, setRangeAnchorIdx] = useState<number | null>(null);
-  const [anchor, setAnchor] = useState<FloatingAnchor | null>(null);
-  const anchorElRef = useRef<HTMLElement | null>(null);
-  const dragStateRef = useRef<{ anchorIdx: number; moved: boolean } | null>(null);
-  const dragEndedRef = useRef(false);
-
-  const measureAnchor = useCallback((): void => {
-    const rect = anchorElRef.current?.getBoundingClientRect();
-    if (rect === undefined) return;
-    setAnchor(
-      clampFloatingAnchor(rect, {
-        maxWidth: isWideViewport() ? 360 : 280,
-        height: 52,
-        bounds: scrollRef.current?.getBoundingClientRect(),
-      }),
-    );
-  }, []);
-
-  const placeAnchor = useCallback(
-    (el: HTMLElement): void => {
-      anchorElRef.current = el;
-      measureAnchor();
-    },
-    [measureAnchor],
-  );
-
-  usePointerDragEnd(() => {
-    dragEndedRef.current = dragStateRef.current?.moved === true;
-    dragStateRef.current = null;
+  const {
+    selectedRows,
+    rangeExtending,
+    toggleRangeExtending,
+    anchor,
+    clearSelection,
+    onRowPress,
+    onRowEnter,
+    onRowClick,
+  } = useDiffLineSelection(visibleRows, scrollRef);
+  const review = useFileReview({
+    sessionId: scope.sessionId,
+    path: file.path,
+    commit: scope.mode === 'commit' ? scope.commit : undefined,
+    patch,
+    complete: patch !== undefined && (fragment === undefined || fragment.state === 'ok'),
+    visibleRows,
   });
-
-  useFloatingSelectionAnchor(scrollRef, measureAnchor);
-
-  const clearSelection = useCallback((): void => {
-    setSelectedRows(new Set());
-    setRangeExtending(false);
-    setRangeAnchorIdx(null);
-    setAnchor(null);
-    anchorElRef.current = null;
-  }, []);
-
-  useEscapeDismiss(selectedRows.size > 0, clearSelection);
-
-  const onRowPress = (rowKey: string, event: ReactPointerEvent<HTMLElement>): void => {
-    if (event.button !== 0) return;
-    const idx = rowIndexMap.get(rowKey) ?? 0;
-    placeAnchor(event.currentTarget);
-    dragEndedRef.current = false;
-    dragStateRef.current = { anchorIdx: idx, moved: false };
-  };
-
-  const onRowEnter = (rowKey: string, event: ReactPointerEvent<HTMLElement>): void => {
-    const current = dragStateRef.current;
-    if (current === null || event.buttons !== 1) return;
-    const idx = rowIndexMap.get(rowKey) ?? 0;
-    if (idx !== current.anchorIdx) current.moved = true;
-    const start = Math.min(current.anchorIdx, idx);
-    const end = Math.max(current.anchorIdx, idx);
-    setSelectedRows(new Set(visibleRows.slice(start, end + 1).map((r) => r.key)));
-    placeAnchor(event.currentTarget);
-  };
-
-  const onRowClick = (rowKey: string, event: ReactMouseEvent<HTMLElement>): void => {
-    const endedDrag = event.detail !== 0 && dragEndedRef.current;
-    dragEndedRef.current = false;
-    if (endedDrag) return;
-    const clickedIdx = rowIndexMap.get(rowKey);
-    if (rangeExtending && clickedIdx !== undefined) {
-      const baseIdx = rangeAnchorIdx ?? clickedIdx;
-      const start = Math.min(baseIdx, clickedIdx);
-      const end = Math.max(baseIdx, clickedIdx);
-      setSelectedRows(new Set(visibleRows.slice(start, end + 1).map((r) => r.key)));
-      setRangeExtending(false);
-      setRangeAnchorIdx(end);
-      placeAnchor(event.currentTarget);
-      return;
-    }
-    if (event.shiftKey && selectedRows.size > 0) {
-      const selectedIndices = visibleRows
-        .map((r, i) => (selectedRows.has(r.key) ? i : -1))
-        .filter((i) => i >= 0);
-      if (clickedIdx !== undefined && selectedIndices.length > 0) {
-        const firstIdx = selectedIndices[0] as number;
-        const start = Math.min(firstIdx, clickedIdx);
-        const end = Math.max(firstIdx, clickedIdx);
-        setSelectedRows(new Set(visibleRows.slice(start, end + 1).map((r) => r.key)));
-        setRangeAnchorIdx(firstIdx);
-        placeAnchor(event.currentTarget);
-        return;
-      }
-    }
-    setSelectedRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(rowKey)) next.delete(rowKey);
-      else next.add(rowKey);
-      return next;
-    });
-    if (clickedIdx !== undefined) setRangeAnchorIdx(clickedIdx);
-    placeAnchor(event.currentTarget);
+  const commentOnSelection = (): void => {
+    if (review.start(selectedRows)) clearSelection();
   };
 
   const selectedText = useMemo(() => {
@@ -327,6 +236,8 @@ export function GitDiffView({
             <AlertDescription className="text-ui-xs">{note}</AlertDescription>
           </Alert>
         ) : null}
+
+        {review.unplaced}
 
         {patch === undefined || patch.hunks.length === 0 ? (
           patchLoading ? (
@@ -477,6 +388,7 @@ export function GitDiffView({
                           onRowPress={onRowPress}
                           onRowEnter={onRowEnter}
                           onRowClick={onRowClick}
+                          renderAfterRow={review.renderAfterRow}
                         />
                       </div>
                     ) : (
@@ -488,6 +400,7 @@ export function GitDiffView({
                         onRowPress={onRowPress}
                         onRowEnter={onRowEnter}
                         onRowClick={onRowClick}
+                        renderAfterRow={review.renderAfterRow}
                       />
                     )}
 
@@ -533,7 +446,8 @@ export function GitDiffView({
           reference={mentionReference}
           selectedText={selectedText}
           rangeExtending={rangeExtending}
-          onToggleRangeExtend={() => setRangeExtending((prev) => !prev)}
+          onToggleRangeExtend={toggleRangeExtending}
+          onComment={commentOnSelection}
           onClear={clearSelection}
           containerDataUi="git-panel-mention"
           mentionButtonDataUi="git-panel-mention-button"
@@ -543,6 +457,7 @@ export function GitDiffView({
           reference={mentionReference}
           anchor={anchor}
           portalTarget={scrollRef.current}
+          onComment={commentOnSelection}
           onClear={clearSelection}
           containerDataUi="git-panel-mention"
           buttonDataUi="git-panel-mention-button"

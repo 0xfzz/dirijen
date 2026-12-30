@@ -48,10 +48,12 @@
       "entry": [
         "src/client.{ts,tsx}",
         "src/server.{ts,tsx}",
+        "formal/*.tla.ts",
         "test/**/*.test.{ts,tsx}"
       ],
       "project": [
         "src/**/*.{ts,tsx}",
+        "formal/**/*.ts",
         "test/**/*.{ts,tsx}"
       ]
     }

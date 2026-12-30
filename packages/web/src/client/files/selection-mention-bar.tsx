@@ -1,6 +1,6 @@
 import type { PromptReference } from '@dirijen/web-sdk';
 import { Button, IconButton, useToast } from '@dirijen/web-sdk/ui';
-import { ArrowsOutLineVertical, At, Check, Copy, X } from '@phosphor-icons/react';
+import { ArrowsOutLineVertical, At, ChatText, Check, Copy, X } from '@phosphor-icons/react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 
@@ -10,6 +10,7 @@ interface SelectionMentionBarProps {
   readonly rangeExtending?: boolean | undefined;
   readonly onToggleRangeExtend?: (() => void) | undefined;
   readonly onClear: () => void;
+  readonly onComment?: (() => void) | undefined;
   readonly containerDataUi: string;
   readonly mentionButtonDataUi?: string | undefined;
   readonly clearAriaLabel?: string | undefined;
@@ -27,6 +28,7 @@ export function SelectionMentionBar({
   rangeExtending = false,
   onToggleRangeExtend,
   onClear,
+  onComment,
   containerDataUi,
   mentionButtonDataUi,
   clearAriaLabel = 'Clear selection',
@@ -85,6 +87,22 @@ export function SelectionMentionBar({
             )}
           </IconButton>
         ) : null}
+
+        {onComment === undefined ? null : (
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            shape="pill"
+            data-ui="review-comment-start"
+            aria-label="Comment on selection"
+            onClick={onComment}
+            className="h-9 gap-1 px-3"
+          >
+            <ChatText size={13} aria-hidden="true" />
+            <span className="max-compact:hidden">Comment</span>
+          </Button>
+        )}
 
         <Button
           type="button"

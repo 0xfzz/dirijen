@@ -320,6 +320,8 @@ export interface PluginChildProcess {
 export interface PluginProcessSpawnOptions {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
+  /** Added over the host environment (or over `env` when both are given). */
+  readonly extraEnv?: Readonly<Record<string, string>>;
   readonly windowsHide?: boolean;
 }
 

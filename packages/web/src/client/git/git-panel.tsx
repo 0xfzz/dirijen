@@ -2,7 +2,7 @@ import type { GitPanelFileRow, Session } from '@dirijen/web-sdk';
 import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
-import { Button, EmptyState, Overridable, SegmentedControl, useToast } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState, Overridable, SegmentedControl, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { ArrowCounterClockwise, GitDiff } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
@@ -15,6 +15,7 @@ import { InspectorNoSessionState } from '../panels/inspector-empty-state.tsx';
 import { GitDiffView } from './git-diff-view.tsx';
 import { GitCommitChooser, GitFileList } from './git-file-list.tsx';
 import { gitFileName } from './git-panel-view.ts';
+import { ReviewBar } from './review/review-bar.tsx';
 import { useGitPanelData } from './use-git-panel-data.ts';
 
 interface GitPanelProps {
@@ -255,19 +256,22 @@ export function GitPanel({ session, active }: GitPanelProps) {
             { value: 'commit', label: 'Commits' },
           ]}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={refreshAll}
-          loading={snapshot.loading}
-          aria-label="Refresh git status"
-          title="Refresh git status and history"
-          className="gap-1 text-muted-foreground hover:text-foreground"
-        >
-          <ArrowCounterClockwise size={13} aria-hidden="true" />
-          <span className="hidden compact:inline">Refresh</span>
-        </Button>
+        <div className="flex items-center gap-1">
+          <Slot id="git.panel.actions" context={{ sessionId: session.id }} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={refreshAll}
+            loading={snapshot.loading}
+            aria-label="Refresh git status"
+            title="Refresh git status and history"
+            className="gap-1 text-muted-foreground hover:text-foreground"
+          >
+            <ArrowCounterClockwise size={13} aria-hidden="true" />
+            <span className="hidden compact:inline">Refresh</span>
+          </Button>
+        </div>
       </div>
 
       {canSplit ? (
@@ -296,6 +300,8 @@ export function GitPanel({ session, active }: GitPanelProps) {
       ) : (
         fileRailNode
       )}
+
+      <ReviewBar sessionId={session.id} />
     </div>
   );
 }

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.react.json",
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "test/**/*.ts",
+    "formal/**/*.ts"
+  ]
+}

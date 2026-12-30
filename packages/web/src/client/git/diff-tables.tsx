@@ -23,6 +23,7 @@ import {
   TextAlignLeft,
 } from '@phosphor-icons/react';
 import {
+  Fragment,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -151,7 +152,11 @@ function DiffLineButton({
   );
 }
 
+/** Content attached under a diff row, such as review comments. */
+type RenderAfterRow = (rowKey: string) => ReactNode;
+
 interface UnifiedDiffTableProps extends DiffLineHandlers {
+  readonly renderAfterRow?: RenderAfterRow | undefined;
   readonly rows: readonly GitDiffRow[];
   readonly selectedRows: ReadonlySet<string>;
   readonly wordHighlightByKey: ReadonlyMap<string, { start: number; end: number }>;
@@ -168,6 +173,7 @@ export function UnifiedDiffTable({
   onRowPress,
   onRowEnter,
   onRowClick,
+  renderAfterRow,
 }: UnifiedDiffTableProps) {
   return (
     <div data-no-swipe="true" className={cn(`type-code`, wrap ? 'w-full' : 'min-w-max')}>
@@ -175,19 +181,21 @@ export function UnifiedDiffTable({
         const lineNumber =
           row.kind === 'removed' ? (row.oldLine ?? row.newLine) : (row.newLine ?? row.oldLine);
         return (
-          <DiffLineButton
-            key={row.key}
-            row={row}
-            lineNumber={lineNumber}
-            language={language}
-            wrap={wrap}
-            selected={selectedRows.has(row.key)}
-            wordSpan={wordHighlightByKey.get(row.key)}
-            variant="unified"
-            onRowPress={onRowPress}
-            onRowEnter={onRowEnter}
-            onRowClick={onRowClick}
-          />
+          <Fragment key={row.key}>
+            <DiffLineButton
+              row={row}
+              lineNumber={lineNumber}
+              language={language}
+              wrap={wrap}
+              selected={selectedRows.has(row.key)}
+              wordSpan={wordHighlightByKey.get(row.key)}
+              variant="unified"
+              onRowPress={onRowPress}
+              onRowEnter={onRowEnter}
+              onRowClick={onRowClick}
+            />
+            {renderAfterRow?.(row.key)}
+          </Fragment>
         );
       })}
     </div>
@@ -195,6 +203,7 @@ export function UnifiedDiffTable({
 }
 
 interface SplitDiffTableProps extends DiffLineHandlers {
+  readonly renderAfterRow?: RenderAfterRow | undefined;
   readonly pairs: readonly SplitDiffPair[];
   readonly selectedRows: ReadonlySet<string>;
   readonly language: string;
@@ -209,6 +218,7 @@ export function SplitDiffTable({
   onRowPress,
   onRowEnter,
   onRowClick,
+  renderAfterRow,
 }: SplitDiffTableProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [splitRatio, setSplitRatio] = useState(50);
@@ -285,43 +295,44 @@ export function SplitDiffTable({
             ? changedSpanBetween(left.text, right.text)
             : null;
         return (
-          <div
-            key={pair.key}
-            className="grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle"
-          >
-            {left === null ? (
-              <div className="bg-muted/20" />
-            ) : (
-              <DiffLineButton
-                row={left}
-                lineNumber={left.oldLine}
-                language={language}
-                wrap={wrap}
-                selected={selectedRows.has(left.key)}
-                wordSpan={wordSpan ? { start: wordSpan.aStart, end: wordSpan.aEnd } : null}
-                variant="split"
-                onRowPress={onRowPress}
-                onRowEnter={onRowEnter}
-                onRowClick={onRowClick}
-              />
-            )}
-            {right === null ? (
-              <div className="bg-muted/20" />
-            ) : (
-              <DiffLineButton
-                row={right}
-                lineNumber={right.newLine}
-                language={language}
-                wrap={wrap}
-                selected={selectedRows.has(right.key)}
-                wordSpan={wordSpan ? { start: wordSpan.bStart, end: wordSpan.bEnd } : null}
-                variant="split"
-                onRowPress={onRowPress}
-                onRowEnter={onRowEnter}
-                onRowClick={onRowClick}
-              />
-            )}
-          </div>
+          <Fragment key={pair.key}>
+            <div className="grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle">
+              {left === null ? (
+                <div className="bg-muted/20" />
+              ) : (
+                <DiffLineButton
+                  row={left}
+                  lineNumber={left.oldLine}
+                  language={language}
+                  wrap={wrap}
+                  selected={selectedRows.has(left.key)}
+                  wordSpan={wordSpan ? { start: wordSpan.aStart, end: wordSpan.aEnd } : null}
+                  variant="split"
+                  onRowPress={onRowPress}
+                  onRowEnter={onRowEnter}
+                  onRowClick={onRowClick}
+                />
+              )}
+              {right === null ? (
+                <div className="bg-muted/20" />
+              ) : (
+                <DiffLineButton
+                  row={right}
+                  lineNumber={right.newLine}
+                  language={language}
+                  wrap={wrap}
+                  selected={selectedRows.has(right.key)}
+                  wordSpan={wordSpan ? { start: wordSpan.bStart, end: wordSpan.bEnd } : null}
+                  variant="split"
+                  onRowPress={onRowPress}
+                  onRowEnter={onRowEnter}
+                  onRowClick={onRowClick}
+                />
+              )}
+            </div>
+            {left === null || left === right ? null : renderAfterRow?.(left.key)}
+            {right === null ? null : renderAfterRow?.(right.key)}
+          </Fragment>
         );
       })}
     </div>

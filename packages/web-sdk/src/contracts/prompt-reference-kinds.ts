@@ -36,6 +36,7 @@ import {
   sanitizeSpawnOptions,
 } from './prompt-reference.ts';
 import { parseRecipeReferenceData } from './recipe-mentions.ts';
+import { reviewPromptReferenceKind } from './review-comments.ts';
 import { AUTO_SETTLE_MODES, type AutoSettleMode } from './vocabularies.ts';
 
 export interface PromptReferenceFormatContext {
@@ -538,7 +539,7 @@ const BUILTIN_REFERENCE_KINDS: readonly PromptReferenceKindSpec[] = BUILTIN_PROM
   },
 );
 
-for (const spec of BUILTIN_REFERENCE_KINDS) {
+for (const spec of [...BUILTIN_REFERENCE_KINDS, reviewPromptReferenceKind]) {
   registerPromptReferenceKind(spec, { pluginId: 'dirijen', layer: 'builtin', order: 0 });
 }
 
