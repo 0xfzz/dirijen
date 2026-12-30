@@ -4,6 +4,8 @@ import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/clie
 import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AttentionInboxProvider } from './attention/inbox/inbox-context.tsx';
+import { useAttentionInbox } from './attention/inbox/use-attention-inbox.ts';
 import { CommandPalette, type CommandPaletteItem } from './command-palette/command-palette.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
@@ -140,6 +142,17 @@ export function Shell({
     commitPaneState,
     upsertPane: sessionsState.upsertPane,
     removePane: sessionsState.removePane,
+  });
+
+  const inbox = useAttentionInbox({
+    pending: attention.pending,
+    loaded: attention.loaded,
+    sessions: sessionById,
+    workspaces: sessionsState.workspaces,
+    selectedId,
+    paneSessionIds: currentPaneState.paneIds,
+    onFocusPane: paneManager.handleFocusPane,
+    onSelect,
   });
 
   const chrome = useShellChrome({
@@ -550,88 +563,90 @@ export function Shell({
   return (
     <SessionSyncProvider sync={sessionSync}>
       <AttentionSlotProvider slot={attentionSlot}>
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-elev-2 focus:outline-none"
-        >
-          Skip to main content
-        </a>
-        <output aria-live="polite" aria-atomic="true" className="sr-only">
-          {liveAnnouncement}
-        </output>
-        <Overridable
-          id="shell.layout"
-          props={{ compact, sessionsOpen, detailOpen }}
-          fallback={() => (
-            <WorkspaceShellTemplate
-              compact={compact}
-              sessionsOpen={sessionsOpen}
-              detailOpen={detailOpen}
-              detailMaximized={detailMaximized}
-              onSessionsOpenChange={setSessionsOpen}
-              onDetailOpenChange={setDetailOpen}
-              sidebar={sidebar}
-              main={mainPane}
-              inspector={detail}
-              banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
-              overlay={
-                <>
-                  {dialogsEverOpened ? (
+        <AttentionInboxProvider inbox={inbox}>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-ui-sm focus:font-medium focus:text-foreground focus:shadow-elev-2 focus:outline-none"
+          >
+            Skip to main content
+          </a>
+          <output aria-live="polite" aria-atomic="true" className="sr-only">
+            {liveAnnouncement}
+          </output>
+          <Overridable
+            id="shell.layout"
+            props={{ compact, sessionsOpen, detailOpen }}
+            fallback={() => (
+              <WorkspaceShellTemplate
+                compact={compact}
+                sessionsOpen={sessionsOpen}
+                detailOpen={detailOpen}
+                detailMaximized={detailMaximized}
+                onSessionsOpenChange={setSessionsOpen}
+                onDetailOpenChange={setDetailOpen}
+                sidebar={sidebar}
+                main={mainPane}
+                inspector={detail}
+                banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
+                overlay={
+                  <>
+                    {dialogsEverOpened ? (
+                      <Suspense fallback={null}>
+                        <LazyShellDialogs
+                          client={client}
+                          allSessions={allSessions}
+                          selectedId={selectedId}
+                          activeSessionId={session?.id}
+                          currentPaneState={currentPaneState}
+                          paneCount={sessionsState.panes.length}
+                          workspaceDialog={workspaceDialog}
+                          onWorkspaceDialogOpenChange={(open) =>
+                            setWorkspaceDialog((prev) => ({ ...prev, open }))
+                          }
+                          paneDialog={paneManager.paneDialog}
+                          onPaneDialogOpenChange={(open) =>
+                            paneManager.setPaneDialog((prev) => ({ ...prev, open }))
+                          }
+                          worktreeTarget={worktreeTarget}
+                          onClearWorktreeTarget={() => setWorktreeTarget(null)}
+                          renameTarget={renameTarget}
+                          onClearRenameTarget={() => setRenameTarget(null)}
+                          deleteTarget={deleteTarget}
+                          onClearDeleteTarget={() => setDeleteTarget(null)}
+                          settingsDialog={settingsDialog}
+                          onSettingsOpenChange={(open) => {
+                            setSettingsDialog((prev) => ({ ...prev, open }));
+                            if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
+                          }}
+                          onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
+                          onLogout={onLogout}
+                          onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
+                          onSelect={onSelect}
+                          onOpenPane={paneManager.handleOpenPane}
+                          onOpenNewSession={openNewSession}
+                          commitPaneState={commitPaneState}
+                          sessionsActions={sessionsState}
+                        />
+                      </Suspense>
+                    ) : null}
                     <Suspense fallback={null}>
-                      <LazyShellDialogs
-                        client={client}
-                        allSessions={allSessions}
-                        selectedId={selectedId}
-                        activeSessionId={session?.id}
-                        currentPaneState={currentPaneState}
-                        paneCount={sessionsState.panes.length}
-                        workspaceDialog={workspaceDialog}
-                        onWorkspaceDialogOpenChange={(open) =>
-                          setWorkspaceDialog((prev) => ({ ...prev, open }))
-                        }
-                        paneDialog={paneManager.paneDialog}
-                        onPaneDialogOpenChange={(open) =>
-                          paneManager.setPaneDialog((prev) => ({ ...prev, open }))
-                        }
-                        worktreeTarget={worktreeTarget}
-                        onClearWorktreeTarget={() => setWorktreeTarget(null)}
-                        renameTarget={renameTarget}
-                        onClearRenameTarget={() => setRenameTarget(null)}
-                        deleteTarget={deleteTarget}
-                        onClearDeleteTarget={() => setDeleteTarget(null)}
-                        settingsDialog={settingsDialog}
-                        onSettingsOpenChange={(open) => {
-                          setSettingsDialog((prev) => ({ ...prev, open }));
-                          if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
-                        }}
-                        onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
-                        onLogout={onLogout}
-                        onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
-                        onSelect={onSelect}
-                        onOpenPane={paneManager.handleOpenPane}
-                        onOpenNewSession={openNewSession}
-                        commitPaneState={commitPaneState}
-                        sessionsActions={sessionsState}
-                      />
+                      <LazySelectionMentionAction />
                     </Suspense>
-                  ) : null}
-                  <Suspense fallback={null}>
-                    <LazySelectionMentionAction />
-                  </Suspense>
-                  <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
-                </>
-              }
-              layout={layout}
-              defaultLayout={defaultLayout}
-              groupRef={groupRef}
-              onLayoutChanged={onLayoutChanged}
-              onResetSessions={onResetSessions}
-              onKeyboardSessionsStep={onKeyboardSessionsStep}
-              onResetDetail={onResetDetail}
-              onKeyboardDetailStep={onKeyboardDetailStep}
-            />
-          )}
-        />
+                    <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+                  </>
+                }
+                layout={layout}
+                defaultLayout={defaultLayout}
+                groupRef={groupRef}
+                onLayoutChanged={onLayoutChanged}
+                onResetSessions={onResetSessions}
+                onKeyboardSessionsStep={onKeyboardSessionsStep}
+                onResetDetail={onResetDetail}
+                onKeyboardDetailStep={onKeyboardDetailStep}
+              />
+            )}
+          />
+        </AttentionInboxProvider>
       </AttentionSlotProvider>
     </SessionSyncProvider>
   );

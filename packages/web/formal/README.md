@@ -3,7 +3,8 @@
 > Additional model files under `formal/` are discovered by `bun run formal` but not yet
 > individually summarized below: `client-a-attention.tla.ts`, `client-a-composer.tla.ts`,
 > `client-a-coordination-activity.tla.ts`, `client-a-coordination-lifecycle.tla.ts`,
-> `client-a-coordination-misc.tla.ts`, `client-a-fold-events.tla.ts`, `client-a-panels.tla.ts`,
+> `client-a-coordination-misc.tla.ts`, `client-a-fold-events.tla.ts`, `client-a-inbox.tla.ts`,
+> `client-a-panels.tla.ts`,
 > `client-a-sidebar.tla.ts`, `client-a-thread-logic.tla.ts`, `client-a-thread-panes.tla.ts`,
 > `client-a-transcript.tla.ts`, `client-b-context-quota.tla.ts`,
 > `client-b-file-previewers.tla.ts`, `client-b-mention-queue.tla.ts`,

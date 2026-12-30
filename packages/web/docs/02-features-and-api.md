@@ -74,6 +74,28 @@ built-in id is rejected; saving a `400 INVALID_BODY` (>1 recipe),
 guidance (including one-click *Close active run*) without killing live
 workers.
 
+## Needs you inbox
+
+The sidebar lists every unanswered ask across sessions and coordination runs,
+longest wait first. It reads the same pending list and live events as the
+thread's cards, so it adds no endpoint. A run member is shown by its participant
+name and the run that spawned it.
+
+- **Jump:** `Cmd/Ctrl+J` (command `attention.jumpNext`) opens the next blocked
+  agent after the focused one and focuses its card, not a button on it.
+- **Notifications:** off until turned on with the bell in the inbox, which is
+  also when the browser asks for permission. An ask that arrives while the tab is
+  not focused, and is still waiting a second later, is announced. The text names
+  only the kind of ask or how many there are: never titles, prompts, commands,
+  paths, or session names. Asks already waiting when the page loads are not
+  announced.
+- **Limits:** notifications need the page to be open (there is no Web Push) and
+  a secure context (HTTPS or localhost).
+- **Seams:** `<Overridable>` `attention.inbox`, `attention.inbox.item` and
+  `attention.inbox.empty`, and `<Slot>` `attention.inbox.header`. Delivery sits
+  behind the `AttentionNotifier` port in
+  [`notification-port.ts`](../src/client/attention/inbox/notification-port.ts).
+
 ## HTTP endpoints
 
 All endpoints sit behind the auth/CSRF middleware in `wire.ts`.

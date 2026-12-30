@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { GALLERY_FILE_ENTRIES } from './gallery-fixtures.ts';
 import { GalleryEmptyState } from './gallery-primitives.tsx';
 import {
+  AttentionInboxGallerySection,
   AttentionSection,
   ComposerSection,
   CoordinationSection,
@@ -59,6 +60,11 @@ export const WORKSPACE_SECTIONS: readonly {
     id: 'attention',
     keywords: 'attention permission question plan form auth trust limit generic feedback',
     render: () => <AttentionSection />,
+  },
+  {
+    id: 'attention-inbox',
+    keywords: 'attention inbox needs you waiting blocked notifications',
+    render: () => <AttentionInboxGallerySection />,
   },
   {
     id: 'coordination',

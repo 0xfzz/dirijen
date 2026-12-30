@@ -271,3 +271,23 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(isImmutableAsset(request) ? cacheFirst(request) : staleWhileRevalidate(request));
 });
+
+/*
+ * Attention notifications shown through the worker (browsers without the
+ * `Notification` constructor). Focus a window and let it open the ask.
+ */
+self.addEventListener('notificationclick', (event) => {
+  const { tag } = event.notification;
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (client === undefined) {
+        await self.clients.openWindow('/');
+        return;
+      }
+      await client.focus();
+      client.postMessage({ type: 'dirijen:notification-click', tag });
+    })(),
+  );
+});

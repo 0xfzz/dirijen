@@ -14,6 +14,7 @@ export function browserAttentionDocument(): AttentionFocusDocument | null {
       if (element === null) return null;
       return {
         scrollIntoView: (options) => element.scrollIntoView(options),
+        focus: (options) => element.focus(options),
         querySelector: (childSelector) => {
           const child = element.querySelector<HTMLElement>(childSelector);
           return child === null ? null : { focus: (options) => child.focus(options) };

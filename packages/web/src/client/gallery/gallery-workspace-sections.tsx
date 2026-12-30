@@ -8,6 +8,7 @@
 export { CoordinationSection } from './gallery-coordination-section.tsx';
 export { GalleryProviders, GalleryViewportFrame } from './gallery-workspace-shared.tsx';
 export { AttentionSection, GALLERY_UNKNOWN_ATTENTION_KIND } from './sections/attention.tsx';
+export { AttentionInboxGallerySection } from './sections/attention-inbox.tsx';
 export { ComposerSection } from './sections/composer.tsx';
 export { HarnessMarksSection } from './sections/harness-marks.tsx';
 export { HeadersSection } from './sections/headers.tsx';

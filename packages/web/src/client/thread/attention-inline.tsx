@@ -178,7 +178,12 @@ export function AttentionInline({ block, now, clock, scheduler, intervalMs }: At
   }
 
   return (
-    <div className="space-y-2" data-live="true" data-attention-id={block.requestId}>
+    <div
+      tabIndex={-1}
+      className="space-y-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-live="true"
+      data-attention-id={block.requestId}
+    >
       {busy ? (
         <div
           role="status"

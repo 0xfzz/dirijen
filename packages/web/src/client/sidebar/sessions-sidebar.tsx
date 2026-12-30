@@ -1,3 +1,4 @@
+import { AttentionInboxSection } from '../attention/inbox/inbox-section.tsx';
 import { SidebarActionsProvider } from './sidebar-context.tsx';
 import { SidebarFooterMenu } from './sidebar-footer-menu.tsx';
 import { SidebarHeader } from './sidebar-header.tsx';
@@ -31,6 +32,7 @@ export function SessionsSidebar(props: SessionsSidebarProps) {
             onRefresh={model.onRefresh}
             onNavigated={model.onNavigated}
           />
+          <AttentionInboxSection onNavigated={model.onNavigated} />
           <SidebarViewBody model={model} />
           <SidebarFooterMenu
             onOpenSettings={model.onOpenSettings}
