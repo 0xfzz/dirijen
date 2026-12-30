@@ -12,6 +12,7 @@
 
 import type { CoordService } from '@dirijen/coordination';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
+import { DEFAULT_WEB_ATTENTION_TIMEOUT_MS } from '@dirijen/platform/timeouts';
 import type { Dirijen } from '@dirijen/protocol';
 import { type GitPanelScope, isCommitSha } from '@dirijen/web-sdk';
 import type { Hono } from 'hono';
@@ -37,7 +38,8 @@ export {
   statusForErrorCode,
 } from '@dirijen/web-sdk/server';
 
-export const DEFAULT_TURN_TIMEOUT_MS = 5 * 60 * 1000;
+/** `0`: an attention ask waits for its answer; a host or request may bound it. */
+export const DEFAULT_ATTENTION_TIMEOUT_MS = DEFAULT_WEB_ATTENTION_TIMEOUT_MS;
 
 export interface WireServices {
   readonly dirijen: Dirijen;
@@ -47,7 +49,8 @@ export interface WireServices {
   readonly version: string;
   readonly startedAt: number;
   readonly cwd: string;
-  readonly defaultTurnTimeoutMs: number;
+  /** Attention wait bound in ms for requests that set none; `0` waits. */
+  readonly defaultAttentionTimeoutMs: number;
   readonly hooks?: import('@dirijen/web-sdk/server').ServerHookPipeline;
   readonly paneEvents?: PaneEventBus;
   readonly pluginEvents?: PluginEventBus;

@@ -111,7 +111,7 @@ test('accepted prompts stay accepted when later client state and after hooks fai
       onPromptSubmitted: async () => {},
     },
     logBuffer,
-    defaultTurnTimeoutMs: 1000,
+    defaultAttentionTimeoutMs: 1000,
     hooks,
   };
   hooks.use('session.afterPrompt', async () => {

@@ -60,6 +60,9 @@ export interface ServerInfo {
   contractVersion: number;
   startedAt: number;
   cwd: string;
+  /** Attention wait bound in ms for requests that set none; `0` waits for an answer. */
+  attentionTimeoutMs?: number;
+  /** @deprecated Use `attentionTimeoutMs`: it bounds attention waits, not turns. */
   turnTimeoutMs: number;
   adapters: AdapterSummary[];
 }

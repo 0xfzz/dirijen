@@ -153,7 +153,7 @@ export async function createPluginManager(options: PluginManagerOptions): Promis
     version: options.version,
     startedAt: options.startedAt,
     cwd: options.cwd,
-    defaultTurnTimeoutMs: options.defaultTurnTimeoutMs,
+    defaultAttentionTimeoutMs: options.defaultAttentionTimeoutMs,
     hostPortsFor,
     hooks,
     pluginEvents,

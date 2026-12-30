@@ -28,7 +28,7 @@ const TURN_RESPONSE: PromptAcceptedResponse = {
   state: 'working',
 };
 const fingerprint = (text = 'hello'): string =>
-  fingerprintPromptRequest({ sessionId: 'session-1', body: { text }, defaultTurnTimeoutMs: 1000 });
+  fingerprintPromptRequest({ sessionId: 'session-1', body: { text }, defaultAttentionTimeoutMs: 1000 });
 
 function deferred<T>(): {
   readonly promise: Promise<T>;
@@ -45,7 +45,7 @@ test('canonical fingerprints keep SHA-256 compatibility across platform adapters
   const fingerprint = fingerprintPromptRequest({
     sessionId: 'session-1',
     body: { text: 'hello', clientRequestId: 'req-1' },
-    defaultTurnTimeoutMs: 12345,
+    defaultAttentionTimeoutMs: 12345,
   });
   assert.equal(fingerprint, 'fb7340bb6cc72fc91ec184bddbf6de9b379fb892fb7afb272ddb9538b8d4d24f');
 });
@@ -54,7 +54,7 @@ test('canonical fingerprints normalize key order, defaults, and the correlation 
   const first = fingerprintPromptRequest({
     sessionId: 'session-1',
     body: { text: 'same', recall: { maxTokens: 100, scope: 'cwd' }, clientRequestId: 'first' },
-    defaultTurnTimeoutMs: 1000,
+    defaultAttentionTimeoutMs: 1000,
   });
   const second = fingerprintPromptRequest({
     sessionId: 'session-1',
@@ -64,7 +64,7 @@ test('canonical fingerprints normalize key order, defaults, and the correlation 
       text: 'same',
       timeoutMs: 1000,
     },
-    defaultTurnTimeoutMs: 2000,
+    defaultAttentionTimeoutMs: 2000,
   });
   assert.equal(first, second);
   assert.match(first, /^[a-f0-9]{64}$/);
@@ -418,7 +418,7 @@ function promptRouteFixture(options: { readonly failMetadata?: boolean } = {}) {
       },
     },
     logBuffer: new LogBuffer(),
-    defaultTurnTimeoutMs: 1000,
+    defaultAttentionTimeoutMs: 1000,
     promptRequests: createPromptRequestCoordinator(store),
   };
   sessionMessageRoutes.register(app, services as never);

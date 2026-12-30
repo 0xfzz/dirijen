@@ -39,6 +39,7 @@ import {
   DEFAULT_GIT_TIMEOUT_MS,
   DEFAULT_PROCESS_KILL_GRACE_MS,
   DEFAULT_RECIPE_TIMEOUTS,
+  DEFAULT_WEB_ATTENTION_TIMEOUT_MS,
   DEFAULT_WEB_AUTH_ACCESS_TTL_SECONDS,
   DEFAULT_WEB_AUTH_LOCKOUT_MS,
   DEFAULT_WEB_AUTH_MAX_FAILED_ATTEMPTS_GLOBAL,
@@ -329,7 +330,9 @@ test('shared timeout policy preserves existing defaults and git exports', () => 
     pairReview: 5_000,
     workflow: 15_000,
   });
-  assert.equal(DEFAULT_WEB_TURN_TIMEOUT_MS, 5 * 60 * 1000);
+  // Attention asks wait for an answer; the old turn-timeout name is an alias.
+  assert.equal(DEFAULT_WEB_ATTENTION_TIMEOUT_MS, 0);
+  assert.equal(DEFAULT_WEB_TURN_TIMEOUT_MS, DEFAULT_WEB_ATTENTION_TIMEOUT_MS);
   assert.equal(DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS, 15_000);
   assert.equal(DEFAULT_WEB_AUTH_ACCESS_TTL_SECONDS, 900);
   assert.equal(DEFAULT_WEB_AUTH_REFRESH_TTL_SECONDS, 604_800);

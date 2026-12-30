@@ -10,7 +10,10 @@
 import { DEFAULT_WEB_PORT } from '@dirijen/platform/config';
 import { legacyStateDirs, resolveHomeDir, resolveStateDir } from '@dirijen/platform/env';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
-import { DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS, DEFAULT_WEB_TURN_TIMEOUT_MS } from '@dirijen/platform/timeouts';
+import {
+  DEFAULT_WEB_ATTENTION_TIMEOUT_MS,
+  DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS,
+} from '@dirijen/platform/timeouts';
 import { LOOPBACK_HOSTS } from './auth/loopback-guard.ts';
 import type { ServerPathPort, StartOptions } from './server-types.ts';
 import { parseWebEnv, type WebEnvConfig } from './state/server-env.ts';
@@ -27,7 +30,7 @@ export interface ResolvedStartConfig {
   readonly homeDir: string;
   readonly stateDir: string;
   readonly legacyStateRoots: readonly string[];
-  readonly turnTimeoutMs: number;
+  readonly attentionTimeoutMs: number;
   readonly pluginHookTimeoutMs: number;
   readonly isLoopback: boolean;
   readonly explicitNoAuth: boolean;
@@ -84,7 +87,11 @@ export async function resolveStartConfig(
     homeDir,
     cwd,
   }).filter((dir) => dir !== stateDir);
-  const turnTimeoutMs = opts.turnTimeoutMs ?? envConfig.turnTimeoutMs ?? DEFAULT_WEB_TURN_TIMEOUT_MS;
+  const attentionTimeoutMs =
+    opts.attentionTimeoutMs ??
+    opts.turnTimeoutMs ??
+    envConfig.attentionTimeoutMs ??
+    DEFAULT_WEB_ATTENTION_TIMEOUT_MS;
   const pluginHookTimeoutMs =
     opts.pluginHookTimeoutMs ??
     (applyEnvOptions ? envConfig.pluginHookTimeoutMs : undefined) ??
@@ -130,7 +137,7 @@ export async function resolveStartConfig(
     homeDir,
     stateDir,
     legacyStateRoots,
-    turnTimeoutMs,
+    attentionTimeoutMs,
     pluginHookTimeoutMs,
     isLoopback,
     explicitNoAuth,

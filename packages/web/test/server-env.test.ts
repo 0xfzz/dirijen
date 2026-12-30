@@ -57,7 +57,7 @@ test('parseWebEnv parses supported vars and defaults', () => {
   assert.deepEqual(parsed.adapters, ['adapter-a', 'adapter-b']);
   assert.deepEqual(parsed.adapterDirs, ['./adapters']);
   assert.equal(parsed.noDefaultAdapters, true);
-  assert.equal(parsed.turnTimeoutMs, 45_000);
+  assert.equal(parsed.attentionTimeoutMs, 45_000);
   assert.equal(parsed.pluginHookTimeoutMs, 2500);
   assert.deepEqual(parsed.auth, {
     accessTtlSeconds: 600,
@@ -119,7 +119,7 @@ test('resolveCliStartOptions applies flag > env > default precedence', () => {
   assert.equal(withFlags.password, 'cli-secret');
   assert.equal(withFlags.trustProxy, true);
   assert.equal(withFlags.stateDir, '/workspace/flag-state');
-  assert.equal(withFlags.turnTimeoutMs, 9000);
+  assert.equal(withFlags.attentionTimeoutMs, 9000);
   assert.deepEqual(withFlags.pluginDirs, ['/workspace/plugins', '/abs/plugins']);
   assert.deepEqual(withFlags.adapters, ['adapter-a', 'adapter-b']);
   assert.deepEqual(withFlags.adapterDirs, ['/workspace/adapters']);
@@ -131,7 +131,7 @@ test('resolveCliStartOptions applies flag > env > default precedence', () => {
   assert.equal(fromEnv.port, 9123);
   assert.equal(fromEnv.password, 'env-secret');
   assert.equal(fromEnv.stateDir, '/workspace/env-state');
-  assert.equal(fromEnv.turnTimeoutMs, 40_000);
+  assert.equal(fromEnv.attentionTimeoutMs, 40_000);
   assert.equal(fromEnv.noAuth, true);
 
   assert.throws(
@@ -175,4 +175,14 @@ test('startServer resolves relative DIRIJEN_STATE_DIR against cwd and validates 
   } finally {
     await server.close();
   }
+});
+
+test('the attention timeout names win over the deprecated turn timeout ones', () => {
+  const env = {
+    [WEB_ENV_KEYS.attentionTimeoutMs]: '2m',
+    [WEB_ENV_KEYS.turnTimeoutMs]: '40s',
+  };
+  assert.equal(parseWebEnv(env).attentionTimeoutMs, 120_000);
+  const flags = ['--turn-timeout', '9000', '--attention-timeout', '0'];
+  assert.equal(resolveCliStartOptions(flags, env, '/workspace').attentionTimeoutMs, 0);
 });

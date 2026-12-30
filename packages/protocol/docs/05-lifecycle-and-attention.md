@@ -231,6 +231,21 @@ Unanswered attention applies `onNoAnswer` **immediately**:
 **`interactive` is the honest switch.** A UI sets it `true` and waits for a human;
 `prompt()` can override it per turn.
 
+### How long a wait lasts
+
+`PromptOpts.timeoutMs` bounds one turn's asks. It is a positive number of
+milliseconds; `0` or omitted means no bound.
+
+| `interactive` | `timeoutMs` | An unanswered blocking ask |
+|---|---|---|
+| `true` | none | waits until answered, or the turn is interrupted or the runtime stops |
+| `true` or `false` | set | applies `onNoAnswer` at the deadline, stamped as `expiresAt` |
+| `false` | none | applies `onNoAnswer` immediately |
+
+So a non-interactive host can never deadlock. A turn-ending ask is never timed.
+A waiting session keeps its harness handle: it is skipped by idle eviction and
+may take the open-handle pool past its cap. The web UI waits by default.
+
 ---
 
 ## 6. The policy engine

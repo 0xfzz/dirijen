@@ -52,7 +52,7 @@ const readOnlyCandidates = legacyStateDirs({ flag: cliFlag, env, homeDir: home, 
 
 const reader = createEnvReader(env);
 const port = reader.int('DIRIJEN_WEB_PORT', { fallback: DEFAULT_WEB_PORT, min: 1, max: 65_535 });
-const turnTimeoutMs = timeoutFromEnv(env, 'DIRIJEN_WEB_TURN_TIMEOUT_MS', 5 * 60 * 1000);
+const attentionTimeoutMs = timeoutFromEnv(env, 'DIRIJEN_WEB_ATTENTION_TIMEOUT_MS', 0);
 ```
 
 - **Global config/state root:** default is `<home>/.dirijen` (`STATE_DIR_NAME`); `DIRIJEN_STATE_DIR` and `--state-dir` override it (flag first), with relative values resolved against `cwd`.

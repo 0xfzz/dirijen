@@ -51,5 +51,9 @@ CREATE TABLE IF NOT EXISTS core_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS core_queued_prompts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  data_json TEXT NOT NULL
+);
 
 `;

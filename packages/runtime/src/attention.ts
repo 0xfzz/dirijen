@@ -19,10 +19,11 @@ import type {
   AttentionFilter,
   AttentionOutcome,
   AttentionRequest,
-  AttentionRequestDraft,
   PendingAttention,
 } from '@dirijen/protocol';
 import { Clock, Context, Deferred, Duration, Effect } from 'effect';
+import { planAttentionWait } from './attention/deadline.ts';
+import { buildAttentionRequest, type RaiseInput } from './attention/request.ts';
 import type { Bus } from './bus.ts';
 import type { PolicyEngine } from './policy.ts';
 import { bindOutcome, intentFrom, noAnswerOutcome } from './policy.ts';
@@ -31,6 +32,8 @@ import type { Store } from './store.ts';
 
 /** Where an answer came from. `session:<id>` is a harness answering itself. */
 export type AnswerOrigin = 'consumer' | 'policy' | 'timeout' | `session:${string}`;
+
+export type { RaiseInput } from './attention/request.ts';
 
 /**
  * Add a request id to `session.pendingAttention` without duplicates.
@@ -42,15 +45,6 @@ export {
   removePendingAttention,
   syncPendingAttention,
 } from './attention/session-sync.ts';
-
-export interface RaiseInput {
-  sessionId: string;
-  generation: number;
-  adapterId: string;
-  parentSessionId: string | null;
-  /** Built by the adapter; core assigns id, sessionId, generation, createdAt. */
-  draft: AttentionRequestDraft;
-}
 
 export interface AwaitOptions {
   signal?: AbortSignal;
@@ -131,14 +125,7 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
 
     raise(input) {
       counter += 1;
-      const request: AttentionRequest = {
-        ...input.draft,
-        id: input.draft.id ?? `${prefix}_${counter}`,
-        sessionId: input.sessionId,
-        generation: input.generation,
-        createdAt: ctx.clock.now(),
-        canDefer: input.draft.canDefer ?? false,
-      } as AttentionRequest;
+      const request = buildAttentionRequest(input, `${prefix}_${counter}`, ctx.clock.now());
 
       store.putRequest({ request, phase: 'pending' });
       journal.publishAgent({
@@ -239,7 +226,8 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
       }
 
       // 2. Nobody is able to answer: never hang (§9.3). Apply onNoAnswer now.
-      if (!o.interactive && o.timeoutMs === undefined) {
+      const plan = planAttentionWait(o.interactive, o.timeoutMs);
+      if (plan.kind === 'immediate') {
         const outcome = noAnswerOutcome(o.onNoAnswer, record.request);
         ctx.log.info({
           msg: 'no answerer; applying onNoAnswer',
@@ -302,10 +290,10 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
           }),
         );
       }
-      if (o.timeoutMs !== undefined && o.timeoutMs > 0) {
+      if (plan.timeoutMs !== undefined) {
         wait = wait.pipe(
           Effect.timeoutOrElse({
-            duration: Duration.millis(o.timeoutMs),
+            duration: Duration.millis(plan.timeoutMs),
             orElse: () => Effect.sync(expireOnTimeout),
           }),
         );

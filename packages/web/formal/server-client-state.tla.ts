@@ -22,7 +22,7 @@
  * preserves supplied overrides while unknown modes fall back to id and keep
  * extra fields; adapter decoration maps only modes; `/api/info` +
  * `/api/bootstrap` share the exact server facts (`name '@dirijen/web'`,
- * contractVersion 2, version/startedAt/cwd/turnTimeoutMs, decorated adapters
+ * contractVersion 2, version/startedAt/cwd/attentionTimeoutMs (+ deprecated turnTimeoutMs), decorated adapters
  * optionally passed through `harnesses.decorate`) and bootstrap returns
  * listSessions(core, {}), listWorkspaces, listPanes; raw idle + unreadTurn +
  * !seen maps to `done`; sessions without valid meta/workspace throw 409
@@ -372,7 +372,7 @@ const evaluate = (id: CaseId): boolean => {
       version: '1.2.3',
       startedAt: 10,
       cwd: '/ws',
-      defaultTurnTimeoutMs: 300000,
+      defaultAttentionTimeoutMs: 300000,
     });
     return (
       info['name'] === '@dirijen/web' &&
@@ -380,6 +380,7 @@ const evaluate = (id: CaseId): boolean => {
       info['contractVersion'] === 2 &&
       info['startedAt'] === 10 &&
       info['cwd'] === '/ws' &&
+      info['attentionTimeoutMs'] === 300000 &&
       info['turnTimeoutMs'] === 300000 &&
       (info['adapters'] as unknown[]).length === 1
     );
@@ -396,7 +397,7 @@ const evaluate = (id: CaseId): boolean => {
       version: 'v',
       startedAt: 1,
       cwd: '/ws',
-      defaultTurnTimeoutMs: 1,
+      defaultAttentionTimeoutMs: 1,
       harnesses,
     });
     const adapters = info['adapters'] as Array<Record<string, unknown>>;
@@ -410,7 +411,7 @@ const evaluate = (id: CaseId): boolean => {
       { id: 's2', state: 'idle', updatedAt: 2 },
     ];
     const payload = {
-      info: buildServerInfoModel([], { version: 'v', startedAt: 1, cwd: '/w', defaultTurnTimeoutMs: 2 }),
+      info: buildServerInfoModel([], { version: 'v', startedAt: 1, cwd: '/w', defaultAttentionTimeoutMs: 2 }),
       sessions: listSessionsModel(state, coreSessions, {}).map((s) => s.id),
       workspaces: state.workspaces.map((w) => ({ id: w })),
       panes: state.panes.map((p) => p.id),
@@ -916,7 +917,7 @@ interface ServerInfoInput {
   readonly version: string;
   readonly startedAt: number;
   readonly cwd: string;
-  readonly defaultTurnTimeoutMs: number;
+  readonly defaultAttentionTimeoutMs: number;
   readonly harnesses?: { decorate(info: Record<string, unknown>): Record<string, unknown> };
 }
 
@@ -934,7 +935,8 @@ const buildServerInfoModel = (
     contractVersion: 2,
     startedAt: services.startedAt,
     cwd: services.cwd,
-    turnTimeoutMs: services.defaultTurnTimeoutMs,
+    attentionTimeoutMs: services.defaultAttentionTimeoutMs,
+    turnTimeoutMs: services.defaultAttentionTimeoutMs,
     adapters,
   };
 };

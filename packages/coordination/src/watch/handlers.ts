@@ -222,14 +222,16 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     if (onAttentionRequested !== undefined) await onAttentionRequested(participant, ev.request);
   };
 
+  const countQueued = (sessionId: string, delta: 1 | -1): void => {
+    queuedCounts.set(sessionId, Math.max(0, (queuedCounts.get(sessionId) ?? 0) + delta));
+  };
   const handlePromptQueued = (sessionId: string, participant: Participant): void => {
-    queuedCounts.set(sessionId, (queuedCounts.get(sessionId) ?? 0) + 1);
+    countQueued(sessionId, 1);
     clearSettleTimer(participant.id);
   };
 
   const handlePromptSubmitted = (sessionId: string, participant: Participant): void => {
-    const q = queuedCounts.get(sessionId) ?? 0;
-    if (q > 0) queuedCounts.set(sessionId, q - 1);
+    countQueued(sessionId, -1);
     clearSettleTimer(participant.id);
     textBuffers.delete(sessionId);
     const tx = transitionParticipant(
@@ -375,6 +377,7 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
     const rev = item.event;
     if (rev.type === 'prompt.queued') return handlePromptQueued(sessionId, participant);
     if (rev.type === 'prompt.submitted') return handlePromptSubmitted(sessionId, participant);
+    if (rev.type === 'prompt.dropped') return countQueued(sessionId, -1);
     if (rev.type === 'session.closed' || rev.type === 'session.deleted') {
       return handleSessionEnded(participant, rev.type);
     }

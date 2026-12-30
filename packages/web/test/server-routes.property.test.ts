@@ -204,7 +204,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       version: '0.1.0',
       startedAt: Date.now(),
       cwd: dir,
-      defaultTurnTimeoutMs: 5000,
+      defaultAttentionTimeoutMs: 5000,
       sources: [{ type: 'workspace', dir: plugSrc }],
       hooks,
     });
@@ -679,7 +679,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       version: '0.1.0',
       startedAt: Date.now(),
       cwd: dir,
-      defaultTurnTimeoutMs: 5000,
+      defaultAttentionTimeoutMs: 5000,
       sources: [{ type: 'user', dir: pUserDir }],
     });
     const { app } = createWireApp({

@@ -269,7 +269,7 @@ export interface PromptOpts {
   model?: string;
   /** Is a human/policy able to answer attention right now? Default: runtime. */
   interactive?: boolean;
-  /** Override the no-answer policy for this turn (ch. 9 §9.7). */
+  /** Attention wait bound in ms, not a turn bound; `0`/absent waits only if `interactive`. */
   timeoutMs?: number;
   /** Files/images for this turn. Gated by `capabilities.images`. */
   attachments?: Attachment[];

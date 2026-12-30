@@ -305,7 +305,7 @@ function canonical(value: unknown, seen: Set<object>): unknown {
 export function fingerprintPromptRequest(input: {
   readonly sessionId: string;
   readonly body: Readonly<Record<string, unknown>>;
-  readonly defaultTurnTimeoutMs: number;
+  readonly defaultAttentionTimeoutMs: number;
 }): string {
   const { clientRequestId: _clientRequestId, ...request } = input.body;
   const normalized = {
@@ -313,7 +313,7 @@ export function fingerprintPromptRequest(input: {
     sessionId: input.sessionId,
     request: {
       ...request,
-      timeoutMs: input.body['timeoutMs'] ?? input.defaultTurnTimeoutMs,
+      timeoutMs: input.body['timeoutMs'] ?? input.defaultAttentionTimeoutMs,
     },
   };
   return sha256Hex(JSON.stringify(canonical(normalized, new Set())));

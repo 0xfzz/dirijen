@@ -108,6 +108,14 @@ export function createFoldEvents(deps: FoldEventsDeps) {
         setModel(event.model);
         return;
       }
+      case 'prompt.dropped': {
+        removeLocalMatching(event.text, event.clientRequestId);
+        if (hasAuthoritativeMessageAtSeq(where.seq)) return;
+        const { message } = push({ ...where, turnId: undefined, agentId: undefined }, 'system');
+        const notice = `Queued prompt was not run (${event.reason}):\n${event.text}`;
+        message.blocks.push({ type: 'notice', level: 'warning', message: notice });
+        return;
+      }
       case 'steer.sent': {
         const enrichedSteer = event as typeof event & {
           attachments?: Message['attachments'];

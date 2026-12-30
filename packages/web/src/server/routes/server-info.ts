@@ -13,12 +13,12 @@ export interface ServerInfoServices {
   readonly version: WireServices['version'];
   readonly startedAt: WireServices['startedAt'];
   readonly cwd: WireServices['cwd'];
-  readonly defaultTurnTimeoutMs: WireServices['defaultTurnTimeoutMs'];
+  readonly defaultAttentionTimeoutMs: WireServices['defaultAttentionTimeoutMs'];
   readonly harnesses?: WireServices['harnesses'];
 }
 
 export function buildServerInfo(adapterInfos: readonly AdapterInfo[], services: ServerInfoServices) {
-  const { version, startedAt, cwd, defaultTurnTimeoutMs, harnesses } = services;
+  const { version, startedAt, cwd, defaultAttentionTimeoutMs, harnesses } = services;
   const adapters = adapterInfos.map((info) => {
     const decorated = decorateAdapterInfo(info);
     return harnesses === undefined ? decorated : harnesses.decorate(decorated);
@@ -29,7 +29,9 @@ export function buildServerInfo(adapterInfos: readonly AdapterInfo[], services: 
     contractVersion: CONTRACT_VERSION,
     startedAt,
     cwd,
-    turnTimeoutMs: defaultTurnTimeoutMs,
+    attentionTimeoutMs: defaultAttentionTimeoutMs,
+    /** Deprecated name of `attentionTimeoutMs`, kept for older clients. */
+    turnTimeoutMs: defaultAttentionTimeoutMs,
     adapters,
   };
 }

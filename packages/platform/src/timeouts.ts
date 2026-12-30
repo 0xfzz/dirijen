@@ -31,8 +31,10 @@ export const DEFAULT_RECIPE_TIMEOUTS = {
   workflow: 15_000,
 } as const;
 
-/** Default turn timeout for the web server (5 min). */
-export const DEFAULT_WEB_TURN_TIMEOUT_MS = 5 * 60 * 1000;
+/** Default attention wait bound for the web server: `0`, an ask waits for its answer. */
+export const DEFAULT_WEB_ATTENTION_TIMEOUT_MS = 0;
+/** @deprecated Use `DEFAULT_WEB_ATTENTION_TIMEOUT_MS`: it bounds attention waits, not turns. */
+export const DEFAULT_WEB_TURN_TIMEOUT_MS = 0;
 /** Default timeout for plugin `onLoad`/`onStart` boot hooks (15s). */
 export const DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS = 15_000;
 
@@ -69,6 +71,8 @@ export const TIMEOUT_POLICY = {
     recipes: DEFAULT_RECIPE_TIMEOUTS,
   },
   web: {
+    attentionTimeoutMs: DEFAULT_WEB_ATTENTION_TIMEOUT_MS,
+    /** @deprecated Use `attentionTimeoutMs`. */
     turnTimeoutMs: DEFAULT_WEB_TURN_TIMEOUT_MS,
     pluginHookTimeoutMs: DEFAULT_WEB_PLUGIN_HOOK_TIMEOUT_MS,
     auth: {

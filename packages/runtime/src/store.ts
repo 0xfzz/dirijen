@@ -15,11 +15,13 @@ import type {
   StreamItem,
 } from '@dirijen/protocol';
 import { RUNTIME_DEFAULTS } from './defaults.ts';
+import type { PromptQueueJournal } from './sessions/session/prompt-journal.ts';
 import { putAttentionInMemory } from './store/attention.ts';
 import { createCoalescedSessionWriter } from './store/coalesce.ts';
 import { closeStoreResources } from './store/lifecycle.ts';
 import { loadStoreState } from './store/load.ts';
 import { createStateLock, secureDbPermissions } from './store/lock.ts';
+import { createSqlPromptJournal } from './store/prompt-journal.ts';
 import { createEventRetention } from './store/retention.ts';
 import { decodeStreamItemRows } from './store/rows.ts';
 import { createSearchIndexer } from './store/search-index.ts';
@@ -37,6 +39,8 @@ import { collectRecallStats, runSessionSearch } from './store-search-query.ts';
 export interface Store {
   /** True for a read-only observer store: no lock, no writes, mutators no-op. */
   readonly readonly: boolean;
+  /** Durable record of prompts waiting in the queue, so a restart can report them. */
+  readonly promptJournal?: PromptQueueJournal;
   /** Keyword/regex search over the session index (empty query = most recent first). */
   search(query: SessionSearchQuery): SessionSearchHit[];
   putSession(session: Session): void;
@@ -155,6 +159,10 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
 
   const store: Store = {
     readonly: readOnly,
+    promptJournal: createSqlPromptJournal({
+      database: () => (readOnly || closed ? null : database.db),
+      warn: (msg) => ctx.log.warn({ msg }),
+    }),
 
     search(query: SessionSearchQuery): SessionSearchHit[] {
       return runSessionSearch(

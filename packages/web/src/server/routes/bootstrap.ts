@@ -9,7 +9,7 @@ import { buildServerInfo } from './server-info.ts';
 
 export const bootstrapRoutes: WireModule = {
   name: 'bootstrap',
-  register(app, { dirijen, clientState, version, startedAt, cwd, defaultTurnTimeoutMs, harnesses }) {
+  register(app, { dirijen, clientState, version, startedAt, cwd, defaultAttentionTimeoutMs, harnesses }) {
     app.get('/api/bootstrap', async (c) => {
       const [adapterInfos, coreSessions] = await Promise.all([
         dirijen.adapters.list(),
@@ -19,7 +19,7 @@ export const bootstrapRoutes: WireModule = {
         version,
         startedAt,
         cwd,
-        defaultTurnTimeoutMs,
+        defaultAttentionTimeoutMs,
         harnesses,
       });
       return c.json({
