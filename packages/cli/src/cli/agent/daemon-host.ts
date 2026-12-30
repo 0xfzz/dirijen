@@ -11,6 +11,7 @@ import {
   coordDbPath,
   createCoordService,
   createSessionSurface,
+  formatHostBudget,
   type McpBridge,
   type SessionSurface,
   startCoordHost,
@@ -86,13 +87,16 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
         ? { idleTtlMs: secondsToMilliseconds(request.idleTtlSeconds), onIdle: request.onIdle }
         : {}),
     });
+    // Only the host that won the lock may change limits.
+    if (request.runBudget !== undefined) service.budgets.setHostDefault(request.runBudget);
     // Reconcile only after winning coord-host.lock so a conflicting daemon
     // never marks a live host's active participants failed.
     await service.reconcileOnBoot();
     const closedHost = host;
+    const notices = [notice, formatHostBudget(service.budgets.hostDefault())].filter((line) => line !== null);
     return {
       descriptor: closedHost.descriptor,
-      ...(notice !== null ? { notice } : {}),
+      ...(notices.length > 0 ? { notice: notices.join('\n') } : {}),
       close: closeResources,
     };
   } catch (error) {

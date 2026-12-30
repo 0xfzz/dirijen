@@ -2,6 +2,7 @@
  * Participant service contracts and pure dispatch-envelope helpers.
  */
 import type { Dirijen } from '@dirijen/protocol';
+import type { RunBudgetGate } from '../budget/service.ts';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
 import type { CoordStore } from '../store.ts';
@@ -68,6 +69,7 @@ export interface ParticipantServiceOptions {
   readonly catalog: CatalogPort;
   readonly watch: WatchService;
   readonly parentWake?: ParentWakeService;
+  readonly budget?: RunBudgetGate;
   readonly dirijen?: Dirijen;
   readonly workspace?: WorkspacePort;
   readonly hooks?: CoordHooksPort;

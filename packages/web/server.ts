@@ -5,6 +5,7 @@ import {
   type CoordHost,
   type CoordService,
   createSessionSurface,
+  formatHostBudget,
   type McpBridge,
   type SessionSurface,
   startCoordHost,
@@ -527,9 +528,12 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       webUrl: url,
       cwd,
     });
-    // Reconcile only after winning coord-host.lock so a conflicting web host
-    // never marks a live daemon's active participants failed.
+    // Only the host that won the lock may change limits, and only then reconcile, so a
+    // conflicting web host never marks a live daemon's active participants failed.
+    if (opts.runBudget !== undefined) activeCoordService.budgets.setHostDefault(opts.runBudget);
     await coordination.finalize();
+    const budgetLine = formatHostBudget(activeCoordService.budgets.hostDefault());
+    if (budgetLine !== null) logBuffer.push({ source: 'web', level: 'info', message: budgetLine });
 
     logBuffer.push({
       source: 'web',
@@ -559,6 +563,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           `  contract ${CONTRACT_VERSION} · state ${stateDir}`,
           authLine,
           ...(tlsLine ? [tlsLine] : []),
+          ...(budgetLine !== null ? [`  ${budgetLine}`] : []),
           '',
           '  adapters are probed on demand — run `dirijen adapters` to see what is installed',
           '',

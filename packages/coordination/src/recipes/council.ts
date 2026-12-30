@@ -149,7 +149,7 @@ export async function runCouncil(ports: RecipePorts, input: CouncilInput): Promi
     const finalPeers = (await ports.participants.list({ rootId })).filter((p) => peerIdSet.has(p.id));
     return { rootId, threadId, channel, peers: finalPeers };
   } catch (error) {
-    await cleanupRecipeFailure(ports, ownedRunId, peers, 'council_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, peers, 'council_aborted', error);
     throw error;
   }
 }

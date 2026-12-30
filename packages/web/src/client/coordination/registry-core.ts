@@ -5,6 +5,7 @@
 
 import { channelSlug } from '@dirijen/web-sdk';
 import type { CoordinationEventFormatterSpec } from '@dirijen/web-sdk/client';
+import { RUN_BUDGET_FORMATTER } from '../lib/run-budget-formatter.ts';
 
 export type CoordinationTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
@@ -401,6 +402,7 @@ export const COORD_JOURNAL_FORMATTERS = [
     tone: 'neutral',
   },
   ...COORDINATOR_SEAT_FORMATTERS,
+  RUN_BUDGET_FORMATTER,
 ] as const satisfies readonly CoordinationEventFormatterCore[];
 
 export type CoordinationJournalFormatterId = (typeof COORD_JOURNAL_FORMATTERS)[number]['id'];

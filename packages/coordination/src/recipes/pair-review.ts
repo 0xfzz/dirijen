@@ -161,7 +161,7 @@ export async function runPairReview(ports: RecipePorts, input: PairReviewInput):
 
     return { coder, reviewer, rounds: roundsRun, approved, diffStat };
   } catch (error) {
-    await cleanupRecipeFailure(ports, runId, spawned, 'pair-review_aborted');
+    await cleanupRecipeFailure(ports, runId, spawned, 'pair-review_aborted', error);
     throw error;
   }
 }

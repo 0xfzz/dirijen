@@ -9,8 +9,9 @@ package overview and quick start, see [README.md](../README.md).
 |---|---|
 | [01 — Architecture & primitives](./01-architecture-and-primitives.md) | `CoordService` composition, `P1`–`P10` contracts, `participant-fsm.ts` state machine, `runs.ts`, canonical journal events, `parent-wake.ts`, and `CoordHooksPort`. |
 | [02 — Broker & security](./02-broker-and-security.md) | P4 NDJSON wire framing, host discovery (`coord-host.json`, `coord.token`, `coord.sock`), 32 built-in `MethodRegistry` methods and scopes, P5 bearer leases, monotonic attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
-| [03 — Storage, catalog & workspaces](./03-storage-and-catalog.md) | SQLite `coord_*` schema (8 tables), `CoordStore` port, WAL/migrations/pruning, P9 catalog tier registry & live enrichment, and P6 git worktree leases, the repository lock, environment provisioning and integration strategies. |
+| [03 — Storage, catalog & workspaces](./03-storage-and-catalog.md) | SQLite `coord_*` schema (10 tables), `CoordStore` port, WAL/migrations/pruning, P9 catalog tier registry & live enrichment, and P6 git worktree leases, the repository lock, environment provisioning and integration strategies. |
 | [05 — Coordinator, delivery & port](./05-coordinator-and-delivery.md) | The coordinator seat (detach/adopt), persisted message delivery with retry and boot replay, outcome policy, rewrite hooks, and the typed `CoordinationPort` for custom orchestrators. |
+| [06 — Spend budgets](./06-spend-budgets.md) | Token and cost limits per run root: who can set them, what counts, behaviour at the limit, partial reporting and restarts. |
 | [04 — Recipes & testing](./04-recipes-and-testing.md) | `RecipePorts` boundary, the 4 built-in recipes (`runCouncil`, `runWorkflow`, `runPairReview`, `runMapReduce`), tier-aware custom recipe registry (`builtin < plugin < user < workspace`), test suite & `fast-check` property invariants, and honest limitations. |
 
 ## Source module map
@@ -45,6 +46,7 @@ All public symbols are re-exported from [`src/index.ts`](../src/index.ts) (packa
 | `src/parent-wake.ts` | Wakeup digests | `createParentWake`, `buildCoordMessageWakePrompt`, `hasActiveChildren`, `ParentWakeService` |
 | `src/store.ts` | SQLite persistence | `openCoordStore`, `CoordStore`, `CoordStoreOptions`, `LeaseRecord`, `leaseClaimsFromRecord`, `parseRecord`, `DEFAULT_COORD_EVENT_RETENTION`, `DEFAULT_EVENT_PRUNE_INTERVAL` |
 | `src/store/schema-plan.ts` | Schema & migrations (internal) | `COORD_SCHEMA_TABLES`, `COORD_SCHEMA_SQL`, `COORD_SCHEMA_STEPS` |
+| `src/budget/` | Spend budgets | `UsageProfileRegistry`, `parseBudgetFlags`, `formatBudgetStatus`, `RunBudgets`, `RunBudgetStatus` |
 | `src/service.ts` | Composition root | `createCoordService`, `coordDbPath`, `ensureCoordinatorParticipant`, `CoordService`, `CoordServiceOptions` |
 | `src/recipes/types.ts` | Recipe boundary | `RecipePorts` |
 | `src/recipes/run-context.ts` | Recipe deadlines/clock | `RECIPE_DEFAULT_TIMEOUTS`, `resolveRecipeDeadline`, `RecipeDeadline`, `RecipeDeadlineInput` |

@@ -244,7 +244,7 @@ export async function runWorkflow(ports: RecipePorts, input: WorkflowInput): Pro
 
     return { rootId, outputs, stepResults, resumedSteps };
   } catch (error) {
-    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'workflow_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'workflow_aborted', error);
     throw error;
   }
 }

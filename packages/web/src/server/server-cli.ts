@@ -5,6 +5,7 @@
  * from ambient `.env` credentials; only the CLI entrypoint calls these helpers.
  */
 
+import { parseBudgetFlags } from '@dirijen/coordination';
 import type { EnvRecord } from '@dirijen/platform/config';
 import { parseIntEnv } from '@dirijen/platform/env';
 import { nodeFileSystem } from '@dirijen/platform/fs';
@@ -21,6 +22,17 @@ export interface CliHelperDeps {
 export function argValue(argv: string[], flag: string): string | undefined {
   const i = argv.indexOf(flag);
   return i >= 0 ? argv[i + 1] : undefined;
+}
+
+/**
+ * A limit flag's value in either spelling. A flag with no value reads as `''`, which
+ * fails to parse: a mistyped spend limit must not start an unlimited host.
+ */
+function limitValue(argv: string[], name: string): string | undefined {
+  const flag = `--${name}`;
+  const inline = argv.find((arg) => arg.startsWith(`${flag}=`));
+  if (inline !== undefined) return inline.slice(flag.length + 1);
+  return argv.includes(flag) ? (argValue(argv, flag) ?? '') : undefined;
 }
 
 /** Every value following a repeatable flag (e.g. `--plugin a --plugin b`). */
@@ -124,6 +136,8 @@ export function resolveCliStartOptions(
   const trustLocalCode = argv.includes('--trust-local-code');
   // Argv-only for the same reason: it removes a gate on what lands in the repository.
   const skipIntegrationHooks = argv.includes('--skip-integration-hooks');
+  // Argv-only too: nothing an agent can write may raise what it may spend.
+  const runBudget = parseBudgetFlags((name) => limitValue(argv, name));
   const pluginDirs = [...argValues(argv, '--plugin'), ...envConfig.pluginDirs];
   // Harness selection mirrors `@dirijen/cli` exactly: `--adapter` repeatable +
   // `DIRIJEN_ADAPTERS`, so one harness list works in both clients.
@@ -149,6 +163,7 @@ export function resolveCliStartOptions(
     ...(safeMode ? { safeMode: true } : {}),
     ...(trustLocalCode ? { trustLocalCode: true } : {}),
     ...(skipIntegrationHooks ? { skipIntegrationHooks: true } : {}),
+    ...(runBudget !== undefined ? { runBudget } : {}),
     ...(pluginDirs.length > 0 ? { pluginDirs: pluginDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),
     ...(adapters.length > 0 ? { adapters } : {}),
     ...(adapterDirs.length > 0 ? { adapterDirs: adapterDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),

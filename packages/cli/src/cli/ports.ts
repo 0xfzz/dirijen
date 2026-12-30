@@ -5,7 +5,12 @@
  * clock/daemon bindings once at the composition root, while tests and embedded
  * hosts supply fakes. Agent commands depend only on these narrow ports.
  */
-import type { CoordClient, CoordClientOptions, CoordHostDescriptor } from '@dirijen/coordination';
+import type {
+  CoordClient,
+  CoordClientOptions,
+  CoordHostDescriptor,
+  RunBudgetPatch,
+} from '@dirijen/coordination';
 import type { AgentAdapter } from '@dirijen/protocol';
 
 export type CliEnv = Readonly<Record<string, string | undefined>>;
@@ -35,6 +40,8 @@ export interface CoordDaemonStartRequest {
   readonly skipIntegrationHooks?: boolean;
   /** `--trust-local-code`: approve this repository's worktree config at startup. */
   readonly trustLocalCode?: boolean;
+  /** `--run-token-budget` / `--run-cost-budget`: the host default, stored once this host runs. */
+  readonly runBudget?: RunBudgetPatch;
   /** Home directory holding the approval store. */
   readonly homeDir: string;
   /** Invoked when the host's idle TTL expires (only wired when TTL > 0). */

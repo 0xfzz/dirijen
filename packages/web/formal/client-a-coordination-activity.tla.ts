@@ -557,7 +557,7 @@ const evaluate = (id: CaseId): boolean => {
     const messageById = new Map([['q1', message('q1', { body: 'Mapped body' })]]);
     const mapped = correlateActivityItems([must(events[1])], participants, [], { messageById });
     const registryChecks =
-      COORD_JOURNAL_FORMATTERS.length === 25 &&
+      COORD_JOURNAL_FORMATTERS.length === 26 &&
       COORD_JOURNAL_FORMATTERS.every((formatter) => formatter.category.length > 0) &&
       COORD_JOURNAL_FORMATTERS.some((formatter) => formatter.id === 'message.question') &&
       COORD_messageKindMetaChecks() &&

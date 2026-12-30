@@ -99,6 +99,8 @@ export interface ParentWakeOptions {
   readonly deliver?: WakeDelivery;
   /** Used to expire an undeliverable question and tell its sender. */
   readonly mailbox?: Pick<MailboxPort, 'send' | 'expire'>;
+  /** While `true` for a recipient, its mail stays owed and no turn is started for it. */
+  readonly isHeld?: (target: Participant) => boolean;
   /** Plugin hook that may reword a wake or skip it. */
   readonly hooks?: Pick<CoordHooksPort, 'beforeWake'>;
   readonly wakeDebounceMs?: number;
@@ -527,6 +529,8 @@ export function createParentWake(opts: ParentWakeOptions): DurableWakeService {
 
   const runFlush = async (targetId: ParticipantId): Promise<void> => {
     const target = store.getParticipant(targetId);
+    // Before taking anything from the buffer, so a held wake loses nothing.
+    if (target !== null && opts.isHeld?.(target) === true) return;
     const merged = gatherItems(targetId, target);
     if (target === null) return failAll(merged, 'recipient is gone');
     const active = keepActive(targetId, merged);

@@ -3,6 +3,7 @@
  */
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
+import type { RunBudgetGate } from '../budget/service.ts';
 import { buildAgentEnv as buildAgentEnvContract, leaseLaunchEnv } from '../env-contract.ts';
 import { newParticipantId } from '../ids.ts';
 import type { JournalService } from '../journal.ts';
@@ -46,6 +47,7 @@ export interface ParticipantOperationDeps {
   readonly authority: AuthorityPort;
   readonly watch: WatchService;
   readonly parentWake?: ParentWakeService;
+  readonly budget?: RunBudgetGate;
   readonly hooks?: CoordHooksPort;
   readonly dirijen?: Dirijen;
   readonly stateDir?: string;
@@ -65,6 +67,7 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     authority,
     watch,
     parentWake,
+    budget,
     hooks,
     dirijen,
     stateDir,
@@ -151,7 +154,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     }
   };
 
-  const ensureRootCoordinator = (cwd: string, explicitRootId?: ParticipantId): Participant => {
+  const ensureRootCoordinator = (
+    cwd: string,
+    explicitRootId?: ParticipantId,
+    payerId?: ParticipantId,
+  ): Participant => {
     if (explicitRootId !== undefined) {
       const existing = store.getParticipant(explicitRootId);
       if (existing !== null) return existing;
@@ -160,12 +167,9 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     if (byCwd !== null) return byCwd;
 
     const ts = now();
-    return createRootCoordinator(store, {
-      id: explicitRootId ?? newParticipantId(),
-      cwd,
-      createdAt: ts,
-      run: {},
-    }).participant;
+    const id = explicitRootId ?? newParticipantId();
+    if (payerId !== undefined) budget?.billTo(id, payerId);
+    return createRootCoordinator(store, { id, cwd, createdAt: ts, run: {} }).participant;
   };
 
   const assertWithinRunBudgets = (
@@ -173,6 +177,7 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     caps: CoordCaps | undefined,
     additionalTurns: number,
   ): void => {
+    budget?.assertOpen(rootId);
     const run = store.getRun(rootId);
     if (run !== null) {
       if (run.state !== 'active') {
@@ -278,7 +283,8 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
       }
 
       let activeCount = allInRoot.filter((p) => isActiveWorkerSlot(p)).length;
-      for (const candidate of allInRoot) {
+      // At the spend limit queued work stays queued; raising the limit promotes it.
+      for (const candidate of budget?.isExhausted(rootId) === true ? [] : allInRoot) {
         if (candidate.state !== 'queued') continue;
         const deps = candidate.dependsOn ?? [];
         const allDepsMet = deps.every((depId) => {

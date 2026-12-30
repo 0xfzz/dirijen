@@ -1,7 +1,7 @@
 /**
  * `dirijen agent run` command.
  */
-import type { CoordRun } from '@dirijen/coordination';
+import { type CoordRun, formatBudgetStatus, type RunBudgetStatus } from '@dirijen/coordination';
 import { parseCount, printJson } from '../../parsing.ts';
 import type { AgentCommand } from '../helpers.ts';
 import { clientFor, parseJsonObjectFlag } from '../helpers.ts';
@@ -25,10 +25,15 @@ export const run: AgentCommand = async (ctx) => {
   }
   if (sub === 'get') {
     const id = ctx.args.positional(2) ?? ctx.args.flag('root');
-    const run = await client.call<CoordRun | null>('runs.get', id !== undefined ? { id } : {});
+    const run = await client.call<(CoordRun & { budget?: RunBudgetStatus }) | null>(
+      'runs.get',
+      id !== undefined ? { id } : {},
+    );
     if (ctx.args.has('json')) return printJson(ctx, run);
     if (!run) return ctx.out('run not found');
-    return ctx.out(`${run.id} state=${run.state} cwd=${run.cwd}${run.kind ? ` kind=${run.kind}` : ''}`);
+    ctx.out(`${run.id} state=${run.state} cwd=${run.cwd}${run.kind ? ` kind=${run.kind}` : ''}`);
+    for (const line of run.budget ? formatBudgetStatus(run.budget) : []) ctx.out(line);
+    return;
   }
   if (sub === 'close') {
     const id = ctx.args.positional(2) ?? ctx.args.flag('root');

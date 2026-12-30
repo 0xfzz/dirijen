@@ -4,6 +4,7 @@
  * Kept in a leaf module so CLI/config/boot helpers can share them without
  * importing the composition root (`server.ts`).
  */
+import type { RunBudgetPatch } from '@dirijen/coordination';
 import type { AdapterSpec } from '@dirijen/exec';
 import type { FileSystem } from '@dirijen/platform/fs';
 import type { Dirijen } from '@dirijen/protocol';
@@ -90,6 +91,8 @@ export interface StartOptions {
   trustLocalCode?: boolean;
   /** `--skip-integration-hooks`: integrate participant work without running git hooks. */
   skipIntegrationHooks?: boolean;
+  /** `--run-token-budget` / `--run-cost-budget`: spend limit for each run, kept until changed. */
+  runBudget?: RunBudgetPatch;
   /** Replace the approval gate (embedders that vet their own plugin/adapter sources). */
   codeTrust?: CodeTrust;
   /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */

@@ -176,6 +176,14 @@ export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
     ],
     tableConstraints: ['PRIMARY KEY (root_id, key)'],
   },
+  {
+    name: 'coord_budgets',
+    columns: [col('root_id', 'TEXT PRIMARY KEY'), col('data_json', 'TEXT NOT NULL')],
+  },
+  {
+    name: 'coord_usage_cursors',
+    columns: [col('session_id', 'TEXT PRIMARY KEY'), col('data_json', 'TEXT NOT NULL')],
+  },
 ];
 
 export const COORD_SCHEMA_INDEXES: readonly CoordIndexSpec[] = [

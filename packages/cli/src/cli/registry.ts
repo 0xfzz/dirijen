@@ -9,6 +9,7 @@
  *
  * No host/OS imports: formal DIRECT models and parser tests import this module.
  */
+import { DAEMON_OPTIONS } from './agent/daemon-options.ts';
 import { VIEW_KINDS } from './parsing.ts';
 
 export interface OptionSpec {
@@ -197,12 +198,6 @@ const KEEP_WORKTREE_OPTION = flag('keep-worktree', 'keep worktree after integrat
 const STAT_OPTION = flag('stat', 'show diff stat only');
 const CASCADE_OPTION = flag('cascade', 'cancel descendants');
 const REASON_OPTION = text('reason', '<text>', 'cancellation reason');
-const IDLE_TTL_OPTION = text('idle-ttl', '<s>', 'daemon idle TTL in seconds');
-const STATUS_OPTION = flag('status', 'show daemon status');
-const STOP_OPTION = flag('stop', 'stop a running daemon');
-const SKIP_HOOKS_OPTION = flag('skip-integration-hooks', 'integrate participant work without git hooks');
-const TRUST_CODE_OPTION = flag('trust-local-code', "approve this repository's worktree config");
-
 /** Merge option groups, keeping first occurrence of each name. */
 export function mergeOptions(...groups: readonly (readonly OptionSpec[])[]): readonly OptionSpec[] {
   const byName = new Map<string, OptionSpec>();
@@ -435,7 +430,7 @@ export const AGENT_COMMAND_SPECS = [
     'daemon',
     'agent daemon',
     'run, inspect, or stop the coordination daemon',
-    [STATUS_OPTION, STOP_OPTION, IDLE_TTL_OPTION, SKIP_HOOKS_OPTION, TRUST_CODE_OPTION],
+    DAEMON_OPTIONS,
     {},
     { needsAdapters: true },
   ),

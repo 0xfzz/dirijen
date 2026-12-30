@@ -112,7 +112,7 @@ export async function runMapReduce(ports: RecipePorts, input: MapReduceInput): P
       cursor = res.headSeq;
     }
   } catch (error) {
-    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'map-reduce_aborted');
+    await cleanupRecipeFailure(ports, ownedRunId, spawned, 'map-reduce_aborted', error);
     throw error;
   }
 }

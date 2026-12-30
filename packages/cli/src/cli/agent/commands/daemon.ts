@@ -2,9 +2,11 @@
  * `dirijen agent daemon` command.
  */
 import {
+  AGENT_ENV_KEYS,
   CoordHostConflictError,
   type CoordHostDescriptor,
   DEFAULT_PING_TIMEOUT_MS,
+  parseBudgetFlags,
 } from '@dirijen/coordination';
 import { resolveCliConfig } from '../../config.ts';
 import { printJson } from '../../parsing.ts';
@@ -50,6 +52,10 @@ export const daemon: AgentCommand = async (ctx) => {
     return ctx.out(`stopped ${descriptor.pid}`);
   }
 
+  const runBudget = parseBudgetFlags((flag) => ctx.args.flag(flag));
+  if (runBudget !== undefined && ctx.env[AGENT_ENV_KEYS.id] !== undefined) {
+    throw new Error('run budgets are set by a person, not from an agent session');
+  }
   const idleTtlSeconds = config.daemon.idleTtlSeconds;
   const explicitSpecifiers = config.adapters;
   let adapters = dedupeAdapters(ctx.wrappers?.adapters ?? []);
@@ -95,6 +101,7 @@ export const daemon: AgentCommand = async (ctx) => {
       homeDir: ctx.homeDir,
       ...(ctx.args.has('skip-integration-hooks') ? { skipIntegrationHooks: true } : {}),
       ...(ctx.args.has('trust-local-code') ? { trustLocalCode: true } : {}),
+      ...(runBudget !== undefined ? { runBudget } : {}),
       onIdle: triggerShutdown,
     });
     if (host.notice !== undefined) ctx.stderr(`dirijen: ${host.notice}\n`);
@@ -106,6 +113,11 @@ export const daemon: AgentCommand = async (ctx) => {
     await Promise.race([shutdown, ctx.waitForShutdownSignal()]);
   } catch (error) {
     if (error instanceof CoordHostConflictError && error.action === 'reuse_existing_host') {
+      if (runBudget !== undefined) {
+        throw new Error(
+          'run budget not applied: a coordination host is already running. Stop it first, or restart the web server with the flag.',
+        );
+      }
       const existing = error.owner ?? ctx.coordHost.readDescriptor(stateDir);
       if (ctx.args.has('json')) {
         printJson(ctx, existing);
