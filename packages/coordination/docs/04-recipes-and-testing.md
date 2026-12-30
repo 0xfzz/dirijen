@@ -123,12 +123,15 @@ and `seed`.
 | `test/settlement-pipeline.test.ts` | Unified cancel/fail/timeout/report-failure settlement pipeline (asks, events, hooks, cascade, slot release, boot reconciliation) |
 | `test/store-hardening.test.ts` | Fresh-vs-migrated schema parity, typed corrupt-state decoding, and shared validation/param parsing |
 | `test/workspace.test.ts` | P6 worktree creation, dirty propagation, stacking, readonly, dry-run, merge/patch/cherry-pick/discard |
+| `test/integration-identity.test.ts` | Identity, trailer, hooks, signing, refusal without half-applied state |
+| `test/provisioning*.test.ts` | Approval gate, config validation, contained copies, ports, setup, `includeDirty` |
+| `test/repo-lock*.test.ts` | Lock protocol under random interleavings and crashes, and against real processes |
 
 ## Honest limitations
 
 - **In-memory waiter notifications:** `journal.wait` and `journal.subscribe` wake from in-process `append()` calls; the single-writer P4 broker design assumes one process owns writes to a given `dirijen.db`.
 - **Event retention window:** `coord_events` prunes old rows past `retainEvents` (default `10_000`) every `1_000` writes. Long-lived durable workflow outputs belong in P10 `coord_state`, not solely in journal history.
-- **Process-local locks:** Workspace integration locks (`withRootLock`) and catalog file locks (`withFileLock`) serialize within one host process.
+- **Lock scope:** Worktree mutations hold `<gitCommonDir>/dirijen.lock` across processes; catalog file locks (`withFileLock`) serialize within one host process.
 - **Best-effort OS permissions:** `chmod 0600` / `0700` on SQLite files, discovery files, and unix sockets are best-effort on platforms where POSIX modes are no-ops.
 - **Optional git dependency for P6:** Isolated and readonly worktrees require `git` and at least one commit (`HEAD`); non-git directories or empty repos must use `workspaceMode: 'shared'`.
 - **Timeout pause granularity:** Turn timeouts pause while blocked on escalated attention requests and resume with remaining time, but are not persisted across host restarts (`reconcileOnBoot` fails orphaned non-root running/blocked workers with `host_restarted`).

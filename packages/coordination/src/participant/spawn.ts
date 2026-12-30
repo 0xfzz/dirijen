@@ -1,6 +1,6 @@
 import { errorMessage } from '@dirijen/protocol';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
-import { buildAgentEnv, sanitizeChildEnv } from '../env-contract.ts';
+import { buildAgentEnv, leaseLaunchEnv, sanitizeChildEnv } from '../env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
 import { isActiveWorkerSlot, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
 import type { CoordCaps, LeaseClaims, Participant, SpawnParticipantInput, WorkspaceLease } from '../types.ts';
@@ -260,7 +260,8 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
         ...(resolvedEndpoint !== undefined ? { endpoint: resolvedEndpoint } : {}),
         ...(stateDir !== undefined ? { stateDir } : {}),
       });
-      const childEnv = sanitizeChildEnv(env, baseEnv, input.env);
+      // Passed as agent env so a caller-supplied PORT cannot collide with another lease.
+      const childEnv = sanitizeChildEnv(env, { ...baseEnv, ...leaseLaunchEnv(workspaceLease) }, input.env);
 
       if (dirijen) {
         const session = await dirijen.sessions.create({

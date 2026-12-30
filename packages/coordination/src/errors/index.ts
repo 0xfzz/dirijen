@@ -8,6 +8,25 @@ import { errorMessage } from '@dirijen/protocol';
 import { Data } from 'effect';
 import { CoordError } from '../types.ts';
 
+export type CommitRejectionReason =
+  | 'identity_missing'
+  | 'signing_failed'
+  | 'hook_failed'
+  | 'hooks_modified'
+  | 'commit_failed'
+  | 'rollback_failed';
+
+/** A commit the host would not or could not make; the checkout is left as it was. */
+export class CommitRejectedError extends CoordError {
+  readonly reason: CommitRejectionReason;
+
+  constructor(reason: CommitRejectionReason, message: string, hint?: string) {
+    super('COMMIT_REJECTED', message, hint);
+    this.name = 'CommitRejectedError';
+    this.reason = reason;
+  }
+}
+
 export class GitSpawnError extends Data.TaggedError('GitSpawnError')<{
   readonly command: string;
   readonly cause: unknown;

@@ -73,7 +73,8 @@ bun server.ts --no-auth
 | `--no-auth` | `DIRIJEN_WEB_NO_AUTH` | `false` | Explicitly disable auth on loopback only (boolean env value) |
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Respect `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` behind an HTTPS reverse proxy |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the bundled `builtin` plugin tier |
-| `--trust-local-code` | — (flag only) | `false` | Approve local (non-bundled, non-`~/.dirijen`) plugins and adapters at their current contents; [details](docs/03-security-and-ops.md) |
+| `--trust-local-code` | — (flag only) | `false` | Approve local (non-bundled, non-`~/.dirijen`) plugins and adapters, and this repository's `.dirijen/worktree.json`, at their current contents; [details](docs/03-security-and-ops.md) |
+| `--skip-integration-hooks` | — (flag only) | `false` | Integrate participant work without running git hooks; [details](docs/03-security-and-ops.md) |
 | — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global Dirijen config/state directory holding `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, auth and plugin state). Relative flag/env paths resolve against `cwd`. Working-directory artifacts (attachments, worktrees, workspace plugins/adapters/catalog) live under `<cwd>/.ansambel`. |
 | `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `DEFAULT_WEB_TURN_TIMEOUT_MS` (5 min) | Turn stall timeout in ms (duration suffixes accepted in env) |

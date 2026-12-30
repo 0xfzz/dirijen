@@ -92,8 +92,12 @@ export const daemon: AgentCommand = async (ctx) => {
       idleTtlSeconds,
       adapters,
       cwd: ctx.cwd,
+      homeDir: ctx.homeDir,
+      ...(ctx.args.has('skip-integration-hooks') ? { skipIntegrationHooks: true } : {}),
+      ...(ctx.args.has('trust-local-code') ? { trustLocalCode: true } : {}),
       onIdle: triggerShutdown,
     });
+    if (host.notice !== undefined) ctx.stderr(`dirijen: ${host.notice}\n`);
     if (ctx.args.has('json')) {
       printJson(ctx, host.descriptor);
     } else {

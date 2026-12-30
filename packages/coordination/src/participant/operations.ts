@@ -3,7 +3,7 @@
  */
 import type { Dirijen } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { buildAgentEnv as buildAgentEnvContract } from '../env-contract.ts';
+import { buildAgentEnv as buildAgentEnvContract, leaseLaunchEnv } from '../env-contract.ts';
 import { newParticipantId } from '../ids.ts';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
@@ -106,14 +106,17 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     }
   };
 
-  const buildAgentEnv = (participant: Participant, token: string): Record<string, string> => {
+  const buildAgentEnv = (participant: Participant, token?: string): Record<string, string> => {
     const endpoint = getEndpoint();
-    return buildAgentEnvContract({
-      participant,
-      token,
-      ...(endpoint !== undefined && endpoint !== '' ? { endpoint } : {}),
-      ...(stateDir !== undefined && stateDir !== '' ? { stateDir } : {}),
-    });
+    return {
+      ...leaseLaunchEnv(participant.workspace),
+      ...buildAgentEnvContract({
+        participant,
+        ...(token !== undefined ? { token } : {}),
+        ...(endpoint !== undefined && endpoint !== '' ? { endpoint } : {}),
+        ...(stateDir !== undefined && stateDir !== '' ? { stateDir } : {}),
+      }),
+    };
   };
 
   /**
@@ -372,14 +375,7 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
     // Note: if host restarted, `launchOverrides` is synchronous, so pre-warming
     // or lazily issuing on attach/boot is preferred; return non-secret env
     // if no token is cached yet (token re-issuance happens in async boot).
-    const endpoint = getEndpoint();
-    return {
-      env: buildAgentEnvContract({
-        participant,
-        ...(endpoint !== undefined && endpoint !== '' ? { endpoint } : {}),
-        ...(stateDir !== undefined && stateDir !== '' ? { stateDir } : {}),
-      }),
-    };
+    return { env: buildAgentEnv(participant) };
   };
 
   const ensureSessionTokenCached = async (participant: Participant): Promise<void> => {

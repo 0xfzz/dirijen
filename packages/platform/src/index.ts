@@ -9,6 +9,12 @@
 
 export type { FetchInit, FetchLike, FetchResponse } from '@dirijen/protocol';
 export { withSyncedPwd } from '@dirijen/protocol';
+export {
+  type ApprovalPins,
+  CODE_TRUST_FILE,
+  createApprovalPins,
+  type PinVerdict,
+} from './approval-pins.ts';
 export * from './async-context.ts';
 export {
   APP_VERSION,
@@ -27,6 +33,16 @@ export {
   STATE_DIR_NAME,
   WORKSPACE_DIR_NAME,
 } from './config.ts';
+export {
+  type ContainedCopy,
+  type CopyOutcome,
+  type CopyRefusal,
+  copyContainedFile,
+  DEFAULT_CONTAINED_FILE_MAX_BYTES,
+  isSafeRelativePath,
+  readContainedFile,
+  resolveFrom,
+} from './contained-files.ts';
 export { createFs } from './ctx/fs.ts';
 export { createCtx, platformFetch } from './ctx.ts';
 export {
@@ -129,6 +145,7 @@ export {
   shutdownSignals,
 } from './process-ledger.ts';
 export { randomHex, randomId, randomToken } from './random.ts';
+export { runShellCommand, type ShellCommandOptions, type ShellCommandResult } from './shell-command.ts';
 export { sleep } from './sleep.ts';
 export type {
   SqlDatabase,

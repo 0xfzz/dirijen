@@ -14,7 +14,7 @@
  * DROP/TRUNCATE/DELETE is emitted except the intentional duplicate-session
  * cleanup UPDATE that only nulls older `session_id` values; every canonical
  * table/column/index spec is represented once, additive migration columns
- * derive from `COORD_SCHEMA_TABLES` with non-empty `TEXT` definitions, never
+ * derive from `COORD_SCHEMA_TABLES` with non-empty definitions, never
  * appear in the base DDL, and run after the base schema; the dedupe update
  * runs after the new `idempotency_key` column exists and before the unique
  * `session_id` index; all unique indexes are partial (`WHERE ... IS NOT
@@ -126,6 +126,8 @@ const expectedColumns: readonly (readonly [string, string, string])[] = [
   ['coord_messages', 'next_attempt_at', 'INTEGER'],
   ['coord_messages', 'delivered_at', 'INTEGER'],
   ['coord_workspaces', 'seeded_skill_path', 'TEXT'],
+  ['coord_workspaces', 'port', 'INTEGER'],
+  ['coord_workspaces', 'provisioned_json', 'TEXT'],
 ];
 
 const columnsAreAdditiveAndComplete = () => {

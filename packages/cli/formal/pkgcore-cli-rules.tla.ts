@@ -690,11 +690,12 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (inferTransport('C:\\pipe') !== 'pipe') return false;
 
     const codes = Object.keys(COORD_EXIT_CODE);
-    if (codes.length !== 16) return false;
+    if (codes.length !== 17) return false;
     if (exitCodeFor({ code: 'INVALID_STATE' }) !== 2) return false;
     if (exitCodeFor({ code: 'UNAUTHORISED' }) !== 4) return false;
     if (exitCodeFor({ code: 'LEASE_REVOKED' }) !== 4) return false;
     if (exitCodeFor({ code: 'WORKTREE_CONFLICT' }) !== 5) return false;
+    if (exitCodeFor({ code: 'COMMIT_REJECTED' }) !== 5) return false;
     if (exitCodeFor({ code: 'TARGET_IN_OTHER_RUN' }) !== 5) return false;
     if (exitCodeFor({ code: 'WORKTREE_UNAVAILABLE' }) !== 2) return false;
 

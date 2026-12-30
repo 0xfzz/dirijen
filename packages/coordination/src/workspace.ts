@@ -2,228 +2,53 @@
  * P6 — Workspace Lease.
  *
  * Optional isolated git worktree per participant with path-containment guards,
- * dirty-parent propagation, base-relative diffs (committed + uncommitted),
- * serialized integration (`merge | patch | cherry-pick | discard`), and
- * automatic cleanup on clean landing.
+ * environment provisioning, dirty-parent propagation, base-relative diffs
+ * (committed + uncommitted), serialized integration (`merge | patch |
+ * cherry-pick | discard`), and automatic cleanup on clean landing. Worktree
+ * mutations hold the repository lock, so other hosts cannot interleave.
  */
 
-import { randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  type ApprovalPins,
   createCliGitRunner,
-  DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES,
-  DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS,
   type GitRunner,
+  sleep as platformSleep,
 } from '@dirijen/platform';
-import { WORKSPACE_DIR_NAME } from '@dirijen/platform/config';
-import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
-import { Cause, Effect, Exit, Option } from 'effect';
-import {
-  GitOutputExceededError,
-  type GitRunFailure,
-  GitSpawnError,
-  GitTimeoutError,
-  gitFailureToCoordError,
-} from './errors.ts';
+import { sanitizeChildEnv } from './env-contract.ts';
 import { newWorkspaceId } from './ids.ts';
 import { type CoordinationFsPort, defaultCoordinationFs } from './io-ports.ts';
 import type { JournalService } from './journal.ts';
-import { createKeyedMutex } from './lock/keyed-mutex.ts';
+import { createRepositoryLock, lockFilesFrom, type RepositoryLock } from './lock/repository-lock.ts';
 import type { CoordStore } from './store.ts';
 import { CoordError, type WorkspaceLease, type WorkspacePort } from './types.ts';
 import { sanitizeSlug } from './validation.ts';
+import { identityConfigArgs } from './workspace/commit.ts';
+import { resolveWorkspaceConfig, type WorkspaceConfigOptions } from './workspace/config.ts';
+import { createWorkspaceGit, type WorkspaceGit } from './workspace/git.ts';
+import { assertNoMidOperation, type IntegrationDeps, integrateBranch } from './workspace/integration.ts';
+import { pinWorktreeConfig } from './workspace/provision/approval.ts';
+import { createProvisioner, type SetupOutcome } from './workspace/provision/provisioner.ts';
+import type { SetupRunner } from './workspace/provision/setup.ts';
+import { heldBackPaths, listUntracked, snapshotWorktree } from './workspace/snapshot.ts';
 
+export * from './workspace/config.ts';
+export { type GitRunResult, runGitEffect } from './workspace/git.ts';
+export { WORKTREE_CONFIG_PATH } from './workspace/provision/worktree-config.ts';
 export type { GitRunner };
 
-export interface GitRunResult {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
-}
-
-export interface WorkspaceGitIdentity {
-  readonly name?: string;
-  readonly email?: string;
-  readonly gpgSign?: boolean;
-}
-
-export interface WorkspaceConfig {
-  /** Directory (relative to repo root) holding coordination worktrees/staging and excluded from git status. */
-  readonly metadataDir: string;
-  readonly worktreeSubdir: string;
-  readonly stagingSubdir: string;
-  /** Branch prefix for isolated participant worktrees. */
-  readonly branchPrefix: string;
-  /** Branch/label prefix for readonly inspection worktrees. */
-  readonly readonlyBranchPrefix: string;
-  /** Repo-relative seeded skill path copied into new worktrees, or null to disable seeding (default). */
-  readonly seededSkillRel: string | null;
-  readonly gitTimeoutMs: number;
-  readonly gitMaxOutputBytes: number;
-  /** Collision-suffix search ceiling for worktree slugs and participant names. */
-  readonly maxSlugAttempts: number;
-  readonly gitIdentity: WorkspaceGitIdentity;
-}
-
-export const COORD_BRANCH_PREFIX = 'dirijen/coord';
-export const COORD_READONLY_BRANCH_PREFIX = 'dirijen/readonly';
-export const DEFAULT_SEEDED_SKILL_REL: string | null = null;
-export const DEFAULT_WORKSPACE_SLUG_ATTEMPTS = 1000;
-export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = Object.freeze({
-  metadataDir: WORKSPACE_DIR_NAME,
-  worktreeSubdir: 'worktrees',
-  stagingSubdir: 'staging',
-  branchPrefix: COORD_BRANCH_PREFIX,
-  readonlyBranchPrefix: COORD_READONLY_BRANCH_PREFIX,
-  seededSkillRel: DEFAULT_SEEDED_SKILL_REL,
-  gitTimeoutMs: DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS,
-  gitMaxOutputBytes: DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES,
-  maxSlugAttempts: DEFAULT_WORKSPACE_SLUG_ATTEMPTS,
-  gitIdentity: Object.freeze({
-    name: 'Dirijen Coordinator',
-    email: 'coord@example.com',
-    gpgSign: false,
-  }),
-});
-
-export interface WorkspaceServiceOptions {
+export interface WorkspaceServiceOptions extends WorkspaceConfigOptions {
   readonly store: CoordStore;
   readonly journal: JournalService;
   readonly git?: GitRunner;
   readonly fs?: CoordinationFsPort;
   readonly now?: () => number;
-  /** Complete or partial workspace layout/timeout configuration. */
-  readonly config?: Partial<WorkspaceConfig>;
-  /** Convenience overrides (take precedence over `config`). */
-  readonly metadataDir?: string;
-  readonly worktreeSubdir?: string;
-  readonly stagingSubdir?: string;
-  readonly branchPrefix?: string;
-  readonly readonlyBranchPrefix?: string;
-  readonly seededSkillRel?: string | null;
-  readonly gitTimeoutMs?: number;
-  readonly gitMaxOutputBytes?: number;
-  readonly maxSlugAttempts?: number;
-  readonly gitIdentity?: WorkspaceGitIdentity;
-}
-
-export function resolveWorkspaceConfig(
-  opts: Pick<
-    WorkspaceServiceOptions,
-    | 'config'
-    | 'metadataDir'
-    | 'worktreeSubdir'
-    | 'stagingSubdir'
-    | 'branchPrefix'
-    | 'readonlyBranchPrefix'
-    | 'seededSkillRel'
-    | 'gitTimeoutMs'
-    | 'gitMaxOutputBytes'
-    | 'maxSlugAttempts'
-    | 'gitIdentity'
-  > = {},
-): WorkspaceConfig {
-  const base = { ...DEFAULT_WORKSPACE_CONFIG, ...(opts.config ?? {}) };
-  const identity = { ...DEFAULT_WORKSPACE_CONFIG.gitIdentity, ...(opts.gitIdentity ?? {}) };
-  const merged: WorkspaceConfig = {
-    metadataDir: opts.metadataDir ?? base.metadataDir,
-    worktreeSubdir: opts.worktreeSubdir ?? base.worktreeSubdir,
-    stagingSubdir: opts.stagingSubdir ?? base.stagingSubdir,
-    branchPrefix: opts.branchPrefix ?? base.branchPrefix,
-    readonlyBranchPrefix: opts.readonlyBranchPrefix ?? base.readonlyBranchPrefix,
-    seededSkillRel: opts.seededSkillRel !== undefined ? opts.seededSkillRel : base.seededSkillRel,
-    gitTimeoutMs: resolveTimeoutMs(
-      opts.gitTimeoutMs ?? base.gitTimeoutMs,
-      DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS,
-    ),
-    gitMaxOutputBytes: Math.max(1, Math.floor(opts.gitMaxOutputBytes ?? base.gitMaxOutputBytes)),
-    maxSlugAttempts: Math.max(1, Math.floor(opts.maxSlugAttempts ?? base.maxSlugAttempts)),
-    gitIdentity: identity,
-  };
-  return merged;
-}
-
-function gitIdentityArgs(identity: WorkspaceGitIdentity): readonly string[] {
-  const args: string[] = [];
-  if (identity.name !== undefined) args.push('-c', `user.name=${identity.name}`);
-  if (identity.email !== undefined) args.push('-c', `user.email=${identity.email}`);
-  if (identity.gpgSign !== undefined) {
-    args.push('-c', `commit.gpgsign=${identity.gpgSign ? 'true' : 'false'}`);
-  }
-  return args;
-}
-
-/**
- * Run one git command as a scoped Effect over the shared platform runner.
- *
- * The platform runner owns child lifecycle, timeout termination, and output
- * bounds; this adapter maps its failure codes back onto coordination's typed
- * Effect failures.
- */
-function runGitEffectWithRunner(
-  runner: GitRunner,
-  defaults: { readonly timeoutMs: number; readonly maxOutputBytes: number },
-  cwd: string,
-  args: readonly string[],
-  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
-): Effect.Effect<GitRunResult, GitRunFailure> {
-  const command = args[0] ?? '';
-  const timeoutMs = resolveTimeoutMs(opts?.timeoutMs, defaults.timeoutMs);
-  const limitBytes = opts?.maxOutputBytes ?? defaults.maxOutputBytes;
-  return Effect.tryPromise({
-    try: async () => {
-      const result = await runner.exec(cwd, args, {
-        timeoutMs,
-        maxBytes: limitBytes,
-        ...(opts?.input !== undefined ? { input: opts.input } : {}),
-      });
-      if (result.ok) {
-        return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
-      }
-      if (result.code === 'timeout') throw new GitTimeoutError({ command, timeoutMs });
-      if (result.code === 'cap') throw new GitOutputExceededError({ limitBytes });
-      throw new GitSpawnError({ command, cause: new Error(result.message) });
-    },
-    catch: (error) =>
-      error instanceof GitTimeoutError ||
-      error instanceof GitOutputExceededError ||
-      error instanceof GitSpawnError
-        ? error
-        : new GitSpawnError({ command, cause: error }),
-  });
-}
-
-const PLATFORM_GIT_DEFAULTS = {
-  timeoutMs: DEFAULT_COORDINATION_WORKSPACE_GIT_TIMEOUT_MS,
-  maxOutputBytes: DEFAULT_COORDINATION_WORKSPACE_GIT_MAX_BYTES,
-} as const;
-
-const DEFAULT_GIT_RUNNER: GitRunner = createCliGitRunner({
-  timeoutMs: PLATFORM_GIT_DEFAULTS.timeoutMs,
-  maxBytes: PLATFORM_GIT_DEFAULTS.maxOutputBytes,
-});
-
-/** Run one git command through the shared platform port as a typed Effect. */
-export function runGitEffect(
-  cwd: string,
-  args: readonly string[],
-  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
-): Effect.Effect<GitRunResult, GitRunFailure> {
-  return runGitEffectWithRunner(DEFAULT_GIT_RUNNER, PLATFORM_GIT_DEFAULTS, cwd, args, opts);
-}
-
-async function gitExec(
-  runner: GitRunner,
-  defaults: { readonly timeoutMs: number; readonly maxOutputBytes: number },
-  cwd: string,
-  args: readonly string[],
-  opts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
-): Promise<GitRunResult> {
-  const exit = await Effect.runPromiseExit(runGitEffectWithRunner(runner, defaults, cwd, args, opts));
-  if (Exit.isSuccess(exit)) return exit.value;
-  const expected = Cause.findErrorOption(exit.cause);
-  if (Option.isSome(expected)) throw gitFailureToCoordError(expected.value);
-  throw Cause.squash(exit.cause);
+  /** Operator approvals for `.dirijen/worktree.json`; without them no config is honoured. */
+  readonly approvals?: ApprovalPins;
+  /** Host environment for git and setup commands; Dirijen secrets are stripped. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly lock?: RepositoryLock;
+  readonly runSetupCommand?: SetupRunner;
 }
 
 function ensureInside(parent: string, child: string): void {
@@ -234,13 +59,12 @@ function ensureInside(parent: string, child: string): void {
 }
 
 async function ensureDirijenExcluded(
-  git: GitRunner,
-  defaults: { readonly timeoutMs: number; readonly maxOutputBytes: number },
+  git: WorkspaceGit,
   fs: CoordinationFsPort,
   repoRoot: string,
   metadataDir: string,
 ): Promise<void> {
-  const commonRes = await gitExec(git, defaults, repoRoot, ['rev-parse', '--git-common-dir']);
+  const commonRes = await git(repoRoot, ['rev-parse', '--git-common-dir']);
   if (commonRes.exitCode !== 0) return;
   const rawCommon = commonRes.stdout.trim();
   const commonDir = isAbsolute(rawCommon) ? rawCommon : resolve(repoRoot, rawCommon);
@@ -254,95 +78,191 @@ async function ensureDirijenExcluded(
   }
 }
 
+function workspaceRunner(opts: WorkspaceServiceOptions, timeoutMs: number, maxBytes: number): GitRunner {
+  return (
+    opts.git ??
+    createCliGitRunner({
+      timeoutMs,
+      maxBytes,
+      // Commit hooks run under this environment; they must not see host secrets.
+      env: () => sanitizeChildEnv(opts.env ?? process.env, {}),
+    })
+  );
+}
+
+/**
+ * Operator action behind `--trust-local-code`: pin the worktree config of `cwd`'s
+ * repository. Returns what was allowed, to be shown to that operator.
+ */
+export async function approveWorktreeConfig(
+  cwd: string,
+  approvals: ApprovalPins,
+  git?: GitRunner,
+): Promise<string | null> {
+  const config = resolveWorkspaceConfig();
+  const runner = git ?? createCliGitRunner({ timeoutMs: config.gitTimeoutMs });
+  const defaults = { timeoutMs: config.gitTimeoutMs, maxOutputBytes: config.gitMaxOutputBytes };
+  const approved = await pinWorktreeConfig(createWorkspaceGit(runner, defaults), cwd, approvals);
+  if (approved === null) return null;
+  const { setup, copy, port } = approved.config;
+  return `approved worktree config of ${approved.checkout}: setup ${JSON.stringify(setup)}, copy ${JSON.stringify(copy)}, port ${port?.base ?? 'none'}`;
+}
+
 export function createWorkspaceService(opts: WorkspaceServiceOptions): WorkspacePort {
   const { store, journal } = opts;
   const config = resolveWorkspaceConfig(opts);
-  const git =
-    opts.git ??
-    createCliGitRunner({
-      timeoutMs: config.gitTimeoutMs,
-      maxBytes: config.gitMaxOutputBytes,
-    });
-  const gitDefaults = {
+  const runner = workspaceRunner(opts, config.gitTimeoutMs, config.gitMaxOutputBytes);
+  const runGit = createWorkspaceGit(runner, {
     timeoutMs: config.gitTimeoutMs,
     maxOutputBytes: config.gitMaxOutputBytes,
-  };
-  const identityArgs = gitIdentityArgs(config.gitIdentity);
-  const metadataPrefix = `${config.metadataDir}/`;
+  });
+  const configArgs = identityConfigArgs(config.gitIdentity);
   const readonlyBranchPrefix = `${config.readonlyBranchPrefix}/`;
   const fs = opts.fs ?? defaultCoordinationFs;
-  const runGit = (
-    cwd: string,
-    args: readonly string[],
-    gitOpts?: { readonly input?: string; readonly timeoutMs?: number; readonly maxOutputBytes?: number },
-  ): Promise<GitRunResult> => gitExec(git, gitDefaults, cwd, args, gitOpts);
   const now = opts.now ?? (() => Date.now());
-  const withRootLock = createKeyedMutex((rootCwd: string) => resolve(rootCwd));
-
-  const cleanupWorktree = async (lease: WorkspaceLease): Promise<void> => {
-    if (fs.existsSync(lease.worktreePath)) {
-      await runGit(lease.rootCwd, ['worktree', 'remove', '--force', lease.worktreePath]);
-    }
-    await runGit(lease.rootCwd, ['worktree', 'prune']);
-    if (!lease.branch.startsWith(readonlyBranchPrefix)) {
-      await runGit(lease.rootCwd, ['branch', '-D', lease.branch]);
-    }
+  const withRootLock =
+    opts.lock ??
+    createRepositoryLock({
+      git: runner,
+      ...(opts.fs !== undefined ? { files: lockFilesFrom(opts.fs) } : {}),
+    });
+  const provisioner = createProvisioner({
+    git: runGit,
+    store,
+    config,
+    approvals: opts.approvals,
+    env: opts.env ?? process.env,
+    runSetupCommand: opts.runSetupCommand,
+  });
+  const labelFor = (lease: WorkspaceLease): string => {
+    const participant = store.getParticipant(lease.participantId);
+    return participant?.name ?? participant?.role ?? 'agent';
+  };
+  const snapshot = (lease: WorkspaceLease): Promise<void> =>
+    snapshotWorktree(
+      { git: runGit, config, configArgs, labelFor },
+      // The caller's copy may predate the persisted provisioning record.
+      { ...store.getWorkspaceByParticipant(lease.participantId), ...lease },
+    );
+  const integration: IntegrationDeps = {
+    git: runGit,
+    config,
+    configArgs,
+    labelFor,
+    mkdirp: (path) => fs.mkdirSync(path, { recursive: true }),
+    removeDir: (path) => fs.rmSync(path, { recursive: true, force: true }),
+    sleep: platformSleep,
   };
 
-  const listWorktreeUntracked = async (worktreePath: string, seededSkillPath?: string): Promise<string[]> => {
-    const statusRes = await runGit(worktreePath, ['status', '--porcelain=v1', '-uall']);
-    if (statusRes.exitCode !== 0) return [];
-    const excludedSkill = seededSkillPath;
-    const untracked: string[] = [];
-    for (const line of statusRes.stdout.split(/\r?\n/)) {
-      if (!line.startsWith('?? ')) continue;
-      const path = line.slice(3).trim();
-      if (path === '' || path.startsWith(metadataPrefix) || path === config.metadataDir) continue;
-      if (excludedSkill !== undefined && path === excludedSkill) continue;
-      untracked.push(path);
+  const removeWorktree = async (rootCwd: string, worktreePath: string, branch: string): Promise<void> => {
+    if (fs.existsSync(worktreePath)) {
+      await runGit(rootCwd, ['worktree', 'remove', '--force', worktreePath]);
     }
-    return untracked;
+    await runGit(rootCwd, ['worktree', 'prune']);
+    if (!branch.startsWith(readonlyBranchPrefix)) {
+      await runGit(rootCwd, ['branch', '-D', branch]);
+    }
+  };
+  const cleanupWorktree = (lease: WorkspaceLease): Promise<void> =>
+    removeWorktree(lease.rootCwd, lease.worktreePath, lease.branch);
+
+  type CreateInput = Parameters<WorkspacePort['create']>[0];
+
+  const resolveBase = async (repoRoot: string, input: CreateInput, source?: WorkspaceLease) => {
+    const targetRef = source?.branch ?? (input.baseRef?.trim() || 'HEAD');
+    const headRes = await runGit(repoRoot, ['rev-parse', '--verify', `${targetRef}^{commit}`]);
+    if (headRes.exitCode !== 0 || headRes.stdout.trim() === '') {
+      throw new CoordError(
+        'WORKTREE_UNAVAILABLE',
+        input.baseRef !== undefined || input.fromParticipantId !== undefined
+          ? `base reference '${targetRef}' could not be resolved`
+          : `repository '${repoRoot}' has no commits yet (HEAD missing)`,
+        'Create an initial commit or use --workspace shared.',
+      );
+    }
+    return headRes.stdout.trim();
   };
 
-  const snapshotWorktreeIfDirty = async (lease: WorkspaceLease): Promise<void> => {
-    const persisted = store.getWorkspaceByParticipant(lease.participantId);
-    const seededSkillPath = lease.seededSkillPath ?? persisted?.seededSkillPath;
-    const untracked = await listWorktreeUntracked(lease.worktreePath, seededSkillPath);
-    const trackedDirty = await runGit(lease.worktreePath, ['diff', '--name-only', 'HEAD']);
-    if (untracked.length === 0 && trackedDirty.stdout.trim() === '') return;
+  /** The lease a stacked worktree builds on, with its uncommitted work committed. */
+  const stackSource = async (input: CreateInput): Promise<WorkspaceLease | undefined> => {
+    if (input.fromParticipantId === undefined) return undefined;
+    const source = store.getWorkspaceByParticipant(input.fromParticipantId);
+    if (source === null) {
+      throw new CoordError(
+        'WORKTREE_UNAVAILABLE',
+        `source participant '${input.fromParticipantId}' has no workspace lease`,
+      );
+    }
+    if (fs.existsSync(source.worktreePath)) await snapshot(source);
+    return source;
+  };
 
-    const addRes = await runGit(lease.worktreePath, ['add', '-A']);
+  const addWorktree = async (repoRoot: string, input: CreateInput, baseCommit: string) => {
+    await ensureDirijenExcluded(runGit, fs, repoRoot, config.metadataDir);
+
+    const safeRootSegment = sanitizeSlug(input.rootId, 'worker');
+    const worktreeBase = resolve(repoRoot, config.metadataDir, config.worktreeSubdir);
+    const worktreeRoot = resolve(worktreeBase, safeRootSegment);
+    ensureInside(worktreeBase, worktreeRoot);
+    fs.mkdirSync(worktreeRoot, { recursive: true });
+
+    const baseSlug = sanitizeSlug(input.slug, 'worker');
+    let slug = baseSlug;
+    for (let i = 2; fs.existsSync(join(worktreeRoot, slug)) && i < config.maxSlugAttempts; i += 1) {
+      slug = `${baseSlug}-${i}`;
+    }
+
+    const worktreePath = resolve(worktreeRoot, slug);
+    ensureInside(worktreeRoot, worktreePath);
+
+    const isReadonly = input.readonly === true;
+    const branch = isReadonly
+      ? `${config.readonlyBranchPrefix}/${baseCommit.slice(0, 12)}`
+      : `${config.branchPrefix}/${safeRootSegment}/${slug}`;
+    if (!isReadonly) {
+      const checkBranch = await runGit(repoRoot, ['check-ref-format', '--branch', branch]);
+      if (checkBranch.exitCode !== 0) {
+        throw new CoordError('WORKTREE_UNAVAILABLE', `invalid branch name '${branch}'`);
+      }
+    }
+
+    const addArgs = isReadonly
+      ? ['worktree', 'add', '--detach', worktreePath, baseCommit]
+      : ['worktree', 'add', '-b', branch, worktreePath, baseCommit];
+    const addRes = await runGit(repoRoot, addArgs);
     if (addRes.exitCode !== 0) {
       throw new CoordError(
         'WORKTREE_UNAVAILABLE',
-        `failed to stage worktree changes before snapshot: ${addRes.stderr.trim() || addRes.stdout.trim()}`,
+        `failed to create worktree '${worktreePath}': ${addRes.stderr.trim()}`,
       );
     }
-    if (seededSkillPath !== undefined) {
-      const resetRes = await runGit(lease.worktreePath, ['reset', 'HEAD', '--', seededSkillPath]);
-      if (resetRes.exitCode !== 0) {
-        throw new CoordError(
-          'WORKTREE_UNAVAILABLE',
-          `failed to unstage seeded skill before snapshot commit: ${resetRes.stderr.trim() || resetRes.stdout.trim()}`,
-        );
-      }
+    return { worktreePath, branch };
+  };
+
+  const applyDirtyChanges = async (repoRoot: string, worktreePath: string): Promise<void> => {
+    const dirtyDiff = await runGit(repoRoot, ['diff', '--binary', 'HEAD']);
+    if (dirtyDiff.exitCode !== 0 || dirtyDiff.stdout.trim() === '') return;
+    const applyRes = await runGit(worktreePath, ['apply', '--binary', '--allow-empty'], {
+      input: dirtyDiff.stdout,
+    });
+    if (applyRes.exitCode !== 0) {
+      throw new CoordError(
+        'WORKTREE_UNAVAILABLE',
+        `failed to apply parent dirty changes into worktree: ${applyRes.stderr.trim()}`,
+      );
     }
-    const stagedCheck = await runGit(lease.worktreePath, ['diff', '--cached', '--quiet']);
-    if (stagedCheck.exitCode !== 0) {
-      const commitRes = await runGit(lease.worktreePath, [
-        ...identityArgs,
-        'commit',
-        '--no-verify',
-        '-m',
-        `dirijen: snapshot ${lease.participantId}`,
-      ]);
-      if (commitRes.exitCode !== 0) {
-        throw new CoordError(
-          'WORKTREE_UNAVAILABLE',
-          `failed to snapshot worktree commit: ${commitRes.stderr.trim() || commitRes.stdout.trim()}`,
-        );
-      }
-    }
+  };
+
+  // Optional legacy seeding; disabled by default because skills are injected in memory.
+  const seedSkill = (repoRoot: string, worktreePath: string): string | undefined => {
+    const seedRel = config.seededSkillRel;
+    if (seedRel === null || seedRel.trim() === '') return undefined;
+    const srcSkill = join(repoRoot, seedRel);
+    const dstSkill = join(worktreePath, seedRel);
+    if (!fs.existsSync(srcSkill) || fs.existsSync(dstSkill)) return undefined;
+    fs.mkdirSync(dirname(dstSkill), { recursive: true });
+    fs.copyFileSync(srcSkill, dstSkill);
+    return seedRel;
   };
 
   const create: WorkspacePort['create'] = async (input) => {
@@ -355,133 +275,75 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       );
     }
     const repoRoot = topRes.stdout.trim();
+    const isReadonly = input.readonly === true;
+    const includeDirty = input.includeDirty === true && !isReadonly;
+    // Before anything is created, so an unapproved or malformed config leaves no trace.
+    const plan = isReadonly ? null : await provisioner.plan(repoRoot);
 
-    return withRootLock(repoRoot, async () => {
-      let targetRef = input.baseRef?.trim() || 'HEAD';
-      if (input.fromParticipantId !== undefined) {
-        const srcLease = store.getWorkspaceByParticipant(input.fromParticipantId);
-        if (srcLease === null) {
-          throw new CoordError(
-            'WORKTREE_UNAVAILABLE',
-            `source participant '${input.fromParticipantId}' has no workspace lease`,
-          );
-        }
-        if (fs.existsSync(srcLease.worktreePath)) {
-          await snapshotWorktreeIfDirty(srcLease);
-        }
-        targetRef = srcLease.branch;
+    const { lease, rejected } = await withRootLock(repoRoot, async () => {
+      const source = await stackSource(input);
+      const baseCommit = await resolveBase(repoRoot, input, source);
+      const { worktreePath, branch } = await addWorktree(repoRoot, input, baseCommit);
+      try {
+        if (includeDirty) await applyDirtyChanges(repoRoot, worktreePath);
+        const seededSkillPath = isReadonly ? undefined : seedSkill(repoRoot, worktreePath);
+        const populated = isReadonly
+          ? { provisioned: [], rejected: [] }
+          : await provisioner.populate(plan, {
+              repoRoot,
+              worktreePath,
+              includeDirty,
+              ...(source !== undefined ? { source } : {}),
+            });
+        const port = 'port' in populated ? populated.port : undefined;
+        const created: WorkspaceLease = {
+          id: newWorkspaceId(),
+          participantId: input.participantId,
+          rootCwd: repoRoot,
+          worktreePath,
+          branch,
+          baseCommit,
+          ...(seededSkillPath !== undefined ? { seededSkillPath } : {}),
+          ...(port !== undefined ? { port } : {}),
+          ...(populated.provisioned.length > 0 ? { provisioned: populated.provisioned } : {}),
+          createdAt: now(),
+          integratedAt: null,
+        };
+        store.putWorkspace(created);
+        return { lease: created, rejected: populated.rejected };
+      } catch (error) {
+        await removeWorktree(repoRoot, worktreePath, branch);
+        throw error;
       }
-
-      const headRes = await runGit(repoRoot, ['rev-parse', '--verify', `${targetRef}^{commit}`]);
-      if (headRes.exitCode !== 0 || headRes.stdout.trim() === '') {
-        throw new CoordError(
-          'WORKTREE_UNAVAILABLE',
-          input.baseRef !== undefined || input.fromParticipantId !== undefined
-            ? `base reference '${targetRef}' could not be resolved`
-            : `repository '${repoRoot}' has no commits yet (HEAD missing)`,
-          'Create an initial commit or use --workspace shared.',
-        );
-      }
-      const baseCommit = headRes.stdout.trim();
-
-      await ensureDirijenExcluded(git, gitDefaults, fs, repoRoot, config.metadataDir);
-
-      const safeRootSegment = sanitizeSlug(input.rootId, 'worker');
-      const worktreeBase = resolve(repoRoot, config.metadataDir, config.worktreeSubdir);
-      const worktreeRoot = resolve(worktreeBase, safeRootSegment);
-      ensureInside(worktreeBase, worktreeRoot);
-      fs.mkdirSync(worktreeRoot, { recursive: true });
-
-      const baseSlug = sanitizeSlug(input.slug, 'worker');
-      let slug = baseSlug;
-      for (let i = 2; fs.existsSync(join(worktreeRoot, slug)) && i < config.maxSlugAttempts; i += 1) {
-        slug = `${baseSlug}-${i}`;
-      }
-
-      const worktreePath = resolve(worktreeRoot, slug);
-      ensureInside(worktreeRoot, worktreePath);
-
-      const isReadonly = input.readonly === true;
-      const branch = isReadonly
-        ? `${config.readonlyBranchPrefix}/${baseCommit.slice(0, 12)}`
-        : `${config.branchPrefix}/${safeRootSegment}/${slug}`;
-      if (!isReadonly) {
-        const checkBranch = await runGit(repoRoot, ['check-ref-format', '--branch', branch]);
-        if (checkBranch.exitCode !== 0) {
-          throw new CoordError('WORKTREE_UNAVAILABLE', `invalid branch name '${branch}'`);
-        }
-      }
-
-      const addArgs = isReadonly
-        ? ['worktree', 'add', '--detach', worktreePath, baseCommit]
-        : ['worktree', 'add', '-b', branch, worktreePath, baseCommit];
-      const addRes = await runGit(repoRoot, addArgs);
-      if (addRes.exitCode !== 0) {
-        throw new CoordError(
-          'WORKTREE_UNAVAILABLE',
-          `failed to create worktree '${worktreePath}': ${addRes.stderr.trim()}`,
-        );
-      }
-
-      if (input.includeDirty === true && !isReadonly) {
-        const dirtyDiff = await runGit(repoRoot, ['diff', '--binary', 'HEAD']);
-        if (dirtyDiff.exitCode === 0 && dirtyDiff.stdout.trim() !== '') {
-          const applyRes = await runGit(worktreePath, ['apply', '--binary', '--allow-empty'], {
-            input: dirtyDiff.stdout,
-          });
-          if (applyRes.exitCode !== 0) {
-            await runGit(repoRoot, ['worktree', 'remove', '--force', worktreePath]);
-            await runGit(repoRoot, ['worktree', 'prune']);
-            await runGit(repoRoot, ['branch', '-D', branch]);
-            throw new CoordError(
-              'WORKTREE_UNAVAILABLE',
-              `failed to apply parent dirty changes into worktree: ${applyRes.stderr.trim()}`,
-            );
-          }
-        }
-      }
-
-      // Optional legacy seeding; disabled by default because skills are injected in memory.
-      let seededSkillPath: string | undefined;
-      if (config.seededSkillRel !== null && config.seededSkillRel.trim() !== '') {
-        const seedRel = config.seededSkillRel;
-        const srcSkill = join(repoRoot, seedRel);
-        const dstSkill = join(worktreePath, seedRel);
-        if (!isReadonly && fs.existsSync(srcSkill) && !fs.existsSync(dstSkill)) {
-          fs.mkdirSync(dirname(dstSkill), { recursive: true });
-          fs.copyFileSync(srcSkill, dstSkill);
-          seededSkillPath = seedRel;
-        }
-      }
-
-      const lease: WorkspaceLease = {
-        id: newWorkspaceId(),
-        participantId: input.participantId,
-        rootCwd: repoRoot,
-        worktreePath,
-        branch,
-        baseCommit,
-        ...(seededSkillPath !== undefined ? { seededSkillPath } : {}),
-        createdAt: now(),
-        integratedAt: null,
-      };
-      store.putWorkspace(lease);
-
-      await journal.append({
-        type: 'workspace.created',
-        rootId: input.rootId,
-        subjectId: input.participantId,
-        data: {
-          workspaceId: lease.id,
-          worktreePath: lease.worktreePath,
-          branch: lease.branch,
-          baseCommit: lease.baseCommit,
-          ...(isReadonly ? { readonly: true } : {}),
-        },
-      });
-
-      return lease;
     });
+
+    // Outside the lock: installing dependencies can take minutes.
+    let setup: SetupOutcome;
+    try {
+      setup = await provisioner.setup({ plan, lease, includeDirty });
+    } catch (error) {
+      await withRootLock(repoRoot, () => cleanupWorktree(lease));
+      throw error;
+    }
+
+    await journal.append({
+      type: 'workspace.created',
+      rootId: input.rootId,
+      subjectId: input.participantId,
+      data: {
+        workspaceId: lease.id,
+        worktreePath: lease.worktreePath,
+        branch: lease.branch,
+        baseCommit: lease.baseCommit,
+        ...(isReadonly ? { readonly: true } : {}),
+        ...(lease.port !== undefined ? { port: lease.port } : {}),
+        ...(setup !== 'none' ? { setup } : {}),
+        ...(lease.provisioned !== undefined ? { copied: lease.provisioned.length } : {}),
+        ...(rejected.length > 0 ? { rejected } : {}),
+      },
+    });
+
+    return lease;
   };
 
   const diff: WorkspacePort['diff'] = async (lease, diffOpts = {}) => {
@@ -489,167 +351,45 @@ export function createWorkspaceService(opts: WorkspaceServiceOptions): Workspace
       throw new CoordError('WORKTREE_UNAVAILABLE', `worktree '${lease.worktreePath}' does not exist`);
     }
     const persisted = store.getWorkspaceByParticipant(lease.participantId);
-    const seededSkillPath = lease.seededSkillPath ?? persisted?.seededSkillPath;
     const statRes = await runGit(lease.worktreePath, ['diff', '--stat', lease.baseCommit]);
     const patchRes =
       diffOpts.stat === true ? { stdout: '' } : await runGit(lease.worktreePath, ['diff', lease.baseCommit]);
-    const untracked = await listWorktreeUntracked(lease.worktreePath, seededSkillPath);
+    const held = await heldBackPaths({ ...persisted, ...lease });
+    const untracked = await listUntracked(runGit, lease.worktreePath, [config.metadataDir]);
     return {
       stat: statRes.stdout.trim(),
       patch: patchRes.stdout,
-      untracked,
+      untracked: untracked.filter((path) => !held.includes(path)),
     };
-  };
-
-  const runIntegrationStrategy = async (
-    targetCwd: string,
-    lease: WorkspaceLease,
-    integrateOpts: {
-      readonly strategy: 'merge' | 'cherry-pick' | 'patch';
-      readonly keepConflict?: boolean;
-    },
-  ): Promise<{ readonly status: 'integrated' | 'conflict'; readonly message?: string }> => {
-    if (integrateOpts.strategy === 'merge') {
-      const res = await runGit(targetCwd, [
-        ...identityArgs,
-        'merge',
-        '--no-verify',
-        '--no-ff',
-        lease.branch,
-        '-m',
-        `Merge ${lease.branch}`,
-      ]);
-      if (res.exitCode !== 0) {
-        if (integrateOpts.keepConflict !== true) {
-          await runGit(targetCwd, ['merge', '--abort']);
-        }
-        return { status: 'conflict', message: res.stderr.trim() || res.stdout.trim() };
-      }
-      return { status: 'integrated' };
-    }
-    if (integrateOpts.strategy === 'cherry-pick') {
-      const range = `${lease.baseCommit}..${lease.branch}`;
-      const revList = await runGit(targetCwd, ['rev-list', '--reverse', range]);
-      if (revList.exitCode !== 0) {
-        throw new CoordError(
-          'WORKTREE_UNAVAILABLE',
-          `failed to enumerate commits for cherry-pick: ${revList.stderr.trim()}`,
-        );
-      }
-      const commits = revList.stdout
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter((s) => s !== '');
-      if (commits.length > 0) {
-        const res = await runGit(targetCwd, [...identityArgs, 'cherry-pick', ...commits]);
-        if (res.exitCode !== 0) {
-          if (integrateOpts.keepConflict !== true) {
-            await runGit(targetCwd, ['cherry-pick', '--abort']);
-          }
-          return { status: 'conflict', message: res.stderr.trim() || res.stdout.trim() };
-        }
-      }
-      return { status: 'integrated' };
-    }
-    const patch = await runGit(targetCwd, ['diff', '--binary', `${lease.baseCommit}..${lease.branch}`]);
-    if (patch.exitCode !== 0) {
-      throw new CoordError(
-        'WORKTREE_UNAVAILABLE',
-        `failed to generate patch from ${lease.branch}: ${patch.stderr.trim()}`,
-      );
-    }
-    if (patch.stdout.trim() !== '') {
-      if (integrateOpts.keepConflict !== true) {
-        const checkRes = await runGit(targetCwd, ['apply', '--check', '--binary'], {
-          input: patch.stdout,
-        });
-        if (checkRes.exitCode !== 0) {
-          return { status: 'conflict', message: checkRes.stderr.trim() || checkRes.stdout.trim() };
-        }
-      }
-      const applyRes = await runGit(targetCwd, ['apply', '--3way', '--binary'], {
-        input: patch.stdout,
-      });
-      if (applyRes.exitCode !== 0) {
-        return { status: 'conflict', message: applyRes.stderr.trim() || applyRes.stdout.trim() };
-      }
-    }
-    return { status: 'integrated' };
   };
 
   const integrate: WorkspacePort['integrate'] = async (lease, integrateOpts) => {
     return withRootLock(lease.rootCwd, async () => {
-      if (integrateOpts.strategy === 'discard') {
-        if (integrateOpts.dryRun !== true && integrateOpts.keepWorktree !== true) {
-          await cleanupWorktree(lease);
-        }
-        return {
-          status: 'discarded',
-          ...(integrateOpts.dryRun === true ? { dryRun: true } : {}),
-        };
+      const { strategy } = integrateOpts;
+      const dryRun = integrateOpts.dryRun === true;
+      if (strategy === 'discard') {
+        if (!dryRun && integrateOpts.keepWorktree !== true) await cleanupWorktree(lease);
+        return { status: 'discarded', ...(dryRun ? { dryRun: true } : {}) };
       }
 
       if (lease.branch.startsWith(readonlyBranchPrefix)) {
         throw new CoordError('INVALID_STATE', 'cannot integrate a readonly inspection worktree');
       }
-
       if (!fs.existsSync(lease.worktreePath)) {
         throw new CoordError('WORKTREE_UNAVAILABLE', `worktree '${lease.worktreePath}' does not exist`);
       }
-
       // Fail fast if root repo is already mid-merge/rebase/cherry-pick (for real integrates).
-      if (integrateOpts.dryRun !== true) {
-        for (const ref of ['MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD']) {
-          const mid = await runGit(lease.rootCwd, ['rev-parse', '-q', '--verify', ref]);
-          if (mid.exitCode === 0) {
-            throw new CoordError(
-              'WORKTREE_CONFLICT',
-              `root repository '${lease.rootCwd}' has an in-progress ${ref}`,
-            );
-          }
-        }
-      }
+      if (!dryRun) await assertNoMidOperation(runGit, lease.rootCwd);
 
-      await snapshotWorktreeIfDirty(lease);
+      await snapshot(lease);
 
-      const mergeStrategy: 'merge' | 'patch' | 'cherry-pick' = integrateOpts.strategy;
-      if (integrateOpts.dryRun === true) {
-        const stagingPath = resolve(
-          lease.rootCwd,
-          config.metadataDir,
-          config.stagingSubdir,
-          `${sanitizeSlug(lease.participantId, 'worker')}-${randomBytes(4).toString('hex')}`,
-        );
-        fs.mkdirSync(dirname(stagingPath), { recursive: true });
-        const stageAdd = await runGit(lease.rootCwd, ['worktree', 'add', '--detach', stagingPath, 'HEAD']);
-        if (stageAdd.exitCode !== 0) {
-          throw new CoordError(
-            'WORKTREE_UNAVAILABLE',
-            `failed to create dry-run staging worktree: ${stageAdd.stderr.trim()}`,
-          );
-        }
-        try {
-          const outcome = await runIntegrationStrategy(stagingPath, lease, {
-            strategy: mergeStrategy,
-            keepConflict: false,
-          });
-          return { ...outcome, dryRun: true };
-        } finally {
-          await runGit(lease.rootCwd, ['worktree', 'remove', '--force', stagingPath]);
-          await runGit(lease.rootCwd, ['worktree', 'prune']);
-          fs.rmSync(stagingPath, { recursive: true, force: true });
-        }
-      }
-
-      const outcome = await runIntegrationStrategy(lease.rootCwd, lease, {
-        strategy: mergeStrategy,
-        ...(integrateOpts.keepConflict !== undefined ? { keepConflict: integrateOpts.keepConflict } : {}),
+      const outcome = await integrateBranch(integration, lease, {
+        strategy,
+        keepConflict: integrateOpts.keepConflict === true,
+        dryRun,
       });
-      if (outcome.status === 'conflict') {
-        return outcome;
-      }
-
-      if (integrateOpts.keepWorktree !== true) {
+      if (dryRun) return { ...outcome, dryRun: true };
+      if (outcome.status === 'integrated' && integrateOpts.keepWorktree !== true) {
         await cleanupWorktree(lease);
       }
       return outcome;

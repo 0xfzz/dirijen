@@ -35,6 +35,11 @@ export const DANGEROUS_EXTRA_ENV_KEYS: ReadonlySet<string> = new Set([
   'IFS',
 ]);
 
+/** Launch env owned by the participant's worktree lease. */
+export function leaseLaunchEnv(lease: { readonly port?: number } | undefined): Record<string, string> {
+  return lease?.port === undefined ? {} : { PORT: String(lease.port) };
+}
+
 export interface AgentEnvIdentity {
   readonly id: string;
   readonly rootId: string;

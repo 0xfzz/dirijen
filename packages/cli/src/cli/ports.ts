@@ -31,12 +31,20 @@ export interface CoordDaemonStartRequest {
   readonly idleTtlSeconds: number;
   readonly adapters: readonly AgentAdapter[];
   readonly cwd: string;
+  /** `--skip-integration-hooks`; hooks run otherwise. */
+  readonly skipIntegrationHooks?: boolean;
+  /** `--trust-local-code`: approve this repository's worktree config at startup. */
+  readonly trustLocalCode?: boolean;
+  /** Home directory holding the approval store. */
+  readonly homeDir: string;
   /** Invoked when the host's idle TTL expires (only wired when TTL > 0). */
   readonly onIdle: () => void;
 }
 
 export interface CoordDaemonHandle {
   readonly descriptor: CoordHostDescriptor;
+  /** Something the operator should read, such as what startup just approved. */
+  readonly notice?: string;
   close(): Promise<void>;
 }
 

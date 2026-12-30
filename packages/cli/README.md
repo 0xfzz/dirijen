@@ -26,6 +26,12 @@ variables, including coordination/agent overrides, are listed in the root
 [`.env.example`](../../.env.example). Invalid values (for example a non-integer timeout) fail
 with an error naming the variable.
 
+`dirijen agent daemon` also takes two operator flags with no environment form:
+`--trust-local-code` approves the repository's `.dirijen/worktree.json` as it is at startup, and
+`--skip-integration-hooks` integrates participant work without git hooks. See
+[workspace provisioning and integration](../coordination/docs/03-storage-and-catalog.md#p6--workspace-lease-srcworkspacets-srcworkspace).
+An auto-spawned daemon gets neither.
+
 ## Install
 
 Requires Bun 1.5 or later.

@@ -38,7 +38,7 @@ worktree/staging directories live under `<repoRoot>/.ansambel/` (`WORKSPACE_DIR_
 | `coord_messages` | `seq` (autoincrement) | Mailbox messages (`id` UNIQUE, `root_id`, `from_address`, `to_address`, `thread_id`, `reply_to_id`, `kind`, `status`, `body`, `options_json`, `answer`, `meta_json`, `idempotency_key`). Unique partial index on `(root_id, idempotency_key)`; indexed on `(to_address, status, seq)`, `(thread_id, seq)`, `(root_id, seq)`. |
 | `coord_events` | `seq` (autoincrement) | Append-only journal (`type`, `root_id`, `subject_id`, `data_json`, `ts`). Indexed on `(type, seq)`, `(subject_id, seq)`, `(root_id, seq)`. |
 | `coord_leases` | `id` | Bearer token leases (`subject_id`, `kind`, `root_id`, `parent_id`, `depth`, `token_sha256` UNIQUE, `scopes_json`, `caps_json`, `issued_at`, `expires_at`, `revoked_at`). Indexed on `subject_id`. |
-| `coord_workspaces` | `id` | Git worktree leases (`participant_id`, `root_cwd`, `worktree_path`, `branch`, `base_commit`, `seeded_skill_path`, `created_at`, `integrated_at`). Indexed on `participant_id`. |
+| `coord_workspaces` | `id` | Git worktree leases (`participant_id`, `root_cwd`, `worktree_path`, `branch`, `base_commit`, `seeded_skill_path`, `port`, `provisioned_json`, `created_at`, `integrated_at`). Indexed on `participant_id`. |
 | `coord_catalog` | `id` | DB-tier agent catalog entries (`title`, `adapter_id`, `model`, `cost_tier`, `capabilities_json`, `good_for`, `avoid_for`, `effort`, `permission_mode`, `priority`, `enabled`, `updated_at`). Indexed on `(enabled, cost_tier, priority DESC)` and `(adapter_id, model)`. |
 | `coord_state` | `(root_id, key)` | P10 Run Store blackboard (`value_json`, `version`, `updated_by`, `updated_at`). Indexed on `(root_id, updated_at DESC)`. |
 
@@ -132,47 +132,79 @@ When a `Dirijen` runtime instance is provided, `enrichEntry` checks
 `discoverAdapterModels()` returns registered adapters, readiness, and models
 cross-referenced with `catalogProfileIds`.
 
-## P6 — Workspace Lease (`src/workspace.ts`)
+## P6 — Workspace Lease (`src/workspace.ts`, `src/workspace/`)
 
 Gives spawned participants optional isolated or readonly git worktrees behind
 the `WorkspacePort` and injectable `GitRunner` (30s timeout, 16 MiB output cap
-per git command).
+per git command; commits and setup commands have 10 min deadlines).
 
-### Layout & containment
+### Layout, containment and locking
 
-- **P6 Workspace:** Defaults are `.ansambel/worktrees/<rootSlug>/<slug>` and branch `dirijen/coord/<rootSlug>/<slug>` (`WORKSPACE_DIR_NAME`, `COORD_BRANCH_PREFIX`); `workspaceConfig` overrides metadata dir/subdirs, branch prefixes, seeded skill, git identity, timeout/output caps (platform defaults 30s/16 MiB), and slug attempts.
-- Readonly inspection worktrees: `<repoRoot>/.ansambel/worktrees/<rootSlug>/<slug>` detached at `baseCommit` (branch label `dirijen/readonly/<sha12>`).
+- Defaults are `.ansambel/worktrees/<rootSlug>/<slug>` and branch `dirijen/coord/<rootSlug>/<slug>` (`WORKSPACE_DIR_NAME`, `COORD_BRANCH_PREFIX`); `workspaceConfig` overrides metadata dir/subdirs, branch prefixes, seeded skill, git identity, `integrationHooks`, timeouts/output caps, and slug attempts.
+- Readonly inspection worktrees are detached at `baseCommit` (branch label `dirijen/readonly/<sha12>`).
 - Collision handling appends `-2`, `-3`, … up to 999.
 - Path containment (`ensureInside`) rejects any slug escaping `.ansambel/worktrees/<rootSlug>`.
 - Automatically appends `.ansambel/` to `<gitCommonDir>/info/exclude`.
-- All create/integrate/discard operations serialize per resolved `rootCwd` via `withRootLock`.
+- Create, integrate and discard hold the **repository lock** `<gitCommonDir>/dirijen.lock`, so hosts sharing a repository (web, `agent daemon`, the web panel's own worktree actions) do not interleave. The owner is recorded by pid and process start id; a dead owner is taken over, a live one is waited for (10 min, 15 s from the web panel) and never stolen from. A half-written lock file is never taken over; the error names the file to delete. See `src/lock/lock-protocol.ts`.
 
 ### Creation options
 
 - `baseRef` — base commit/ref to branch from (defaults to `HEAD`).
-- `fromParticipantId` — stacks on another participant's worktree branch (automatically snapshots dirty tracked/untracked changes on the source worktree first).
-- `includeDirty` — applies `git diff --binary HEAD` from `rootCwd` into the new isolated worktree (ignored for `readonly`).
-- `readonly` — creates a detached inspection worktree that cannot be integrated (`INVALID_STATE`).
-- **Seeded skill:** Disabled by default (`DEFAULT_SEEDED_SKILL_REL = null`); built-in and recipe skills are injected on demand by the session skill preload pipeline instead of being copied into worktrees. An explicit `seededSkillRel` override still copies that file and records `seededSkillPath`; historical `seededSkillPath` rows remain excluded by `diff` and auto-snapshot commits for compatibility.
+- `fromParticipantId` — stacks on another participant's worktree branch (first snapshots dirty work on the source worktree).
+- `includeDirty` — applies `git diff --binary HEAD` from `rootCwd` and copies its untracked, non-ignored files (ignored for `readonly`). A copied file stays out of commits while unchanged; if the participant edits it, integration conflicts with the original still in your checkout.
+- `readonly` — creates a detached inspection worktree that cannot be integrated (`INVALID_STATE`) and is not provisioned.
+- **Seeded skill:** Disabled by default (`DEFAULT_SEEDED_SKILL_REL = null`); skills are injected on demand by the session skill preload pipeline. An explicit `seededSkillRel` override copies that file and records `seededSkillPath`, which `diff` and snapshot commits exclude.
 
-### Diffing & integration strategies
+### Environment provisioning (`.dirijen/worktree.json`)
+
+```json
+{
+  "setup": ["bun install --frozen-lockfile"],
+  "copy": [".env*", "**/.env.local"],
+  "port": { "base": 3000, "step": 10 }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `setup` | A command or list of up to 16, run with `/bin/sh -c` in the new worktree, in order. Any failure removes the worktree. Environment is the host's without `DIRIJEN_WEB_*`/`DIRIJEN_AGENT_*`, plus `PORT`. |
+| `copy` | Git glob pathspecs for untracked files (ignored ones included) copied from the main checkout. Never committed by snapshots. |
+| `port` | Each live lease gets the lowest free `base + n * step` (n ≥ 1) as `PORT`, in setup commands and its sessions. `step` defaults to 10. Ports are not probed, and hosts with different state dirs do not see each other's. |
+
+The file is untrusted input:
+
+- It is read from the **main checkout**, never from a participant's worktree.
+- **Nothing in it applies until a person approves those bytes.** Start the host from that repository with `--trust-local-code` (web server or `agent daemon`); the approval is a content hash in `~/.dirijen/code-trust.json`. Unapproved or changed config fails the spawn with `UNAUTHORISED`; unknown keys or malformed input fail it with `INVALID_STATE`.
+- Copies reject absolute paths, `..`, `.git`, and links that leave either tree; refused files are listed in the `workspace.created` event.
+- Setup is skipped (`setup: "skipped_unreviewed_content"` in that event) when the worktree holds commits the main checkout does not have, such as a stacked participant's.
+
+Approval covers the file, not what its commands read: `setup` still executes scripts and package hooks from the worktree. Allowlisted files that git does not ignore can still be committed by the participant itself.
+
+### Diffing and integration strategies
 
 `diff(lease, { stat? })` compares `lease.baseCommit` against the live worktree
-(returning `{ stat, patch, untracked }` excluding `.dirijen/` and
-`seededSkillPath`).
+(returning `{ stat, patch, untracked }`, without host-provided files).
 
 `integrate(lease, { strategy, keepConflict?, keepWorktree?, dryRun? })`:
 
 | Strategy | Behavior |
 |---|---|
-| `merge` | `git merge --no-verify --no-ff <branch>` (aborts on conflict unless `keepConflict: true`) |
-| `cherry-pick` | Replays `baseCommit..branch` commits in chronological order (aborts on conflict unless `keepConflict: true`) |
-| `patch` | Generates `git diff --binary baseCommit..branch`, runs `--check`, then applies with `--3way --binary` |
+| `merge` | `git merge --no-ff --no-commit`, then `git commit` (aborts on conflict unless `keepConflict: true`) |
+| `cherry-pick` | Replays `baseCommit..branch` one `git commit` at a time, keeping authorship (undone as a whole on conflict unless `keepConflict: true`, which leaves git's sequencer ready for `cherry-pick --continue`) |
+| `patch` | Generates `git diff --binary baseCommit..branch`, runs `--check`, then applies with `--3way --binary`; you commit it |
 | `discard` | Removes worktree and deletes non-readonly branch without touching `rootCwd` |
 
-Additional guarantees:
+Commits use the identity, `commit.gpgSign` and hooks of the repository, plus a
+`Co-Authored-By: <participant> <participantId@dirijen.invalid>` trailer.
 
-- **Auto-snapshot:** Before non-discard integration (or stacking), dirty tracked and untracked files (excluding `seededSkillPath`) are committed with `--no-verify` and synthetic coordinator identity (`Dirijen Coordinator <coord@example.com>`).
-- **Mid-operation guard:** Fails fast with `WORKTREE_CONFLICT` if `MERGE_HEAD`, `REBASE_HEAD`, or `CHERRY_PICK_HEAD` exists in `rootCwd`.
-- **Dry-run staging (`dryRun: true`):** Creates a detached staging worktree under `.dirijen/staging/<participant>-<rand>`, runs the strategy there with `keepConflict: false`, and always removes the staging worktree afterwards.
-- **Cleanup:** On clean non-dry-run integration (unless `keepWorktree: true`), removes the worktree, runs `git worktree prune`, and deletes the `dirijen/coord/...` branch.
+- **All or nothing:** when a hook, signature or missing identity stops a commit, the root checkout is restored and `COMMIT_REJECTED` is thrown (`CommitRejectedError.reason`: `identity_missing`, `signing_failed`, `hook_failed`, `hooks_modified`, `commit_failed`, `rollback_failed`). Files a hook created or edited outside the integrated paths are left alone. `post-commit` hooks of cherry-picks that were later undone have already run.
+- **Local work is not overwritten:** staged changes, or local edits to a file the integration touches, return a `conflict` without changing anything.
+- **Hooks that the change rewrites are not run:** a change under the hooks directory (`core.hooksPath`), or to `.husky/`, `lefthook*` or `.pre-commit-config*` while hooks are installed, is refused (`hooks_modified`). Use `patch` and review it.
+- **Hooks still execute participant code:** a `pre-commit` that runs tests, linters or package scripts runs the merged files. To integrate without hooks, start the host with `--skip-integration-hooks`; neither the repository nor the environment can set it.
+- **Other git commands run without hooks** (worktree add, snapshot, ref updates), so checking a participant's branch out does not execute its tracked hooks.
+- **Commit messages:** a merge is titled `Merge branch '<branch>'`; the snapshot commit is `chore: snapshot <participantId>`. A `commit-msg` hook that rejects the latter (or a participant's own subjects) stops a `cherry-pick`.
+- **Git versions:** `cherry-pick` needs git 2.32+ (`commit --trailer`); running a `pre-merge-commit` hook needs 2.36+ (`git hook run`). On older git those fail with `COMMIT_REJECTED` and change nothing.
+- **Snapshot:** before integration or stacking, dirty work is committed on the participant branch (no hooks; your identity and signing apply).
+- **Mid-operation guard:** fails fast with `WORKTREE_CONFLICT` if `MERGE_HEAD`, `REBASE_HEAD`, or `CHERRY_PICK_HEAD` exists in `rootCwd`.
+- **Dry run (`dryRun: true`):** previews conflicts in a detached worktree under `.ansambel/staging/`, without hooks or signing, then removes it.
+- **Cleanup:** on clean non-dry-run integration (unless `keepWorktree: true`), removes the worktree, prunes, and deletes the `dirijen/coord/...` branch.

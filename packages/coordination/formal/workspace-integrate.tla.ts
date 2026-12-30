@@ -1,17 +1,16 @@
 /**
  * MODELED — mirrors the lease/integration rules in
- * `packages/coordination/src/workspace.ts` (`create`, `withRootLock`,
- * `integrate`, `cleanupWorktree`, strategy/conflict handling) together with
- * the integration guard and mark in `packages/coordination/src/service.ts`
- * (`integrateWorkspace`: `lease.integratedAt` check, `markWorkspaceIntegrated`,
- * dry-run/conflict gating). Direct import is blocked: `workspace.ts` imports
- * `node:crypto`, `node:path`, `@dirijen/platform` and `effect`, and
- * `service.ts` pulls `node:path`/`@dirijen/platform`/`authority.ts`
- * (`node:crypto`); git CLI process execution and SQL rules are replicated
- * here; two
- * callers model the broker's concurrent request fan-out. The guard and mark
- * are inside the per-root integration lock, with the `integratedAt` check
- * re-read after acquiring the lock.
+ * `packages/coordination/src/workspace.ts` (`create`, `integrate`,
+ * `cleanupWorktree`, strategy/conflict handling) under the repository lock of
+ * `src/lock/repository-lock.ts`, together with the integration guard and mark in
+ * `packages/coordination/src/integrate/workspace.ts` (`integrateWorkspace`:
+ * `lease.integratedAt` check, `markWorkspaceIntegrated`, dry-run/conflict
+ * gating). Direct import is blocked: these modules import `node:path`,
+ * `@dirijen/platform` and `effect`; git CLI process execution and SQL rules are
+ * replicated here; two callers model the broker's concurrent request fan-out.
+ * The guard and mark are inside the per-root integration lock, with the
+ * `integratedAt` check re-read after acquiring the lock. The cross-process side
+ * of the lock is checked separately in `repo-lock.tla.ts`.
  *
  * State: `lease` (`none|active|readonly`), `worktreeExists`, `rootMid`,
  * `w1Phase`/`w2Phase` (`idle|checked|running|done`), `lockOwner`
@@ -25,10 +24,11 @@
  * nondeterministically (environment); at most 2 integration calls; git index
  * aborts and staging worktrees abstracted.
  * No constraints or symmetry reductions.
- * Exclusions: git command execution/timeout/output cap, `snapshotWorktreeIfDirty`
+ * Exclusions: git command execution/timeout/output cap, `snapshotWorktree`
  * git mutations, staging worktree path/random suffix, `keepConflict` git abort
  * vs index retention state, `discard` worktree paths/branch names, `diff`,
- * `ensureInside` containment, hooks `beforeIntegrate`/`afterIntegrate`,
+ * `ensureInside` containment, commit identity/hooks/signing and root restore
+ * (`test/integration-identity.test.ts`), provisioning, hooks `beforeIntegrate`/`afterIntegrate`,
  * journal events, `participant.workspace` store copy update, `fromParticipantId`
  * stacking, knowledge of distinct `rootCwd` keys (one lock key modeled).
  */

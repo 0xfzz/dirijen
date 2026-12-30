@@ -119,6 +119,8 @@ export function resolveCliStartOptions(
   const safeMode = argv.includes('--safe-mode') || envConfig.safeMode;
   // Deliberately argv-only: a workspace `.env` must never be able to approve code.
   const trustLocalCode = argv.includes('--trust-local-code');
+  // Argv-only for the same reason: it removes a gate on what lands in the repository.
+  const skipIntegrationHooks = argv.includes('--skip-integration-hooks');
   const pluginDirs = [...argValues(argv, '--plugin'), ...envConfig.pluginDirs];
   // Harness selection mirrors `@dirijen/cli` exactly: `--adapter` repeatable +
   // `DIRIJEN_ADAPTERS`, so one harness list works in both clients.
@@ -143,6 +145,7 @@ export function resolveCliStartOptions(
     ...(trustProxy ? { trustProxy: true } : {}),
     ...(safeMode ? { safeMode: true } : {}),
     ...(trustLocalCode ? { trustLocalCode: true } : {}),
+    ...(skipIntegrationHooks ? { skipIntegrationHooks: true } : {}),
     ...(pluginDirs.length > 0 ? { pluginDirs: pluginDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),
     ...(adapters.length > 0 ? { adapters } : {}),
     ...(adapterDirs.length > 0 ? { adapterDirs: adapterDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),

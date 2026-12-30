@@ -82,9 +82,12 @@ export interface StartOptions {
   safeMode?: boolean;
   /**
    * `--trust-local-code`: approve the plugins/adapters loaded from outside the
-   * host bundle and `~/.dirijen` at their current contents.
+   * host bundle and `~/.dirijen`, and the `.dirijen/worktree.json` of the
+   * repository at `cwd`, at their current contents.
    */
   trustLocalCode?: boolean;
+  /** `--skip-integration-hooks`: integrate participant work without running git hooks. */
+  skipIntegrationHooks?: boolean;
   /** Replace the approval gate (embedders that vet their own plugin/adapter sources). */
   codeTrust?: CodeTrust;
   /** Maximum time a plugin `onLoad`/`onStart` hook may run before quarantine. */
