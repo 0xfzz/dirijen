@@ -44,6 +44,7 @@ flowchart TD
 | **P9 Agent Catalog** | [`src/catalog.ts`](./src/catalog.ts), [`src/catalog-tiers.ts`](./src/catalog-tiers.ts) | Declarative `CatalogTierRegistry` seeded with `db < user < workspace` tiers (plugin-addable file tiers are data-only) for `(adapterId, model)` profiles with trusted-tier cost anti-downgrade protection, live adapter/model enrichment, and `CostTier` guardrails. |
 | **P10 Run Store** | [`src/state-store.ts`](./src/state-store.ts) | Root-scoped durable JSON blackboard (`coord_state`) with monotonic version numbers, optimistic CAS (`expectedVersion`), configurable size/count caps (default key 256, value 256 KiB, entries 1000), and `state.updated` / `state.deleted` events. |
 | **Runs & Wakeups** | [`src/runs.ts`](./src/runs.ts), [`src/parent-wake.ts`](./src/parent-wake.ts), [`src/recipes/guidance.ts`](./src/recipes/guidance.ts) | Explicit `coord_runs` envelopes isolating executions by `rootId` with deadlines. Recipe guardrails validate recipe id/version/phases/meta arguments, persist canonical `recipe:<runId>:meta`, and return actionable `nextStep`/`requiredTool`/`skillUri` errors while existing caps/catalog/CAS/worktrees/deadlines stay enforced. Debounced structured wakeup digests (`<coordination_wakeup>`) cover pending asks and settlements with configurable debounce, summary, observed-window, and buffer caps. |
+| **Spend budgets** | [`src/budget/`](./src/budget) | Operator-set token and cost limits per run root, fed by adapter usage events; at the limit no new agent or turn starts. See [spend budgets](./docs/06-spend-budgets.md). |
 | **Recipes** | [`src/recipes/`](./src/recipes) | `runCouncil`, `runWorkflow`, `runPairReview`, and `runMapReduce`, composed solely over `RecipePorts`, plus `createRecipeRegistry` for folder-per-recipe custom recipes (`SKILL.md` + optional `recipe.json`). Default deadlines come from `@dirijen/platform/timeouts` (`DEFAULT_RECIPE_TIMEOUTS`); every recipe accepts `timeoutMs`, an absolute `deadlineAt`, and an injected `now` clock. |
 
 ## Quick start
@@ -61,7 +62,7 @@ live under `<cwd>/.ansambel`.
 
 - `createCoordService(opts)` accepts storage overrides (`path`, `db`, `driver`,
   `retainEvents`), optional `dirijen`, `stateDir`, `hooks`, and port overrides
-  (`workspace`, `attention`), plus layout/limit tuning: `workspaceConfig`,
+  (`workspace`, `attention`), `usageProfiles` for [spend budgets](./docs/06-spend-budgets.md), plus layout/limit tuning: `workspaceConfig`,
   `watchLimits`, `parentWakeOptions`, `stateLimits`, `maxNameAttempts`,
   `settleDelayMs`, `wakeDebounceMs`, `clock`, `now`, `env`, `cwd`, `fs`, and `git`.
 - Injectable registries `eventTypes`, `methods`, and `catalogTiers` replace or extend
@@ -208,8 +209,9 @@ cursor/barrier replay & abort safety, and mailbox CAS first-answer-wins behavior
 | [00 — Index](./docs/00-index.md) | Documentation map and `src/` module inventory. |
 | [01 — Architecture & primitives](./docs/01-architecture-and-primitives.md) | `CoordService` wiring, `P1`–`P10` contracts, `participant-fsm.ts` state diagram, `runs.ts`, `events.ts`, `parent-wake.ts`, and `CoordHooksPort`. |
 | [02 — Broker & security](./docs/02-broker-and-security.md) | P4 NDJSON wire protocol, host discovery files, 32 built-in `MethodRegistry` methods and scopes, P5 bearer leases, attenuation, `sanitizeChildEnv`, caps/ceilings, and `CoordErrorCode` mapping. |
-| [03 — Storage, catalog & workspaces](./docs/03-storage-and-catalog.md) | SQLite `coord_*` schema (8 tables), `CoordStore` port, P9 catalog tier registry & live enrichment, and P6 git worktree lifecycle and integration strategies. |
+| [03 — Storage, catalog & workspaces](./docs/03-storage-and-catalog.md) | SQLite `coord_*` schema (10 tables), `CoordStore` port, P9 catalog tier registry & live enrichment, and P6 git worktree lifecycle and integration strategies. |
 | [05 — Coordinator, delivery & port](./docs/05-coordinator-and-delivery.md) | The coordinator seat (detach/adopt), persisted delivery with retry and boot replay, outcome policy, rewrite hooks, and the typed `CoordinationPort` for custom orchestrators. |
+| [06 — Spend budgets](./docs/06-spend-budgets.md) | Token and cost limits per run root: who can set them, what counts, behaviour at the limit, partial reporting and restarts. |
 | [04 — Recipes & testing](./docs/04-recipes-and-testing.md) | `RecipePorts` boundary, 4 built-in recipes, tier-aware custom recipe registry & guardrails, test suite & `fast-check` invariants, and honest limitations. |
 
 ## Related packages

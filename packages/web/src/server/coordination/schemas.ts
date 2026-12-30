@@ -76,6 +76,13 @@ export const updateRunSchema = v.object({
   meta: v.optional(v.record(v.string(), v.unknown())),
 });
 
+const budgetSettingSchema = v.nullable(v.union([v.number(), v.literal('off')]));
+/** A number or `off` overrides the host default for one run; `null` inherits it again. */
+export const runBudgetSchema = v.strictObject({
+  tokens: v.optional(budgetSettingSchema),
+  costUsd: v.optional(budgetSettingSchema),
+});
+
 export const closeRunSchema = v.object({
   state: v.optional(v.picklist(['completed', 'failed', 'cancelled'])),
   cancelActive: v.optional(v.boolean()),

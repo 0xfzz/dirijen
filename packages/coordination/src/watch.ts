@@ -520,6 +520,7 @@ export function createWatch(opts: WatchOptions): WatchService {
       callbacks: {
         isClosed: () => closed,
         ...(opts.onSlotFreed !== undefined ? { onSlotFreed: opts.onSlotFreed } : {}),
+        ...(opts.observeItem !== undefined ? { observeItem: opts.observeItem } : {}),
         ...(opts.onAttentionRequested !== undefined
           ? { onAttentionRequested: opts.onAttentionRequested }
           : {}),

@@ -1,5 +1,6 @@
 import { errorMessage } from '@dirijen/protocol';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
+import { agentPayer } from '../budget/service.ts';
 import { buildAgentEnv, leaseLaunchEnv, sanitizeChildEnv } from '../env-contract.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
 import { isActiveWorkerSlot, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
@@ -33,6 +34,7 @@ export interface SpawnDeps {
   readonly cleanupCreatedSession: Ops['cleanupCreatedSession'];
   readonly ensureRootCoordinator: Ops['ensureRootCoordinator'];
   readonly assertWithinRunBudgets: Ops['assertWithinRunBudgets'];
+  readonly budget: ParticipantServiceOptions['budget'];
   readonly uniqueNameInRoot: Ops['uniqueNameInRoot'];
   readonly dispatchTurnAsync: Ops['dispatchTurnAsync'];
   readonly markFailed: ParticipantServiceOptions['watch']['markFailed'];
@@ -55,6 +57,7 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
     cleanupCreatedSession,
     ensureRootCoordinator,
     assertWithinRunBudgets,
+    budget,
     uniqueNameInRoot,
     dispatchTurnAsync,
     markFailed,
@@ -73,11 +76,14 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
       }
     }
 
+    // An agent's own run must be open, whatever run it spawns into.
+    const payerId = agentPayer(budget, callerClaims);
+
     const requestedRootId =
       callerClaims !== undefined && callerClaims.kind !== 'coordinator'
         ? callerClaims.rootId
         : (input.rootId ?? callerClaims?.rootId);
-    const rootCoord = ensureRootCoordinator(input.cwd, requestedRootId);
+    const rootCoord = ensureRootCoordinator(input.cwd, requestedRootId, payerId);
     const rootId = rootCoord.id;
     const idempotencyKey =
       input.idempotencyKey !== undefined && input.idempotencyKey.trim() !== ''

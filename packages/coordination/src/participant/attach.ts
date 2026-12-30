@@ -5,6 +5,7 @@
 
 import type { Dirijen } from '@dirijen/protocol';
 import { attenuateChildCaps, attenuateChildScopes, isDescendant } from '../authority.ts';
+import { agentPayer, type RunBudgetGate } from '../budget/service.ts';
 import { newParticipantId, participantAddress } from '../ids.ts';
 import type { JournalService } from '../journal.ts';
 import type { CoordStore } from '../store.ts';
@@ -30,7 +31,12 @@ export interface AttachDeps {
   readonly now: () => number;
   readonly resolveCwd: () => string;
   readonly sessionTokenCache: Map<string, { token: string; participant: Participant }>;
-  readonly ensureRootCoordinator: (cwd: string, explicitRootId?: ParticipantId) => Participant;
+  readonly ensureRootCoordinator: (
+    cwd: string,
+    explicitRootId?: ParticipantId,
+    payerId?: ParticipantId,
+  ) => Participant;
+  readonly budget?: RunBudgetGate | undefined;
   readonly recycleIdleHandleForEnv: (sessionId: string, allowWorkingSession?: boolean) => Promise<void>;
   readonly ensureSessionTokenCached: (participant: Participant) => Promise<void>;
   readonly uniqueNameInRoot: (rootId: ParticipantId, requestedName: string | undefined) => string | undefined;
@@ -79,7 +85,7 @@ async function attachVirtualRoot(
       ? deps.store.getParticipant(input.rootId)
       : deps.store.findCoordinatorByCwd(cwd);
   if (existingRoot && existingRoot.sessionId === null) return existingRoot;
-  return deps.ensureRootCoordinator(cwd, input.rootId);
+  return deps.ensureRootCoordinator(cwd, input.rootId, agentPayer(deps.budget, callerClaims));
 }
 
 async function reuseAttachedSession(
@@ -123,7 +129,7 @@ function prepareAttachment(
   const parentBySession =
     input.parentSessionId !== undefined ? deps.store.getParticipantBySessionId(input.parentSessionId) : null;
   const requestedRootId = isNonCoordCaller ? callerClaims.rootId : (input.rootId ?? parentBySession?.rootId);
-  const rootCoord = deps.ensureRootCoordinator(cwd, requestedRootId);
+  const rootCoord = deps.ensureRootCoordinator(cwd, requestedRootId, agentPayer(deps.budget, callerClaims));
   const parentId = isNonCoordCaller
     ? (input.parentId ?? callerClaims.subjectId)
     : (input.parentId ?? parentBySession?.id ?? rootCoord.id);

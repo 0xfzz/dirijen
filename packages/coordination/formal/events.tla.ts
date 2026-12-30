@@ -38,6 +38,7 @@ const EXPECTED_CORE: readonly CoordCoreEventType[] = [
   'run.created',
   'run.updated',
   'run.closed',
+  'run.budget',
   'participant.spawned',
   'participant.prompted',
   'participant.turn.started',

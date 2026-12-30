@@ -43,6 +43,7 @@ import { buildRunSnapshot } from '../coordination/snapshot.ts';
 import { HttpError } from '../http.ts';
 import { parseBoolQuery, parseBoolQueryDefault } from '../query.ts';
 import { parseJsonBody, parseQuery, type WireModule } from '../router.ts';
+import { registerRunBudgetRoutes } from './coordination-budget-routes.ts';
 import { runAfterHook, runBeforeHook } from './hook-seams.ts';
 import { registerCoordinationRecipeRoutes } from './mentions/coordination-recipes-routes.ts';
 
@@ -316,6 +317,8 @@ export function createCoordinationRoutesModule(
           return c.json({ run });
         });
       });
+
+      registerRunBudgetRoutes(app, service);
 
       // Host-only: this person-facing route is the only way to bind a detached run to a session.
       app.post('/api/coordination/runs/:rootId/adopt', async (c) => {

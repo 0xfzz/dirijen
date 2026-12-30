@@ -32,6 +32,10 @@ with an error naming the variable.
 [workspace provisioning and integration](../coordination/docs/03-storage-and-catalog.md#p6--workspace-lease-srcworkspacets-srcworkspace).
 An auto-spawned daemon gets neither.
 
+`--run-token-budget <n|off>` and `--run-cost-budget <usd|off>` limit what each run may spend.
+Unlike the two flags above, the value is stored and still applies to an auto-spawned daemon;
+see [spend budgets](../coordination/docs/06-spend-budgets.md).
+
 ## Install
 
 Requires Bun 1.5 or later.

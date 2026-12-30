@@ -1,5 +1,5 @@
 import { isTerminalParticipantState } from '../participant-fsm.ts';
-import type { Participant, ParticipantId } from '../types.ts';
+import { CoordError, type Participant, type ParticipantId } from '../types.ts';
 import type { RecipePorts } from './types.ts';
 
 const swallow = async (operation: () => Promise<unknown>): Promise<void> => {
@@ -10,13 +10,19 @@ const swallow = async (operation: () => Promise<unknown>): Promise<void> => {
   }
 };
 
-/** Cancel still-active recipe participants and close a recipe-owned run failed. */
+/**
+ * Cancel still-active recipe participants and close a recipe-owned run failed.
+ * A spend-budget stop is not a failure: the run and its workers are left alone,
+ * so running turns finish and an operator can raise the budget.
+ */
 export async function cleanupRecipeFailure(
   ports: RecipePorts,
   runId: ParticipantId | undefined,
   participants: readonly Participant[],
   reason: string,
+  error?: unknown,
 ): Promise<void> {
+  if (error instanceof CoordError && error.code === 'BUDGET_EXCEEDED') return;
   for (const participant of participants) {
     let latest: Participant | null = participant;
     try {

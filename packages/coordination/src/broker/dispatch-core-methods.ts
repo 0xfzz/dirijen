@@ -3,6 +3,7 @@
  */
 import { errorMessage, isRecord } from '@dirijen/protocol';
 import { isDescendant } from '../authority-descendant.ts';
+import { agentPayer } from '../budget/service.ts';
 import { DEFAULT_CATALOG_TIER_REGISTRY } from '../catalog-tiers.ts';
 import { COORD_ASK_EVENT_TYPES, DEFAULT_EVENT_TYPE_REGISTRY } from '../events.ts';
 import { COORDINATION_PORT_VERSION } from '../port/contract.ts';
@@ -87,7 +88,10 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       const title = paramString(params, 'title');
       const meta = paramRecord(params, 'meta');
       const deadlineAt = paramNumber(params, 'deadlineAt');
-      return ctx.service.runs.create({
+      // An agent's new run is paid for by the run it came from; a person's is not.
+      const payer = agentPayer(ctx.service.budgets, claims);
+      const existed = id !== undefined && ctx.service.store.getRun(id) !== null;
+      const run = await ctx.service.runs.create({
         ...(id !== undefined ? { id } : {}),
         ...(originSessionId !== undefined ? { originSessionId } : {}),
         cwd,
@@ -96,6 +100,8 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
         ...(meta !== undefined ? { meta } : {}),
         ...(deadlineAt !== undefined ? { deadlineAt } : {}),
       });
+      if (payer !== undefined && !existed) ctx.service.budgets.billTo(run.id, payer);
+      return run;
     },
   },
 
@@ -106,7 +112,8 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       if (claims.kind !== 'coordinator' && id !== claims.rootId) {
         throw new CoordError('UNAUTHORISED', 'cannot read run outside your root');
       }
-      return ctx.service.runs.get(id);
+      const run = await ctx.service.runs.get(id);
+      return run === null ? null : { ...run, budget: ctx.service.budgets.status(id) };
     },
   },
 

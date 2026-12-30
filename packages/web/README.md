@@ -75,6 +75,8 @@ bun server.ts --no-auth
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the bundled `builtin` plugin tier |
 | `--trust-local-code` | — (flag only) | `false` | Approve local (non-bundled, non-`~/.dirijen`) plugins and adapters, and this repository's `.dirijen/worktree.json`, at their current contents; [details](docs/03-security-and-ops.md) |
 | `--skip-integration-hooks` | — (flag only) | `false` | Integrate participant work without running git hooks; [details](docs/03-security-and-ops.md) |
+| `--run-token-budget` | — (flag only) | unlimited | Tokens each coordination run may spend. Kept in the state database until changed; `off` removes it; [details](../coordination/docs/06-spend-budgets.md) |
+| `--run-cost-budget` | — (flag only) | unlimited | USD each coordination run may spend, with the same rules |
 | — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global Dirijen config/state directory holding `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, auth and plugin state). Relative flag/env paths resolve against `cwd`. Working-directory artifacts (attachments, worktrees, workspace plugins/adapters/catalog) live under `<cwd>/.ansambel`. |
 | `--attention-timeout` | `DIRIJEN_WEB_ATTENTION_TIMEOUT_MS` | `0` (wait) | Deny an unanswered ask after this many ms, with a countdown on its card (duration suffixes accepted in env). `--turn-timeout` / `DIRIJEN_WEB_TURN_TIMEOUT_MS` are deprecated aliases |

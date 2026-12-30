@@ -29,7 +29,7 @@ worktree/staging directories live under `<repoRoot>/.ansambel/` (`WORKSPACE_DIR_
 - **Single-source schema/migrations:** `schema-plan.ts` defines canonical table/column/index specs with migration-only columns flagged; it generates both `COORD_SCHEMA_SQL` and `COORD_SCHEMA_STEPS` (`runMigrations(db)` delegates to platform `applyStateSchema`). Fresh and legacy-migrated schemas are covered by a parity test.
 - **Row decoding:** `store/rows.ts` holds the single schema-backed decoder layer; corrupt persisted `coord_state.value_json` raises typed `CoordError('INVALID_STATE')`.
 
-### Schema (`coord_*` — 8 tables)
+### Schema (`coord_*` — 10 tables)
 
 | Table | Primary key | Purpose & notable indexes |
 |---|---|---|
@@ -41,6 +41,8 @@ worktree/staging directories live under `<repoRoot>/.ansambel/` (`WORKSPACE_DIR_
 | `coord_workspaces` | `id` | Git worktree leases (`participant_id`, `root_cwd`, `worktree_path`, `branch`, `base_commit`, `seeded_skill_path`, `port`, `provisioned_json`, `created_at`, `integrated_at`). Indexed on `participant_id`. |
 | `coord_catalog` | `id` | DB-tier agent catalog entries (`title`, `adapter_id`, `model`, `cost_tier`, `capabilities_json`, `good_for`, `avoid_for`, `effort`, `permission_mode`, `priority`, `enabled`, `updated_at`). Indexed on `(enabled, cost_tier, priority DESC)` and `(adapter_id, model)`. |
 | `coord_state` | `(root_id, key)` | P10 Run Store blackboard (`value_json`, `version`, `updated_by`, `updated_at`). Indexed on `(root_id, updated_at DESC)`. |
+| `coord_budgets` | `root_id` | [Spend budget](./06-spend-budgets.md) settings and totals per root, plus the host default, as JSON (`data_json`). |
+| `coord_usage_cursors` | `session_id` | Last counted usage event per session (`data_json`), so replays add nothing. |
 
 ## P9 — Agent Catalog (`src/catalog.ts`)
 

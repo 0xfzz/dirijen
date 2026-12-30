@@ -2,112 +2,27 @@
  * Stream reconciliation handlers extracted from `watch.ts`.
  */
 
-import type { AttentionOutcome, AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
+import type { Dirijen, StreamItem } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import type { Effect as EffectValue } from 'effect';
-import { Cause, Duration, Effect, type FiberMap, FiberSet } from 'effect';
-import type { JournalService } from '../journal.ts';
+import { Cause, Duration, Effect, FiberSet } from 'effect';
 import { detachSeat } from '../participant/detach.ts';
 import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant-fsm.ts';
-import { appendTail, classifyStopReason, isFatalTurnError, type TurnEndVerdict } from '../policy/outcome.ts';
-import { type SettlementDeps, settleParticipant } from '../settlement.ts';
-import type { CoordStore } from '../store.ts';
+import { appendTail, classifyStopReason, isFatalTurnError } from '../policy/outcome.ts';
+import { settleParticipant } from '../settlement.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
 import {
   advanceWatchLastSeq,
   nextWatchReconnectAttempt,
-  type WatchLimits,
   watchReconnectDelayMs,
   watchReconnectFilter,
 } from './contracts.ts';
+import type { WatchHandlerPorts } from './ports.ts';
 import { iteratorCleanupEffect, warnUnlessInterrupted } from './stream.ts';
-
-export interface WatchServicesPort {
-  readonly store: CoordStore;
-  readonly journal: JournalService;
-  readonly runtime?: Dirijen;
-  readonly settlement: SettlementDeps;
-  readonly callbacks: {
-    readonly isClosed: () => boolean;
-    readonly onSlotFreed?: (rootId: ParticipantId) => Promise<void>;
-    readonly onAttentionRequested?: (participant: Participant, request: AttentionRequest) => Promise<void>;
-  };
-}
-
-export interface WatchStreamStatePort {
-  readonly watchedIds: Set<ParticipantId>;
-  readonly textBuffers: Map<string, string>;
-  readonly queuedCounts: Map<string, number>;
-}
-
-export interface WatchSubscriptionPort {
-  running: boolean;
-  lagReconcileInFlight: Promise<void> | null;
-  lagTimerArmed: boolean;
-  reconnectAttempt: number;
-  lastSeq: number | null;
-}
-
-export interface WatchTimePort {
-  readonly now: () => number;
-  readonly settleDelayMs: number;
-  readonly limits: WatchLimits;
-}
-
-export interface WatchSchedulerPort {
-  readonly settleTimers: FiberMap.FiberMap<ParticipantId>;
-  readonly tasks: FiberSet.FiberSet<unknown>;
-  readonly fork: <A, E>(effect: EffectValue.Effect<A, E>) => ReturnType<typeof EffectValue.runFork>;
-  readonly runTask: (label: string, body: () => Promise<unknown>) => void;
-  readonly scheduleTimer: (
-    timers: FiberMap.FiberMap<ParticipantId>,
-    participantId: ParticipantId,
-    delayMs: number,
-    label: string,
-    body: () => Promise<unknown>,
-  ) => void;
-}
-
-export interface WatchParticipantControlPort {
-  readonly clearSettleTimer: (id: ParticipantId) => void;
-  readonly clearTimeoutTimer: (id: ParticipantId) => void;
-  readonly pauseTimeout: (participantId: ParticipantId) => void;
-  readonly resumeTimeout: (participantId: ParticipantId) => void;
-  readonly markFailed: (
-    participantId: ParticipantId,
-    message: string,
-    reason?: string,
-  ) => Promise<Participant | null>;
-  readonly armTimeout: (participantId: ParticipantId, timeoutMs: number) => void;
-  /** Settle a participant whose turn ended early (cut off or refused), keeping its partial output. */
-  readonly failEarlyTurn: (
-    participantId: ParticipantId,
-    verdict: Exclude<TurnEndVerdict, 'complete'>,
-    stopReason: string,
-  ) => Promise<Participant | null>;
-  readonly hasPendingAsks: (participant: Participant) => boolean;
-  readonly scheduleImplicitSettle: (participantId: ParticipantId) => void;
-  readonly reconcileRuntimeAttention: (
-    participant: Participant,
-    requestId: string,
-    event: { readonly type: 'answered'; readonly outcome: AttentionOutcome } | { readonly type: 'expired' },
-  ) => Promise<void>;
-  readonly hasRemainingPendingEscalations: (participant: Participant) => boolean;
-}
-
-export interface WatchHandlerPorts {
-  readonly services: WatchServicesPort;
-  readonly state: WatchStreamStatePort;
-  readonly subscription: WatchSubscriptionPort;
-  readonly time: WatchTimePort;
-  readonly scheduler: WatchSchedulerPort;
-  readonly participants: WatchParticipantControlPort;
-}
 
 export function createWatchHandlers(ports: WatchHandlerPorts) {
   const { services, state, subscription, time, scheduler, participants } = ports;
   const { store, journal, runtime: dirijen, settlement } = services;
-  const { isClosed, onSlotFreed, onAttentionRequested } = services.callbacks;
+  const { isClosed, onSlotFreed, onAttentionRequested, observeItem } = services.callbacks;
   const { watchedIds, textBuffers, queuedCounts } = state;
   const { now, settleDelayMs, limits } = time;
   const { settleTimers, tasks, fork, runTask, scheduleTimer } = scheduler;
@@ -389,6 +304,8 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
 
   const handleStreamItem = async (item: StreamItem): Promise<void> => {
     if (isClosed()) return;
+    // Spend is recorded before the item can settle a participant and free its slot.
+    await observeItem?.(item);
     if (item.stream === 'runtime' && item.event.type === 'stream.lagged') {
       scheduleLagReconcile();
       return;

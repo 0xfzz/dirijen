@@ -189,6 +189,7 @@ Typed failures throw `CoordError(code, message, hint?)`. The `@dirijen/cli`
 | `LEASE_REVOKED` | `4` | Lease was revoked |
 | `MAX_DEPTH_EXCEEDED` | `4` | Spawn depth exceeds `maxDepth` |
 | `CAP_EXCEEDED` | `4` | Numeric cap, turn budget, duration, frame size, message size, or state limit exceeded |
+| `BUDGET_EXCEEDED` | `4` | The run reached its [token or cost budget](./06-spend-budgets.md) |
 | `COST_TIER_EXCEEDED` | `4` | Profile or uncataloged target exceeds effective `maxCostTier` / lease cap |
 | `MODEL_NOT_CATALOGED` | `4` | Uncataloged target disallowed by `allowUncatalogedModels: false` |
 | `COMMIT_REJECTED` | `5` | A git identity is missing, a hook or signature refused a commit, or the change rewrites the hooks; nothing was committed |

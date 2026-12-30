@@ -83,6 +83,7 @@ const COORDINATION_ICONS = {
   'formatter.run.created': PlayCircle,
   'formatter.run.updated': ArrowRight,
   'formatter.run.closed': CheckCircle,
+  'formatter.run.budget': WarningCircle,
   'formatter.participant.spawned': GitBranch,
   'formatter.participant.prompted': ArrowRight,
   'formatter.participant.turn.started': CircleNotch,

@@ -1,4 +1,4 @@
-import type { AttentionRequest, Dirijen } from '@dirijen/protocol';
+import type { AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
 import type { Clock } from 'effect';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
@@ -58,6 +58,8 @@ export interface WatchOptions {
   /** Optional Clock (e.g. Effect TestClock) used for supervised countdowns. */
   readonly clock?: Clock.Clock | undefined;
   readonly onSlotFreed?: (rootId: ParticipantId) => Promise<void>;
+  /** Sees every stream item before the watcher acts on it. */
+  readonly observeItem?: (item: StreamItem) => Promise<void>;
   readonly onAttentionRequested?: (participant: Participant, request: AttentionRequest) => Promise<void>;
   /** Named buffer/debounce/cleanup thresholds. */
   readonly limits?: Partial<WatchLimits>;

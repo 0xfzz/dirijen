@@ -5,10 +5,12 @@ import type { Clock } from 'effect';
 import { createAttentionBridge } from './attention.ts';
 import { createAuthority } from './authority.ts';
 import { MethodRegistry } from './broker/dispatch.ts';
+import type { UsageProfileRegistry } from './budget/profiles.ts';
+import { createRunBudgets, type RunBudgets } from './budget/service.ts';
 import { type CatalogService, createCatalog } from './catalog.ts';
 import { CatalogTierRegistry } from './catalog-tiers.ts';
 import { EventTypeRegistry } from './events.ts';
-import { newParticipantId } from './ids.ts';
+import { newParticipantId, participantAddress } from './ids.ts';
 import { createWorkspaceIntegrator } from './integrate/workspace.ts';
 import type { CoordinationFsPort } from './io-ports.ts';
 import { defaultCoordinationFs } from './io-ports.ts';
@@ -60,6 +62,8 @@ export interface CoordService {
   readonly watch: WatchService;
   readonly workspace: WorkspacePort;
   readonly attention: AttentionBridgePort;
+  /** Per-root token and cost budgets; only the host may set them. */
+  readonly budgets: RunBudgets;
   readonly hooks?: CoordHooksPort;
   markObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
   /**
@@ -151,6 +155,8 @@ export interface CoordServiceOptions {
   readonly methods?: MethodRegistry;
   /** Injectable catalog tier registry (defaults to a fresh built-in registry). */
   readonly catalogTiers?: CatalogTierRegistry;
+  /** How each adapter's usage reports add up, for spend budgets. */
+  readonly usageProfiles?: UsageProfileRegistry;
 }
 
 export function coordDbPath(stateDir: string): string {
@@ -254,8 +260,31 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       clientRequestId: context.clientRequestId,
     });
   };
+  const budgets = createRunBudgets({
+    store,
+    journal,
+    dirijen: opts.dirijen,
+    profiles: opts.usageProfiles,
+    notify: async (rootId, body) => {
+      if (store.getParticipant(rootId) === null) return;
+      const address = participantAddress(rootId);
+      await rawMailbox.send({ from: address, to: address, rootId, kind: 'notice', body });
+    },
+    onOpen: async () => {
+      // Both still check the budget, so only what the new limit allows moves.
+      const queued = store.listParticipants({ state: 'queued' });
+      for (const rootId of new Set(queued.map((p) => p.rootId))) {
+        await participantsRef?.promoteNextQueued(rootId);
+      }
+      for (const owed of store.listDeliveries({ states: ['pending'] })) {
+        const target = store.getParticipantByAddress(owed.to);
+        if (target !== null) parentWake.wakeRecipient(target.id);
+      }
+    },
+  });
   const parentWake = createParentWake({
     store,
+    isHeld: (target) => budgets.isExhausted(target.rootId),
     ...(opts.dirijen !== undefined ? { deliver: deliverWake } : {}),
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     // Late-bound: the messaging service needs the scheduler, and the scheduler sends notices through it.
@@ -317,6 +346,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     ...(opts.watchLimits !== undefined ? { limits: opts.watchLimits } : {}),
     ...(now !== undefined ? { now } : {}),
     ...(opts.clock !== undefined ? { clock: opts.clock } : {}),
+    observeItem: budgets.observe,
     onSlotFreed: async (rootId) => {
       if (participantsRef !== null) {
         await participantsRef.promoteNextQueued(rootId);
@@ -335,6 +365,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     catalog,
     watch,
     parentWake,
+    budget: budgets,
     ...(opts.dirijen !== undefined ? { dirijen: opts.dirijen } : {}),
     workspace,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
@@ -362,6 +393,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     watch,
     workspace,
     attention,
+    budgets,
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     markObserved: (participantId, eventSeqs) => parentWake.markObserved(participantId, eventSeqs),
     prepareRecipeRun: (sessionId, recipeId, prepareOpts) =>
@@ -394,6 +426,8 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     },
     async reconcileOnBoot() {
       await participants.rehydrateActiveTokens();
+      // Spend the last process had not counted, before anything queued can start.
+      await budgets.sync();
       await watch.reconcileOnBoot();
       // Mail that was owed when the host stopped is sent again, after boot has settled
       // children lost to the restart so their notices are replayed too.
@@ -405,6 +439,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     async close() {
       participants.shutdown();
       await watch.close();
+      budgets.close();
       await parentWake.close();
       journal.close();
       store.close();

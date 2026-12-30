@@ -142,6 +142,12 @@ export interface CoordStore {
     expectedVersion?: number,
   ): 'deleted' | 'missing' | 'conflict';
 
+  /** Spend budget rows, stored as JSON owned by `budget/`. */
+  getBudgetRecord(rootId: string): string | null;
+  putBudgetRecord(rootId: string, data: string): void;
+  getUsageCursor(sessionId: string): string | null;
+  putUsageCursor(sessionId: string, data: string): void;
+
   transaction<T>(fn: () => T): T;
   close(): void;
 }

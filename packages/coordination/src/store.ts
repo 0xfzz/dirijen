@@ -8,6 +8,7 @@
  */
 
 import { openStateDatabase } from '@dirijen/platform';
+import { createBudgetStore } from './store/budgets.ts';
 import { createCatalogStore } from './store/catalog.ts';
 import type { CoordStoreContext } from './store/context.ts';
 import type { CoordStore, CoordStoreOptions } from './store/contracts.ts';
@@ -70,6 +71,7 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
     ...createLeasesStore(ctx),
     ...createWorkspacesStore(ctx),
     ...createCatalogStore(ctx),
+    ...createBudgetStore(ctx),
     ...stateStore,
     transaction,
     close() {

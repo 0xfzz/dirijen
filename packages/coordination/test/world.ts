@@ -7,7 +7,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentEvent, Dirijen } from '@dirijen/protocol';
+import type { AgentEvent, Dirijen, Usage } from '@dirijen/protocol';
 import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
 import {
@@ -55,6 +55,8 @@ export interface World {
   /** Release every `hold` turn. */
   release(): void;
   restart(): Promise<CoordService>;
+  /** Restart the runtime too, so history comes back from disk as after a process restart. */
+  reboot(): Promise<CoordService>;
   spawn(model: FakeModel, extra?: Partial<SpawnParticipantInput>): Promise<Participant>;
   origin(): Promise<{ session: { id: string }; coord: Participant }>;
   get(id: Participant['id']): Promise<Participant>;
@@ -64,7 +66,7 @@ export interface World {
   close(): Promise<void>;
 }
 
-function fakeAdapter(prompts: RecordedPrompt[], gate: { current: Promise<void> }) {
+function fakeAdapter(prompts: RecordedPrompt[], gate: { current: Promise<void> }, usage: Usage | undefined) {
   return defineAdapter({
     id: 'fake',
     name: 'Fake',
@@ -94,7 +96,7 @@ function fakeAdapter(prompts: RecordedPrompt[], gate: { current: Promise<void> }
           if (model === 'long') yield { type: 'text.delta', text: `${'x'.repeat(3000)} FINAL-ANSWER` };
           else yield { type: 'text.delta', text: 'done' };
           const stopReason = model === 'cut' ? 'max_tokens' : model === 'refuse' ? 'refusal' : 'end_turn';
-          yield { type: 'turn.completed', stopReason };
+          yield { type: 'turn.completed', stopReason, ...(usage !== undefined ? { usage } : {}) };
         },
         async close() {},
       };
@@ -105,6 +107,8 @@ function fakeAdapter(prompts: RecordedPrompt[], gate: { current: Promise<void> }
 export interface WorldOptions {
   readonly hooks?: CoordHooksPort;
   readonly service?: Partial<CoordServiceOptions>;
+  /** Spend every successful turn reports; omitted turns report none. */
+  readonly usage?: Usage;
 }
 
 export async function createWorld(opts: WorldOptions = {}): Promise<World> {
@@ -113,7 +117,9 @@ export async function createWorld(opts: WorldOptions = {}): Promise<World> {
   const prompts: RecordedPrompt[] = [];
   let open!: () => void;
   const gate = { current: new Promise<void>((resolve) => (open = resolve)) };
-  const dirijen = await createDirijen({ stateDir, adapters: [fakeAdapter(prompts, gate)] });
+  const boot = (): Promise<Dirijen> =>
+    createDirijen({ stateDir, adapters: [fakeAdapter(prompts, gate, opts.usage)] });
+  let dirijen = await boot();
   const make = (): CoordService =>
     createCoordService({
       path: coordDbPath(stateDir),
@@ -140,7 +146,9 @@ export async function createWorld(opts: WorldOptions = {}): Promise<World> {
   }
   const world: World = {
     dir,
-    dirijen,
+    get dirijen() {
+      return dirijen;
+    },
     prompts,
     get service() {
       return service;
@@ -148,6 +156,14 @@ export async function createWorld(opts: WorldOptions = {}): Promise<World> {
     release: () => open(),
     async restart() {
       await service.close();
+      service = make();
+      await service.reconcileOnBoot();
+      return service;
+    },
+    async reboot() {
+      await service.close();
+      await dirijen.close();
+      dirijen = await boot();
       service = make();
       await service.reconcileOnBoot();
       return service;
