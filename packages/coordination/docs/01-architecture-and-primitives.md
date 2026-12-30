@@ -59,7 +59,7 @@ Key lifecycle helpers on `CoordService`:
 - `ensureOriginRun({ sessionId, cwd?, name?, allowWorkingSession? })` — attaches an existing chat session as the root coordinator of its own unique coordination run and caches its `DIRIJEN_AGENT_*` launch environment.
 - `launchOverrideForSession(sessionId)` — supplies `{ env }` for a session managed by coordination so the runtime injects `DIRIJEN_AGENT_*` when spawning or resuming its harness process.
 - `wakeForMessage(message)` — formats a structured `<coordination_wakeup>` prompt for a single question or escalation and queues it on the recipient session.
-- `integrateWorkspace(participantId, opts)` — runs `beforeIntegrate` / `afterIntegrate` hooks, calls `workspace.integrate`, marks the lease integrated atomically (unless `dryRun` or `conflict`), appends `workspace.integrated` / `workspace.discarded`, and throws `WORKTREE_CONFLICT` on non-dry-run conflicts.
+- `integrateWorkspace(participantId, opts)` — runs `beforeIntegrate` / `afterIntegrate` hooks, calls `workspace.integrate`, marks the lease integrated atomically (unless `dryRun` or `conflict`), appends `workspace.integrated` / `workspace.discarded`, and throws `WORKTREE_CONFLICT` on non-dry-run conflicts or `COMMIT_REJECTED` when a commit is refused.
 - `markObserved(participantId, eventSeqs)` — suppresses redundant debounced wakeup lines for journal events the participant's session has already seen (bounded window of 256 seqs).
 - `close()` — shuts down `participants`, `watch`, `parentWake`, `journal`, and `store` in order.
 

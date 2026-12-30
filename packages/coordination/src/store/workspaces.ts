@@ -8,7 +8,7 @@ import { parseWorkspaceRow } from './rows.ts';
 
 export type CoordWorkspacesStore = Pick<
   CoordStore,
-  'putWorkspace' | 'getWorkspaceByParticipant' | 'markWorkspaceIntegrated'
+  'putWorkspace' | 'getWorkspaceByParticipant' | 'listOpenWorkspaces' | 'markWorkspaceIntegrated'
 >;
 
 export function createWorkspacesStore(ctx: CoordStoreContext): CoordWorkspacesStore {
@@ -19,8 +19,9 @@ export function createWorkspacesStore(ctx: CoordStoreContext): CoordWorkspacesSt
       if (ctx.readonly) return;
       db.prepare(
         `INSERT INTO coord_workspaces
-          (id, participant_id, root_cwd, worktree_path, branch, base_commit, seeded_skill_path, created_at, integrated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, participant_id, root_cwd, worktree_path, branch, base_commit, seeded_skill_path, port,
+           provisioned_json, created_at, integrated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
           integrated_at = excluded.integrated_at`,
       ).run(
@@ -31,6 +32,8 @@ export function createWorkspacesStore(ctx: CoordStoreContext): CoordWorkspacesSt
         lease.branch,
         lease.baseCommit,
         lease.seededSkillPath ?? null,
+        lease.port ?? null,
+        lease.provisioned === undefined ? null : JSON.stringify(lease.provisioned),
         lease.createdAt,
         lease.integratedAt,
       );
@@ -41,6 +44,13 @@ export function createWorkspacesStore(ctx: CoordStoreContext): CoordWorkspacesSt
         .prepare('SELECT * FROM coord_workspaces WHERE participant_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(participantId);
       return row === undefined ? null : parseWorkspaceRow(row);
+    },
+
+    listOpenWorkspaces() {
+      return db
+        .prepare('SELECT * FROM coord_workspaces WHERE integrated_at IS NULL')
+        .all()
+        .map(parseWorkspaceRow);
     },
 
     markWorkspaceIntegrated(id, integratedAt) {

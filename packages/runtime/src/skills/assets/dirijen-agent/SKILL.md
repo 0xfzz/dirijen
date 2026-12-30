@@ -108,6 +108,7 @@ A failed call returns `isError: true` with JSON text content:
 | `TARGET_IN_OTHER_RUN` | Session/participant bound elsewhere; report, do not steal it. |
 | `PARTICIPANT_NOT_FOUND`, `MESSAGE_NOT_FOUND` | Refresh `agent_status`/`agent_inbox`; don't invent ids. |
 | `WORKTREE_UNAVAILABLE`, `WORKTREE_CONFLICT` | No lease/workspace or merge conflict; do not force; follow recovery/report. |
+| `COMMIT_REJECTED` | Nothing was committed (missing git identity, hook, signature, or the change rewrites hooks). Report the reason; never bypass hooks or signing. |
 | `timed_out` | Bounded wait/ask expired; check status/inbox, then end turn or one new bounded wait per policy; never tight-loop or shell `sleep`. |
 
 ## MCP tool reference
@@ -334,6 +335,9 @@ core event types are rejected.
   commit); `'readonly'` (often stacked with `fromParticipantId`) lets a
   reviewer inspect another's worktree; `'shared'` uses coordinator workspace.
   Never push to remote git origins.
+- Integration commits under the person's git identity and runs their hooks. A
+  `.dirijen/worktree.json` that was never approved makes isolated spawns fail
+  `UNAUTHORISED`: ask the person to review it, never edit it to get around that.
 - Inspect before integrating:
 
   ```js

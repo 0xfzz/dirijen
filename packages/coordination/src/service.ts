@@ -1,5 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
-import { type SqlDatabase, type SqlDriver, STATE_DIR_NAME } from '@dirijen/platform';
+import { type ApprovalPins, type SqlDatabase, type SqlDriver, STATE_DIR_NAME } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
 import type { Clock } from 'effect';
 import { createAttentionBridge } from './attention.ts';
@@ -128,8 +128,10 @@ export interface CoordServiceOptions {
   >;
   /** Run-state blackboard size caps. */
   readonly stateLimits?: Pick<StateStoreOptions, 'maxKeyLength' | 'maxValueBytes' | 'maxEntriesPerRoot'>;
-  /** Workspace lease layout/branch/git limits. */
+  /** Workspace lease layout/branch/git limits and integration policy. */
   readonly workspaceConfig?: Partial<WorkspaceConfig>;
+  /** Operator approvals for repository worktree config; without them none is honoured. */
+  readonly approvals?: ApprovalPins;
   /** Collision-suffix search ceiling for generated participant names. */
   readonly maxNameAttempts?: number;
   /** Optional Clock (for deterministic TestClock-backed watch timers). */
@@ -282,6 +284,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       ...(opts.fs !== undefined ? { fs: opts.fs } : {}),
       ...(opts.git !== undefined ? { git: opts.git } : {}),
       ...(opts.workspaceConfig !== undefined ? { config: opts.workspaceConfig } : {}),
+      ...(opts.approvals !== undefined ? { approvals: opts.approvals } : {}),
     });
   const integrateWorkspace = createWorkspaceIntegrator({
     store,

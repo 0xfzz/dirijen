@@ -8,6 +8,7 @@
  */
 
 import { basename, dirname, join, resolve } from 'node:path';
+import { CoordError, createRepositoryLock, type RepositoryLock } from '@dirijen/coordination';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { errorMessage } from '@dirijen/protocol';
 import type { Subworkspace } from '@dirijen/web-sdk';
@@ -201,6 +202,26 @@ export function inspectGitWorktreesMemoized(
 export interface WorktreeDeps {
   readonly fs?: FileSystem;
   readonly runner?: GitRunner;
+  /** Excludes other Dirijen processes while a repository's worktrees change. */
+  readonly lock?: RepositoryLock;
+}
+
+/** An HTTP request cannot wait out a long integration held by another process. */
+const LOCK_WAIT_MS = 15_000;
+
+async function withRepositoryLock<T>(
+  deps: WorktreeDeps,
+  repoRoot: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  const lock =
+    deps.lock ?? createRepositoryLock({ git: deps.runner ?? defaultGitRunner, waitMs: LOCK_WAIT_MS });
+  try {
+    return await lock(repoRoot, change);
+  } catch (error) {
+    if (error instanceof CoordError) throw new HttpError(409, 'INVALID_STATE', error.message);
+    throw error;
+  }
 }
 
 /**
@@ -310,23 +331,26 @@ export async function createGitWorktree(
   const baseName = basename(mainEntry.repoRoot) || 'repo';
   const slug = sanitizeWorktreeSlug(branch);
   const parentDir = dirname(mainEntry.repoRoot);
-  let targetPath = join(parentDir, `${baseName}--${slug}`);
-  let suffix = 2;
-  while ((await fs.stat(targetPath).catch(() => null)) !== null) {
-    targetPath = join(parentDir, `${baseName}--${slug}-${suffix}`);
-    suffix += 1;
-  }
+  const targetPath = await withRepositoryLock(deps, mainEntry.repoRoot, async () => {
+    let candidate = join(parentDir, `${baseName}--${slug}`);
+    let suffix = 2;
+    while ((await fs.stat(candidate).catch(() => null)) !== null) {
+      candidate = join(parentDir, `${baseName}--${slug}-${suffix}`);
+      suffix += 1;
+    }
 
-  // `--end-of-options` keeps a caller-supplied base ref from being read as a flag.
-  const args = ['worktree', 'add', '-b', branch, '--end-of-options', targetPath];
-  if (opts.baseBranch?.trim()) args.push(opts.baseBranch.trim());
+    // `--end-of-options` keeps a caller-supplied base ref from being read as a flag.
+    const args = ['worktree', 'add', '-b', branch, '--end-of-options', candidate];
+    if (opts.baseBranch?.trim()) args.push(opts.baseBranch.trim());
 
-  try {
-    await execGitStdout(mainEntry.repoRoot, args, { timeoutMs: 10_000, runner });
-  } catch (error) {
-    const detail = errorMessage(error);
-    throw new HttpError(409, 'INVALID_STATE', `could not create git worktree '${branch}': ${detail}`);
-  }
+    try {
+      await execGitStdout(mainEntry.repoRoot, args, { timeoutMs: 10_000, runner });
+    } catch (error) {
+      const detail = errorMessage(error);
+      throw new HttpError(409, 'INVALID_STATE', `could not create git worktree '${branch}': ${detail}`);
+    }
+    return candidate;
+  });
 
   const resolvedTarget = resolve(targetPath);
   const refreshed = await inspectFn(resolvedTarget, runner);
@@ -365,16 +389,18 @@ export async function removeGitWorktree(
   if (force) args.push('--force');
   args.push(target);
 
-  try {
-    await execGitStdout(entry.repoRoot, args, { timeoutMs: 10_000, runner });
-  } catch (error) {
-    const detail = errorMessage(error);
-    throw new HttpError(
-      409,
-      'INVALID_STATE',
-      `could not remove git worktree '${entry.name}': ${detail}`,
-      force ? undefined : 'Commit or discard uncommitted changes first, or retry with force.',
-    );
-  }
+  await withRepositoryLock(deps, entry.repoRoot, async () => {
+    try {
+      await execGitStdout(entry.repoRoot, args, { timeoutMs: 10_000, runner });
+    } catch (error) {
+      const detail = errorMessage(error);
+      throw new HttpError(
+        409,
+        'INVALID_STATE',
+        `could not remove git worktree '${entry.name}': ${detail}`,
+        force ? undefined : 'Commit or discard uncommitted changes first, or retry with force.',
+      );
+    }
+  });
   return entry.repoRoot;
 }

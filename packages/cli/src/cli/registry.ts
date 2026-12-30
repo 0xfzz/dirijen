@@ -200,6 +200,8 @@ const REASON_OPTION = text('reason', '<text>', 'cancellation reason');
 const IDLE_TTL_OPTION = text('idle-ttl', '<s>', 'daemon idle TTL in seconds');
 const STATUS_OPTION = flag('status', 'show daemon status');
 const STOP_OPTION = flag('stop', 'stop a running daemon');
+const SKIP_HOOKS_OPTION = flag('skip-integration-hooks', 'integrate participant work without git hooks');
+const TRUST_CODE_OPTION = flag('trust-local-code', "approve this repository's worktree config");
 
 /** Merge option groups, keeping first occurrence of each name. */
 export function mergeOptions(...groups: readonly (readonly OptionSpec[])[]): readonly OptionSpec[] {
@@ -433,7 +435,7 @@ export const AGENT_COMMAND_SPECS = [
     'daemon',
     'agent daemon',
     'run, inspect, or stop the coordination daemon',
-    [STATUS_OPTION, STOP_OPTION, IDLE_TTL_OPTION],
+    [STATUS_OPTION, STOP_OPTION, IDLE_TTL_OPTION, SKIP_HOOKS_OPTION, TRUST_CODE_OPTION],
     {},
     { needsAdapters: true },
   ),

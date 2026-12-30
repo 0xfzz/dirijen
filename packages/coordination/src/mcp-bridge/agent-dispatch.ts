@@ -324,6 +324,11 @@ const STATIC_HINTS: Readonly<Record<string, HintFields>> = {
       'Inspect the diff with agent_diff, resolve conflicts, or integrate with strategy "discard" when appropriate.',
     requiredTool: 'agent_diff',
   },
+  COMMIT_REJECTED: {
+    nextStep:
+      'Nothing was committed. Report the reason to the person; fix a failing hook in the worktree and retry, but never bypass hooks or signing.',
+    requiredTool: 'agent_diff',
+  },
   TARGET_IN_OTHER_RUN: {
     nextStep:
       'That session or participant belongs to another run. Use an id in your own run or attach a fresh session.',

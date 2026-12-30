@@ -5,6 +5,16 @@
  */
 import type { ParticipantId, WorkspaceId } from './primitives.ts';
 
+/** A file placed in a worktree by the host rather than by its participant. */
+export interface ProvisionedPath {
+  readonly path: string;
+  /**
+   * Set for untracked work carried from the source checkout: it is left out of
+   * commits while unchanged. Without it the file is never committed.
+   */
+  readonly digest?: string;
+}
+
 export interface WorkspaceLease {
   readonly id: WorkspaceId;
   readonly participantId: ParticipantId;
@@ -13,6 +23,9 @@ export interface WorkspaceLease {
   readonly branch: string;
   readonly baseCommit: string;
   readonly seededSkillPath?: string;
+  /** `PORT` injected into this participant's sessions and setup commands. */
+  readonly port?: number;
+  readonly provisioned?: readonly ProvisionedPath[];
   readonly createdAt: number;
   readonly integratedAt: number | null;
 }

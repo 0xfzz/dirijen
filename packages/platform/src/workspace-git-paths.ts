@@ -17,7 +17,7 @@ export async function gitStdout(
   return result.stdout;
 }
 
-function pathInsideRoot(root: string, candidate: string): boolean {
+export function pathInsideRoot(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }

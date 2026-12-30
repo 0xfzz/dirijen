@@ -370,9 +370,13 @@ test('hardening: store pagination exact-page truncated=false & workspace preserv
     );
     await assert.rejects(
       () => strictWs.integrate(leaseConflict, { strategy: 'merge' }),
-      (err: unknown) => err instanceof CoordError && err.code === 'WORKTREE_UNAVAILABLE',
+      (err: unknown) => err instanceof CoordError && err.code === 'COMMIT_REJECTED',
     );
     assert.equal(existsSync(leaseConflict.worktreePath), true);
+    assert.equal(
+      readFileSync(join(leaseConflict.worktreePath, 'uncommitted-edit.txt'), 'utf8'),
+      'must survive failed commit\n',
+    );
   } finally {
     await service.close();
     rmSync(dir, { recursive: true, force: true });

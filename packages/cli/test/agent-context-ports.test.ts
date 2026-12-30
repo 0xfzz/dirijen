@@ -619,3 +619,22 @@ test('agent commands map timeouts and CoordError classes to ctx exit codes', asy
   assert.deepEqual(conflict.exitCodes, [5]);
   assert.deepEqual(conflict.stderr, ['dirijen: stale version\n']);
 });
+
+test('daemon startup flags reach the host, and what it approved is shown', async () => {
+  const requests: Array<{ skipIntegrationHooks?: boolean; trustLocalCode?: boolean }> = [];
+  const started = agentContext(
+    ['agent', '--state-dir', '/state', 'daemon', '--skip-integration-hooks', '--trust-local-code'],
+    {
+      waitForShutdownSignal: async () => {},
+      startCoordDaemon: async (request) => {
+        requests.push(request);
+        return { descriptor, notice: 'approved worktree config', close: async () => {} };
+      },
+    },
+    { wrappers: { adapters: [] } },
+  );
+  await dispatchAgentCommand(started.ctx);
+  assert.equal(requests[0]?.skipIntegrationHooks, true);
+  assert.equal(requests[0]?.trustLocalCode, true);
+  assert.match(started.stderr.join(''), /approved worktree config/);
+});

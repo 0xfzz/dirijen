@@ -112,6 +112,8 @@ export interface CoordStore {
 
   putWorkspace(lease: WorkspaceLease): void;
   getWorkspaceByParticipant(participantId: ParticipantId): WorkspaceLease | null;
+  /** Leases not yet integrated or discarded through the integrator. */
+  listOpenWorkspaces(): WorkspaceLease[];
   markWorkspaceIntegrated(id: WorkspaceId, integratedAt: number): void;
 
   putCatalogEntry(entry: Omit<AgentCatalogEntry, 'source'>): void;

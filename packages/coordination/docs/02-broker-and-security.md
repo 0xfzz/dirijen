@@ -191,6 +191,7 @@ Typed failures throw `CoordError(code, message, hint?)`. The `@dirijen/cli`
 | `CAP_EXCEEDED` | `4` | Numeric cap, turn budget, duration, frame size, message size, or state limit exceeded |
 | `COST_TIER_EXCEEDED` | `4` | Profile or uncataloged target exceeds effective `maxCostTier` / lease cap |
 | `MODEL_NOT_CATALOGED` | `4` | Uncataloged target disallowed by `allowUncatalogedModels: false` |
+| `COMMIT_REJECTED` | `5` | A git identity is missing, a hook or signature refused a commit, or the change rewrites the hooks; nothing was committed |
 | `WORKTREE_CONFLICT` | `5` | Merge/cherry-pick/patch conflict or in-progress git operation in root repo |
 | `TARGET_IN_OTHER_RUN` | `5` | Session or dependency belongs to another `rootId` |
 | `VERSION_CONFLICT` | `5` | Optimistic CAS `expectedVersion` mismatch in P10 Run Store |

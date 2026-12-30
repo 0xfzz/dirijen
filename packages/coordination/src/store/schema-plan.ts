@@ -142,6 +142,8 @@ export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
       col('created_at', 'INTEGER NOT NULL'),
       col('integrated_at', 'INTEGER'),
       col('seeded_skill_path', 'TEXT', true),
+      col('port', 'INTEGER', true),
+      col('provisioned_json', 'TEXT', true),
     ],
   },
   {

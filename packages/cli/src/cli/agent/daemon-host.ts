@@ -5,6 +5,7 @@
  * root so the command itself stays port-only and testable with fakes.
  */
 import {
+  approveWorktreeConfig,
   type CoordHost,
   type CoordService,
   coordDbPath,
@@ -15,6 +16,8 @@ import {
   startCoordHost,
   startMcpBridge,
 } from '@dirijen/coordination';
+import { CODE_TRUST_FILE, createApprovalPins } from '@dirijen/platform';
+import { STATE_DIR_NAME } from '@dirijen/platform/config';
 import { createDirijen } from '@dirijen/runtime';
 import { dedupeAdapters } from '../adapter-loader.ts';
 import { secondsToMilliseconds } from '../config.ts';
@@ -43,10 +46,17 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
     await dirijen.close();
   };
   try {
+    const approvals = createApprovalPins({
+      storePath: `${request.homeDir}/${STATE_DIR_NAME}/${CODE_TRUST_FILE}`,
+    });
+    const notice =
+      request.trustLocalCode === true ? await approveWorktreeConfig(request.cwd, approvals) : null;
     service = createCoordService({
       path: coordDbPath(request.stateDir),
       dirijen,
       stateDir: request.stateDir,
+      approvals,
+      workspaceConfig: { integrationHooks: request.skipIntegrationHooks !== true },
     });
     serviceRef = service;
     const activeService = service;
@@ -82,6 +92,7 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
     const closedHost = host;
     return {
       descriptor: closedHost.descriptor,
+      ...(notice !== null ? { notice } : {}),
       close: closeResources,
     };
   } catch (error) {

@@ -11,7 +11,7 @@ import {
   startMcpBridge,
 } from '@dirijen/coordination';
 import { defineExecAdapter } from '@dirijen/exec';
-import { shutdownSignals } from '@dirijen/platform';
+import { CODE_TRUST_FILE, createApprovalPins, shutdownSignals } from '@dirijen/platform';
 import { APP_VERSION, CONTRACT_VERSION, type EnvRecord } from '@dirijen/platform/config';
 /**
  * `dirijen-web` — the Dirijen web server.
@@ -36,7 +36,8 @@ import { createAuthService } from './src/server/auth.ts';
 import { createIntegrationRegistry } from './src/server/builtin-tools.ts';
 import { MetadataCache } from './src/server/caches.ts';
 import { createClientState } from './src/server/client-state.ts';
-import { CODE_TRUST_FILE, createLocalCodeTrust, hostOwnedRoots } from './src/server/code-trust.ts';
+import { createLocalCodeTrust, hostOwnedRoots } from './src/server/code-trust.ts';
+import { approveStartupWorktreeConfig } from './src/server/coordination/startup-worktree-approval.ts';
 import { createGitPanelReader } from './src/server/git/git-panel.ts';
 import { resolveHarnessProviders } from './src/server/harness-registry.ts';
 import { defaultHarnessSources } from './src/server/harnesses/discovery.ts';
@@ -164,6 +165,8 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       ...(opts.builtinAdapterDirs !== undefined ? { adapterDirs: opts.builtinAdapterDirs } : {}),
     };
     const hostResources = await resolveHostResources(hostResourceOptions, fs);
+    const trustStorePath = join(homeDir, DIRIJEN_STATE_DIR_NAME, CODE_TRUST_FILE);
+    const approvals = createApprovalPins({ storePath: trustStorePath, fs });
     const trust =
       opts.codeTrust ??
       (await createLocalCodeTrust({
@@ -175,7 +178,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           },
           fs,
         ),
-        storePath: join(homeDir, DIRIJEN_STATE_DIR_NAME, CODE_TRUST_FILE),
+        storePath: trustStorePath,
         approve: opts.trustLocalCode === true,
         fs,
       }));
@@ -354,12 +357,22 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       mcpAvailability.set(adapter.id, adapter.capabilities.mcp === true);
     }
 
+    // Pinned at startup, before any agent of this host can rewrite it.
+    if (opts.trustLocalCode === true) {
+      await approveStartupWorktreeConfig(cwd, approvals, (level, message) => {
+        logBuffer.push({ source: 'web', level, message });
+        if (!opts.quiet) process.stdout.write(`  ${message}\n`);
+      });
+    }
+
     const coordination = await attachCoordinationBridge({
       db: webDb.db,
       dirijen,
       stateDir,
       hooks,
       clientState,
+      approvals,
+      integrationHooks: opts.skipIntegrationHooks !== true,
       deferReconcile: true,
       publish: (type, data) => pluginManager?.events.publish('coordination', type, data),
     });

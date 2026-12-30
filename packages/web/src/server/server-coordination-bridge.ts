@@ -5,7 +5,7 @@
  * forwards coordination journal events to the plugin event bus.
  */
 import { type CoordService, createCoordService } from '@dirijen/coordination';
-import type { SqlDatabase } from '@dirijen/platform';
+import type { ApprovalPins, SqlDatabase } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
 import type { ClientState } from './client-state.ts';
@@ -17,6 +17,10 @@ export interface CoordinationBridgeOptions {
   readonly stateDir: string;
   readonly hooks: ServerHookPipeline;
   readonly clientState: ClientState;
+  /** Operator approvals for repository worktree config. */
+  readonly approvals: ApprovalPins;
+  /** `false` when the operator started the host with `--skip-integration-hooks`. */
+  readonly integrationHooks: boolean;
   /** Publish a coordination-namespaced plugin event (`pluginId` is `coordination`). */
   readonly publish: (type: string, data: unknown) => void;
   /** When true, skip boot reconciliation/journal subscription until `finalize()` runs after host lock election. */
@@ -75,6 +79,8 @@ export async function attachCoordinationBridge(
     dirijen,
     stateDir,
     hooks: createCoordHooks(hooks),
+    approvals: options.approvals,
+    workspaceConfig: { integrationHooks: options.integrationHooks },
   });
 
   try {

@@ -12,13 +12,12 @@
  * A pin covers the package folder itself, not modules it imports from outside it.
  */
 
-import { readJsonFile, sha256Hex, writeJsonAtomic } from '@dirijen/platform';
+import { createApprovalPins, sha256Hex } from '@dirijen/platform';
 import { legacyStateDirs } from '@dirijen/platform/env';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import { isPathInside } from './files/fs-safety.ts';
 import { type HostResourceOptions, resolveHostResources } from './plugins/host-resources.ts';
 
-export const CODE_TRUST_FILE = 'code-trust.json';
 const MAX_PINNED_FILES = 20_000;
 const MAX_PINNED_BYTES = 200 * 1024 * 1024;
 
@@ -83,11 +82,6 @@ export async function digestPackage(root: string, fs: FileSystem = nodeFileSyste
   return sha256Hex(lines.join('\n'));
 }
 
-function decodePins(raw: unknown): Map<string, string> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return new Map();
-  return new Map(Object.entries(raw).filter((pin): pin is [string, string] => typeof pin[1] === 'string'));
-}
-
 /**
  * The host's bundled resources and the operator's state dirs. Environment
  * overrides are ignored on purpose; `explicit` carries composition-root choices.
@@ -119,9 +113,7 @@ export async function createLocalCodeTrust(options: LocalCodeTrustOptions): Prom
   const fs = options.fs ?? nodeFileSystem;
   const canonical = (path: string): Promise<string> => fs.realpath(path).catch(() => path);
   const trustedRoots = await Promise.all(options.trustedRoots.map(canonical));
-  // A missing or unreadable store approves nothing.
-  const pins = await readJsonFile(options.storePath, undefined, fs).then(decodePins, () => decodePins(null));
-  let writes: Promise<void> = Promise.resolve();
+  const pins = createApprovalPins({ storePath: options.storePath, fs });
 
   return {
     async assertTrusted(root) {
@@ -130,17 +122,15 @@ export async function createLocalCodeTrust(options: LocalCodeTrustOptions): Prom
       const digest = await digestPackage(real, fs).catch((error: unknown) => {
         throw new UntrustedCodeError(real, error instanceof Error ? error.message : String(error));
       });
-      const pinned = pins.get(real);
-      if (pinned === digest) return;
+      const verdict = await pins.verdict(real, digest);
+      if (verdict === 'approved') return;
       if (!options.approve) {
         throw new UntrustedCodeError(
           real,
-          pinned === undefined ? 'never approved' : 'changed since approval',
+          verdict === 'changed' ? 'changed since approval' : 'never approved',
         );
       }
-      pins.set(real, digest);
-      writes = writes.then(() => writeJsonAtomic(options.storePath, Object.fromEntries(pins), {}, fs));
-      await writes;
+      await pins.approve(real, digest);
     },
   };
 }

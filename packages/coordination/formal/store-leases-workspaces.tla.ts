@@ -10,13 +10,14 @@
  * Actions: `checkAggregateCase`.
  * Bounds: 8 literal scenarios (readonly no-ops, lease round-trip, latest
  * unrevoked selection, revoke-all-unrevoked, workspace put/conflict upsert,
- * latest-by-participant, mark-integrated).
+ * latest-by-participant, mark-integrated and open listing).
  * Properties: readonly contexts never write/revoke/mark; lease puts preserve
  * scopes and caps JSON shapes, lookups parse nullable expiry/revocation, latest
  * unrevoked lease is the highest `issued_at` and ignores revoked rows, revoke
  * stamps only currently-unrevoked rows for the subject and never overwrites an
  * existing revocation timestamp; workspace upsert on conflict preserves
- * worktree/branch/base/created fields and updates only `integrated_at`, latest
+ * worktree/branch/base/created fields and updates only `integrated_at`, port
+ * and provisioned paths round-trip, only unintegrated rows are listed open, latest
  * lookup sorts by `created_at DESC`, and mark-integrated updates only the
  * matching id.
  * Exclusions: real SQLite constraint/engine behavior, SQL text beyond the
@@ -166,6 +167,8 @@ const makeWorkspacesDb = (table: FakeTable, prepared: { count: number }): SqlDat
             branch,
             baseCommit,
             seededSkillPath,
+            port,
+            provisionedJson,
             createdAt,
             integratedAt,
           ] = params;
@@ -183,6 +186,8 @@ const makeWorkspacesDb = (table: FakeTable, prepared: { count: number }): SqlDat
             branch,
             base_commit: baseCommit,
             seeded_skill_path: seededSkillPath,
+            port,
+            provisioned_json: provisionedJson,
             created_at: createdAt,
             integrated_at: integratedAt,
           });
@@ -204,6 +209,13 @@ const makeWorkspacesDb = (table: FakeTable, prepared: { count: number }): SqlDat
         },
         run: unexpected,
         all: unexpected,
+      };
+    }
+    if (sql.includes('SELECT * FROM coord_workspaces WHERE integrated_at IS NULL')) {
+      return {
+        all: () => [...table.values()].filter((row) => row['integrated_at'] === null),
+        run: unexpected,
+        get: unexpected,
       };
     }
     if (sql.includes('UPDATE coord_workspaces SET integrated_at = ? WHERE id = ?')) {
@@ -370,7 +382,11 @@ const evaluateWorkspace = (id: CaseId): boolean => {
     const table: FakeTable = new Map();
     const prepared = { count: 0 };
     const store = createWorkspacesStore(makeContext(makeWorkspacesDb(table, prepared), false));
-    const first = workspace('w1', 'p1', 1, null);
+    const first: WorkspaceLease = {
+      ...workspace('w1', 'p1', 1, null),
+      port: 4010,
+      provisioned: [{ path: '.env' }, { path: 'new.ts', digest: 'd' }],
+    };
     store.putWorkspace(first);
     const got = store.getWorkspaceByParticipant('p1' as ParticipantId);
     store.putWorkspace({
@@ -390,6 +406,10 @@ const evaluateWorkspace = (id: CaseId): boolean => {
       got.baseCommit === 'abc' &&
       got.createdAt === 1 &&
       got.integratedAt === null &&
+      got.port === 4010 &&
+      got.provisioned?.length === 2 &&
+      got.provisioned[0]?.digest === undefined &&
+      got.provisioned[1]?.digest === 'd' &&
       afterConflict !== null &&
       afterConflict.participantId === 'p1' &&
       afterConflict.worktreePath === '/work/.wt/w1' &&
@@ -425,7 +445,11 @@ const evaluateWorkspace = (id: CaseId): boolean => {
   store.markWorkspaceIntegrated('missing' as WorkspaceId, 99);
   const w1 = store.getWorkspaceByParticipant('p1' as ParticipantId);
   const w2 = store.getWorkspaceByParticipant('p2' as ParticipantId);
+  store.putWorkspace(workspace('w3', 'p3', 3, null));
+  const open = store.listOpenWorkspaces();
   return (
+    open.length === 1 &&
+    open[0]?.id === 'w3' &&
     w1 !== null &&
     w1.integratedAt === 55 &&
     w2 !== null &&

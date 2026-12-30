@@ -83,6 +83,29 @@ const ReportSchema = v.object({
   outcome: v.picklist(['succeeded', 'failed', 'blocked'] as const),
   summary: v.pipe(v.string(), v.minLength(1)),
 });
+const ProvisionedSchema = v.array(
+  v.object({ path: v.pipe(v.string(), v.minLength(1)), digest: v.optional(v.string()) }),
+);
+
+/** Lease fields added by environment provisioning; malformed values are dropped. */
+function provisioningFields(
+  port: unknown,
+  provisioned: unknown,
+): Pick<WorkspaceLease, 'port' | 'provisioned'> {
+  const paths = v.safeParse(ProvisionedSchema, provisioned);
+  return {
+    ...(typeof port === 'number' && Number.isInteger(port) && port > 0 ? { port } : {}),
+    ...(paths.success
+      ? {
+          provisioned: paths.output.map(({ path, digest }) => ({
+            path,
+            ...(digest !== undefined ? { digest } : {}),
+          })),
+        }
+      : {}),
+  };
+}
+
 const WorkspaceDataSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
   participantId: v.pipe(v.string(), v.minLength(1)),
@@ -91,6 +114,8 @@ const WorkspaceDataSchema = v.object({
   branch: v.pipe(v.string(), v.minLength(1)),
   baseCommit: v.pipe(v.string(), v.minLength(1)),
   seededSkillPath: v.optional(v.string()),
+  port: v.optional(v.unknown()),
+  provisioned: v.optional(v.unknown()),
   createdAt: v.unknown(),
   integratedAt: v.unknown(),
 });
@@ -292,6 +317,7 @@ export function parseWorkspace(raw: unknown): WorkspaceLease | undefined {
     branch: row.branch,
     baseCommit: row.baseCommit,
     ...(seededSkillPath !== undefined && seededSkillPath !== '' ? { seededSkillPath } : {}),
+    ...provisioningFields(row.port, row.provisioned),
     createdAt: cleanNumber(row.createdAt),
     integratedAt: cleanNullableNumber(row.integratedAt),
   };
@@ -571,6 +597,8 @@ const WorkspaceRowSchema = v.object({
   base_commit: TextField,
   created_at: NumberField,
   seeded_skill_path: OptionalTextField,
+  port: v.optional(v.unknown()),
+  provisioned_json: v.optional(v.unknown()),
   integrated_at: NullableNumberField,
 });
 
@@ -586,6 +614,7 @@ export function parseWorkspaceRow(row: unknown): WorkspaceLease {
     ...(value.seeded_skill_path !== undefined && value.seeded_skill_path !== ''
       ? { seededSkillPath: value.seeded_skill_path }
       : {}),
+    ...provisioningFields(value.port, parseJson(value.provisioned_json)),
     createdAt: value.created_at,
     integratedAt: value.integrated_at,
   };
