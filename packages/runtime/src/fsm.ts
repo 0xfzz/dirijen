@@ -12,9 +12,10 @@ import { InvalidStateError } from '@dirijen/protocol';
  * Read as: "from `key`, you may go to any of these".
  *
  * Two invariants the property tests assert (ch. 8 §8.9):
- *   - `done` is reachable ONLY from `working` — "the turn finished".
- *   - terminal states are always reachable, because a process can die at any
- *     moment and we must not refuse to record that.
+ *   - `blocked` is reachable only from `working` (a question was asked) or
+ *     `unknown` (a lost process being reclassified).
+ *   - every terminal state is reachable from every non-terminal one, because a
+ *     process can die at any moment and we must not refuse to record that.
  */
 export const TRANSITIONS: Readonly<Record<HarnessState, readonly HarnessState[]>> = {
   starting: ['idle', 'errored', 'exited', 'cancelled', 'unknown'],

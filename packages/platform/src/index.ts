@@ -140,6 +140,7 @@ export {
 export {
   attachProcessLedger,
   createProcessLedger,
+  killTrackedSpawns,
   type ProcessLedger,
   type ProcessLedgerDeps,
   shutdownSignals,

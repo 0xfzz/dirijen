@@ -10,11 +10,12 @@
  * The tiny readers below are deliberate: a spec author writes their own, so the
  * sample depends on nothing private.
  */
+import { fileURLToPath } from 'node:url';
 import type { ExecAdapterSpec } from '@dirijen/exec';
 import { isRecord } from '@dirijen/protocol';
 
 /** The agent script, resolved next to this file. */
-export const DEMO_AGENT = new URL('./agent.mjs', import.meta.url).pathname;
+export const DEMO_AGENT = fileURLToPath(new URL('./agent.mjs', import.meta.url));
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;

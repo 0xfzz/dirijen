@@ -90,6 +90,9 @@ For local UI work with no external CLI or API key, `bun scripts/dev-fixture.ts` 
 server on `DEFAULT_DEV_FIXTURE_PORT` (8792) against the deterministic fixture harness (supports
 `--port`, `--state-dir`, `--ask`, `--no-perm`).
 
+`Ctrl+C` (or `SIGTERM`) closes sessions and exits. A second one stops waiting, kills the harness
+process trees and exits with status 130.
+
 The installed command is `dirijen-web`, and the package entrypoint is `server.ts`
 (`startServer()`), so a test or another program can boot it in-process.
 
@@ -221,7 +224,12 @@ bun run typecheck
 # Run individual integration/E2E suites with bun test:
 bun test --timeout 60000 test/e2e.test.ts
 DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts
+bun run test:smoke # build, serve the UI and complete one turn (run on every CI platform)
 ```
+
+`test/crash-recovery.test.ts` kills a real host with a harness tree running and checks that the
+tree is gone and the transcript kept. It is skipped where process start ids are unavailable
+(Windows).
 
 Server tests boot a **real** server with a **real** core instance and talk over real HTTP
 (pure unit suites cover `fold`, `context-usage`, `ui-helpers`, `log-buffer`, and

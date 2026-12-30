@@ -28,3 +28,48 @@ jobs:
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - run: bun run verify
       - run: bun run formal
+
+  # Process groups, paths and shells differ per OS. The full gate stays on Linux;
+  # this runs the packages that touch the OS, plus a web smoke test.
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows runners would otherwise check out CRLF; the tree is LF (.editorconfig).
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - id: install
+        run: bun install --frozen-lockfile
+      # Each suite runs even when an earlier one failed, so one run shows every break.
+      - name: Platform tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/platform test
+      - name: Exec tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/exec test
+      - name: Coordination workspace tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/coordination
+        run: bun test --timeout 30000 ./test/*workspace*.test.ts ./test/integration*.test.ts
+      - name: Web smoke test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/web test:smoke
+      - name: Web crash recovery
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/web
+        run: bun test --timeout 90000 ./test/crash-recovery.test.ts

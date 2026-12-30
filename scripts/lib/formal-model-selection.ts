@@ -1,4 +1,23 @@
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { readDirectory } from './repo-files.ts';
+
+/** Every `packages|plugins/<name>/formal/*.tla.ts` model, as sorted absolute paths. */
+export async function listFormalModels(root: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const top of ['packages', 'plugins']) {
+    for (const entry of await readDirectory(join(root, top))) {
+      if (!entry.isDirectory()) continue;
+      const formal = join(root, top, entry.name, 'formal');
+      for (const model of await readDirectory(formal)) {
+        // Hidden scratch files are not models, matching a shell `*.tla.ts` glob.
+        if (model.isFile() && model.name.endsWith('.tla.ts') && !model.name.startsWith('.')) {
+          files.push(join(formal, model.name));
+        }
+      }
+    }
+  }
+  return files.sort();
+}
 
 function withinRoot(candidate: string, model: string): boolean {
   const root = candidate.replaceAll('\\', '/');

@@ -12,7 +12,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as fc from 'fast-check';
-import { attachProcessLedger, createProcessLedger, shutdownSignals } from '../src/process-ledger.ts';
+import {
+  attachProcessLedger,
+  createProcessLedger,
+  killTrackedSpawns,
+  shutdownSignals,
+  trackSpawn,
+} from '../src/process-ledger.ts';
 
 const HOST = 100;
 const CHILD = 200;
@@ -111,6 +117,27 @@ test('releasing on exit removes the record; an unidentifiable child is not recor
   assert.equal(files.size, 0);
   ledger(HOST).record(999);
   assert.equal(files.size, 0);
+});
+
+test('a forced exit kills the group of every child still running, and no other', () => {
+  const signalled: [number, NodeJS.Signals][] = [];
+  const kill = (pid: number, signal: NodeJS.Signals) => signalled.push([pid, signal]);
+  const running = trackSpawn(CHILD);
+  const exited = trackSpawn(CHILD + 1);
+  const bogus = trackSpawn(1); // kill(-1) would signal everything
+  try {
+    exited();
+    assert.equal(killTrackedSpawns(kill, 'linux'), 1);
+    assert.equal(killTrackedSpawns(kill, 'win32'), 1);
+    assert.deepEqual(signalled, [
+      [-CHILD, 'SIGKILL'],
+      [CHILD, 'SIGKILL'],
+    ]);
+  } finally {
+    running();
+    bogus();
+  }
+  assert.equal(killTrackedSpawns(kill, 'linux'), 0);
 });
 
 test('SIGHUP is handled only when attached to a terminal', () => {

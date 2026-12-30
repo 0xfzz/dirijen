@@ -12,13 +12,21 @@
  *     claims name symbols exported by the target package/subpath or source file.
  *   - test-count: hardcoded numeric test-count claims are flagged unless marked
  *     with `<!-- docs-check: allow-test-count -->` on the line or previous line.
+ *   - formal-count: the model totals and catalog in `FORMAL.md` match the models
+ *     on disk (see `formal-catalog.ts`).
  */
 
 import { posix } from 'node:path';
 import { scanExportClaims } from './doc-claims.ts';
 import { docPackageDir, type ExportScanContext, normalizeDocPath } from './doc-exports.ts';
 
-export type DocsRule = 'doc-link' | 'doc-script' | 'state-root' | 'api-export' | 'test-count';
+export type DocsRule =
+  | 'doc-link'
+  | 'doc-script'
+  | 'state-root'
+  | 'api-export'
+  | 'test-count'
+  | 'formal-count';
 
 export interface DocsFinding {
   readonly rule: DocsRule;

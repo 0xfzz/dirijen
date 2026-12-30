@@ -146,12 +146,39 @@ type SpawnObserver = (pid: number) => () => void;
 /** Module-scoped: adapters build their own contexts, but every spawn passes through here. */
 const observers = new Set<SpawnObserver>();
 
+/** Children this process spawned whose exit it has not yet seen. */
+const running = new Set<number>();
+
 /** Called by `spawnChild`; the result releases the records once the child exits. */
 export function trackSpawn(pid: number): () => void {
+  running.add(pid);
   const releases = [...observers].map((observe) => observe(pid));
   return () => {
+    running.delete(pid);
     for (const release of releases) release();
   };
+}
+
+/**
+ * SIGKILL the group of every child still running, for a forced exit that cannot
+ * wait for graceful teardown. Returns how many were signalled.
+ */
+export function killTrackedSpawns(
+  kill: (pid: number, signal: NodeJS.Signals) => unknown = (pid, signal) => process.kill(pid, signal),
+  platform: NodeJS.Platform = process.platform,
+): number {
+  let killed = 0;
+  for (const pid of running) {
+    if (!isChildPid(pid)) continue;
+    try {
+      // POSIX children lead their own group; Windows has no groups to address.
+      kill(platform === 'win32' ? pid : -pid, 'SIGKILL');
+      killed += 1;
+    } catch {
+      // ESRCH: already gone.
+    }
+  }
+  return killed;
 }
 
 /** Reap what dead hosts left in `dir`, then record every spawn there until detached. */
