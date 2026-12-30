@@ -1,6 +1,6 @@
 /**
  * DIRECT — exercises `packages/web/src/server/router.ts`
- * (`parseGitScopeQuery`, `DEFAULT_TURN_TIMEOUT_MS`, `requireDirectory` validation
+ * (`parseGitScopeQuery`, `DEFAULT_ATTENTION_TIMEOUT_MS`, `requireDirectory` validation
  * guard), `packages/web/src/server/http.ts` (`HttpError` re-export contract),
  * `packages/web/src/server/http-server.ts` (`createBunHttpServer`,
  * `createDefaultHttpServerAdapter`, URL formatting, Bun.serve error mapping and
@@ -13,7 +13,7 @@
  * remote address; no real sockets or filesystem calls.
  * Properties: git scope defaults to uncommitted; accepts only `uncommitted` or
  * `commit`; `commit` requires a non-blank commit and trims it; every other
- * mode/string returns 400 INVALID_QUERY; turn timeout is 300000ms; directory
+ * mode/string returns 400 INVALID_QUERY; the default attention timeout is 0 (wait); directory
  * validation rejects blank/NUL before touching the filesystem; Bun adapter
  * passes `idleTimeout: 0`, forwards host/port and remoteAddress, formats
  * `0.0.0.0`/`::` as `127.0.0.1`, brackets other IPv6 hosts, maps EADDRINUSE to
@@ -27,7 +27,7 @@
  */
 import { HttpError } from '../src/server/http.ts';
 import { createBunHttpServer, createDefaultHttpServerAdapter } from '../src/server/http-server.ts';
-import { DEFAULT_TURN_TIMEOUT_MS, parseGitScopeQuery, requireDirectory } from '../src/server/router.ts';
+import { DEFAULT_ATTENTION_TIMEOUT_MS, parseGitScopeQuery, requireDirectory } from '../src/server/router.ts';
 import { CONTENT_SECURITY_POLICY, SECURITY_RESPONSE_HEADERS } from '../src/server/security-headers.ts';
 
 type CaseId =
@@ -152,7 +152,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     return err !== null && err.status === 400 && err.code === 'INVALID_QUERY';
   }
-  if (id === 'turn_timeout_constant') return DEFAULT_TURN_TIMEOUT_MS === 300000;
+  if (id === 'turn_timeout_constant') return DEFAULT_ATTENTION_TIMEOUT_MS === 0;
   if (id === 'require_directory_blank') {
     return expectError(() => requireDirectory('   '), 400, 'INVALID_BODY');
   }

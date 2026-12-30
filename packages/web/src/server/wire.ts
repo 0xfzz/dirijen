@@ -25,7 +25,7 @@ import { LogBuffer } from './log-buffer.ts';
 import type { PluginEventBus } from './plugins/events.ts';
 import type { PluginManager } from './plugins/manager.ts';
 import { createMemoryPromptRequestStore, createPromptRequestCoordinator } from './prompt-requests.ts';
-import { DEFAULT_TURN_TIMEOUT_MS, type WireModule, type WireServices } from './router.ts';
+import { DEFAULT_ATTENTION_TIMEOUT_MS, type WireModule, type WireServices } from './router.ts';
 import { adapterRoutes } from './routes/adapters.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
 import { attentionRoutes } from './routes/attention.ts';
@@ -59,7 +59,7 @@ export interface WireDeps {
   readonly version: string;
   readonly startedAt?: number;
   readonly cwd?: string;
-  readonly turnTimeoutMs?: number;
+  readonly attentionTimeoutMs?: number;
   /** Optional server hook pipeline exposed to route modules. */
   readonly hooks?: WireServices['hooks'];
   /** Additional route plugins appended after the built-in wire modules. */
@@ -209,7 +209,7 @@ export function createWireApp(deps: WireDeps): { app: Hono; dispose: () => Promi
     version: deps.version,
     startedAt: deps.startedAt ?? deps.now?.() ?? Date.now(),
     cwd: deps.cwd ?? process.cwd(),
-    defaultTurnTimeoutMs: deps.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
+    defaultAttentionTimeoutMs: deps.attentionTimeoutMs ?? DEFAULT_ATTENTION_TIMEOUT_MS,
     ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
     ...(paneEvents !== undefined ? { paneEvents } : {}),
     ...(pluginEvents !== undefined ? { pluginEvents } : {}),

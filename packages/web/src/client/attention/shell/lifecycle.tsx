@@ -28,20 +28,6 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
   );
 }
 
-/**
- * The no-hang guarantee (ch. 9 §9.3, PLAN §8): an unanswered request denies by
- * default and the turn has a bounded timeout, so waiting can never wedge a turn.
- */
-export function NoAnswerNote({ request }: { request: AttentionRequest }) {
-  return (
-    <p className="text-ui-xs text-muted-foreground">
-      If nobody answers, this is <strong className="font-medium text-foreground">denied by default</strong> —
-      the turn's timeout bounds the wait, so it never hangs.
-      {request.canDefer ? ' You can also defer — the turn carries on without a decision.' : ''}
-    </p>
-  );
-}
-
 /** Expiry, stated honestly: a past `expiresAt` reads as expired, not pending. */
 export function ExpiryNote({ request, now }: { request: AttentionRequest; now?: number }) {
   const { expired, seconds } = useAttentionCountdown(request.expiresAt, now === undefined ? {} : { now });

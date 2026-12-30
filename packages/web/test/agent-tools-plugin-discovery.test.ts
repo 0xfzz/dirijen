@@ -30,7 +30,7 @@ async function createFixtureManager(t: {
     version: '0.1.0',
     startedAt: Date.now(),
     cwd: '/workspace',
-    defaultTurnTimeoutMs: 5000,
+    defaultAttentionTimeoutMs: 5000,
     sources: [{ type: 'workspace', dir: FIXTURE_DIR }],
     hooks,
   });

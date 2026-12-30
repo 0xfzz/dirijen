@@ -112,7 +112,7 @@ function throwPromptRequestHttpError(error: unknown): never {
 export const sessionMessageRoutes: WireModule = {
   name: 'session-messages',
   register(app, services) {
-    const { dirijen, clientState, defaultTurnTimeoutMs, hooks, coordination, pluginManager } = services;
+    const { dirijen, clientState, defaultAttentionTimeoutMs, hooks, coordination, pluginManager } = services;
     const promptRequests =
       services.promptRequests ?? createPromptRequestCoordinator(createMemoryPromptRequestStore());
     app.post('/api/sessions/:id/prompt', async (c) => {
@@ -184,12 +184,13 @@ export const sessionMessageRoutes: WireModule = {
         // Correlation id for optimistic reconciliation: trimmed here, echoed by
         // the runtime on prompt.submitted/steer.sent regardless of the text
         // transforms above (synthetic text, reference digest, hook rewrites).
+        const timeoutMs = body.timeoutMs ?? defaultAttentionTimeoutMs;
         const options: PromptOpts = {
           ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
           ...(body.effort !== undefined ? { effort: body.effort } : {}),
           ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
           ...(clientRequestId !== undefined ? { clientRequestId } : {}),
-          timeoutMs: body.timeoutMs ?? defaultTurnTimeoutMs,
+          ...(timeoutMs > 0 ? { timeoutMs } : {}),
           ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
           ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
           ...(prepared.referencedContext !== undefined
@@ -279,7 +280,7 @@ export const sessionMessageRoutes: WireModule = {
         const execution = await promptRequests.execute({
           sessionId: id,
           clientRequestId,
-          fingerprint: fingerprintPromptRequest({ sessionId: id, body, defaultTurnTimeoutMs }),
+          fingerprint: fingerprintPromptRequest({ sessionId: id, body, defaultAttentionTimeoutMs }),
           run: executePrompt,
         });
         if (execution.commitError !== undefined) {

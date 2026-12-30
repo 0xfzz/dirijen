@@ -4,7 +4,7 @@
  * `scheduleImplicitSettle`, `armTimeout`, `pauseTimeout`, `resumeTimeout`,
  * `markFailed`, `recordReport`) and the relevant stream handlers in
  * `packages/coordination/src/watch/handlers.ts` (`turn.completed`,
- * `prompt.submitted`, `prompt.queued`, `error`, `permission.request`,
+ * `prompt.submitted`, `prompt.queued`, `prompt.dropped`, `error`, `permission.request`,
  * `attention.answered/expired`, `session.closed/deleted`). `watch.ts` and
  * `handlers.ts` now delegate every termination/settlement transaction to the
  * unified pipeline in `src/settlement.ts` (directly exercised by
@@ -19,7 +19,7 @@
  * Actions: `configureRoot`/`configureAutoSettle` (bounded configuration
  * exploration from the pristine state), `closeWatch`, `armTimeout`,
  * `pauseTimeout`, `resumeTimeout(remaining)`, `timeoutFires`,
- * `promptQueued`, `promptSubmitted`, `turnCompleted`, `implicitSettle`,
+ * `promptQueued`, `promptSubmitted`, `promptDropped`, `turnCompleted`, `implicitSettle`,
  * `explicitReport(outcome)`, `askQuestion`, `attentionRequested`,
  * `attentionResolved(escalationsLeft, remainingTimeout)`, `streamError`,
  * `sessionClosed(kind)`, `childStarts`, `childSettles`.
@@ -173,6 +173,12 @@ export const promptSubmitted = () => {
   if (terminal()) return;
   if (pState === 'waiting' || pState === 'blocked') pState = 'running';
   armModeledTimeout();
+};
+
+/** A queued prompt that will never run stops holding the implicit settle back. */
+export const promptDropped = () => {
+  if (closed) return;
+  if (queuedPrompts > 0) queuedPrompts = 0;
 };
 
 export const turnCompleted = () => {

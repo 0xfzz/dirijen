@@ -33,7 +33,10 @@ const fsFilesQuerySchema = v.object({
 
 export const systemRoutes: WireModule = {
   name: 'system',
-  register(app, { dirijen, logBuffer, version, startedAt, cwd, hooks, harnesses, defaultTurnTimeoutMs }) {
+  register(
+    app,
+    { dirijen, logBuffer, version, startedAt, cwd, hooks, harnesses, defaultAttentionTimeoutMs },
+  ) {
     app.get('/api/health', (c) =>
       c.json({
         ok: true,
@@ -51,7 +54,7 @@ export const systemRoutes: WireModule = {
           version,
           startedAt,
           cwd,
-          defaultTurnTimeoutMs,
+          defaultAttentionTimeoutMs,
           harnesses,
         }),
       ),

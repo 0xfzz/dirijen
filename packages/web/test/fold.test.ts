@@ -1152,3 +1152,34 @@ test('usage emitted during a compaction stays before the outcome so the meter cl
   assert.deepEqual(reading, { contextWindow: 1_000_000 });
   assert.equal(contextDisplay(reading).compactLabel, '— / 1M');
 });
+
+test('prompt.dropped replaces the optimistic echo with a notice carrying the text', () => {
+  const folder = createFolder([]);
+  folder.appendLocalUserMessage('ses_1', 'then deploy', undefined, 'req_queued');
+  const dropped = {
+    stream: 'runtime' as const,
+    seq: 7,
+    at: 2000,
+    sessionId: 'ses_1',
+    event: {
+      type: 'prompt.dropped' as const,
+      sessionId: 'ses_1',
+      text: 'then deploy',
+      reason: 'the runtime restarted',
+      clientRequestId: 'req_queued',
+    },
+  };
+  folder.apply(dropped);
+  folder.apply(dropped);
+
+  const messages = folder.messages();
+  assert.equal(messages.length, 1, 'the echo is gone and a replay adds nothing');
+  assert.equal(messages[0]?.role, 'system');
+  assert.deepEqual(messages[0]?.blocks, [
+    {
+      type: 'notice',
+      level: 'warning',
+      message: 'Queued prompt was not run (the runtime restarted):\nthen deploy',
+    },
+  ]);
+});

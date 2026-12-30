@@ -756,7 +756,7 @@ test('server/plugins/*: discovery, readonly-ports, scoped-db, store, and manager
       version: '0.1.0',
       startedAt: Date.now(),
       cwd: root,
-      defaultTurnTimeoutMs: 5000,
+      defaultAttentionTimeoutMs: 5000,
       sources: [{ type: 'builtin', dir: hpRoot }],
       hooks,
     });

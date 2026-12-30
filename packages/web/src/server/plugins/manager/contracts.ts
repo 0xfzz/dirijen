@@ -34,7 +34,7 @@ export interface PluginManagerOptions {
   readonly version: string;
   readonly startedAt: number;
   readonly cwd: string;
-  readonly defaultTurnTimeoutMs: number;
+  readonly defaultAttentionTimeoutMs: number;
   readonly sources: readonly PluginSource[];
   /** Approval gate checked before a plugin is loaded; omit only when `sources` are pre-vetted. */
   readonly trust?: CodeTrust;

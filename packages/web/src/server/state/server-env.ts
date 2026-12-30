@@ -23,6 +23,8 @@ export const WEB_ENV_KEYS = {
   adapters: 'DIRIJEN_ADAPTERS',
   adapterDirs: 'DIRIJEN_WEB_ADAPTER_DIRS',
   noDefaultAdapters: 'DIRIJEN_WEB_NO_DEFAULT_ADAPTERS',
+  attentionTimeoutMs: 'DIRIJEN_WEB_ATTENTION_TIMEOUT_MS',
+  /** Deprecated name of `attentionTimeoutMs`; the new variable wins. */
   turnTimeoutMs: 'DIRIJEN_WEB_TURN_TIMEOUT_MS',
   pluginHookTimeoutMs: 'DIRIJEN_WEB_PLUGIN_HOOK_TIMEOUT_MS',
   auth: {
@@ -62,7 +64,7 @@ export interface WebEnvConfig {
   readonly adapters: readonly string[];
   readonly adapterDirs: readonly string[];
   readonly noDefaultAdapters: boolean;
-  readonly turnTimeoutMs?: number;
+  readonly attentionTimeoutMs?: number;
   readonly pluginHookTimeoutMs?: number;
   readonly auth: WebAuthEnvConfig;
 }
@@ -78,7 +80,9 @@ export function parseWebEnv(env: EnvRecord = process.env): WebEnvConfig {
   const password = reader.value(WEB_ENV_KEYS.password);
   const passwordFile = reader.value(WEB_ENV_KEYS.passwordFile);
   const token = reader.value(WEB_ENV_KEYS.token);
-  const turnTimeoutMs = reader.durationMs(WEB_ENV_KEYS.turnTimeoutMs, { minMs: 0 });
+  const legacyTimeoutMs = reader.durationMs(WEB_ENV_KEYS.turnTimeoutMs, { minMs: 0 });
+  const attentionTimeoutMs =
+    reader.durationMs(WEB_ENV_KEYS.attentionTimeoutMs, { minMs: 0 }) ?? legacyTimeoutMs;
   const pluginHookTimeoutMs = reader.durationMs(WEB_ENV_KEYS.pluginHookTimeoutMs, { minMs: 0 });
 
   const allowedHosts = reader.list(WEB_ENV_KEYS.auth.allowedHosts);
@@ -114,7 +118,7 @@ export function parseWebEnv(env: EnvRecord = process.env): WebEnvConfig {
     adapters: reader.list(WEB_ENV_KEYS.adapters),
     adapterDirs: reader.list(WEB_ENV_KEYS.adapterDirs),
     noDefaultAdapters: reader.bool(WEB_ENV_KEYS.noDefaultAdapters),
-    ...(turnTimeoutMs !== undefined ? { turnTimeoutMs } : {}),
+    ...(attentionTimeoutMs !== undefined ? { attentionTimeoutMs } : {}),
     ...(pluginHookTimeoutMs !== undefined ? { pluginHookTimeoutMs } : {}),
     auth,
   };

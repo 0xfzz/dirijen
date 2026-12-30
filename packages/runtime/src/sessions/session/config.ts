@@ -36,6 +36,8 @@ export interface SessionsOptions {
   env?: Record<string, string>;
   defaultOnNoAnswer: 'deny' | 'cancel' | 'defer' | 'allow_once';
   defaultTimeoutMs?: number;
+  /** Where waiting prompts are recorded; without one they are lost silently on a crash. */
+  promptJournal?: import('./prompt-journal.ts').PromptQueueJournal;
   /** Overridable for tests; see `INTERRUPT_GRACE_MS`. */
   interruptGraceMs?: number;
   /** Maximum simultaneously open long-lived handles before LRU eviction. */

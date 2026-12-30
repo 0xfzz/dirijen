@@ -68,7 +68,7 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--no-default-adapters` | `DIRIJEN_WEB_NO_DEFAULT_ADAPTERS` | `false` | Skip the builtin discovery scope |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global SQLite & config directory (relative flag/env values resolve against `cwd`; project-local artifacts and attachments live under `<cwd>/.ansambel`) |
-| `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `300000` | Turn stall timeout in milliseconds |
+| `--attention-timeout` | `DIRIJEN_WEB_ATTENTION_TIMEOUT_MS` | `0` (wait) | Deny an unanswered ask after this many milliseconds (`--turn-timeout` / `DIRIJEN_WEB_TURN_TIMEOUT_MS` are deprecated aliases) |
 
 Additional auth env vars (`DIRIJEN_WEB_ACCESS_TTL_SECONDS`, `DIRIJEN_WEB_REFRESH_TTL_SECONDS`, `DIRIJEN_WEB_MAX_SESSION_SECONDS`, `DIRIJEN_WEB_RATE_LIMIT_MAX_PER_IP`, `DIRIJEN_WEB_RATE_LIMIT_MAX_GLOBAL`, `DIRIJEN_WEB_RATE_LIMIT_WINDOW_MS`, `DIRIJEN_WEB_RATE_LIMIT_LOCKOUT_MS`) are configured in `server.ts`.
 

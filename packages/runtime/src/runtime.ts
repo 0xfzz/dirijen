@@ -109,6 +109,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
     stateDir,
     mediaStore,
+    ...(store.promptJournal !== undefined ? { promptJournal: store.promptJournal } : {}),
     ...(restoredTurnSequence > 0 ? { restoredTurnSequence } : {}),
     ...(opts.recall !== undefined ? { recall: opts.recall } : {}),
     ...(opts.recallPolicy !== undefined ? { recallPolicy: opts.recallPolicy } : {}),

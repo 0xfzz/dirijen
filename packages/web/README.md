@@ -76,7 +76,7 @@ bun server.ts --no-auth
 | `--trust-local-code` | — (flag only) | `false` | Approve local (non-bundled, non-`~/.dirijen`) plugins and adapters at their current contents; [details](docs/03-security-and-ops.md) |
 | — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--state-dir` | `DIRIJEN_STATE_DIR` | `<home>/.dirijen` | Global Dirijen config/state directory holding `dirijen.db` (core sessions, attention, event log, plus web workspaces, drafts, auth and plugin state). Relative flag/env paths resolve against `cwd`. Working-directory artifacts (attachments, worktrees, workspace plugins/adapters/catalog) live under `<cwd>/.ansambel`. |
-| `--turn-timeout` | `DIRIJEN_WEB_TURN_TIMEOUT_MS` | `DEFAULT_WEB_TURN_TIMEOUT_MS` (5 min) | Turn stall timeout in ms (duration suffixes accepted in env) |
+| `--attention-timeout` | `DIRIJEN_WEB_ATTENTION_TIMEOUT_MS` | `0` (wait) | Deny an unanswered ask after this many ms, with a countdown on its card (duration suffixes accepted in env). `--turn-timeout` / `DIRIJEN_WEB_TURN_TIMEOUT_MS` are deprecated aliases |
 | — | `DIRIJEN_ADAPTERS` / `DIRIJEN_WEB_ADAPTER_DIRS` | — | Adapter specifiers / additional adapter roots (comma-separated) |
 | — | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin roots (comma-separated) |
 | `--env-file` | — | auto `.env` | Load a specific env file (`process.loadEnvFile`); defaults to `.env` in cwd, package root, or repo root |
@@ -156,6 +156,11 @@ One deliberate departure: `POST /api/sessions/:id/prompt` answers **202** as soo
 the turn *starts* (`await: false` is core's own semantics). A turn can legitimately
 block for minutes on a human; an HTTP request must not. Progress arrives on the SSE
 stream, which is the API.
+
+An ask on such a turn waits for its answer (see `--attention-timeout`), and interrupting
+the turn releases it. A prompt queued with `onBusy: 'queue'` is journaled in
+`dirijen.db`; if it can no longer run (including after a restart) the thread shows it as
+not run, and it is never replayed.
 
 SSE framing rules that matter (used by both `/api/events` and `/api/logs/stream`): **no
 `event:` name** (the type travels in `data`, so a new event type is never silently

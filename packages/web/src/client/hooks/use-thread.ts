@@ -504,6 +504,7 @@ export function useThread(
         (item.stream === 'runtime' &&
           (item.event.type === 'session.state' ||
             item.event.type === 'prompt.submitted' ||
+            item.event.type === 'prompt.dropped' ||
             item.event.type === 'session.rolledBack'));
       scheduleFlush(isUrgent);
     },

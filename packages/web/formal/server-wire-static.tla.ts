@@ -734,7 +734,7 @@ const evaluate = (id: CaseId): boolean => {
       pluginManagerEvents?: string;
       startedAt?: number;
       cwd?: string;
-      turnTimeoutMs?: number;
+      attentionTimeoutMs?: number;
     }) => ({
       logBuffer: deps.logBuffer ?? 'new',
       auth: deps.auth ?? 'disabled',
@@ -742,7 +742,7 @@ const evaluate = (id: CaseId): boolean => {
       pluginEvents: deps.pluginEvents ?? deps.pluginManagerEvents,
       startedAt: deps.startedAt ?? 0,
       cwd: deps.cwd ?? 'process.cwd',
-      defaultTurnTimeoutMs: deps.turnTimeoutMs ?? 300000,
+      defaultAttentionTimeoutMs: deps.attentionTimeoutMs ?? 0,
     });
     const services = resolve({ clientPaneEvents: 'client-panes', pluginManagerEvents: 'plugin-events' });
     const extraOrder = [...modules, 'extra'];
@@ -753,7 +753,7 @@ const evaluate = (id: CaseId): boolean => {
       services.pluginEvents === 'plugin-events' &&
       services.startedAt === 0 &&
       services.cwd === 'process.cwd' &&
-      services.defaultTurnTimeoutMs === 300000 &&
+      services.defaultAttentionTimeoutMs === 0 &&
       modules.length === 16 &&
       extraOrder[16] === 'extra' &&
       'attachEventLogBridge returns detach'.includes('detach')

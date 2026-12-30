@@ -58,7 +58,6 @@ export {
   ExpiryNote,
   gatesFrom,
   isExpired,
-  NoAnswerNote,
 } from './shell/lifecycle.tsx';
 export { OptionList, optionControlLabel, optionOffered } from './shell/options.tsx';
 export type { KindCardProps } from './shell/types.ts';

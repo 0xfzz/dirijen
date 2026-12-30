@@ -30,12 +30,12 @@ test('prompt fingerprints are stable across recursive JSON key insertion order',
         const first = fingerprintPromptRequest({
           sessionId: 'session-1',
           body: { text: 'stable', nested: forward, clientRequestId },
-          defaultTurnTimeoutMs: timeoutMs,
+          defaultAttentionTimeoutMs: timeoutMs,
         });
         const second = fingerprintPromptRequest({
           sessionId: 'session-1',
           body: { text: 'stable', nested: reverse, clientRequestId, timeoutMs },
-          defaultTurnTimeoutMs: timeoutMs,
+          defaultAttentionTimeoutMs: timeoutMs,
         });
         assert.equal(first, second);
       },

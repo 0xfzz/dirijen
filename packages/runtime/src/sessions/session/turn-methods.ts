@@ -16,6 +16,7 @@ import {
   knownEfforts,
 } from './guards.ts';
 import { composeOutboundPrompt, validateOutboundText } from './prompt-utils.ts';
+import { DIRECT_DISPATCH, type QueuedDispatch } from './queue.ts';
 import type { SkillPreloadTracker } from './skill-preload.ts';
 
 export interface SessionTurnMethodDeps {
@@ -55,7 +56,7 @@ export type SessionTurnMethods = Pick<
   | 'steer'
 > & {
   /** Internal queue-drain entrypoint preserving the `queued` preload phase. */
-  promptQueued(id: string, prompt: Prompt | string, opts?: PromptOpts): Promise<Turn>;
+  promptQueued(id: string, prompt: string, opts: PromptOpts, queued: QueuedDispatch): Promise<Turn>;
 };
 
 export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTurnMethods {
@@ -120,9 +121,10 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     id: string,
     promptInput: Prompt | string,
     promptOpts: PromptOpts = {},
-    phase: 'prompt' | 'queued' = 'prompt',
+    queued: QueuedDispatch = DIRECT_DISPATCH,
   ): Promise<Turn> => {
     const session = lifecycle.require(id);
+    const { phase } = queued;
     const submitted = typeof promptInput === 'string' ? promptInput : promptInput.text;
     validateOutboundText(submitted, 'prompt');
     // A queue drain already passed the gate when it was accepted, and a busy steer is gated
@@ -164,6 +166,8 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     // Model validation can await an adapter lookup. Re-check right before
     // reserving the single-turn lock so a concurrent prompt cannot overlap.
     assertPromptable(session, turns.isRunning(id));
+    // Nothing may await between these: the prompt leaves the queue exactly when its turn exists.
+    queued.assertLive();
     const started = turns.start(session, adapter, text, effectiveOpts, {
       beforeRun: async (signal?: AbortSignal) => {
         const outcome = await recallRuntime.recallForPrompt({
@@ -203,14 +207,16 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
         };
       },
     });
+    queued.started();
+
     if (promptOpts.await !== false) return started.run();
 
     turns.runInBackground(started);
     return started.turn;
   };
   return {
-    prompt: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'prompt'),
-    promptQueued: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts, 'queued'),
+    prompt: (id, promptInput, promptOpts) => runPrompt(id, promptInput, promptOpts),
+    promptQueued: runPrompt,
 
     setModel: async (id, model) => {
       const updated = await updateSetting({

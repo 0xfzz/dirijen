@@ -335,6 +335,7 @@ const serverInfoSchema = v.object({
   contractVersion: num,
   startedAt: num,
   cwd: str,
+  attentionTimeoutMs: v.exactOptional(num),
   turnTimeoutMs: num,
   adapters: v.array(decoratedAdapterInfoSchema),
 });

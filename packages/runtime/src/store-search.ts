@@ -45,6 +45,7 @@ const RUNTIME_EXTRACTORS: Extractors<RuntimeEvent> = {
   'session.state': ignoreEvent,
   'session.closed': ignoreEvent,
   'prompt.queued': ignoreEvent,
+  'prompt.dropped': ignoreEvent,
   'steer.sent': ignoreEvent,
   'session.rolledBack': ignoreEvent,
   'session.model': ignoreEvent,

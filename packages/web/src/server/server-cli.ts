@@ -108,7 +108,10 @@ export function resolveCliStartOptions(
   const { paths } = deps;
   const envConfig = parseWebEnv(env);
   const portArg = argValue(argv, '--port');
-  const turnArg = argValue(argv, '--turn-timeout');
+  // `--turn-timeout` is the deprecated spelling; the bound is on attention waits.
+  const timeoutFlag =
+    argValue(argv, '--attention-timeout') !== undefined ? '--attention-timeout' : '--turn-timeout';
+  const timeoutArg = argValue(argv, timeoutFlag);
   const hostArg = argValue(argv, '--host') ?? envConfig.host;
   const stateDirArg = argValue(argv, '--state-dir') ?? envConfig.stateDir;
   const passwordArg = argValue(argv, '--password') ?? envConfig.password;
@@ -127,10 +130,10 @@ export function resolveCliStartOptions(
   const noDefaultAdapters = argv.includes('--no-default-adapters') || envConfig.noDefaultAdapters;
 
   const port = portArg !== undefined ? parseFlagInt(portArg, '--port', 1, 65_535) : envConfig.port;
-  const turnTimeoutMs =
-    turnArg !== undefined
-      ? parseFlagInt(turnArg, '--turn-timeout', 1, Number.MAX_SAFE_INTEGER)
-      : envConfig.turnTimeoutMs;
+  const attentionTimeoutMs =
+    timeoutArg !== undefined
+      ? parseFlagInt(timeoutArg, timeoutFlag, 0, Number.MAX_SAFE_INTEGER)
+      : envConfig.attentionTimeoutMs;
 
   return {
     ...(port !== undefined ? { port } : {}),
@@ -147,7 +150,7 @@ export function resolveCliStartOptions(
     ...(adapters.length > 0 ? { adapters } : {}),
     ...(adapterDirs.length > 0 ? { adapterDirs: adapterDirs.map((dir) => paths.resolve(cwd, dir)) } : {}),
     ...(noDefaultAdapters ? { noDefaultAdapters: true } : {}),
-    ...(turnTimeoutMs !== undefined ? { turnTimeoutMs } : {}),
+    ...(attentionTimeoutMs !== undefined ? { attentionTimeoutMs } : {}),
     ...(envConfig.pluginHookTimeoutMs !== undefined
       ? { pluginHookTimeoutMs: envConfig.pluginHookTimeoutMs }
       : {}),

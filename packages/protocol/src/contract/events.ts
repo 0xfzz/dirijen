@@ -434,6 +434,8 @@ export type RuntimeEvent =
       /** Echoed client correlation id, as on `prompt.submitted`. */
       clientRequestId?: string;
     }
+  /** A queued prompt that will never run and is never replayed; `reason` is a human phrase. */
+  | { type: 'prompt.dropped'; sessionId: string; text: string; reason: string; clientRequestId?: string }
   /** Text sent INTO a running turn (a steer). It is user input, so it is in the transcript. */
   | {
       type: 'steer.sent';

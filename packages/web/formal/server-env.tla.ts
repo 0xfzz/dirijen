@@ -7,7 +7,8 @@
  * Bounds: fixed fixture maps covering defaults, all supported variables, and
  * invalid port/boolean/timeout/auth values; no hosts, sockets, or real env.
  * Properties: defaults are false/empty; supported values parse and normalize;
- * duration suffixes convert to ms; lists trim/filter/dedupe; invalid values
+ * duration suffixes convert to ms; `DIRIJEN_WEB_ATTENTION_TIMEOUT_MS` wins over
+ * the deprecated turn-timeout name; lists trim/filter/dedupe; invalid values
  * throw `EnvError` naming the offending key/value; every case is covered.
  * Exclusions: `StartOptions`/CLI flag merging in `server.ts`, `.env` file
  * loading, `resolveStateDir`/`resolveHomeDir` filesystem paths, process.env
@@ -20,6 +21,7 @@ type CaseId =
   | 'defaults'
   | 'full_config'
   | 'duration_suffixes'
+  | 'attention_timeout_precedence'
   | 'invalid_port_zero'
   | 'invalid_port_text'
   | 'invalid_port_range'
@@ -57,7 +59,7 @@ const evaluate = (id: CaseId): boolean => {
       config.pluginDirs.length === 0 &&
       config.adapters.length === 0 &&
       config.adapterDirs.length === 0 &&
-      config.turnTimeoutMs === undefined &&
+      config.attentionTimeoutMs === undefined &&
       config.pluginHookTimeoutMs === undefined &&
       Object.keys(config.auth).length === 0
     );
@@ -95,7 +97,7 @@ const evaluate = (id: CaseId): boolean => {
       config.pluginDirs.join('|') === './plugins|/abs/plugins' &&
       config.adapters.join('|') === 'adapter-a|adapter-b' &&
       config.adapterDirs.join('|') === './adapters' &&
-      config.turnTimeoutMs === 45_000 &&
+      config.attentionTimeoutMs === 45_000 &&
       config.pluginHookTimeoutMs === 2500 &&
       config.auth.accessTtlSeconds === 600 &&
       config.auth.refreshTtlSeconds === 3600 &&
@@ -111,7 +113,14 @@ const evaluate = (id: CaseId): boolean => {
       [WEB_ENV_KEYS.turnTimeoutMs]: '5m',
       [WEB_ENV_KEYS.pluginHookTimeoutMs]: '15s',
     });
-    return config.turnTimeoutMs === 300_000 && config.pluginHookTimeoutMs === 15_000;
+    return config.attentionTimeoutMs === 300_000 && config.pluginHookTimeoutMs === 15_000;
+  }
+  if (id === 'attention_timeout_precedence') {
+    const config = parseWebEnv({
+      [WEB_ENV_KEYS.attentionTimeoutMs]: '0',
+      [WEB_ENV_KEYS.turnTimeoutMs]: '5m',
+    });
+    return config.attentionTimeoutMs === 0;
   }
   if (id === 'invalid_port_zero') {
     return rejectsWithKey({ [WEB_ENV_KEYS.port]: '0' }, WEB_ENV_KEYS.port, '0');
@@ -161,6 +170,7 @@ export const everyWebEnvCaseIsCovered = () => {
     'defaults',
     'full_config',
     'duration_suffixes',
+    'attention_timeout_precedence',
     'invalid_port_zero',
     'invalid_port_text',
     'invalid_port_range',

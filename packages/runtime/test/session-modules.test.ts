@@ -251,24 +251,30 @@ test('factory — a harness that cannot ask needs a policy or an explicit onNoAn
   assert.equal(empty.resolveNoAnswer(adapter(), init), 'deny');
 });
 
-test('promptQueue — a rejected dispatch clears and rejects remaining prompts for that session', async () => {
+test('promptQueue — a rejected dispatch drops only that prompt; the rest of the session still runs', async () => {
   const bus = createBus({ now: () => 0 });
   const queue = createPromptQueue(bus);
   const first = queue.enqueue('s1', 'first', {});
   const second = queue.enqueue('s1', 'second', {});
   const other = queue.enqueue('s2', 'other', {});
 
-  queue.drain('s1', async () => {
-    throw new ModelError('MODEL_UNKNOWN', 'bad model');
+  queue.drain('s1', async (text) => {
+    if (text === 'first') throw new ModelError('MODEL_UNKNOWN', 'bad model');
+    return {
+      id: 'turn_0',
+      sessionId: 's1',
+      prompt: text,
+      startedAt: 0,
+      completedAt: null,
+      stopReason: null,
+      text: 'ran',
+    };
   });
   await assert.rejects(
     first,
     (error: unknown) => error instanceof ModelError && error.code === 'MODEL_UNKNOWN',
   );
-  await assert.rejects(
-    second,
-    (error: unknown) => error instanceof DirijenError && error.code === 'INVALID_STATE',
-  );
+  assert.equal((await second).text, 'ran');
 
   let dispatched: string | undefined;
   queue.drain('s2', async (text) => {

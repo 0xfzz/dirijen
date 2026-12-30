@@ -852,7 +852,6 @@
         "BehaviourNote": {},
         "DecisionControls": {},
         "KIND_LABEL": {},
-        "NoAnswerNote": {},
         "gatesFrom": {},
         "isExpired": {},
         "optionControlLabel": {},
@@ -892,7 +891,6 @@
     "packages/web/src/client/attention/shell/lifecycle.tsx": {
       "exports": {
         "BehaviourNote": {},
-        "NoAnswerNote": {},
         "gatesFrom": {},
         "isExpired": {}
       }

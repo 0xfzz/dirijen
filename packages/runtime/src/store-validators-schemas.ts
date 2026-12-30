@@ -498,6 +498,13 @@ const runtimeEventSchemaByType = {
     position: finiteNumber,
     clientRequestId: v.exactOptional(v.string()),
   }),
+  'prompt.dropped': v.looseObject({
+    type: v.literal('prompt.dropped'),
+    sessionId: v.string(),
+    text: v.string(),
+    reason: v.string(),
+    clientRequestId: v.exactOptional(v.string()),
+  }),
   'steer.sent': v.looseObject({
     type: v.literal('steer.sent'),
     sessionId: v.string(),

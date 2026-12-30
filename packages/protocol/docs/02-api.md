@@ -149,7 +149,7 @@ const turn    = await dirijen.sessions.prompt(session.id, 'explain src/index.ts'
 const turn = await dirijen.sessions.prompt(session.id, 'do the thing', {
   model: 'claude-opus-5-5',   // this turn only
   interactive: true,          // override the runtime default for this turn
-  timeoutMs: 30_000,          // bound the wait
+  timeoutMs: 30_000,          // bound this turn's attention waits (not the turn itself)
   signal: abortController.signal,
   await: true,                // default; false returns while the turn is still running
   onBusy: 'queue',            // 'reject' (default) | 'queue' | 'steer'
@@ -187,7 +187,7 @@ prompt still rejects *this call*, before anything starts.
 | `resumeLatest(filter?)` | Resume the most recently updated session matching `filter` — the `--continue` every one of these CLIs has. |
 | `interrupt(id)` | Cancels the running turn. **Not a failure** — the turn ends `cancelled`. On a long-lived session the harness is asked to stop its own turn and the session survives. |
 | `steer(id, text)` | Send text INTO the running turn. Refused when no turn is running, or the harness cannot steer. Recorded as a `steer.sent` event and a user block in the transcript. |
-| `prompt(..., { onBusy })` | While a turn runs: `'reject'` (default, refuses), `'queue'` (runs after it, in order; a `prompt.queued` event reports the position), or `'steer'` (sends the text into the running turn). |
+| `prompt(..., { onBusy })` | While a turn runs: `'reject'` (default, refuses), `'queue'` (runs after it, in order; a `prompt.queued` event reports the position), or `'steer'` (sends the text into the running turn). A queued prompt that cannot run is reported as `prompt.dropped`, and the ones behind it still run. The queue survives a restart only as that report: queued input is never replayed. |
 | `compact(id)` | Summarise the context between turns. Gated by `capabilities.compact`. Progress arrives as `compaction` events, and it resolves with a `CompactionOutcome` (`status`, `tokensBefore?`, `tokensAfter?`, `message?`) so a caller can report "64k -> 18k" or the harness's reason for failing instead of guessing from the absence of an error. |
 | `rollback(id, turnId)` | Drop `turnId` and every later turn from the **transcript**. Rollback removes no events; only [retention](./07-operations.md#a-bounded-log) does. Gated by `capabilities.rollback`; needs a live session. |
 | `shell(id, command)` | Run a turn-less user shell command in the session (output arrives as tool events). Gated by `capabilities.shell`. |
@@ -367,6 +367,7 @@ agent events, so their order is faithful):
 | `session.deleted` | the session record was deleted |
 | `prompt.submitted` | a turn started (`{ turnId, text, model? }`) |
 | `prompt.queued` | a prompt queued behind a running turn (`{ text, position }`) |
+| `prompt.dropped` | a queued prompt that will never run (`{ text, reason }`): its dispatch failed, its session closed, or the runtime stopped |
 | `steer.sent` | text injected into a running turn (`{ turnId, text }`) |
 | `session.rolledBack` | conversation rolled back to before `turnId` |
 | `session.model` | `setModel` changed the selection (`{ model: string \| null }`) |

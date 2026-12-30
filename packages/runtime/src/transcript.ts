@@ -218,6 +218,12 @@ const RUNTIME: Handlers<RuntimeEvent> = {
     builder.current.clear();
     builder.model = event.model;
   },
+  // It never reached the agent, so it is a notice and not a user message.
+  'prompt.dropped'(builder, event, where) {
+    const message = startMessage(builder, where, 'system');
+    const notice = `Queued prompt was not run (${event.reason}):\n${event.text}`;
+    message.blocks.push({ type: 'notice', level: 'warning', message: notice });
+  },
   'steer.sent'(builder, event, where) {
     const { agentId: _cleared, ...whereWithoutAgent } = where;
     const message = startMessage(builder, { ...whereWithoutAgent, turnId: event.turnId }, 'user');

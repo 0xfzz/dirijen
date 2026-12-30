@@ -51,7 +51,11 @@ export function createSessions(opts: SessionsOptions): Sessions {
   });
   const reduce = createEventReducer({ bus, lifecycle, models });
   const journal = createSessionEventJournal({ bus, reduce });
-  const queue = createPromptQueue(bus);
+  const queue = createPromptQueue(bus, {
+    ...(opts.promptJournal !== undefined ? { journal: opts.promptJournal } : {}),
+    isBusy: (sessionId) => turns.isRunning(sessionId),
+    warn: (msg) => ctx.log.warn({ msg }),
+  });
   const skillPreloader: SkillPreloadTracker = createSkillPreloadTracker({
     ctxFs: ctx.fs,
     ...(opts.sessionSkillPreload !== undefined ? { provider: opts.sessionSkillPreload } : {}),
@@ -93,7 +97,9 @@ export function createSessions(opts: SessionsOptions): Sessions {
     ...(opts.idleHandleTtlMs !== undefined ? { idleHandleTtlMs: opts.idleHandleTtlMs } : {}),
     ...(opts.restoredTurnSequence !== undefined ? { restoredTurnSequence: opts.restoredTurnSequence } : {}),
     onSettled: (sessionId) =>
-      queue.drain(sessionId, (text, promptOpts) => turnMethods.promptQueued(sessionId, text, promptOpts)),
+      queue.drain(sessionId, (text, promptOpts, queued) =>
+        turnMethods.promptQueued(sessionId, text, promptOpts, queued),
+      ),
   });
 
   const projectionCache = createProjectionCache(bus, {
@@ -214,6 +220,17 @@ export function createSessions(opts: SessionsOptions): Sessions {
     log: ctx.log,
   });
   const { promptQueued: _promptQueued, ...sessionTurnMethods } = turnMethods;
+
+  const sessionRecovery = createRecoveryMethods({
+    store,
+    now,
+    expirePending,
+    turns,
+    projectedMessages,
+    bus,
+    lifecycle,
+    reduce,
+  });
 
   const sessions: Sessions = {
     create(init) {
@@ -597,16 +614,10 @@ export function createSessions(opts: SessionsOptions): Sessions {
       return bus.agentHistory({ sessionId: id });
     },
 
-    ...createRecoveryMethods({
-      store,
-      now,
-      expirePending,
-      turns,
-      projectedMessages,
-      bus,
-      lifecycle,
-      reduce,
-    }),
+    async recover() {
+      await sessionRecovery.recover();
+      queue.recover((sessionId) => store.getSession(sessionId) !== undefined);
+    },
     settleTurnEnding(sessionId) {
       const session = store.getSession(sessionId);
       if (!session || turns.isRunning(sessionId)) return;

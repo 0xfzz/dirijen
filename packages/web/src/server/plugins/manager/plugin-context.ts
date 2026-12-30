@@ -62,7 +62,7 @@ export interface PluginContextRuntime {
   readonly version: string;
   readonly startedAt: number;
   readonly cwd: string;
-  readonly defaultTurnTimeoutMs: number;
+  readonly defaultAttentionTimeoutMs: number;
   readonly hostPortsFor: (pluginId: string) => PluginHostPorts;
   readonly hooks: ServerHookPipeline;
   readonly pluginEvents: PluginEventBus;
@@ -99,7 +99,8 @@ export function createPluginContextFactory(
     version: runtime.version,
     startedAt: runtime.startedAt,
     cwd: runtime.cwd,
-    defaultTurnTimeoutMs: runtime.defaultTurnTimeoutMs,
+    defaultAttentionTimeoutMs: runtime.defaultAttentionTimeoutMs,
+    defaultTurnTimeoutMs: runtime.defaultAttentionTimeoutMs,
   };
 
   return (pluginId: string): PluginServerContext => {

@@ -24,6 +24,7 @@ import type {
 } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
 import { Cause, Deferred, Effect, Fiber } from 'effect';
+import { attentionTimeout } from '../../attention/deadline.ts';
 import {
   type AttentionRouter,
   addPendingAttention,
@@ -230,17 +231,18 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
   ): AttentionBinding => {
     const structured = adapter.attention.structured;
     const interactive = (opts.interactive ?? deps.interactive) && structured;
-    const timeoutMs = opts.timeoutMs ?? deps.defaultTimeoutMs;
+    const timeoutMs = attentionTimeout(opts.timeoutMs ?? deps.defaultTimeoutMs);
 
     const onRequest = async (draft: AttentionRequestDraft) => {
+      const bypassPermission = session.permissionMode === 'bypass' && draft.kind === 'permission';
       const request = router.raise({
         sessionId: session.id,
         generation: session.generation,
         adapterId: adapter.id,
         parentSessionId: session.parentSessionId,
         draft,
+        ...(timeoutMs !== undefined && !bypassPermission ? { timeoutMs } : {}),
       });
-      const bypassPermission = session.permissionMode === 'bypass' && draft.kind === 'permission';
       if (!bypassPermission) {
         addPendingAttention(session, request.id);
         // A turn-ending ask does not block the running turn — the harness is

@@ -52,7 +52,9 @@ export interface StartOptions {
   trustProxy?: boolean;
   /** Optional auth lifetime / rate-limit overrides. */
   auth?: Omit<AuthOptions, 'enabled' | 'password' | 'stateDir' | 'trustProxy'>;
-  /** A turn that asks and is never answered must not hang forever. */
+  /** How long an attention ask waits before it is denied, in ms. `0` (default) waits. */
+  attentionTimeoutMs?: number;
+  /** @deprecated Use `attentionTimeoutMs`: it bounds attention waits, not turns. */
   turnTimeoutMs?: number;
   /** Bound the embedded runtime's retained event window (tests / constrained hosts). */
   historyLimit?: number;
