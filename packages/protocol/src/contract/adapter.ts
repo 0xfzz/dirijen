@@ -183,7 +183,7 @@ export interface AttentionBinding {
   timeoutMs?: number;
 }
 
-/** An adapter builds a request; core assigns id/generation/sessionId. */
+/** An adapter builds a request; core assigns id/generation/sessionId. A draft `id` is never public. */
 export type AttentionRequestDraft = Omit<
   AttentionRequest,
   'id' | 'sessionId' | 'generation' | 'createdAt'

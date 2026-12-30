@@ -74,7 +74,7 @@ export interface Question {
 
 /** EMITTED — core, or an adapter, to a consumer (ch. 9 §9.2). */
 export interface AttentionRequest {
-  /** Stable. The dedupe key AND the answer key. */
+  /** Core-assigned, unique across sessions. The dedupe key AND the answer key. */
   id: string;
   sessionId: string;
   /** Stale answers are rejected, never applied (ch. 9 §9.5 rule 2). */

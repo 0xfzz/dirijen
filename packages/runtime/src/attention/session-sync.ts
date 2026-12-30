@@ -20,12 +20,19 @@ export function removePendingAttention(session: Session, requestId: string): boo
   return true;
 }
 
-/** Reconcile `session.pendingAttention` against authoritative `phase === 'pending'` records. */
+/**
+ * Reconcile `session.pendingAttention` against this session's `phase === 'pending'`
+ * records. State written while harness ids were public may name an ask that another
+ * session's record has since overwritten.
+ */
 export function syncPendingAttention(
   session: Session,
   getRecord: (requestId: string) => PendingAttention | undefined,
 ): string[] {
-  const next = session.pendingAttention.filter((id) => getRecord(id)?.phase === 'pending');
+  const next = session.pendingAttention.filter((id) => {
+    const record = getRecord(id);
+    return record?.phase === 'pending' && record.request.sessionId === session.id;
+  });
   session.pendingAttention = next;
   return next;
 }

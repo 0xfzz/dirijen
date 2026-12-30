@@ -460,7 +460,10 @@ test('pendingAttention helpers — deduplicate, remove, and sync against record 
   };
   const synced = syncPendingAttention(session, (id) =>
     phases[id] !== undefined
-      ? ({ phase: phases[id] } as import('@dirijen/protocol').PendingAttention)
+      ? ({
+          phase: phases[id],
+          request: { sessionId: session.id },
+        } as import('@dirijen/protocol').PendingAttention)
       : undefined,
   );
   assert.deepEqual(synced, ['att_1']);
