@@ -99,15 +99,6 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
   const runPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
     effectContext === undefined ? Effect.runPromise(effect) : Effect.runPromiseWith(effectContext)(effect);
 
-  let counter = 0;
-  // Ids must not collide with anything restored from a previous run.
-  for (const session of store.allSessions()) {
-    for (const record of store.sessionRequests(session.id)) {
-      const n = Number(record.request.id.split('_').pop());
-      if (Number.isFinite(n) && n > counter) counter = n;
-    }
-  }
-
   interface Waiter {
     readonly deferred: Deferred.Deferred<AttentionOutcome>;
   }
@@ -124,8 +115,9 @@ export function createAttentionRouter(opts: RouterOptions): AttentionRouter {
     onSettled: null,
 
     raise(input) {
-      counter += 1;
-      const request = buildAttentionRequest(input, `${prefix}_${counter}`, ctx.clock.now());
+      // Random, not counted: a counter rebuilt from surviving records would hand a
+      // deleted session's ids out again, and stale cards answer by id.
+      const request = buildAttentionRequest(input, `${prefix}_${ctx.randomId()}`, ctx.clock.now());
 
       store.putRequest({ request, phase: 'pending' });
       journal.publishAgent({

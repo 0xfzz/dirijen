@@ -150,6 +150,8 @@ test('compileRulesForSpec — streamFormat switches framing and side-band hooks 
     [],
   );
   assert.match(replies[0] ?? '', /"type":"permission_response"/);
+  // The harness gets ITS id back, whatever core calls the ask publicly.
+  assert.match(replies[0] ?? '', /"id":"p1"/);
   assert.match(replies[0] ?? '', /"approved"/);
 
   const replay = replayMapLine(full, { cwd: '/workspace' });

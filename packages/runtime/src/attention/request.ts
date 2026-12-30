@@ -11,7 +11,11 @@ export interface RaiseInput {
   generation: number;
   adapterId: string;
   parentSessionId: string | null;
-  /** Built by the adapter; core assigns id, sessionId, generation, createdAt. */
+  /**
+   * Built by the adapter; core assigns id, sessionId, generation, createdAt.
+   * A draft `id` is the harness's own correlation key: harnesses restart their
+   * numbering, so it never names the request (the adapter keeps it to reply).
+   */
   draft: AttentionRequestDraft;
   /** The wait bound that will apply; stamped as `expiresAt` so a UI can count down. */
   timeoutMs?: number;
@@ -26,7 +30,7 @@ export function buildAttentionRequest(input: RaiseInput, id: string, createdAt: 
   });
   return {
     ...input.draft,
-    id: input.draft.id ?? id,
+    id,
     sessionId: input.sessionId,
     generation: input.generation,
     createdAt,

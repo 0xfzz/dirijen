@@ -172,18 +172,6 @@ export function fakeAdapter(opts: FakeAdapterOpts = {}): AgentAdapter {
             });
             pendingReplies.add(requestPromise);
             void requestPromise.finally(() => pendingReplies.delete(requestPromise));
-            if (draft.behaviour === 'turn-ending') {
-              yield {
-                type: 'permission.request',
-                request: {
-                  id: typeof line['id'] === 'string' ? line['id'] : `q_${Date.now()}`,
-                  sessionId: runOpts.sessionId,
-                  generation: 0,
-                  createdAt: Date.now(),
-                  ...draft,
-                },
-              };
-            }
             continue;
           }
 
