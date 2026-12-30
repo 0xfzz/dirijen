@@ -35,7 +35,6 @@
 
 Added during the 100%-module-coverage audit; every uncovered runtime source module is now mapped to a model or extracted pure seam:
 
-- `defaults.tla.ts` (**DIRECT**) — `src/defaults.ts` named exports and `RUNTIME_DEFAULTS` grouped tuning contract (including named recall scoring defaults); 11 states, pass.
 - `session-config.tla.ts` (**DIRECT**) — `normalise`, `byRecency`, `assertConfigValue`; 60 states, pass.
 - `session-filter.tla.ts` (**DIRECT**) — `matches` filter dimensions and multi-state union; 192 states, pass.
 - `store-schema.tla.ts` (**DIRECT**) — `CORE_SCHEMA_SQL` idempotency/identity/PRAGMA contract; 4 states, pass.
@@ -64,7 +63,6 @@ Added during the 100%-module-coverage audit; every uncovered runtime source modu
 - `store-lifecycle.tla.ts` (**MODELED**) — direct import blocked (`store.ts` imports `@dirijen/platform` -> `node:readline` plus `node:path`); store facade read-only/writable open through `openStateDatabase` (`store/load.ts`, `store/queries.ts`, `store/statements.ts`), lock, session/request/event retention, flush and idempotent close invariants; 79 states, pass.
 - `runtime-composition.tla.ts` (**MODELED**) — direct import blocked (`runtime.ts` imports `@dirijen/platform` -> `node:readline` and Node/Effect-backed modules); `createDirijen`/read-only wiring order, bus seed/append hook, adapter user registration, recovery skip in read-only, recall/limit option pass-through to store and sessions, read-only capability passed to the facade with the settled-request writeback unwired, settled-request handling; 1,632 distinct states, pass.
 - `session-contracts.tla.ts` (**DIRECT type contract**) — `Sessions` public method surface keys; 45 states, pass.
-- `runtime-index.tla.ts` (**MODELED surface**) — public safe re-export surface from `index.ts` wired to implementation modules, including `createTranscriptCompiler` and injectable redaction exports (`createRedactor`, `DEFAULT_REDACTION_RULES`); 4 states, pass.
 
 ## MCP surface, skill preload, and dynamic recipe models
 
