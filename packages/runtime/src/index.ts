@@ -55,6 +55,7 @@ export {
   type Redactor,
   redactSecrets,
 } from './redact.ts';
+export * from './daemon/index.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export * from './sessions/gate/agent-gate.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';

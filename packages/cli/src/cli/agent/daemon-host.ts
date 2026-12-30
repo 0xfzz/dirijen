@@ -19,7 +19,7 @@ import {
 } from '@dirijen/coordination';
 import { CODE_TRUST_FILE, createApprovalPins } from '@dirijen/platform';
 import { STATE_DIR_NAME } from '@dirijen/platform/config';
-import { createDirijen } from '@dirijen/runtime';
+import { createDirijen, type RuntimeDaemonHandle, startRuntimeDaemon } from '@dirijen/runtime';
 import { dedupeAdapters } from '../adapter-loader.ts';
 import { secondsToMilliseconds } from '../config.ts';
 import type { CoordDaemonHandle, CoordDaemonStartRequest } from '../ports.ts';
@@ -39,8 +39,10 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
   });
   let service: CoordService | null = null;
   let host: CoordHost | null = null;
+  let runtimeDaemon: RuntimeDaemonHandle | null = null;
   let mcpBridge: McpBridge | null = null;
   const closeResources = async (): Promise<void> => {
+    if (runtimeDaemon !== null) await runtimeDaemon.close();
     if (mcpBridge !== null) await mcpBridge.close();
     if (host !== null) await host.close();
     if (service !== null) await service.close();
@@ -92,6 +94,12 @@ export async function startCoordDaemon(request: CoordDaemonStartRequest): Promis
     // Reconcile only after winning coord-host.lock so a conflicting daemon
     // never marks a live host's active participants failed.
     await service.reconcileOnBoot();
+    runtimeDaemon = await startRuntimeDaemon({
+      dirijen,
+      stateDir: request.stateDir,
+      cwd: request.cwd,
+      ...(request.onIdle !== undefined ? { onStopRequested: request.onIdle } : {}),
+    });
     const closedHost = host;
     const notices = [notice, formatHostBudget(service.budgets.hostDefault())].filter((line) => line !== null);
     return {

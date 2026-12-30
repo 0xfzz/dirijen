@@ -96,6 +96,18 @@ export {
   startLoopbackHttpServer,
 } from './loopback-http.ts';
 export {
+  constantTimeBearerMatch,
+  joinStatePath,
+  type LoopbackRpcHandle,
+  type LoopbackRpcRequest,
+  newRpcId,
+  parentDirPath,
+  randomHexToken,
+  resolveAbsPath,
+  type StartLoopbackRpcOptions,
+  startLoopbackRpcServer,
+} from './loopback-rpc.ts';
+export {
   createCanvasImageTranscoder,
   createMediaStore,
   createStateMediaStore,
