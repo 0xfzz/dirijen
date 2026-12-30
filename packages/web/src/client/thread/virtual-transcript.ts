@@ -14,13 +14,11 @@ export { FALLBACK_VIEWPORT_HEIGHT_PX };
  *   when the row has been mounted before, otherwise a blocks-based estimate
  *   refined by measurement on mount.
  * - The view only engages this adapter for lists longer than
- *   `VIRTUAL_TRANSCRIPT_THRESHOLD`; shorter lists keep the previous
- *   `visibleLimit` behaviour verbatim (see transcript-view.tsx). The
- *   threshold sits at 150 so the 250-message benchmark scenario (and any
- *   list well past the non-virtual 60-row `visibleLimit`) is windowed:
- *   the virtual branches for bottom-pinning, scroll-to-message,
- *   "show earlier" and older-page prepends are size-independent and are
- *   already exercised above the old 300-row threshold.
+ *   `VIRTUAL_TRANSCRIPT_THRESHOLD` (see transcript-viewport-store.ts); shorter
+ *   lists keep the `visibleLimit` behaviour. The threshold is low enough that
+ *   the 100-message session-open and 250-message benchmark scenarios are both
+ *   windowed. The virtual branches for bottom-pinning, scroll-to-message,
+ *   "show earlier" and older-page prepends do not depend on list size.
  *
  * Effective heights include the fixed row gap (`ROW_GAP_PX`, the view's
  * `mb-6` on each virtual row wrapper), so spacer math is exact sum

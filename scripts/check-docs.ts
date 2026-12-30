@@ -10,7 +10,8 @@
  *   - explicit export tables / `exported from` / `re-exports` claims match
  *     package/subpath/source exports;
  *   - hardcoded numeric test-count claims are flagged unless annotated with
- *     `<!-- docs-check: allow-test-count -->`.
+ *     `<!-- docs-check: allow-test-count -->`;
+ *   - `FORMAL.md` model totals and per-package catalog match the model files.
  *
  * Usage:
  *   bun scripts/check-docs.ts
@@ -33,6 +34,8 @@ import {
   scanStateRootClaims,
   scanTestCountClaims,
 } from './lib/docs-scan.ts';
+import { scanFormalCatalog } from './lib/formal-catalog.ts';
+import { listFormalModels } from './lib/formal-model-selection.ts';
 import { loadSourceMap, readDirectory, walkSourceFiles } from './lib/repo-files.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -265,8 +268,37 @@ function runSelfTest(): void {
     assertSelfTest(rules.has(expected), `scanDocs reports ${expected}`);
   }
 
+  const formalModels = [
+    'packages/demo/formal/alpha.tla.ts',
+    'packages/demo/formal/beta.tla.ts',
+    'plugins/extra/formal/gamma.tla.ts',
+  ];
+  const truthfulCatalog = [
+    'Currently **3 models**.',
+    '## Model catalog',
+    'Derived from the files (3 total).',
+    '- `packages/demo` (2): `alpha`, `beta`',
+    '- `plugins/extra` (1): `gamma`',
+  ].join('\n');
+  assertSelfTest(
+    scanFormalCatalog('FORMAL.md', truthfulCatalog, formalModels).length === 0,
+    'formal catalog accepts claims that match the files',
+  );
+  const staleCatalog = [
+    'Currently **2 models**.',
+    '## Model catalog',
+    'Derived from the files (4 total).',
+    '- `packages/demo` (1): `alpha`, `removed`',
+  ].join('\n');
+  const formalFindings = scanFormalCatalog('FORMAL.md', staleCatalog, formalModels);
+  assertSelfTest(
+    formalFindings.map((finding) => finding.line).join(',') === '1,3,4,4,4,2' &&
+      formalFindings.every((finding) => finding.rule === 'formal-count'),
+    `formal catalog flags stale totals, counts, names, and packages: ${JSON.stringify(formalFindings)}`,
+  );
+
   console.log(
-    'Docs self-test OK: link, script, state-root, API export, and test-count fixtures all detect failures.',
+    'Docs self-test OK: link, script, state-root, API export, test-count, and formal-count fixtures all detect failures.',
   );
 }
 
@@ -424,6 +456,9 @@ async function main(): Promise<void> {
     }),
   );
 
+  const formalModels = (await listFormalModels(ROOT)).map((file) => relative(ROOT, file).replace(/\\/g, '/'));
+  findings.push(...scanFormalCatalog('FORMAL.md', docs['FORMAL.md'] ?? '', formalModels));
+
   if (findings.length > 0) {
     console.error('Documentation / command guard violations:\n');
     for (const finding of findings) {
@@ -434,7 +469,7 @@ async function main(): Promise<void> {
   console.log(
     `Docs check OK: ${docFiles.length} Markdown files verified for links, documented scripts, ` +
       `state-root constants (global ${resolvedStateDirs.canonical}, workspace ${resolvedStateDirs.legacy}), ` +
-      'API export claims, and test-count claims.',
+      `API export claims, test-count claims, and ${formalModels.length} formal models.`,
   );
 }
 

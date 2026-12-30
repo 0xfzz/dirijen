@@ -29,35 +29,14 @@
  * Optional arguments are literal repo files/directories; unknown selections fail.
  */
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectFormalModels } from './lib/formal-model-selection.ts';
+import { listFormalModels, selectFormalModels } from './lib/formal-model-selection.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TLA_BIN = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tla.cmd' : 'tla');
-
-const listModels = async (): Promise<string[]> => {
-  const files: string[] = [];
-  for (const rootName of ['packages', 'plugins']) {
-    const root = join(ROOT, rootName);
-    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const formal = join(root, entry.name, 'formal');
-      const modelEntries = await readdir(formal, { withFileTypes: true }).catch(() => []);
-      for (const model of modelEntries) {
-        if (!model.isFile() || !model.name.endsWith('.tla.ts')) continue;
-        // Match shell glob behavior used by `tla "*.tla.ts"`: hidden scratch
-        // files are not models.
-        if (model.name.startsWith('.')) continue;
-        files.push(join(formal, model.name));
-      }
-    }
-  }
-  return files.sort();
-};
 
 const resolveConcurrency = (): number => {
   const raw = process.env['DIRIJEN_FORMAL_JOBS'];
@@ -75,7 +54,7 @@ const resolveConcurrency = (): number => {
   return Math.max(1, Math.min(2, Math.floor(availableParallelism() / 4)));
 };
 
-const models = selectFormalModels(await listModels(), process.argv.slice(2), ROOT);
+const models = selectFormalModels(await listFormalModels(ROOT), process.argv.slice(2), ROOT);
 if (models.length === 0) {
   console.error('formal: no packages/*/formal/*.tla.ts or plugins/*/formal/*.tla.ts models found');
   process.exit(1);

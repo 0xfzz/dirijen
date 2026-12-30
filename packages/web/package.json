@@ -27,6 +27,7 @@
     "typecheck": "tsc -p .",
     "test": "bun run build && bun test --timeout 60000 --max-concurrency 4 test/*.test.ts",
     "test:coverage": "bun run lint:ui && bun run build && bun run typecheck && bun test --coverage --timeout 60000 --max-concurrency 4 test/*.test.ts",
+    "test:smoke": "bun run build && bun test --timeout 60000 test/smoke.test.ts",
     "test:e2e": "bun run build && DIRIJEN_REQUIRE_E2E=1 bun test --timeout 60000 test/e2e.test.ts",
     "bench": "bun bench/run-all.ts",
     "bench:bundle": "bun bench/bundle.bench.ts",
