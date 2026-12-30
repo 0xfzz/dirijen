@@ -23,6 +23,7 @@ export const STORAGE_KEYS = {
   paneSwipeMode: 'dirijen.paneSwipeMode.v1',
   sessionTitles: 'dirijen:session-titles:v1',
   collapsedWorkspaces: 'dirijen:collapsed-workspaces:v1',
+  reviewDrafts: clientStorageKey('review-drafts:v1'),
 } as const;
 
 export const ANIMATIONS_STORAGE_KEY = STORAGE_KEYS.animations;
@@ -38,3 +39,4 @@ export const LAST_TARGET_STORAGE_KEY = STORAGE_KEYS.lastTarget;
 export const PANE_SWIPE_STORAGE_KEY = STORAGE_KEYS.paneSwipeMode;
 export const SESSION_TITLE_STORAGE_KEY = STORAGE_KEYS.sessionTitles;
 export const COLLAPSED_WORKSPACES_STORAGE_KEY = STORAGE_KEYS.collapsedWorkspaces;
+export const REVIEW_DRAFTS_STORAGE_KEY = STORAGE_KEYS.reviewDrafts;

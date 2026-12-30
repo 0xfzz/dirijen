@@ -547,14 +547,19 @@ function referenceFenceFor(text: string): string {
 }
 
 /**
- * Keep untrusted reference text from closing or spoofing prompt blocks:
- * neutralize every `dirijen_*` root tag as well as the `reference` child tag.
+ * Keep untrusted text from closing or spoofing prompt blocks: neutralize every
+ * `dirijen_*` root tag plus the block's own child tags.
  */
-function neutralizeReferenceBlockTags(text: string): string {
+export function neutralizeDirijenTags(text: string, childTags: readonly string[]): string {
+  const tags = ['dirijen_[a-z0-9_]+', ...childTags.map(normalizeTagName)].join('|');
   return text.replace(
-    /<(\/?)\s*(dirijen_[a-z0-9_]+|reference)\b/gi,
+    new RegExp(`<(\\/?)\\s*(${tags})\\b`, 'gi'),
     (_match, slash: string, tag: string) => `‹${slash}${tag}`,
   );
+}
+
+function neutralizeReferenceBlockTags(text: string): string {
+  return neutralizeDirijenTags(text, ['reference']);
 }
 
 function referenceLeafName(label: string): string {

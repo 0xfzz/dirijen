@@ -1,0 +1,12 @@
+{
+  "id": "pull-request",
+  "displayName": "Pull Request",
+  "description": "Open a GitHub pull request for a session's branch with the gh CLI, after you confirm it, and follow its checks.",
+  "apiVersion": "^2.0.0",
+  "layer": "user",
+  "priority": 100,
+  "server": "./dist/server.js",
+  "client": "./dist/client.js",
+  "styles": "./dist/styles.css",
+  "capabilities": ["ui:slots", "wire:routes", "host:process"]
+}

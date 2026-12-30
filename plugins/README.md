@@ -10,6 +10,7 @@ and, when applicable, a `README.md` covering behavior, settings, and verificatio
 | `example-stats` | [`example-stats/README.md`](./example-stats/README.md) | Reference plugin showing scoped DB migration, a core hook, a Display IR translator, and a slot badge. |
 | `kanban` | [`kanban/README.md`](./kanban/README.md) | Project-based global Kanban boards shared between humans (`/kanban` + inspector panel) and agents (`agent:tools`), synced live via SSE. |
 | `pickaxe-hammer` | [`pickaxe-hammer/README.md`](./pickaxe-hammer/README.md) | Animated pickaxe/cracks overlay on running sessions or sidebar rows until turns finish. |
+| `pull-request` | [`pull-request/README.md`](./pull-request/README.md) | Opens a GitHub pull request for a session branch through `gh` after you confirm it, and shows its checks. |
 | `quick-prompt` | [`quick-prompt/README.md`](./quick-prompt/README.md) | Customizable quick-prompt chips above the composer with scoped storage and prefill/send actions. |
 | `virtual-android` | [`virtual-android/README.md`](./virtual-android/README.md) | Host-local Android mirror via `adb` + scrcpy server protocol, with device controls and annotated screenshot attachments. |
 | `virtual-browser` | [`virtual-browser/README.md`](./virtual-browser/README.md) | Headless-Chromium browser on the Dirijen host, streamed to `/browser` and an inspector panel, with annotations. |

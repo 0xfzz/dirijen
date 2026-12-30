@@ -10,6 +10,7 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type ReactNode, useState } from 'react';
 import { gatesFor } from '../attention/capabilities.ts';
 import { parseGitPatches } from '../git/patch-parser.ts';
+import type { AnchorState, PlacedComment } from '../git/review/anchor.ts';
 import { AppProvider, SessionSyncProvider } from '../hooks/app-context.tsx';
 import { SidebarActionsProvider, type SidebarScopeValue } from '../sidebar/sidebar-context.tsx';
 import { PaneActionsProvider, type PaneScopeValue } from '../thread/pane-actions-context.tsx';
@@ -284,6 +285,23 @@ index 1111111..2222222 100644
 `;
 
 export const GIT_PARSED_PATCH = parseGitPatches(GIT_PATCH_TEXT)[0];
+
+export const GIT_REVIEW_COMMENTS: readonly PlacedComment[] = (
+  ['anchored', 'moved', 'stale', 'unchecked'] as const
+).map((state: AnchorState, index) => ({
+  comment: {
+    id: `gallery-review-${state}`,
+    path: GIT_FILE.path,
+    side: 'new',
+    startLine: index + 2,
+    endLine: index + 2,
+    quote: [{ marker: '+', text: 'const retries = 3;' }],
+    body: 'Read this from the configuration instead.',
+    anchor: { before: [], after: [], digest: '' },
+    createdAt: 0,
+  },
+  location: { state, startLine: index + 2, endLine: index + 2 },
+}));
 
 /** One provider stack for every live workspace preview. */
 export function GalleryProviders({ children }: { children: ReactNode }) {

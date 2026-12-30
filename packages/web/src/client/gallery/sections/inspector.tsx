@@ -5,6 +5,8 @@ import type { FileRef } from '../../files/file-preview.tsx';
 import { GitDiffView } from '../../git/git-diff-view.tsx';
 import { GitFileList } from '../../git/git-file-list.tsx';
 import { groupGitPanelFiles } from '../../git/git-panel-view.ts';
+import { CommentCard } from '../../git/review/comment-card.tsx';
+import { CommentEditor } from '../../git/review/comment-editor.tsx';
 import { HarnessCard } from '../../harnesses/harness-card.tsx';
 import { DetailPanel } from '../../panels/detail-panel.tsx';
 import { OverviewPanel } from '../../panels/overview-panel.tsx';
@@ -25,6 +27,7 @@ import {
   GIT_FILES,
   GIT_PARSED_PATCH,
   GIT_PATCH_TEXT,
+  GIT_REVIEW_COMMENTS,
   noAnswer,
   pluginSnapshot,
 } from '../gallery-workspace-shared.tsx';
@@ -91,6 +94,23 @@ export function InspectorSectionPreview() {
             onMentionFile={noAnswer}
             onRefresh={noAnswer}
             onSwitchToCommits={noAnswer}
+          />
+          {GIT_REVIEW_COMMENTS.map((placed) => (
+            <CommentCard
+              key={placed.comment.id}
+              placed={placed}
+              showPath={placed.location.state === 'stale'}
+              onSave={noAnswer}
+              onRemove={noAnswer}
+            />
+          ))}
+          <CommentEditor
+            label="Comment on a diff line"
+            value=""
+            submitLabel="Add comment"
+            onChange={noAnswer}
+            onSubmit={noAnswer}
+            onCancel={noAnswer}
           />
           <GitDiffView
             file={GIT_FILE}

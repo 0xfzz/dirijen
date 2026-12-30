@@ -1,7 +1,7 @@
 import type { PromptReference } from '@dirijen/web-sdk';
 import { Button, IconButton, useToast } from '@dirijen/web-sdk/ui';
 import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
-import { At, X } from '@phosphor-icons/react';
+import { At, ChatText, X } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
@@ -12,6 +12,8 @@ interface SelectionMentionPillProps {
   anchor: FloatingAnchor | null;
   portalTarget?: Element | null | undefined;
   onClear: () => void;
+  /** Offers a second action on the same selection, for review comments on diffs. */
+  onComment?: (() => void) | undefined;
   containerDataUi: string;
   buttonDataUi?: string;
   clearAriaLabel: string;
@@ -27,6 +29,7 @@ export function SelectionMentionPill({
   anchor,
   portalTarget,
   onClear,
+  onComment,
   containerDataUi,
   buttonDataUi,
   clearAriaLabel,
@@ -71,6 +74,21 @@ export function SelectionMentionPill({
         <At size={12} aria-hidden="true" />
         <span>Mention</span>
       </Button>
+      {onComment === undefined ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          className="h-7 gap-1.5 rounded-lg px-2.5"
+          data-ui="review-comment-start"
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onComment}
+        >
+          <ChatText size={12} aria-hidden="true" />
+          <span>Comment</span>
+        </Button>
+      )}
       <IconButton
         type="button"
         variant="ghost"

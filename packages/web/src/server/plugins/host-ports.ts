@@ -99,11 +99,15 @@ function wrapChildProcess(child: ChildProcess): PluginChildProcess {
 function createProcessPort(): PluginProcessPort {
   return {
     spawn(command, args, options?: PluginProcessSpawnOptions) {
+      const env =
+        options?.extraEnv === undefined
+          ? options?.env
+          : { ...(options.env ?? process.env), ...options.extraEnv };
       const child = spawnChild(command, [...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: options?.windowsHide ?? true,
         ...(options?.cwd !== undefined ? { cwd: options.cwd } : {}),
-        ...(options?.env !== undefined ? { env: { ...options.env } } : {}),
+        ...(env !== undefined ? { env: { ...env } } : {}),
       });
       return wrapChildProcess(child);
     },
