@@ -37,6 +37,8 @@ export interface AttentionState {
   /** The recorded acceptance/failure for a request, if it has been answered here. */
   feedbackFor: (requestId: string) => AnswerFeedback | undefined;
   error: string | null;
+  /** The first fetch has committed, so `pending` is the server's list. */
+  loaded: boolean;
   /** Answer and return the acceptance *value* — `already_answered` is not an error. */
   answer: (requestId: string, body: AttentionAnswerBody) => Promise<Acceptance>;
   refresh: () => void;
@@ -49,6 +51,7 @@ export function useAttention(
   sessions: readonly Session[],
 ): AttentionState {
   const [pending, setPending] = useState<AttentionRequest[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [feedback, setFeedback] = useState<Record<string, AnswerFeedback>>({});
   const streamKey = useObjectIdentityKey(client, events);
 
@@ -60,6 +63,7 @@ export function useAttention(
       const replayed = replayAttentionEvents(base, buffered);
       if (replayed.reload) return 'reload';
       setPending(replayed.next);
+      setLoaded(true);
       return 'commit';
     },
     onItem: (item: StreamItem) => {
@@ -147,6 +151,7 @@ export function useAttention(
     byId: (requestId) => index.get(requestId),
     feedbackFor: (requestId) => feedback[requestId],
     error,
+    loaded,
     answer,
     refresh: () => {
       reload();

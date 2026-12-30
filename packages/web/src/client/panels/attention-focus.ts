@@ -13,6 +13,7 @@ export interface AttentionFocusChild {
 export interface AttentionFocusElement {
   scrollIntoView(options: { behavior: 'smooth'; block: 'center' }): void;
   querySelector(selector: string): AttentionFocusChild | null;
+  focus?(options?: { preventScroll?: boolean }): void;
 }
 
 export interface AttentionFocusDocument {
@@ -37,4 +38,20 @@ export function focusAttentionRequestInDom(
     'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
   );
   focusable?.focus({ preventScroll: true });
+}
+
+/**
+ * Bring a card into view and focus the card itself, not its first control: a
+ * keyboard jump followed by Enter must not approve anything. Returns whether the
+ * card was on screen.
+ */
+export function revealAttentionRequestInDom(
+  requestId: string,
+  doc: AttentionFocusDocument | null = browserAttentionDocument(),
+): boolean {
+  const element = doc?.querySelector(attentionRequestSelector(requestId)) ?? null;
+  if (element === null) return false;
+  element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  element.focus?.({ preventScroll: true });
+  return true;
 }

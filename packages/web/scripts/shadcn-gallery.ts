@@ -38,6 +38,7 @@ export const REQUIRED_WORKSPACE_GALLERY_COMPONENTS = new Set([
   'TrustCard',
   'LimitCard',
   'GenericCard',
+  'AttentionInboxView',
   'BlockView',
   'DisplayRenderer',
 ] as const);
