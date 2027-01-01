@@ -266,9 +266,9 @@ export const typographyRolesResolve = () =>
 // --- control-class tokens ---------------------------------------------------
 
 export const controlTokensAgree = () =>
-  FIELD_CONTROL_SURFACE.includes('focus-visible:ring') &&
+  FIELD_CONTROL_SURFACE.includes('focus-visible:border-ring') &&
   FIELD_CONTROL_SURFACE.includes('aria-invalid:border-destructive') &&
-  SEGMENTED_TRACK.includes('bg-muted/75') &&
+  SEGMENTED_TRACK.includes('bg-surface-subtle') &&
   SEGMENTED_THUMB_ACTIVE.includes('shadow-elev-1') &&
   CHOICE_CONTROL_SURFACE.includes('hover:bg-control-hover') &&
   BOTTOM_SHEET_SURFACE.formGuard === '[&>form]:flex-auto' &&

@@ -583,13 +583,21 @@ const evaluateWithRuntime = async (id: CaseId, runtime: ClientRuntime): Promise<
     const dCss = sdk.theme.injectCssLayer('.p{}', 't-layer');
     const missingString = runtime.extensions.getPoint('no-such-point');
     const missingContribute = sdk.extensions.contribute('no-such-point', { id: 't:none', spec: {} } as never);
-    sdk.extensions.contribute(promptReferenceKindExtensionPoint, {
+    // R31: non-runtime/shared points are rejected by `sdk.extensions.contribute`.
+    const sharedRejected = sdk.extensions.contribute(promptReferenceKindExtensionPoint, {
       id: 't:kind',
       spec: { kind: 't-kind', label: 'T' } as never,
     } as never);
-    const kindEntry = promptReferenceKindExtensionPoint
+    const sharedEntryAbsent =
+      promptReferenceKindExtensionPoint.resolved().filter((entry: { id: string }) => entry.id === 't:kind')
+        .length === 0;
+    const dRuntimeExt = sdk.extensions.contribute(points.coordinationEventFormatter, {
+      id: 't:ext-point',
+      spec: { format: () => null } as never,
+    } as never);
+    const runtimeExtEntry = points.coordinationEventFormatter
       .resolved()
-      .find((entry: { id: string }) => entry.id === 't:kind');
+      .find((entry: { id: string }) => entry.id === 't:ext-point');
     const dPaged = sdk.pages.register({ id: 't:page2', path: 'p2', render: () => null } as never, {
       order: 1,
     });
@@ -621,9 +629,12 @@ const evaluateWithRuntime = async (id: CaseId, runtime: ClientRuntime): Promise<
       dCss !== missingContribute &&
       missingString === undefined &&
       missingContribute !== undefined &&
-      kindEntry !== undefined &&
-      kindEntry.pluginId === 'p-ext' &&
-      (kindEntry.sdk as unknown) === sdk &&
+      sharedRejected === missingContribute &&
+      sharedEntryAbsent &&
+      dRuntimeExt !== missingContribute &&
+      runtimeExtEntry !== undefined &&
+      runtimeExtEntry.pluginId === 'p-ext' &&
+      (runtimeExtEntry.sdk as unknown) === sdk &&
       dPaged !== missingContribute &&
       threadFolders().filter((folder) => folder.id === 't:folder').length === 0 &&
       points.threadEventFolder.resolved().filter((entry) => entry.id.startsWith('p-ext:folder')).length ===
@@ -633,8 +644,9 @@ const evaluateWithRuntime = async (id: CaseId, runtime: ClientRuntime): Promise<
       points.paneTemplate.resolved().filter((entry) => entry.id === 't:pane').length === 0 &&
       points.theme.resolved().filter((entry) => entry.id === 't:theme').length === 0 &&
       runtime.theme.getInjectedCssLayers().has('t-layer') === false &&
-      promptReferenceKindExtensionPoint.resolved().filter((entry: { id: string }) => entry.id === 't:kind')
-        .length === 0 &&
+      points.coordinationEventFormatter
+        .resolved()
+        .filter((entry: { id: string }) => entry.id === 't:ext-point').length === 0 &&
       points.overlayPage.resolved().filter((entry) => entry.id === 't:page2').length === 0
     );
   }
