@@ -103,6 +103,7 @@ export function AgentAccessView({ state, onModeChange }: AgentAccessViewProps) {
       ) : null}
       {!state.loading && state.plugins.length === 0 && state.error === null ? (
         <EmptyState
+          className="max-w-none"
           variant="sheet"
           icon={<UsersThree size={20} aria-hidden="true" />}
           title="No plugins offer tools to agents"

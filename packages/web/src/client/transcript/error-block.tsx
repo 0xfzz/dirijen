@@ -33,7 +33,7 @@ export function ErrorBlockView({ block }: { block: ErrorBlock }) {
             </Badge>
           )}
         </div>
-        <p className="text-ui-xs whitespace-pre-wrap break-words text-muted-foreground">{block.message}</p>
+        <p className="type-caption whitespace-pre-wrap break-words text-muted-foreground">{block.message}</p>
         {block.failureClass === undefined ? null : (
           <div className="type-identifier text-muted-foreground">{block.failureClass}</div>
         )}

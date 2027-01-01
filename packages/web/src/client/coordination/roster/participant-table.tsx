@@ -6,9 +6,9 @@
 
 import type { Model } from '@dirijen/web-sdk';
 import type { CoordJournalEventDto, CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { Badge, Button, defineSurface } from '@dirijen/web-sdk/ui';
+import { Badge, Button, defineSurface, Spinner } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CheckCircle, CircleNotch, WarningCircle } from '@phosphor-icons/react';
+import { CheckCircle, WarningCircle } from '@phosphor-icons/react';
 import { type CSSProperties, useMemo } from 'react';
 import { useModelCatalogue } from '../../hooks/use-model-catalogue.ts';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
@@ -69,10 +69,10 @@ function StatusIconNode({
   readonly className?: string;
 }) {
   if (icon === 'spin') {
-    return <CircleNotch size={12} className={cn('animate-spin', className)} aria-hidden="true" />;
+    return <Spinner size={12} className={className} />;
   }
   if (icon === 'warning') return <WarningCircle size={13} className={className} aria-hidden="true" />;
-  if (icon === 'check') return <CheckCircle size={12.5} className={className} aria-hidden="true" />;
+  if (icon === 'check') return <CheckCircle size={12} className={className} aria-hidden="true" />;
   return null;
 }
 

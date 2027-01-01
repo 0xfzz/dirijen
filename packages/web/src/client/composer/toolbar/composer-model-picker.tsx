@@ -42,7 +42,7 @@ function TriggerContent({
 }) {
   return (
     <>
-      <HarnessGlyph adapterId={adapterId} size={14.5} className="shrink-0" />
+      <HarnessGlyph adapterId={adapterId} size={14} className="shrink-0" />
       <span className="min-w-0 truncate">{label}</span>
       {context.hasPercent ? (
         <span

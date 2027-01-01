@@ -68,7 +68,9 @@ function CommentCardView({
         </pre>
       ) : null}
       {draft === null ? (
-        <p className="m-0 whitespace-pre-wrap break-words text-ui-sm text-foreground">{comment.body}</p>
+        <p className="m-0 whitespace-pre-wrap break-words type-body-secondary text-foreground">
+          {comment.body}
+        </p>
       ) : (
         <CommentEditor
           label={`Edit comment on ${comment.path}`}

@@ -18,14 +18,14 @@ function PhoneSessionTitleView({
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col items-start justify-center">
-      <h1 className="m-0 flex max-w-full min-w-0 overflow-hidden">
+      <h1 className="m-0 flex max-w-full min-w-0">
         <Button
           type="button"
           variant="ghost"
           size="xs"
           onClick={() => onRenameOpenChange(true)}
           title="Rename conversation"
-          className="h-6 min-h-0 min-w-0 max-w-full shrink justify-start overflow-hidden px-0 py-0 text-left text-ui-md font-semibold text-foreground"
+          className="-my-2.5 h-11 min-w-0 max-w-full shrink justify-start overflow-hidden px-0 py-0 text-left text-ui-md font-semibold text-foreground"
         >
           <span className="truncate">{title}</span>
         </Button>

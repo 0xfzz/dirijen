@@ -239,7 +239,7 @@ function BooleanField({ field, controlId, value, disabled, shownError, onChange,
   const errorId = shownError !== null ? `${controlId}-error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
   return (
-    <div className="space-y-1">
+    <Field label={field.label} hideLabel htmlFor={controlId} error={shownError}>
       <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2.5">
         <div className="min-w-0 flex-1 space-y-0.5">
           <Label htmlFor={controlId} className="cursor-pointer text-ui-sm font-medium">
@@ -271,12 +271,7 @@ function BooleanField({ field, controlId, value, disabled, shownError, onChange,
           }}
         />
       </div>
-      {shownError === null ? null : (
-        <p id={errorId} role="alert" className="text-ui-xs text-destructive">
-          {shownError}
-        </p>
-      )}
-    </div>
+    </Field>
   );
 }
 
@@ -303,39 +298,36 @@ function MultiEnumField({
         ) : null}
       </div>
       {field.description === undefined ? null : <SafeText>{field.description}</SafeText>}
-      <div className="space-y-1.5">
-        {field.options.map((option, idx) => {
-          const isChecked = selected.includes(option);
-          const optionId = `${controlId}-opt-${idx}`;
-          return (
-            <Label
-              key={option}
-              htmlFor={optionId}
-              className={cn(
-                'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color] duration-(--duration-fast) coarse:min-h-11',
-                isChecked ? 'bg-accent/65' : 'hover:bg-muted/40',
-              )}
-            >
-              <Checkbox
-                id={optionId}
-                checked={isChecked}
-                disabled={disabled}
-                aria-invalid={shownError !== null ? true : undefined}
-                onCheckedChange={(checked) => {
-                  onChange(checked ? [...selected, option] : selected.filter((item) => item !== option));
-                  onBlur();
-                }}
-              />
-              <span className="text-ui-sm wrap-anywhere">{option}</span>
-            </Label>
-          );
-        })}
-      </div>
-      {shownError === null ? null : (
-        <p id={errorId} role="alert" className="text-ui-xs text-destructive">
-          {shownError}
-        </p>
-      )}
+      <Field label={field.label} hideLabel htmlFor={controlId} error={shownError}>
+        <div className="space-y-1.5">
+          {field.options.map((option, idx) => {
+            const isChecked = selected.includes(option);
+            const optionId = `${controlId}-opt-${idx}`;
+            return (
+              <Label
+                key={option}
+                htmlFor={optionId}
+                className={cn(
+                  'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 font-normal transition-[color,background-color] duration-(--duration-fast) coarse:min-h-11',
+                  isChecked ? 'bg-accent/65' : 'hover:bg-muted/40',
+                )}
+              >
+                <Checkbox
+                  id={optionId}
+                  checked={isChecked}
+                  disabled={disabled}
+                  aria-invalid={shownError !== null ? true : undefined}
+                  onCheckedChange={(checked) => {
+                    onChange(checked ? [...selected, option] : selected.filter((item) => item !== option));
+                    onBlur();
+                  }}
+                />
+                <span className="text-ui-sm wrap-anywhere">{option}</span>
+              </Label>
+            );
+          })}
+        </div>
+      </Field>
     </fieldset>
   );
 }
@@ -639,7 +631,7 @@ function FormCardView({
                 Submit form
               </Button>
             ) : (
-              <p className="text-ui-xs text-muted-foreground">
+              <p className="type-caption text-muted-foreground">
                 This harness does not accept form submissions, so they are not offered.
               </p>
             )

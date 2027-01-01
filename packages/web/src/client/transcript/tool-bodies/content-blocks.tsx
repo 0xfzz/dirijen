@@ -4,9 +4,9 @@
  * tokens so any adapter can express rich structured output in pure JSON.
  */
 import type { ToolChecklistItem, ToolChecklistStatus, ToolContent } from '@dirijen/web-sdk';
-import { CopyButton } from '@dirijen/web-sdk/ui';
+import { CopyButton, Spinner } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Check, Circle, CircleNotch, MinusCircle, XCircle } from '@phosphor-icons/react';
+import { Check, Circle, MinusCircle, XCircle } from '@phosphor-icons/react';
 import { CodeWriteView } from '../code-highlight.tsx';
 import { Markdown } from '../markdown.tsx';
 import { ToolSectionLabel, withOccurrence } from './parts.tsx';
@@ -16,7 +16,7 @@ function ChecklistStatusIcon({ status }: { status: ToolChecklistStatus }) {
     case 'done':
       return <Check size={13} className="text-positive" aria-hidden="true" />;
     case 'in_progress':
-      return <CircleNotch size={13} className="animate-spin text-info" aria-hidden="true" />;
+      return <Spinner size={13} tone="info" />;
     case 'failed':
       return <XCircle size={13} className="text-destructive" aria-hidden="true" />;
     case 'skipped':

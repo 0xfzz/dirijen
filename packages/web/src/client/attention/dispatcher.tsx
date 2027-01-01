@@ -59,7 +59,7 @@ const CARDS = {
 function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
   return (
     <AttentionFrame request={request} tone="danger">
-      <p className="text-ui-xs text-destructive">
+      <p className="type-caption text-destructive">
         This harness does not emit “{kindLabel(request.kind)}” requests, so there is nothing here it can
         accept an answer for.
       </p>

@@ -90,8 +90,11 @@ function ReferenceChipViewView({
             onClick={stopInInline ? (event) => event.stopPropagation() : undefined}
             className={cn(
               // Button is `shrink-0` by default, which pushed the remove control out of the chip.
-              'h-auto min-h-0 min-w-0 shrink overflow-hidden font-normal hover:bg-transparent',
-              layout === 'inline' ? 'gap-1 px-0 py-0' : 'gap-1.5 px-0.5 py-0.5',
+              'h-auto min-w-0 shrink overflow-hidden font-normal hover:bg-transparent',
+              // A tray chip is a target of its own; an inline one is sized by its line of text.
+              layout === 'inline'
+                ? 'min-h-0 gap-1 px-0 py-0'
+                : 'min-h-6 gap-1.5 px-0.5 py-0.5 coarse:min-h-11',
             )}
             title={
               triggerTitle ??
@@ -241,7 +244,7 @@ function ReferenceChipViewView({
           onRemove(refItem.id);
         }}
         className={cn(
-          'shrink-0 rounded-full p-0 text-muted-foreground coarse:size-6 coarse:before:-inset-2.5 hover:text-foreground',
+          'shrink-0 rounded-full p-0 text-muted-foreground before:absolute before:-inset-1 coarse:size-6 coarse:before:-inset-2.5 hover:text-foreground',
           layout === 'inline' ? 'size-4' : 'ml-0.5 size-5',
         )}
       >

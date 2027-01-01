@@ -10,6 +10,8 @@ import {
   CollapsibleTrigger,
   CopyButton,
   defineSurface,
+  EmptyState,
+  LoadingState,
   SearchInput,
   SegmentedControl,
   Select,
@@ -28,6 +30,7 @@ import {
   stringifyWeakCached,
   useCappedStream,
 } from '../lib/stream-helpers.ts';
+import { InspectorSubNav } from './inspector-sub-nav.tsx';
 import {
   formatRelativeAge,
   LOG_LEVEL_OPTIONS,
@@ -35,7 +38,7 @@ import {
   levelVariant,
   MAX_LOG_DISPLAY_ITEMS,
 } from './logs-helpers.ts';
-import { PanelStateCard } from './panel-state-card.tsx';
+import { PanelErrorAlert } from './panel-error-alert.tsx';
 
 export {
   formatClock,
@@ -313,8 +316,7 @@ function LogsPanelView({ active, sessionId, formatTimestamp = formatClock }: Log
     if (streamCount === 0) {
       if (streamError !== null) {
         return (
-          <PanelStateCard
-            kind="error"
+          <PanelErrorAlert
             title="Could not read logs"
             description="Retry to load the session log."
             onRetry={retryStream}
@@ -322,16 +324,14 @@ function LogsPanelView({ active, sessionId, formatTimestamp = formatClock }: Log
         );
       }
       if (!streamOpened) {
-        return (
-          <PanelStateCard kind="loading" title="Loading activity" description="Reading the session log." />
-        );
+        return <LoadingState size="list-tall" role="status" data-ui="panel-state" label="Loading activity" />;
       }
       return (
-        <PanelStateCard
-          kind="empty"
+        <EmptyState
+          size="compact"
           icon={<Terminal size={20} aria-hidden="true" />}
           title="No activity yet"
-          description="Logs appear here as the session runs."
+          hint="Logs appear here as the session runs."
         />
       );
     }
@@ -372,154 +372,158 @@ function LogsPanelView({ active, sessionId, formatTimestamp = formatClock }: Log
   };
 
   return (
-    <div data-slot="inspector-logs" className="flex min-h-0 flex-1 flex-col gap-3 p-3">
-      <SegmentedControl
-        aria-label="Log source view"
-        fullWidth
-        size="sm"
-        value={sourceMode}
-        onValueChange={setSourceMode}
-        options={[
-          { value: 'runtime', label: `Runtime (${filteredEntries.length})` },
-          { value: 'events', label: `Core events (${filteredEvents.length})` },
-        ]}
-      />
-
-      <Collapsible open={toolsOpen} onOpenChange={setToolsOpen} className="flex flex-col gap-2">
-        <CollapsibleTrigger className="flex h-8 w-full items-center justify-between gap-2 rounded-md px-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none touch-or-compact:min-h-11">
-          <span>Filters and tools</span>
-          <CaretRight
-            size={12}
-            aria-hidden="true"
-            className={cn('transition-transform', toolsOpen && 'rotate-90')}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <SearchInput
-              aria-label="Search logs"
-              value={query}
-              onValueChange={setQuery}
-              clearLabel="Clear log filter"
-              placeholder={isRuntime ? 'Filter logs…' : 'Filter events…'}
-              spellCheck={false}
-              autoComplete="off"
-              wrapperClassName="min-w-30 flex-1"
-              className="h-7.5 compact:text-ui-xs touch-or-compact:h-11 touch-or-compact:text-ui-xl"
+    <div data-slot="inspector-logs" className="flex min-h-0 flex-1 flex-col">
+      <InspectorSubNav>
+        <SegmentedControl
+          aria-label="Log source view"
+          fullWidth
+          size="sm"
+          className="min-w-0 flex-1"
+          value={sourceMode}
+          onValueChange={setSourceMode}
+          options={[
+            { value: 'runtime', label: `Runtime (${filteredEntries.length})` },
+            { value: 'events', label: `Core events (${filteredEvents.length})` },
+          ]}
+        />
+      </InspectorSubNav>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+        <Collapsible open={toolsOpen} onOpenChange={setToolsOpen} className="flex flex-col gap-2">
+          <CollapsibleTrigger className="flex h-8 w-full items-center justify-between gap-2 rounded-md px-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none touch-or-compact:min-h-11">
+            <span>Filters and tools</span>
+            <CaretRight
+              size={12}
+              aria-hidden="true"
+              className={cn('transition-transform', toolsOpen && 'rotate-90')}
             />
-          </div>
-
-          {isRuntime ? (
-            <div className="grid grid-cols-2 gap-1.5">
-              <Select
-                aria-label="Filter log level"
-                value={levelFilter}
-                onValueChange={(value) => setLevelFilter(value as typeof levelFilter)}
-                wrapperClassName="min-w-0 w-full"
-                className="h-7.5 w-full touch-or-compact:h-11"
-              >
-                {LEVEL_OPTIONS.map((lvl) => (
-                  <SelectItem key={lvl} value={lvl}>
-                    {lvl === 'all' ? 'All levels' : lvl.charAt(0).toUpperCase() + lvl.slice(1)}
-                  </SelectItem>
-                ))}
-              </Select>
-              <Select
-                aria-label="Filter log origin"
-                value={sourceFilter}
-                onValueChange={(value) => setSourceFilter(value as typeof sourceFilter)}
-                wrapperClassName="min-w-0 w-full"
-                className="h-7.5 w-full touch-or-compact:h-11"
-              >
-                {SOURCE_OPTIONS.map((src) => (
-                  <SelectItem key={src} value={src}>
-                    {src === 'all' ? 'All sources' : src.charAt(0).toUpperCase() + src.slice(1)}
-                  </SelectItem>
-                ))}
-              </Select>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <SearchInput
+                aria-label="Search logs"
+                value={query}
+                onValueChange={setQuery}
+                clearLabel="Clear log filter"
+                placeholder={isRuntime ? 'Filter logs…' : 'Filter events…'}
+                spellCheck={false}
+                autoComplete="off"
+                wrapperClassName="min-w-30 flex-1"
+                className="h-7.5 compact:text-ui-xs touch-or-compact:h-11 touch-or-compact:text-ui-xl"
+              />
             </div>
-          ) : null}
 
-          <div className="flex flex-wrap items-center justify-end gap-1">
-            {!isRuntime && sessionId !== undefined ? (
+            {isRuntime ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <Select
+                  aria-label="Filter log level"
+                  value={levelFilter}
+                  onValueChange={(value) => setLevelFilter(value as typeof levelFilter)}
+                  wrapperClassName="min-w-0 w-full"
+                  className="h-7.5 w-full touch-or-compact:h-11"
+                >
+                  {LEVEL_OPTIONS.map((lvl) => (
+                    <SelectItem key={lvl} value={lvl}>
+                      {lvl === 'all' ? 'All levels' : lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+                    </SelectItem>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="Filter log origin"
+                  value={sourceFilter}
+                  onValueChange={(value) => setSourceFilter(value as typeof sourceFilter)}
+                  wrapperClassName="min-w-0 w-full"
+                  className="h-7.5 w-full touch-or-compact:h-11"
+                >
+                  {SOURCE_OPTIONS.map((src) => (
+                    <SelectItem key={src} value={src}>
+                      {src === 'all' ? 'All sources' : src.charAt(0).toUpperCase() + src.slice(1)}
+                    </SelectItem>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              {!isRuntime && sessionId !== undefined ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={allChats ? 'secondary' : 'outline'}
+                  aria-pressed={allChats}
+                  onClick={() => setAllChats((current) => !current)}
+                  className="mr-auto h-7 touch-or-compact:h-11"
+                >
+                  All chats
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="xs"
-                variant={allChats ? 'secondary' : 'outline'}
-                aria-pressed={allChats}
-                onClick={() => setAllChats((current) => !current)}
-                className="mr-auto h-7 touch-or-compact:h-11"
+                variant={following ? 'secondary' : 'outline'}
+                onClick={() => setFollowing((current) => !current)}
+                title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
+                className="h-7 gap-1.5 touch-or-compact:h-11"
               >
-                All chats
+                <span>{following ? 'Live' : 'Paused'}</span>
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="xs"
-              variant={following ? 'secondary' : 'outline'}
-              onClick={() => setFollowing((current) => !current)}
-              title={following ? 'Pause auto-scroll' : 'Resume auto-scroll'}
-              className="h-7 gap-1.5 touch-or-compact:h-11"
-            >
-              <span>{following ? 'Live' : 'Paused'}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              aria-label="Clear view"
-              title="Clear displayed logs"
-              onClick={() => (isRuntime ? clearEntries() : clearEvents())}
-              className="h-7 gap-1 text-muted-foreground hover:text-foreground touch-or-compact:h-11"
-            >
-              <Trash size={12} aria-hidden="true" />
-              <span>Clear</span>
-            </Button>
-            <CopyButton
-              text={displayedLines.join('\n')}
-              label="Copy logs"
-              disabled={displayedLines.length === 0}
-              toastMessage={`Copied ${displayedLines.length} log line${displayedLines.length === 1 ? '' : 's'}.`}
-              iconSize={12}
-              className="touch-or-compact:h-11"
-            />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label="Clear view"
+                title="Clear displayed logs"
+                onClick={() => (isRuntime ? clearEntries() : clearEvents())}
+                className="h-7 gap-1 text-muted-foreground hover:text-foreground touch-or-compact:h-11"
+              >
+                <Trash size={12} aria-hidden="true" />
+                <span>Clear</span>
+              </Button>
+              <CopyButton
+                text={displayedLines.join('\n')}
+                label="Copy logs"
+                disabled={displayedLines.length === 0}
+                toastMessage={`Copied ${displayedLines.length} log line${displayedLines.length === 1 ? '' : 's'}.`}
+                iconSize={12}
+                className="touch-or-compact:h-11"
+              />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
 
-      {isRuntime && activeLogError !== null && filteredEntries.length > 0 ? (
-        <Alert variant="destructive" className="py-1.5">
-          <AlertDescription className="text-ui-xs">{`Log stream disconnected: ${activeLogError}`}</AlertDescription>
-        </Alert>
-      ) : null}
-      {!isRuntime && activeEventError !== null && filteredEvents.length > 0 ? (
-        <Alert variant="destructive" className="py-1.5">
-          <AlertDescription className="text-ui-xs">{`Event stream disconnected: ${activeEventError}`}</AlertDescription>
-        </Alert>
-      ) : null}
+        {isRuntime && activeLogError !== null && filteredEntries.length > 0 ? (
+          <Alert variant="destructive" className="py-1.5">
+            <AlertDescription className="text-ui-xs">{`Log stream disconnected: ${activeLogError}`}</AlertDescription>
+          </Alert>
+        ) : null}
+        {!isRuntime && activeEventError !== null && filteredEvents.length > 0 ? (
+          <Alert variant="destructive" className="py-1.5">
+            <AlertDescription className="text-ui-xs">{`Event stream disconnected: ${activeEventError}`}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <div
-        ref={listRef}
-        role="log"
-        aria-live="polite"
-        aria-label={isRuntime ? 'Runtime logs' : 'Core events'}
-        data-no-swipe="true"
-        onScroll={(event) => {
-          if (!following) return;
-          const element = event.currentTarget;
-          if (element.scrollHeight - element.scrollTop - element.clientHeight > 32) {
-            setFollowing(false);
-          }
-        }}
-        className={cn(
-          'min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
-          // The log box frames rows only; state cards sit bare, as in the design.
-          isRuntime && streamCount > 0 && visibleCount > 0
-            ? 'rounded-lg border border-border bg-background/60 p-1.5 type-code'
-            : 'px-0.5',
-        )}
-      >
-        {renderStreamState()}
+        <div
+          ref={listRef}
+          role="log"
+          aria-live="polite"
+          aria-label={isRuntime ? 'Runtime logs' : 'Core events'}
+          data-no-swipe="true"
+          onScroll={(event) => {
+            if (!following) return;
+            const element = event.currentTarget;
+            if (element.scrollHeight - element.scrollTop - element.clientHeight > 32) {
+              setFollowing(false);
+            }
+          }}
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
+            // The log box frames rows only; state cards sit bare, as in the design.
+            isRuntime && streamCount > 0 && visibleCount > 0
+              ? 'rounded-lg border border-border bg-background/60 p-1.5 type-code'
+              : 'px-0.5',
+          )}
+        >
+          {renderStreamState()}
+        </div>
       </div>
     </div>
   );

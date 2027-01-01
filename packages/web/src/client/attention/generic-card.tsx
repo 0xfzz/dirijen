@@ -36,7 +36,7 @@ function GenericCardView({ request, gates, answer, busy }: KindCardProps) {
 
   return (
     <AttentionFrame request={request}>
-      <p className="flex flex-wrap items-center gap-1.5 text-ui-xs text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-1.5 type-caption text-muted-foreground">
         <span>Unrecognised request kind</span>
         <Badge variant="outline" size="xs" mono data-untrusted="text">
           {request.kind}

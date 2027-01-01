@@ -63,14 +63,12 @@ export function ComposerShell({
         className,
       )}
     >
-      {/* Surface + backdrop blur live on their own layer, never on the section:
-          a non-none backdrop-filter would make the section the containing block
-          for fixed descendants, clipping inline-rendered Radix menus to the
-          composer box and making them unclickable. */}
+      {/* The surface lives on its own layer so plugins can make it translucent
+          without styling the section that holds the menus. */}
       <div
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute inset-0 [backdrop-filter:var(--composer-backdrop-filter,none)] [-webkit-backdrop-filter:var(--composer-backdrop-filter,none)]',
+          'pointer-events-none absolute inset-0',
           dragOver ? 'bg-accent/25' : 'bg-(--composer-surface,var(--card))',
         )}
       />

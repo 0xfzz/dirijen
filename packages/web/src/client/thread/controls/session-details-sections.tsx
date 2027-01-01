@@ -72,7 +72,7 @@ function SessionDetailsSectionsView({
           <>
             <QuotaUsage quota={shownQuota} emptyNote={emptyQuotaNote} />
             {liveQuota === undefined ? (
-              <p className="text-ui-xs text-muted-foreground">Last reported in this session.</p>
+              <p className="type-caption text-muted-foreground">Last reported in this session.</p>
             ) : null}
           </>
         ) : (

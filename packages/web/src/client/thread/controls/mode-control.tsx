@@ -133,7 +133,7 @@ function ModePickerBodyView({
             ]}
           />
           {currentMode?.detail ? (
-            <p className="text-ui-xs text-muted-foreground">{currentMode.detail}</p>
+            <p className="type-caption text-muted-foreground">{currentMode.detail}</p>
           ) : null}
         </div>
       ) : hasChoices ? (
@@ -198,7 +198,7 @@ function ModePickerBodyView({
               Reset to harness default
             </Button>
           ) : null}
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-muted-foreground">
             No modes listed — enter a mode id accepted by this harness.
           </p>
         </div>

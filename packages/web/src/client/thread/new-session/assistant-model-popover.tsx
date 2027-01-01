@@ -477,7 +477,7 @@ function McpFooter({ mcpServers }: { readonly mcpServers: readonly McpServerStat
 
 function McpList({ mcpServers }: { readonly mcpServers: readonly McpServerStatus[] }) {
   if (mcpServers.length === 0) {
-    return <p className="text-ui-xs text-muted-foreground">No MCP servers configured for this harness.</p>;
+    return <p className="type-caption text-muted-foreground">No MCP servers configured for this harness.</p>;
   }
   return (
     <ul className="max-h-32 space-y-1.5 overflow-y-auto overscroll-contain">
@@ -505,8 +505,8 @@ function EffortSection({ effort, label }: { readonly effort: AssistantModelEffor
         effort.picker
       ) : (
         <div className="space-y-1 rounded-xl border border-border bg-muted px-3 py-3">
-          <p className="text-ui-xs text-foreground">{`This harness reports no effort control for ${label}.`}</p>
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-foreground">{`This harness reports no effort control for ${label}.`}</p>
+          <p className="type-caption text-muted-foreground">
             The previous draft value is retained for when a compatible model is selected.
           </p>
         </div>

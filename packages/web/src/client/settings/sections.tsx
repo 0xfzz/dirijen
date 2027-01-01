@@ -46,39 +46,39 @@ interface SettingsSectionContent {
 
 const SECTION_CONTENT: Readonly<Record<BuiltinSettingsSectionId, SettingsSectionContent>> = {
   [SETTINGS_SECTION_IDS.general]: {
-    icon: <SlidersHorizontal size={17} aria-hidden="true" />,
+    icon: <SlidersHorizontal size={16} aria-hidden="true" />,
     render: () => <GeneralSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.appearance]: {
-    icon: <Palette size={17} aria-hidden="true" />,
+    icon: <Palette size={16} aria-hidden="true" />,
     render: () => <AppearanceSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.harnesses]: {
-    icon: <Terminal size={17} aria-hidden="true" />,
+    icon: <Terminal size={16} aria-hidden="true" />,
     render: () => <HarnessesManagerContent embedded />,
   },
   [SETTINGS_SECTION_IDS.coordinationCatalog]: {
-    icon: <UsersThree size={17} aria-hidden="true" />,
+    icon: <UsersThree size={16} aria-hidden="true" />,
     render: () => <CoordinationCatalogPane />,
   },
   [SETTINGS_SECTION_IDS.coordinationRecipes]: {
-    icon: <CookingPot size={17} aria-hidden="true" />,
+    icon: <CookingPot size={16} aria-hidden="true" />,
     render: () => <CoordinationRecipesPane />,
   },
   [SETTINGS_SECTION_IDS.policy]: {
-    icon: <ShieldCheck size={17} aria-hidden="true" />,
+    icon: <ShieldCheck size={16} aria-hidden="true" />,
     render: () => <PolicySettingsPane />,
   },
   [SETTINGS_SECTION_IDS.recall]: {
-    icon: <ClockCounterClockwise size={17} aria-hidden="true" />,
+    icon: <ClockCounterClockwise size={16} aria-hidden="true" />,
     render: () => <RecallSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.plugins]: {
-    icon: <PuzzlePiece size={17} aria-hidden="true" />,
+    icon: <PuzzlePiece size={16} aria-hidden="true" />,
     render: () => <PluginsSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.shortcuts]: {
-    icon: <Keyboard size={17} aria-hidden="true" />,
+    icon: <Keyboard size={16} aria-hidden="true" />,
     render: () => <ShortcutsSettingsPane />,
   },
 };

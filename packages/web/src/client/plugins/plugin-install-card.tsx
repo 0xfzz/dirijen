@@ -64,7 +64,7 @@ function ManifestErrorPanel({ message }: { readonly message: string }) {
         </span>
         {isManifest ? <span className="text-ui-xs text-muted-foreground">invalid manifest</span> : null}
       </div>
-      <p className="text-ui-xs text-muted-foreground">Resolve this before installing.</p>
+      <p className="type-caption text-muted-foreground">Resolve this before installing.</p>
       <Alert variant="warning" size="compact">
         <WarningCircle size={14} className="text-warning" aria-hidden="true" />
         <AlertDescription>
@@ -239,6 +239,8 @@ export function PluginInstallDialog({
   onClose,
 }: PluginInstallDialogProps) {
   const formId = useId();
+  const pathId = `${formId}-path`;
+  const overwriteId = `${formId}-overwrite`;
   const inputRef = useRef<HTMLInputElement>(null);
   const focusInput = (): void => {
     inputRef.current?.focus();
@@ -264,11 +266,11 @@ export function PluginInstallDialog({
       data-slot="plugin-install-dialog"
       className="w-115 max-w-full"
     >
-      <DialogHeader className="h-12 border-b-0 px-4 py-0">
+      <DialogHeader borderless>
         <DialogTitle>Install local plugin</DialogTitle>
         <DialogClose label="Close install dialog" onClick={closeDialog} />
       </DialogHeader>
-      <DialogBody className="space-y-3 px-4 pt-0 pb-3">
+      <DialogBody className="space-y-3 pt-0">
         <DialogDescription>
           Inspect the plugin manifest and requested capabilities before installing.
         </DialogDescription>
@@ -281,10 +283,10 @@ export function PluginInstallDialog({
           }}
           className="space-y-3"
         >
-          <Field label="Plugin directory path" htmlFor="plugin-install-path" required>
+          <Field label="Plugin directory path" htmlFor={pathId} required>
             <Input
               ref={inputRef}
-              id="plugin-install-path"
+              id={pathId}
               value={installPath}
               required
               aria-invalid={installError === null ? undefined : true}
@@ -303,15 +305,12 @@ export function PluginInstallDialog({
           {replacing && installed === null ? (
             <div className="flex items-center gap-2">
               <Checkbox
-                id="plugin-install-overwrite"
+                id={overwriteId}
                 checked={overwriteInstall}
                 disabled={installing}
                 onCheckedChange={(checked) => onOverwriteChange(checked === true)}
               />
-              <Label
-                htmlFor="plugin-install-overwrite"
-                className="cursor-pointer text-ui-xs text-muted-foreground"
-              >
+              <Label htmlFor={overwriteId} className="cursor-pointer text-ui-xs text-muted-foreground">
                 Replace installed version
               </Label>
             </div>

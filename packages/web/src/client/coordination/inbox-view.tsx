@@ -302,7 +302,7 @@ export function InboxView({
           ) : null}
           {channelError !== null ? (
             <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">
-              <WarningCircle size={13} aria-hidden="true" />
+              <WarningCircle size={14} aria-hidden="true" />
               <AlertDescription className="text-ui-xs">{channelError}</AlertDescription>
             </Alert>
           ) : null}

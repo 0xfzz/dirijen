@@ -304,7 +304,7 @@ function OnboardingCompactDialogsView({
           </DialogHeader>
           <DialogBody className="space-y-2.5">
             {target.waitingForModels ? (
-              <p role="status" className="text-ui-xs text-muted-foreground">
+              <p role="status" className="type-caption text-muted-foreground">
                 Reading model capabilities…
               </p>
             ) : target.supportsEffort ? (
@@ -318,7 +318,7 @@ function OnboardingCompactDialogsView({
                 onApplied={() => onEffortDialogOpenChange(false)}
               />
             ) : (
-              <p className="rounded-lg border border-border-subtle bg-muted/30 px-3 py-2.5 text-ui-xs text-muted-foreground">
+              <p className="rounded-lg border border-border-subtle bg-muted/30 px-3 py-2.5 type-caption text-muted-foreground">
                 {`${target.adapter.name} reports no thinking-level control. Thinking level is not adjustable here.`}
               </p>
             )}
@@ -333,7 +333,7 @@ function OnboardingCompactDialogsView({
         </DialogHeader>
         <DialogBody className="space-y-2.5">
           {previewMcp.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">No MCP servers configured for this harness.</p>
+            <p className="type-caption text-muted-foreground">No MCP servers configured for this harness.</p>
           ) : (
             <ListFrame as="ul" className="overflow-y-auto bg-background/50">
               {previewMcp.map((srv) => (

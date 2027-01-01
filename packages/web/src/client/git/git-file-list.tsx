@@ -11,22 +11,13 @@ import {
   PanelHeaderBar,
   ScrollArea,
   SearchInput,
-  Spinner,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  ArrowCounterClockwise,
-  ArrowLeft,
-  At,
-  CaretDown,
-  CaretRight,
-  FolderSimple,
-  GitCommit,
-  WarningCircle,
-} from '@phosphor-icons/react';
+import { ArrowLeft, At, CaretDown, CaretRight, FolderSimple, GitCommit } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
+import { PanelErrorAlert } from '../panels/panel-error-alert.tsx';
 import {
   type GitPanelFileGroup,
   type GitPanelSummary,
@@ -276,25 +267,14 @@ function GitFileListView({
 
       <ScrollArea className="min-h-0 flex-1 px-2 py-2 touch-or-compact:pb-4">
         {snapshot.loading && snapshot.files.length === 0 ? (
-          <div role="status" className="px-1">
-            <EmptyState variant="sheet" icon={<Spinner />} title="Reading git changes…" />
-          </div>
+          <LoadingState size="list-tall" role="status" label="Reading git changes…" />
         ) : snapshot.message !== null && snapshot.files.length === 0 ? (
           <div className="px-1">
-            <Alert variant="destructive" className="border-0 bg-transparent p-0">
-              <EmptyState
-                variant="sheet"
-                icon={<WarningCircle aria-hidden="true" />}
-                title="Could not read changes"
-                hint={snapshot.message}
-                action={
-                  <Button type="button" variant="outline" size="xs" onClick={onRefresh} className="gap-1">
-                    <ArrowCounterClockwise size={12} aria-hidden="true" />
-                    <span>Retry</span>
-                  </Button>
-                }
-              />
-            </Alert>
+            <PanelErrorAlert
+              title="Could not read changes"
+              description={snapshot.message}
+              onRetry={onRefresh}
+            />
           </div>
         ) : filteredFiles.length === 0 ? (
           fileFilter.trim() !== '' ? (
@@ -422,11 +402,11 @@ function GitFileListView({
               );
             })}
             {summary.binary + summary.hidden > 0 ? (
-              <p className="px-1.5 text-ui-xs text-muted-foreground">
+              <p className="px-1.5 type-caption text-muted-foreground">
                 Skipped files ({summary.binary} binary, {summary.hidden} hidden)
               </p>
             ) : null}
-            <p className="px-1.5 text-ui-xs text-muted-foreground">
+            <p className="px-1.5 type-caption text-muted-foreground">
               Total: {summary.files} {summary.files === 1 ? 'file' : 'files'} · +{summary.additions} −
               {summary.deletions}
             </p>

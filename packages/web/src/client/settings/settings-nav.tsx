@@ -120,7 +120,7 @@ function SettingsNavView({
             )}
           >
             <span className="flex size-5 shrink-0 items-center justify-center">
-              {entry.spec.icon ?? <PuzzlePiece size={17} aria-hidden="true" />}
+              {entry.spec.icon ?? <PuzzlePiece size={16} aria-hidden="true" />}
             </span>
             <span className="truncate">{entry.spec.title}</span>
             {phone ? (

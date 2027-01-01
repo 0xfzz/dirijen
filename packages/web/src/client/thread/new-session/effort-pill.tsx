@@ -95,7 +95,7 @@ function EffortPickerFieldsView({
       )}
       {usesFreeEffort ? (
         <div className="space-y-2">
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-muted-foreground">
             Presets shown — exact levels depend on the selected model.
           </p>
           <ChoiceChipGroup

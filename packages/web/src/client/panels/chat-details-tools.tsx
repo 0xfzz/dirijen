@@ -71,7 +71,7 @@ function ConnectedToolsSectionView({
             ))}
           </ul>
         ) : (
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-muted-foreground">
             {loading ? 'Discovering MCP servers…' : 'No MCP servers configured or reported.'}
           </p>
         )}

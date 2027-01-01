@@ -11,7 +11,6 @@ import {
   ArrowRight,
   ChatCircleDots,
   CheckCircle,
-  CircleNotch,
   Clock,
   Database,
   GitBranch,
@@ -23,6 +22,7 @@ import {
   PlayCircle,
   Prohibit,
   Question,
+  SpinnerGap,
   Trash,
   WarningCircle,
   XCircle,
@@ -67,7 +67,7 @@ export interface CoordinationEventFormatter extends CoordinationEventFormatterCo
  */
 const COORDINATION_ICONS = {
   'state.queued': Clock,
-  'state.running': CircleNotch,
+  'state.running': SpinnerGap,
   'state.waiting': PauseCircle,
   'state.blocked': WarningCircle,
   'state.completed': CheckCircle,
@@ -86,7 +86,7 @@ const COORDINATION_ICONS = {
   'formatter.run.budget': WarningCircle,
   'formatter.participant.spawned': GitBranch,
   'formatter.participant.prompted': ArrowRight,
-  'formatter.participant.turn.started': CircleNotch,
+  'formatter.participant.turn.started': SpinnerGap,
   'formatter.participant.blocked': PauseCircle,
   'formatter.participant.turn.completed': CheckCircle,
   'formatter.participant.turn.failed': XCircle,

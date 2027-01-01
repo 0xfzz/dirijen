@@ -57,7 +57,7 @@ function ThreadNavigationToggleView({
           ) : (
             <>
               <SidebarSimple size={15} aria-hidden="true" className="touch-or-compact:hidden" />
-              <List size={19} aria-hidden="true" className="hidden touch-or-compact:block" />
+              <List size={18} aria-hidden="true" className="hidden touch-or-compact:block" />
             </>
           )}
         </Button>
@@ -168,7 +168,8 @@ function ThreadHeaderTitleView(props: ThreadHeaderTitleProps) {
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 items-center overflow-hidden',
+        'flex min-w-0 flex-1 items-center',
+        props.phone === true && !isSplitCell ? null : 'overflow-hidden',
         isSplitCell ? 'gap-2' : 'gap-2 pl-0.5',
       )}
     >

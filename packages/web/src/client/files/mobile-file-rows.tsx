@@ -1,15 +1,9 @@
 import { classifyFile } from '@dirijen/web-sdk';
-import { Button, defineSurface, formatFileSize, IconButton } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, EmptyState, formatFileSize, IconButton, Skeleton } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  ArrowsClockwise,
-  At,
-  CaretRight,
-  FolderOpen,
-  FolderSimple,
-  WarningCircle,
-} from '@phosphor-icons/react';
+import { At, CaretRight, FolderOpen, FolderSimple } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { PanelErrorAlert } from '../panels/panel-error-alert.tsx';
 import { fileKindIcon } from './file-preview.tsx';
 
 /** Compact-only rows and states for the Session files sheet (design frames 19.1 to 19.5). */
@@ -174,58 +168,44 @@ function MobileListingStateView({
   if (kind === 'loading') {
     return (
       <div className="flex flex-col gap-2 pt-2" role="status" data-ui="panel-state" data-state="loading">
-        <p className="text-ui-xs text-muted-foreground">Loading files…</p>
+        <p className="type-caption text-muted-foreground">Loading files…</p>
         {[0, 1, 2, 3].map((row) => (
-          <div key={row} className="h-11 rounded-lg bg-muted/70" aria-hidden="true" />
+          <Skeleton key={row} className="h-11 rounded-lg" />
         ))}
       </div>
     );
   }
   if (kind === 'error') {
     return (
-      <div
-        className="flex flex-col items-center gap-2 px-4 py-6 text-center"
-        data-ui="panel-state"
-        data-state="error"
-      >
-        <WarningCircle size={18} className="text-destructive" aria-hidden="true" />
-        <p className="text-ui-md font-semibold text-foreground">Couldn't load session files</p>
-        <p className="text-ui-xs text-muted-foreground">
-          Check that the folder still exists, then try again.
-        </p>
-        <Button type="button" variant="outline" size="xs" onClick={onRetry} className="mt-1 h-9 gap-1.5 px-3">
-          <ArrowsClockwise size={12} aria-hidden="true" />
-          <span>Retry</span>
-        </Button>
-      </div>
+      <PanelErrorAlert
+        title="Couldn't load session files"
+        description="Check that the folder still exists, then try again."
+        onRetry={onRetry}
+      />
     );
   }
   if (kind === 'empty-root') {
     return (
-      <div
-        className="flex flex-col items-center gap-1.5 px-4 py-8 text-center"
-        data-ui="panel-state"
-        data-state="empty"
-      >
-        <FolderOpen size={22} className="text-muted-foreground" aria-hidden="true" />
-        <p className="text-ui-md font-semibold text-foreground">No files in this session yet</p>
-        <p className="text-ui-xs text-muted-foreground">Files you open in this session appear here.</p>
-      </div>
+      <EmptyState
+        size="compact"
+        icon={<FolderOpen size={20} aria-hidden="true" />}
+        title="No files in this session yet"
+        hint="Files you open in this session appear here."
+      />
     );
   }
   return (
-    <div
-      className="flex flex-col items-center gap-2 px-4 py-8 text-center"
-      data-ui="panel-state"
-      data-state="empty"
-    >
-      <FolderOpen size={22} className="text-muted-foreground" aria-hidden="true" />
-      <p className="text-ui-md font-semibold text-foreground">This folder is empty</p>
-      {hiddenShown || onShowHidden === undefined ? null : (
-        <Button type="button" variant="outline" size="sm" onClick={onShowHidden} className="mt-1 h-9 px-3">
-          Show hidden files
-        </Button>
-      )}
-    </div>
+    <EmptyState
+      size="compact"
+      icon={<FolderOpen size={20} aria-hidden="true" />}
+      title="This folder is empty"
+      action={
+        hiddenShown || onShowHidden === undefined ? undefined : (
+          <Button type="button" variant="outline" size="sm" responsiveTouch onClick={onShowHidden}>
+            Show hidden files
+          </Button>
+        )
+      }
+    />
   );
 }

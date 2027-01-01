@@ -397,7 +397,7 @@ function AttentionFrameBody({
       <AttentionCommandMeta request={request} />
       {children}
       <Slot id="attention.card.actions" context={{ request }} />
-      {note === undefined ? null : <p className="text-ui-xs text-muted-foreground">{note}</p>}
+      {note === undefined ? null : <p className="type-caption text-muted-foreground">{note}</p>}
       {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
     </AttentionCountdownBadgeContext.Provider>
   );
@@ -506,7 +506,7 @@ export function InformationOnlyCard({
           ))}
         </div>
       )}
-      <p className="text-ui-xs text-foreground">
+      <p className="type-caption text-foreground">
         {gates.known
           ? 'This harness does not support interactive replies, so this is shown for information only — there is nothing here to answer.'
           : 'Interactive replies are unavailable for this harness, so this is shown for information only — there is nothing here to answer.'}

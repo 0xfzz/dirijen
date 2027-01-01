@@ -13,7 +13,7 @@ function ReviewReferencePreviewView({ reference }: { readonly reference: PromptR
           <div className="truncate type-identifier text-muted-foreground" title={comment.path}>
             {`${comment.path}:${formatReviewLines(comment)}${comment.stale === true ? ' (stale)' : ''}`}
           </div>
-          <p className="m-0 whitespace-pre-wrap break-words text-ui-xs text-foreground">{comment.body}</p>
+          <p className="m-0 whitespace-pre-wrap break-words type-caption text-foreground">{comment.body}</p>
         </div>
       ))}
     </div>

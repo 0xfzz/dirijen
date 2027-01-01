@@ -399,9 +399,9 @@ function McpServersListView({
           ) : null}
 
           {loading && servers.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">Discovering MCP servers…</p>
+            <p className="type-caption text-muted-foreground">Discovering MCP servers…</p>
           ) : servers.length === 0 ? (
-            <p className="text-ui-xs text-muted-foreground">
+            <p className="type-caption text-muted-foreground">
               {showsUnsupportedHint
                 ? 'This harness does not advertise runtime MCP support.'
                 : 'No MCP servers configured or reported.'}

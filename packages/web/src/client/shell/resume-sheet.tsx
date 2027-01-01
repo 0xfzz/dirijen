@@ -3,7 +3,15 @@
  * the top and one tap per conversation.
  */
 import type { AdapterInfo, AdapterNativeResponse } from '@dirijen/web-sdk';
-import { Button, defineSurface, EmptyState, SearchInput, SegmentedControl, Sheet } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  defineSurface,
+  EmptyState,
+  LoadingState,
+  SearchInput,
+  SegmentedControl,
+  Sheet,
+} from '@dirijen/web-sdk/ui';
 import { formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
 import { SheetTitleBar } from '../components/sheet-title-bar.tsx';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
@@ -81,7 +89,7 @@ function ResumeList({
   onRetryPast,
   onResume,
 }: ResumeSheetProps) {
-  if (pastLoading) return <EmptyState variant="list" title="Loading conversations…" />;
+  if (pastLoading) return <LoadingState size="list" role="status" label="Loading conversations…" />;
   if (pastError !== null) {
     return (
       <EmptyState

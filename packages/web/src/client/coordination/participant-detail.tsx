@@ -83,7 +83,7 @@ export function ParticipantDetail(props: ParticipantDetailProps) {
 
         {participant.state === 'blocked' && detail.needsReplyMessages.length === 0 ? (
           <Alert variant="warning" className="px-2.5 py-2 text-ui-xs">
-            <WarningCircle size={13} aria-hidden="true" />
+            <WarningCircle size={14} aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center gap-2 text-ui-xs">
               <span>Waiting on an answer before continuing.</span>
               {onOpenInbox !== undefined ? (

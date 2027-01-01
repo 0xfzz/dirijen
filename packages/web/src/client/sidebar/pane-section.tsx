@@ -195,7 +195,7 @@ function PaneCard({
 
       <CollapsibleContent className="mt-0.5">
         {sessions.length > 0 ? (
-          <ul className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-1.5">
+          <ul className="ml-3 space-y-0.5 border-l border-muted-foreground pl-1.5">
             {sessions.map(({ session, workspace, workspaceName }) => (
               <SessionRowItem
                 key={session.id}
@@ -214,7 +214,7 @@ function PaneCard({
             ))}
           </ul>
         ) : (
-          <p className="px-2 py-1.5 text-ui-xs text-muted-foreground">
+          <p className="px-2 py-1.5 type-caption text-muted-foreground">
             Empty grid — drag sessions from workspaces or click a slot
           </p>
         )}

@@ -52,7 +52,7 @@ function SessionDropZonesView({ actions, source, onDropAction }: SessionDropZone
               'flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl border-2 border-dashed px-2 text-center',
               refusal === null && over === action.id
                 ? 'border-foreground bg-accent'
-                : 'border-muted-foreground/70',
+                : 'border-muted-foreground',
               refusal === null ? '' : 'opacity-60',
             )}
           >

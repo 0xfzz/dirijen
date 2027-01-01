@@ -186,7 +186,7 @@ function HarnessCardView({
                 onSettingTouch={onSettingTouch}
               />
             ) : (
-              <p className="text-ui-xs text-muted-foreground">
+              <p className="type-caption text-muted-foreground">
                 This harness declares no settings, so there is nothing to configure.
               </p>
             )

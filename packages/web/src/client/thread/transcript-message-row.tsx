@@ -16,13 +16,14 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Spinner,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowBendUpLeft, CaretRight, CircleNotch, DotsThree, Info } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, CaretRight, DotsThree, Info } from '@phosphor-icons/react';
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
 import { AgentMessageHeader, splitAgentMessage } from '../coordination/agent-message.tsx';
@@ -118,7 +119,7 @@ function ActivityGroup({
   const inFlight = running || unsettled;
   const touchOrCompact = useTouchOrCompact();
   const activityChevron = running ? (
-    <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
+    <Spinner size={13} tone="info" className="shrink-0" />
   ) : (
     <CaretRight
       size={12}
@@ -198,7 +199,7 @@ function ActivityGroup({
                 variant="ghost"
                 size="xs"
                 onClick={() => setShowThoughts((prev) => !prev)}
-                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
                 {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
               </Button>
@@ -227,7 +228,7 @@ function ActivityGroup({
                     Math.max(prev + ACTIVITY_WINDOW_SIZE, effectiveLimit + ACTIVITY_WINDOW_SIZE),
                   )
                 }
-                className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
                 Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
               </Button>
@@ -237,7 +238,7 @@ function ActivityGroup({
                   variant="ghost"
                   size="xs"
                   onClick={() => setVisibleLimit(filteredBlocks.length)}
-                  className="h-auto rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                  className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
                 >
                   Show all
                 </Button>

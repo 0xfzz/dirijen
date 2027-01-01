@@ -131,7 +131,7 @@ function SessionControlsView({
   return (
     <div className="space-y-3">
       {loading && adapter === undefined ? (
-        <p className="text-ui-xs text-muted-foreground">Reading harness capabilities…</p>
+        <p className="type-caption text-muted-foreground">Reading harness capabilities…</p>
       ) : null}
       {refusal === null ? null : <RefusalNotice refusal={refusal} />}
       <SessionControlsBody client={client} session={session} adapter={adapter} messages={messages} />

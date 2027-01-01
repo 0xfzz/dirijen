@@ -78,7 +78,7 @@ function TrustCardView({ request, gates, answer, busy }: KindCardProps) {
           />
         }
       />
-      <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
+      <p className="type-caption text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
       <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );

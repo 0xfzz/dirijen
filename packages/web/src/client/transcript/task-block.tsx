@@ -91,7 +91,7 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
                 </pre>
               ) : null}
               {hasOutput ? null : (
-                <p className="text-ui-xs text-muted-foreground">
+                <p className="type-caption text-muted-foreground">
                   {isRunning
                     ? 'No output reported yet — the harness has not streamed any for this task.'
                     : 'No output reported for this task.'}

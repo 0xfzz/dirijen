@@ -145,7 +145,7 @@ function ConfigControlView({ client, session, adapter }: ControlProps<Pick<Sessi
 
       {options.length === 0 ? (
         blockReason === null ? (
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-muted-foreground">
             This harness has not advertised any configuration options yet. They arrive with its first turn.
           </p>
         ) : null

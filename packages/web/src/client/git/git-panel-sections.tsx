@@ -3,12 +3,13 @@ import {
   Button,
   defineSurface,
   EmptyState,
+  LoadingState,
   PanelHeaderBar,
   SegmentedControl,
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { ArrowCounterClockwise, GitBranch, GitDiff } from '@phosphor-icons/react';
-import { PanelStateCard } from '../panels/panel-state-card.tsx';
+import { PanelErrorAlert } from '../panels/panel-error-alert.tsx';
 
 export const GitPanelScopeChips = defineSurface('git.scopeChips', GitPanelScopeChipsView);
 
@@ -129,46 +130,33 @@ function GitListStateCardView({
   return (
     <div className={compact ? 'flex flex-1 flex-col' : 'p-3'}>
       {compact && state === 'empty' ? (
-        <div
-          className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center"
-          data-ui="panel-state"
-          data-state="empty"
-        >
-          <GitBranch size={22} className="text-muted-foreground" aria-hidden="true" />
-          <p className="text-ui-md font-medium text-foreground">No uncommitted changes.</p>
-          <p className="text-ui-xs text-muted-foreground">Working tree clean</p>
-          {hasCommits ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              responsiveTouch
-              onClick={onBrowseCommits}
-              className="mt-1"
-            >
-              Browse recent commits
-            </Button>
-          ) : null}
-        </div>
-      ) : state === 'loading' ? (
-        <PanelStateCard
-          kind="loading"
-          title="Loading changes"
-          description="Comparing the working tree with the last commit."
+        <EmptyState
+          className="flex-1 justify-center"
+          icon={<GitBranch size={20} aria-hidden="true" />}
+          title="No uncommitted changes."
+          hint="Working tree clean"
+          action={
+            hasCommits ? (
+              <Button type="button" variant="outline" size="xs" responsiveTouch onClick={onBrowseCommits}>
+                Browse recent commits
+              </Button>
+            ) : undefined
+          }
         />
+      ) : state === 'loading' ? (
+        <LoadingState size="list-tall" role="status" data-ui="panel-state" label="Loading changes" />
       ) : state === 'error' ? (
-        <PanelStateCard
-          kind="error"
+        <PanelErrorAlert
           title="Could not read changes"
           description="Retry to load the diff for this session."
           onRetry={onRetry}
         />
       ) : (
-        <PanelStateCard
-          kind="empty"
+        <EmptyState
+          size="compact"
           icon={<GitDiff size={20} aria-hidden="true" />}
           title="No changes in this session"
-          description="Changed files appear here after the agent edits the working tree."
+          hint="Changed files appear here after the agent edits the working tree."
           action={
             hasCommits ? (
               <Button type="button" variant="outline" size="xs" onClick={onBrowseCommits}>

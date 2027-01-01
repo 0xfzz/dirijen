@@ -89,7 +89,7 @@ function ExportDialogView({
         <DialogClose label="Close export" onClick={() => onOpenChange(false)} />
       </DialogHeader>
       <DialogBody>
-        <p className="pb-2 text-ui-xs text-muted-foreground">
+        <p className="pb-2 type-caption text-muted-foreground">
           Exported as {format} · {text.length} characters
         </p>
         <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 type-code-prose whitespace-pre-wrap break-words">

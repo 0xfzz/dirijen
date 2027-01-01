@@ -39,7 +39,7 @@ function QuotaUsageView({
   const windows = sortedQuota(mergeQuotaWindows(quota ?? []));
   if (windows.length === 0) {
     return (
-      <p data-ui="quota-empty" className="text-ui-xs text-muted-foreground">
+      <p data-ui="quota-empty" className="type-caption text-muted-foreground">
         {emptyNote}
       </p>
     );

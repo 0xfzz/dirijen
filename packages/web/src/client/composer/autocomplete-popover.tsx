@@ -101,7 +101,7 @@ function AutocompletePopoverView<TItem>({
                 if (!selected) onHoverIndex(index);
               }}
               className={cn(
-                'h-auto w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal',
+                'h-auto w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal coarse:min-h-11',
                 selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
               )}
             >

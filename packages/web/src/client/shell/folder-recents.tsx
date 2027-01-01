@@ -1,5 +1,5 @@
 /** Phone folder page: search recent folders or type a path, with browse and worktree below. */
-import { Button, defineSurface, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Field, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
 import { folderName, shortPath } from '@dirijen/web-sdk/ui/format';
 import { Check, FolderOpen, FolderSimple, GitBranch } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -37,20 +37,23 @@ function FolderRecentsView({
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <SearchInput
-        id="new-session-cwd"
-        value={query}
-        onValueChange={setQuery}
-        placeholder="Search, or type a path…"
-        aria-label="Search recent folders or type a path"
-        clearLabel="Clear folder search"
-        wrapperClassName="shrink-0"
-      />
-      {folder.error === null ? null : (
-        <p role="alert" className="shrink-0 px-2.5 text-ui-xs text-destructive">
-          {folder.error}
-        </p>
-      )}
+      <Field
+        label="Working folder"
+        hideLabel
+        htmlFor="new-session-cwd"
+        error={folder.error}
+        className="shrink-0"
+      >
+        <SearchInput
+          id="new-session-cwd"
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Search, or type a path…"
+          aria-label="Search recent folders or type a path"
+          clearLabel="Clear folder search"
+          wrapperClassName="shrink-0"
+        />
+      </Field>
       <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/^[~/]/.test(typed) ? (
           <li>

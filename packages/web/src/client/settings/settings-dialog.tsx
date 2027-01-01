@@ -1,5 +1,4 @@
 import { settingsSectionExtensionPoint } from '@dirijen/web-sdk/client';
-import { useMediaQuery } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { Dialog, defineSurface, PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -9,6 +8,7 @@ import {
   type SettingsSectionId,
   settingsSectionSelected,
 } from '../lib/settings-sections.ts';
+import { usePhoneViewport } from '../shell/use-phone-viewport.ts';
 import { ensureBuiltinSettingsSections } from './sections.tsx';
 import { SettingsHostProvider } from './settings-host.tsx';
 import { SettingsNav, SettingsSearch } from './settings-nav.tsx';
@@ -26,9 +26,6 @@ interface SettingsDialogProps {
   readonly onLogout?: (() => void) | undefined;
   readonly onOpenGallery?: (() => void) | undefined;
 }
-
-/** Below the tablet width the dialog is a two-level list, not tabs beside a body. */
-const PHONE_SETTINGS_QUERY = '(max-width: 767px)';
 
 // Registered once per process, before the first dialog render.
 ensureBuiltinSettingsSections();
@@ -64,9 +61,10 @@ function SettingsDialogView({
   const resolved = settingsSectionSelected(sections, activeSection);
   const resolvedId: SettingsSectionId = resolved?.id ?? uncontrolled;
 
+  // Below the tablet width the dialog is a two-level list, not tabs beside a body.
   // Phones push: a section list, then one section with a way back. A deep link
   // to a specific section opens straight on it.
-  const phone = useMediaQuery(PHONE_SETTINGS_QUERY);
+  const phone = usePhoneViewport();
   const [pushed, setPushed] = useState(false);
   useEffect(() => {
     if (open) setPushed(activeSection !== DEFAULT_SETTINGS_SECTION_ID);
@@ -131,29 +129,29 @@ function SettingsDialogView({
         <ScrollArea
           viewportRef={bodyScrollRef}
           data-settings-drilldown={drilledIn ? '' : undefined}
-          className={cn(
-            'min-h-0 min-w-0 flex-1 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]',
-            !showBody && 'hidden',
-          )}
+          className={cn('min-h-0 min-w-0 flex-1', !showBody && 'hidden')}
         >
-          {resolved === undefined || !showBody ? null : (
-            <SettingsHostProvider
-              value={{
-                sessionId,
-                onClose: () => onOpenChange(false),
-                openSettings: choose,
-                ...(onLogout === undefined ? {} : { onLogout }),
-                ...(onOpenGallery === undefined ? {} : { onOpenGallery }),
-              }}
-            >
-              <PluginErrorBoundary
-                pluginId={resolved.pluginId}
-                resetKey={`${resolved.pluginId}:${resolved.id}`}
+          {/* Padding sits inside the scroller, so 44px touch expanders at a pane's edge are not cut. */}
+          <div className="px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {resolved === undefined || !showBody ? null : (
+              <SettingsHostProvider
+                value={{
+                  sessionId,
+                  onClose: () => onOpenChange(false),
+                  openSettings: choose,
+                  ...(onLogout === undefined ? {} : { onLogout }),
+                  ...(onOpenGallery === undefined ? {} : { onOpenGallery }),
+                }}
               >
-                {renderWithPluginSdk(resolved.sdk, resolved.spec.render({ sessionId }))}
-              </PluginErrorBoundary>
-            </SettingsHostProvider>
-          )}
+                <PluginErrorBoundary
+                  pluginId={resolved.pluginId}
+                  resetKey={`${resolved.pluginId}:${resolved.id}`}
+                >
+                  {renderWithPluginSdk(resolved.sdk, resolved.spec.render({ sessionId }))}
+                </PluginErrorBoundary>
+              </SettingsHostProvider>
+            )}
+          </div>
         </ScrollArea>
       </div>
     </Dialog>

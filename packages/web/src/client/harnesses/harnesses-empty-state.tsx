@@ -60,6 +60,7 @@ function HarnessesEmptyStateView({
   const controlPlaneUnavailable = harnessControlPlaneUnavailable(error);
   return (
     <EmptyState
+      className="max-w-none"
       variant="sheet"
       icon={<SquaresFour size={18} aria-hidden="true" />}
       title={controlPlaneUnavailable ? 'Harness control plane unavailable' : 'No harnesses installed'}

@@ -14,6 +14,7 @@ import {
   defineSurface,
   EmptyState,
   ListFrame,
+  PanelHeaderBar,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -304,138 +305,140 @@ function ActivityViewView({
 
   return (
     <div data-ui="coordination-activity-view" className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 space-y-1.5 border-b border-border px-2.5 py-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <SearchInput
-            aria-label="Search activity"
-            value={query}
-            onValueChange={setQuery}
-            placeholder="Filter events…"
-            wrapperClassName="min-w-0 flex-1"
-            className="h-7 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
-          />
-          <ActivityFilterSelects
-            inline
-            category={category}
-            onCategoryChange={setCategory}
-            subjectFilter={subjectFilter}
-            onSubjectFilterChange={setSubjectFilter}
-            participants={participants}
-          />
-          <div className="shrink-0 @[33.75rem]/inspector:hidden">
-            <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Filter activity"
-                  title="Filter activity"
-                  className="relative size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
-                >
-                  <FunnelSimple size={14} aria-hidden="true" />
-                  {activeFilterCount > 0 ? (
-                    <Badge
-                      variant="warning"
-                      size="count"
-                      className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-xs"
-                    >
-                      {activeFilterCount}
-                    </Badge>
-                  ) : null}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" variant="compact" className="w-64">
-                <ActivityFilterSelects
-                  category={category}
-                  onCategoryChange={setCategory}
-                  subjectFilter={subjectFilter}
-                  onSubjectFilterChange={setSubjectFilter}
-                  participants={participants}
-                />
-              </PopoverContent>
-            </Popover>
-          </div>
-          <Button
-            type="button"
-            size="xs"
-            variant={mode === 'raw' ? 'secondary' : 'ghost'}
-            aria-pressed={mode === 'raw'}
-            title={mode === 'raw' ? 'Show grouped activity' : 'Show raw events'}
-            className="h-7 shrink-0 px-1.5 touch-or-compact:min-h-11"
-            onClick={() => setMode((previous) => (previous === 'grouped' ? 'raw' : 'grouped'))}
-          >
-            <span>Raw</span>
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant={follow ? 'secondary' : 'outline'}
-            onClick={() => {
-              if (follow) {
-                setFollow(false);
-              } else {
-                scrollToLatest();
-              }
-            }}
-            aria-pressed={follow}
-            title={
-              follow ? 'Following newest events — click to pause' : 'Paused — click to follow newest events'
-            }
-            className="h-7 shrink-0 gap-1.5 px-1.5 touch-or-compact:min-h-11"
-          >
-            <StatusDot tone={follow ? 'success' : 'neutral'} pulse={follow} />
-            <span>{follow ? 'Live' : 'Paused'}</span>
-          </Button>
-        </div>
-        {activeFilterCount > 0 ? (
-          <div className="flex flex-wrap items-center gap-1" data-ui="coordination-activity-filter-chips">
-            {category !== 'all' ? (
-              <Badge
-                variant="outline"
-                size="sm"
-                shape="pill"
-                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
-                onRemove={() => setCategory('all')}
-                removeLabel={`Remove ${activeCategoryLabel} filter`}
-              >
-                {activeCategoryLabel}
-              </Badge>
-            ) : null}
-            {subjectFilter !== 'all' ? (
-              <Badge
-                variant="outline"
-                size="sm"
-                shape="pill"
-                className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
-                onRemove={() => setSubjectFilter('all')}
-                removeLabel={`Remove ${selectedSubjectLabel} filter`}
-              >
-                {selectedSubjectLabel}
-              </Badge>
-            ) : null}
+      <PanelHeaderBar>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <SearchInput
+              aria-label="Search activity"
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Filter events…"
+              wrapperClassName="min-w-0 flex-1"
+              className="h-7 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
+            />
+            <ActivityFilterSelects
+              inline
+              category={category}
+              onCategoryChange={setCategory}
+              subjectFilter={subjectFilter}
+              onSubjectFilterChange={setSubjectFilter}
+              participants={participants}
+            />
+            <div className="shrink-0 @[33.75rem]/inspector:hidden">
+              <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Filter activity"
+                    title="Filter activity"
+                    className="relative size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
+                  >
+                    <FunnelSimple size={14} aria-hidden="true" />
+                    {activeFilterCount > 0 ? (
+                      <Badge
+                        variant="warning"
+                        size="count"
+                        className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-xs"
+                      >
+                        {activeFilterCount}
+                      </Badge>
+                    ) : null}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" variant="compact" className="w-64">
+                  <ActivityFilterSelects
+                    category={category}
+                    onCategoryChange={setCategory}
+                    subjectFilter={subjectFilter}
+                    onSubjectFilterChange={setSubjectFilter}
+                    participants={participants}
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
             <Button
               type="button"
               size="xs"
-              variant="ghost"
-              className="h-6 px-1.5 text-ui-xs text-muted-foreground"
-              onClick={() => {
-                setCategory('all');
-                setSubjectFilter('all');
-              }}
+              variant={mode === 'raw' ? 'secondary' : 'ghost'}
+              aria-pressed={mode === 'raw'}
+              title={mode === 'raw' ? 'Show grouped activity' : 'Show raw events'}
+              className="h-7 shrink-0 px-1.5 touch-or-compact:min-h-11"
+              onClick={() => setMode((previous) => (previous === 'grouped' ? 'raw' : 'grouped'))}
             >
-              Clear
+              <span>Raw</span>
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant={follow ? 'secondary' : 'outline'}
+              onClick={() => {
+                if (follow) {
+                  setFollow(false);
+                } else {
+                  scrollToLatest();
+                }
+              }}
+              aria-pressed={follow}
+              title={
+                follow ? 'Following newest events — click to pause' : 'Paused — click to follow newest events'
+              }
+              className="h-7 shrink-0 gap-1.5 px-1.5 touch-or-compact:min-h-11"
+            >
+              <StatusDot tone={follow ? 'success' : 'neutral'} pulse={follow} />
+              <span>{follow ? 'Live' : 'Paused'}</span>
             </Button>
           </div>
-        ) : null}
-        {truncated ? (
-          <Alert variant="default" className="px-2.5 py-1.5 text-ui-xs">
-            <AlertDescription className="text-ui-xs">
-              Older events were pruned by retention; showing the newest window.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-      </div>
+          {activeFilterCount > 0 ? (
+            <div className="flex flex-wrap items-center gap-1" data-ui="coordination-activity-filter-chips">
+              {category !== 'all' ? (
+                <Badge
+                  variant="outline"
+                  size="sm"
+                  shape="pill"
+                  className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
+                  onRemove={() => setCategory('all')}
+                  removeLabel={`Remove ${activeCategoryLabel} filter`}
+                >
+                  {activeCategoryLabel}
+                </Badge>
+              ) : null}
+              {subjectFilter !== 'all' ? (
+                <Badge
+                  variant="outline"
+                  size="sm"
+                  shape="pill"
+                  className="h-6 gap-0.5 pr-0.5 pl-1.5 text-ui-xs text-foreground"
+                  onRemove={() => setSubjectFilter('all')}
+                  removeLabel={`Remove ${selectedSubjectLabel} filter`}
+                >
+                  {selectedSubjectLabel}
+                </Badge>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className="h-6 px-1.5 text-ui-xs text-muted-foreground"
+                onClick={() => {
+                  setCategory('all');
+                  setSubjectFilter('all');
+                }}
+              >
+                Clear
+              </Button>
+            </div>
+          ) : null}
+          {truncated ? (
+            <Alert variant="default" className="px-2.5 py-1.5 text-ui-xs">
+              <AlertDescription className="text-ui-xs">
+                Older events were pruned by retention; showing the newest window.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+      </PanelHeaderBar>
 
       <div
         ref={scrollRef}

@@ -499,9 +499,15 @@ function PromptEditorView({
         onDrop={handleDrop}
         className={cn(
           'max-h-48 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none touch-or-compact:text-ui-xl short-landscape:max-h-24 [@media(max-height:500px)]:max-h-24',
-          layout === 'pill' ? 'h-4 overflow-hidden text-ui-sm' : 'text-ui-lg',
-          // Empty editor keeps the 20px placeholder row; typed text gets a 36px box with the 22.5px line near its centre.
-          layout !== 'pill' && (text === '' ? 'h-5 overflow-hidden' : 'min-h-9 py-1.5'),
+          layout === 'pill'
+            ? 'h-6 overflow-hidden py-0.5 text-ui-sm touch-or-compact:h-11 touch-or-compact:py-2.5'
+            : 'text-ui-lg',
+          // Empty editor keeps the 20px placeholder row while its box (negative margin + padding) stays
+          // a full hit target; typed text gets a 36px box with the 22.5px line near its centre.
+          layout !== 'pill' &&
+            (text === ''
+              ? '-my-0.5 h-6 overflow-hidden py-0.5 touch-or-compact:-mt-3 touch-or-compact:mb-0 touch-or-compact:h-11 touch-or-compact:py-3'
+              : 'min-h-9 py-1.5 touch-or-compact:min-h-11'),
           className,
         )}
       />

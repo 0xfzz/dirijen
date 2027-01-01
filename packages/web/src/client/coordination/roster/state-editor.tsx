@@ -32,7 +32,7 @@ function StateConflictNoticeView({
       className="flex flex-col items-start gap-2 rounded-lg border border-transparent bg-muted px-3 py-2"
     >
       <WarningCircle size={14} className="shrink-0 text-warning" aria-hidden="true" />
-      <p className="m-0 text-ui-xs text-foreground">
+      <p className="m-0 type-caption text-foreground">
         Updated by another agent while you edited. Reload latest before saving.
       </p>
       <Button type="button" size="xs" variant="outline" disabled={saving} onClick={onReload}>
@@ -121,7 +121,7 @@ function StateEditorView({
 
       {formError !== null ? (
         <Alert variant="destructive">
-          <WarningCircle size={13} aria-hidden="true" />
+          <WarningCircle size={15} aria-hidden="true" />
           <AlertDescription className="text-ui-xs">{formError}</AlertDescription>
         </Alert>
       ) : null}

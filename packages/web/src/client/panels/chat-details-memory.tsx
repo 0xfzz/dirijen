@@ -90,7 +90,7 @@ function MemorySectionView({ client, session, adapter, messages, quota }: Memory
                 style={{ '--quota-w': `${Math.min(100, Math.max(0, usedPercent))}%` } as CSSProperties}
               />
             </div>
-            <p className="text-ui-xs text-muted-foreground">
+            <p className="type-caption text-muted-foreground">
               {usageReset === '' ? usageHead : `${usageHead} · ${usageReset}`}
             </p>
           </div>
@@ -109,7 +109,7 @@ function MemorySectionView({ client, session, adapter, messages, quota }: Memory
             {action.pending ? 'Tidying up…' : 'Tidy up memory'}
           </Button>
           {compactReason === null ? null : (
-            <p className="text-ui-xs text-muted-foreground">{compactReason}</p>
+            <p className="type-caption text-muted-foreground">{compactReason}</p>
           )}
           <RefusalNotice refusal={action.refusal} />
         </div>

@@ -5,8 +5,16 @@
 
 import type { CoordParticipantDto } from '@dirijen/web-sdk/client';
 import { useContainerSplit } from '@dirijen/web-sdk/client/hooks/use-container-split';
-import { Alert, Button, defineSurface, EmptyState, SearchInput } from '@dirijen/web-sdk/ui';
-import { ArrowLeft, CircleNotch, MagnifyingGlass, UsersThree, WarningCircle } from '@phosphor-icons/react';
+import {
+  Alert,
+  Button,
+  defineSurface,
+  EmptyState,
+  LoadingState,
+  PanelHeaderBar,
+  SearchInput,
+} from '@dirijen/web-sdk/ui';
+import { ArrowLeft, MagnifyingGlass, UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { setParticipantSelection } from '../lib/participant-hover-store.ts';
@@ -174,9 +182,8 @@ function RunViewView({
     ) : filteredParticipants.length === 0 ? (
       <div className="pt-1">
         <EmptyState
-          variant="sheet"
-          iconTile={false}
-          icon={<MagnifyingGlass aria-hidden="true" />}
+          size="compact"
+          icon={<MagnifyingGlass size={18} aria-hidden="true" />}
           title="No matching participants"
           hint="No participants match this filter. Clear the filter to show everyone."
           action={
@@ -281,12 +288,7 @@ function RunViewView({
   } else if (run.loading && !run.hasLoaded) {
     content = (
       <div className="flex min-h-0 flex-1 flex-col" data-ui="coordination-run-loading">
-        <AgentsTabEmptyState
-          dataUi="coordination-run-loading-card"
-          icon={<CircleNotch size={18} className="animate-spin" aria-hidden="true" />}
-          title="Loading agents"
-          hint="Reading the agent roster."
-        />
+        <LoadingState label="Loading agents" />
       </div>
     );
   } else if (run.error !== null && (!run.hasLoaded || run.participants.length === 0)) {
@@ -315,7 +317,7 @@ function RunViewView({
   } else if (narrowDetail && selected !== null) {
     content = (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+        <PanelHeaderBar>
           <Button
             type="button"
             size="xs"
@@ -329,7 +331,7 @@ function RunViewView({
           <span className="truncate text-ui-xs text-muted-foreground">
             {selected.name?.trim() || selected.role}
           </span>
-        </div>
+        </PanelHeaderBar>
         <div className="min-h-0 flex-1 overflow-y-auto">{detailPane}</div>
       </div>
     );
@@ -341,7 +343,7 @@ function RunViewView({
     run.error !== null && run.hasLoaded && run.participants.length > 0 ? (
       <div className="px-3 pt-2" data-ui="coordination-refresh-error">
         <Alert variant="warning" className="px-2.5 py-2 text-ui-xs">
-          <WarningCircle size={13} aria-hidden="true" />
+          <WarningCircle size={14} aria-hidden="true" />
           <div className="flex min-w-0 flex-1 items-center gap-2 text-ui-xs">
             <span className="min-w-0 flex-1">
               Agent updates are temporarily unavailable. Showing the latest saved run.

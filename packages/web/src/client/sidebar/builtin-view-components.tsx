@@ -94,7 +94,7 @@ function PanesEmpty({
   ) : (
     <div data-ui="sidebar-empty-panes" className="px-2.5 py-3">
       <p className="text-ui-xs font-medium text-foreground/90">Saved layouts</p>
-      <p className="mt-0.5 text-ui-xs text-muted-foreground">
+      <p className="mt-0.5 type-caption text-muted-foreground">
         Pin sessions across repos into a reusable split view:
       </p>
       <div className="mt-2.5 space-y-1.5">

@@ -28,7 +28,7 @@ export function UsageBlockView({ block }: { block: UsageBlock }) {
   );
   if (summary === '') return null;
   return (
-    <p data-block="usage" className="text-ui-xs text-muted-foreground max-compact:truncate">
+    <p data-block="usage" className="type-caption text-muted-foreground max-compact:truncate">
       {compact ? summary : `Tokens: ${summary}`}
     </p>
   );

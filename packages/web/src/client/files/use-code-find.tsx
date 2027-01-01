@@ -1,5 +1,5 @@
 import { matchesKeybinding } from '@dirijen/web-sdk/client';
-import { defineSurface, IconButton, Input } from '@dirijen/web-sdk/ui';
+import { defineSurface, IconButton, Input, PanelHeaderBar } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleFrame } from '../thread/frame-port.ts';
@@ -159,7 +159,7 @@ function CodeFindBarView({
   onClose: () => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-background/80 px-2.5 py-1.5">
+    <PanelHeaderBar>
       <Input
         ref={inputRef}
         value={query}
@@ -221,6 +221,6 @@ function CodeFindBarView({
       >
         <X size={12} aria-hidden="true" />
       </IconButton>
-    </div>
+    </PanelHeaderBar>
   );
 }

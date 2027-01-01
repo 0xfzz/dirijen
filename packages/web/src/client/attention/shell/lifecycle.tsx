@@ -15,7 +15,7 @@ import { formatRemaining } from './format.ts';
 export function BehaviourNote({ request }: { request: AttentionRequest }) {
   if (request.behaviour === 'turn-ending') {
     return (
-      <p className="text-ui-xs text-foreground">
+      <p className="type-caption text-foreground">
         The agent has finished this turn.{' '}
         <strong className="font-medium">Your answer starts the next turn</strong> — it does not resume this
         one.
@@ -23,7 +23,7 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
     );
   }
   return (
-    <p className="text-ui-xs text-muted-foreground">
+    <p className="type-caption text-muted-foreground">
       The turn is paused here. Your answer resumes it in place.
     </p>
   );
@@ -36,7 +36,7 @@ export function ExpiryNote({ request, now }: { request: AttentionRequest; now?: 
   if (request.expiresAt === undefined) return null;
   if (expired) {
     return (
-      <p className="text-ui-xs text-destructive">
+      <p className="type-caption text-destructive">
         This request expired before it was answered — it is denied by default.
       </p>
     );

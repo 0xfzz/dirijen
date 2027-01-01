@@ -69,7 +69,9 @@ function MobilePanePagerView({
               onClick={() => onMobilePageChange(pageIdx)}
               className={cn(
                 "w-6 min-w-6 shrink-0 items-center justify-center rounded-md p-0 coarse:before:absolute coarse:before:inset-x-0 coarse:before:-inset-y-1 coarse:before:content-[''] hover:bg-transparent",
-                dotsOnly ? 'h-5 min-h-5' : 'h-8 min-h-6 touch-or-compact:h-9 touch-or-compact:min-h-9',
+                dotsOnly
+                  ? 'h-6 min-h-6 coarse:before:-inset-y-2.5'
+                  : 'h-8 min-h-6 touch-or-compact:h-9 touch-or-compact:min-h-9',
               )}
             >
               <span

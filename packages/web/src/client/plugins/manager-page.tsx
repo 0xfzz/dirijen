@@ -41,7 +41,7 @@ function PluginsBanners({ manager }: { readonly manager: ReturnType<typeof usePl
   return (
     <>
       <Alert variant="warning" size="compact">
-        <WarningCircle size={15} className="text-warning" aria-hidden="true" />
+        <WarningCircle size={14} className="text-warning" aria-hidden="true" />
         <AlertDescription>
           {`Plugins that fail to load stay disabled until you restart ${APP_NAME}.`}
         </AlertDescription>
@@ -74,6 +74,7 @@ function PluginsBanners({ manager }: { readonly manager: ReturnType<typeof usePl
               type="button"
               variant="outline"
               size="xs"
+              responsiveTouch
               disabled={manager.loading}
               onClick={() => void manager.refresh()}
             >
@@ -149,6 +150,7 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
               type="button"
               variant="outline"
               size="sm"
+              responsiveTouch
               aria-label="Refresh plugins"
               disabled={manager.loading}
               onClick={() => void manager.refresh()}
@@ -161,6 +163,7 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
               type="button"
               variant="default"
               size="sm"
+              responsiveTouch
               data-ui="plugins-toggle-install"
               onClick={drawer.toggleInstall}
               className="gap-1.5"
@@ -172,6 +175,7 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
               type="button"
               variant={manager.browserSafeMode ? 'secondary' : 'outline'}
               size="sm"
+              responsiveTouch
               onClick={manager.toggleBrowserSafeMode}
               className="gap-1.5 text-muted-foreground hover:text-foreground"
             >
@@ -197,7 +201,7 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
               />
             ) : null}
             {manager.loading && manager.plugins.length > 0 ? (
-              <p role="status" className="text-ui-xs text-muted-foreground">
+              <p role="status" className="type-caption text-muted-foreground">
                 Refreshing plugins…
               </p>
             ) : null}
@@ -214,6 +218,7 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
           !manager.loading && manager.plugins.length === 0 ? (
             <div className="flex">
               <EmptyState
+                className="max-w-none"
                 variant="sheet"
                 icon={<PuzzlePiece size={20} aria-hidden="true" />}
                 title="No plugins installed"
@@ -237,7 +242,13 @@ function PluginsManagerContentView({ manager }: { readonly manager: PluginsManag
               variant="list"
               title={filter === 'active' ? 'No active plugins' : 'No disabled plugins'}
               action={
-                <Button type="button" variant="outline" size="sm" onClick={() => setFilter('all')}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  responsiveTouch
+                  onClick={() => setFilter('all')}
+                >
                   Show all
                 </Button>
               }

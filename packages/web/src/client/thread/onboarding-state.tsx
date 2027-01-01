@@ -397,7 +397,7 @@ export function OnboardingState({
           {target.folderController.error === null ? null : (
             <p
               data-ui="new-session-folder-required"
-              className="mb-1 px-1 text-center text-ui-xs text-destructive"
+              className="mb-1 px-1 text-center type-caption text-destructive"
             >
               Choose an existing working folder before sending.
             </p>

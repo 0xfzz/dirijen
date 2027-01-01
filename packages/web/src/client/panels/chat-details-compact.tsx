@@ -236,7 +236,7 @@ function CompactChatDetailsView({
               Tidy up memory
             </Button>
           ) : (
-            <p className="text-ui-xs text-muted-foreground">
+            <p className="type-caption text-muted-foreground">
               Memory cannot be tidied while the chat is busy, or by this harness.
             </p>
           )}

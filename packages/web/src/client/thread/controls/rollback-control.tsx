@@ -216,7 +216,7 @@ function RollbackControlView({
       </Button>
 
       {hasTurns || blocked || loading || loadRefusal !== null || turns === undefined ? null : (
-        <p className="text-ui-xs text-muted-foreground">No turns yet — there is nothing to roll back to.</p>
+        <p className="type-caption text-muted-foreground">No turns yet — there is nothing to roll back to.</p>
       )}
 
       <DisabledReason reason={blockReason} />

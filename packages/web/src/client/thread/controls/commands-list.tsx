@@ -94,7 +94,7 @@ function CommandsListView({
                 />
               </div>
               {command.description === '' ? null : (
-                <p className="mt-0.5 break-words text-ui-xs text-muted-foreground">{command.description}</p>
+                <p className="mt-0.5 break-words type-caption text-muted-foreground">{command.description}</p>
               )}
             </li>
           ))}

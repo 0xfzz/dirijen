@@ -89,7 +89,7 @@ function PermissionCardView({ request, gates, answer, busy }: KindCardProps) {
       />
 
       {hasRejectAlways && !hasRejectOnce ? (
-        <p className="text-ui-xs text-muted-foreground">
+        <p className="type-caption text-muted-foreground">
           “Decline” records no rule; “Reject” above may be remembered by the harness.
         </p>
       ) : null}

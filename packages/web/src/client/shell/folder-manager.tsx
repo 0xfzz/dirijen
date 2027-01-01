@@ -6,6 +6,8 @@ import {
   AlertDescription,
   Button,
   defineSurface,
+  EmptyState,
+  Field,
   IconButton,
   Input,
   SearchInput,
@@ -121,7 +123,7 @@ function FolderManagerView({ folder, onUse }: FolderManagerProps) {
           <Alert variant="destructive" className="px-3 py-2">
             <AlertDescription className="text-ui-xs">{resource.error}</AlertDescription>
           </Alert>
-          <Button type="button" variant="outline" onClick={resource.retry} className="h-11 rounded-xl px-4">
+          <Button type="button" variant="outline" onClick={resource.retry} size="touch">
             Try again
           </Button>
         </div>
@@ -209,7 +211,7 @@ function FolderPathBar({
         <p className="truncate text-ui-md font-medium text-foreground">
           {path === undefined ? 'Loading…' : folderName(path)}
         </p>
-        <p className="truncate text-ui-xs text-muted-foreground">
+        <p className="truncate type-caption text-muted-foreground">
           {path === undefined ? '' : shortPath(path, 3)}
         </p>
       </div>
@@ -256,19 +258,12 @@ function FolderEntries({
   if (data === null) return null;
   if (visibleEntries.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-1 py-10 text-center">
-        <FolderSimple size={24} className="text-muted-foreground" aria-hidden="true" />
-        {filtering ? (
-          <p className="text-ui-sm text-muted-foreground">No matching subfolders.</p>
-        ) : (
-          <>
-            <p className="pt-2 text-ui-sm font-medium text-foreground">
-              No subfolders inside this directory.
-            </p>
-            <p className="text-ui-xs text-muted-foreground">Create a new folder or go up one level.</p>
-          </>
-        )}
-      </div>
+      <EmptyState
+        size="compact"
+        icon={<FolderSimple size={20} aria-hidden="true" />}
+        title={filtering ? 'No matching subfolders.' : 'No subfolders inside this directory.'}
+        {...(filtering ? {} : { hint: 'Create a new folder or go up one level.' })}
+      />
     );
   }
   return (
@@ -318,46 +313,43 @@ function FolderCreateForm({
 }) {
   return (
     <form noValidate onSubmit={onSubmit} className="space-y-2 pt-1">
-      <Input
-        autoFocus
-        value={newName}
-        onChange={(event) => onNameChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-        placeholder="New folder name…"
-        aria-label="New folder name"
-        aria-invalid={error !== null ? true : undefined}
-        spellCheck={false}
-        autoComplete="off"
-        disabled={busy}
-        className="h-11 rounded-xl border-ring text-ui-xl"
-      />
+      <Field label="New folder name" hideLabel error={error}>
+        <Input
+          autoFocus
+          value={newName}
+          onChange={(event) => onNameChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              onCancel();
+            }
+          }}
+          placeholder="New folder name…"
+          aria-label="New folder name"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={busy}
+          className="h-11 rounded-xl border-ring text-ui-xl"
+        />
+      </Field>
       {createPreviewPath === null ? null : (
-        <p className="truncate text-ui-xs text-muted-foreground">
+        <p className="truncate type-caption text-muted-foreground">
           Creates <span className="type-identifier text-foreground">{createPreviewPath}</span>
-        </p>
-      )}
-      {error === null ? null : (
-        <p role="alert" className="text-ui-xs text-destructive">
-          {error}
         </p>
       )}
       <div className="flex gap-2">
         <Button
           type="button"
           variant="outline"
+          size="touch"
           disabled={busy}
           onClick={onCancel}
-          className="h-11 flex-1 rounded-xl"
+          className="flex-1"
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={trimmedName === '' || busy} className="h-11 flex-1 rounded-xl">
+        <Button type="submit" size="touch" disabled={trimmedName === '' || busy} className="flex-1">
           {busy ? 'Creating…' : 'Create folder'}
         </Button>
       </div>

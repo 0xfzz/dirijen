@@ -71,7 +71,7 @@ function SidebarViewBodyView({ model, lead }: { readonly model: SidebarModel; re
             value: entry.id,
             label: entry.spec.label(renderContext.counts),
           }))}
-          className="touch-or-compact:[&_button]:h-9 touch-or-compact:[&_button]:min-h-9"
+          className="touch-or-compact:[&_button]:h-11 touch-or-compact:[&_button]:min-h-11"
         />
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput

@@ -62,9 +62,9 @@ export function OptionList({
   if (options.length === 0 && actions === undefined && trailing === undefined) return null;
 
   const persistenceCaption = !showPersistenceCaption ? null : remembered ? (
-    <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
+    <p className="type-caption text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
   ) : !gates.canRemember && options.some((option) => option.kind === 'allow_always') ? (
-    <p className="text-ui-xs text-muted-foreground">{persistenceExplanation('none')}</p>
+    <p className="type-caption text-muted-foreground">{persistenceExplanation('none')}</p>
   ) : null;
 
   if (!rich) {

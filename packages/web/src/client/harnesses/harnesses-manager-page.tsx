@@ -65,7 +65,7 @@ function HarnessesManagerView({
       banners={
         manager.error !== null ? (
           <Alert variant="destructive">
-            <WarningCircle size={16} aria-hidden="true" />
+            <WarningCircle size={15} aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 flex-1">{manager.error}</span>
               <Button
@@ -104,7 +104,7 @@ function HarnessesManagerView({
         <>
           <Slot id="harnesses.above" context={{ manager }} />
           {manager.loading && manager.harnesses.length > 0 ? (
-            <p role="status" className="text-ui-xs text-muted-foreground">
+            <p role="status" className="type-caption text-muted-foreground">
               Refreshing harnesses…
             </p>
           ) : null}
@@ -125,7 +125,7 @@ function HarnessesManagerView({
       below={<Slot id="harnesses.below" context={{ manager }} />}
     >
       {manager.harnesses.length > 0 ? (
-        <div className="rounded-xl border border-border bg-card px-4 py-1">
+        <div className="rounded-lg border border-border bg-card px-4 py-1">
           <ListFrame variant="bare" data-ui="harnesses-list">
             {manager.harnesses.map((harness) => (
               <HarnessCard
@@ -150,7 +150,7 @@ function HarnessesManagerView({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3.5">
             <div className="min-w-0 flex-1 basis-64">
               <p className="text-ui-sm font-medium text-foreground">Bring your own harness</p>
-              <p className="mt-1 text-ui-xs text-muted-foreground">
+              <p className="mt-1 type-caption text-muted-foreground">
                 Point Dirijen at a local CLI or adapter package; preview settings schema and capabilities
                 before install.
               </p>

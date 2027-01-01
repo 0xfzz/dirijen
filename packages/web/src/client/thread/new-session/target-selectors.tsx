@@ -2,6 +2,7 @@ import type { FsDirsResponse, Workspace } from '@dirijen/web-sdk';
 import {
   Button,
   defineSurface,
+  Field,
   FolderBrowser,
   IconButton,
   Input,
@@ -129,32 +130,27 @@ function FolderPickerBody({
         <Label htmlFor="new-session-cwd" className="text-ui-xs font-medium text-foreground">
           Working folder
         </Label>
-        <Input
-          ref={folder.cwdInputRef}
-          id="new-session-cwd"
-          value={folder.cwd}
-          required
-          aria-required="true"
-          aria-invalid={folder.error !== null ? true : undefined}
-          aria-describedby={folder.error !== null ? 'new-session-cwd-error' : undefined}
-          onChange={(event) => folder.onCwdChange(event.target.value)}
-          onBlur={folder.onBlur}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && trimmedCwd !== '') {
-              event.preventDefault();
-              onClose();
-            }
-          }}
-          placeholder={folder.serverCwd || '/path/to/project'}
-          spellCheck={false}
-          autoComplete="off"
-          className="h-8 type-identifier touch-or-compact:text-ui-xl"
-        />
-        {folder.error === null ? null : (
-          <p id="new-session-cwd-error" role="alert" className="text-ui-xs text-destructive">
-            {folder.error}
-          </p>
-        )}
+        <Field label="Working folder" hideLabel htmlFor="new-session-cwd" error={folder.error}>
+          <Input
+            ref={folder.cwdInputRef}
+            id="new-session-cwd"
+            value={folder.cwd}
+            required
+            aria-required="true"
+            onChange={(event) => folder.onCwdChange(event.target.value)}
+            onBlur={folder.onBlur}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && trimmedCwd !== '') {
+                event.preventDefault();
+                onClose();
+              }
+            }}
+            placeholder={folder.serverCwd || '/path/to/project'}
+            spellCheck={false}
+            autoComplete="off"
+            className="h-8 type-identifier touch-or-compact:text-ui-xl"
+          />
+        </Field>
       </div>
 
       {folder.choices.length > 0 ? (
@@ -237,31 +233,26 @@ function WorkspacePickerBody({
             </IconButton>
           ) : null}
         </div>
-        <Input
-          ref={workspace.nameInputRef}
-          id="new-session-workspace-name"
-          value={workspace.newName}
-          required
-          aria-required="true"
-          aria-invalid={workspace.error !== null ? true : undefined}
-          aria-describedby={workspace.error !== null ? 'new-session-workspace-error' : undefined}
-          onChange={(event) => workspace.onNewNameChange(event.target.value)}
-          onBlur={workspace.onBlur}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && workspace.newName.trim() !== '') {
-              event.preventDefault();
-              onClose();
-            }
-          }}
-          placeholder="e.g. Work, Personal, Research"
-          autoComplete="off"
-          className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
-        />
-        {workspace.error === null ? null : (
-          <p id="new-session-workspace-error" role="alert" className="text-ui-xs text-destructive">
-            {workspace.error}
-          </p>
-        )}
+        <Field label="Workspace name" hideLabel htmlFor="new-session-workspace-name" error={workspace.error}>
+          <Input
+            ref={workspace.nameInputRef}
+            id="new-session-workspace-name"
+            value={workspace.newName}
+            required
+            aria-required="true"
+            onChange={(event) => workspace.onNewNameChange(event.target.value)}
+            onBlur={workspace.onBlur}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && workspace.newName.trim() !== '') {
+                event.preventDefault();
+                onClose();
+              }
+            }}
+            placeholder="e.g. Work, Personal, Research"
+            autoComplete="off"
+            className="h-8 text-ui-xs touch-or-compact:text-ui-xl"
+          />
+        </Field>
         <div className="flex justify-end">
           <Button
             type="button"

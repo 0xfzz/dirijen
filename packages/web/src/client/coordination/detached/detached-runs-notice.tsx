@@ -61,7 +61,7 @@ function DetachedRunsList({
       <CollapsibleContent className="flex flex-col gap-1.5">
         {runs.map((run) => (
           <Alert key={run.rootId} variant="warning" size="compact" data-run-id={run.rootId}>
-            <LinkBreak size={13} aria-hidden="true" />
+            <LinkBreak size={14} aria-hidden="true" />
             <AlertDescription className="flex min-w-0 flex-col gap-1.5 text-ui-xs">
               <span className="min-w-0 break-words font-medium text-foreground">{run.title}</span>
               <span className="min-w-0 truncate type-identifier text-muted-foreground" title={run.rootId}>

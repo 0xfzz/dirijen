@@ -5,6 +5,7 @@ import {
   defineSurface,
   IconButton,
   Input,
+  LoadingState,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -124,7 +125,7 @@ function ModelPickerBodyView({
       {blocked ? (
         <DisabledReason reason={gate.reason} />
       ) : listing && models === undefined ? (
-        <div className="py-2 text-ui-xs text-muted-foreground">Loading models…</div>
+        <LoadingState size="list" role="status" label="Loading models…" />
       ) : searchable ? (
         <ModelSearchList
           {...(listable
@@ -187,7 +188,7 @@ function ModelPickerBodyView({
               Back to the listed models
             </Button>
           ) : null}
-          <p className="text-ui-xs text-muted-foreground">
+          <p className="type-caption text-muted-foreground">
             {hasChoices
               ? 'Enter any model id the CLI accepts.'
               : listable
@@ -251,11 +252,7 @@ function ModelChipView({
           blocked ? 'opacity-70' : '',
         )}
       >
-        <HarnessGlyph
-          adapterId={session.adapterId}
-          size={14.5}
-          className="shrink-0 text-muted-foreground/80"
-        />
+        <HarnessGlyph adapterId={session.adapterId} size={14} className="shrink-0 text-muted-foreground/80" />
         <span className="min-w-0 truncate text-foreground">{displayLabel}</span>
         {hasEffort ? (
           <>

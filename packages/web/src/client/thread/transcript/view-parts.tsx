@@ -1,6 +1,6 @@
 import type { Message, Session } from '@dirijen/web-sdk';
-import { Button, defineSurface, Skeleton } from '@dirijen/web-sdk/ui';
-import { CircleNotch, ClockCounterClockwise } from '@phosphor-icons/react';
+import { Button, defineSurface, Skeleton, Spinner } from '@dirijen/web-sdk/ui';
+import { ClockCounterClockwise } from '@phosphor-icons/react';
 import type { RefObject } from 'react';
 import { ThreadEmptyCanvas } from '../thread-empty-canvas.tsx';
 import { MessageRow } from '../transcript-message-row.tsx';
@@ -60,7 +60,7 @@ function TranscriptEarlierControlsView({
         >
           {loadingOlder ? (
             <>
-              <CircleNotch size={12} className="animate-spin" aria-hidden="true" />
+              <Spinner size={12} />
               <span>Loading earlier messages…</span>
             </>
           ) : (
@@ -87,7 +87,7 @@ function TranscriptLoadingPlaceholderView(_: { loading: boolean }) {
         role="status"
         className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-card px-3 text-ui-xs text-muted-foreground shadow-elev-1"
       >
-        <CircleNotch size={12} className="shrink-0 animate-spin" aria-hidden="true" />
+        <Spinner size={12} className="shrink-0" />
         <span>Loading conversation…</span>
       </div>
       <div className="w-full space-y-6">
@@ -215,7 +215,7 @@ export const TranscriptBusyIndicator = defineSurface('transcript.busy', Transcri
 function TranscriptBusyIndicatorView() {
   return (
     <div role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-      <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
+      <Spinner size={13} tone="info" className="shrink-0" />
       <span>Working…</span>
     </div>
   );

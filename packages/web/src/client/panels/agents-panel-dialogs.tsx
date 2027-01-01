@@ -6,13 +6,14 @@ import {
   Button,
   Dialog,
   DialogBody,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   defineSurface,
+  Field,
   Input,
-  Label,
   SegmentedControl,
 } from '@dirijen/web-sdk/ui';
 
@@ -52,11 +53,12 @@ function AgentsCancelAllDialogView({
         <>
           <DialogHeader>
             <DialogTitle>{`Cancel ${activeDescendants.length} active agent${activeDescendants.length === 1 ? '' : 's'}?`}</DialogTitle>
+            <DialogClose disabled={cancelling} />
+          </DialogHeader>
+          <DialogBody className="space-y-3">
             <DialogDescription>
               Cancels every active descendant in this run, including their pending questions.
             </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-3">
             <div className="max-h-40 overflow-y-auto rounded-lg border border-border p-2">
               <ul className="m-0 list-none space-y-1 text-ui-xs">
                 {activeDescendants.map((participant) => (
@@ -69,18 +71,14 @@ function AgentsCancelAllDialogView({
                 ))}
               </ul>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="cancel-all-reason" className="text-ui-xs text-muted-foreground">
-                Reason (optional)
-              </Label>
+            <Field label="Reason (optional)">
               <Input
-                id="cancel-all-reason"
+                size="sm"
                 value={reason}
                 onChange={(event) => onReasonChange(event.target.value)}
                 placeholder="Stopped by user"
-                className="h-8 text-ui-xs"
               />
-            </div>
+            </Field>
             {error !== null ? (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -90,8 +88,9 @@ function AgentsCancelAllDialogView({
           <DialogFooter>
             <Button
               type="button"
-              size="xs"
-              variant="ghost"
+              size="sm"
+              variant="outline"
+              responsiveTouch
               disabled={cancelling}
               onClick={() => onOpenChange(false)}
             >
@@ -99,8 +98,9 @@ function AgentsCancelAllDialogView({
             </Button>
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant="destructive"
+              responsiveTouch
               loading={cancelling}
               disabled={cancelling}
               onClick={() => void onConfirm()}
@@ -152,11 +152,12 @@ function AgentsCloseRunDialogView({
         <>
           <DialogHeader>
             <DialogTitle>Close coordination run?</DialogTitle>
+            <DialogClose disabled={closing} />
+          </DialogHeader>
+          <DialogBody className="space-y-3">
             <DialogDescription>
               Marks this run finished and cancels any remaining active child agents.
             </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-3">
             <SegmentedControl<'cancelled' | 'completed'>
               aria-label="Run close state"
               value={state}
@@ -166,18 +167,14 @@ function AgentsCloseRunDialogView({
                 { value: 'completed', label: 'Mark completed' },
               ]}
             />
-            <div className="space-y-1">
-              <Label htmlFor="close-run-reason" className="text-ui-xs text-muted-foreground">
-                Reason (optional)
-              </Label>
+            <Field label="Reason (optional)">
               <Input
-                id="close-run-reason"
+                size="sm"
                 value={reason}
                 onChange={(event) => onReasonChange(event.target.value)}
                 placeholder="Closed by operator"
-                className="h-8 text-ui-xs"
               />
-            </div>
+            </Field>
             {error !== null ? (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -187,8 +184,9 @@ function AgentsCloseRunDialogView({
           <DialogFooter>
             <Button
               type="button"
-              size="xs"
-              variant="ghost"
+              size="sm"
+              variant="outline"
+              responsiveTouch
               disabled={closing}
               onClick={() => onOpenChange(false)}
             >
@@ -196,8 +194,10 @@ function AgentsCloseRunDialogView({
             </Button>
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant={state === 'cancelled' ? 'destructive' : 'default'}
+              responsiveTouch
+              loading={closing}
               disabled={closing}
               onClick={() => void onConfirm()}
             >

@@ -60,7 +60,7 @@ function EmptyPaneSlotView({
           data-ui="pane-drop-overlay"
           className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
         >
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
             <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
             {`Drop to open in Slot ${slotIndex + 1}`}
           </span>
@@ -146,7 +146,7 @@ function EmptyPaneSlotView({
         </DropdownMenu>
 
         {!compact && finePointer ? (
-          <p className="m-0 px-2 text-ui-xs text-muted-foreground/60">Or drag a chat from the sidebar</p>
+          <p className="m-0 px-2 type-caption text-muted-foreground/60">Or drag a chat from the sidebar</p>
         ) : null}
       </div>
     </section>
@@ -183,7 +183,7 @@ function FilledDropCellView({
           data-ui="pane-drop-overlay"
           className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
         >
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
             <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
             {`Drop to replace Slot ${slotIndex + 1}`}
           </span>

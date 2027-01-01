@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  PanelHeaderBar,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
@@ -167,10 +168,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
       {...{ [MENTION_OWN_ATTRIBUTE]: '' }}
     >
       {compact ? (
-        <div
-          data-ui="code-mobile-toolbar"
-          className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-2 py-1.5"
-        >
+        <PanelHeaderBar data-ui="code-mobile-toolbar">
           <Button
             type="button"
             variant={wrap ? 'secondary' : 'outline'}
@@ -208,9 +206,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
             )}
             <span>{copiedFile ? 'Copied' : 'Copy'}</span>
           </Button>
-        </div>
+        </PanelHeaderBar>
       ) : (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
+        <PanelHeaderBar justify="between" wrap>
           <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
             <Badge variant="outline" size="sm" mono>
               {language}
@@ -280,7 +278,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </div>
+        </PanelHeaderBar>
       )}
 
       {showPerformanceNotice || jsonFormatError !== null ? (
@@ -315,7 +313,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 size="xs"
                 disabled={wrappedOffset === 0}
                 onClick={() => setWrappedOffset((prev) => Math.max(0, prev - WRAPPED_WINDOW_CHUNK))}
-                className="h-5 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
+                className="h-6 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Prev {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -329,7 +327,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                     Math.min(Math.max(0, lines.length - WRAPPED_WINDOW_CHUNK), prev + WRAPPED_WINDOW_CHUNK),
                   )
                 }
-                className="h-5 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
+                className="h-6 px-1.5 text-ui-xs touch-or-compact:h-9 touch-or-compact:px-2.5"
               >
                 Next {WRAPPED_WINDOW_CHUNK}
               </Button>
@@ -446,7 +444,7 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                       size="xs"
                       data-ui="expand-long-line"
                       onClick={() => toggleExpandLongLine(lineNum)}
-                      className="ml-2 inline-flex h-4 px-1.5 py-0 align-middle type-identifier text-muted-foreground touch-or-compact:h-8 touch-or-compact:px-2.5"
+                      className="ml-2 inline-flex h-6 px-1.5 py-0 align-middle type-identifier text-muted-foreground touch-or-compact:h-8 touch-or-compact:px-2.5"
                     >
                       {`+${lineSlice.hiddenChars.toLocaleString()} chars · Show full line`}
                     </Button>

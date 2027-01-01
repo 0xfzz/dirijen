@@ -28,6 +28,7 @@ import {
   FactList,
   InspectorSection,
   Label,
+  LoadingState,
   StatusBadge,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
@@ -238,7 +239,7 @@ function WorkspaceSectionView({
               variant="outline"
               disabled={onSelectParticipant === undefined}
               onClick={() => onSelectParticipant?.(workspace.fromParticipantId as string)}
-              className="h-5 px-1.5 text-ui-xs touch-or-compact:min-h-9"
+              className="h-6 px-1.5 text-ui-xs touch-or-compact:min-h-9"
               title={`Stacked on ${workspace.fromParticipantId}`}
             >
               {`Stacked on ${stackedFrom?.name?.trim() || stackedFrom?.role || workspace.fromParticipantId}`}
@@ -259,7 +260,7 @@ function WorkspaceSectionView({
         {dryRunOutcome !== null ? (
           <Alert variant={dryRunOutcome.ok ? 'default' : 'destructive'} className="px-2.5 py-1.5 text-ui-xs">
             {dryRunOutcome.ok ? (
-              <CheckCircle size={13} aria-hidden="true" />
+              <CheckCircle size={14} aria-hidden="true" />
             ) : (
               <WarningCircle size={13} aria-hidden="true" />
             )}
@@ -273,13 +274,13 @@ function WorkspaceSectionView({
         ) : null}
         {conflict !== null ? (
           <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">
-            <WarningCircle size={13} aria-hidden="true" />
+            <WarningCircle size={14} aria-hidden="true" />
             <AlertDescription className="text-ui-xs">{conflict}</AlertDescription>
           </Alert>
         ) : null}
         {error !== null ? (
           <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">
-            <WarningCircle size={13} aria-hidden="true" />
+            <WarningCircle size={14} aria-hidden="true" />
             <AlertDescription className="text-ui-xs">{error}</AlertDescription>
           </Alert>
         ) : null}
@@ -377,11 +378,11 @@ function WorkspaceSectionView({
         <Collapsible open={diffOpen} onOpenChange={setDiffOpen}>
           <CollapsibleContent className="space-y-1.5 rounded-lg border border-border bg-background/60 p-2">
             {diffLoading ? (
-              <p className="m-0 text-ui-xs text-muted-foreground">Loading worktree diff…</p>
+              <LoadingState size="list" role="status" label="Loading worktree diff…" />
             ) : diffError !== null ? (
-              <p className="m-0 text-ui-xs text-destructive">{diffError}</p>
+              <p className="m-0 type-caption text-destructive">{diffError}</p>
             ) : diffData === null ? (
-              <p className="m-0 text-ui-xs text-muted-foreground">No diff data available.</p>
+              <p className="m-0 type-caption text-muted-foreground">No diff data available.</p>
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -393,7 +394,7 @@ function WorkspaceSectionView({
                       type="button"
                       size="xs"
                       variant="ghost"
-                      className="h-5 px-1.5 text-ui-xs touch-or-compact:min-h-9"
+                      className="h-6 px-1.5 text-ui-xs touch-or-compact:min-h-9"
                       onClick={() => setShowFullPatch((prev) => !prev)}
                     >
                       {showFullPatch ? 'Show summary' : 'Full unified patch'}
@@ -464,7 +465,7 @@ function WorkspaceSectionView({
               ) : null}
               {conflict !== null ? (
                 <Alert variant="destructive">
-                  <WarningCircle size={13} aria-hidden="true" />
+                  <WarningCircle size={15} aria-hidden="true" />
                   <AlertDescription>{conflict}</AlertDescription>
                 </Alert>
               ) : null}

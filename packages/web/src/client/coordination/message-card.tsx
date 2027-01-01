@@ -162,7 +162,7 @@ function CoordMessageCardView({
         </div>
       </div>
 
-      <p className="mt-1 whitespace-pre-wrap break-words text-ui-xs text-foreground/90">{message.body}</p>
+      <p className="mt-1 whitespace-pre-wrap break-words type-caption text-foreground/90">{message.body}</p>
       {awaitingAnswer ? (
         <Button
           type="button"
@@ -184,7 +184,7 @@ function CoordMessageCardView({
             <span className="font-medium text-positive">Answered</span>
             {justAnswered ? <span className="text-muted-foreground">Just now</span> : null}
           </div>
-          <p className="mt-0.5 break-words whitespace-pre-wrap text-ui-xs text-foreground/90">
+          <p className="mt-0.5 break-words whitespace-pre-wrap type-caption text-foreground/90">
             {message.answer}
           </p>
         </div>
@@ -192,7 +192,7 @@ function CoordMessageCardView({
 
       {error !== null ? (
         <Alert variant="warning" className="mt-1.5 px-2.5 py-1.5 text-ui-xs">
-          <WarningCircle size={13} aria-hidden="true" />
+          <WarningCircle size={14} aria-hidden="true" />
           <AlertDescription className="text-ui-xs">{error}</AlertDescription>
         </Alert>
       ) : null}

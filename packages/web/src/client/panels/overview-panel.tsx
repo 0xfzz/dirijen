@@ -12,9 +12,11 @@ import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-vi
 import {
   Button,
   defineSurface,
+  EmptyState,
   type FactItem,
   FactList,
   InspectorSection,
+  LoadingState,
   ScrollArea,
   Skeleton,
   useInspectorPresentation,
@@ -45,7 +47,7 @@ import { MemorySection } from './chat-details-memory.tsx';
 import { ConnectedToolsSection } from './chat-details-tools.tsx';
 import { CHAT_DETAILS_SECTION, InspectorDisclosure } from './inspector-disclosure.tsx';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
-import { PanelStateCard } from './panel-state-card.tsx';
+import { PanelErrorAlert } from './panel-error-alert.tsx';
 
 const LazyCompactChatDetails = lazy(() =>
   import('./chat-details-compact.tsx').then((m) => ({ default: m.CompactChatDetails })),
@@ -100,15 +102,14 @@ function overviewBlockedState({
   if (!adapterKnown && adapterLoading) {
     return (
       <div className="p-3">
-        <PanelStateCard kind="loading" title="Loading details" description="Reading the chat summary." />
+        <LoadingState size="list-tall" role="status" data-ui="panel-state" label="Loading details" />
       </div>
     );
   }
   if (!adapterKnown && adapterRefusal !== null) {
     return (
       <div className="p-3">
-        <PanelStateCard
-          kind="error"
+        <PanelErrorAlert
           title="Could not load details"
           description="Retry to load the chat details."
           onRetry={onRetryAdapter}
@@ -119,11 +120,11 @@ function overviewBlockedState({
   if (waiting.length === 0 && messages.length === 0 && session.nativeId === null) {
     return (
       <div className="p-3">
-        <PanelStateCard
-          kind="empty"
+        <EmptyState
+          size="compact"
           icon={<Info size={20} aria-hidden="true" />}
           title="No details yet"
-          description="Details appear after the first message in this chat."
+          hint="Details appear after the first message in this chat."
         />
       </div>
     );

@@ -13,6 +13,7 @@ import {
   CollapsibleTrigger,
   CopyButton,
   defineSurface,
+  LoadingState,
   Select,
   SelectItem,
   Slot,
@@ -510,7 +511,7 @@ export function timestampRowOnDemand(
         size="compact"
         className="flex flex-wrap items-center justify-center gap-1.5 border-0 bg-transparent py-0 px-3 pt-2 text-ui-xs text-destructive"
       >
-        <WarningCircle size={12} aria-hidden="true" className="shrink-0" />
+        <WarningCircle size={14} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0 wrap-anywhere">{loadError}</span>
         <Button
           type="button"
@@ -526,9 +527,7 @@ export function timestampRowOnDemand(
     );
   }
   if (!hasMore) {
-    return loadingOlder ? (
-      <div className="px-3 py-2 text-center text-ui-xs text-muted-foreground">Loading older events…</div>
-    ) : null;
+    return loadingOlder ? <LoadingState size="list" role="status" label="Loading older events…" /> : null;
   }
   return (
     <div className="flex justify-center px-3 py-2">

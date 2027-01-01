@@ -6,14 +6,13 @@
  */
 
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { Button, defineSurface, IconButton, StatusDot } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, IconButton, Spinner, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   CaretDown,
   CaretRight,
   ChatCircle,
   CheckCircle,
-  CircleNotch,
   Columns,
   GitBranch,
   WarningCircle,
@@ -47,8 +46,7 @@ interface FlatNode {
   readonly pendingAsks: number;
 }
 
-const STATUS_ICON: Record<RosterStatusIcon, typeof CircleNotch | null> = {
-  spin: CircleNotch,
+const STATUS_ICON: Record<Exclude<RosterStatusIcon, 'spin'>, typeof CheckCircle | null> = {
   warning: WarningCircle,
   check: CheckCircle,
   none: null,
@@ -232,7 +230,7 @@ function ParticipantTreeView({
           queuePosition: node.queuePosition,
           unmetDependencies,
         });
-        const StatusIcon = STATUS_ICON[status.icon];
+        const StatusIcon = status.icon === 'spin' ? null : STATUS_ICON[status.icon];
         // Bold marks who owes a reply; selection is shown by the detail pane, not the row.
         const emphasised = status.needsYou;
         const row = (
@@ -279,7 +277,7 @@ function ParticipantTreeView({
                 tabIndex={-1}
                 label={collapsed.has(participant.id) ? `Expand ${label}` : `Collapse ${label}`}
                 onClick={() => toggleCollapsed(participant.id)}
-                className="size-5 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent touch-or-compact:size-9"
+                className="size-6 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent touch-or-compact:size-9"
               >
                 {collapsed.has(participant.id) ? (
                   <CaretRight size={10} aria-hidden="true" />
@@ -332,12 +330,10 @@ function ParticipantTreeView({
                 className={cn('inline-flex shrink-0 items-center gap-1.5 text-ui-xs', toneClass(status.tone))}
                 data-ui="coordination-roster-status"
               >
-                {StatusIcon !== null ? (
-                  <StatusIcon
-                    size={12}
-                    className={status.icon === 'spin' ? 'animate-spin' : undefined}
-                    aria-hidden="true"
-                  />
+                {status.icon === 'spin' ? (
+                  <Spinner size={12} />
+                ) : StatusIcon !== null ? (
+                  <StatusIcon size={12} aria-hidden="true" />
                 ) : (
                   <StatusDot tone={status.tone} size="xs" />
                 )}

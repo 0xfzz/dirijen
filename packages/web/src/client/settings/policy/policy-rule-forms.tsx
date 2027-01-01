@@ -64,7 +64,6 @@ function PolicyAddRulesFormView() {
           rows={5}
           placeholder={'[ { "match": { "kind": "permission", "tool": "Bash" }, "action": "reject_always" } ]'}
           spellCheck={false}
-          className="type-identifier"
         />
       </Field>
       <Button type="submit" size="sm" loading={action.pending}>

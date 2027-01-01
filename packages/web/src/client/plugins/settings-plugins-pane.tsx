@@ -1,4 +1,13 @@
-import { Alert, AlertDescription, Button, defineSurface, ListFrame, Switch } from '@dirijen/web-sdk/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  defineSurface,
+  EmptyState,
+  ListFrame,
+  LoadingState,
+  Switch,
+} from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, WarningCircle } from '@phosphor-icons/react';
 import { useApp } from '../hooks/app-context.tsx';
 import { navigate } from '../router/use-route.ts';
@@ -38,10 +47,10 @@ function PluginsSettingsPaneView() {
         </Alert>
       ) : null}
       <ListFrame variant="bare" className="bg-card pt-3">
-        {manager.plugins.length === 0 ? (
-          <p className="py-3 text-ui-xs text-muted-foreground">
-            {manager.loading ? 'Loading plugins…' : 'No plugins installed yet.'}
-          </p>
+        {manager.loading && manager.plugins.length === 0 ? (
+          <LoadingState size="list" role="status" label="Loading plugins…" />
+        ) : manager.plugins.length === 0 ? (
+          <EmptyState variant="list" title="No plugins installed yet." />
         ) : (
           manager.plugins.map((plugin) => (
             <div key={plugin.id} data-plugin-id={plugin.id}>

@@ -4,18 +4,18 @@
  */
 import { type DelegationDto, type DelegationState, isDelegationOpen, type Message } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Button, defineSurface, useToast } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Spinner, useToast } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle,
-  CircleNotch,
   Clock,
   HourglassMedium,
   type Icon,
   MinusCircle,
   Question,
+  SpinnerGap,
   XCircle,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -35,7 +35,7 @@ interface StateLook {
 const STATE_LOOK: Readonly<Record<DelegationState, StateLook>> = {
   planned: { label: 'Waiting for agent', icon: HourglassMedium, tone: 'text-muted-foreground' },
   submitted: { label: 'Queued', icon: Clock, tone: 'text-muted-foreground' },
-  working: { label: 'Working', icon: CircleNotch, tone: 'text-info' },
+  working: { label: 'Working', icon: SpinnerGap, tone: 'text-info' },
   input_required: { label: 'Needs you', icon: Question, tone: 'text-warning' },
   completed: { label: 'Done', icon: CheckCircle, tone: 'text-success' },
   failed: { label: 'Failed', icon: XCircle, tone: 'text-destructive' },
@@ -94,11 +94,7 @@ function DelegationCardView({
           {targetTitle}
         </span>
         <span role="status" className={cn('flex shrink-0 items-center gap-1 type-caption', look.tone)}>
-          <StateIcon
-            size={13}
-            aria-hidden="true"
-            className={state === 'working' ? 'animate-spin' : undefined}
-          />
+          {state === 'working' ? <Spinner size={13} /> : <StateIcon size={13} aria-hidden="true" />}
           {look.label}
           {state === 'planned' || state === 'canceled' || state === 'rejected'
             ? null

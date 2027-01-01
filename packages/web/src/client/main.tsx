@@ -10,7 +10,7 @@ import { createClient, createClientPluginSdk, type WireClient } from '@dirijen/w
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
 import { ClientRuntimeProvider, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
-import { ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
+import { Spinner, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -267,10 +267,7 @@ function App() {
                 data-slot="auth-booting"
                 className="flex min-h-dvh items-center justify-center gap-2 bg-background pt-[env(safe-area-inset-top)] text-ui-sm text-muted-foreground"
               >
-                <span
-                  className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
-                  aria-hidden="true"
-                />
+                <Spinner size={16} />
                 <span>Checking session…</span>
               </div>
             ) : (

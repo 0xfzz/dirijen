@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   defineSurface,
+  Spinner,
 } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, DotsThree, FunnelSimple, UserPlus, UserSwitch, X } from '@phosphor-icons/react';
 import { useRef } from 'react';
@@ -106,15 +107,11 @@ function AgentsPanelMenuView({
         ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={run.refreshing} onSelect={() => void run.refresh()}>
-          <ArrowsClockwise
-            size={13}
-            className={
-              run.refreshing
-                ? 'shrink-0 animate-spin text-muted-foreground'
-                : 'shrink-0 text-muted-foreground'
-            }
-            aria-hidden="true"
-          />
+          {run.refreshing ? (
+            <Spinner size={13} tone="muted" className="shrink-0" />
+          ) : (
+            <ArrowsClockwise size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
           <span>{run.refreshing ? 'Refreshing…' : 'Refresh'}</span>
         </DropdownMenuItem>
         <DropdownMenuItem disabled={activeDescendantCount === 0} onSelect={onRequestCancelAll}>
@@ -162,7 +159,7 @@ function AgentsPanelFooterView({ run, rosterFilterActive, onClearRosterFilter }:
           data-ui="coordination-refresh-indicator"
           className="inline-flex items-center gap-1 type-dense-table text-muted-foreground"
         >
-          <ArrowsClockwise size={11} className="animate-spin" aria-hidden="true" />
+          <Spinner size={11} />
           <span>Refreshing</span>
         </span>
       )}

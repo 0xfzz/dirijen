@@ -45,18 +45,6 @@ export {
   validateRecipeDraft,
 } from './recipes/recipe-draft.ts';
 
-const TIER_LABELS: Readonly<Record<'all' | RecipeSource, string>> = {
-  all: 'All',
-  builtin: 'Builtin',
-  plugin: 'Plugin',
-  user: 'User',
-  workspace: 'Workspace',
-};
-
-function tierLabel(tier: 'all' | RecipeSource): string {
-  return TIER_LABELS[tier];
-}
-
 export const CoordinationRecipesPane = defineSurface('settingsPane.recipes', CoordinationRecipesPaneView);
 
 function CoordinationRecipesPaneView() {
@@ -69,7 +57,6 @@ function CoordinationRecipesPaneView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tier, setTier] = useState<'all' | RecipeSource>('all');
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [editingRecipe, setEditingRecipe] = useState<CoordinationRecipeDto | null>(null);
   const [editingOriginalId, setEditingOriginalId] = useState<string | null>(null);
@@ -113,7 +100,6 @@ function CoordinationRecipesPaneView() {
     void refresh();
   }, [refresh]);
   const displayed = useMemo(() => filterRecipes(recipes, tier, query), [recipes, tier, query]);
-  const filtersActive = tier !== 'all' || query.trim() !== '';
   const validation = useMemo(() => (draft === null ? null : validateRecipeDraft(draft)), [draft]);
   const preview = useMemo(
     () => (draft === null ? undefined : recipeBlockPreview(draft, editingRecipe)),
@@ -248,16 +234,6 @@ function CoordinationRecipesPaneView() {
       description="Create, edit, clone, or load structured coordination recipes and phases."
       action={
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            aria-expanded={filtersOpen}
-            data-ui="recipe-filters-toggle"
-            onClick={() => setFiltersOpen((open) => !open)}
-          >
-            <span>{filtersActive ? `Filtered · ${tierLabel(tier)}` : 'Filter'}</span>
-          </Button>
           <IconButton
             type="button"
             variant="ghost"
@@ -478,31 +454,31 @@ function CoordinationRecipesPaneView() {
         </form>
       ) : null}
 
-      {filtersOpen ? (
-        <div className="space-y-2.5">
-          <SegmentedControl
-            aria-label="Recipe tier filter"
-            value={tier}
-            onValueChange={(value) => setTier(value as 'all' | RecipeSource)}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'builtin', label: 'Builtin' },
-              { value: 'plugin', label: 'Plugin' },
-              { value: 'user', label: 'User' },
-              { value: 'workspace', label: 'Workspace' },
-            ]}
-          />
-          <SearchInput
-            value={query}
-            onValueChange={setQuery}
-            placeholder="Search recipes, phases, descriptions…"
-            aria-label="Search recipes"
-            clearLabel="Clear recipe search"
-            surface="subtle"
-            size="sm"
-          />
-        </div>
-      ) : null}
+      {/* Same order as the Agent Catalog: search first, then narrow by tier. */}
+      <div className="space-y-2">
+        <SearchInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Search recipes, phases, descriptions…"
+          aria-label="Search recipes"
+          clearLabel="Clear recipe search"
+          surface="subtle"
+          size="sm"
+          wrapperClassName="w-full"
+        />
+        <SegmentedControl
+          aria-label="Recipe tier filter"
+          value={tier}
+          onValueChange={(value) => setTier(value as 'all' | RecipeSource)}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'builtin', label: 'Builtin' },
+            { value: 'plugin', label: 'Plugin' },
+            { value: 'user', label: 'User' },
+            { value: 'workspace', label: 'Workspace' },
+          ]}
+        />
+      </div>
 
       {loading && recipes.length === 0 ? (
         <div className="space-y-2" role="status" aria-label="Loading recipes">
@@ -543,7 +519,9 @@ function CoordinationRecipesPaneView() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <CookingPot size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate text-ui-sm font-medium text-foreground">{recipe.name}</span>
-                    <span className="truncate type-identifier text-muted-foreground">{recipe.id}</span>
+                    {recipe.id === recipe.name ? null : (
+                      <span className="truncate type-identifier text-muted-foreground">{recipe.id}</span>
+                    )}
                     <Badge variant={sourceBadgeVariant(recipe.source)} size="sm" className="text-ui-xs">
                       {recipe.source}
                     </Badge>

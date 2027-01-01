@@ -15,6 +15,7 @@ import {
   DialogTitle,
   defineSurface,
   ListFrame,
+  LoadingState,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -173,7 +174,7 @@ function SpawnAgentPanel({
         className="max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading && displayed.length === 0 ? (
-          <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading Agent Catalog…</div>
+          <LoadingState size="list" role="status" label="Loading Agent Catalog…" />
         ) : error !== null ? (
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">

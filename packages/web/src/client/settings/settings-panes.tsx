@@ -416,8 +416,8 @@ function PolicySettingsPaneView() {
           <PolicyLoadFileForm />
         </TabsContent>
       </Tabs>
-      <p className="text-ui-xs text-muted-foreground">
-        Session approval is changed per chat in Session. It is not a global policy default.
+      <p className="type-caption text-muted-foreground">
+        Session approval is changed per chat in Details. It is not a global policy default.
       </p>
     </SettingsPaneTemplate>
   );

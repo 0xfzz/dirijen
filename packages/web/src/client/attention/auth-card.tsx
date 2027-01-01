@@ -94,7 +94,7 @@ function AuthCardView({ request, gates, answer, busy }: KindCardProps) {
   return (
     <AttentionFrame request={request}>
       <SignInLink request={request} />
-      <p className="text-ui-xs text-muted-foreground">
+      <p className="type-caption text-muted-foreground">
         Finish signing in on that page, then approve here so the harness picks the session up.
       </p>
       <OptionList request={request} gates={gates} answer={answer} busy={busy} />

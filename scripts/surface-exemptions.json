@@ -147,7 +147,7 @@
     "components/sheet-menu.tsx#SheetMenu",
     "components/sheet-title-bar.tsx#SheetTitleBar",
     "panels/inspector-disclosure.tsx#InspectorDisclosure",
-    "panels/panel-state-card.tsx#PanelStateCard",
+    "panels/inspector-sub-nav.tsx#InspectorSubNav",
     "thread/controls/control-section.tsx#ControlSection",
     "thread/controls/control-section.tsx#DisabledReason",
     "thread/controls/control-section.tsx#GatedButton",

@@ -58,7 +58,7 @@ function ApprovalRowsView(props: ApprovalSectionProps) {
           onClick={() => choose(mode.id)}
         />
       ))}
-      {gate.available ? null : <p className="text-ui-xs text-muted-foreground">{gate.reason}</p>}
+      {gate.available ? null : <p className="type-caption text-muted-foreground">{gate.reason}</p>}
       <RefusalNotice refusal={refusal} />
     </div>
   );
@@ -89,7 +89,7 @@ function ApprovalSectionView(props: ApprovalSectionProps) {
           onValueChange={choose}
           options={modes.map((mode) => ({ value: mode.id, label: mode.name ?? mode.id }))}
         />
-        {gate.available ? null : <p className="text-ui-xs text-muted-foreground">{gate.reason}</p>}
+        {gate.available ? null : <p className="type-caption text-muted-foreground">{gate.reason}</p>}
         <RefusalNotice refusal={refusal} />
       </InspectorDisclosure>
     </section>

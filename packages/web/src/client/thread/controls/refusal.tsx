@@ -49,7 +49,7 @@ export function RefusalNotice({
 
   return (
     <Alert variant="destructive" className={cn('py-2', className)}>
-      <WarningCircle size={14} aria-hidden="true" />
+      <WarningCircle size={15} aria-hidden="true" />
       <AlertDescription className="space-y-1 text-ui-sm">
         <div className="space-y-1 font-medium text-foreground wrap-anywhere">{refusal.message}</div>
         {refusal.hint === null ? null : (

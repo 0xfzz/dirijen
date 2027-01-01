@@ -64,6 +64,19 @@ interface DetailPanelProps {
 
 type PanelEntry = InspectorPanelPlugin<RightPanelId>;
 
+/**
+ * Brings the selected tab into view by scrolling its tab strip only. `scrollIntoView`
+ * would also scroll every ancestor, which moves the page when the panel mounts inside one.
+ */
+function revealInTabStrip(tab: HTMLElement): void {
+  const strip = tab.closest<HTMLElement>('[role="tablist"]');
+  if (strip === null) return;
+  const item = tab.getBoundingClientRect();
+  const view = strip.getBoundingClientRect();
+  strip.scrollLeft += Math.min(0, item.left - view.left) + Math.max(0, item.right - view.right);
+  strip.scrollTop += Math.min(0, item.top - view.top) + Math.max(0, item.bottom - view.bottom);
+}
+
 function panelBadgeCount(entry: PanelEntry, waitingCount: number, coordinationPendingCount: number): number {
   return entry.badgeCount?.({ waitingCount, coordinationPendingCount }) ?? 0;
 }
@@ -391,7 +404,7 @@ export function DetailPanel({
 
   useEffect(() => {
     void activeTab;
-    activeTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (activeTabRef.current !== null) revealInTabStrip(activeTabRef.current);
   }, [activeTab]);
 
   useEffect(

@@ -29,6 +29,7 @@ import {
   InspectorSection,
   Kbd,
   Label,
+  PanelHeaderBar,
   Slot,
   StatusBadge,
   Tabs,
@@ -193,13 +194,10 @@ function ParticipantDependencyBarView({
 }) {
   if (dependencyPeers.length === 0 && inspectPeers.length === 0) return null;
   return (
-    <div
-      data-ui="coordination-participant-deps"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1.5 text-ui-xs"
-    >
+    <PanelHeaderBar wrap gap="stacked" data-ui="coordination-participant-deps">
       {dependencyPeers.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="text-muted-foreground">Depends on</span>
+          <span className="text-ui-xs text-muted-foreground">Depends on</span>
           {dependencyPeers.map(({ id, peer }) => (
             <Button
               key={id}
@@ -217,13 +215,13 @@ function ParticipantDependencyBarView({
             </Button>
           ))}
           {participant.onDepFailure !== undefined ? (
-            <span className="text-muted-foreground">{`· fails ${participant.onDepFailure}`}</span>
+            <span className="text-ui-xs text-muted-foreground">{`· fails ${participant.onDepFailure}`}</span>
           ) : null}
         </div>
       ) : null}
       {inspectPeers.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="text-muted-foreground">Can inspect</span>
+          <span className="text-ui-xs text-muted-foreground">Can inspect</span>
           {inspectPeers.map(({ id, peer }) => (
             <Button
               key={id}
@@ -239,7 +237,7 @@ function ParticipantDependencyBarView({
           ))}
         </div>
       ) : null}
-    </div>
+    </PanelHeaderBar>
   );
 }
 
@@ -330,7 +328,7 @@ function ParticipantReportSectionView({ participant }: { readonly participant: C
               {participant.reportSource === 'explicit_cli' ? 'Explicit report' : 'Auto-summarized'}
             </Badge>
           </div>
-          <p className="break-words whitespace-pre-wrap text-ui-xs text-foreground/90">
+          <p className="break-words whitespace-pre-wrap type-caption text-foreground/90">
             {participant.report.summary}
           </p>
           {participant.report.artifacts !== undefined && participant.report.artifacts.length > 0 ? (
@@ -368,7 +366,7 @@ function ParticipantReportSectionView({ participant }: { readonly participant: C
   if (participant.error === undefined) return null;
   return (
     <Alert variant="destructive" className="px-2.5 py-2 text-ui-xs">
-      <WarningCircle size={13} aria-hidden="true" />
+      <WarningCircle size={14} aria-hidden="true" />
       <AlertDescription className="text-ui-xs">{participant.error}</AlertDescription>
     </Alert>
   );
@@ -516,7 +514,7 @@ function ParticipantInstructionDockView({
     >
       {sendError !== null ? (
         <Alert variant="destructive" className="px-2.5 py-1.5 text-ui-xs">
-          <WarningCircle size={13} aria-hidden="true" />
+          <WarningCircle size={14} aria-hidden="true" />
           <AlertDescription className="text-ui-xs">{sendError}</AlertDescription>
         </Alert>
       ) : null}
@@ -560,7 +558,7 @@ function ParticipantInstructionDockView({
         </div>
         {expanded ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="m-0 text-ui-xs text-muted-foreground">
+            <p className="m-0 type-caption text-muted-foreground">
               Wakes the agent if idle.{' '}
               {compact ? (
                 ''

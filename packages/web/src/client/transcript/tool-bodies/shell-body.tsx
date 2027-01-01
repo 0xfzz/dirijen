@@ -40,7 +40,7 @@ function Terminal({
   return (
     <div className="min-w-0 overflow-hidden rounded-md border border-border bg-code">
       {command === undefined ? null : (
-        <div className="flex items-start gap-1 pr-1">
+        <div className="flex items-start gap-1 pr-1 coarse:min-h-11">
           <pre
             data-no-swipe="true"
             className="max-h-40 min-w-0 flex-1 overflow-auto p-2.5 type-code whitespace-pre-wrap wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
@@ -48,13 +48,13 @@ function Terminal({
             {cwd !== undefined ? `# cwd: ${cwd}\n` : ''}
             {`$ ${command}`}
           </pre>
-          <CopyButton text={command} label="Copy command" iconOnly className="mt-1 shrink-0" />
+          <CopyButton text={command} label="Copy command" iconOnly className="mt-1 shrink-0 coarse:mt-2" />
         </div>
       )}
       {printed === undefined && !streaming ? null : (
         <div className={cn('flex items-start gap-1 pr-1', command !== undefined && 'border-t border-border')}>
           {printed === undefined ? (
-            <p className="min-w-0 flex-1 p-2.5 text-ui-xs text-muted-foreground">Waiting for output…</p>
+            <p className="min-w-0 flex-1 p-2.5 type-caption text-muted-foreground">Waiting for output…</p>
           ) : (
             <>
               <ToolText

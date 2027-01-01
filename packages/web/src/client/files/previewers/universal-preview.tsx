@@ -4,7 +4,7 @@ import {
   type SessionFilesTextData,
 } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button, LoadingState } from '@dirijen/web-sdk/ui';
+import { Button, EmptyState, LoadingState, PanelHeaderBar } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { ArrowSquareOut, Warning } from '@phosphor-icons/react';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -155,36 +155,34 @@ export function UniversalPreview({
   if (overSizeLimit) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6" data-ui="universal-large-guard">
-        <div className="max-w-md space-y-3 rounded-lg border border-border bg-card p-5 text-center shadow-elev-1">
-          <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-warning-soft text-warning">
-            <Warning size={20} aria-hidden="true" />
-          </div>
-          <div className="space-y-1">
-            <div className="text-ui-sm font-semibold text-foreground">
-              Large file (
-              {file.size !== undefined
-                ? (formatFileSize(file.size, { empty: '—', preciseKb: true }) ?? '—')
-                : 'unknown size'}
-              )
+        <EmptyState
+          icon={<Warning size={20} aria-hidden="true" />}
+          title={`Large file (${
+            file.size !== undefined
+              ? (formatFileSize(file.size, { empty: '—', preciseKb: true }) ?? '—')
+              : 'unknown size'
+          })`}
+          hint={`Previewing files larger than ${formatFileSize(DOCUMENT_PREVIEW_MAX_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline may slow down this tab.`}
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                responsiveTouch
+                onClick={() => setConfirmLarge(true)}
+              >
+                Load preview
+              </Button>
+              <Button asChild size="sm" variant="outline" responsiveTouch>
+                <a href={downloadUrl} download={file.name}>
+                  <ArrowSquareOut size={13} aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+              </Button>
             </div>
-            <p className="text-ui-xs text-muted-foreground">
-              Previewing files larger than{' '}
-              {formatFileSize(DOCUMENT_PREVIEW_MAX_BYTES, { empty: '—', preciseKb: true }) ?? '—'} inline may
-              slow down this tab.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button type="button" size="sm" variant="secondary" onClick={() => setConfirmLarge(true)}>
-              Load preview
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <a href={downloadUrl} download={file.name}>
-                <ArrowSquareOut size={13} aria-hidden="true" />
-                <span>Download</span>
-              </a>
-            </Button>
-          </div>
-        </div>
+          }
+        />
       </div>
     );
   }
@@ -242,10 +240,10 @@ export function UniversalPreview({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-ui="universal-preview">
       {useFallbackZoomBar ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
+        <PanelHeaderBar justify="between">
           <span className="truncate text-ui-xs text-muted-foreground">{file.name}</span>
           <ZoomToolbarControls zoom={fallbackZoom} className="ml-auto" />
-        </div>
+        </PanelHeaderBar>
       ) : null}
 
       <div

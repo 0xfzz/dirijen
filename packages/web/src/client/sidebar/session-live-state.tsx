@@ -1,6 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
-import { StatusBadge } from '@dirijen/web-sdk/ui';
-import { CheckCircle, CircleNotch, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
+import { Spinner, StatusBadge } from '@dirijen/web-sdk/ui';
+import { CheckCircle, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
 import { sessionStateLabel } from './session-title.ts';
 
 export function SessionLiveState({
@@ -30,7 +30,7 @@ export function SessionLiveState({
     const label = sessionStateLabel(state);
     return (
       <span title={label} className="inline-flex shrink-0 items-center text-info">
-        <CircleNotch size={13} className="animate-spin" aria-hidden="true" />
+        <Spinner size={13} />
         <span className="sr-only">{label}</span>
       </span>
     );

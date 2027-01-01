@@ -109,7 +109,7 @@ function ContextMeterView({
         data-context-meter=""
         data-ui="composer-status-trigger"
         className={cn(
-          'h-7 min-h-0 px-1.5 tabular-nums touch-or-compact:h-9',
+          'h-7 min-h-0 px-1.5 tabular-nums touch-or-compact:h-9 coarse:min-w-11',
           'type-control-compact',
           hasReading ? tone : 'text-subtle-foreground hover:text-foreground',
         )}
@@ -140,7 +140,7 @@ function ContextMeterView({
         className="w-80 popover-max-w-sm space-y-2.5 p-3"
       >
         {compacting ? (
-          <p role="status" data-ui="composer-compacting" className="text-ui-xs text-foreground">
+          <p role="status" data-ui="composer-compacting" className="type-caption text-foreground">
             Compacting context — the harness is summarising this conversation.
           </p>
         ) : null}
@@ -185,16 +185,16 @@ function ContextMeterView({
               </span>
             </div>
             {!view.hasPercent && view.tokensLabel === '—' && hasCapacity ? (
-              <p className="text-ui-xs text-muted-foreground">
+              <p className="type-caption text-muted-foreground">
                 No fresh token reading yet — usage is unknown, not zero, until the harness reports again after
                 the next turn.
               </p>
             ) : busy ? (
-              <p className="text-ui-xs text-muted-foreground">Includes an estimate for the live reply.</p>
+              <p className="type-caption text-muted-foreground">Includes an estimate for the live reply.</p>
             ) : null}
           </>
         ) : (
-          <p className="text-ui-xs text-muted-foreground">No context usage reported yet.</p>
+          <p className="type-caption text-muted-foreground">No context usage reported yet.</p>
         )}
         {status === undefined ? null : (
           <div data-ui="composer-status-secondary" className="space-y-2.5 border-t border-border pt-2.5">

@@ -4,6 +4,7 @@
  */
 import type { Icon } from '@phosphor-icons/react';
 import {
+  ArrowBendDownRight,
   GearSix,
   MagnifyingGlass,
   Palette,
@@ -33,6 +34,8 @@ const PRESENTATION: Readonly<Record<string, CommandPresentation>> = {
   'sidebar.focusSearch': { icon: MagnifyingGlass, chord: 'mod+shift+f' },
   'nav.openGallery': { icon: SquaresFour },
   'nav.openPlugins': { icon: PuzzlePiece },
+  // Same glyph as the inbox button that runs it.
+  'attention.jumpNext': { icon: ArrowBendDownRight },
 };
 
 export function commandPresentation(commandId: string): CommandPresentation {

@@ -460,7 +460,7 @@ function StateEntryCard({
           onClick={() => {
             if (updater !== undefined) onOpenAgent?.(updater);
           }}
-          className="h-5 min-h-0 min-w-0 truncate px-1 py-0 type-dense-table text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
+          className="h-6 min-h-0 min-w-0 truncate px-1 py-0 type-dense-table text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
           title={entry.updatedBy}
         >
           {updaterLabel}

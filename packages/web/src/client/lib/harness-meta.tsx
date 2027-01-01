@@ -73,7 +73,7 @@ export function HarnessLabel({
       className={cn('inline-flex shrink-0 items-center gap-1', className)}
     >
       <HarnessGlyph adapterId={adapterId} size={size} />
-      <span>{meta.label}</span>
+      <span className="min-w-0 truncate">{meta.label}</span>
     </span>
   );
 }

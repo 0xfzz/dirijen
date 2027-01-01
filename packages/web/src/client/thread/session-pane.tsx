@@ -231,7 +231,7 @@ function SessionPaneView({
       <TeamBarSlot sessionId={session.id} offline={!status.connected && (!multiPane || isFocused)} />
 
       {thread.error !== null && (thread.messages.length > 0 || thread.loading) ? (
-        <div className="shrink-0 border-b border-destructive/40 px-4 py-2 max-compact:px-3">
+        <div className="shrink-0 border-b border-destructive-border px-4 py-2 max-compact:px-3">
           <Alert
             variant="destructive"
             className="mx-auto max-w-(--chat-content-max-width) items-center gap-2 py-2"
@@ -262,7 +262,7 @@ function SessionPaneView({
             <WarningCircle size={24} className="shrink-0 text-destructive" aria-hidden="true" />
             <div className="space-y-1">
               <h2 className="text-ui-md font-semibold text-foreground">Conversation unavailable</h2>
-              <p className="text-ui-xs text-muted-foreground">{thread.error}</p>
+              <p className="type-caption text-muted-foreground">{thread.error}</p>
             </div>
             <Button
               type="button"

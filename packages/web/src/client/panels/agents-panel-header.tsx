@@ -1,16 +1,9 @@
 import type { Session } from '@dirijen/web-sdk';
-import {
-  defineSurface,
-  Slot,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  useInspectorPresentation,
-} from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
+import { defineSurface, Slot, Tabs, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
 import type { ReactNode } from 'react';
 import { isInternalStateKey } from '../coordination/selectors.ts';
 import type { CoordinationRunHook } from '../coordination/use-coordination-run.ts';
+import { InspectorSubNav } from './inspector-sub-nav.tsx';
 
 export type AgentsTab = 'run' | 'inbox' | 'state' | 'activity';
 
@@ -43,52 +36,44 @@ function AgentsPanelHeaderView({
   menu,
 }: AgentsPanelHeaderProps) {
   const loaded = run.hasLoaded;
-  const { overlay } = useInspectorPresentation();
   const triggerClass = 'min-w-0 flex-auto px-1 text-center @[320px]/inspector:px-2.5';
   return (
-    <header
-      className={cn(
-        'sticky top-0 z-20 shrink-0 border-b border-sidebar-border',
-        overlay ? 'bg-card' : 'bg-sidebar',
-      )}
-    >
-      <div className="flex items-center gap-1 px-2.5 py-2 @[320px]/inspector:px-3">
-        <Tabs
-          value={tab}
-          onValueChange={(value) => onTabChange(value as AgentsTab)}
-          className="flex h-full min-w-0 flex-1 gap-0"
+    <InspectorSubNav>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => onTabChange(value as AgentsTab)}
+        className="flex h-full min-w-0 flex-1 gap-0"
+      >
+        <TabsList
+          variant="solid"
+          size="sm"
+          aria-label="Agents views"
+          data-ui="agents-view-tabs"
+          className="flex w-full min-w-0 flex-1 flex-nowrap items-center"
         >
-          <TabsList
-            variant="solid"
-            size="sm"
-            aria-label="Agents views"
-            data-ui="agents-view-tabs"
-            className="flex w-full min-w-0 flex-1 flex-nowrap items-center"
-          >
-            <TabsTrigger value="run" className={triggerClass}>
-              <span className="truncate">{tabLabel('Run', loaded ? rosterCount : null)}</span>
-            </TabsTrigger>
-            <TabsTrigger value="inbox" className={triggerClass}>
-              <span className="truncate">{tabLabel('Inbox', loaded ? needsYouCount : null)}</span>
-            </TabsTrigger>
-            <TabsTrigger value="state" className={triggerClass}>
-              <span className="truncate">
-                {tabLabel(
-                  'State',
-                  loaded ? run.stateEntries.filter((entry) => !isInternalStateKey(entry.key)).length : null,
-                )}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="activity" className={triggerClass}>
-              <span className="truncate">Activity</span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <div className="flex shrink-0 items-center gap-1">
-          <Slot id="agents.run.header.actions" context={{ session, run }} />
-          {menu}
-        </div>
+          <TabsTrigger value="run" className={triggerClass}>
+            <span className="truncate">{tabLabel('Run', loaded ? rosterCount : null)}</span>
+          </TabsTrigger>
+          <TabsTrigger value="inbox" className={triggerClass}>
+            <span className="truncate">{tabLabel('Inbox', loaded ? needsYouCount : null)}</span>
+          </TabsTrigger>
+          <TabsTrigger value="state" className={triggerClass}>
+            <span className="truncate">
+              {tabLabel(
+                'State',
+                loaded ? run.stateEntries.filter((entry) => !isInternalStateKey(entry.key)).length : null,
+              )}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="activity" className={triggerClass}>
+            <span className="truncate">Activity</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <div className="flex shrink-0 items-center gap-1">
+        <Slot id="agents.run.header.actions" context={{ session, run }} />
+        {menu}
       </div>
-    </header>
+    </InspectorSubNav>
   );
 }

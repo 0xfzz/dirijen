@@ -264,7 +264,7 @@ function SplitDiffTableView({
       ref={containerRef}
       data-no-swipe="true"
       style={gridStyle}
-      className="divide-y divide-border/20 type-code"
+      className="divide-y divide-border-subtle type-code"
     >
       <div className="relative grid grid-cols-[minmax(0,var(--diff-split-ratio,50%))_minmax(0,calc(100%-var(--diff-split-ratio,50%)))] divide-x divide-border-subtle border-b border-border bg-muted/35 type-caption text-muted-foreground select-none">
         <div className="truncate px-2.5 py-1">Original</div>

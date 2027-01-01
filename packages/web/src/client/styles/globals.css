@@ -231,15 +231,15 @@
   /* One name per intent. Tints derive from the solid so `-soft` and `-border`
    * cannot drift apart, or be hand-tuned into subtle mismatch. */
   --info-soft: #e4ecfb;
-  --info-border: color-mix(in oklab, var(--info) 35%, transparent);
+  --info-border: color-mix(in oklab, var(--info) 10%, transparent);
   --positive: #116b33;
   --positive-foreground: #f8f7f4;
   --positive-soft: #e3f0e7;
-  --positive-border: color-mix(in oklab, var(--positive) 35%, transparent);
+  --positive-border: color-mix(in oklab, var(--positive) 10%, transparent);
   --warning-soft: #f2eae0;
-  --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
+  --warning-border: color-mix(in oklab, var(--warning) 10%, transparent);
   --destructive-soft: #f7e7e4;
-  --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
+  --destructive-border: color-mix(in oklab, var(--destructive) 10%, transparent);
   --brand: #2563eb;
   /* Baton accent on the inverted Dirijen brand tile (bright cyan on dark tile). */
   --dirijen-baton: #38bdf8;
@@ -346,7 +346,7 @@
   --info: #60a5fa;
   --info-foreground: #141416;
   --info-soft: #273141;
-  --info-border: color-mix(in oklab, var(--info) 35%, transparent);
+  --info-border: color-mix(in oklab, var(--info) 10%, transparent);
   --subtle-foreground: #9e9ea7;
   --scrim: rgba(0, 0, 0, 0.55);
   --code: #141417;
@@ -378,11 +378,11 @@
   --positive: #34d399;
   --positive-foreground: #191919;
   --positive-soft: #1f3631;
-  --positive-border: color-mix(in oklab, var(--positive) 35%, transparent);
+  --positive-border: color-mix(in oklab, var(--positive) 10%, transparent);
   --warning-soft: #383026;
-  --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
+  --warning-border: color-mix(in oklab, var(--warning) 10%, transparent);
   --destructive-soft: #3c292a;
-  --destructive-border: color-mix(in oklab, var(--destructive) 35%, transparent);
+  --destructive-border: color-mix(in oklab, var(--destructive) 10%, transparent);
   --brand: #60a5fa;
   /* Baton accent on the inverted Dirijen brand tile (deep sky on light tile). */
   --dirijen-baton: #0284c7;
@@ -1231,7 +1231,7 @@ html[data-animations="off"] textarea:-webkit-autofill:focus {
 
   .type-code-inline {
       font-family: var(--ui-font-mono);
-      font-size: 0.88em;
+      font-size: max(0.88em, var(--ui-text-2xs));
       font-weight: 400;
       line-height: var(--ui-leading-code);
   }

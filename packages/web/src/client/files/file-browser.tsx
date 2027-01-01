@@ -21,7 +21,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { useFilesApi } from '../hooks/app-context.tsx';
-import { PanelStateCard } from '../panels/panel-state-card.tsx';
+import { PanelErrorAlert } from '../panels/panel-error-alert.tsx';
 import {
   DirectoryRow,
   FileBrowserOptionsMenu,
@@ -387,16 +387,11 @@ function FileBrowserView({
             />
           ) : listingStatus === 'loading' ? (
             <div className="px-1.5 pt-1.5">
-              <PanelStateCard
-                kind="loading"
-                title="Loading files"
-                description="Reading the working tree for this session."
-              />
+              <LoadingState size="list-tall" role="status" data-ui="panel-state" label="Loading files" />
             </div>
           ) : listingStatus === 'error' ? (
             <div className="px-1.5 pt-1.5" title={error ?? undefined}>
-              <PanelStateCard
-                kind="error"
+              <PanelErrorAlert
                 title="Could not list files"
                 description="Retry to load the file list for this session."
                 onRetry={() => void loadDirectory()}
@@ -405,18 +400,18 @@ function FileBrowserView({
             </div>
           ) : listingStatus === 'empty' && path === '' ? (
             <div className="px-1.5 pt-1.5">
-              <PanelStateCard
-                kind="empty"
+              <EmptyState
+                size="compact"
                 icon={<FolderOpen size={20} aria-hidden="true" />}
                 title="No files in this session"
-                description="Files you open or change in this session appear here."
+                hint="Files you open or change in this session appear here."
               />
             </div>
           ) : listingStatus === 'empty' ? (
             <div className="px-1.5 pt-1.5">
               <EmptyState
-                variant="sheet"
-                icon={<FolderOpen aria-hidden="true" />}
+                size="compact"
+                icon={<FolderOpen size={20} aria-hidden="true" />}
                 title="This folder is empty"
                 action={
                   hidden ? undefined : (

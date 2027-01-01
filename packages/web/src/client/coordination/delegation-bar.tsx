@@ -139,7 +139,7 @@ function DelegationSummary({
               variant={issue.severity === 'blocking' ? 'destructive' : 'warning'}
               className="px-2.5 py-1.5 text-ui-xs"
             >
-              <WarningCircle size={13} aria-hidden="true" />
+              <WarningCircle size={14} aria-hidden="true" />
               <AlertDescription className="flex flex-wrap items-center gap-2 text-ui-xs">
                 <span>{issue.message}</span>
                 {issue.fix === 'ack-frontier' ? (

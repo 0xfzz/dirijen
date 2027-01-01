@@ -14,6 +14,7 @@ import {
   defineSurface,
   EmptyState,
   ListFrame,
+  LoadingState,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -147,7 +148,7 @@ function PastPromptsPanel({
         className="max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/60"
       >
         {loading ? (
-          <div className="px-3 py-4 text-center text-ui-xs text-muted-foreground">Loading…</div>
+          <LoadingState size="list" role="status" label="Loading…" />
         ) : error !== null ? (
           <Alert variant="destructive" className="py-2">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">

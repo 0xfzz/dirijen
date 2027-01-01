@@ -61,7 +61,7 @@ function HarnessRowView({
                 {statusLabel}
               </StatusBadge>
             </div>
-            <p className="text-ui-xs text-muted-foreground">{description}</p>
+            <p className="type-caption text-muted-foreground">{description}</p>
             <div className="flex flex-wrap items-center gap-1 text-ui-xs text-muted-foreground">
               {settingsContent ? (
                 <Button

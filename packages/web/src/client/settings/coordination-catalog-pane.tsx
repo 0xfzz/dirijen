@@ -372,14 +372,14 @@ function CoordinationCatalogPaneView() {
                           {entry.costTier}
                         </Badge>
                       </div>
-                      <p className="text-ui-xs text-muted-foreground">
+                      <p className="type-caption text-muted-foreground">
                         {`${entry.adapterId} · ${entry.model ?? 'fixed'} · ${entry.goodFor}`}
                       </p>
                       {!entry.ready && entry.unavailableReason !== undefined ? (
-                        <p className="text-ui-xs text-destructive">{entry.unavailableReason}</p>
+                        <p className="type-caption text-destructive">{entry.unavailableReason}</p>
                       ) : null}
                       {entry.avoidFor !== undefined ? (
-                        <p className="text-ui-xs text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
+                        <p className="type-caption text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <Button
@@ -470,36 +470,31 @@ function CoordinationCatalogPaneView() {
           <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
             <div className="space-y-1">
               <span className="block text-ui-xs font-medium text-muted-foreground">Harness</span>
-              <Select
-                id="catalog-harness-select"
-                aria-label="Harness"
-                searchable
-                searchPlaceholder="Search harnesses…"
-                aria-invalid={adapterError !== null ? true : undefined}
-                aria-describedby={adapterError === null ? undefined : 'catalog-harness-error'}
-                value={adapterId}
-                onValueChange={(next) => {
-                  setAdapterId(next);
-                  const found = adapters.find((a) => a.adapterId === next);
-                  setModel(found?.models[0]?.id ?? '');
-                }}
-                placeholder={adapters.length === 0 ? 'No harnesses discovered' : 'Select harness'}
-                disabled={adapters.length === 0 || saving}
-              >
-                {adapters.map((a) => (
-                  <SelectItem key={a.adapterId} value={a.adapterId} label={a.adapterName}>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <HarnessGlyph adapterId={a.adapterId} size={14} />
-                      <span className="truncate">{a.adapterName}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </Select>
-              {adapterError === null ? null : (
-                <p id="catalog-harness-error" role="alert" className="text-ui-xs text-destructive">
-                  {adapterError}
-                </p>
-              )}
+              <Field label="Harness" hideLabel htmlFor="catalog-harness-select" error={adapterError}>
+                <Select
+                  id="catalog-harness-select"
+                  aria-label="Harness"
+                  searchable
+                  searchPlaceholder="Search harnesses…"
+                  value={adapterId}
+                  onValueChange={(next) => {
+                    setAdapterId(next);
+                    const found = adapters.find((a) => a.adapterId === next);
+                    setModel(found?.models[0]?.id ?? '');
+                  }}
+                  placeholder={adapters.length === 0 ? 'No harnesses discovered' : 'Select harness'}
+                  disabled={adapters.length === 0 || saving}
+                >
+                  {adapters.map((a) => (
+                    <SelectItem key={a.adapterId} value={a.adapterId} label={a.adapterName}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <HarnessGlyph adapterId={a.adapterId} size={14} />
+                        <span className="truncate">{a.adapterName}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </Select>
+              </Field>
             </div>
 
             <div className="space-y-1">
@@ -550,25 +545,22 @@ function CoordinationCatalogPaneView() {
             <Label htmlFor="catalog-good-for" className="block text-ui-xs font-medium text-muted-foreground">
               What is it good for?
             </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                ref={goodForRef}
-                id="catalog-good-for"
-                type="text"
-                aria-invalid={goodForError !== null ? true : undefined}
-                aria-describedby={goodForError === null ? undefined : 'catalog-good-for-error'}
-                placeholder="e.g. Fast codebase search, docs, and quick fixes"
-                value={goodFor}
-                onChange={(e) => setGoodFor(e.target.value)}
-                disabled={saving}
-                className="h-8 flex-1 text-ui-xs"
-              />
-            </div>
-            {goodForError === null ? null : (
-              <p id="catalog-good-for-error" role="alert" className="text-ui-xs text-destructive">
-                {goodForError}
-              </p>
-            )}
+            <Field label="What is it good for?" hideLabel htmlFor="catalog-good-for" error={goodForError}>
+              <div className="flex items-center gap-2">
+                <Input
+                  ref={goodForRef}
+                  id="catalog-good-for"
+                  type="text"
+                  aria-invalid={goodForError !== null ? true : undefined}
+                  aria-describedby={goodForError === null ? undefined : 'catalog-good-for-error'}
+                  placeholder="e.g. Fast codebase search, docs, and quick fixes"
+                  value={goodFor}
+                  onChange={(e) => setGoodFor(e.target.value)}
+                  disabled={saving}
+                  className="h-8 flex-1 text-ui-xs"
+                />
+              </div>
+            </Field>
           </div>
 
           <div>
