@@ -27,6 +27,26 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - run: bun run verify
+
+  formal:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    env:
+      DIRIJEN_FORMAL_JOBS: '4'
+      DIRIJEN_FORMAL_WORKERS: '1'
+      DIRIJEN_FORMAL_SHARD: ${{ matrix.shard }}/4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
       - run: bun run formal
 
   # Process groups, paths and shells differ per OS. The full gate stays on Linux;

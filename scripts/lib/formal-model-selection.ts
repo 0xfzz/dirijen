@@ -48,3 +48,28 @@ export function selectFormalModels(
   }
   return selected;
 }
+
+export interface FormalShard {
+  /** 1-based shard index. */
+  readonly index: number;
+  readonly total: number;
+}
+
+/** Parse `<index>/<total>` (e.g. `1/4`) for parallel CI sharding. */
+export function parseFormalShard(raw: string): FormalShard {
+  const match = /^(\d+)\/(\d+)$/.exec(raw.trim());
+  if (match === null) {
+    throw new Error(`DIRIJEN_FORMAL_SHARD must be "<index>/<total>" (got ${JSON.stringify(raw)})`);
+  }
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) {
+    throw new Error(`DIRIJEN_FORMAL_SHARD must have 1 <= index <= total (got ${JSON.stringify(raw)})`);
+  }
+  return { index, total };
+}
+
+/** Deterministic round-robin split so heavy sibling models spread evenly across shards. */
+export function shardFormalModels(models: readonly string[], shard: FormalShard): readonly string[] {
+  return models.filter((_, position) => position % shard.total === shard.index - 1);
+}

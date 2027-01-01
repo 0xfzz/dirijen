@@ -33,33 +33,56 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listFormalModels, selectFormalModels } from './lib/formal-model-selection.ts';
+import {
+  listFormalModels,
+  parseFormalShard,
+  selectFormalModels,
+  shardFormalModels,
+} from './lib/formal-model-selection.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TLA_BIN = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tla.cmd' : 'tla');
 
-const resolveConcurrency = (): number => {
-  const raw = process.env['DIRIJEN_FORMAL_JOBS'];
-  if (raw !== undefined && raw.trim() !== '') {
-    const parsed = Number(raw);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      console.error(`formal: DIRIJEN_FORMAL_JOBS must be a positive integer (got ${JSON.stringify(raw)})`);
-      process.exit(1);
-    }
-    return parsed;
+const resolvePositiveIntEnv = (name: string): number | undefined => {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    console.error(`formal: ${name} must be a positive integer (got ${JSON.stringify(raw)})`);
+    process.exit(1);
   }
+  return parsed;
+};
+
+const resolveConcurrency = (): number => {
+  const override = resolvePositiveIntEnv('DIRIJEN_FORMAL_JOBS');
+  if (override !== undefined) return override;
   // Each model's TLC check may use more than one worker, so keep model
   // concurrency deliberately small (2 by default) to avoid oversubscribing
   // cores and memory; callers can raise it with DIRIJEN_FORMAL_JOBS.
   return Math.max(1, Math.min(2, Math.floor(availableParallelism() / 4)));
 };
 
-const models = selectFormalModels(await listFormalModels(ROOT), process.argv.slice(2), ROOT);
-if (models.length === 0) {
+const forcedWorkers = resolvePositiveIntEnv('DIRIJEN_FORMAL_WORKERS');
+const allSelected = selectFormalModels(await listFormalModels(ROOT), process.argv.slice(2), ROOT);
+if (allSelected.length === 0) {
   console.error('formal: no packages/*/formal/*.tla.ts or plugins/*/formal/*.tla.ts models found');
   process.exit(1);
 }
+const rawShard = process.env['DIRIJEN_FORMAL_SHARD'];
+const shard = rawShard !== undefined && rawShard.trim() !== '' ? parseFormalShard(rawShard) : undefined;
+const models = shard === undefined ? allSelected : shardFormalModels(allSelected, shard);
+if (models.length === 0) {
+  console.error(`formal: shard ${shard?.index}/${shard?.total} matched no models`);
+  process.exit(1);
+}
 const concurrency = Math.min(resolveConcurrency(), models.length);
+console.log(
+  `formal: checking ${models.length} model(s)` +
+    (shard !== undefined ? ` (shard ${shard.index}/${shard.total} of ${allSelected.length})` : '') +
+    ` with concurrency=${concurrency}` +
+    (forcedWorkers !== undefined ? `, workers=${forcedWorkers}` : ''),
+);
 
 // TLA-ts 0.0.23's parallel workers intermittently throw an internal TlaError
 // ("A state refers to an object of another kind than it holds there") on
@@ -279,8 +302,13 @@ const checkModel = async (file: string): Promise<void> => {
   if (terminating) return;
   checkedCount += 1;
   const label = relative(ROOT, file);
-  const pinned = SINGLE_WORKER_SUFFIXES.some((suffix) => file.endsWith(suffix));
-  let result = await runTla(file, pinned ? ['-workers', '1'] : []);
+  const pinned = forcedWorkers === 1 || SINGLE_WORKER_SUFFIXES.some((suffix) => file.endsWith(suffix));
+  const workerArgs = pinned
+    ? ['-workers', '1']
+    : forcedWorkers !== undefined
+      ? ['-workers', String(forcedWorkers)]
+      : [];
+  let result = await runTla(file, workerArgs);
   if (terminating) return;
   if (result.launchError !== undefined) {
     console.error(`formal: failed to launch tla: ${result.launchError}`);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import fc from 'fast-check';
-import { selectFormalModels } from './lib/formal-model-selection.ts';
+import { parseFormalShard, selectFormalModels, shardFormalModels } from './lib/formal-model-selection.ts';
 
 const models = [
   '/workspace/packages/a/formal/a.tla.ts',
@@ -48,4 +48,27 @@ test('formal selection is deterministic, rooted, and deduplicated', async () => 
     ),
     { numRuns: 128 },
   );
+});
+
+test('formal sharding partitions all models evenly without overlap', () => {
+  fc.assert(
+    fc.property(
+      fc
+        .array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 60 })
+        .map((items) => [...new Set(items)]),
+      fc.integer({ min: 1, max: 8 }),
+      (items, total) => {
+        const seen: string[] = [];
+        for (let index = 1; index <= total; index += 1) {
+          seen.push(...shardFormalModels(items, parseFormalShard(`${index}/${total}`)));
+        }
+        assert.equal(seen.length, items.length);
+        assert.deepEqual(new Set(seen), new Set(items));
+      },
+    ),
+    { numRuns: 100 },
+  );
+  assert.throws(() => parseFormalShard('0/4'), /1 <= index <= total/);
+  assert.throws(() => parseFormalShard('5/4'), /1 <= index <= total/);
+  assert.throws(() => parseFormalShard('abc'), /<index>\/<total>/);
 });
