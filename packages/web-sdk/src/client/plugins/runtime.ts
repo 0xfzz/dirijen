@@ -8,7 +8,7 @@
  * transport wiring. No factory touches another runtime or module-global state.
  */
 
-import type { StreamItem, UploadedAttachment } from '../../contracts/api.ts';
+import type { StreamItem } from '../../contracts/api.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type { DisplayNodeRenderersInitial } from '../../display/types.ts';
 import {
@@ -40,10 +40,9 @@ import { createPluginCapabilityStore, type PluginCapabilityStore } from './capab
 import { type ChangeExtractorRuntime, createChangeExtractorRuntime } from './change-extractors-core.ts';
 import { type CommandRuntime, createCommandRuntime } from './command-bus-core.ts';
 import {
-  type ComposerArtifactContent,
+  type ComposerAttachmentRuntime,
   createComposerAttachmentRuntime,
-  type DrainPendingComposerArtifactsOptions,
-  type PendingComposerArtifact,
+  type PendingArtifactStore,
 } from './composer-attachments-core.ts';
 import {
   type ComposerDraft,
@@ -53,11 +52,7 @@ import {
 } from './composer-intercept-core.ts';
 import { type ClientExtensionPoints, createClientExtensionPoints } from './extension-points-core.ts';
 import { createHostStore, type HostStoreController, type HostStoreSnapshot } from './host-store-core.ts';
-import {
-  type ComposerAttachmentCapability,
-  createScopeRuntime,
-  type ScopeRuntime,
-} from './scope-tree-core.ts';
+import { createScopeRuntime, type ScopeRuntime } from './scope-tree-core.ts';
 import { createSessionExtensionRuntime, type SessionExtensionRuntime } from './session-ext-core.ts';
 import { createPluginSettingsStore, type PluginSettingsStore } from './storage-core.ts';
 import { createThemeRuntime, type StyleLayerPort, type ThemeRuntime } from './theme-registry-core.ts';
@@ -90,21 +85,8 @@ export interface ClientTransportPorts {
   dispose(): void;
 }
 
-export interface ComposerRuntime {
-  enqueue(input: Omit<PendingComposerArtifact, 'id' | 'createdAt'>, now?: number): string;
+export interface ComposerRuntime extends Omit<ComposerAttachmentRuntime, 'subscribe' | 'dispose'> {
   subscribeArtifacts(listener: () => void): () => void;
-  take(now?: number): PendingComposerArtifact[];
-  discard(id: string): boolean;
-  count(now?: number): number;
-  clear(): void;
-  attach(
-    capability: ComposerAttachmentCapability,
-    input: ComposerArtifactContent,
-  ): Promise<UploadedAttachment>;
-  drain(
-    capability: ComposerAttachmentCapability,
-    options?: DrainPendingComposerArtifactsOptions,
-  ): Promise<void>;
   registerInterceptor(registration: ComposerInterceptorRegistration): () => void;
   getInterceptors(): readonly ComposerInterceptorRegistration[];
   runInterceptors(initial: ComposerDraft, submit: (draft: ComposerDraft) => Promise<void>): Promise<boolean>;
@@ -116,6 +98,7 @@ export interface ComposerRuntime {
 
 export interface CreateClientRuntimeOptions {
   readonly storage?: KeyValueStorage;
+  readonly artifactStore?: PendingArtifactStore | undefined;
   readonly client?: WireClient;
   readonly events?: RuntimeEventsHub;
   readonly displayAdapter?: DisplayAdapter;
@@ -204,15 +187,25 @@ export function createClientRuntime(options: CreateClientRuntimeOptions = {}): C
   });
   const motion = createMotionRuntime();
 
-  const attachments = createComposerAttachmentRuntime({ clock });
+  const attachments = createComposerAttachmentRuntime({
+    clock,
+    ...(options.artifactStore !== undefined ? { store: options.artifactStore } : {}),
+  });
   const intercept = createComposerInterceptRuntime(points.composerInterceptor);
   const composer: ComposerRuntime = {
     enqueue: attachments.enqueue,
     subscribeArtifacts: attachments.subscribe,
+    snapshot: attachments.snapshot,
+    peek: attachments.peek,
     take: attachments.take,
     discard: attachments.discard,
+    clearTarget: attachments.clearTarget,
     count: attachments.count,
     clear: attachments.clear,
+    registerDescriptorResolver: attachments.registerDescriptorResolver,
+    hydrate: attachments.hydrate,
+    setArtifactStore: attachments.setArtifactStore,
+    attachOne: attachments.attachOne,
     attach: attachments.attach,
     drain: attachments.drain,
     registerInterceptor: intercept.register,

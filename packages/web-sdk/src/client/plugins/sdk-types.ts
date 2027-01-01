@@ -29,6 +29,10 @@ import type { EventStream, OpenSseStreamOptions } from '../runtime/http-transpor
 import type { ActionContributionSpec } from './actions.ts';
 import type { PluginChangeExtractor } from './change-extractors.ts';
 import type { CommandDefinition, CommandInterceptor, KeybindingRegistration } from './command-bus.ts';
+import type {
+  ComposerArtifactDescriptor,
+  ComposerArtifactDescriptorResolver,
+} from './composer-attachments-core.ts';
 import type { ComposerPromptMode, ComposerSubmitInterceptor } from './composer-intercept.ts';
 import type { OverlayPageSpec } from './extension-points.ts';
 import type { HostStore } from './host-store.ts';
@@ -73,11 +77,21 @@ export interface ComposerArtifactAttachInput {
   readonly blob: Blob;
   readonly fileName: string;
   readonly mediaType?: string | undefined;
+  /** Optional explicit destination session id; omitted queues in the Pending bar. */
+  readonly targetSessionId?: string | undefined;
+  /** Short human-readable label displayed in the Pending bar. */
+  readonly label?: string | undefined;
+  /** Secondary context shown in the Pending bar (e.g. URL or device name). */
+  readonly detail?: string | undefined;
+  /** Serializable descriptor used to rebuild references after a full page reload. */
+  readonly descriptor?: ComposerArtifactDescriptor | undefined;
   /** Render context from the host-returned attachment (including workspacePath). */
   readonly buildContext?: ((uploaded: UploadedAttachment) => string) | undefined;
   /** Build a structured mention reference (annotation, etc.) from the attachment. */
   readonly buildReference?: ((uploaded: UploadedAttachment) => PromptReference) | undefined;
   readonly scope?: ScopeSnapshot | undefined;
+  /** When true, always enqueue for the target session / Pending bar even if a composer is mounted. */
+  readonly queueOnly?: boolean | undefined;
 }
 
 export type ComposerArtifactAttachResult =
@@ -225,9 +239,11 @@ export interface ClientPluginSdk {
     /**
      * Upload an artifact to the active composer's session, render its context
      * from the returned attachment, and attach both. When no composer is mounted
-     * (full-page plugin routes), queue it for the next composer mount.
+     * (full-page plugin routes), queue it for the chosen target or Pending bar.
      */
     attachArtifact: (input: ComposerArtifactAttachInput) => Promise<ComposerArtifactAttachResult>;
+    /** Register a descriptor resolver so persisted artifacts hydrate cleanly after reload. */
+    registerArtifactResolver?: (kind: string, resolver: ComposerArtifactDescriptorResolver) => () => void;
   };
   readonly thread: {
     addEventFolder: <TState = unknown>(

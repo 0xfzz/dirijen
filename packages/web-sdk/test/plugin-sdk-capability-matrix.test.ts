@@ -81,6 +81,9 @@ const exerciseFeature = async (
     await sdk.composer.attachArtifact({ blob: new Blob(['x']), fileName: 'x.txt' });
     return (sdk.diagnostics?.denials().length ?? 0) === 0;
   }
+  if (feature === 'composer.registerArtifactResolver') {
+    return accepted(sdk.composer.registerArtifactResolver?.(`${tag}:kind`, () => null));
+  }
   if (feature === 'thread.addEventFolder') {
     return accepted(sdk.thread.addEventFolder({ id: `${tag}:folder`, reduce: (state) => state }));
   }

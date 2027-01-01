@@ -23,6 +23,7 @@ export const SDK_FEATURE_CAPABILITIES = {
   'composer.interceptSubmit': ['composer:providers'],
   'composer.loadPrompt': ['composer:providers'],
   'composer.attachArtifact': ['composer:providers'],
+  'composer.registerArtifactResolver': ['composer:providers'],
   'thread.addEventFolder': ['display:translate'],
   'sessions.extendFilter': ['ui:slots'],
   'sessions.extendSort': ['ui:slots'],

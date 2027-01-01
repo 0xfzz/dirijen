@@ -106,6 +106,7 @@ const EXPERIMENTAL_SURFACE_IDS = [
   'composer.modelChip',
   'composer.modelPicker',
   'composer.pastPrompts',
+  'composer.pendingArtifacts',
   'composer.pluginMentionFields',
   'composer.prompt',
   'composer.recipeMentionFields',

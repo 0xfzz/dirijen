@@ -15,6 +15,37 @@ import {
 
 export type ComposerApi = ClientPluginSdk['composer'];
 
+function enqueueArtifactFromInput(
+  runtime: SdkFactoryContext['runtime'],
+  input: Parameters<ComposerApi['attachArtifact']>[0],
+): string {
+  const optional = {
+    ...(input.mediaType !== undefined ? { mediaType: input.mediaType } : {}),
+    ...(input.targetSessionId !== undefined ? { targetSessionId: input.targetSessionId } : {}),
+    ...(input.label !== undefined ? { label: input.label } : {}),
+    ...(input.detail !== undefined ? { detail: input.detail } : {}),
+    ...(input.descriptor !== undefined ? { descriptor: input.descriptor } : {}),
+    ...(input.buildContext !== undefined ? { buildContext: input.buildContext } : {}),
+    ...(input.buildReference !== undefined ? { buildReference: input.buildReference } : {}),
+  };
+  return runtime.composer.enqueue({ blob: input.blob, fileName: input.fileName, ...optional });
+}
+
+function resolveArtifactCapability(
+  runtime: SdkFactoryContext['runtime'],
+  input: Parameters<ComposerApi['attachArtifact']>[0],
+) {
+  if (input.queueOnly === true) return undefined;
+  const active = runtime.scopes.active();
+  return (
+    runtime.scopes.resolve(ComposerAttachmentCapabilityToken, input.scope) ??
+    runtime.scopes.resolve(ComposerAttachmentCapabilityToken, {
+      surface: 'composer',
+      ...(active.sessionId !== undefined ? { sessionId: active.sessionId } : {}),
+    })
+  );
+}
+
 /** Composer interception, prompt loading, and artifact attachment namespace factory. */
 export function createComposerApi(ctx: SdkFactoryContext): ComposerApi {
   const { runtime, pluginId, gate, track } = ctx;
@@ -68,25 +99,16 @@ export function createComposerApi(ctx: SdkFactoryContext): ComposerApi {
       if (!gate.requireFeature('composer.attachArtifact')) {
         throw new Error("Plugin lacks the 'composer:providers' capability required to attach artifacts.");
       }
-      const active = runtime.scopes.active();
-      const capability =
-        runtime.scopes.resolve(ComposerAttachmentCapabilityToken, input.scope) ??
-        runtime.scopes.resolve(ComposerAttachmentCapabilityToken, {
-          surface: 'composer',
-          ...(active.sessionId !== undefined ? { sessionId: active.sessionId } : {}),
-        });
+      const capability = resolveArtifactCapability(runtime, input);
       if (capability === undefined) {
-        const queuedId = runtime.composer.enqueue({
-          blob: input.blob,
-          fileName: input.fileName,
-          ...(input.mediaType !== undefined ? { mediaType: input.mediaType } : {}),
-          ...(input.buildContext !== undefined ? { buildContext: input.buildContext } : {}),
-          ...(input.buildReference !== undefined ? { buildReference: input.buildReference } : {}),
-        });
-        return { status: 'queued', queuedId };
+        return { status: 'queued', queuedId: enqueueArtifactFromInput(runtime, input) };
       }
       const uploaded = await attachComposerArtifact(capability, input);
       return { status: 'attached', uploaded };
+    },
+    registerArtifactResolver: (kind, resolver) => {
+      if (!gate.requireFeature('composer.registerArtifactResolver')) return gate.withheld;
+      return track(runtime.composer.registerDescriptorResolver(kind, resolver));
     },
   };
 }

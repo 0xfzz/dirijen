@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClient } from '../src/client/index.ts';
 import {
+  createComposerAttachmentRuntime,
   drainPendingComposerArtifacts,
   enqueueComposerArtifact,
+  PENDING_COMPOSER_ARTIFACT_PERSISTED_TTL_MS,
   PENDING_COMPOSER_ARTIFACT_TTL_MS,
+  type PendingArtifactStore,
+  type PersistedComposerArtifactRecord,
   pendingComposerArtifactCount,
   takePendingComposerArtifacts,
 } from '../src/client/plugins/composer-attachments.ts';
@@ -301,4 +305,203 @@ test('drainPendingComposerArtifacts runs queued artifacts in FIFO order and roll
   } finally {
     getDefaultClientRuntime().composer.clear();
   }
+});
+
+function createMemoryArtifactStore(): PendingArtifactStore & {
+  readonly records: Map<string, PersistedComposerArtifactRecord>;
+} {
+  const records = new Map<string, PersistedComposerArtifactRecord>();
+  return {
+    records,
+    async loadAll() {
+      return [...records.values()];
+    },
+    async put(record) {
+      records.set(record.id, record);
+    },
+    async remove(id) {
+      records.delete(id);
+    },
+    async clear() {
+      records.clear();
+    },
+  };
+}
+
+function makeCap(
+  sessionId: string,
+  overrides: Partial<ComposerAttachmentCapability> = {},
+): { readonly cap: ComposerAttachmentCapability; readonly calls: string[] } {
+  const calls: string[] = [];
+  const cap: ComposerAttachmentCapability = {
+    sessionId,
+    async uploadAttachment(input) {
+      calls.push(`upload:${sessionId}:${input.name}`);
+      return { ...uploaded, id: `att_${input.name}`, name: input.name };
+    },
+    addUploadedAttachment(item) {
+      calls.push(`add:${item.id}`);
+      return true;
+    },
+    addPromptReference(ref) {
+      calls.push(`ref:${ref.kind}:${ref.name}`);
+      return true;
+    },
+    appendContext(text) {
+      calls.push(`append:${text}`);
+      return true;
+    },
+    async removeUploadedAttachment(id) {
+      calls.push(`remove:${id}`);
+    },
+    ...overrides,
+  };
+  return { cap, calls };
+}
+
+test('targetOnly drain attaches only matching session items and keeps others intact', async () => {
+  const rt = createComposerAttachmentRuntime({ clock: () => 1_000 });
+  const aId = rt.enqueue({
+    blob: new Blob(['a']),
+    fileName: 'a.png',
+    targetSessionId: 'ses_a',
+    label: 'For A',
+  });
+  const bId = rt.enqueue({
+    blob: new Blob(['b']),
+    fileName: 'b.png',
+    targetSessionId: 'ses_b',
+    label: 'For B',
+  });
+  const orphanId = rt.enqueue({
+    blob: new Blob(['o']),
+    fileName: 'orphan.png',
+    label: 'Saved for later',
+  });
+
+  const { cap, calls } = makeCap('ses_a');
+  await rt.drain(cap, { now: 1_000, targetOnly: true, keepOnError: true });
+
+  assert.deepEqual(calls, ['upload:ses_a:a.png', 'add:att_a.png']);
+  const remaining = rt.peek(1_000).map((item) => item.id);
+  assert.deepEqual(remaining, [bId, orphanId]);
+  assert.equal(remaining.includes(aId), false);
+});
+
+test('attachOne and targetOnly drain keep failed artifacts in the queue', async () => {
+  const rt = createComposerAttachmentRuntime({ clock: () => 2_000 });
+  let shouldFail = true;
+  const id = rt.enqueue({
+    blob: new Blob(['x']),
+    fileName: 'retry.png',
+    targetSessionId: 'ses_1',
+    label: 'Retry me',
+  });
+  const { cap } = makeCap('ses_1', {
+    async uploadAttachment(input) {
+      if (shouldFail) throw new Error('network down');
+      return { ...uploaded, id: `att_${input.name}`, name: input.name };
+    },
+  });
+  const drainErrors: unknown[] = [];
+  await rt.drain(cap, {
+    now: 2_000,
+    targetOnly: true,
+    keepOnError: true,
+    onError: (err) => drainErrors.push(err),
+  });
+  assert.equal(drainErrors.length, 1);
+  assert.equal(rt.count(2_000), 1);
+
+  shouldFail = false;
+  const result = await rt.attachOne(id, cap, { now: 2_000 });
+  assert.equal(result?.id, 'att_retry.png');
+  assert.equal(rt.count(2_000), 0);
+});
+
+test('clearTarget removes dead session targets and surfaces items as orphaned', () => {
+  const rt = createComposerAttachmentRuntime({ clock: () => 3_000 });
+  let ticks = 0;
+  const unsub = rt.subscribe(() => {
+    ticks += 1;
+  });
+  const id = rt.enqueue({
+    blob: new Blob(['x']),
+    fileName: 'dead.png',
+    targetSessionId: 'ses_deleted',
+    label: 'Dead session shot',
+  });
+  assert.equal(rt.clearTarget(id), true);
+  assert.equal(rt.clearTarget(id), false);
+  assert.equal(rt.peek(3_000)[0]?.targetSessionId, undefined);
+  assert.ok(ticks >= 2);
+  unsub();
+});
+
+test('persisted artifacts survive runtime recreation via PendingArtifactStore and descriptor resolver', async () => {
+  const store = createMemoryArtifactStore();
+  let now = 10_000;
+  const firstRuntime = createComposerAttachmentRuntime({ clock: () => now, store });
+  const id = firstRuntime.enqueue(
+    {
+      blob: new Blob(['png-bytes'], { type: 'image/png' }),
+      fileName: 'shot.png',
+      mediaType: 'image/png',
+      targetSessionId: 'ses_reload',
+      label: 'Browser annotation (1 pin)',
+      detail: 'example.com',
+      descriptor: {
+        kind: 'test-annotation',
+        data: { label: 'Homepage', note: 'Fix header' },
+      },
+    },
+    now,
+  );
+  // Wait a microtask for store.put to settle.
+  await Promise.resolve();
+  assert.equal(store.records.size, 1);
+
+  // Also add an already-expired record to confirm hydrate prunes it.
+  await store.put({
+    id: 'expired-id',
+    createdAt: 0,
+    blob: new Blob(['old']),
+    fileName: 'old.png',
+    descriptor: { kind: 'test-annotation', data: {} },
+  });
+
+  now = PENDING_COMPOSER_ARTIFACT_PERSISTED_TTL_MS + 1;
+  const reloadedRuntime = createComposerAttachmentRuntime({ clock: () => now, store });
+  await reloadedRuntime.hydrate(now);
+  assert.equal(reloadedRuntime.count(now), 1);
+  assert.equal(reloadedRuntime.peek(now)[0]?.id, id);
+  assert.equal(store.records.has('expired-id'), false);
+
+  const { cap, calls } = makeCap('ses_reload');
+  // Without resolver, attachOne fails and keeps item safe in queue and store.
+  await assert.rejects(() => reloadedRuntime.attachOne(id, cap, { now }), /not ready yet/i);
+  assert.equal(reloadedRuntime.count(now), 1);
+  assert.equal(store.records.has(id), true);
+
+  reloadedRuntime.registerDescriptorResolver('test-annotation', (descriptor, item) => ({
+    id: `ref_${item.id}`,
+    kind: 'annotation',
+    name: String(descriptor.data['label'] ?? 'Shot'),
+    detail: String(descriptor.data['note'] ?? ''),
+    token: '@annotation:Homepage',
+    path: item.workspacePath ?? '.ansambel/attachments/shot.png',
+    serialized: '<dirijen_annotation />',
+  }));
+  const res = await reloadedRuntime.attachOne(id, cap, { now });
+  assert.equal(res?.id, 'att_shot.png');
+  assert.deepEqual(calls, [
+    'upload:ses_reload:shot.png',
+    'remove:att_shot.png',
+    'upload:ses_reload:shot.png',
+    'add:att_shot.png',
+    'ref:annotation:Homepage',
+  ]);
+  assert.equal(reloadedRuntime.count(now), 0);
+  await Promise.resolve();
+  assert.equal(store.records.has(id), false);
 });

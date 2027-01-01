@@ -54,6 +54,10 @@ export {
   WireError,
   withDeadline,
 } from './http-transport.ts';
+export {
+  createIndexedDbArtifactStore,
+  DEFAULT_ARTIFACT_STORE_DB_NAME,
+} from './indexed-db-artifact-store.ts';
 export * from './ports.ts';
 export * from './responsive.ts';
 export * from './shell-layout.ts';
