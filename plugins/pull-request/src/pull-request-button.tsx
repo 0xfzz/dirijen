@@ -96,14 +96,15 @@ export function PullRequestButton({
         type="button"
         variant="ghost"
         size="xs"
+        responsiveTouch
         data-ui="pull-request-open"
         aria-label="Pull request"
         title="Open a pull request or see its checks"
         onClick={() => setOpen(true)}
-        className="gap-1 text-muted-foreground hover:text-foreground"
+        className="shrink-0 gap-1 px-1.5 text-muted-foreground hover:text-foreground @[420px]/inspector:px-2"
       >
-        <GitPullRequest size={13} aria-hidden="true" />
-        <span className="hidden compact:inline">Pull request</span>
+        <GitPullRequest size={14} aria-hidden="true" />
+        <span className="hidden @[420px]/inspector:inline">Pull request</span>
       </Button>
       {open ? <PullRequestDialog call={call} sessionId={sessionId} onClose={() => setOpen(false)} /> : null}
     </>

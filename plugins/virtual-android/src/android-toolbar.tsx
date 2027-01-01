@@ -1,3 +1,4 @@
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Button,
   DropdownMenu,
@@ -6,25 +7,16 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Select,
+  SelectItem,
   WorkbenchToolbar,
 } from '@dirijen/web-sdk/ui';
-import {
-  ArrowClockwise,
-  ArrowSquareOut,
-  ArrowsClockwise,
-  Camera,
-  DotsThree,
-  Play,
-  SpinnerGap,
-  Stop,
-} from '@phosphor-icons/react';
+import { AndroidLogo, ArrowsClockwise, Camera, DotsThree, Play, Stop } from '@phosphor-icons/react';
 import type { AndroidDevicesResponse } from './shared.ts';
 
 export interface AndroidToolbarProps {
-  readonly variant: 'page' | 'panel';
   readonly devices: AndroidDevicesResponse | null;
   readonly selectedSerial: string;
-  readonly activeSerial: string | null;
+  readonly deviceReady: boolean;
   readonly running: boolean;
   readonly busy: boolean;
   readonly annotationBusy: boolean;
@@ -32,16 +24,56 @@ export interface AndroidToolbarProps {
   readonly onStart: () => void;
   readonly onRefresh: () => void;
   readonly onAnnotate: () => void;
-  readonly onReconnect: () => void;
   readonly onStop: () => void;
-  readonly onOpenFullPage?: (() => void) | undefined;
 }
 
-export function AndroidToolbar({
-  variant,
+interface DeviceSelectProps {
+  readonly devices: AndroidDevicesResponse | null;
+  readonly selectedSerial: string;
+  readonly busy: boolean;
+  readonly onSelectSerial: (serial: string) => void;
+  readonly wrapperClassName: string;
+}
+
+/** Device picker shared by the page and the panel; it lists every adb device, ready or not. */
+function DeviceSelect({
   devices,
   selectedSerial,
-  activeSerial,
+  busy,
+  onSelectSerial,
+  wrapperClassName,
+}: DeviceSelectProps) {
+  const list = devices?.devices ?? [];
+  const compact = useCompactViewport();
+  const nameOf = (device: (typeof list)[number]): string => {
+    const name = device.model ?? device.serial;
+    if (!compact) return `${name} · ${device.serial} · ${device.state}`;
+    return device.state === 'device' ? name : `${name} · ${device.state}`;
+  };
+  return (
+    <Select
+      aria-label="Android device"
+      value={list.some((device) => device.serial === selectedSerial) ? selectedSerial : ''}
+      onValueChange={onSelectSerial}
+      placeholder={list.length === 0 ? 'No devices detected' : 'Select a device'}
+      disabled={busy || list.length === 0}
+      wrapperClassName={wrapperClassName}
+      className="h-8"
+    >
+      {list.map((device) => (
+        <SelectItem key={device.serial} value={device.serial} label={nameOf(device)}>
+          {nameOf(device)}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+/** Page toolbar: device picker and lifecycle on the left, annotate and stop on the right. */
+export function AndroidToolbar({
+  devices,
+  selectedSerial,
+  deviceReady,
   running,
   busy,
   annotationBusy,
@@ -49,147 +81,138 @@ export function AndroidToolbar({
   onStart,
   onRefresh,
   onAnnotate,
-  onReconnect,
   onStop,
-  onOpenFullPage,
 }: AndroidToolbarProps) {
-  const selectedDevice = devices?.devices.find((device) => device.serial === selectedSerial);
-  const ready = selectedDevice?.state === 'device';
-  const startLabel = !running
-    ? 'Start mirror'
-    : activeSerial === selectedSerial
-      ? 'Restart mirror'
-      : 'Switch device';
-
-  const primary = (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <div className="min-w-48 flex-1">
-        <Select
-          value={selectedSerial}
-          onValueChange={onSelectSerial}
-          aria-label="Android device"
-          options={
-            devices?.devices.length
-              ? devices.devices.map((device) => ({
-                  value: device.serial,
-                  label: `${device.model ?? device.serial} · ${device.serial} (${device.state})`,
-                }))
-              : [{ value: '', label: 'No devices detected' }]
-          }
-        />
-      </div>
-      <Button type="button" size="xs" disabled={busy || selectedSerial === '' || !ready} onClick={onStart}>
-        {busy ? (
-          <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
-        ) : (
-          <Play size={13} aria-hidden="true" />
-        )}
-        {startLabel}
-      </Button>
-    </div>
-  );
-
-  const directActions = (
-    <div className="hidden items-center gap-1 @min-[640px]/workbench:flex">
-      <IconButton
-        label="Refresh Android devices"
-        variant="ghost"
-        size="icon-sm"
-        disabled={busy}
-        onClick={onRefresh}
-      >
-        <ArrowsClockwise size={15} aria-hidden="true" />
-      </IconButton>
-      {running ? (
-        <>
+  return (
+    <WorkbenchToolbar
+      ariaLabel="Android controls"
+      className="border-b border-border-subtle bg-background px-4 py-2"
+      primary={
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <AndroidLogo size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+          <DeviceSelect
+            devices={devices}
+            selectedSerial={selectedSerial}
+            busy={busy}
+            onSelectSerial={onSelectSerial}
+            wrapperClassName="min-w-0 flex-1 @min-[480px]/workbench:w-80 @min-[480px]/workbench:flex-none"
+          />
+          <Button
+            type="button"
+            size="sm"
+            aria-label="Start mirror"
+            disabled={running || busy || !deviceReady}
+            onClick={onStart}
+          >
+            <Play size={13} aria-hidden="true" />
+            <span className="hidden @min-[480px]/workbench:inline">Start mirror</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
-            size="xs"
-            disabled={busy || annotationBusy}
-            onClick={onAnnotate}
+            size="sm"
+            aria-label="Refresh devices"
+            disabled={busy}
+            onClick={onRefresh}
           >
-            {annotationBusy ? (
-              <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Camera size={13} aria-hidden="true" />
-            )}
-            Annotate
+            <ArrowsClockwise size={13} aria-hidden="true" />
+            <span className="hidden @min-[640px]/workbench:inline">Refresh devices</span>
           </Button>
-          <Button type="button" variant="outline" size="xs" disabled={busy} onClick={onReconnect}>
-            <ArrowClockwise size={13} aria-hidden="true" />
-            Reconnect
-          </Button>
-        </>
-      ) : null}
-      {onOpenFullPage !== undefined ? (
-        <IconButton label="Open full page" variant="ghost" size="icon-sm" onClick={onOpenFullPage}>
-          <ArrowSquareOut size={15} aria-hidden="true" />
-        </IconButton>
-      ) : null}
-    </div>
-  );
-
-  const overflowActions = (
-    <div className="@min-[640px]/workbench:hidden">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+        </div>
+      }
+      actions={
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="More Android actions"
-            title="More Android actions"
+            variant="outline"
+            size="sm"
+            aria-label="Annotate"
+            disabled={!running || busy || annotationBusy}
+            onClick={onAnnotate}
           >
-            <DotsThree size={16} aria-hidden="true" />
+            <Camera size={13} aria-hidden="true" />
+            <span className="hidden @min-[640px]/workbench:inline">Annotate</span>
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuItem disabled={busy} onSelect={onRefresh}>
-            <ArrowsClockwise size={14} aria-hidden="true" />
-            Refresh devices
-          </DropdownMenuItem>
-          {running ? (
-            <>
-              <DropdownMenuItem disabled={busy || annotationBusy} onSelect={onAnnotate}>
-                <Camera size={14} aria-hidden="true" />
-                Annotate screenshot
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={busy} onSelect={onReconnect}>
-                <ArrowClockwise size={14} aria-hidden="true" />
-                Reconnect mirror
-              </DropdownMenuItem>
-            </>
-          ) : null}
-          {onOpenFullPage !== undefined ? (
-            <DropdownMenuItem onSelect={onOpenFullPage}>
-              <ArrowSquareOut size={14} aria-hidden="true" />
-              Open full page
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-
-  const actions = (
-    <>
-      {directActions}
-      {overflowActions}
-      {running ? (
-        <IconButton label="Stop mirror" variant="ghost" size="icon-sm" disabled={busy} onClick={onStop}>
-          <Stop size={15} aria-hidden="true" />
-        </IconButton>
-      ) : null}
-    </>
-  );
-
-  return (
-    <WorkbenchToolbar
-      ariaLabel="Android mirror controls"
-      className={variant === 'panel' ? 'bg-sidebar/95' : undefined}
-      primary={primary}
-      actions={actions}
+          <Button
+            type="button"
+            size="sm"
+            aria-label="Stop mirror"
+            disabled={!running || busy}
+            onClick={onStop}
+          >
+            <Stop size={13} aria-hidden="true" />
+            <span className="hidden @min-[640px]/workbench:inline">Stop mirror</span>
+          </Button>
+        </div>
+      }
     />
+  );
+}
+
+/** What the phone panel needs beyond the device picker, since it drops the status row. */
+export interface AndroidPanelActions {
+  readonly running: boolean;
+  readonly annotationBusy: boolean;
+  readonly onAnnotate: () => void;
+  readonly onStop: () => void;
+}
+
+/** Panel toolbar: a compact device picker; on phones every other action sits behind ⋯. */
+export function AndroidPanelToolbar({
+  devices,
+  selectedSerial,
+  busy,
+  onSelectSerial,
+  onRefresh,
+  running,
+  annotationBusy,
+  onAnnotate,
+  onStop,
+}: Pick<AndroidToolbarProps, 'devices' | 'selectedSerial' | 'busy' | 'onSelectSerial' | 'onRefresh'> &
+  AndroidPanelActions) {
+  const compact = useCompactViewport();
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2">
+      <DeviceSelect
+        devices={devices}
+        selectedSerial={selectedSerial}
+        busy={busy}
+        onSelectSerial={onSelectSerial}
+        wrapperClassName="min-w-0 flex-1"
+      />
+      {compact ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton label="More device actions" variant="outline" size="icon-touch">
+              <DotsThree size={16} aria-hidden="true" />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={busy} onSelect={onRefresh}>
+              <ArrowsClockwise size={14} aria-hidden="true" />
+              Refresh devices
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!running || busy || annotationBusy} onSelect={onAnnotate}>
+              <Camera size={14} aria-hidden="true" />
+              Annotate screenshot
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!running || busy} onSelect={onStop}>
+              <Stop size={14} aria-hidden="true" />
+              Stop mirror
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <IconButton
+          label="Refresh devices"
+          variant="outline"
+          size="icon-sm"
+          disabled={busy}
+          onClick={onRefresh}
+        >
+          <ArrowsClockwise size={14} aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
   );
 }

@@ -1,23 +1,39 @@
 import { openOverlayPage } from '@dirijen/web-sdk/client';
 import {
+  Badge,
   Button,
-  IconButton,
-  Input,
+  ChoiceChipGroup,
+  EmptyState,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   SearchInput,
   Select,
   SelectItem,
-  Skeleton,
   StandalonePageTemplate,
   WorkbenchAlert,
   WorkbenchToolbar,
 } from '@dirijen/web-sdk/ui';
-import { Archive, ArrowSquareOut, ArrowsClockwise, Kanban, Plus } from '@phosphor-icons/react';
-import { type CSSProperties, type RefObject, useCallback, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  Archive,
+  ArrowSquareOut,
+  ArrowsClockwise,
+  FunnelSimple,
+  Kanban,
+  MagnifyingGlass,
+  Plus,
+} from '@phosphor-icons/react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 import { resolveDefaultColumnId } from './domain.ts';
-import { KanbanCardPreview } from './kanban-card.tsx';
 import { KanbanColumn } from './kanban-column.tsx';
 import { ColumnDialog, DeleteColumnDialog, TaskDialog } from './kanban-dialogs.tsx';
+import {
+  BoardSkeleton,
+  DragOverlay,
+  MobileColumnTabs,
+  PanelLoadError,
+  RestoreBanner,
+} from './kanban-view-parts.tsx';
 import { ProjectControls } from './project-controls.tsx';
 import {
   DEFAULT_KANBAN_COLUMNS,
@@ -61,7 +77,7 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
   const isPage = variant === 'page';
   const boardScrollRef = useRef<HTMLDivElement>(null);
 
-  const [panelDraft, setPanelDraft] = useState('');
+  const [mobileColumnId, setMobileColumnId] = useState('all');
   const [taskDialog, setTaskDialog] = useState<TaskDialogState>({
     open: false,
     mode: 'create',
@@ -107,12 +123,6 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
     },
     [state.createTask],
   );
-  const handlePanelQuickAdd = useCallback(async (): Promise<void> => {
-    const trimmed = panelDraft.trim();
-    if (trimmed === '' || state.busy) return;
-    const ok = await handleQuickCreate(fallbackColumnId, trimmed);
-    if (ok) setPanelDraft('');
-  }, [fallbackColumnId, handleQuickCreate, panelDraft, state.busy]);
   const handleToggleArchive = useCallback(
     (task: KanbanTask): void => {
       void state.updateTask(
@@ -132,7 +142,29 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
         onRestore={() => void state.restoreColumns()}
       />
     ) : null;
-  const alertRegion = <WorkbenchAlert message={state.error} />;
+  const alertRegion = (
+    <WorkbenchAlert
+      message={state.error}
+      action={
+        state.error !== null && state.error !== '' ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={state.busy}
+            onClick={() => void state.refreshBoard()}
+          >
+            Retry
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+  // Panel-only: a failed first load replaces the whole body with a retry card.
+  const panelLoadError =
+    !isPage && !state.loading && state.error !== null && state.error !== '' && state.view.totalTasks === 0;
+  // The panel toolbar only appears beside a populated board; loading, error and empty cards stand alone like the FigCraft states.
+  const showPanelToolbar = !isPage && !state.loading && !panelLoadError && state.view.totalTasks > 0;
   const dialogs = (
     <KanbanDialogsHost
       state={state}
@@ -148,6 +180,8 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
     <BoardBody
       state={state}
       isListMode={!isPage}
+      mobileColumnId={mobileColumnId}
+      onSelectMobileColumn={setMobileColumnId}
       boardScrollRef={boardScrollRef}
       dnd={dnd}
       onQuickCreate={handleQuickCreate}
@@ -165,18 +199,24 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
       <div
         data-slot={PLUGIN_ID}
         data-variant="panel"
-        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
+        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent text-foreground"
       >
-        <PanelHeader
-          state={state}
-          panelDraft={panelDraft}
-          onPanelDraftChange={setPanelDraft}
-          onQuickAdd={handlePanelQuickAdd}
-          onOpenFullPage={onOpenFullPage}
-        />
+        {showPanelToolbar ? (
+          <PanelToolbar onAddTask={() => openCreateTask()} onOpenFullPage={onOpenFullPage} />
+        ) : null}
         {restoreBanner}
-        {alertRegion}
-        {boardBody}
+        {panelLoadError ? (
+          <PanelLoadError
+            message={state.error ?? ''}
+            busy={state.busy}
+            onRetry={() => void state.refreshBoard()}
+          />
+        ) : (
+          <>
+            {alertRegion}
+            {boardBody}
+          </>
+        )}
         <DragOverlay dnd={dnd} compact />
         {dialogs}
       </div>
@@ -187,13 +227,13 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
     <StandalonePageTemplate
       layout="workbench"
       slot={PLUGIN_ID}
-      title="Kanban"
-      description={pageDescription(state)}
-      icon={<Kanban size={18} aria-hidden="true" />}
+      title="Kanban Workbench"
+      backLabel="Back to workspace"
+      meta={<ProjectTaskBadge state={state} />}
       onBack={onBack}
       mainId="kanban-main"
-      toolbar={<PageToolbar state={state} />}
-      actions={<PageActions state={state} onOpenCreate={openCreateTask} />}
+      toolbar={<PageToolbar state={state} onOpenCreate={openCreateTask} />}
+      actions={<PageStatus busy={state.busy} />}
     >
       {restoreBanner}
       {alertRegion}
@@ -204,186 +244,195 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
   );
 }
 
-function pageDescription(state: KanbanBoardController): string {
-  const prefix = `${state.project.name} (${state.project.key})`;
-  const description = state.project.description?.trim() ?? '';
-  return description !== ''
-    ? `${prefix} — ${description}`
-    : `${prefix} — Shared across all sessions with you and agents`;
+function ProjectTaskBadge({ state }: { readonly state: KanbanBoardController }) {
+  return (
+    <Badge variant="success-subtle" size="sm" className="tabular-nums">
+      {`${state.project.name} · ${state.view.totalTasks} tasks`}
+    </Badge>
+  );
 }
 
-function PageToolbar({ state }: { readonly state: KanbanBoardController }) {
-  const activeAssigneeFilter = state.assigneeFilter === '' ? 'all' : state.assigneeFilter;
+function PageStatus({ busy }: { readonly busy: boolean }) {
+  return (
+    <span className="type-caption text-muted-foreground">
+      {busy ? 'Saving…' : 'Synced'} · Scrollable columns
+    </span>
+  );
+}
+
+type TaskChipId = 'all' | 'assigned' | 'high';
+
+function activeTaskChip(state: KanbanBoardController): TaskChipId {
+  if (state.priorityFilter === 'high') return 'high';
+  if (state.assigneeFilter === 'human') return 'assigned';
+  return 'all';
+}
+
+/** The three header chips cover the common filters; the Filter popover keeps the full set. */
+function applyTaskChip(state: KanbanBoardController, id: string): void {
+  if (id === 'assigned') {
+    state.setPriorityFilter('all');
+    state.setAssigneeFilter('human');
+  } else if (id === 'high') {
+    state.setPriorityFilter('high');
+    state.setAssigneeFilter('');
+  } else {
+    state.setPriorityFilter('all');
+    state.setAssigneeFilter('');
+  }
+}
+
+function PageToolbar({
+  state,
+  onOpenCreate,
+}: {
+  readonly state: KanbanBoardController;
+  readonly onOpenCreate: (columnId?: string) => void;
+}) {
   return (
     <WorkbenchToolbar
       ariaLabel="Kanban board filters"
-      className="border-b border-border-subtle bg-background/80 px-4 py-2"
+      className="border-b border-border-subtle bg-background px-4 py-2"
       primary={
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <ProjectControls state={state} variant="page" />
-          <SearchInput
-            value={state.query}
-            onValueChange={state.setQuery}
-            placeholder="Filter tasks…"
-            wrapperClassName="w-full max-w-xs"
-            size="xs"
+          <Badge variant="secondary" size="sm" className="tabular-nums">
+            {`${state.view.totalTasks} tasks`}
+          </Badge>
+          <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
+          <ChoiceChipGroup
+            aria-label="Task filters"
+            items={[
+              { id: 'all', label: 'All' },
+              { id: 'assigned', label: 'Assigned to me' },
+              { id: 'high', label: 'High priority' },
+            ]}
+            selectedId={activeTaskChip(state)}
+            onSelect={(id) => applyTaskChip(state, id)}
+            density="compact"
+            tone="neutral"
+            className="w-auto flex-nowrap"
           />
-          <Select
-            value={state.priorityFilter}
-            onValueChange={(value) => setPriority(state.setPriorityFilter, value)}
-            placeholder="Priority"
-            wrapperClassName="w-32 shrink-0"
-            className="h-7"
+        </div>
+      }
+      actions={
+        <div className="flex shrink-0 items-center gap-2">
+          <FilterPopover state={state} />
+          <Button type="button" size="sm" disabled={state.busy} onClick={() => onOpenCreate()}>
+            <Plus size={13} aria-hidden="true" />
+            New card
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+/** Full filter set and board tools, tucked behind the design's Filter button. */
+function FilterPopover({ state }: { readonly state: KanbanBoardController }) {
+  const activeAssigneeFilter = state.assigneeFilter === '' ? 'all' : state.assigneeFilter;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm">
+          <FunnelSimple size={13} aria-hidden="true" />
+          Filter
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-72 flex-col gap-2.5 p-3">
+        <SearchInput
+          value={state.query}
+          onValueChange={state.setQuery}
+          placeholder="Filter tasks…"
+          wrapperClassName="w-full"
+          size="xs"
+        />
+        <Select
+          value={state.priorityFilter}
+          onValueChange={(value) => setPriority(state.setPriorityFilter, value)}
+          placeholder="Priority"
+          wrapperClassName="w-full"
+          className="h-7"
+        >
+          <SelectItem value="all">All priorities</SelectItem>
+          {KANBAN_PRIORITIES.map((priority) => (
+            <SelectItem key={priority} value={priority}>
+              {PRIORITY_LABELS[priority]}
+            </SelectItem>
+          ))}
+        </Select>
+        <Select
+          value={activeAssigneeFilter}
+          onValueChange={(value) => state.setAssigneeFilter(value === 'all' ? '' : value)}
+          placeholder="Assignee"
+          wrapperClassName="w-full"
+          className="h-7"
+        >
+          <SelectItem value="all">Anyone</SelectItem>
+          <SelectItem value="agent">Agent</SelectItem>
+          <SelectItem value="human">Human</SelectItem>
+        </Select>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-2.5">
+          {state.view.archivedTasks > 0 || state.showArchived ? (
+            <Button
+              type="button"
+              variant={state.showArchived ? 'secondary' : 'ghost'}
+              size="xs"
+              onClick={() => state.setShowArchived((prev) => !prev)}
+            >
+              <Archive size={13} aria-hidden="true" />
+              Archived ({state.view.archivedTasks})
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={state.busy}
+            onClick={() => void state.refreshBoard()}
           >
-            <SelectItem value="all">All priorities</SelectItem>
-            {KANBAN_PRIORITIES.map((priority) => (
-              <SelectItem key={priority} value={priority}>
-                {PRIORITY_LABELS[priority]}
-              </SelectItem>
-            ))}
-          </Select>
-          <Select
-            value={activeAssigneeFilter}
-            onValueChange={(value) => state.setAssigneeFilter(value === 'all' ? '' : value)}
-            placeholder="Assignee"
-            wrapperClassName="w-28 shrink-0"
-            className="h-7"
-          >
-            <SelectItem value="all">Anyone</SelectItem>
-            <SelectItem value="agent">Agent</SelectItem>
-            <SelectItem value="human">Human</SelectItem>
-          </Select>
+            <ArrowsClockwise size={13} aria-hidden="true" />
+            Refresh
+          </Button>
           {state.hasFilters ? (
             <Button type="button" variant="ghost" size="xs" onClick={state.clearFilters}>
               Clear filters
             </Button>
           ) : null}
         </div>
-      }
-      actions={
-        <span className="type-caption tabular-nums text-muted-foreground">
-          {state.hasFilters
-            ? `${state.view.tasks.length} of ${state.view.totalTasks} tasks`
-            : `${state.view.totalTasks} active`}
-        </span>
-      }
-    />
+      </PopoverContent>
+    </Popover>
   );
 }
 
-interface PanelHeaderProps {
-  readonly state: KanbanBoardController;
-  readonly panelDraft: string;
-  readonly onPanelDraftChange: (value: string) => void;
-  readonly onQuickAdd: () => Promise<void>;
-  readonly onOpenFullPage?: (() => void) | undefined;
-}
-
-function PanelHeader({
-  state,
-  panelDraft,
-  onPanelDraftChange,
-  onQuickAdd,
+function PanelToolbar({
+  onAddTask,
   onOpenFullPage,
-}: PanelHeaderProps) {
-  const fallbackColumnId = resolveDefaultColumnId(state.board, state.settings.defaultColumnId);
-  const columnTitle = state.board.columns.find((col) => col.id === fallbackColumnId)?.title ?? 'board';
+}: {
+  readonly onAddTask: () => void;
+  readonly onOpenFullPage?: (() => void) | undefined;
+}) {
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b border-border-subtle bg-sidebar px-3 py-2.5">
-      <div className="flex items-center gap-1.5">
-        <ProjectControls state={state} variant="panel" />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <SearchInput
-          value={state.query}
-          onValueChange={state.setQuery}
-          placeholder="Search tasks…"
-          wrapperClassName="min-w-0 flex-1"
-          size="xs"
-        />
-        <IconButton
-          variant="ghost"
-          size="icon-xs"
-          label="Refresh board"
-          disabled={state.busy}
-          onClick={() => void state.refreshBoard()}
-        >
-          <ArrowsClockwise size={14} aria-hidden="true" />
-        </IconButton>
-        {onOpenFullPage !== undefined ? (
-          <IconButton variant="ghost" size="icon-xs" label="Open full Kanban board" onClick={onOpenFullPage}>
-            <ArrowSquareOut size={14} aria-hidden="true" />
-          </IconButton>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <Input
-          size="sm"
-          className="min-w-0 flex-1"
-          value={panelDraft}
-          disabled={state.busy}
-          placeholder={`Add to ${columnTitle}… (Enter)`}
-          onChange={(event) => onPanelDraftChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void onQuickAdd();
-            }
-          }}
-        />
-        <IconButton
-          variant="outline"
-          size="icon-sm"
-          label="Add task"
-          disabled={state.busy || panelDraft.trim() === ''}
-          onClick={() => void onQuickAdd()}
-        >
-          <Plus size={14} aria-hidden="true" />
-        </IconButton>
-      </div>
-    </div>
-  );
-}
-
-interface PageActionsProps {
-  readonly state: KanbanBoardController;
-  readonly onOpenCreate: (columnId?: string) => void;
-}
-
-function PageActions({ state, onOpenCreate }: PageActionsProps) {
-  return (
-    <>
-      {state.view.archivedTasks > 0 || state.showArchived ? (
-        <Button
-          type="button"
-          variant={state.showArchived ? 'secondary' : 'ghost'}
-          size="xs"
-          onClick={() => state.setShowArchived((prev) => !prev)}
-        >
-          <Archive size={13} aria-hidden="true" />
-          Archived ({state.view.archivedTasks})
+    <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-1">
+      <Button type="button" size="xs" responsiveTouch onClick={onAddTask}>
+        <Plus size={13} aria-hidden="true" />
+        Add task
+      </Button>
+      {onOpenFullPage !== undefined ? (
+        <Button type="button" variant="outline" size="xs" responsiveTouch onClick={onOpenFullPage}>
+          Open full board
+          <ArrowSquareOut size={13} aria-hidden="true" />
         </Button>
       ) : null}
-      <IconButton
-        variant="ghost"
-        size="icon-xs"
-        label="Refresh board"
-        disabled={state.busy}
-        onClick={() => void state.refreshBoard()}
-      >
-        <ArrowsClockwise size={14} aria-hidden="true" />
-      </IconButton>
-      <Button type="button" size="xs" disabled={state.busy} onClick={() => onOpenCreate()}>
-        <Plus size={13} aria-hidden="true" />
-        New task
-      </Button>
-    </>
+    </div>
   );
 }
 
 interface BoardBodyProps {
   readonly state: KanbanBoardController;
   readonly isListMode: boolean;
+  readonly mobileColumnId: string;
+  readonly onSelectMobileColumn: (columnId: string) => void;
   readonly boardScrollRef: RefObject<HTMLDivElement | null>;
   readonly dnd: KanbanDnd;
   readonly onQuickCreate: (columnId: string, title: string) => Promise<boolean>;
@@ -396,116 +445,116 @@ interface BoardBodyProps {
 }
 
 function BoardBody(props: BoardBodyProps) {
-  const { state, isListMode, boardScrollRef, dnd, ...handlers } = props;
+  const { state, isListMode, mobileColumnId, onSelectMobileColumn, boardScrollRef, dnd, ...handlers } = props;
   if (state.loading) return <BoardSkeleton isListMode={isListMode} />;
+  // The panel's empty state is the FigCraft sheet card on its own, without any lanes behind it.
+  if (isListMode && state.view.totalTasks === 0 && !state.hasFilters) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        <EmptyState
+          variant="sheet"
+          size="compact"
+          iconTile={false}
+          className="py-5"
+          icon={<Kanban size={20} aria-hidden="true" />}
+          title="No tasks yet"
+          hint="Tasks appear here when a plan creates them."
+        />
+      </div>
+    );
+  }
+  const populatedColumns = state.view.columns.filter((col) => col.taskCount > 0);
+  const activeMobileCol = isListMode
+    ? mobileColumnId === 'all'
+      ? 'all'
+      : (populatedColumns.find((col) => col.id === mobileColumnId)?.id ?? 'all')
+    : 'all';
+  const visibleColumns = isListMode
+    ? activeMobileCol === 'all'
+      ? populatedColumns
+      : populatedColumns.filter((col) => col.id === activeMobileCol)
+    : state.view.columns;
+  const hideSingleColumnHeader = isListMode && activeMobileCol !== 'all' && populatedColumns.length > 1;
+  if (state.hasFilters && state.view.tasks.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+        <EmptyState
+          size={isListMode ? 'compact' : 'default'}
+          icon={<MagnifyingGlass size={20} aria-hidden="true" />}
+          title="No tasks match your filters"
+          hint="Try a different search or clear your active filters."
+          action={
+            <Button type="button" variant="outline" size="xs" onClick={state.clearFilters}>
+              Clear filters
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
   return (
-    <div
-      ref={boardScrollRef}
-      className={
-        isListMode
-          ? 'kanban-lane-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3'
-          : 'kanban-board-scroll flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden p-4'
-      }
-    >
-      {state.view.columns.map((column) => {
-        const isTargetCol = dnd.dropTarget?.columnId === column.id;
-        return (
-          <KanbanColumn
-            key={column.id}
-            column={column}
-            allColumns={state.view.columns}
-            tasks={state.view.tasks.filter((task) => task.columnId === column.id)}
-            compact={isListMode}
-            listMode={isListMode}
-            dropActive={isTargetCol}
-            dropInsertIndex={isTargetCol ? (dnd.dropTarget?.index ?? null) : null}
-            draggingTaskId={dnd.draggingTaskId}
-            disabled={state.busy}
-            canDelete={state.view.columns.length > 1}
-            onPointerDownCard={dnd.startDrag}
-            shouldSuppressClick={dnd.shouldSuppressClick}
-            onQuickCreate={handlers.onQuickCreate}
-            onOpenFullCreate={handlers.onOpenCreate}
-            onEditTask={handlers.onEditTask}
-            onMoveTask={(taskId, colId) => void state.moveTask(taskId, colId)}
-            onToggleArchiveTask={handlers.onToggleArchive}
-            onDeleteTask={(taskId) => void state.deleteTask(taskId)}
-            onEditColumn={handlers.onEditColumn}
-            onDeleteColumn={handlers.onDeleteColumn}
-          />
-        );
-      })}
-      {!isListMode ? (
-        <div className="kanban-add-column-lane shrink-0 pt-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={state.busy}
-            onClick={handlers.onAddColumn}
-            className="w-full justify-start text-muted-foreground hover:text-foreground"
-          >
-            <Plus size={14} aria-hidden="true" />
-            Add column
-          </Button>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {isListMode ? (
+        <MobileColumnTabs
+          columns={state.view.columns}
+          totalTasks={state.view.totalTasks}
+          selectedId={activeMobileCol}
+          onSelect={onSelectMobileColumn}
+        />
       ) : null}
-    </div>
-  );
-}
-
-function BoardSkeleton({ isListMode }: { readonly isListMode: boolean }) {
-  return (
-    <div
-      className={
-        isListMode
-          ? 'flex min-h-0 flex-1 flex-col gap-2.5 p-3'
-          : 'flex min-h-0 flex-1 gap-3 overflow-hidden p-3'
-      }
-    >
-      <Skeleton className={isListMode ? 'h-20 w-full rounded-xl' : 'h-72 w-64 shrink-0 rounded-xl'} />
-      <Skeleton className={isListMode ? 'h-20 w-full rounded-xl' : 'h-56 w-64 shrink-0 rounded-xl'} />
-      <Skeleton className={isListMode ? 'h-20 w-full rounded-xl' : 'h-64 w-64 shrink-0 rounded-xl'} />
-    </div>
-  );
-}
-
-function DragOverlay({ dnd, compact }: { readonly dnd: KanbanDnd; readonly compact: boolean }) {
-  if (dnd.activeDrag === null || typeof document === 'undefined') return null;
-  return createPortal(
-    <div
-      className="kanban-drag-overlay"
-      style={
-        {
-          '--kanban-drag-w': `${Math.round(dnd.activeDrag.width)}px`,
-          '--kanban-drag-x': `${Math.round(dnd.activeDrag.x)}px`,
-          '--kanban-drag-y': `${Math.round(dnd.activeDrag.y)}px`,
-        } as CSSProperties
-      }
-    >
-      <KanbanCardPreview task={dnd.activeDrag.task} compact={compact} />
-    </div>,
-    document.body,
-  );
-}
-
-function RestoreBanner({
-  count,
-  busy,
-  onRestore,
-}: {
-  readonly count: number;
-  readonly busy: boolean;
-  readonly onRestore: () => void;
-}) {
-  return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-3 py-1.5">
-      <span className="type-caption text-muted-foreground">
-        {count === 1 ? '1 default column is missing.' : `${count} default columns are missing.`}
-      </span>
-      <Button type="button" variant="outline" size="xs" disabled={busy} onClick={onRestore}>
-        Restore columns
-      </Button>
+      <div
+        ref={boardScrollRef}
+        className={
+          isListMode
+            ? 'kanban-lane-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-1 pb-3'
+            : 'kanban-board-scroll flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-surface-subtle p-4'
+        }
+      >
+        {visibleColumns.map((column) => {
+          const isTargetCol = dnd.dropTarget?.columnId === column.id;
+          return (
+            <KanbanColumn
+              key={column.id}
+              column={column}
+              allColumns={state.view.columns}
+              tasks={state.view.tasks.filter((task) => task.columnId === column.id)}
+              compact={isListMode}
+              listMode={isListMode}
+              hideHeader={hideSingleColumnHeader}
+              dropActive={isTargetCol}
+              dropInsertIndex={isTargetCol ? (dnd.dropTarget?.index ?? null) : null}
+              draggingTaskId={dnd.draggingTaskId}
+              disabled={state.busy}
+              canDelete={state.view.columns.length > 1}
+              onPointerDownCard={dnd.startDrag}
+              shouldSuppressClick={dnd.shouldSuppressClick}
+              onQuickCreate={handlers.onQuickCreate}
+              onOpenFullCreate={handlers.onOpenCreate}
+              onEditTask={handlers.onEditTask}
+              onMoveTask={(taskId, colId) => void state.moveTask(taskId, colId)}
+              onToggleArchiveTask={handlers.onToggleArchive}
+              onDeleteTask={(taskId) => void state.deleteTask(taskId)}
+              onEditColumn={handlers.onEditColumn}
+              onDeleteColumn={handlers.onDeleteColumn}
+            />
+          );
+        })}
+        {!isListMode ? (
+          <div className="kanban-add-column-lane shrink-0 pt-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={state.busy}
+              onClick={handlers.onAddColumn}
+              className="w-full justify-start text-muted-foreground hover:text-foreground"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Add column
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

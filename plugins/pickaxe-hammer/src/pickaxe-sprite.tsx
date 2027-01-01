@@ -1,3 +1,4 @@
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ENCHANTED_DIAMOND_PICKAXE_GIF_DATA_URI } from './enchanted-pickaxe-data.ts';
 import type { SwingPhase } from './use-pickaxe-swing.ts';
 
@@ -21,7 +22,10 @@ export function PickaxeSprite({
       data-slot="pickaxe-arm"
       data-phase={phase}
       data-compact={compact ? 'true' : undefined}
-      className={`pickaxe-arm h-(--pickaxe-size) w-(--pickaxe-size) ${running ? 'opacity-100' : 'opacity-0'}`}
+      className={cn(
+        'pickaxe-arm h-(--pickaxe-size) w-(--pickaxe-size)',
+        running ? 'opacity-100' : 'opacity-0',
+      )}
       style={{ '--pickaxe-size': `${size}px` } as React.CSSProperties}
     >
       <img

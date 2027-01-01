@@ -33,7 +33,7 @@ export interface AquariumSettings {
  * and the canonical default snapshot used by restoration.
  */
 export const AQUARIUM_SETTINGS_SPEC = {
-  enabled: { type: 'boolean', default: true },
+  enabled: { type: 'boolean', default: false },
   fishCount: { type: 'number', default: 7, minimum: 0, maximum: 18, integer: true },
   crabCount: { type: 'number', default: 3, minimum: 0, maximum: 6, integer: true },
   jellyfishCount: { type: 'number', default: 3, minimum: 0, maximum: 8, integer: true },

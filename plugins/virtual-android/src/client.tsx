@@ -10,12 +10,12 @@ export function activate(sdk: ClientPluginSdk): () => void {
     page: {
       id: PLUGIN_ID,
       path: PAGE_PATH,
-      title: 'Virtual Android',
+      title: 'Android Workbench',
       render: ({ onBack }) => <AndroidView variant="page" onBack={onBack} />,
     },
     panel: {
       id: `${PLUGIN_ID}:panel`,
-      title: 'Android',
+      title: 'Phone',
       description: 'Mirror and control an authorized Android device from this host through adb + scrcpy.',
       wide: true,
       order: 91,

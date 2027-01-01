@@ -16,9 +16,16 @@
     min-width: 17.5rem;
     transition:
       background-color 140ms ease,
-      outline-color 140ms ease;
-    outline: 1.5px solid transparent;
-    outline-offset: -1.5px;
+      box-shadow 140ms ease;
+    /* The base layer paints a 50% ring outline on every element, so the drop cue uses a shadow instead. */
+    outline: none;
+  }
+
+  /* Board columns share the row like the FigCraft workbench; they keep a floor so narrow widths scroll. */
+  .kanban-board-scroll .kanban-lane[data-list="false"] {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 30rem;
   }
 
   .kanban-lane[data-compact="true"] {
@@ -32,7 +39,7 @@
   }
 
   .kanban-lane[data-drop-active="true"] {
-    outline-color: var(--color-ring);
+    box-shadow: inset 0 0 0 1.5px var(--color-ring);
     background-color: color-mix(in srgb, var(--color-ring) 7%, var(--color-surface-subtle));
   }
 

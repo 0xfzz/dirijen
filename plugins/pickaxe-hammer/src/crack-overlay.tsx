@@ -1,3 +1,5 @@
+import { cn } from '@dirijen/web-sdk/ui/utils';
+
 interface CrackBranch {
   readonly minStage: number;
   readonly width: number;
@@ -96,9 +98,10 @@ export function CrackOverlay({
       data-slot="crack-overlay"
       data-crack-stage={stage}
       data-compact={compact ? 'true' : undefined}
-      className={`pointer-events-none absolute inset-0 overflow-hidden transition-all duration-500 ease-out ${
-        mending ? 'scale-[1.01] opacity-0' : 'opacity-100'
-      }`}
+      className={cn(
+        'pointer-events-none absolute inset-0 overflow-hidden transition-all duration-500 ease-out',
+        mending ? 'scale-[1.01] opacity-0' : 'opacity-100',
+      )}
     >
       <div
         key={strikeId > 0 ? `jolt-${strikeId}` : 'idle'}

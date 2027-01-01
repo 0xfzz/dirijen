@@ -166,7 +166,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
               size="xs"
               onClick={(event) => applyPrompt(item, event)}
               className={cn(
-                'h-6 shrink-0 gap-1 rounded-md px-2 text-ui-xs font-normal text-muted-foreground shadow-none touch-or-compact:h-8',
+                'h-6 shrink-0 gap-1 rounded-md px-2 text-ui-xs font-normal text-muted-foreground shadow-none touch-or-compact:h-9 coarse:h-11',
                 'hover:bg-background/80 hover:text-foreground',
               )}
             >
@@ -196,7 +196,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             aria-label="Configure quick prompts"
             onClick={() => setManageOpen(true)}
             className={cn(
-              'h-6 shrink-0 rounded-md text-muted-foreground/70 touch-or-compact:h-8 hover:bg-background/80 hover:text-foreground',
+              'h-6 shrink-0 rounded-md text-muted-foreground/70 touch-or-compact:h-9 coarse:h-11 hover:bg-background/80 hover:text-foreground',
               visibleItems.length === 0 ? 'gap-1 px-2' : 'w-6 px-0 touch-or-compact:w-8',
             )}
           >

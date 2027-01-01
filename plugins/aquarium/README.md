@@ -1,6 +1,6 @@
 # Composer Aquarium (`aquarium`)
 
-A lightweight Dirijen Web plugin that adds a miniature interactive aquarium to the `composer.backdrop` slot behind the active chat composer.
+A lightweight Dirijen Web plugin that adds a miniature interactive aquarium to the `composer.backdrop` slot behind the active chat composer. It is off by default; turn on **Enable composer aquarium** in its plugin settings.
 
 ## Features
 

@@ -1,16 +1,17 @@
 import { usePluginApi } from '@dirijen/plugin-annotation';
 import { errorMessage } from '@dirijen/web-sdk';
 import { openOverlayPage } from '@dirijen/web-sdk/client';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { usePluginStorage } from '@dirijen/web-sdk/client/plugins/react';
 import {
   Button,
+  IconButton,
   StandalonePageTemplate,
   StatusBadge,
   useToast,
   WorkbenchAlert,
-  WorkbenchMetaBar,
 } from '@dirijen/web-sdk/ui';
-import { AndroidLogo } from '@phosphor-icons/react';
+import { Camera, Play, Stop } from '@phosphor-icons/react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -22,9 +23,11 @@ import {
 } from 'react';
 import { useAndroidAnnotation } from './android-annotation.ts';
 import { AndroidDeviceNav } from './android-device-nav.tsx';
-import { AndroidStage } from './android-stage.tsx';
+import { AndroidPanelState, type AndroidPanelStateKind } from './android-panel-state.tsx';
+import { type AndroidLogLine, AndroidSideColumn } from './android-side-column.tsx';
+import { AndroidStage, type AndroidStageKind } from './android-stage.tsx';
 import { useAndroidStreamMirror } from './android-stream-mirror.ts';
-import { AndroidToolbar } from './android-toolbar.tsx';
+import { AndroidPanelToolbar, AndroidToolbar } from './android-toolbar.tsx';
 import { type AndroidStreamMetadata, HANDLED_KEYS, mapCanvasPoint } from './android-view-helpers.ts';
 import { AndroidAnnotationEditor } from './annotation/editor.tsx';
 import { encodeAndroidInput } from './input-specs.ts';
@@ -41,6 +44,7 @@ import {
 
 const STATUS_POLL_MS = ANDROID_CLIENT_TIMING.statusPollMs;
 const MOVE_THROTTLE_MS = ANDROID_CLIENT_TIMING.moveThrottleMs;
+const MAX_LOG_LINES = 200;
 
 /** SPA navigation to the plugin's overlay page through the host router. */
 export function openVirtualAndroidPage(): void {
@@ -54,7 +58,8 @@ export interface AndroidViewProps {
   readonly onOpenFullPage?: (() => void) | undefined;
 }
 
-export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: AndroidViewProps) {
+export function AndroidView({ variant, active = true, onBack }: AndroidViewProps) {
+  const compact = useCompactViewport();
   const toast = useToast();
   const { apiBase, apiCall, openStream } = usePluginApi(PLUGIN_ID);
   const [storedSerial, setStoredSerial] = usePluginStorage<string>('last-serial', {
@@ -70,6 +75,9 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   const [error, setError] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamMetadata, setStreamMetadata] = useState<AndroidStreamMetadata | null>(null);
+  // The side column's log is this session's own record of actions, not a device log stream.
+  const [logs, setLogs] = useState<readonly AndroidLogLine[]>([]);
+  const logSeqRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastMoveAtRef = useRef(0);
   const pointerActiveRef = useRef(false);
@@ -86,6 +94,21 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
   } = useAndroidAnnotation({ statusState: status?.state, busy });
   const annotationOpen = annotation !== null;
 
+  const appendLog = useCallback((message: string): void => {
+    const stamp = new Date().toLocaleTimeString([], { hour12: false });
+    logSeqRef.current += 1;
+    const line: AndroidLogLine = { id: logSeqRef.current, text: `[${stamp}] ${message}` };
+    setLogs((prev) => [...prev.slice(-(MAX_LOG_LINES - 1)), line]);
+  }, []);
+
+  const handleStreamError = useCallback(
+    (message: string | null): void => {
+      setStreamError(message);
+      if (message !== null) appendLog(`stream error: ${message}`);
+    },
+    [appendLog],
+  );
+
   const loadDevices = useCallback(async (): Promise<void> => {
     try {
       const next = await apiCall<AndroidDevicesResponse>('GET', `${apiBase}/devices`);
@@ -96,9 +119,11 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
         return ready?.serial ?? next.devices[0]?.serial ?? '';
       });
     } catch (loadError) {
-      setError(`Could not list Android devices: ${errorMessage(loadError)}`);
+      const message = errorMessage(loadError);
+      setError(`Could not list Android devices: ${message}`);
+      appendLog(`device list failed: ${message}`);
     }
-  }, [apiBase, apiCall]);
+  }, [apiBase, apiCall, appendLog]);
 
   useEffect(() => {
     if (!active) return;
@@ -140,7 +165,7 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     openStream,
     canvasRef,
     onMetadata: setStreamMetadata,
-    onError: setStreamError,
+    onError: handleStreamError,
   });
 
   const sendInput = useCallback(
@@ -191,16 +216,18 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
         const next = await apiCall<AndroidStatus>('POST', `${apiBase}/start`, { serial: trimmed });
         setStatus(next);
         setSelectedSerial(trimmed);
+        appendLog(`mirror started on ${trimmed}`);
         void setStoredSerial(trimmed).catch(() => undefined);
       } catch (startError) {
         const message = errorMessage(startError);
         setError(message);
+        appendLog(`start failed: ${message}`);
         toast.push(`Could not start Android mirror: ${message}`, 'destructive');
       } finally {
         setBusy(false);
       }
     },
-    [apiBase, apiCall, setStoredSerial, toast],
+    [apiBase, apiCall, appendLog, setStoredSerial, toast],
   );
 
   const stopMirror = useCallback(async (): Promise<void> => {
@@ -211,12 +238,15 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
     try {
       const next = await apiCall<AndroidStatus>('POST', `${apiBase}/stop`, {});
       setStatus(next);
+      appendLog('mirror stopped');
     } catch (stopError) {
-      setError(errorMessage(stopError));
+      const message = errorMessage(stopError);
+      setError(message);
+      appendLog(`stop failed: ${message}`);
     } finally {
       setBusy(false);
     }
-  }, [apiBase, apiCall]);
+  }, [apiBase, apiCall, appendLog]);
 
   const reconnectMirror = useCallback(async (): Promise<void> => {
     const serial = status?.serial;
@@ -318,23 +348,19 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
 
   const running = status?.state === 'running';
   const metadata = activeMetadata;
-  const stateBadge =
-    status === null
-      ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
-      : status.state === 'running'
-        ? { label: 'Mirroring', tone: 'success' as const, pulse: false }
-        : status.state === 'starting'
-          ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
-          : status.state === 'error'
-            ? { label: 'Error', tone: 'danger' as const, pulse: false }
-            : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
-
   const isPage = variant === 'page';
   const selectedDeviceReady =
     devices?.devices.some((device) => device.serial === selectedSerial && device.state === 'device') === true;
+  const readyCount = devices?.devices.filter((device) => device.state === 'device').length ?? 0;
+  const hasDevices = (devices?.devices.length ?? 0) > 0;
+  const selectedDevice = devices?.devices.find((device) => device.serial === selectedSerial);
+  const deviceLabel =
+    selectedDevice === undefined
+      ? 'No device selected'
+      : `${selectedDevice.model ?? selectedDevice.serial} · ${selectedDevice.serial}`;
 
   // One prioritized alert region: action/stream/status errors only. Environment
-  // and device-list problems render once inside the stopped stage.
+  // and device-list problems render once inside the stage or panel state card.
   const alertMessage = error ?? streamError ?? status?.error ?? (running ? (devices?.error ?? null) : null);
   const alertAction =
     running && streamError !== null ? (
@@ -347,85 +373,85 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       >
         Reconnect
       </Button>
-    ) : !running && error !== null && selectedDeviceReady ? (
+    ) : !running && error !== null ? (
       <Button
         type="button"
         variant="outline"
         size="xs"
         disabled={busy}
-        onClick={() => void startMirror(selectedSerial)}
+        onClick={() => {
+          if (selectedDeviceReady) {
+            void startMirror(selectedSerial);
+          } else {
+            setError(null);
+            void loadDevices();
+          }
+        }}
       >
         Retry
       </Button>
     ) : undefined;
 
-  const metaTitle =
+  const sessionMeta = status?.metadata ?? null;
+  const nativeResolution =
+    metadata !== null && sessionMeta !== null && sessionMeta.serial === metadata.serial
+      ? sessionMeta.nativeResolution
+      : undefined;
+  const resolutionLabel =
     metadata === null
       ? null
-      : [
-          metadata.model.trim(),
-          metadata.serial.trim(),
-          metadata.androidVersion.trim() === '' ? null : `Android ${metadata.androidVersion.trim()}`,
-        ]
-          .filter((part): part is string => part !== null && part !== '')
-          .join(' · ');
-  const selectedDevice = devices?.devices.find((device) => device.serial === selectedSerial);
-  const idleMetaTitle =
-    selectedDevice === undefined
-      ? 'No device selected'
-      : `${selectedDevice.model ?? selectedDevice.serial} · ${selectedDevice.serial}`;
+      : nativeResolution !== undefined &&
+          (nativeResolution.width !== metadata.width || nativeResolution.height !== metadata.height)
+        ? `${metadata.width} × ${metadata.height} (${nativeResolution.width} × ${nativeResolution.height} native)`
+        : `${metadata.width} × ${metadata.height}`;
 
-  const toolbar = (
-    <AndroidToolbar
-      variant={variant}
-      devices={devices}
-      selectedSerial={selectedSerial}
-      activeSerial={status?.serial ?? null}
-      running={running}
-      busy={busy}
-      annotationBusy={annotationBusy}
-      onSelectSerial={selectSerial}
-      onStart={() => void startMirror(selectedSerial)}
-      onRefresh={() => void loadDevices()}
-      onAnnotate={() => void openAnnotationEditor()}
-      onReconnect={() => void reconnectMirror()}
-      onStop={handleStop}
-      onOpenFullPage={onOpenFullPage}
-    />
-  );
+  const pageBadge =
+    status === null
+      ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
+      : running
+        ? { label: 'Connected', tone: 'success' as const, pulse: false }
+        : status.state === 'starting'
+          ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
+          : status.state === 'error'
+            ? { label: 'Error', tone: 'danger' as const, pulse: false }
+            : readyCount === 0
+              ? { label: 'No devices', tone: 'neutral' as const, pulse: false }
+              : {
+                  label: `Stopped · ${readyCount} device${readyCount === 1 ? '' : 's'} ready`,
+                  tone: 'neutral' as const,
+                  pulse: false,
+                };
 
-  const metaBar = (
-    <WorkbenchMetaBar
-      className={isPage ? undefined : 'bg-sidebar/95'}
-      leading={
-        <>
-          {!isPage ? (
-            <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
-              {stateBadge.label}
-            </StatusBadge>
-          ) : null}
-          <span className="min-w-0 truncate">{metaTitle ?? idleMetaTitle}</span>
-        </>
-      }
-      trailing={
-        metadata !== null ? (
-          <span className="tabular-nums">
-            {metadata.width}×{metadata.height}
-          </span>
-        ) : undefined
-      }
-    />
-  );
+  const stageKind: AndroidStageKind = running
+    ? 'live'
+    : !hasDevices
+      ? 'no-device'
+      : isPage
+        ? 'stopped'
+        : 'not-started';
+
+  // Panel-only: the data-state card replaces the device stage while nothing can be mirrored.
+  let panelState: AndroidPanelStateKind | null = null;
+  if (!isPage && !running) {
+    if (busy || status === null || status.state === 'starting') panelState = 'loading';
+    else if (error !== null || status.state === 'error') panelState = 'error';
+    else if (!hasDevices) panelState = 'empty';
+  }
+  const retryMirror = (): void => {
+    if (selectedDeviceReady) void startMirror(selectedSerial);
+    else void loadDevices();
+  };
+
+  const annotateAction = (): void => void openAnnotationEditor();
 
   const stage = (
     <AndroidStage
-      running={running}
-      annotationOpen={annotationOpen}
-      devices={devices}
-      selectedSerial={selectedSerial}
+      bare={compact && !isPage}
+      kind={stageKind}
+      deviceLabel={deviceLabel}
+      readyCount={readyCount}
       busy={busy}
-      onSelectDevice={selectSerial}
-      onRefreshDevices={() => void loadDevices()}
+      annotationOpen={annotationOpen}
       canvasRef={canvasRef}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -433,11 +459,12 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       onPointerCancel={finishPointer}
       onKeyDown={onCanvasKeyDown}
       onKeyUp={onCanvasKeyUp}
+      onStart={() => void startMirror(selectedSerial)}
+      onRefresh={() => void loadDevices()}
       metadata={metadata}
+      nav={running ? <AndroidDeviceNav disabled={annotationOpen} onNav={sendNav} /> : undefined}
     />
   );
-
-  const deviceNav = running ? <AndroidDeviceNav disabled={annotationOpen} onNav={sendNav} /> : null;
 
   const annotationDialog =
     annotation !== null ? (
@@ -458,38 +485,138 @@ export function AndroidView({ variant, active = true, onBack, onOpenFullPage }: 
       <div
         data-slot={PLUGIN_ID}
         data-variant="panel"
-        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
+        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent text-foreground"
       >
-        {toolbar}
-        {metaBar}
-        <WorkbenchAlert message={alertMessage} action={alertAction} />
-        {stage}
-        {deviceNav}
+        {panelState === null ? (
+          <>
+            <AndroidPanelToolbar
+              devices={devices}
+              selectedSerial={selectedSerial}
+              busy={busy}
+              onSelectSerial={selectSerial}
+              onRefresh={() => void loadDevices()}
+              running={running}
+              annotationBusy={annotationBusy}
+              onAnnotate={annotateAction}
+              onStop={handleStop}
+            />
+            {compact && running ? null : (
+              <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2">
+                {running ? (
+                  <StatusBadge tone="success" size="sm">
+                    Connected
+                  </StatusBadge>
+                ) : (
+                  <StatusBadge tone="neutral" size="sm">
+                    {selectedDeviceReady ? 'Stopped' : 'Not connected'}
+                  </StatusBadge>
+                )}
+                <div className="flex items-center gap-2">
+                  {resolutionLabel === null ? null : (
+                    <span className="type-caption tabular-nums text-muted-foreground">{resolutionLabel}</span>
+                  )}
+                  {running ? (
+                    <>
+                      <IconButton
+                        label="Annotate screenshot"
+                        variant="ghost"
+                        size="icon-xs"
+                        disabled={busy || annotationBusy}
+                        onClick={annotateAction}
+                      >
+                        <Camera size={13} aria-hidden="true" />
+                      </IconButton>
+                      <IconButton
+                        label="Stop mirror"
+                        variant="ghost"
+                        size="icon-xs"
+                        disabled={busy}
+                        onClick={handleStop}
+                      >
+                        <Stop size={13} aria-hidden="true" />
+                      </IconButton>
+                    </>
+                  ) : selectedDeviceReady ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => void startMirror(selectedSerial)}
+                      className="h-8 gap-1.5 px-3 touch-or-compact:h-9"
+                    >
+                      <Play size={12} aria-hidden="true" />
+                      Start
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            )}
+            <WorkbenchAlert message={alertMessage} action={alertAction} />
+            {stage}
+          </>
+        ) : (
+          <AndroidPanelState kind={panelState} busy={busy} onRetry={retryMirror} compact={compact} />
+        )}
         {annotationDialog}
       </div>
     );
   }
 
+  const deviceDetail =
+    selectedDevice === undefined
+      ? 'Connect USB or launch an emulator.'
+      : running
+        ? `Resolution: ${resolutionLabel ?? 'pending'} · ADB connected`
+        : `${selectedDevice.state === 'device' ? 'ADB connected' : `ADB ${selectedDevice.state}`} · Mirror stopped`;
+
   return (
     <StandalonePageTemplate
       layout="workbench"
       slot={PLUGIN_ID}
-      title="Virtual Android"
-      description="Mirror an authorized Android device through adb + scrcpy. No audio, clipboard, or APK automation."
-      icon={<AndroidLogo size={18} aria-hidden="true" />}
+      title="Android Workbench"
+      backLabel="Back to workspace"
       onBack={onBack}
       mainId="virtual-android-main"
       meta={
-        <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
-          {stateBadge.label}
+        <StatusBadge tone={pageBadge.tone} pulse={pageBadge.pulse} size="sm">
+          {pageBadge.label}
         </StatusBadge>
       }
-      toolbar={toolbar}
+      actions={
+        selectedDevice === undefined ? undefined : (
+          <span className="type-caption tabular-nums text-muted-foreground">{selectedDevice.serial}</span>
+        )
+      }
+      toolbar={
+        <AndroidToolbar
+          devices={devices}
+          selectedSerial={selectedSerial}
+          deviceReady={selectedDeviceReady}
+          running={running}
+          busy={busy}
+          annotationBusy={annotationBusy}
+          onSelectSerial={selectSerial}
+          onStart={() => void startMirror(selectedSerial)}
+          onRefresh={() => void loadDevices()}
+          onAnnotate={annotateAction}
+          onStop={handleStop}
+        />
+      }
     >
-      {metaBar}
       <WorkbenchAlert message={alertMessage} action={alertAction} />
-      {stage}
-      {deviceNav}
+      <div className="flex min-h-0 flex-1">
+        {stage}
+        <AndroidSideColumn
+          deviceTitle={selectedDevice === undefined ? 'No device detected' : deviceLabel}
+          deviceDetail={deviceDetail}
+          running={running}
+          busy={busy}
+          annotationBusy={annotationBusy}
+          logs={logs}
+          onPower={() => sendNav('power')}
+          onAnnotate={annotateAction}
+        />
+      </div>
       {annotationDialog}
     </StandalonePageTemplate>
   );

@@ -15,7 +15,7 @@
         "type": "boolean",
         "title": "Enable composer aquarium",
         "description": "Show the interactive aquarium behind the active composer.",
-        "default": true
+        "default": false
       },
       "fishCount": {
         "type": "number",

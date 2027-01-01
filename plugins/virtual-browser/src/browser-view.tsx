@@ -1,17 +1,15 @@
 import { openOverlayPage } from '@dirijen/web-sdk/client';
-import {
-  Button,
-  StandalonePageTemplate,
-  StatusBadge,
-  WorkbenchAlert,
-  WorkbenchMetaBar,
-} from '@dirijen/web-sdk/ui';
-import { Browser, SpinnerGap } from '@phosphor-icons/react';
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { Button, IconButton, StandalonePageTemplate, StatusBadge, WorkbenchAlert } from '@dirijen/web-sdk/ui';
+import { Stop } from '@phosphor-icons/react';
 import { BrowserAnnotationEditor } from './annotation/editor.tsx';
 import { useBrowserAnnotation } from './browser-annotation.ts';
-import { BrowserStage } from './browser-stage.tsx';
+import { BrowserPanelState, type BrowserPanelStateKind } from './browser-panel-state.tsx';
+import { BrowserPanelToolbar } from './browser-panel-toolbar.tsx';
+import { BrowserStage, quickPicksFor } from './browser-stage.tsx';
 import { BrowserToolbar } from './browser-toolbar.tsx';
-import { PAGE_PATH, PLUGIN_ID } from './shared.ts';
+import { BrowserViewportBar } from './browser-viewport-bar.tsx';
+import { PAGE_PATH, PLUGIN_ID, VIEWPORT_PRESETS } from './shared.ts';
 import { useBrowserInput } from './use-browser-input.ts';
 import { useBrowserSession } from './use-browser-session.ts';
 
@@ -38,6 +36,7 @@ export function BrowserView({
   onOpenFullPage,
 }: BrowserViewProps) {
   const session = useBrowserSession({ active, autoOpen });
+  const compact = useCompactViewport();
   const {
     status,
     frameSrc,
@@ -70,116 +69,34 @@ export function BrowserView({
     closeAnnotation,
   } = useBrowserAnnotation({ statusState: status?.state, busy });
   const annotationOpen = annotation !== null;
+  const viewport = status?.viewport ?? currentViewport;
 
   const input = useBrowserInput({
     running,
     annotationOpen,
-    viewport: status?.viewport ?? currentViewport,
+    viewport,
     apiCall,
   });
 
-  const stateBadge =
-    status === null
-      ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
-      : status.state === 'running'
-        ? { label: 'Running', tone: 'success' as const, pulse: false }
-        : status.state === 'starting'
-          ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
-          : status.state === 'error'
-            ? { label: 'Error', tone: 'danger' as const, pulse: false }
-            : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
-
   const isPage = variant === 'page';
   const shownError = error ?? status?.error ?? null;
-
-  const toolbar = (
-    <BrowserToolbar
-      variant={variant}
-      placeholderUrl={settings.defaultUrl}
-      running={running}
-      busy={busy}
-      annotationBusy={annotationBusy}
-      canAnnotate={frameSrc !== null}
-      canGoBack={status?.canGoBack === true}
-      canGoForward={status?.canGoForward === true}
-      loading={status?.loading === true}
-      address={address}
-      onAddressChange={setAddress}
-      onAddressFocus={() => setAddressFocused(true)}
-      onAddressBlur={() => setAddressFocused(false)}
-      onSubmitAddress={submitAddress}
-      onBack={goBack}
-      onForward={goForward}
-      onReload={reload}
-      onAnnotate={() => void openAnnotationEditor()}
-      onStop={() => {
-        closeAnnotation();
-        void stopBrowser();
-      }}
-      onOpenFullPage={onOpenFullPage}
-      viewportPreset={presetValue}
-      currentViewport={currentViewport}
-      onApplyPreset={applyPreset}
-    />
-  );
-
-  const metaBar = (
-    <WorkbenchMetaBar
-      className={isPage ? undefined : 'bg-sidebar/95'}
-      leading={
-        <>
-          {!isPage ? (
-            <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
-              {stateBadge.label}
-            </StatusBadge>
-          ) : null}
-          <span className="min-w-0 truncate">
-            {running ? (
-              <>
-                {status?.title !== undefined && status.title !== '' ? (
-                  <span className="font-medium text-foreground">{status.title} · </span>
-                ) : null}
-                <span>{status?.url}</span>
-              </>
-            ) : (
-              'No page loaded'
-            )}
-          </span>
-        </>
-      }
-      trailing={
-        <>
-          {running && status?.loading === true ? (
-            <SpinnerGap size={13} className="animate-spin" aria-hidden="true" />
-          ) : null}
-          <span className="tabular-nums">
-            {currentViewport.width}×{currentViewport.height}
-          </span>
-        </>
-      }
-    />
-  );
-
-  const alertRegion = (
-    <WorkbenchAlert
-      message={shownError}
-      action={
-        status?.state === 'error' ? (
-          <Button type="button" variant="outline" size="xs" onClick={() => void openBrowser(address)}>
-            Retry
-          </Button>
-        ) : undefined
-      }
-    />
-  );
+  const loading = status?.loading === true;
+  const stopBrowserAndAnnotation = (): void => {
+    closeAnnotation();
+    void stopBrowser();
+  };
+  const quickPicks = history.length > 0 ? history.slice(0, 5) : quickPicksFor(settings);
 
   const stage = (
     <BrowserStage
+      bare={compact && variant === 'panel'}
+      variant={variant}
       settings={settings}
       running={running}
       busy={busy}
       frameSrc={frameSrc}
       status={status}
+      viewport={viewport}
       history={history}
       annotationOpen={annotationOpen}
       viewportRef={input.viewportRef}
@@ -190,6 +107,25 @@ export function BrowserView({
       onPointerCancel={input.onPointerCancel}
       onKeyDown={input.onKeyDown}
       onQuickPick={(url) => void openBrowser(url)}
+    />
+  );
+
+  const alertRegion = (
+    <WorkbenchAlert
+      message={shownError}
+      action={
+        error !== null || status?.state === 'error' ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={busy}
+            onClick={() => void openBrowser(address)}
+          >
+            Retry
+          </Button>
+        ) : undefined
+      }
     />
   );
 
@@ -208,38 +144,145 @@ export function BrowserView({
     ) : null;
 
   if (!isPage) {
+    // The inspector shows the live shell only for a healthy frame; a failed load or a wait gets a state card instead.
+    const hasError = shownError !== null || status?.state === 'error';
+    const showLiveShell = running && frameSrc !== null && !hasError;
+    const panelKind: BrowserPanelStateKind =
+      hasError && !loading
+        ? 'error'
+        : busy || status === null || status.state === 'starting' || running
+          ? 'loading'
+          : 'empty';
+    const presetName =
+      VIEWPORT_PRESETS.find((preset) => preset.id === presetValue)?.label.split(' · ')[0] ?? 'Custom';
     return (
       <div
         data-slot={PLUGIN_ID}
         data-variant="panel"
-        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar text-foreground"
+        className="@container/workbench flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent text-foreground"
       >
-        {toolbar}
-        {metaBar}
-        {alertRegion}
-        {stage}
+        {showLiveShell ? (
+          <>
+            <BrowserPanelToolbar
+              placeholderUrl={settings.defaultUrl}
+              running={running}
+              busy={busy}
+              loading={loading}
+              annotationBusy={annotationBusy}
+              canAnnotate={frameSrc !== null}
+              address={address}
+              onAddressChange={setAddress}
+              onAddressFocus={() => setAddressFocused(true)}
+              onAddressBlur={() => setAddressFocused(false)}
+              onSubmitAddress={submitAddress}
+              onReload={reload}
+              onAnnotate={() => void openAnnotationEditor()}
+              onOpenFullPage={onOpenFullPage}
+              onStop={stopBrowserAndAnnotation}
+              phonePage={presetValue === 'mobile'}
+              onTogglePageSize={() => applyPreset(presetValue === 'mobile' ? 'desktop' : 'mobile')}
+            />
+            {compact ? null : (
+              <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2">
+                <StatusBadge tone="success" size="sm">
+                  Live web preview
+                </StatusBadge>
+                <div className="flex items-center gap-2">
+                  <span className="type-caption tabular-nums text-muted-foreground">{`${presetName} · scaled`}</span>
+                  <IconButton
+                    label="Stop browser"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={busy}
+                    onClick={stopBrowserAndAnnotation}
+                  >
+                    <Stop size={13} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              </div>
+            )}
+            {alertRegion}
+            {stage}
+          </>
+        ) : (
+          <BrowserPanelState
+            kind={panelKind}
+            busy={busy}
+            placeholderUrl={settings.defaultUrl}
+            picks={quickPicks}
+            onQuickPick={(url) => void openBrowser(url)}
+            onRetry={() => void openBrowser(address)}
+            onOpenFullPage={onOpenFullPage}
+          />
+        )}
         {annotationDialog}
       </div>
     );
   }
 
+  const toolbar = (
+    <BrowserToolbar
+      variant="page"
+      placeholderUrl={settings.defaultUrl}
+      running={running}
+      busy={busy}
+      annotationBusy={annotationBusy}
+      canAnnotate={frameSrc !== null}
+      canGoBack={status?.canGoBack === true}
+      canGoForward={status?.canGoForward === true}
+      loading={loading}
+      address={address}
+      onAddressChange={setAddress}
+      onAddressFocus={() => setAddressFocused(true)}
+      onAddressBlur={() => setAddressFocused(false)}
+      onSubmitAddress={submitAddress}
+      onBack={goBack}
+      onForward={goForward}
+      onReload={reload}
+      onAnnotate={() => void openAnnotationEditor()}
+      onStop={stopBrowserAndAnnotation}
+      onOpenFullPage={onOpenFullPage}
+      viewportPreset={presetValue}
+      onApplyPreset={applyPreset}
+    />
+  );
+
+  // The page badge reads like the FigCraft workbench status: live size, navigating size, or the lifecycle state.
+  const pageBadge =
+    running && loading
+      ? { label: `Navigating · ${viewport.width} × ${viewport.height}`, tone: 'info' as const, pulse: true }
+      : running
+        ? { label: `Live · ${viewport.width} × ${viewport.height}`, tone: 'success' as const, pulse: false }
+        : status === null
+          ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
+          : status.state === 'starting'
+            ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
+            : status.state === 'error'
+              ? { label: 'Error', tone: 'danger' as const, pulse: false }
+              : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
+
   return (
     <StandalonePageTemplate
       layout="workbench"
       slot={PLUGIN_ID}
-      title="Virtual Browser"
-      description="Headless Chromium on this host — reaches the host's localhost even when Dirijen is opened remotely."
-      icon={<Browser size={18} aria-hidden="true" />}
+      title="Browser Workbench"
+      backLabel="Back to workspace"
       onBack={onBack}
       mainId="virtual-browser-main"
       meta={
-        <StatusBadge tone={stateBadge.tone} pulse={stateBadge.pulse} size="sm">
-          {stateBadge.label}
+        <StatusBadge tone={pageBadge.tone} pulse={pageBadge.pulse} size="sm">
+          {pageBadge.label}
         </StatusBadge>
       }
+      actions={<span className="type-caption text-muted-foreground">Shared session</span>}
       toolbar={toolbar}
     >
-      {metaBar}
+      <BrowserViewportBar
+        running={running}
+        viewportPreset={presetValue}
+        currentViewport={currentViewport}
+        onApplyPreset={applyPreset}
+      />
       {alertRegion}
       {stage}
       {annotationDialog}

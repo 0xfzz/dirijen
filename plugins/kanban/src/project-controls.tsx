@@ -42,7 +42,7 @@ export function ProjectControls({ state, variant }: ProjectControlsProps) {
           if (value !== state.project.id) void state.selectProject(value);
         }}
         wrapperClassName={variant === 'page' ? 'w-56 shrink-0' : 'min-w-0 flex-1'}
-        className="h-7"
+        className="h-7 min-h-7"
         disabled={state.busy}
       >
         {state.projects.map((project) => (

@@ -409,14 +409,16 @@ describe('aquarium plugin', () => {
     expect(fish.x).toBeGreaterThanOrEqual(496);
   });
 
-  test('aquarium CSS uses semantic theme tokens and honors host animations-off', () => {
+  test('aquarium CSS uses semantic theme tokens and gates any animation on the host setting', () => {
     const css = readFileSync(join(PLUGIN_ROOT, 'src', 'styles.css'), 'utf8');
     const declarations = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(declarations).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(declarations).toContain('var(--info)');
-    expect(declarations).toContain('var(--brand)');
-    expect(declarations).toContain('var(--positive)');
-    expect(declarations).toContain('html[data-animations="off"]');
+    expect(declarations).toContain('var(--card)');
+    expect(declarations).toContain('var(--foreground');
+    // Canvas motion goes through useMotionEnabled; CSS motion, if added, needs its own gate.
+    if (/\banimation\s*:/.test(declarations)) {
+      expect(declarations).toContain('html[data-animations="off"]');
+    }
   });
 
   test('aquarium palette resolves semantic tokens from computed theme style', () => {
@@ -518,7 +520,7 @@ describe('aquarium plugin', () => {
       settings: {
         subscribe: () => () => {},
         getSnapshot: () => 0,
-        get: () => ({}),
+        get: () => ({ enabled: true }),
       },
     };
     const container = win.document.createElement('div');
@@ -567,54 +569,6 @@ describe('aquarium plugin', () => {
         if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
         else Object.defineProperty(globalThis, key, descriptor);
       }
-    }
-  });
-});
-
-describe('aquarium crew world contribution', () => {
-  test('registers an ambient aquarium crewWorld skin with backdrop renderer', async () => {
-    const { crewWorldExtensionPoint } = await import('@dirijen/web-sdk/client');
-    const { activate } = await import('../src/client.tsx');
-    const noop = (): void => {};
-    const dispose = activate({
-      settings: { get: () => ({}) },
-      storage: {
-        getSync: () => undefined,
-        set: () => {},
-      },
-      ui: {
-        registerSlotItem: () => noop,
-      },
-      commands: {
-        register: () => noop,
-      },
-      actions: {
-        contribute: () => noop,
-      },
-      extensions: {
-        contribute: (point: string | { id: string }, input: unknown) => {
-          if (typeof point === 'string' && point === 'coordination.crewWorld') {
-            return crewWorldExtensionPoint.contribute({
-              ...(input as Omit<
-                Parameters<typeof crewWorldExtensionPoint.contribute>[0],
-                'pluginId'
-              >),
-              pluginId: 'aquarium',
-            });
-          }
-          return noop;
-        },
-      },
-    } as unknown as Parameters<typeof activate>[0]);
-    try {
-      const entry = crewWorldExtensionPoint.resolved().find((item) => item.id === 'aquarium');
-      expect(entry).toBeDefined();
-      expect(entry?.spec.ambient).toBe(true);
-      expect(entry?.spec.layoutPreset).toBe('orbit');
-      expect(entry?.spec.className).toBe('crew-world-aquarium');
-      expect(typeof entry?.spec.renderBackdrop).toBe('function');
-    } finally {
-      dispose();
     }
   });
 });

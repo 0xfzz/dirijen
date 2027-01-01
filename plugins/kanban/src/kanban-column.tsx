@@ -15,9 +15,16 @@ import {
   StatusDot,
 } from '@dirijen/web-sdk/ui';
 import { DotsThree, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react';
-import { Fragment, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { KanbanCard } from './kanban-card.tsx';
-import type { KanbanColumnSummary, KanbanTask } from './shared.ts';
+import type { KanbanColumnSummary, KanbanColumnTone, KanbanTask } from './shared.ts';
 
 export interface KanbanColumnProps {
   readonly column: KanbanColumnSummary;
@@ -25,6 +32,7 @@ export interface KanbanColumnProps {
   readonly tasks: readonly KanbanTask[];
   readonly compact?: boolean;
   readonly listMode?: boolean;
+  readonly hideHeader?: boolean;
   readonly dropActive: boolean;
   readonly dropInsertIndex: number | null;
   readonly draggingTaskId: string | null;
@@ -42,12 +50,190 @@ export interface KanbanColumnProps {
   readonly onDeleteColumn: (column: KanbanColumnSummary) => void;
 }
 
+/** Count chips take the column tone, like the FigCraft lane counts (neutral grey, blue, green...). */
+type CountVariant = 'secondary' | 'info-subtle' | 'warning-subtle' | 'success-subtle' | 'destructive-subtle';
+
+const TONE_COUNT_VARIANT: Readonly<Record<KanbanColumnTone, CountVariant>> = {
+  neutral: 'secondary',
+  info: 'info-subtle',
+  warning: 'warning-subtle',
+  success: 'success-subtle',
+  danger: 'destructive-subtle',
+};
+
+function KanbanColumnHeader({
+  column,
+  listMode,
+  disabled,
+  canDelete,
+  onOpenFullCreate,
+  onEditColumn,
+  onDeleteColumn,
+}: {
+  readonly column: KanbanColumnSummary;
+  readonly listMode: boolean;
+  readonly disabled: boolean;
+  readonly canDelete: boolean;
+  readonly onOpenFullCreate: (columnId: string) => void;
+  readonly onEditColumn: (column: KanbanColumnSummary) => void;
+  readonly onDeleteColumn: (column: KanbanColumnSummary) => void;
+}) {
+  const countLabel =
+    column.wipLimit !== undefined ? `${column.taskCount}/${column.wipLimit}` : column.taskCount;
+  return (
+    <header
+      className={cn(
+        'flex shrink-0 items-center justify-between gap-2',
+        listMode ? 'h-6' : 'px-1 pt-0.5 pb-1',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <StatusDot tone={column.tone} />
+        <h2 className="type-label truncate text-foreground">{column.title}</h2>
+        <Badge
+          variant={column.overWip ? 'destructive-subtle' : TONE_COUNT_VARIANT[column.tone]}
+          size="count"
+          className="tabular-nums"
+        >
+          {countLabel}
+        </Badge>
+      </div>
+      {listMode ? null : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              variant="ghost"
+              size="icon-xs"
+              label={`Column actions for ${column.title}`}
+              disabled={disabled}
+            >
+              <DotsThree size={15} weight="bold" aria-hidden="true" />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onSelect={() => onOpenFullCreate(column.id)}>
+                <Plus size={14} aria-hidden="true" />
+                New detailed task
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onEditColumn(column)}>
+                <PencilSimple size={14} aria-hidden="true" />
+                Edit column
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={!canDelete}
+                onSelect={() => onDeleteColumn(column)}
+              >
+                <Trash size={14} aria-hidden="true" />
+                Delete column…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenu>
+      )}
+    </header>
+  );
+}
+
+function KanbanQuickAddFooter({
+  columnId,
+  adding,
+  draftTitle,
+  disabled,
+  submitting,
+  inputRef,
+  onStartAdding,
+  onChangeTitle,
+  onSubmit,
+  onCancel,
+  onOpenFullCreate,
+}: {
+  readonly columnId: string;
+  readonly adding: boolean;
+  readonly draftTitle: string;
+  readonly disabled: boolean;
+  readonly submitting: boolean;
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly onStartAdding: () => void;
+  readonly onChangeTitle: (value: string) => void;
+  readonly onSubmit: () => void;
+  readonly onCancel: () => void;
+  readonly onOpenFullCreate: (columnId: string) => void;
+}) {
+  if (!adding) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled}
+        onClick={onStartAdding}
+        className="w-full justify-start border-border-subtle bg-background text-muted-foreground hover:text-foreground"
+      >
+        <Plus size={13} aria-hidden="true" />
+        Add card
+      </Button>
+    );
+  }
+  return (
+    <Card variant="outlined" radius="lg" padding="none">
+      <CardContent className="flex flex-col gap-2 p-2">
+        <Input
+          ref={inputRef}
+          size="sm"
+          value={draftTitle}
+          disabled={disabled || submitting}
+          placeholder="Task title… (Enter to save)"
+          onChange={(event) => onChangeTitle(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              onSubmit();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+        <div className="flex items-center justify-between gap-1.5">
+          <Button
+            type="button"
+            size="xs"
+            disabled={disabled || submitting || draftTitle.trim() === ''}
+            onClick={onSubmit}
+          >
+            Add
+          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                onCancel();
+                onOpenFullCreate(columnId);
+              }}
+            >
+              Details
+            </Button>
+            <IconButton variant="ghost" size="icon-xs" label="Cancel quick add" onClick={onCancel}>
+              <X size={13} aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function KanbanColumn({
   column,
   allColumns,
   tasks,
   compact = false,
   listMode = false,
+  hideHeader = false,
   dropActive,
   dropInsertIndex,
   draggingTaskId,
@@ -106,76 +292,30 @@ export function KanbanColumn({
       data-drop-active={dropActive ? 'true' : 'false'}
       aria-label={`${column.title} column`}
       className={cn(
-        'kanban-lane flex min-h-0 flex-col rounded-xl bg-surface-subtle/75',
-        listMode ? 'w-full' : 'h-full shrink-0',
+        'kanban-lane flex min-h-0 flex-col',
+        // Board columns are white cards on the grey board; panel lanes are an unboxed list.
+        listMode ? 'w-full gap-1' : 'h-full shrink-0 rounded-xl border border-border-subtle bg-card p-3',
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2.5 pb-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <StatusDot tone={column.tone} />
-          <h2 className="type-label truncate text-foreground">{column.title}</h2>
-          {column.overWip ? (
-            <Badge variant="destructive-subtle" size="count">
-              {column.wipLimit !== undefined ? `${column.taskCount}/${column.wipLimit}` : column.taskCount}
-            </Badge>
-          ) : (
-            <span className="type-caption tabular-nums text-muted-foreground">
-              {column.wipLimit !== undefined ? `${column.taskCount}/${column.wipLimit}` : column.taskCount}
-            </span>
-          )}
-        </div>
-        <div className="kanban-lane-header-actions flex shrink-0 items-center gap-0.5">
-          <IconButton
-            variant="ghost"
-            size="icon-xs"
-            label={`Quick add task to ${column.title}`}
-            disabled={disabled}
-            onClick={() => setAdding(true)}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </IconButton>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton
-                variant="ghost"
-                size="icon-xs"
-                label={`Column actions for ${column.title}`}
-                disabled={disabled}
-              >
-                <DotsThree size={15} weight="bold" aria-hidden="true" />
-              </IconButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onSelect={() => onOpenFullCreate(column.id)}>
-                  <Plus size={14} aria-hidden="true" />
-                  New detailed task
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onEditColumn(column)}>
-                  <PencilSimple size={14} aria-hidden="true" />
-                  Edit column
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={!canDelete}
-                  onSelect={() => onDeleteColumn(column)}
-                >
-                  <Trash size={14} aria-hidden="true" />
-                  Delete column…
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenuPortal>
-          </DropdownMenu>
-        </div>
-      </header>
+      {hideHeader ? null : (
+        <KanbanColumnHeader
+          column={column}
+          listMode={listMode}
+          disabled={disabled}
+          canDelete={canDelete}
+          onOpenFullCreate={onOpenFullCreate}
+          onEditColumn={onEditColumn}
+          onDeleteColumn={onDeleteColumn}
+        />
+      )}
 
-      <ScrollArea className={listMode ? 'min-h-0' : 'min-h-0 flex-1'}>
-        <div className="kanban-lane-scroll flex flex-col gap-2 px-2 pt-1 pb-2.5">
+      <ScrollArea className="min-h-0 flex-1">
+        <div className={cn('kanban-lane-scroll flex flex-col gap-2.5 pb-1', listMode ? 'gap-1.5' : 'pt-1')}>
           {tasks.length === 0 && !adding ? (
             dropActive && dropInsertIndex !== null ? (
               <div className="kanban-drop-line" aria-hidden="true" />
             ) : (
-              <p className="type-caption px-2 py-3 text-muted-foreground/70">No tasks</p>
+              <p className="type-caption px-1 py-2 text-muted-foreground/70">No tasks</p>
             )
           ) : null}
 
@@ -211,71 +351,21 @@ export function KanbanColumn({
             <div className="kanban-drop-line" aria-hidden="true" />
           ) : null}
 
-          {adding ? (
-            <Card variant="outlined" radius="lg" padding="none">
-              <CardContent className="flex flex-col gap-2 p-2">
-                <Input
-                  ref={inputRef}
-                  size="sm"
-                  value={draftTitle}
-                  disabled={disabled || submitting}
-                  placeholder="Task title… (Enter to save)"
-                  onChange={(event) => setDraftTitle(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      void submitQuickAdd();
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      cancelQuickAdd();
-                    }
-                  }}
-                />
-                <div className="flex items-center justify-between gap-1.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    disabled={disabled || submitting || draftTitle.trim() === ''}
-                    onClick={() => void submitQuickAdd()}
-                  >
-                    Add
-                  </Button>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => {
-                        cancelQuickAdd();
-                        onOpenFullCreate(column.id);
-                      }}
-                    >
-                      Details
-                    </Button>
-                    <IconButton
-                      variant="ghost"
-                      size="icon-xs"
-                      label="Cancel quick add"
-                      onClick={cancelQuickAdd}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </IconButton>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
+          {/* Panel lanes add tasks through the panel's Add task dialog, so only board columns get inline quick add. */}
+          {listMode ? null : (
+            <KanbanQuickAddFooter
+              columnId={column.id}
+              adding={adding}
+              draftTitle={draftTitle}
               disabled={disabled}
-              onClick={() => setAdding(true)}
-              className="w-full justify-start text-muted-foreground hover:text-foreground"
-            >
-              <Plus size={13} aria-hidden="true" />
-              Add task
-            </Button>
+              submitting={submitting}
+              inputRef={inputRef}
+              onStartAdding={() => setAdding(true)}
+              onChangeTitle={setDraftTitle}
+              onSubmit={() => void submitQuickAdd()}
+              onCancel={cancelQuickAdd}
+              onOpenFullCreate={onOpenFullCreate}
+            />
           )}
         </div>
       </ScrollArea>

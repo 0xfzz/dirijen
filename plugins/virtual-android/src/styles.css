@@ -1,4 +1,10 @@
 @layer dirijen-plugins {
+  /* Phone bezel: portrait proportion at any stage height, 36px corners. */
+  .virtual-android-phone {
+    aspect-ratio: 9 / 19.5;
+    border-radius: 2.25rem;
+  }
+
   .virtual-android-canvas {
     touch-action: none;
     -webkit-user-select: none;

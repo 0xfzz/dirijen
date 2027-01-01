@@ -127,10 +127,10 @@ export const DEFAULT_VIEWPORT = {
 export const DEFAULT_HOST_PORT = VIRTUAL_BROWSER_SETTINGS_SPEC.hostPort.default;
 
 export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
-  { id: 'desktop', label: 'Desktop · 1280×800', width: 1280, height: 800 },
-  { id: 'laptop', label: 'Laptop · 1440×900', width: 1440, height: 900 },
-  { id: 'tablet', label: 'Tablet · 768×1024', width: 768, height: 1024 },
-  { id: 'mobile', label: 'Mobile · 390×844', width: 390, height: 844 },
+  { id: 'desktop', label: 'Desktop · 1280 × 800', width: 1280, height: 800 },
+  { id: 'laptop', label: 'Laptop · 1440 × 900', width: 1440, height: 900 },
+  { id: 'tablet', label: 'Tablet · 768 × 1024', width: 768, height: 1024 },
+  { id: 'mobile', label: 'Phone · 390 × 844', width: 390, height: 844 },
 ];
 
 export function clampViewport(width: number, height: number): BrowserViewport {

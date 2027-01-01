@@ -1,3 +1,4 @@
+import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { IconButton } from '@dirijen/web-sdk/ui';
 import { CaretLeft, House, Power, SquaresFour } from '@phosphor-icons/react';
 import type { AndroidNavAction } from './shared.ts';
@@ -9,17 +10,24 @@ export interface AndroidDeviceNavProps {
 
 /** Dedicated device-key bar kept separate from session lifecycle controls. */
 export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
+  // Phones get full touch targets spread across the bar, like the device's own keys.
+  const compact = useCompactViewport();
+  const size = compact ? 'icon-touch' : 'icon-sm';
   return (
     <div
       role="toolbar"
       aria-label="Android device navigation"
       data-slot="android-device-nav"
-      className="flex shrink-0 items-center justify-center gap-1 border-t border-border bg-background/95 px-2 py-1 touch-or-compact:py-1.5"
+      className={
+        compact
+          ? 'flex w-full shrink-0 items-center justify-around border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)]'
+          : 'flex shrink-0 items-center justify-center gap-1 border-t border-border bg-background/95 px-2 py-1'
+      }
     >
       <IconButton
         label="Android Back"
         variant="ghost"
-        size="icon-sm"
+        size={size}
         disabled={disabled}
         onClick={() => onNav('back')}
       >
@@ -28,7 +36,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
       <IconButton
         label="Android Home"
         variant="ghost"
-        size="icon-sm"
+        size={size}
         disabled={disabled}
         onClick={() => onNav('home')}
       >
@@ -37,7 +45,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
       <IconButton
         label="Android Recents"
         variant="ghost"
-        size="icon-sm"
+        size={size}
         disabled={disabled}
         onClick={() => onNav('app-switch')}
       >
@@ -46,7 +54,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
       <IconButton
         label="Android Power"
         variant="ghost"
-        size="icon-sm"
+        size={size}
         disabled={disabled}
         onClick={() => onNav('power')}
       >
