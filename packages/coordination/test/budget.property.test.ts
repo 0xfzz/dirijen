@@ -11,11 +11,7 @@ import {
   type Spend,
 } from '../src/budget/accounting.ts';
 import { effectiveLimit, parseBudgetFlag, patchSettings } from '../src/budget/limits.ts';
-import {
-  BUILTIN_USAGE_PROFILES,
-  UNVERIFIED_USAGE_PROFILE,
-  type UsageProfile,
-} from '../src/budget/profiles.ts';
+import { UNVERIFIED_USAGE_PROFILE, type UsageProfile } from '../src/budget/profiles.ts';
 import { decodeSessionMeter } from '../src/budget/records.ts';
 import { fcParams } from './setup-fc.ts';
 
@@ -46,10 +42,21 @@ const session = fc
     events.map((event, index): MeteredEvent => ({ ...event, seq: index + 1, at: 100 + index })),
   );
 
-const profile = fc.constantFrom<UsageProfile>(
-  ...Object.values(BUILTIN_USAGE_PROFILES),
-  UNVERIFIED_USAGE_PROFILE,
-);
+const COMPLETE_PROFILE: UsageProfile = { ...UNVERIFIED_USAGE_PROFILE, verified: true };
+const SAMPLE_PROFILES: Readonly<Record<string, UsageProfile>> = {
+  'per-turn-complete': COMPLETE_PROFILE,
+  'cache-included-no-cost': { ...COMPLETE_PROFILE, reportsCost: false, cacheInInput: true },
+  'session-total-reasoning': {
+    ...COMPLETE_PROFILE,
+    missesTokens: true,
+    costReport: 'session-total',
+    reasoningSeparate: true,
+  },
+  'session-total-no-cost': { ...COMPLETE_PROFILE, reportsCost: false, costReport: 'session-total' },
+  'unverified-session-total': { ...UNVERIFIED_USAGE_PROFILE, costReport: 'session-total' },
+};
+
+const profile = fc.constantFrom<UsageProfile>(...Object.values(SAMPLE_PROFILES), UNVERIFIED_USAGE_PROFILE);
 
 interface Run {
   meter: SessionMeter;
@@ -172,13 +179,13 @@ test('spend from before a session joined the run is not counted', () => {
 test('adapter profiles decide whether cached tokens are added', () => {
   const report = { inputTokens: 100, outputTokens: 10, cachedInputTokens: 90, reasoningTokens: 5 };
   const count = (id: string): number => {
-    const rules = BUILTIN_USAGE_PROFILES[id] ?? UNVERIFIED_USAGE_PROFILE;
+    const rules = SAMPLE_PROFILES[id] ?? UNVERIFIED_USAGE_PROFILE;
     const event = { seq: 1, at: 1, turnKey: 'turn_1', turnEnd: true, usage: report };
     return deliver(fresh(), [event], rules).total.tokens;
   };
-  assert.equal(count('codex'), 110);
-  assert.equal(count('claude'), 200);
-  assert.equal(count('opencode'), 205);
+  assert.equal(count('cache-included-no-cost'), 110);
+  assert.equal(count('per-turn-complete'), 200);
+  assert.equal(count('session-total-reasoning'), 205);
 });
 
 test('budget flags parse exactly or stop startup, and a run setting wins over the host default', () => {

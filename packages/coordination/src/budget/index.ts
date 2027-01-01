@@ -7,7 +7,6 @@ export {
   type RunBudgetSettings,
 } from './limits.ts';
 export {
-  BUILTIN_USAGE_PROFILES,
   UNVERIFIED_USAGE_PROFILE,
   type UsageProfile,
   UsageProfileRegistry,

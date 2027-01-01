@@ -76,6 +76,7 @@ interface Intake {
 interface IntakeDeps {
   readonly store: CoordStore;
   readonly ledger: BudgetLedger;
+  readonly profiles: UsageProfileRegistry;
   readonly dirijen: Dirijen | undefined;
   readonly announce: (rootId: ParticipantId) => Promise<void>;
   readonly warn: (label: string, error: unknown) => void;
@@ -84,9 +85,22 @@ interface IntakeDeps {
 
 /** Feed the ledger from the runtime: history first for each session, then live items. */
 function createIntake(deps: IntakeDeps): Intake {
-  const { store, ledger, dirijen, announce, warn, isClosed } = deps;
+  const { store, ledger, profiles, dirijen, announce, warn, isClosed } = deps;
   /** Sessions whose retained history has been read in this process. */
   const synced = new Map<string, Promise<void>>();
+
+  const hydrateProfiles = async (): Promise<void> => {
+    if (typeof dirijen?.adapters?.list !== 'function') return;
+    try {
+      for (const info of await dirijen.adapters.list()) {
+        if (info.usageProfile !== undefined && !profiles.has(info.id)) {
+          profiles.register(info.id, info.usageProfile);
+        }
+      }
+    } catch (error) {
+      warn('adapter profile lookup', error);
+    }
+  };
 
   const replay = async (sessionId: string): Promise<void> => {
     if (typeof dirijen?.events.history !== 'function') return;
@@ -109,6 +123,7 @@ function createIntake(deps: IntakeDeps): Intake {
 
   const sync: Intake['sync'] = async (rootId) => {
     if (isClosed()) return;
+    await hydrateProfiles();
     const roots = new Set<ParticipantId>();
     for (const participant of store.listParticipants(rootId === undefined ? {} : { rootId })) {
       if (participant.sessionId === null) continue;
@@ -129,6 +144,7 @@ function createIntake(deps: IntakeDeps): Intake {
     if (item.event.type !== 'usage' && item.event.type !== 'turn.completed') return;
     const participant = store.getParticipantBySessionId(item.sessionId);
     if (participant === null) return;
+    if (!profiles.has(item.adapterId)) await hydrateProfiles();
     await (synced.get(item.sessionId) ?? refresh(item.sessionId));
     ledger.apply(item);
     for (const id of ledger.payers(participant.rootId)) await announce(id);
@@ -150,7 +166,8 @@ function createIntake(deps: IntakeDeps): Intake {
 
 export function createRunBudgets(opts: RunBudgetsOptions): RunBudgets {
   const { store, journal } = opts;
-  const ledger = createBudgetLedger(store, opts.profiles ?? new UsageProfileRegistry());
+  const profiles = opts.profiles ?? new UsageProfileRegistry();
+  const ledger = createBudgetLedger(store, profiles);
   let closed = false;
 
   const warn = (label: string, error: unknown): void => {
@@ -167,6 +184,7 @@ export function createRunBudgets(opts: RunBudgetsOptions): RunBudgets {
   const intake = createIntake({
     store,
     ledger,
+    profiles,
     dirijen: opts.dirijen,
     announce,
     warn,

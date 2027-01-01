@@ -39,8 +39,9 @@ coordinator's turns from the moment it joins the run. A run that an agent create
 `runs.create` also bills the agent's own run, so opening a run is not a fresh allowance.
 Runs a person creates are billed only to themselves.
 
-Harnesses report usage differently. Each adapter id has a `UsageProfile`
-([`profiles.ts`](../src/budget/profiles.ts)):
+Harnesses report usage differently. Each adapter package declares its `UsageProfile` on its
+adapter definition (exposed through `AdapterInfo.usageProfile`), and coordination caches it
+in [`UsageProfileRegistry`](../src/budget/profiles.ts):
 
 | Adapter | Tokens | Cost |
 |---|---|---|
@@ -50,8 +51,7 @@ Harnesses report usage differently. Each adapter id has a `UsageProfile`
 | `agy` | complete | not reported |
 | `commandcode` and any other id | unverified | unverified |
 
-An embedding host registers a profile for its own adapter with
-`createCoordService({ usageProfiles })`.
+An embedding host can override any profile with `createCoordService({ usageProfiles })`.
 
 ## At the limit
 
