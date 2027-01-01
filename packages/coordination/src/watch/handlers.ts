@@ -10,6 +10,7 @@ import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } 
 import { appendTail, classifyStopReason, isFatalTurnError } from '../policy/outcome.ts';
 import { settleParticipant } from '../settlement.ts';
 import { DEFAULT_COORD_CAPS, type Participant, type ParticipantId } from '../types.ts';
+import { participantHeading } from '../wake/format.ts';
 import {
   advanceWatchLastSeq,
   nextWatchReconnectAttempt,
@@ -565,7 +566,8 @@ export function createWatchHandlers(ports: WatchHandlerPorts) {
       cleanup: { expireAsks: true },
       events: { settled: { outcome: 'failed', error: 'host_restarted' } },
       wakeParent: {
-        summaryLine: (lost) => `- ${lost.name ?? lost.id} (${lost.role}) failed: host_restarted`,
+        summaryLine: (lost) =>
+          `- ${participantHeading(lost.name ?? lost.id, lost.role)} failed: host_restarted`,
         timing: 'before-hook',
       },
       hook: { source: 'error' },

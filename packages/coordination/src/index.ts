@@ -5,6 +5,18 @@ export * from './budget/index.ts';
 export * from './catalog/tiers.ts';
 export * from './catalog.ts';
 export * from './config/env-contract.ts';
+export {
+  formatDelegationResults,
+  formatHandOverNote,
+  neutraliseDelegationText,
+} from './delegation/results.ts';
+export { DELEGATION_BRIEF_MAX_CHARS, DELEGATION_RESULT_MAX_CHARS } from './delegation/service.ts';
+export {
+  isOpenDelegation,
+  OPEN_DELEGATION_STATES,
+  REPORTABLE_DELEGATION_STATES,
+} from './delegation/state.ts';
+export * from './delegation/types.ts';
 export { CommitRejectedError, type CommitRejectionReason } from './errors/index.ts';
 export * from './events.ts';
 export * from './host.ts';

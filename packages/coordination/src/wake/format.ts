@@ -6,7 +6,7 @@
 
 import { createDirijenBlockPrompt, type DirijenBlockAttributes } from '@dirijen/protocol/prompt-block';
 import type { CoordStore } from '../store.ts';
-import type { CoordMessage, Participant } from '../types.ts';
+import type { CoordMessage, Participant, ParticipantId } from '../types.ts';
 
 export const DEFAULT_MAX_SUMMARY_CHARS = 240;
 
@@ -26,6 +26,11 @@ export function isAskMessage(message: CoordMessage | undefined): boolean {
 export function oneLine(text: string, maxChars = DEFAULT_MAX_SUMMARY_CHARS): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   return collapsed.length > maxChars ? `${collapsed.slice(0, Math.max(0, maxChars - 1))}…` : collapsed;
+}
+
+/** `name (role)`, or the name alone when the role only repeats it. */
+export function participantHeading(name: string, role: string): string {
+  return name === role ? name : `${name} (${role})`;
 }
 
 export function sanitizeTagBody(text: string): string {
@@ -128,9 +133,23 @@ function guidanceForMessage(message: CoordMessage, target: Participant): string 
   return `- Question ${message.id}: call \`agent_reply({messageId:"${message.id}", answer:"<your answer>"})\`${optionMcp}. CLI fallback: run \`dirijen agent reply ${message.id} --answer "<your answer>"\`${optionPart}.`;
 }
 
-function askInstructions(items: readonly WakeItem[], target: Participant): string {
+/**
+ * The status call and its CLI form. `runId` names a run the recipient opened but does not
+ * sit in, which an unscoped read would miss.
+ */
+function statusCalls(runId: ParticipantId | undefined): { readonly mcp: string; readonly cli: string } {
+  if (runId === undefined) return { mcp: 'agent_status({})', cli: 'dirijen agent status --json' };
+  return { mcp: `agent_status({rootId:"${runId}"})`, cli: `dirijen agent status --root ${runId} --json` };
+}
+
+function askInstructions(items: readonly WakeItem[], target: Participant, runId?: ParticipantId): string {
+  const status = statusCalls(runId);
+  const inbox =
+    runId === undefined
+      ? 'agent_inbox({status:["pending"]})'
+      : `agent_inbox({to:"agent:${runId}", status:["pending"]})`;
   const lines = [
-    'Call `agent_status({})` and `agent_inbox({status:["pending"]})`, answer every pending question/escalation with `agent_reply({messageId, option?, answer?})` (`option` for escalations, `answer` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep. CLI fallback: `dirijen agent status --json`, `dirijen agent inbox --unread --json`, `dirijen agent reply <messageId>` (`--option <id>` for escalations, `--answer "<text>"` for questions).',
+    `Call \`${status.mcp}\` and \`${inbox}\`, answer every pending question/escalation with \`agent_reply({messageId, option?, answer?})\` (\`option\` for escalations, \`answer\` for questions), then finish your turn if nothing else is pending; you will be woken again on the next ask or settlement. Do not use sleep. CLI fallback: \`${status.cli}\`, \`dirijen agent inbox --unread --json\`, \`dirijen agent reply <messageId>\` (\`--option <id>\` for escalations, \`--answer "<text>"\` for questions).`,
   ];
   for (const item of items) {
     if (item.message !== undefined && isAskMessage(item.message)) {
@@ -140,7 +159,11 @@ function askInstructions(items: readonly WakeItem[], target: Participant): strin
   return lines.join('\n');
 }
 
-export function buildAskPrompt(items: readonly WakeItem[], target: Participant): string {
+export function buildAskPrompt(
+  items: readonly WakeItem[],
+  target: Participant,
+  runId?: ParticipantId,
+): string {
   const block = createDirijenBlockPrompt('coordination_wakeup', {
     note: 'Pending coordination request(s) require your reply.',
     attributes: { kind: 'ask' },
@@ -152,7 +175,7 @@ export function buildAskPrompt(items: readonly WakeItem[], target: Participant):
       body: sanitizeTagBody(item.line.replace(/^- /, '')),
     });
   }
-  block.custom('instructions', { body: askInstructions(items, target) });
+  block.custom('instructions', { body: askInstructions(items, target, runId) });
   return block.render();
 }
 
@@ -200,11 +223,13 @@ export function suppressesAskGuidance(store: CoordStore, target: Participant): b
 
 const ANSWER_GUIDANCE =
   'The answer(s) above resolve your open question(s). Continue your task using them; call `agent_status({})` if you need more context, then finish your turn. CLI fallback: `dirijen agent status --json`.';
-const LIFECYCLE_GUIDANCE =
-  'Call `agent_status({})`; inspect reports/diffs with `agent_diff` and integrate or report as needed, then finish your turn. CLI fallback: `dirijen agent status --json`.';
+function lifecycleGuidance(runId: ParticipantId | undefined): string {
+  const status = statusCalls(runId);
+  return `Call \`${status.mcp}\`; inspect reports/diffs with \`agent_diff\` and integrate or report as needed, then finish your turn. CLI fallback: \`${status.cli}\`.`;
+}
 
 /** Digest for wakes that carry no question to answer: lifecycle updates and answers. */
-export function buildLifecyclePrompt(items: readonly WakeItem[]): string {
+export function buildLifecyclePrompt(items: readonly WakeItem[], runId?: ParticipantId): string {
   const hasAnswer = items.some((item) => item.message?.kind === 'answer');
   const block = createDirijenBlockPrompt('coordination_wakeup', {
     note: hasAnswer ? 'Answer(s) to your coordination question(s).' : 'Coordination participant update.',
@@ -217,7 +242,7 @@ export function buildLifecyclePrompt(items: readonly WakeItem[]): string {
       body: sanitizeTagBody(item.line.replace(/^- /, '')),
     });
   }
-  block.custom('instructions', { body: hasAnswer ? ANSWER_GUIDANCE : LIFECYCLE_GUIDANCE });
+  block.custom('instructions', { body: hasAnswer ? ANSWER_GUIDANCE : lifecycleGuidance(runId) });
   return block.render();
 }
 
@@ -268,6 +293,6 @@ export function wakeItemFromMessage(
   const line =
     lifecycle || sender === null
       ? oneLine(message.body, maxSummaryChars)
-      : `- ${label} (${sender.role}) ${sender.state}: ${oneLine(message.body, maxSummaryChars)}`;
+      : `- ${participantHeading(label, sender.role)} ${sender.state}: ${oneLine(message.body, maxSummaryChars)}`;
   return { line, attributes: { kind: 'lifecycle' }, message, ...seqPart };
 }

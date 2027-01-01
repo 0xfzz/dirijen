@@ -44,11 +44,14 @@ export type CoordErrorCode = (typeof COORD_ERROR_CODES)[number];
 /** Typed coordination failure; the CLI maps codes to deterministic exit codes. */
 export class CoordError extends Error {
   readonly code: CoordErrorCode;
+  /** What the caller should do about this cause, when the default for the code would mislead. */
+  readonly nextStep?: string;
 
-  constructor(code: CoordErrorCode, message: string, hint?: string) {
+  constructor(code: CoordErrorCode, message: string, hint?: string, nextStep?: string) {
     super(hint === undefined || hint === '' ? message : `${message} ${hint}`);
     this.name = 'CoordError';
     this.code = code;
+    if (nextStep !== undefined) this.nextStep = nextStep;
   }
 }
 

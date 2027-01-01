@@ -450,6 +450,7 @@ const RunRowSchema = v.object({
   deadline_at: NullableNumberField,
   created_at: NumberField,
   updated_at: NumberField,
+  creator_session_id: OptionalTextField,
 });
 
 export function parseRunRow(row: unknown): CoordRun {
@@ -459,6 +460,9 @@ export function parseRunRow(row: unknown): CoordRun {
   return {
     id: r.id as ParticipantId,
     originSessionId: r.origin_session_id,
+    ...(r.creator_session_id !== undefined && r.creator_session_id !== ''
+      ? { creatorSessionId: r.creator_session_id }
+      : {}),
     cwd: r.cwd,
     ...(r.kind !== undefined && r.kind !== '' ? { kind: r.kind } : {}),
     ...(r.title !== undefined && r.title !== '' ? { title: r.title } : {}),

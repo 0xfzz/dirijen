@@ -9,6 +9,7 @@
 import { newParticipantId } from './ids.ts';
 import type { JournalService } from './journal.ts';
 import { createRootCoordinator } from './participant/coordinator.ts';
+import { transitionParticipant } from './participant/fsm.ts';
 import {
   type PreparedRecipeMeta,
   prepareRecipeRunMeta,
@@ -68,6 +69,7 @@ function createRunRecord(record: CreateRunRecordInput): { run: CoordRun; isNew: 
     const run: CoordRun = {
       id,
       originSessionId: input.originSessionId ?? null,
+      ...(input.creatorSessionId !== undefined ? { creatorSessionId: input.creatorSessionId } : {}),
       cwd,
       ...(input.kind !== undefined && input.kind.trim() !== '' ? { kind: input.kind.trim() } : {}),
       ...(input.title !== undefined && input.title.trim() !== '' ? { title: input.title.trim() } : {}),
@@ -175,6 +177,17 @@ function updateRunRecord(
   });
 }
 
+/** A coordinator record no chat sits in has nothing left to do once its run closes. */
+function settleEmptyCoordinator(
+  store: CoordStore,
+  id: ParticipantId,
+  state: Exclude<CoordRunState, 'active'>,
+  ts: number,
+): void {
+  if (store.getParticipant(id)?.sessionId !== null) return;
+  transitionParticipant(store, id, state, () => ({ updatedAt: ts }), { skipIfTerminal: true });
+}
+
 export function createRunService(opts: RunServiceOptions): RunPort {
   const { store, journal, hooks, state: statePort } = opts;
   const lookup = opts.recipes;
@@ -249,6 +262,8 @@ export function createRunService(opts: RunServiceOptions): RunPort {
     if ((state === 'cancelled' || state === 'failed') && closeOpts?.cancelActive !== false) {
       await opts.onCancelActiveRun?.(closedRun, closeOpts?.reason);
     }
+
+    settleEmptyCoordinator(store, id, state, now());
 
     await journal.append({
       type: 'run.closed',

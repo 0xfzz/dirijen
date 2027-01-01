@@ -2,6 +2,7 @@
  * Coordination store public contracts.
  */
 import type { SqlDatabase, SqlDriver } from '@dirijen/platform';
+import type { DelegationStore } from '../delegation/types.ts';
 import type {
   Address,
   AgentCatalogEntry,
@@ -24,7 +25,7 @@ import type {
 } from '../types.ts';
 import type { LeaseRecord, QueuedBriefPayload } from './rows.ts';
 
-export interface CoordStore {
+export interface CoordStore extends DelegationStore {
   putRun(run: CoordRun): void;
   getRun(id: ParticipantId): CoordRun | null;
   getRunByOriginSessionId(originSessionId: string): CoordRun | null;

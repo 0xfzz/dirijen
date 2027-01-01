@@ -50,6 +50,7 @@ export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
       col('deadline_at', 'INTEGER'),
       col('created_at', 'INTEGER NOT NULL'),
       col('updated_at', 'INTEGER NOT NULL'),
+      col('creator_session_id', 'TEXT', true),
     ],
   },
   {
@@ -184,9 +185,41 @@ export const COORD_SCHEMA_TABLES: readonly CoordTableSpec[] = [
     name: 'coord_usage_cursors',
     columns: [col('session_id', 'TEXT PRIMARY KEY'), col('data_json', 'TEXT NOT NULL')],
   },
+  {
+    name: 'coord_delegations',
+    columns: [
+      col('id', 'TEXT PRIMARY KEY'),
+      col('source_session_id', 'TEXT NOT NULL'),
+      col('target_session_id', 'TEXT NOT NULL'),
+      col('client_request_id', 'TEXT NOT NULL UNIQUE'),
+      col('brief', 'TEXT NOT NULL'),
+      col('include_context', 'INTEGER NOT NULL DEFAULT 0'),
+      col('state', 'TEXT NOT NULL'),
+      col('turn_id', 'TEXT'),
+      col('turn_seq', 'INTEGER'),
+      col('result_summary', 'TEXT'),
+      col('result_clipped', 'INTEGER NOT NULL DEFAULT 0'),
+      col('error', 'TEXT'),
+      col('consumed_at', 'INTEGER'),
+      col('created_at', 'INTEGER NOT NULL'),
+      col('updated_at', 'INTEGER NOT NULL'),
+    ],
+  },
 ];
 
 export const COORD_SCHEMA_INDEXES: readonly CoordIndexSpec[] = [
+  {
+    name: 'idx_coord_delegations_source',
+    table: 'coord_delegations',
+    columns: 'source_session_id, created_at ASC',
+    phase: 'base',
+  },
+  {
+    name: 'idx_coord_delegations_target',
+    table: 'coord_delegations',
+    columns: 'target_session_id, state',
+    phase: 'base',
+  },
   { name: 'idx_coord_runs_cwd', table: 'coord_runs', columns: 'cwd, created_at DESC', phase: 'base' },
   {
     name: 'idx_coord_participants_root',

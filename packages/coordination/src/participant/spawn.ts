@@ -99,13 +99,19 @@ export function createSpawn(deps: SpawnDeps): ParticipantService['spawn'] {
     if (!deferPrompt && brief.trim() === '') {
       throw new CoordError('INVALID_STATE', 'spawn brief is required unless deferPrompt is true');
     }
-    const parentId =
-      callerClaims !== undefined && callerClaims.kind !== 'coordinator'
-        ? (input.parentId ?? callerClaims.subjectId)
-        : (input.parentId ?? callerClaims?.subjectId ?? rootId);
+    // A coordinator spawning into a run it just created has no seat there: that run's own
+    // coordinator is the parent.
+    const callerSeat =
+      callerClaims !== undefined && callerClaims.rootId === rootId ? callerClaims.subjectId : rootId;
+    const parentId = input.parentId ?? callerSeat;
     const parent = store.getParticipant(parentId) ?? rootCoord;
     if (parent.rootId !== rootId) {
-      throw new CoordError('UNAUTHORISED', 'parentId belongs to a different root');
+      throw new CoordError(
+        'UNAUTHORISED',
+        'parentId belongs to a different root',
+        undefined,
+        'Pass the rootId of the run that parentId is in, or leave parentId out.',
+      );
     }
     const depth = parent.depth + 1;
 

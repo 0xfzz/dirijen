@@ -6,6 +6,7 @@ import { RecipeGuidanceError } from '../recipes/guidance.ts';
 import type { CoordService } from '../service.ts';
 import { CoordError } from '../types.ts';
 import { COORD_CORE_METHODS } from './dispatch-core-methods.ts';
+import { COORD_DELEGATION_METHODS } from './dispatch-delegation-methods.ts';
 import { COORD_PARTICIPANT_METHODS } from './dispatch-participant-methods.ts';
 import type { CoordMethodDef, CoordRequestFrame, CoordResponseFrame } from './types.ts';
 
@@ -46,6 +47,7 @@ export class MethodRegistry {
     if (options.includeDefaults !== false) {
       this.registerMethods(COORD_CORE_METHODS);
       this.registerMethods(COORD_PARTICIPANT_METHODS);
+      this.registerMethods(COORD_DELEGATION_METHODS);
     }
     if (options.methods !== undefined) this.registerMethods(options.methods);
   }
@@ -109,15 +111,16 @@ export const DEFAULT_METHOD_REGISTRY = new MethodRegistry();
 export const COORD_METHODS: Readonly<Record<string, CoordMethodDef>> = DEFAULT_METHOD_REGISTRY.toRecord();
 
 function coordErrorFrame(id: string, error: CoordError): CoordResponseFrame {
-  if (!(error instanceof RecipeGuidanceError)) {
-    return { id, kind: 'err', code: error.code, message: error.message };
-  }
-  return {
+  const frame: CoordResponseFrame = {
     id,
     kind: 'err',
     code: error.code,
     message: error.message,
     ...(error.nextStep !== undefined ? { nextStep: error.nextStep } : {}),
+  };
+  if (!(error instanceof RecipeGuidanceError)) return frame;
+  return {
+    ...frame,
     ...(error.requiredTool !== undefined ? { requiredTool: error.requiredTool } : {}),
     ...(error.skillUri !== undefined ? { skillUri: error.skillUri } : {}),
   };

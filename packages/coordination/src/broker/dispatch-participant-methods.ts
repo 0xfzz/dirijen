@@ -11,6 +11,7 @@ import {
   actorAddress,
   assertSameRoot,
   coercedInboxTo,
+  namedRootId,
   paramBoolean,
   paramNumber,
   paramRecord,
@@ -23,7 +24,9 @@ import {
   resolvedRootId,
   resolveRecipient,
   resolveTargetParticipant,
+  statusRootId,
 } from './params.ts';
+import { assertReadableRun } from './run-access.ts';
 import type { CoordMethodDef } from './types.ts';
 
 export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>> = {
@@ -292,7 +295,8 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     async handle(params, claims, ctx) {
       const to = coercedInboxTo(params, claims);
       const targetParticipant = isChannelAddress(to) ? null : ctx.service.store.getParticipantByAddress(to);
-      const rootId = resolvedRootId(params, claims) ?? targetParticipant?.rootId ?? claims.rootId;
+      if (targetParticipant !== null) assertReadableRun(ctx.service, claims, targetParticipant.rootId);
+      const rootId = namedRootId(params, claims, ctx.service) ?? targetParticipant?.rootId ?? claims.rootId;
       const afterSeq = paramNumber(params, 'afterSeq');
       const status = parseMessageStatusesParam(params, 'status');
       const kind = parseMessageKindsParam(params, 'kind');
@@ -319,7 +323,8 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     async handle(params, claims, ctx) {
       const to = coercedInboxTo(params, claims);
       const targetParticipant = isChannelAddress(to) ? null : ctx.service.store.getParticipantByAddress(to);
-      const rootId = resolvedRootId(params, claims) ?? targetParticipant?.rootId ?? claims.rootId;
+      if (targetParticipant !== null) assertReadableRun(ctx.service, claims, targetParticipant.rootId);
+      const rootId = namedRootId(params, claims, ctx.service) ?? targetParticipant?.rootId ?? claims.rootId;
       const afterSeq = paramNumber(params, 'afterSeq');
       const kind = parseMessageKindsParam(params, 'kind');
       const threadId = paramString(params, 'threadId');
@@ -342,7 +347,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
     scope: 'state-read',
     async handle(params, claims, ctx) {
       const key = paramString(params, 'key', { required: true });
-      const rootId = resolvedRootId(params, claims) ?? claims.rootId;
+      const rootId = namedRootId(params, claims, ctx.service) ?? claims.rootId;
       return ctx.service.state.get(rootId, key);
     },
   },
@@ -363,7 +368,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
   'state.list': {
     scope: 'state-read',
     async handle(params, claims, ctx) {
-      const rootId = resolvedRootId(params, claims) ?? claims.rootId;
+      const rootId = namedRootId(params, claims, ctx.service) ?? claims.rootId;
       const prefix = paramString(params, 'prefix');
       const limit = paramNumber(params, 'limit');
       return ctx.service.state.list(rootId, {
@@ -450,7 +455,7 @@ export const COORD_PARTICIPANT_METHODS: Readonly<Record<string, CoordMethodDef>>
   'coord.status': {
     scope: 'journal-read',
     async handle(params, claims, ctx) {
-      const rootId = resolvedRootId(params, claims);
+      const rootId = statusRootId(params, claims, ctx.service);
       const roleFilter = paramString(params, 'role');
       const stateFilter = parseParticipantStateParam(params, 'state');
       // Head first: anything that settles after this read has a higher seq and wakes a joiner.

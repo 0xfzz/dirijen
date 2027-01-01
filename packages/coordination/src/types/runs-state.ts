@@ -11,6 +11,8 @@ export type CoordRunState = (typeof COORD_RUN_STATES)[number];
 export interface CoordRun {
   readonly id: ParticipantId;
   readonly originSessionId: string | null;
+  /** The chat whose agent opened this run. Set by the server, never from a request. */
+  readonly creatorSessionId?: string;
   readonly cwd: string;
   readonly kind?: string;
   readonly title?: string;
@@ -24,6 +26,7 @@ export interface CoordRun {
 export interface CreateRunInput {
   readonly id?: ParticipantId;
   readonly originSessionId?: string | null;
+  readonly creatorSessionId?: string;
   readonly cwd: string;
   readonly kind?: string;
   readonly title?: string;

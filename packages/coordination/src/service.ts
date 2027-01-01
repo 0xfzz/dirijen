@@ -9,6 +9,9 @@ import type { UsageProfileRegistry } from './budget/profiles.ts';
 import { createRunBudgets, type RunBudgets } from './budget/service.ts';
 import { CatalogTierRegistry } from './catalog/tiers.ts';
 import { type CatalogService, createCatalog } from './catalog.ts';
+import { createDelegationService } from './delegation/service.ts';
+import { createRuntimeDelegationPort } from './delegation/session-port.ts';
+import type { DelegationService } from './delegation/types.ts';
 import { EventTypeRegistry } from './events.ts';
 import { newParticipantId, participantAddress } from './ids.ts';
 import { createWorkspaceIntegrator } from './integrate/workspace.ts';
@@ -41,6 +44,7 @@ import type {
   StateStorePort,
   WorkspacePort,
 } from './types.ts';
+import { isMidTurn, openerSeat } from './wake/recipient.ts';
 import type { WatchLimits } from './watch/contracts.ts';
 import { createWatch, type WatchService } from './watch.ts';
 import { createWorkspaceService, type GitRunner, type WorkspaceConfig } from './workspace.ts';
@@ -59,6 +63,8 @@ export interface CoordService {
   readonly catalogTiers: CatalogTierRegistry;
   readonly recipes: RecipeRegistry;
   readonly participants: ParticipantService;
+  /** Tasks one chat hands to another. Only a person's host creates them; agents have no method for it. */
+  readonly delegations: DelegationService;
   readonly watch: WatchService;
   readonly workspace: WorkspacePort;
   readonly attention: AttentionBridgePort;
@@ -120,6 +126,8 @@ export interface CoordServiceOptions {
   readonly workspace?: WorkspacePort;
   readonly attention?: AttentionBridgePort;
   readonly hooks?: CoordHooksPort;
+  /** The host's notion of an archived chat; an archived one cannot be delegated to. */
+  readonly isSessionArchived?: (sessionId: string) => boolean | Promise<boolean>;
   readonly settleDelayMs?: number;
   readonly wakeDebounceMs?: number;
   readonly now?: () => number;
@@ -285,6 +293,8 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
   const parentWake = createParentWake({
     store,
     isHeld: (target) => budgets.isExhausted(target.rootId),
+    standIn: (target) => openerSeat(store, target),
+    isBusy: (seat) => isMidTurn(opts.dirijen, seat),
     ...(opts.dirijen !== undefined ? { deliver: deliverWake } : {}),
     ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
     // Late-bound: the messaging service needs the scheduler, and the scheduler sends notices through it.
@@ -357,6 +367,16 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     },
   });
 
+  const delegations = createDelegationService({
+    store,
+    port: createRuntimeDelegationPort({
+      dirijen: opts.dirijen,
+      ...(opts.isSessionArchived !== undefined ? { isArchived: opts.isSessionArchived } : {}),
+    }),
+    ...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
+    ...(now !== undefined ? { now } : {}),
+  });
+
   const participants = createParticipantService({
     store,
     journal,
@@ -390,6 +410,7 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
     catalogTiers,
     recipes,
     participants,
+    delegations,
     watch,
     workspace,
     attention,
@@ -432,12 +453,14 @@ export function createCoordService(opts: CoordServiceOptions): CoordService {
       // Mail that was owed when the host stopped is sent again, after boot has settled
       // children lost to the restart so their notices are replayed too.
       parentWake.recover();
+      await delegations.recover();
     },
     integrateWorkspace,
     launchOverrideForSession: (sessionId) => participants.launchOverrideForSession(sessionId),
     setEndpointResolver: (fn) => participants.setEndpointResolver(fn),
     async close() {
       participants.shutdown();
+      await delegations.close();
       await watch.close();
       budgets.close();
       await parentWake.close();

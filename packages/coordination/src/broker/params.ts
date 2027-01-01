@@ -11,6 +11,7 @@ import {
   type CoordRunState,
   type CoordScope,
   type CostTier,
+  isCatalogAuthor,
   type LeaseClaims,
   type MessageKind,
   type MessageStatus,
@@ -28,6 +29,7 @@ import {
   parseParticipantState,
   parseRunState,
 } from '../validation/index.ts';
+import { assertReadableRun } from './run-access.ts';
 
 export function paramString(
   params: Record<string, unknown>,
@@ -229,7 +231,12 @@ export function parseAddress(raw: string, label: string): Address {
     }
   }
   if (!trimmed.startsWith('agent:')) {
-    throw new CoordError('INVALID_STATE', `'${label}' must be an agent or channel address`);
+    throw new CoordError(
+      'INVALID_STATE',
+      `'${label}' must be an agent or channel address`,
+      undefined,
+      `Pass '${label}' as a participant name or id, 'parent', 'agent:<id>' or 'channel:<name>'.`,
+    );
   }
   return trimmed as Address;
 }
@@ -259,6 +266,8 @@ export function resolveRecipient(
   }
   const byName = service.store.getParticipantByName(claims.rootId, trimmed);
   if (byName !== null) return byName.address;
+  const byId = service.store.getParticipant(trimmed as ParticipantId);
+  if (byId !== null) return byId.address;
   return parseAddress(trimmed, 'to');
 }
 
@@ -301,6 +310,50 @@ export function resolvedRootId(
   if (claims.kind !== 'coordinator') return claims.rootId;
   const explicit = paramString(params, 'rootId');
   return explicit !== undefined ? (explicit as ParticipantId) : undefined;
+}
+
+/** The run the caller asked to read, after checking it may; `undefined` when none was named. */
+export function namedRootId(
+  params: Record<string, unknown>,
+  claims: LeaseClaims,
+  service: CoordService,
+): ParticipantId | undefined {
+  const explicit = resolvedRootId(params, claims);
+  if (explicit !== undefined) assertReadableRun(service, claims, explicit);
+  return explicit;
+}
+
+/**
+ * The run a status read covers. A person's host token (the catalog author) may read every
+ * run; an agent that names none reads its own.
+ */
+export function statusRootId(
+  params: Record<string, unknown>,
+  claims: LeaseClaims,
+  service: CoordService,
+): ParticipantId | undefined {
+  const named = namedRootId(params, claims, service);
+  return named !== undefined || isCatalogAuthor(claims.scopes) ? named : claims.rootId;
+}
+
+/**
+ * The run a journal read covers. Like a status read, except that an agent naming
+ * participants of one other run follows them there: the journal returns only their events.
+ */
+export function journalRootId(
+  params: Record<string, unknown>,
+  claims: LeaseClaims,
+  service: CoordService,
+): ParticipantId | undefined {
+  const named = namedRootId(params, claims, service);
+  if (named !== undefined || isCatalogAuthor(claims.scopes)) return named;
+  const subjects = [
+    ...(paramStringArray(params, 'subjectIds') ?? []),
+    paramString(params, 'subjectId') ?? '',
+  ].filter((subject) => subject !== '');
+  const roots = new Set(subjects.map((id) => service.store.getParticipant(id as ParticipantId)?.rootId));
+  const [only] = roots;
+  return roots.size === 1 && only !== undefined ? only : claims.rootId;
 }
 
 export function observeReturnedEvents(

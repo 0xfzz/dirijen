@@ -49,33 +49,15 @@ export interface ResolveMcpCommandOptions {
   readonly execPath?: string;
 }
 
-function hasOnPath(
-  binary: string,
-  env: Readonly<Record<string, string | undefined>>,
-  fs: Pick<typeof nodeFileSystem, 'existsSync'>,
-): boolean {
-  const pathValue = env['PATH'] ?? '';
-  if (pathValue === '') return false;
-  const delimiter = pathValue.includes(';') ? ';' : ':';
-  for (const dir of pathValue.split(delimiter)) {
-    if (dir.trim() === '') continue;
-    const separator = dir.includes('\\') ? '\\' : '/';
-    const base = dir.replace(/[\\/]+$/, '');
-    const candidate = `${base}${separator}${binary}`;
-    if (fs.existsSync(candidate) || (process.platform === 'win32' && fs.existsSync(`${candidate}.exe`))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
  * Resolve the `dirijen mcp` command in documented order:
  * 1. injected `mcpCommand` (string => `args: ['mcp']`; object keeps its args);
  * 2. `DIRIJEN_BIN` env trimmed => `args: ['mcp']`;
- * 3. installed `dirijen` found on `PATH`;
- * 4. repo Bun entry fallback: `process.execPath` + `[packages/cli/src/cli.ts, 'mcp']`;
- * 5. bare `dirijen` fallback.
+ * 3. the CLI that ships beside this package: `process.execPath` + `[cli.ts, 'mcp']`;
+ * 4. bare `dirijen`, looked up on `PATH` by whoever starts it.
+ *
+ * The host's own CLI comes before `PATH` because an installed one can be another
+ * version, and then lacks tools this host tells agents to call.
  */
 export function resolveMcpCommand(options: ResolveMcpCommandOptions = {}): ResolvedMcpCommand {
   const injected = options.mcpCommand;
@@ -97,14 +79,11 @@ export function resolveMcpCommand(options: ResolveMcpCommandOptions = {}): Resol
     return { command: bin, args: ['mcp'] };
   }
   const fs = options.fs ?? nodeFileSystem;
-  if (hasOnPath('dirijen', env, fs)) {
-    return { command: 'dirijen', args: ['mcp'] };
-  }
-  const repoCliEntry = options.repoCliEntry ?? moduleRelativePath(import.meta.url, '../../../cli/src/cli.ts');
-  if (fs.existsSync(repoCliEntry)) {
+  const ownCliEntry = options.repoCliEntry ?? moduleRelativePath(import.meta.url, '../../../cli/src/cli.ts');
+  if (fs.existsSync(ownCliEntry)) {
     return {
       command: options.execPath ?? process.execPath,
-      args: [repoCliEntry, 'mcp'],
+      args: [ownCliEntry, 'mcp'],
     };
   }
   return { command: 'dirijen', args: ['mcp'] };
@@ -214,11 +193,13 @@ export function createSessionSurface(options: CreateSessionSurfaceOptions): Sess
   const hasLiveActor = (context: SkillRenderContext): boolean =>
     context.rootId !== undefined || context.role !== undefined;
 
+  // A participant only needs to report and ask; it can load the full skill itself.
   const withActorForce = (context: SkillRenderContext): SkillRenderContext => {
     if (!hasLiveActor(context)) return context;
+    const skill = context.role === 'coordinator' ? 'dirijen-agent' : 'dirijen-participant';
     return {
       ...context,
-      forceSkills: [...new Set([...(context.forceSkills ?? []), 'dirijen-agent'])],
+      forceSkills: [...new Set([...(context.forceSkills ?? []), skill])],
     };
   };
 

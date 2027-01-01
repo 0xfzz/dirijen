@@ -3,7 +3,9 @@
  *
  * Re-exported from `../types.ts` so the public surface is unchanged.
  */
+
 import type { AttentionRequest } from '@dirijen/protocol';
+import type { DelegationHooks } from '../delegation/types.ts';
 
 import type { ResolvedSpawnTarget } from './catalog.ts';
 import type { CoordMessage, SendMessageInput } from './messages.ts';
@@ -14,7 +16,7 @@ import type { IntegrateStrategy, WorkspaceLease } from './workspaces.ts';
 
 export type CoordHookDecision = { readonly cancel?: boolean; readonly reason?: string } | undefined;
 
-export interface CoordHooksPort {
+export interface CoordHooksPort extends DelegationHooks {
   beforeSpawn?(payload: {
     readonly input: SpawnParticipantInput;
     readonly resolved: ResolvedSpawnTarget;

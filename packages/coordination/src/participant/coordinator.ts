@@ -10,6 +10,7 @@ import type { CoordCaps, CoordRun, CoordRunState, Participant, ParticipantId } f
 
 export interface RootCoordinatorRunOptions {
   readonly originSessionId?: string | null;
+  readonly creatorSessionId?: string;
   readonly kind?: string;
   readonly title?: string;
   readonly meta?: Readonly<Record<string, unknown>>;
@@ -61,6 +62,23 @@ export function buildRootCoordinator(opts: RootCoordinatorOptions): Participant 
   };
 }
 
+function buildRootRun(id: ParticipantId, opts: RootCoordinatorOptions): CoordRun {
+  const run = opts.run ?? {};
+  return {
+    id,
+    originSessionId: run.originSessionId ?? null,
+    ...(run.creatorSessionId !== undefined ? { creatorSessionId: run.creatorSessionId } : {}),
+    cwd: opts.cwd,
+    ...(run.kind !== undefined ? { kind: run.kind } : {}),
+    ...(run.title !== undefined ? { title: run.title } : {}),
+    ...(run.meta !== undefined ? { meta: run.meta } : {}),
+    state: run.state ?? 'active',
+    deadlineAt: run.deadlineAt ?? null,
+    createdAt: opts.createdAt,
+    updatedAt: opts.createdAt,
+  };
+}
+
 type CoordinatorStore = Pick<
   CoordStore,
   'transaction' | 'getParticipant' | 'putParticipant' | 'getRun' | 'putRun'
@@ -77,24 +95,8 @@ export function createRootCoordinator(
     }
     const participant = buildRootCoordinator(opts);
     store.putParticipant(participant);
-    let runCreated = false;
-    if (opts.run !== null && store.getRun(participant.id) === null) {
-      const runOpts = opts.run ?? {};
-      const run: CoordRun = {
-        id: participant.id,
-        originSessionId: runOpts.originSessionId ?? null,
-        cwd: opts.cwd,
-        ...(runOpts.kind !== undefined ? { kind: runOpts.kind } : {}),
-        ...(runOpts.title !== undefined ? { title: runOpts.title } : {}),
-        ...(runOpts.meta !== undefined ? { meta: runOpts.meta } : {}),
-        state: runOpts.state ?? 'active',
-        deadlineAt: runOpts.deadlineAt ?? null,
-        createdAt: opts.createdAt,
-        updatedAt: opts.createdAt,
-      };
-      store.putRun(run);
-      runCreated = true;
-    }
+    const runCreated = opts.run !== null && store.getRun(participant.id) === null;
+    if (runCreated) store.putRun(buildRootRun(participant.id, opts));
     return { participant, participantCreated: true, runCreated };
   });
 }

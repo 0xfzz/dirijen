@@ -204,6 +204,7 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
         .prepare(
           `SELECT * FROM coord_participants
            WHERE role = 'coordinator' AND parent_id IS NULL AND session_id IS NULL AND cwd = ?
+             AND state NOT IN ('completed', 'failed', 'cancelled')
            ORDER BY created_at ASC LIMIT 1`,
         )
         .get(cwd);

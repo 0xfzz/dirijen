@@ -12,6 +12,7 @@ import { createBudgetStore } from './store/budgets.ts';
 import { createCatalogStore } from './store/catalog.ts';
 import type { CoordStoreContext } from './store/context.ts';
 import type { CoordStore, CoordStoreOptions } from './store/contracts.ts';
+import { createDelegationsStore } from './store/delegations.ts';
 import { createEventsStore, DEFAULT_EVENT_PRUNE_INTERVAL } from './store/events.ts';
 import { createLeasesStore } from './store/leases.ts';
 import { createMessagesStore } from './store/messages.ts';
@@ -72,6 +73,7 @@ export function openCoordStore(opts: CoordStoreOptions): CoordStore {
     ...createWorkspacesStore(ctx),
     ...createCatalogStore(ctx),
     ...createBudgetStore(ctx),
+    ...createDelegationsStore(ctx),
     ...stateStore,
     transaction,
     close() {

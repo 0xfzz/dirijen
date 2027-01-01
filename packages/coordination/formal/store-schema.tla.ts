@@ -80,8 +80,8 @@ const indexOfColumn = (table: string, column: string): number => {
 };
 
 const declaredTablesAreIdempotent = () =>
-  COORD_SCHEMA_TABLES.length === 10 &&
-  COORD_SCHEMA_INDEXES.length === 20 &&
+  COORD_SCHEMA_TABLES.length === 11 &&
+  COORD_SCHEMA_INDEXES.length === 22 &&
   COORD_SCHEMA_TABLES.every((table) => has(`CREATE TABLE IF NOT EXISTS ${table.name}`)) &&
   COORD_SCHEMA_INDEXES.every(
     (index) =>
@@ -98,6 +98,7 @@ const declaredTablesAreIdempotent = () =>
   has('CREATE TABLE IF NOT EXISTS coord_state') &&
   has('CREATE TABLE IF NOT EXISTS coord_budgets') &&
   has('CREATE TABLE IF NOT EXISTS coord_usage_cursors') &&
+  has('CREATE TABLE IF NOT EXISTS coord_delegations') &&
   has('CREATE INDEX IF NOT EXISTS idx_coord_runs_cwd') &&
   has('CREATE INDEX IF NOT EXISTS idx_coord_participants_root') &&
   has('CREATE INDEX IF NOT EXISTS idx_coord_messages_to') &&
@@ -105,7 +106,9 @@ const declaredTablesAreIdempotent = () =>
   has('CREATE INDEX IF NOT EXISTS idx_coord_leases_subject') &&
   has('CREATE INDEX IF NOT EXISTS idx_coord_workspaces_participant') &&
   has('CREATE INDEX IF NOT EXISTS idx_coord_catalog_cost') &&
-  has('CREATE INDEX IF NOT EXISTS idx_coord_state_root');
+  has('CREATE INDEX IF NOT EXISTS idx_coord_state_root') &&
+  has('CREATE INDEX IF NOT EXISTS idx_coord_delegations_source') &&
+  has('CREATE INDEX IF NOT EXISTS idx_coord_delegations_target');
 
 const sqlStepsAreNonDestructive = () => {
   if (/DROP\s+(?:TABLE|INDEX|VIEW)|TRUNCATE/i.test(PARTICIPANT_SESSION_DEDUPE_SQL)) return false;
@@ -119,6 +122,8 @@ const sqlStepsAreNonDestructive = () => {
 };
 
 const expectedColumns: readonly (readonly [string, string, string])[] = [
+  // NULL for a run no agent opened, so older rows keep reading as they did.
+  ['coord_runs', 'creator_session_id', 'TEXT'],
   ['coord_participants', 'queued_brief_json', 'TEXT'],
   ['coord_participants', 'idempotency_key', 'TEXT'],
   ['coord_messages', 'idempotency_key', 'TEXT'],

@@ -142,7 +142,12 @@ function prepareAttachment(
   }
   const parent = deps.store.getParticipant(parentId) ?? rootCoord;
   if (parent.rootId !== rootCoord.id) {
-    throw new CoordError('UNAUTHORISED', 'parentId belongs to a different root');
+    throw new CoordError(
+      'UNAUTHORISED',
+      'parentId belongs to a different root',
+      undefined,
+      'Pass the rootId of the run that parentId is in, or leave parentId out.',
+    );
   }
   const depth = parent.depth + 1;
   const caps = isNonCoordCaller

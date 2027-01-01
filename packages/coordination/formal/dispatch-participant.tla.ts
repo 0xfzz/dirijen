@@ -26,8 +26,8 @@
  * message/option/answer, enforces escalation self-reply/delegation and
  * addressed/descendant/thread authorization, resolves escalation attention
  * outcomes or replies through mailbox; state.* guards missing keys and root
- * override; coord.status forwards filters and returns headSeq/participants/
- * pending questions; workspace.diff/integrate requires workspace/lease/strategy,
+ * override and refuse an agent a run it has no tie to; coord.status forwards
+ * filters and returns headSeq/participants/pending questions; workspace.diff/integrate requires workspace/lease/strategy,
  * coordinator bypasses authorize while non-coordinator gets scoped target
  * authorize or inspect grant, and forwards optional flags.
  * Exclusions: dispatcher-level token/scope checks (`broker.tla.ts`),
@@ -939,7 +939,16 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
         },
       },
       store: {
-        listParticipants(filter: Record<string, unknown>) {
+        // The coordinator opened every run here except r8, which another chat opened.
+        getRun(id: string) {
+          return { id, originSessionId: null, creatorSessionId: id === 'r8' ? 'ses_other' : 'ses_root' };
+        },
+        getParticipant() {
+          return { sessionId: 'ses_root' };
+        },
+        listParticipants(filter?: Record<string, unknown>) {
+          // Unfiltered is the seat lookup of the access check, not a status read.
+          if (filter === undefined) return [];
           participantLists.push(filter);
           return statusEntries;
         },
@@ -973,12 +982,20 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       service,
     );
     const statusWorker = await invoke('coord.status', { rootId: 'r9' }, worker, service);
+    const statusForeign = await invoke('coord.status', { rootId: 'r8' }, coordinator, service);
+    const stateForeign = await invoke('state.get', { key: 'present', rootId: 'r8' }, coordinator, service);
     const statusCoordResult = statusCoord.result as {
       headSeq: number;
       participants: unknown[];
       pendingQuestions: unknown[];
     };
     return (
+      !statusForeign.ok &&
+      statusForeign.code === 'UNAUTHORISED' &&
+      !stateForeign.ok &&
+      stateForeign.code === 'UNAUTHORISED' &&
+      participantLists.length === 2 &&
+      stateGets.length === 1 &&
       !missingKey.ok &&
       missingKey.code === 'INVALID_STATE' &&
       getWorker.ok &&

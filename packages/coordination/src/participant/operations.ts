@@ -36,6 +36,7 @@ import {
   PARTICIPANT_DEFAULT_CAPS,
   PARTICIPANT_DEFAULT_SCOPES,
 } from '../types.ts';
+import { participantHeading } from '../wake/format.ts';
 import type { WatchService } from '../watch.ts';
 import { createRootCoordinator } from './coordinator.ts';
 import { type ParticipantService, sanitizeSlug } from './shared.ts';
@@ -168,8 +169,11 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
 
     const ts = now();
     const id = explicitRootId ?? newParticipantId();
+    // `payerId` is set only for an agent, whose chat then owns the run it just opened.
     if (payerId !== undefined) budget?.billTo(id, payerId);
-    return createRootCoordinator(store, { id, cwd, createdAt: ts, run: {} }).participant;
+    const creator = payerId === undefined ? null : (store.getParticipant(payerId)?.sessionId ?? null);
+    const run = creator === null ? {} : { creatorSessionId: creator };
+    return createRootCoordinator(store, { id, cwd, createdAt: ts, run }).participant;
   };
 
   const assertWithinRunBudgets = (
@@ -267,7 +271,8 @@ export function createParticipantOperations(deps: ParticipantOperationDeps) {
               },
               hook: { source: targetState === 'cancelled' ? 'cancel' : 'error' },
               wakeParent: {
-                summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) ${p.state}: dependency_failed`,
+                summaryLine: (p) =>
+                  `- ${participantHeading(p.name ?? p.id, p.role)} ${p.state}: dependency_failed`,
                 timing: 'after-hook',
               },
             };

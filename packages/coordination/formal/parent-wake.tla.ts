@@ -3,7 +3,8 @@
  * `packages/coordination/src/parent-wake.ts` (`createParentWake`: buffer
  * coalescing, ask/lifecycle items, observed event-seq dedupe with mark
  * consumption, message `stillRelevant` staleness filter, target
- * session/terminal/suppression guards, one prompt per flush, bounded buffers).
+ * session/terminal/suppression guards, a stand-in seat for an empty coordinator,
+ * results held while that seat is mid-turn, one prompt per flush, bounded buffers).
  * Direct import is blocked: `parent-wake.ts` imports `effect`, whose bundled
  * sources exceed TLA-ts's program-size limit, and Effect timers/fibers cannot
  * advance inside TLA-ts's synchronous model runtime, so the decision rules are
@@ -11,19 +12,24 @@
  * `buildCoordMessageWakePrompt`/`hasActiveChildren` formatting is verified
  * DIRECTLY in `parent-wake-format.tla.ts`.
  *
- * State: `preset` (`coordinator|worker_explicit_no_child|worker_explicit_child|cancelled_target|no_session`),
+ * State: `preset` (`coordinator|opened_run|worker_explicit_no_child|worker_explicit_child|cancelled_target|no_session`), `busy`,
  * `messageStatus` (`pending|delivered|answered|expired`), `observed` (event-seq
  * 1 marked), `seq1Item` (`none|ask|lifecycle`), `plainAsk` 0..2, `plainLife`
  * 0..2 (total buffered items <=2), `prompts` 0..2, `closed`, `lastOutcome`.
  * Actions: `configurePreset`, `wakeNonAsk`, `wakeAsk`, `wakeLifecycle`,
- * `markObserved`, `setMessageStatus`, `flush`, `closeService`.
- * Bounds: <=2 buffered items (source unbounded), <=2 prompts, 5 target
+ * `reannounceWithSeq`, `markObserved`, `setMessageStatus`, `setBusy`, `flush`,
+ * `closeService`. `opened_run` is a sessionless coordinator heard by the chat that
+ * opened its run; `wakeLifecycle` stands for results.
+ * Bounds: <=2 buffered items (source unbounded), <=2 prompts, 6 target
  * presets, 4 message statuses.
+ * `wakeAsk` is mail, so an observed one is buffered and released at flush;
+ * `wakeLifecycle` with a sequence is a bare line and is dropped when observed.
  * Properties: buffers/prompts bounded; ask guidance suppression is honored at
  * both schedule and flush; observed event items never prompt and consume the
  * mark; stale (answered/expired) asks never prompt; closed schedules nothing
  * and flush clears buffer even when suppressed; stale-ask-only flush empties
- * with unchanged prompt count.
+ * with unchanged prompt count; a busy recipient is never prompted with a result,
+ * which stays buffered until a later flush or until it is read.
  * Exclusions: Effect clock/fibers/timers/debounce delay, console warnings,
  * prompt fiber cancellation on close, observed window eviction past 256,
  * dirijen missing (equivalent no-schedule branch), multiple targets,
@@ -32,6 +38,7 @@
  */
 type Preset =
   | 'coordinator'
+  | 'opened_run'
   | 'worker_explicit_no_child'
   | 'worker_explicit_child'
   | 'cancelled_target'
@@ -51,6 +58,7 @@ type Outcome =
   | 'flush_ask'
   | 'flush_lifecycle'
   | 'flush_suppressed'
+  | 'flush_held'
   | 'flush_empty'
   | 'flush_no_session'
   | 'flush_terminal'
@@ -64,6 +72,7 @@ let plainAsk: 0 | 1 | 2 = 0;
 let plainLife: 0 | 1 | 2 = 0;
 let prompts: 0 | 1 | 2 = 0;
 let closed = false;
+let busy = false;
 let lastOutcome: Outcome = 'none';
 
 const sessionPresent = (p: Preset): boolean => p !== 'no_session';
@@ -74,7 +83,8 @@ const targetState = (p: Preset): PState => {
 };
 const reportSource = (p: Preset): 'explicit_cli' | undefined =>
   p === 'worker_explicit_no_child' || p === 'worker_explicit_child' ? 'explicit_cli' : undefined;
-const targetRole = (p: Preset): string => (p === 'coordinator' ? 'coordinator' : 'worker');
+const targetRole = (p: Preset): string =>
+  p === 'coordinator' || p === 'opened_run' ? 'coordinator' : 'worker';
 const hasActiveKids = (p: Preset): boolean => p === 'worker_explicit_child';
 
 const suppressesAskGuidance = (p: Preset): boolean => {
@@ -100,6 +110,12 @@ export const configurePreset = (next: Preset) => {
   clearBuffer();
   prompts = 0;
   closed = false;
+  busy = false;
+  lastOutcome = 'none';
+};
+
+export const setBusy = (next: boolean) => {
+  busy = next;
   lastOutcome = 'none';
 };
 
@@ -114,10 +130,6 @@ export const wakeAsk = (withObservedSeq: boolean) => {
   }
   if (suppressesAskGuidance(preset)) {
     lastOutcome = 'suppressed';
-    return;
-  }
-  if (withObservedSeq && observed) {
-    lastOutcome = 'observed_dropped';
     return;
   }
   if (itemTotal() >= 2) {
@@ -145,6 +157,14 @@ export const wakeLifecycle = (withObservedSeq: boolean) => {
   if (withObservedSeq) seq1Item = 'lifecycle';
   else plainLife = (plainLife + 1) as 1 | 2;
   lastOutcome = 'scheduled_lifecycle';
+};
+
+/** The same mail announced again, now with its journal sequence (report, then settlement). */
+export const reannounceWithSeq = () => {
+  if (closed || plainLife === 0 || seq1Item !== 'none') return;
+  plainLife = (plainLife - 1) as 0 | 1;
+  seq1Item = 'lifecycle';
+  lastOutcome = 'none';
 };
 
 export const markObserved = () => {
@@ -189,11 +209,21 @@ export const flush = () => {
     return;
   }
   let visibleAsk = remainingAsk;
-  const visibleLife = remainingLife;
+  let visibleLife = remainingLife;
   if (visibleAsk > 0 && suppressesAskGuidance(preset)) visibleAsk = 0;
   if (visibleAsk + visibleLife === 0) {
     lastOutcome = 'flush_suppressed';
     return;
+  }
+  if (busy && visibleLife > 0) {
+    // Put the results back, keeping the sequence that lets a later read drop them.
+    if (bufferedSeq1 === 'lifecycle' && !observedDropsSeq1) seq1Item = 'lifecycle';
+    plainLife = bufferedLife;
+    visibleLife = 0;
+    if (visibleAsk === 0) {
+      lastOutcome = 'flush_held';
+      return;
+    }
   }
   if (prompts < 2) prompts = (prompts + 1) as 1 | 2;
   lastOutcome = visibleAsk > 0 ? 'flush_ask' : 'flush_lifecycle';
@@ -203,6 +233,7 @@ const isFlushOutcome = (outcome: Outcome): boolean =>
   outcome === 'flush_ask' ||
   outcome === 'flush_lifecycle' ||
   outcome === 'flush_suppressed' ||
+  outcome === 'flush_held' ||
   outcome === 'flush_empty' ||
   outcome === 'flush_no_session' ||
   outcome === 'flush_terminal';
@@ -231,15 +262,26 @@ export const closedNeverSchedules = () =>
       lastOutcome !== 'flush_lifecycle'
     : true;
 
-export const flushConsumesBuffer = () =>
-  lastOutcome === 'flush_ask' ||
-  lastOutcome === 'flush_lifecycle' ||
-  lastOutcome === 'flush_suppressed' ||
-  lastOutcome === 'flush_empty' ||
-  lastOutcome === 'flush_no_session' ||
-  lastOutcome === 'flush_terminal'
-    ? itemTotal() === 0
-    : true;
+/** A flush takes everything it sends; only a busy recipient's results stay behind. */
+export const flushConsumesBuffer = () => {
+  if (!isFlushOutcome(lastOutcome)) return true;
+  if (!busy) return itemTotal() === 0;
+  return plainAsk === 0 && seq1Item !== 'ask';
+};
+
+export const busyRecipientGetsNoResult = () => !busy || lastOutcome !== 'flush_lifecycle';
+
+/** @always */
+export const heldResultsSurviveUnreadFlush = (before: {
+  busy: boolean;
+  observed: boolean;
+  plainLife: number;
+  preset: Preset;
+  closed: boolean;
+}) => {
+  if (lastOutcome !== 'flush_held' || !before.busy) return true;
+  return plainLife === before.plainLife;
+};
 
 /** @always */
 export const observedItemNeverPromptsAndMarkConsumed = (before: {
@@ -256,6 +298,7 @@ export const observedItemNeverPromptsAndMarkConsumed = (before: {
     return true;
   }
   if (observed) return false;
+  if (seq1Item === before.seq1Item && lastOutcome === 'flush_held') return false;
   if (before.seq1Item === 'ask' && before.itemTotal === 1) {
     return lastOutcome !== 'flush_ask';
   }

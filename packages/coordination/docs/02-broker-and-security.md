@@ -94,6 +94,7 @@ Response frames:
 | `participants.cancel` | dynamic (`cancel-self` or `cancel-child`) | Self-cancel checks `cancel-self`; cancelling another checks `cancel-child` + ownership |
 | `participants.progress` | `report` | Sends a `progress` message to parent/root |
 | `participants.report` | `report` | Records an explicit CLI report (`reportSource: 'explicit_cli'`) |
+| `delegations.handover` | `report` | Gives a chat the person named its task, from the caller's own chat (see doc 07) |
 | `messages.send` | `message` | Sends direct or channel message; the messaging service tracks delivery and wakes the target per the wake policy (see doc 05) |
 | `messages.reply` | `message` | CAS first-answer-wins reply to `question` or `escalation` |
 | `messages.inbox` | `inbox` | Reads inbox (`markDelivered` optional) |
@@ -106,6 +107,12 @@ Response frames:
 | `workspace.integrate` | `workspace-integrate` | Serialized integration; handler also enforces ownership |
 | `coord.status` | `journal-read` | Returns run/participant/message snapshot (journal head is read first, for state-based `join`) |
 | `coord.hello` | `null` (any valid token) | Version handshake: `{ portVersion, methods }` for `createBrokerCoordination` |
+
+A lease without `catalog-write` (every agent's) reads only its own run through `events.read`, `wait` and `coord.status` when it passes no `rootId`; a wait that names participants of one other run follows it there, returning their events only. The person's host token reads every run.
+
+**Which runs an agent can name** ([`src/broker/run-access.ts`](../src/broker/run-access.ts)): the run it sits in and, for a coordinator, the runs its chat started, opened (`creatorSessionId`) or holds a seat in. `runs.list` returns only those. `runs.get`, `runs.create` with an existing id, a `rootId` on journal, status, state and inbox reads, and another agent's inbox all refuse the rest with `UNAUTHORISED`. Writes addressed by id (send, cancel, integrate) keep their own authority checks.
+
+**A run an agent opens** has a coordinator no chat sits in. Its mail and settlements wake the chat that opened it, and the wake names that run's `rootId`. While a recipient's turn is in flight (`starting`, `working` or `blocked`), results wait for the turn to end, so one already read with `wait` is not delivered again; questions and instructions go at once.
 
 ## P5 — Authority & Lease (`src/authority.ts`)
 

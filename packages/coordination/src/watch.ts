@@ -21,6 +21,7 @@ import {
 import { earlyEndReport, type TurnEndVerdict, tailChars } from './policy/outcome.ts';
 import { type SettlementDeps, settleParticipant } from './settlement.ts';
 import { CoordError, type Participant, type ParticipantId, type ParticipantReport } from './types.ts';
+import { participantHeading } from './wake/format.ts';
 import {
   DEFAULT_SETTLE_DELAY_MS,
   resolveWatchLimits,
@@ -225,7 +226,7 @@ export function createWatch(opts: WatchOptions): WatchService {
         },
       },
       wakeParent: {
-        summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) failed: ${message}`,
+        summaryLine: (p) => `- ${participantHeading(p.name ?? p.id, p.role)} failed: ${message}`,
         timing: 'before-hook',
       },
       hook: { source: reason === 'turn_timeout' ? 'timeout' : 'error' },
@@ -294,7 +295,7 @@ export function createWatch(opts: WatchOptions): WatchService {
           }
         : {}),
       wakeParent: {
-        summaryLine: (p) => `- ${p.name ?? p.id} (${p.role}) ${p.state}: ${report.summary}`,
+        summaryLine: (p) => `- ${participantHeading(p.name ?? p.id, p.role)} ${p.state}: ${report.summary}`,
         timing: 'before-hook',
         viaReport: true,
       },

@@ -19,8 +19,9 @@ export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
       if (ctx.readonly) return;
       db.prepare(
         `INSERT INTO coord_runs
-          (id, origin_session_id, cwd, kind, title, state, meta_json, deadline_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, origin_session_id, cwd, kind, title, state, meta_json, deadline_at, created_at, updated_at,
+           creator_session_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
           origin_session_id = excluded.origin_session_id,
           cwd = excluded.cwd,
@@ -41,6 +42,7 @@ export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
         run.deadlineAt,
         run.createdAt,
         run.updatedAt,
+        run.creatorSessionId ?? null,
       );
       ctx.ensureSidecarPerms();
     },

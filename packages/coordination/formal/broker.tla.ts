@@ -170,6 +170,9 @@ const makeService = () =>
         };
       },
     },
+    // `runs.create` bills an agent's new run, records its opener and checks whether it existed.
+    store: { getRun: () => null, getParticipant: () => ({ sessionId: 'ses_caller' }) },
+    budgets: { assertOpen() {}, billTo() {} },
     methods: customMethods,
   }) as unknown as Parameters<typeof dispatchCoordRequest>[0];
 

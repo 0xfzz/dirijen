@@ -10,6 +10,7 @@ import { COORDINATION_PORT_VERSION } from '../port/contract.ts';
 import { type CatalogMatchInput, CoordError, isCatalogAuthor, type ParticipantId } from '../types.ts';
 import { parseCostTierValue } from '../validation/index.ts';
 import {
+  journalRootId,
   observeReturnedEvents,
   paramBoolean,
   paramNumber,
@@ -22,6 +23,7 @@ import {
   parseScopesParam,
   resolvedRootId,
 } from './params.ts';
+import { assertReadableRun, runReadGate } from './run-access.ts';
 import type { CoordMethodDef } from './types.ts';
 
 export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
@@ -36,9 +38,9 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
     scope: 'journal-read',
     async handle(params, claims, ctx) {
       const afterSeq = paramNumber(params, 'afterSeq');
-      const rootId = resolvedRootId(params, claims);
       const types = paramStringArray(params, 'types');
       const subjectId = paramString(params, 'subjectId');
+      const rootId = journalRootId(params, claims, ctx.service);
       const limit = paramNumber(params, 'limit');
       const result = await ctx.service.journal.read({
         ...(afterSeq !== undefined ? { afterSeq } : {}),
@@ -91,9 +93,15 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       // An agent's new run is paid for by the run it came from; a person's is not.
       const payer = agentPayer(ctx.service.budgets, claims);
       const existed = id !== undefined && ctx.service.store.getRun(id) !== null;
+      // Re-creating an id returns its record, so it reads that run.
+      if (existed) assertReadableRun(ctx.service, claims, id);
+      const creator = isCatalogAuthor(claims.scopes)
+        ? null
+        : (ctx.service.store.getParticipant(claims.subjectId)?.sessionId ?? null);
       const run = await ctx.service.runs.create({
         ...(id !== undefined ? { id } : {}),
         ...(originSessionId !== undefined ? { originSessionId } : {}),
+        ...(creator !== null ? { creatorSessionId: creator } : {}),
         cwd,
         ...(kind !== undefined ? { kind } : {}),
         ...(title !== undefined ? { title } : {}),
@@ -112,6 +120,7 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       if (claims.kind !== 'coordinator' && id !== claims.rootId) {
         throw new CoordError('UNAUTHORISED', 'cannot read run outside your root');
       }
+      assertReadableRun(ctx.service, claims, id);
       const run = await ctx.service.runs.get(id);
       return run === null ? null : { ...run, budget: ctx.service.budgets.status(id) };
     },
@@ -128,12 +137,14 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
       const kind = paramString(params, 'kind');
       const state = parseRunStateParam(params, 'state');
       const limit = paramNumber(params, 'limit');
-      return ctx.service.runs.list({
+      const runs = await ctx.service.runs.list({
         ...(cwd !== undefined ? { cwd } : {}),
         ...(kind !== undefined ? { kind } : {}),
         ...(state !== undefined ? { state } : {}),
-        ...(limit !== undefined ? { limit } : {}),
       });
+      // Limit after filtering, or other chats' newer runs would use the page up.
+      const readable = runs.filter(runReadGate(ctx.service, claims));
+      return limit === undefined ? readable : readable.slice(0, Math.max(1, Math.floor(limit)));
     },
   },
 
@@ -186,10 +197,10 @@ export const COORD_CORE_METHODS: Readonly<Record<string, CoordMethodDef>> = {
     scope: 'journal-read',
     async handle(params, claims, ctx) {
       const afterSeq = paramNumber(params, 'afterSeq') ?? 0;
-      const rootId = resolvedRootId(params, claims);
       const types = paramStringArray(params, 'types');
       const subjectId = paramString(params, 'subjectId');
       const subjectIds = paramStringArray(params, 'subjectIds');
+      const rootId = journalRootId(params, claims, ctx.service);
       const rawMode = params['mode'];
       let mode: 'any' | 'all' | { readonly quorum: number } | undefined;
       if (rawMode === 'any' || rawMode === 'all') {

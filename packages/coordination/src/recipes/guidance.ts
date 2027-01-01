@@ -141,7 +141,7 @@ export interface RecipeGuidanceErrorFields {
 
 /** Structured corrective failure; `mapErrorToMcp` forwards these fields. */
 export class RecipeGuidanceError extends CoordError {
-  readonly nextStep: string;
+  override readonly nextStep: string;
   readonly requiredTool: string;
   readonly skillUri: string;
 

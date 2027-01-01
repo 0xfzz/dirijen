@@ -11,6 +11,9 @@
  * Wakes for one recipient inside the debounce window coalesce into one prompt.
  * Lifecycle lines that have no stored message (`wakeForParticipant`) stay
  * in-memory; settlements that need to survive a restart are sent as mail.
+ *
+ * A result for a recipient that is still working is held until its turn ends:
+ * the turn may yet read it with `wait`, and a queued prompt cannot be taken back.
  */
 
 import type { Dirijen } from '@dirijen/protocol';
@@ -101,6 +104,10 @@ export interface ParentWakeOptions {
   readonly mailbox?: Pick<MailboxPort, 'send' | 'expire'>;
   /** While `true` for a recipient, its mail stays owed and no turn is started for it. */
   readonly isHeld?: (target: Participant) => boolean;
+  /** Who takes the wakes of a coordinator seat nobody sits in; `null` leaves the mail owed. */
+  readonly standIn?: (target: Participant) => Participant | null;
+  /** While `true` for a recipient, its results wait; questions and instructions still go. */
+  readonly isBusy?: (seat: Participant) => Promise<boolean>;
   /** Plugin hook that may reword a wake or skip it. */
   readonly hooks?: Pick<CoordHooksPort, 'beforeWake'>;
   readonly wakeDebounceMs?: number;
@@ -172,8 +179,16 @@ async function sendWakePrompt(
   });
 }
 
+/** A child's outcome, which `wait` can also return; unlike a question or an instruction. */
+function isResult(item: WakeItem): boolean {
+  if (item.message === undefined) return item.attributes?.['kind'] === 'lifecycle';
+  return item.message.kind === 'report' || item.message.meta?.['lifecycle'] === true;
+}
+
 /** Instructions are separate prompts; all other pending work shares one digest. */
-function buildWakeBatches(active: readonly WakeItem[], target: Participant): Batch[] {
+function buildWakeBatches(active: readonly WakeItem[], target: Participant, seat: Participant): Batch[] {
+  // A stand-in sits in another run, so the digest has to name the one that changed.
+  const runId = seat.rootId === target.rootId ? undefined : target.rootId;
   const batches: Batch[] = [];
   const digestItems: WakeItem[] = [];
   for (const item of active) {
@@ -187,7 +202,7 @@ function buildWakeBatches(active: readonly WakeItem[], target: Participant): Bat
     const hasAsk = digestItems.some((item) => isAskMessage(item.message));
     batches.push({
       items: digestItems,
-      text: hasAsk ? buildAskPrompt(digestItems, target) : buildLifecyclePrompt(digestItems),
+      text: hasAsk ? buildAskPrompt(digestItems, target, runId) : buildLifecyclePrompt(digestItems, runId),
     });
   }
   return batches;
@@ -237,8 +252,35 @@ interface WakeScheduler {
   recordObserved(participantId: ParticipantId, eventSeqs: readonly number[]): void;
   consumeObserved(participantId: ParticipantId, eventSeq: number | undefined): boolean;
   takeBuffered(targetId: ParticipantId): readonly WakeItem[];
+  /** Put taken items back and look again later. Call without awaiting after `takeBuffered`. */
+  hold(targetId: ParticipantId, items: readonly WakeItem[], delayMs: number): void;
   debounce(targetId: ParticipantId, delayMs: number): void;
   clear(): void;
+}
+
+/**
+ * Whether `item`'s message is already buffered. A report is mailed before its settlement is
+ * journalled, so the later announcement is the one that knows the event sequence: keep it.
+ */
+function absorbRepeat(items: WakeItem[], item: WakeItem): boolean {
+  const index = items.findIndex((held) => held.message?.id === item.message?.id);
+  const held = items[index];
+  if (held === undefined) return false;
+  if (item.eventSeq !== undefined) items[index] = { ...held, eventSeq: item.eventSeq };
+  return true;
+}
+
+/** A line with no stored message can be dropped at once; mail must reach the flush to be released. */
+function alreadySeenLine(observed: ReadonlySet<number> | undefined, item: WakeItem): boolean {
+  return item.message === undefined && item.eventSeq !== undefined && observed?.has(item.eventSeq) === true;
+}
+
+/** Stored mail carries no journal sequence of its own; take it from the buffered announcement. */
+function withBufferedSeqs(owed: readonly WakeItem[], buffered: readonly WakeItem[]): WakeItem[] {
+  return owed.map((item) => {
+    const eventSeq = buffered.find((held) => held.message?.id === item.message?.id)?.eventSeq;
+    return eventSeq === undefined ? item : { ...item, eventSeq };
+  });
 }
 
 /** Bounded per-recipient fanout, event observation, and debounce ownership. */
@@ -257,15 +299,10 @@ function createMessageFanout(opts: MessageFanoutOptions): WakeScheduler {
     schedule(target, item, askGuidance) {
       if (opts.isClosed() || opts.deliver === undefined) return;
       if (askGuidance && suppressesAskGuidance(opts.store, target)) return;
-      if (item.eventSeq !== undefined && observedSeqs.get(target.id)?.has(item.eventSeq) === true) return;
+      if (alreadySeenLine(observedSeqs.get(target.id), item)) return;
       const existing = buffers.get(target.id);
       if (existing !== undefined) {
-        if (
-          item.message !== undefined &&
-          existing.items.some((held) => held.message?.id === item.message?.id)
-        ) {
-          return;
-        }
+        if (item.message !== undefined && absorbRepeat(existing.items, item)) return;
         existing.items.push(item);
         if (existing.items.length > opts.maxBufferedItems) {
           existing.items.splice(0, existing.items.length - opts.maxBufferedItems);
@@ -297,6 +334,11 @@ function createMessageFanout(opts: MessageFanoutOptions): WakeScheduler {
       const buffer = buffers.get(targetId);
       buffers.delete(targetId);
       return buffer?.items ?? [];
+    },
+    hold(targetId, items, delayMs) {
+      if (opts.isClosed()) return;
+      buffers.set(targetId, { items: [...items] });
+      debounce(targetId, delayMs);
     },
     debounce,
     clear() {
@@ -470,17 +512,17 @@ export function createParentWake(opts: ParentWakeOptions): DurableWakeService {
   /** Buffered wakes plus everything the database says is owed, one item per message. */
   const gatherItems = (targetId: ParticipantId, target: Participant | null): WakeItem[] => {
     const owned = scheduler.takeBuffered(targetId);
-    const owed = target === null ? [] : owedItems(target);
+    const owed = target === null ? [] : withBufferedSeqs(owedItems(target), owned);
     const known = new Set(owed.map((item) => item.message?.id));
     const buffered = owned.filter((item) => item.message === undefined || !known.has(item.message.id));
     return [...buffered, ...owed];
   };
 
   /** Drop wakes the recipient already saw, read elsewhere, or that no longer matter. */
-  const keepActive = (targetId: ParticipantId, items: readonly WakeItem[]): WakeItem[] => {
+  const keepActive = (readers: readonly ParticipantId[], items: readonly WakeItem[]): WakeItem[] => {
     const active: WakeItem[] = [];
     for (const item of items) {
-      if (scheduler.consumeObserved(targetId, item.eventSeq)) {
+      if (readers.some((reader) => scheduler.consumeObserved(reader, item.eventSeq))) {
         releaseOwed([item]);
         continue;
       }
@@ -514,36 +556,65 @@ export function createParentWake(opts: ParentWakeOptions): DurableWakeService {
     return live.filter((item) => !isAskMessage(item.message));
   };
 
-  const sendBatch = async (target: Participant, batch: Batch): Promise<void> => {
+  /** The session that hears `target`'s wakes: its own, or a stand-in for an empty seat. */
+  const seatFor = (target: Participant): Participant | null => {
+    const seat = target.sessionId !== null ? target : (opts.standIn?.(target) ?? null);
+    return seat === null || seat.sessionId === null ? null : seat;
+  };
+
+  /** Keep a busy recipient's results for later and return what goes out now. */
+  const holdResults = (targetId: ParticipantId, items: readonly WakeItem[]): WakeItem[] => {
+    const held = items.filter(isResult);
+    if (held.length > 0) scheduler.hold(targetId, held, wakeDebounceMs);
+    return items.filter((item) => !isResult(item));
+  };
+
+  const sendBatch = async (targetId: ParticipantId, seat: Participant, batch: Batch): Promise<void> => {
     for (const item of batch.items) {
       if (item.message !== undefined) store.setMessageDelivery(item.message.id, { state: 'sending' });
     }
     const requestId = batch.items.find((item) => item.message !== undefined)?.message?.id ?? `wake_${now()}`;
     try {
-      await sendWakePrompt(deliver, opts.hooks, { target, batch, clientRequestId: requestId });
+      await sendWakePrompt(deliver, opts.hooks, { target: seat, batch, clientRequestId: requestId });
       releaseOwed(batch.items);
     } catch (error) {
-      if (!closed) await recordFailure(target.id, batch.items, error);
+      if (!closed) await recordFailure(targetId, batch.items, error);
+    }
+  };
+
+  const midTurn = async (seat: Participant | null): Promise<boolean> =>
+    seat !== null && opts.isBusy !== undefined && (await opts.isBusy(seat));
+
+  const sendAll = async (
+    target: Participant,
+    seat: Participant,
+    items: readonly WakeItem[],
+  ): Promise<void> => {
+    for (const batch of buildWakeBatches(items, target, seat)) {
+      if (closed) return;
+      await sendBatch(target.id, seat, batch);
     }
   };
 
   const runFlush = async (targetId: ParticipantId): Promise<void> => {
     const target = store.getParticipant(targetId);
+    if (target === null) return failAll(gatherItems(targetId, null), 'recipient is gone');
     // Before taking anything from the buffer, so a held wake loses nothing.
-    if (target !== null && opts.isHeld?.(target) === true) return;
-    const merged = gatherItems(targetId, target);
-    if (target === null) return failAll(merged, 'recipient is gone');
-    const active = keepActive(targetId, merged);
+    if (opts.isHeld?.(target) === true) return;
+    const seat = seatFor(target);
+    const busy = await midTurn(seat);
+    if (closed) return;
+    // Whoever hears for the target may be the one who already read the result.
+    const readers = seat === null || seat.id === targetId ? [targetId] : [targetId, seat.id];
+    const active = keepActive(readers, gatherItems(targetId, target));
     if (active.length === 0) return;
     if (target.state === 'cancelled' || target.state === 'failed') {
       return failAll(active, `recipient is ${target.state}`);
     }
     // A detached seat has no session yet; the mail stays owed until someone fills it.
-    if (target.sessionId === null) return;
-    for (const batch of buildWakeBatches(reachable(active, target), target)) {
-      if (closed) return;
-      await sendBatch(target, batch);
-    }
+    if (seat === null) return;
+    const live = reachable(active, target);
+    await sendAll(target, seat, busy ? holdResults(targetId, live) : live);
   };
 
   /** Run one flush per recipient at a time; a request that arrives mid-flush runs again after it. */

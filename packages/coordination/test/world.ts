@@ -58,7 +58,8 @@ export interface World {
   /** Restart the runtime too, so history comes back from disk as after a process restart. */
   reboot(): Promise<CoordService>;
   spawn(model: FakeModel, extra?: Partial<SpawnParticipantInput>): Promise<Participant>;
-  origin(): Promise<{ session: { id: string }; coord: Participant }>;
+  /** A chat with its own run; `hold` keeps a turn it is prompted with open until `release`. */
+  origin(model?: FakeModel): Promise<{ session: { id: string }; coord: Participant }>;
   get(id: Participant['id']): Promise<Participant>;
   /** Run a broker method as the participant bound to `actorSession`. */
   call(actorSession: string, method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -177,10 +178,10 @@ export async function createWorld(opts: WorldOptions = {}): Promise<World> {
         brief: 'go',
         ...extra,
       }),
-    async origin() {
+    async origin(model = 'ok') {
       const session = await dirijen.sessions.create({
         adapterId: 'fake',
-        model: 'ok',
+        model,
         cwd: dir,
         onNoAnswer: 'deny',
       });

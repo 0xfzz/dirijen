@@ -1023,6 +1023,16 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
         args: ['/synthetic/repo/packages/cli/src/cli.ts', 'mcp'],
       },
     );
+    // An installed CLI of another version must not replace the one beside this host.
+    assert.deepEqual(
+      resolveMcpCommand({
+        env: { PATH: '/opt/synthetic/bin' },
+        fs: { existsSync: () => true },
+        repoCliEntry: '/synthetic/repo/packages/cli/src/cli.ts',
+        execPath: '/synthetic/bin/bun',
+      }),
+      { command: '/synthetic/bin/bun', args: ['/synthetic/repo/packages/cli/src/cli.ts', 'mcp'] },
+    );
     assert.deepEqual(resolveMcpCommand({ env: { PATH: '' }, fs: { existsSync: () => false } }), {
       command: 'dirijen',
       args: ['mcp'],
