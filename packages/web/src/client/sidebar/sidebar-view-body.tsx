@@ -23,8 +23,9 @@ export type SidebarModel = ReturnType<typeof useSessionsSidebarModel>;
 export const SidebarViewBody = defineSurface('sidebar.viewBody', SidebarViewBodyView);
 
 /**
- * Sidebar body: one scroller holding the lead section (waiting agents), the view
- * switcher, search and the active view, so short screens keep the list reachable.
+ * Sidebar body: the lead section (waiting agents), view switcher and search stay
+ * put while only the active view's list scrolls. Touch and compact screens are
+ * short, so there the whole body scrolls as one to keep the list reachable.
  * The active registered view owns its toolbar and list inside one error boundary.
  */
 function SidebarViewBodyView({ model, lead }: { readonly model: SidebarModel; readonly lead?: ReactNode }) {
@@ -58,7 +59,10 @@ function SidebarViewBodyView({ model, lead }: { readonly model: SidebarModel; re
   const activeView = sidebarViews.find((entry) => entry.id === activeNavView);
 
   return (
-    <ScrollArea className="min-h-0 flex-1">
+    <div
+      data-ui="sidebar-body"
+      className="flex min-h-0 flex-1 flex-col touch-or-compact:block touch-or-compact:overflow-y-auto touch-or-compact:overscroll-contain touch-or-compact:scrollbar-none"
+    >
       {lead}
       <div className="space-y-2 px-3 pt-1 pb-2">
         <Slot id="sidebar.header" className="flex flex-wrap items-center gap-1" />
@@ -116,17 +120,20 @@ function SidebarViewBodyView({ model, lead }: { readonly model: SidebarModel; re
         </div>
       )}
 
-      <div className="px-3 pt-2 pb-3">
-        {activeView === undefined ? null : (
-          <PluginErrorBoundary
-            key={`${activeView.pluginId}:${activeView.id}`}
-            pluginId={activeView.pluginId}
-            resetKey={`${activeView.pluginId}:${activeView.id}`}
-          >
-            {renderWithPluginSdk(activeView.sdk, activeView.spec.render(renderContext))}
-          </PluginErrorBoundary>
-        )}
-      </div>
-    </ScrollArea>
+      {/* The inner viewport must not trap touch scrolling when the body scrolls. */}
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="touch-or-compact:overscroll-auto">
+        <div className="px-3 pt-2 pb-3">
+          {activeView === undefined ? null : (
+            <PluginErrorBoundary
+              key={`${activeView.pluginId}:${activeView.id}`}
+              pluginId={activeView.pluginId}
+              resetKey={`${activeView.pluginId}:${activeView.id}`}
+            >
+              {renderWithPluginSdk(activeView.sdk, activeView.spec.render(renderContext))}
+            </PluginErrorBoundary>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
   );
 }

@@ -8,10 +8,12 @@ function ScrollArea({
   className,
   children,
   viewportRef,
+  viewportClassName,
   orientation = "vertical",
   ...props
 }: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
   viewportRef?: React.Ref<HTMLDivElement> | undefined;
+  viewportClassName?: string | undefined;
   orientation?: "vertical" | "horizontal" | "both" | undefined;
 }) {
   const allowHorizontal = orientation === "horizontal" || orientation === "both";
@@ -29,6 +31,7 @@ function ScrollArea({
         className={cn(
           "size-full max-h-[inherit] overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&>div]:!block [&>div]:min-w-0",
           !allowHorizontal && "overflow-x-hidden",
+          viewportClassName,
         )}
       >
         {children}
