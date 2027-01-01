@@ -20,3 +20,4 @@ export { PagesSection } from './sections/pages.tsx';
 export { PluginsSection } from './sections/plugins.tsx';
 export { SettingsPanesSection } from './sections/settings.tsx';
 export { SidebarSection } from './sections/sidebar.tsx';
+export { TranscriptMotionSection } from './sections/transcript-motion.tsx';

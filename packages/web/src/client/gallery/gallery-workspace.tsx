@@ -24,6 +24,7 @@ import {
   PluginsSection,
   SettingsPanesSection,
   SidebarSection,
+  TranscriptMotionSection,
 } from './gallery-workspace-sections.tsx';
 
 export { GalleryViewportFrame, HarnessMarksSection };
@@ -74,6 +75,12 @@ export const WORKSPACE_SECTIONS: readonly {
     id: 'openui',
     keywords: 'openui transcript fence rendered streaming fallback source interactive card metric',
     render: () => <OpenUiSection />,
+  },
+  {
+    id: 'transcript-motion',
+    keywords:
+      'transcript motion animation shimmer thinking tool call streaming markdown live appear fade glide',
+    render: () => <TranscriptMotionSection />,
   },
   {
     id: 'pages',

@@ -1,6 +1,7 @@
 import {
   AnimatedCollapsibleContent,
   Badge,
+  Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -12,17 +13,20 @@ import {
   Separator,
   Skeleton,
   Spinner,
+  StatusGlyph,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '@dirijen/web-sdk/ui';
-import { CaretRight } from '@phosphor-icons/react';
+import { CaretRight, Sparkle, TerminalWindow } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { GallerySection } from './shared.tsx';
 
 export function DisclosureLayoutSection() {
   const [tabVal, setTabVal] = useState('first');
+  const [motionReplay, setMotionReplay] = useState(0);
+  const [motionActive, setMotionActive] = useState(true);
   return (
     <GallerySection
       id="disclosure-layout"
@@ -120,10 +124,80 @@ export function DisclosureLayoutSection() {
               <Separator tone="sidebar" />
             </div>
             <LiveAppear live appearKey="gallery-live-appear">
-              <div className="text-ui-xs text-muted-foreground">
+              <div className="type-caption text-muted-foreground">
                 Live arrivals fade in once; history and virtual remounts stay static.
               </div>
             </LiveAppear>
+            <Separator />
+            <div data-slot="gallery-transcript-motion" className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="type-label text-foreground">Transcript motion preview</span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setMotionActive((prev) => !prev)}
+                  >
+                    {motionActive ? 'Settle' : 'Activate'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => {
+                      setMotionActive(true);
+                      setMotionReplay((n) => n + 1);
+                    }}
+                  >
+                    Replay
+                  </Button>
+                </div>
+              </div>
+              <LiveAppear
+                key={`motion-demo-${motionReplay}`}
+                live
+                appearKey={`gallery-motion-thinking-${motionReplay}`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 type-body-secondary text-muted-foreground">
+                    <Sparkle
+                      size={13}
+                      className={motionActive ? 'ui-thinking-breathe text-foreground' : 'opacity-75'}
+                      aria-hidden="true"
+                    />
+                    <span className={motionActive ? 'ui-text-shimmer' : 'ui-status-swap'}>
+                      {motionActive ? 'Thinking…' : 'Thought'}
+                    </span>
+                  </div>
+                  {motionActive ? (
+                    <div className="ml-2 border-l border-border pl-3">
+                      <p className="type-body-secondary line-clamp-3 text-muted-foreground ui-thinking-preview-mask">
+                        Checking motion timing tokens and verifying smooth fade-in arrival for tool cards and
+                        streaming paragraphs across light and dark themes.
+                      </p>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2">
+                    <StatusGlyph tone={motionActive ? 'info' : 'success'} pulse={motionActive} />
+                    <TerminalWindow size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span
+                      className={
+                        motionActive ? 'type-caption ui-text-shimmer' : 'type-caption text-foreground'
+                      }
+                    >
+                      {motionActive ? 'Running command' : 'Ran command'}
+                    </span>
+                    <span className="truncate type-code text-muted-foreground">bun test</span>
+                  </div>
+                  <LiveAppear live variant="stream" appearKey={`gallery-motion-stream-${motionReplay}`}>
+                    <p className="type-body text-foreground">
+                      Streaming prose blocks fade softly upward as each new paragraph arrives.
+                    </p>
+                  </LiveAppear>
+                </div>
+              </LiveAppear>
+            </div>
           </div>
         </TabsContent>
         <TabsContent value="second">
