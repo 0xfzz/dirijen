@@ -369,24 +369,13 @@ export interface NativeHistoryPage {
   nextCursor?: string;
 }
 
-/**
- * How a harness's usage reports add up. Harnesses report usage differently, so
- * spend accounting needs these facts per adapter. An adapter that omits this
- * field is treated as unverified: its spend still counts, and budgets report
- * partial enforcement.
- */
+/** How a harness's usage reports add up for spend budgets; omitted means unverified. */
 export interface UsageProfile {
-  /** `false`: nobody has checked what this harness reports. */
   readonly verified: boolean;
-  /** `true`: its token reports are known to leave some spend out. */
   readonly missesTokens: boolean;
-  /** `false`: this harness reports no cost, so a cost budget cannot see its spend. */
   readonly reportsCost: boolean;
-  /** `per-turn`: cost reports add up. `session-total`: each one is the session's running total. */
   readonly costReport: 'per-turn' | 'session-total';
-  /** `true`: `inputTokens` already contains cached and cache-write tokens. */
   readonly cacheInInput: boolean;
-  /** `true`: `reasoningTokens` are not part of `outputTokens`. */
   readonly reasoningSeparate: boolean;
 }
 
@@ -400,7 +389,6 @@ export interface AgentAdapter {
   capabilities: Capabilities;
   auth: AuthProfile;
   attention: AttentionCapabilities;
-  /** How this harness's token and cost reports add up, for spend budgets. */
   usageProfile?: UsageProfile;
   /** Which tier this adapter is, for diagnostics. */
   tier: 'T0' | 'T1' | 'T2';
@@ -444,43 +432,15 @@ export interface AgentAdapter {
 
   /** NOT an answer (ch. 9 §9.1). */
   steer?(sessionId: string, text: string): Promise<void>;
-  /*
-   * There is deliberately NO `interrupt()` here.
-   *
-   * Cancelling is a property of the CHANNEL, not of the adapter: a wrapper drives
-   * its harness through a transport that owns the child and its `AbortSignal`. So
-   * `sessions.interrupt()` aborts `run()`, and the wrapper's transport decides how
-   * to be polite about it — a protocol with a cancel request sends it and waits
-   * for the harness to unwind before stopping the tree.
-   *
-   * The old `interrupt?()` port method was declared and implemented by nobody,
-   * which is worse than absent: it looked like a capability.
-   */
-  /**
-   * Ask the harness to authenticate itself (an interactive `login`).
-   *
-   * Only meaningful when `capabilities.login`. Returns the harness's own report;
-   * the caller re-probes to learn the new state, because "login printed OK" is
-   * not the same fact as "credentials now exist".
-   */
+  /* No `interrupt()`: cancelling aborts `run()` via the transport's `AbortSignal`. */
+  /** Interactive login (`capabilities.login`); caller re-probes afterward. */
   login?(opts?: { env?: Record<string, string>; signal?: AbortSignal }): Promise<{
     ok: boolean;
     detail: string;
   }>;
-  /**
-   * List the models this harness offers. Optional: an adapter that cannot list
-   * still works, it just cannot validate a model id before a turn runs.
-   */
+  /** Optional list of models this harness offers. */
   models?(env?: Record<string, string>): Promise<Model[]>;
-  /**
-   * The account's quota windows (percent used per billing window, with reset
-   * times), asked of the harness directly — NO turn is run to get them.
-   *
-   * Optional, like `models()`: a harness with no way to report quota outside a
-   * turn omits it, and a client must show an honest "not reported" rather than
-   * a guess. Windows a turn reports still arrive as `quota` events; this is
-   * the before-the-first-send reading of the same facts.
-   */
+  /** Optional account quota windows read without running a turn. */
   quota?(env?: Record<string, string>): Promise<QuotaWindow[]>;
   permissionModes?(): PermissionMode[];
   /**
@@ -534,7 +494,6 @@ export interface AdapterInfo {
   capabilities: Capabilities;
   auth: AuthProfile;
   attention: AttentionCapabilities;
-  /** How this harness's token and cost reports add up, when declared by the adapter. */
   usageProfile?: UsageProfile;
   /** What the adapter declares for an unanswered request; required when it cannot ask. */
   onNoAnswer?: OnNoAnswer;
