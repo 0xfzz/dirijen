@@ -10,6 +10,7 @@ import { type BrowserScreenshotResponse, type BrowserStatus, PLUGIN_ID } from '.
 interface UseBrowserAnnotationOptions {
   readonly statusState: BrowserStatus['state'] | undefined;
   readonly busy: boolean;
+  readonly mode?: 'panel' | 'page' | undefined;
 }
 
 function browserAnnotationTarget(shot: BrowserScreenshotResponse): BrowserAnnotationTarget {
@@ -26,12 +27,26 @@ function browserReference(snapshot: BrowserAnnotationSnapshot, attachment: Annot
   return buildBrowserAnnotationReference(snapshot, attachment);
 }
 
+function browserAnnotationDetail(target: BrowserAnnotationTarget): string {
+  const title = target.title.trim();
+  if (title !== '') return title;
+  try {
+    return new URL(target.url).hostname || target.url;
+  } catch {
+    return target.url;
+  }
+}
+
 export function useBrowserAnnotation({
   statusState,
   busy,
+  mode = 'panel',
 }: UseBrowserAnnotationOptions): AnnotatedScreenshotHook<BrowserAnnotationTarget, BrowserAnnotationSnapshot> {
   return useAnnotatedScreenshot({
     pluginId: PLUGIN_ID,
+    mode,
+    surfaceLabel: 'Browser annotation',
+    describeDetail: browserAnnotationDetail,
     statusState,
     busy,
     captureErrorPrefix: 'Could not capture screenshot',

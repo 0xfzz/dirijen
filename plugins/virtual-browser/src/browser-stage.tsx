@@ -2,7 +2,12 @@ import { Badge, ChoiceChipGroup, EmptyState, MediaStage, Spinner } from '@dirije
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Browser } from '@phosphor-icons/react';
 import type { CSSProperties, KeyboardEventHandler, PointerEventHandler, RefObject } from 'react';
-import type { BrowserStatus, BrowserViewport, VirtualBrowserSettings } from './shared.ts';
+import {
+  type BrowserStatus,
+  type BrowserViewport,
+  dedupeQuickPicks,
+  type VirtualBrowserSettings,
+} from './shared.ts';
 
 const QUICK_PICKS = ['http://localhost:5173/', 'http://localhost:8080/'] as const;
 
@@ -112,7 +117,8 @@ export function BrowserStage({
       className={cn(
         'virtual-browser-viewport outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30',
         running ? 'touch-none' : 'overflow-auto',
-        isPanel && !bare && 'p-3',
+        !isPanel && 'bg-surface-subtle/30',
+        !bare && 'p-4',
         bare && running && 'items-start',
       )}
       onPointerDown={onPointerDown}
@@ -170,7 +176,7 @@ export function BrowserStage({
               <Spinner size={20} tone="muted" />
             ) : (
               <QuickPickChips
-                picks={history.length > 0 ? history.slice(0, 5) : quickPicksFor(settings)}
+                picks={dedupeQuickPicks(history.length > 0 ? history : quickPicksFor(settings), 5)}
                 onQuickPick={onQuickPick}
               />
             )

@@ -12,7 +12,6 @@ import {
   SelectItem,
   StandalonePageTemplate,
   WorkbenchAlert,
-  WorkbenchToolbar,
 } from '@dirijen/web-sdk/ui';
 import {
   Archive,
@@ -226,17 +225,17 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
   return (
     <StandalonePageTemplate
       layout="workbench"
+      headerMode="inline"
       slot={PLUGIN_ID}
       title="Kanban Workbench"
-      backLabel="Back to workspace"
-      meta={<ProjectTaskBadge state={state} />}
+      backLabel="Back"
       onBack={onBack}
       mainId="kanban-main"
-      toolbar={<PageToolbar state={state} onOpenCreate={openCreateTask} />}
-      actions={<PageStatus busy={state.busy} />}
+      headerContent={<PageHeaderControls state={state} />}
+      actions={<PageHeaderActions state={state} onOpenCreate={openCreateTask} />}
+      alert={alertRegion}
     >
       {restoreBanner}
-      {alertRegion}
       {boardBody}
       <DragOverlay dnd={dnd} compact={false} />
       {dialogs}
@@ -244,18 +243,10 @@ export function KanbanView({ variant, onBack, onOpenFullPage }: KanbanViewProps)
   );
 }
 
-function ProjectTaskBadge({ state }: { readonly state: KanbanBoardController }) {
-  return (
-    <Badge variant="success-subtle" size="sm" className="tabular-nums">
-      {`${state.project.name} · ${state.view.totalTasks} tasks`}
-    </Badge>
-  );
-}
-
 function PageStatus({ busy }: { readonly busy: boolean }) {
   return (
-    <span className="type-caption text-muted-foreground">
-      {busy ? 'Saving…' : 'Synced'} · Scrollable columns
+    <span className="hidden whitespace-nowrap type-caption text-muted-foreground @min-[1080px]/workbench:inline">
+      {busy ? 'Saving…' : 'Synced'}
     </span>
   );
 }
@@ -282,7 +273,39 @@ function applyTaskChip(state: KanbanBoardController, id: string): void {
   }
 }
 
-function PageToolbar({
+function PageHeaderControls({ state }: { readonly state: KanbanBoardController }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <ProjectControls state={state} variant="page" />
+      <Badge
+        variant="secondary"
+        size="sm"
+        className="hidden shrink-0 tabular-nums @min-[520px]/workbench:inline-flex"
+      >
+        {`${state.view.totalTasks} tasks`}
+      </Badge>
+      <span
+        aria-hidden="true"
+        className="hidden h-4 w-px shrink-0 bg-border-subtle @min-[860px]/workbench:block"
+      />
+      <ChoiceChipGroup
+        aria-label="Task filters"
+        items={[
+          { id: 'all', label: 'All' },
+          { id: 'assigned', label: 'Assigned to me' },
+          { id: 'high', label: 'High priority' },
+        ]}
+        selectedId={activeTaskChip(state)}
+        onSelect={(id) => applyTaskChip(state, id)}
+        density="compact"
+        tone="neutral"
+        className="hidden w-auto flex-nowrap @min-[860px]/workbench:flex"
+      />
+    </div>
+  );
+}
+
+function PageHeaderActions({
   state,
   onOpenCreate,
 }: {
@@ -290,41 +313,21 @@ function PageToolbar({
   readonly onOpenCreate: (columnId?: string) => void;
 }) {
   return (
-    <WorkbenchToolbar
-      ariaLabel="Kanban board filters"
-      className="border-b border-border-subtle bg-background px-4 py-2"
-      primary={
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <ProjectControls state={state} variant="page" />
-          <Badge variant="secondary" size="sm" className="tabular-nums">
-            {`${state.view.totalTasks} tasks`}
-          </Badge>
-          <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
-          <ChoiceChipGroup
-            aria-label="Task filters"
-            items={[
-              { id: 'all', label: 'All' },
-              { id: 'assigned', label: 'Assigned to me' },
-              { id: 'high', label: 'High priority' },
-            ]}
-            selectedId={activeTaskChip(state)}
-            onSelect={(id) => applyTaskChip(state, id)}
-            density="compact"
-            tone="neutral"
-            className="w-auto flex-nowrap"
-          />
-        </div>
-      }
-      actions={
-        <div className="flex shrink-0 items-center gap-2">
-          <FilterPopover state={state} />
-          <Button type="button" size="sm" disabled={state.busy} onClick={() => onOpenCreate()}>
-            <Plus size={13} aria-hidden="true" />
-            New card
-          </Button>
-        </div>
-      }
-    />
+    <>
+      <PageStatus busy={state.busy} />
+      <FilterPopover state={state} />
+      <Button
+        type="button"
+        size="sm"
+        aria-label="New card"
+        disabled={state.busy}
+        onClick={() => onOpenCreate()}
+        className="h-8 shrink-0"
+      >
+        <Plus size={13} aria-hidden="true" />
+        <span className="hidden @min-[480px]/workbench:inline">New card</span>
+      </Button>
+    </>
   );
 }
 
@@ -334,9 +337,9 @@ function FilterPopover({ state }: { readonly state: KanbanBoardController }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
+        <Button type="button" variant="outline" size="sm" aria-label="Filter tasks" className="h-8 shrink-0">
           <FunnelSimple size={13} aria-hidden="true" />
-          Filter
+          <span className="hidden @min-[640px]/workbench:inline">Filter</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-72 flex-col gap-2.5 p-3">

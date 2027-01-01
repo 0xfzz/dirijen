@@ -41,8 +41,12 @@ export function ProjectControls({ state, variant }: ProjectControlsProps) {
         onValueChange={(value) => {
           if (value !== state.project.id) void state.selectProject(value);
         }}
-        wrapperClassName={variant === 'page' ? 'w-56 shrink-0' : 'min-w-0 flex-1'}
-        className="h-7 min-h-7"
+        wrapperClassName={
+          variant === 'page'
+            ? 'min-w-0 max-w-56 flex-1 @min-[640px]/workbench:w-56 @min-[640px]/workbench:flex-none'
+            : 'min-w-0 flex-1'
+        }
+        className={variant === 'page' ? 'h-8 min-h-8' : 'h-7 min-h-7'}
         disabled={state.busy}
       >
         {state.projects.map((project) => (
@@ -53,7 +57,13 @@ export function ProjectControls({ state, variant }: ProjectControlsProps) {
       </Select>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <IconButton variant="outline" size="icon-xs" label="Project actions" disabled={state.busy}>
+          <IconButton
+            variant="ghost"
+            size="icon-sm"
+            label="Project actions"
+            disabled={state.busy}
+            className="shrink-0"
+          >
             <DotsThree size={16} aria-hidden="true" />
           </IconButton>
         </DropdownMenuTrigger>

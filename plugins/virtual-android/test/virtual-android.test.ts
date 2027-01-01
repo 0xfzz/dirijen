@@ -11,6 +11,12 @@ import {
   parseForegroundPackage,
   parseWmSize,
 } from '../src/adb.ts';
+import {
+  deviceStatusTone,
+  formatAndroidHeaderMeta,
+  formatDeviceName,
+  formatDeviceState,
+} from '../src/android-view-helpers.ts';
 import { VirtualAndroidSession } from '../src/android-session.ts';
 import {
   detectScrcpyServerVersion,
@@ -67,6 +73,24 @@ NOPERM no permissions (user in plugdev group; are your udev rules wrong?); see [
   assert.equal(
     parseForegroundPackage('mResumedActivity: ActivityRecord{abc u0 com.example.shop/.MainActivity t12}'),
     'com.example.shop',
+  );
+
+  assert.equal(formatDeviceName({ model: 'Pixel 8', serial: 'emulator-5554' }), 'Pixel 8');
+  assert.equal(formatDeviceName({ model: '   ', serial: 'emulator-5554' }), 'emulator-5554');
+  assert.equal(formatDeviceState('device'), 'Ready');
+  assert.equal(formatDeviceState('unauthorized'), 'Unauthorized');
+  assert.equal(formatDeviceState('offline'), 'Offline');
+  assert.equal(formatDeviceState('no permissions'), 'No permission');
+  assert.equal(deviceStatusTone('device'), 'success');
+  assert.equal(deviceStatusTone('unauthorized'), 'warning');
+  assert.equal(deviceStatusTone('offline'), 'neutral');
+  assert.equal(
+    formatAndroidHeaderMeta({ model: 'Pixel 8', serial: 'emulator-5554', androidVersion: '13' }),
+    'Pixel 8 · Android 13',
+  );
+  assert.equal(
+    formatAndroidHeaderMeta({ model: '', serial: 'emulator-5554', androidVersion: '' }),
+    'emulator-5554',
   );
 });
 

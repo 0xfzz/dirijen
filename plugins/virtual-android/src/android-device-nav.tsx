@@ -8,9 +8,8 @@ export interface AndroidDeviceNavProps {
   readonly onNav: (action: AndroidNavAction) => void;
 }
 
-/** Dedicated device-key bar kept separate from session lifecycle controls. */
+/** Floating hardware-key pill on desktop; full-width touch bar on compact screens. */
 export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
-  // Phones get full touch targets spread across the bar, like the device's own keys.
   const compact = useCompactViewport();
   const size = compact ? 'icon-touch' : 'icon-sm';
   return (
@@ -21,13 +20,14 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
       className={
         compact
           ? 'flex w-full shrink-0 items-center justify-around border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)]'
-          : 'flex shrink-0 items-center justify-center gap-1 border-t border-border bg-background/95 px-2 py-1'
+          : 'flex shrink-0 items-center justify-center gap-1 rounded-full border border-border bg-card px-2 py-1 shadow-elev-1'
       }
     >
       <IconButton
         label="Android Back"
         variant="ghost"
         size={size}
+        shape={compact ? 'default' : 'pill'}
         disabled={disabled}
         onClick={() => onNav('back')}
       >
@@ -37,6 +37,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
         label="Android Home"
         variant="ghost"
         size={size}
+        shape={compact ? 'default' : 'pill'}
         disabled={disabled}
         onClick={() => onNav('home')}
       >
@@ -46,6 +47,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
         label="Android Recents"
         variant="ghost"
         size={size}
+        shape={compact ? 'default' : 'pill'}
         disabled={disabled}
         onClick={() => onNav('app-switch')}
       >
@@ -55,6 +57,7 @@ export function AndroidDeviceNav({ disabled, onNav }: AndroidDeviceNavProps) {
         label="Android Power"
         variant="ghost"
         size={size}
+        shape={compact ? 'default' : 'pill'}
         disabled={disabled}
         onClick={() => onNav('power')}
       >

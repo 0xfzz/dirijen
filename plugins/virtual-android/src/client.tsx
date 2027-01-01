@@ -1,11 +1,17 @@
-import { registerAnnotationReferenceUi } from '@dirijen/plugin-annotation';
+import { registerAnnotationReferenceUi, registerPendingAnnotationResolver } from '@dirijen/plugin-annotation';
 import { type ClientPluginSdk, registerLauncherSurface } from '@dirijen/web-sdk/client';
 import { AndroidLogo } from '@phosphor-icons/react';
 import { AndroidView, openVirtualAndroidPage } from './android-view.tsx';
+import { buildAndroidAnnotationReference } from './annotation/types.ts';
 import { COMMAND_OPEN_ID, PAGE_PATH, PLUGIN_ID } from './shared.ts';
 
 export function activate(sdk: ClientPluginSdk): () => void {
   const disposeReference = registerAnnotationReferenceUi(sdk);
+  const disposeDescriptor = registerPendingAnnotationResolver(
+    sdk,
+    PLUGIN_ID,
+    buildAndroidAnnotationReference,
+  );
   const disposeLauncher = registerLauncherSurface(sdk, {
     page: {
       id: PLUGIN_ID,
@@ -49,6 +55,7 @@ export function activate(sdk: ClientPluginSdk): () => void {
   });
   return () => {
     disposeReference();
+    disposeDescriptor();
     disposeLauncher();
   };
 }

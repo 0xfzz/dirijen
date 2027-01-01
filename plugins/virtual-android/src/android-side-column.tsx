@@ -1,5 +1,4 @@
-import { Button } from '@dirijen/web-sdk/ui';
-import { Camera, Power } from '@phosphor-icons/react';
+import { FactList } from '@dirijen/web-sdk/ui';
 
 export interface AndroidLogLine {
   readonly id: number;
@@ -7,55 +6,42 @@ export interface AndroidLogLine {
 }
 
 export interface AndroidSideColumnProps {
-  readonly deviceTitle: string;
-  readonly deviceDetail: string;
-  readonly running: boolean;
-  readonly busy: boolean;
-  readonly annotationBusy: boolean;
+  readonly deviceName: string;
+  readonly serial: string | null;
+  readonly stateLabel: string;
+  readonly androidVersion: string | null;
+  readonly resolutionLabel: string | null;
   readonly logs: readonly AndroidLogLine[];
-  readonly onPower: () => void;
-  readonly onAnnotate: () => void;
 }
 
-/** Page-only column: device facts, a session log, and the annotate entry point. */
+/** Body content for the template-managed Android details & logs drawer. */
 export function AndroidSideColumn({
-  deviceTitle,
-  deviceDetail,
-  running,
-  busy,
-  annotationBusy,
+  deviceName,
+  serial,
+  stateLabel,
+  androidVersion,
+  resolutionLabel,
   logs,
-  onPower,
-  onAnnotate,
 }: AndroidSideColumnProps) {
-  return (
-    <aside
-      aria-label="Device details"
-      data-slot="android-side-column"
-      className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border-subtle p-4"
-    >
-      <section className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface-subtle p-3">
-        <h2 className="type-label text-foreground">Device &amp; Power</h2>
-        <p className="type-caption text-foreground">{deviceTitle}</p>
-        <p className="type-caption text-muted-foreground">{deviceDetail}</p>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          className="self-start"
-          disabled={!running || busy}
-          onClick={onPower}
-        >
-          <Power size={13} aria-hidden="true" />
-          Power button
-        </Button>
-      </section>
+  const facts = [
+    { label: 'Device', value: deviceName, mono: false },
+    ...(serial !== null ? [{ label: 'Serial', value: serial, copyable: true }] : []),
+    ...(androidVersion !== null && androidVersion !== ''
+      ? [{ label: 'Android', value: androidVersion, mono: false }]
+      : []),
+    ...(resolutionLabel !== null ? [{ label: 'Resolution', value: resolutionLabel, mono: false }] : []),
+    { label: 'Status', value: stateLabel, mono: false },
+  ];
 
-      <section className="flex min-h-0 flex-col gap-2">
-        <h2 className="type-label text-foreground">Logs</h2>
+  return (
+    <div data-slot="android-side-column" className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+      <FactList items={facts} />
+
+      <section className="flex min-h-0 flex-1 flex-col gap-2">
+        <h3 className="type-caption font-medium text-muted-foreground">Session log</h3>
         <div
           role="log"
-          className="type-code flex h-48 flex-col gap-0.5 overflow-y-auto rounded-xl bg-surface-subtle p-3 text-muted-foreground"
+          className="type-code flex min-h-36 flex-1 flex-col gap-1 overflow-y-auto rounded-lg border border-border-subtle bg-surface-subtle p-3 text-muted-foreground"
         >
           {logs.length === 0 ? (
             <span>No activity yet.</span>
@@ -64,24 +50,6 @@ export function AndroidSideColumn({
           )}
         </div>
       </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="type-label text-foreground">Annotations</h2>
-        <p className="type-caption text-muted-foreground">
-          Capture a frame with Annotate to send UI feedback directly to chat.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          className="self-start"
-          disabled={!running || busy || annotationBusy}
-          onClick={onAnnotate}
-        >
-          <Camera size={13} aria-hidden="true" />
-          Annotate frame
-        </Button>
-      </section>
-    </aside>
+    </div>
   );
 }

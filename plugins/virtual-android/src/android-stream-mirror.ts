@@ -14,6 +14,7 @@ export interface AndroidStreamMirrorOptions {
     | undefined;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly onMetadata: (metadata: AndroidStreamMetadata | null) => void;
+  readonly onFrameRendered?: ((rendered: boolean) => void) | undefined;
   readonly onError: (message: string | null) => void;
 }
 
@@ -24,11 +25,13 @@ export function useAndroidStreamMirror({
   openStream,
   canvasRef,
   onMetadata,
+  onFrameRendered,
   onError,
 }: AndroidStreamMirrorOptions): void {
   useEffect(() => {
     if (!active || streamSerial === null) {
       onMetadata(null);
+      onFrameRendered?.(false);
       onError(null);
       return;
     }
@@ -46,6 +49,9 @@ export function useAndroidStreamMirror({
     let decoder: VideoDecoder | null = null;
     let configData: Uint8Array | null = null;
     let currentMetadata: AndroidStreamMetadata | null = null;
+    let seenKeyframe = false;
+    let renderedAny = false;
+    onFrameRendered?.(false);
 
     const ensureDecoder = (): VideoDecoder | null => {
       if (decoder !== null) return decoder;
@@ -55,7 +61,13 @@ export function useAndroidStreamMirror({
             const target = canvasRef.current;
             if (target !== null && target.width > 0 && target.height > 0) {
               const ctx = target.getContext('2d');
-              if (ctx !== null) ctx.drawImage(frame, 0, 0, target.width, target.height);
+              if (ctx !== null) {
+                ctx.drawImage(frame, 0, 0, target.width, target.height);
+                if (!renderedAny && !controller.signal.aborted) {
+                  renderedAny = true;
+                  onFrameRendered?.(true);
+                }
+              }
             }
           } finally {
             frame.close();
@@ -77,6 +89,7 @@ export function useAndroidStreamMirror({
           });
           if (!response.body) throw new Error('The mirror stream returned no body.');
           onError(null);
+          seenKeyframe = false;
           const parser = new AndroidStreamFrameParser();
           const reader = response.body.getReader();
           for (;;) {
@@ -121,6 +134,11 @@ export function useAndroidStreamMirror({
                 continue;
               }
               if (frame.kind === ANDROID_STREAM_KIND.video || frame.kind === ANDROID_STREAM_KIND.keyframe) {
+                // WebCodecs rejects delta chunks before the first keyframe on a mid-stream join.
+                if (!seenKeyframe) {
+                  if (frame.kind !== ANDROID_STREAM_KIND.keyframe) continue;
+                  seenKeyframe = true;
+                }
                 const target = ensureDecoder();
                 if (target === null) continue;
                 if (target.state === 'closed') break;
@@ -166,5 +184,5 @@ export function useAndroidStreamMirror({
         }
       }
     };
-  }, [active, openStream, streamSerial, canvasRef, onMetadata, onError]);
+  }, [active, openStream, streamSerial, canvasRef, onMetadata, onFrameRendered, onError]);
 }

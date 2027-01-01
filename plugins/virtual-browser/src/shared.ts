@@ -321,3 +321,66 @@ export function pushHistory(history: readonly string[], url: string): string[] {
   if (url === '' || url === 'about:blank') return [...history];
   return [url, ...history.filter((entry) => entry !== url)].slice(0, MAX_HISTORY_ENTRIES);
 }
+
+export interface QuickPickDisplay {
+  readonly url: string;
+  readonly label: string;
+  readonly detail: string | null;
+  readonly isLocal: boolean;
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local');
+}
+
+function quickPickKey(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const port = parsed.port === '' ? '' : `:${parsed.port}`;
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${host}${port}${path}${parsed.search}`;
+  } catch {
+    return raw.trim().toLowerCase().replace(/\/+$/, '');
+  }
+}
+
+/** Collapse near-duplicate history URLs (e.g. `www.example.com` vs `example.com`) while preserving order. */
+export function dedupeQuickPicks(urls: readonly string[], limit = 5): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of urls) {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === 'about:blank') continue;
+    const key = quickPickKey(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Split a URL into a calm host label and optional path detail for quick-pick lists. */
+export function formatPickDisplay(url: string): QuickPickDisplay {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const label = parsed.port === '' ? host : `${host}:${parsed.port}`;
+    const pathAndSearch = `${parsed.pathname === '/' ? '' : parsed.pathname}${parsed.search}`;
+    return {
+      url,
+      label,
+      detail: pathAndSearch === '' ? null : pathAndSearch,
+      isLocal: isLocalHostname(parsed.hostname),
+    };
+  } catch {
+    return {
+      url,
+      label: url.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+      detail: null,
+      isLocal: false,
+    };
+  }
+}

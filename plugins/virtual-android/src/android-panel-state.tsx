@@ -6,28 +6,25 @@ export type AndroidPanelStateKind = 'empty' | 'loading' | 'error';
 export interface AndroidPanelStateProps {
   readonly kind: AndroidPanelStateKind;
   readonly busy: boolean;
+  readonly errorMessage?: string | null | undefined;
   readonly onRetry: () => void;
-  /** Retained for caller compatibility; desktop and compact sheets share one EmptyState card. */
   readonly compact?: boolean;
 }
 
-/** Panel data-state card shared by the no-device, starting, and failed-mirror states. */
-export function AndroidPanelState({ kind, busy, onRetry }: AndroidPanelStateProps) {
+/** Quiet watermark states rendered directly below the single-row device toolbar. */
+export function AndroidPanelState({ kind, busy, errorMessage, onRetry }: AndroidPanelStateProps) {
   return (
     <div
       data-slot="android-panel-state"
       data-kind={kind}
-      className="flex min-h-0 flex-1 flex-col items-center p-3 pt-12 @[360px]/workbench:pt-21"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-8"
     >
       {kind === 'empty' ? (
         <EmptyState
-          variant="sheet"
-          size="compact"
-          iconTile={false}
-          className="w-full"
-          icon={<AndroidLogo size={20} aria-hidden="true" />}
+          variant="watermark"
+          icon={<AndroidLogo size={26} aria-hidden="true" />}
           title="No device connected"
-          hint="Connect an Android device over USB or start an emulator to mirror its screen."
+          hint="Connect an Android device over USB or start an emulator."
           action={
             <Button
               type="button"
@@ -45,24 +42,22 @@ export function AndroidPanelState({ kind, busy, onRetry }: AndroidPanelStateProp
       ) : null}
       {kind === 'loading' ? (
         <EmptyState
-          variant="sheet"
-          size="compact"
-          iconTile={false}
-          className="w-full"
-          icon={<Spinner size={20} />}
-          title="Starting mirror"
+          variant="watermark"
+          icon={<Spinner size={22} />}
+          title="Starting mirror…"
           hint="Waiting for the device to respond."
         />
       ) : null}
       {kind === 'error' ? (
         <EmptyState
-          variant="sheet"
-          size="compact"
-          iconTile={false}
-          className="w-full"
-          icon={<WarningCircle size={20} aria-hidden="true" />}
+          variant="watermark"
+          icon={<WarningCircle size={24} aria-hidden="true" />}
           title="Mirror error"
-          hint="Retry to restart the mirror."
+          hint={
+            errorMessage !== undefined && errorMessage !== null && errorMessage.trim() !== ''
+              ? errorMessage
+              : 'Retry to restart the mirror.'
+          }
           action={
             <Button
               type="button"

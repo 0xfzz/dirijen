@@ -13,8 +13,10 @@ import { onStart } from '../src/server.ts';
 import { createFakeHost, FakeWebSocket } from './fake-host.ts';
 import {
   clampViewport,
+  dedupeQuickPicks,
   DEFAULT_HOST_PORT,
   DEFAULT_TARGET_URL,
+  formatPickDisplay,
   mapClientPoint,
   normalizeSettings,
   normalizeTargetUrl,
@@ -79,6 +81,34 @@ test('shared helpers: urls, blocked hosts, viewport, point mapping, history', ()
   assert.deepEqual(pushHistory(['a'], 'about:blank'), ['a']);
   assert.equal(pushHistory(Array.from({ length: 30 }, (_, i) => `u${i}`), 'new')[0], 'new');
   assert.equal(pushHistory(Array.from({ length: 30 }, (_, i) => `u${i}`), 'new').length, 24);
+
+  assert.deepEqual(
+    dedupeQuickPicks([
+      'https://www.example.com/',
+      'https://example.com/',
+      'http://localhost:3000/',
+      'http://localhost/',
+      'http://127.0.0.1:8788/',
+    ]),
+    [
+      'https://www.example.com/',
+      'http://localhost:3000/',
+      'http://localhost/',
+      'http://127.0.0.1:8788/',
+    ],
+  );
+  assert.deepEqual(formatPickDisplay('http://localhost:3000/app?tab=1'), {
+    url: 'http://localhost:3000/app?tab=1',
+    label: 'localhost:3000',
+    detail: '/app?tab=1',
+    isLocal: true,
+  });
+  assert.deepEqual(formatPickDisplay('https://www.example.com/'), {
+    url: 'https://www.example.com/',
+    label: 'example.com',
+    detail: null,
+    isLocal: false,
+  });
 
   const settings = normalizeSettings({ defaultUrl: 'file:///nope', viewportWidth: 99999, idleMinutes: -5 });
   assert.equal(settings.defaultUrl, 'http://localhost:3000/', 'invalid default URL falls back');
@@ -170,7 +200,7 @@ test('virtual-browser passes the plugin UI lint and builds standalone artifacts'
   assert.match(css, /^@layer dirijen-plugins \{/);
   assert.ok(css.includes('virtual-browser-viewport'), 'standalone viewport styles compiled');
   assert.match(css, /@container workbench \(min-width:480px\)/, 'workbench toolbar container queries compiled');
-  assert.match(css, /@container workbench \(min-width:540px\)/, 'browser direct-action container queries compiled');
+  assert.match(css, /@container workbench \(min-width:640px\)/, 'browser direct-action container queries compiled');
 });
 
 async function startTargetPage(): Promise<{ url: string; close: () => Promise<void> }> {

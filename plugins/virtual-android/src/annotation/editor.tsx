@@ -6,6 +6,7 @@ import {
   AnnotationEditor,
   type AnnotationEditorProps,
 } from '@dirijen/plugin-annotation';
+import { formatAndroidHeaderMeta } from '../android-view-helpers.ts';
 import { PLUGIN_ID } from '../shared.ts';
 import type { AndroidAnnotationTarget } from './types.ts';
 
@@ -20,9 +21,9 @@ export function AndroidAnnotationEditor(props: AndroidAnnotationEditorProps) {
       {...props}
       surface={PLUGIN_ID}
       header={(target) => ({
-        heading: 'Annotate device screenshot',
+        heading: 'Annotate screenshot',
         metaTitle: `${target.model} · ${target.serial}`,
-        metaText: `${target.model.trim() !== '' ? `${target.model} · ` : ''}${target.serial}${target.androidVersion.trim() !== '' ? ` · Android ${target.androidVersion}` : ''}`,
+        metaText: formatAndroidHeaderMeta(target),
       })}
       canvasDataSlot="android-annotation-canvas"
       canvasAriaLabel="Annotated device screenshot canvas"

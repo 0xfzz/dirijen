@@ -1,3 +1,5 @@
+import type { AdbDeviceState, AndroidDeviceInfo } from './shared.ts';
+
 export interface AndroidStreamMetadata {
   readonly serial: string;
   readonly deviceName: string;
@@ -5,6 +7,51 @@ export interface AndroidStreamMetadata {
   readonly androidVersion: string;
   readonly width: number;
   readonly height: number;
+}
+
+export type AndroidDeviceTone = 'success' | 'warning' | 'neutral';
+
+/** Friendly device name without raw ADB state dumps; falls back to serial when model is absent. */
+export function formatDeviceName(
+  device:
+    | Pick<AndroidDeviceInfo, 'model' | 'serial'>
+    | { readonly model?: string | undefined; readonly serial: string },
+): string {
+  const model = device.model?.trim() ?? '';
+  return model !== '' ? model : device.serial;
+}
+
+/** Human-readable label for raw `adb devices` states. */
+export function formatDeviceState(state: AdbDeviceState): string {
+  switch (state) {
+    case 'device':
+      return 'Ready';
+    case 'unauthorized':
+      return 'Unauthorized';
+    case 'offline':
+      return 'Offline';
+    case 'no permissions':
+      return 'No permission';
+    default:
+      return 'Unknown';
+  }
+}
+
+export function deviceStatusTone(state: AdbDeviceState): AndroidDeviceTone {
+  if (state === 'device') return 'success';
+  if (state === 'unauthorized' || state === 'no permissions') return 'warning';
+  return 'neutral';
+}
+
+/** Concise subtitle for the annotation dialog header (`Pixel 8 · Android 13`). */
+export function formatAndroidHeaderMeta(target: {
+  readonly model: string;
+  readonly serial: string;
+  readonly androidVersion: string;
+}): string {
+  const name = formatDeviceName(target);
+  const version = target.androidVersion.trim();
+  return version !== '' ? `${name} · Android ${version}` : name;
 }
 
 export function hasH264Sps(bytes: Uint8Array): boolean {

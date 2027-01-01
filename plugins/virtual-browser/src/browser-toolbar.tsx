@@ -4,23 +4,27 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
   Input,
   Spinner,
-  WorkbenchToolbar,
+  StatusDot,
 } from '@dirijen/web-sdk/ui';
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowSquareOut,
   ArrowsClockwise,
   Camera,
   Check,
+  Desktop,
+  DeviceMobile,
+  DeviceTablet,
   DotsThree,
+  Laptop,
   Stop,
 } from '@phosphor-icons/react';
-import { type FormEvent, useId } from 'react';
+import type { FormEvent } from 'react';
 import { VIEWPORT_PRESETS } from './shared.ts';
 
 export interface BrowserToolbarProps {
@@ -43,159 +47,108 @@ export interface BrowserToolbarProps {
   readonly onReload: () => void;
   readonly onAnnotate: () => void;
   readonly onStop: () => void;
+  readonly onWorkspaceBack?: (() => void) | undefined;
   readonly onOpenFullPage?: (() => void) | undefined;
   readonly viewportPreset: string;
   readonly onApplyPreset: (presetId: string) => void;
 }
 
-function BrowserLeadingNav({
-  isPanel,
+function presetShortLabel(presetId: string): string {
+  const found = VIEWPORT_PRESETS.find((preset) => preset.id === presetId);
+  return found !== undefined ? (found.label.split(' · ')[0] ?? found.label) : 'Custom';
+}
+
+function PresetIcon({ presetId }: { readonly presetId: string }) {
+  if (presetId === 'mobile') return <DeviceMobile size={14} aria-hidden="true" />;
+  if (presetId === 'tablet') return <DeviceTablet size={14} aria-hidden="true" />;
+  if (presetId === 'laptop') return <Laptop size={14} aria-hidden="true" />;
+  return <Desktop size={14} aria-hidden="true" />;
+}
+
+function ViewportPresetMenu({
   running,
-  busy,
-  canGoBack,
-  canGoForward,
-  loading,
-  onBack,
-  onForward,
-  onReload,
-}: Pick<
-  BrowserToolbarProps,
-  'running' | 'busy' | 'canGoBack' | 'canGoForward' | 'loading' | 'onBack' | 'onForward' | 'onReload'
-> & { readonly isPanel: boolean }) {
-  const navSize = isPanel ? 'size-9' : 'size-8';
-  const iconButtonSize = isPanel ? 'icon-sm' : 'icon';
+  viewportPreset,
+  onApplyPreset,
+}: Pick<BrowserToolbarProps, 'running' | 'viewportPreset' | 'onApplyPreset'>) {
   return (
-    <div
-      className={
-        isPanel ? 'hidden items-center gap-1 @min-[480px]/workbench:flex' : 'flex items-center gap-1'
-      }
-    >
-      <IconButton
-        label="Back"
-        variant="ghost"
-        size={iconButtonSize}
-        className={navSize}
-        disabled={!canGoBack}
-        onClick={onBack}
-      >
-        <ArrowLeft size={15} aria-hidden="true" />
-      </IconButton>
-      <IconButton
-        label="Forward"
-        variant="ghost"
-        size={iconButtonSize}
-        className={navSize}
-        disabled={!canGoForward}
-        onClick={onForward}
-      >
-        <ArrowRight size={15} aria-hidden="true" />
-      </IconButton>
-      <IconButton
-        label="Reload"
-        variant="ghost"
-        size={iconButtonSize}
-        className={navSize}
-        disabled={!running || busy}
-        onClick={onReload}
-      >
-        {loading ? <Spinner size={15} /> : <ArrowsClockwise size={15} aria-hidden="true" />}
-      </IconButton>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={!running}
+          aria-label="Viewport size"
+          className="hidden h-8 gap-1.5 text-muted-foreground hover:text-foreground @min-[640px]/workbench:inline-flex"
+        >
+          <PresetIcon presetId={viewportPreset} />
+          <span>{presetShortLabel(viewportPreset)}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>Viewport size</DropdownMenuLabel>
+        {VIEWPORT_PRESETS.map((preset) => (
+          <DropdownMenuItem key={preset.id} onSelect={() => onApplyPreset(preset.id)}>
+            <span className="flex w-4 shrink-0 items-center justify-center">
+              {preset.id === viewportPreset ? <Check size={13} aria-hidden="true" /> : null}
+            </span>
+            {preset.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-function BrowserOverflowMenu({
-  variant,
+function WorkbenchOverflowMenu({
   running,
   busy,
   annotationBusy,
   canAnnotate,
-  canGoBack,
-  canGoForward,
-  onBack,
-  onForward,
-  onReload,
-  onAnnotate,
-  onOpenFullPage,
   viewportPreset,
+  onAnnotate,
+  onStop,
   onApplyPreset,
 }: Pick<
   BrowserToolbarProps,
-  | 'variant'
   | 'running'
   | 'busy'
   | 'annotationBusy'
   | 'canAnnotate'
-  | 'canGoBack'
-  | 'canGoForward'
-  | 'onBack'
-  | 'onForward'
-  | 'onReload'
-  | 'onAnnotate'
-  | 'onOpenFullPage'
   | 'viewportPreset'
+  | 'onAnnotate'
+  | 'onStop'
   | 'onApplyPreset'
 >) {
-  const isPanel = variant === 'panel';
   return (
-    <div className="@min-[540px]/workbench:hidden">
+    <div className="@min-[640px]/workbench:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="More browser actions"
-            title="More browser actions"
-            className={isPanel ? '@max-[359px]/workbench:size-6 @min-[360px]/workbench:size-7' : undefined}
-          >
+          <IconButton label="More browser actions" variant="ghost" size="icon-sm">
             <DotsThree size={16} aria-hidden="true" />
-          </Button>
+          </IconButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
-          {isPanel ? (
-            <div className="@min-[480px]/workbench:hidden">
-              <DropdownMenuItem disabled={!canGoBack} onSelect={onBack}>
-                <ArrowLeft size={14} aria-hidden="true" />
-                Back
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!canGoForward} onSelect={onForward}>
-                <ArrowRight size={14} aria-hidden="true" />
-                Forward
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!running || busy} onSelect={onReload}>
-                <ArrowsClockwise size={14} aria-hidden="true" />
-                Reload
-              </DropdownMenuItem>
-            </div>
-          ) : null}
+          <DropdownMenuLabel>Viewport size</DropdownMenuLabel>
+          {VIEWPORT_PRESETS.map((preset) => (
+            <DropdownMenuItem key={preset.id} disabled={!running} onSelect={() => onApplyPreset(preset.id)}>
+              <span className="flex w-4 shrink-0 items-center justify-center">
+                {preset.id === viewportPreset ? <Check size={13} aria-hidden="true" /> : null}
+              </span>
+              {preset.label}
+            </DropdownMenuItem>
+          ))}
           {running ? (
-            <DropdownMenuItem disabled={busy || annotationBusy || !canAnnotate} onSelect={onAnnotate}>
-              <Camera size={14} aria-hidden="true" />
-              Annotate screenshot
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenFullPage !== undefined ? (
-            <DropdownMenuItem onSelect={onOpenFullPage}>
-              <ArrowSquareOut size={14} aria-hidden="true" />
-              Open full page
-            </DropdownMenuItem>
-          ) : null}
-          {variant === 'page' ? (
             <>
-              <DropdownMenuLabel>Viewport</DropdownMenuLabel>
-              {VIEWPORT_PRESETS.map((preset) => (
-                <DropdownMenuItem
-                  key={preset.id}
-                  disabled={!running}
-                  onSelect={() => onApplyPreset(preset.id)}
-                >
-                  <span className="flex w-4 shrink-0 items-center justify-center">
-                    {preset.id === viewportPreset ? <Check size={13} aria-hidden="true" /> : null}
-                  </span>
-                  {preset.label}
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={busy || annotationBusy || !canAnnotate} onSelect={onAnnotate}>
+                <Camera size={14} aria-hidden="true" />
+                Annotate screenshot
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={busy} onSelect={onStop}>
+                <Stop size={14} aria-hidden="true" />
+                Stop browser
+              </DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
@@ -204,145 +157,170 @@ function BrowserOverflowMenu({
   );
 }
 
-function BrowserDirectActions({
-  isPanel,
+/** Header primary slot: optional history nav plus address bar form for Browser Workbench. */
+export function BrowserHeaderControls({
+  placeholderUrl,
+  running,
+  busy,
+  canGoBack,
+  canGoForward,
+  loading,
+  address,
+  onAddressChange,
+  onAddressFocus,
+  onAddressBlur,
+  onSubmitAddress,
+  onBack,
+  onForward,
+  onReload,
+}: Pick<
+  BrowserToolbarProps,
+  | 'placeholderUrl'
+  | 'running'
+  | 'busy'
+  | 'canGoBack'
+  | 'canGoForward'
+  | 'loading'
+  | 'address'
+  | 'onAddressChange'
+  | 'onAddressFocus'
+  | 'onAddressBlur'
+  | 'onSubmitAddress'
+  | 'onBack'
+  | 'onForward'
+  | 'onReload'
+>) {
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const target = address.trim() === '' ? placeholderUrl : address.trim();
+    if (target !== '') onSubmitAddress(target);
+  };
+
+  const dotTone = running ? (loading ? 'info' : 'success') : busy ? 'info' : 'neutral';
+
+  return (
+    <>
+      <div className="hidden shrink-0 items-center gap-0.5 @min-[520px]/workbench:flex">
+        <IconButton label="Page back" variant="ghost" size="icon-sm" disabled={!canGoBack} onClick={onBack}>
+          <ArrowLeft size={15} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label="Page forward"
+          variant="ghost"
+          size="icon-sm"
+          disabled={!canGoForward}
+          onClick={onForward}
+        >
+          <ArrowRight size={15} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label="Reload"
+          variant="ghost"
+          size="icon-sm"
+          disabled={!running || busy}
+          onClick={onReload}
+        >
+          <ArrowsClockwise size={15} aria-hidden="true" />
+        </IconButton>
+      </div>
+
+      <form
+        noValidate
+        aria-label="Browser address"
+        onSubmit={submit}
+        className="flex min-w-0 flex-1 items-center gap-1.5"
+      >
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 @min-[640px]/workbench:gap-2 @min-[640px]/workbench:px-2.5">
+          <StatusDot tone={dotTone} size="xs" />
+          <Input
+            type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={address}
+            onChange={(event) => onAddressChange(event.target.value)}
+            onFocus={onAddressFocus}
+            onBlur={onAddressBlur}
+            placeholder={placeholderUrl}
+            aria-label="Address"
+            size="sm"
+            className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+          />
+          {running && loading ? <Spinner size={13} label="Loading" className="shrink-0" /> : null}
+        </div>
+        {!running ? (
+          <Button type="submit" size="sm" disabled={busy} className="h-8 shrink-0 px-2.5">
+            Open
+          </Button>
+        ) : null}
+      </form>
+    </>
+  );
+}
+
+/** Header right actions slot: viewport preset menu, Annotate/Stop, and compact overflow menu. */
+export function BrowserHeaderActions({
   running,
   busy,
   annotationBusy,
   canAnnotate,
+  viewportPreset,
   onAnnotate,
-  onOpenFullPage,
+  onStop,
+  onApplyPreset,
 }: Pick<
   BrowserToolbarProps,
-  'running' | 'busy' | 'annotationBusy' | 'canAnnotate' | 'onAnnotate' | 'onOpenFullPage'
-> & { readonly isPanel: boolean }) {
-  const controlSize = isPanel ? 'xs' : 'sm';
+  | 'running'
+  | 'busy'
+  | 'annotationBusy'
+  | 'canAnnotate'
+  | 'viewportPreset'
+  | 'onAnnotate'
+  | 'onStop'
+  | 'onApplyPreset'
+>) {
   return (
-    <div className="hidden items-center gap-1 @min-[540px]/workbench:flex">
-      <Button
-        type="button"
-        variant="outline"
-        size={controlSize}
-        disabled={!running || busy || annotationBusy || !canAnnotate}
-        onClick={onAnnotate}
-      >
-        {annotationBusy ? <Spinner size={13} /> : <Camera size={13} aria-hidden="true" />}
-        <span>Annotate</span>
-      </Button>
-      {onOpenFullPage !== undefined ? (
-        <IconButton
-          label="Open full page"
-          variant="ghost"
-          size={isPanel ? 'icon-sm' : 'icon'}
-          onClick={onOpenFullPage}
-        >
-          <ArrowSquareOut size={15} aria-hidden="true" />
-        </IconButton>
-      ) : null}
-    </div>
-  );
-}
-
-export function BrowserToolbar(props: BrowserToolbarProps) {
-  const {
-    variant,
-    placeholderUrl,
-    running,
-    busy,
-    address,
-    onAddressChange,
-    onAddressFocus,
-    onAddressBlur,
-    onSubmitAddress,
-    onStop,
-  } = props;
-  const formId = useId();
-  const isPanel = variant === 'panel';
-  const controlSize = isPanel ? 'xs' : 'sm';
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
-    onSubmitAddress(address.trim());
-  };
-
-  const primary = (
-    <form
-      id={formId}
-      onSubmit={submit}
-      className={
-        isPanel
-          ? 'flex min-w-0 flex-1 items-center gap-0.5 @min-[360px]/workbench:gap-1'
-          : 'flex min-w-0 flex-1 items-center gap-1.5'
-      }
-    >
-      <Input
-        value={address}
-        onChange={(event) => onAddressChange(event.target.value)}
-        onFocus={onAddressFocus}
-        onBlur={onAddressBlur}
-        placeholder={placeholderUrl}
-        aria-label="Address"
-        size="sm"
-        spellCheck={false}
-        className={isPanel ? 'min-w-48 h-9 flex-1' : 'min-w-48 h-8.5 flex-1'}
-      />
-      <Button
-        type="submit"
-        size={controlSize}
-        disabled={busy}
-        className={
-          isPanel ? 'hidden @min-[280px]/workbench:inline-flex @max-[360px]/workbench:px-1.5' : undefined
-        }
-      >
-        {running ? 'Go' : 'Open'}
-      </Button>
-    </form>
-  );
-
-  const actions = (
     <>
-      {isPanel ? (
-        <Button
-          type="submit"
-          form={formId}
-          size="xs"
-          disabled={busy}
-          className="@min-[280px]/workbench:hidden"
-        >
-          {running ? 'Go' : 'Open'}
-        </Button>
+      <ViewportPresetMenu running={running} viewportPreset={viewportPreset} onApplyPreset={onApplyPreset} />
+      {running ? (
+        <div className="hidden items-center gap-1.5 @min-[640px]/workbench:flex">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Annotate screenshot"
+            disabled={busy || annotationBusy || !canAnnotate}
+            onClick={onAnnotate}
+            className="h-8 gap-1.5"
+          >
+            {annotationBusy ? <Spinner size={13} /> : <Camera size={14} aria-hidden="true" />}
+            <span className="hidden md:inline">Annotate</span>
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-label="Stop browser"
+            disabled={busy}
+            onClick={onStop}
+            className="h-8 gap-1.5"
+          >
+            <Stop size={13} aria-hidden="true" />
+            <span className="hidden sm:inline">Stop</span>
+          </Button>
+        </div>
       ) : null}
-      <BrowserDirectActions {...props} isPanel={isPanel} />
-      <BrowserOverflowMenu {...props} />
-      <Button
-        type="button"
-        variant="outline"
-        size={controlSize}
-        aria-label="Stop browser"
-        disabled={!running || busy}
-        onClick={onStop}
-        className={
-          isPanel
-            ? '@max-[359px]/workbench:size-6 @max-[359px]/workbench:px-0 @min-[360px]/workbench:px-2'
-            : undefined
-        }
-      >
-        <Stop size={13} aria-hidden="true" />
-        <span className={isPanel ? 'hidden @min-[360px]/workbench:inline' : undefined}>Stop</span>
-      </Button>
+      <WorkbenchOverflowMenu
+        running={running}
+        busy={busy}
+        annotationBusy={annotationBusy}
+        canAnnotate={canAnnotate}
+        viewportPreset={viewportPreset}
+        onAnnotate={onAnnotate}
+        onStop={onStop}
+        onApplyPreset={onApplyPreset}
+      />
     </>
-  );
-
-  return (
-    <WorkbenchToolbar
-      ariaLabel="Browser controls"
-      className={
-        isPanel
-          ? 'bg-sidebar/95 px-1 @min-[280px]/workbench:flex-row @min-[280px]/workbench:items-center @min-[280px]/workbench:gap-1 @min-[360px]/workbench:px-2'
-          : undefined
-      }
-      leading={<BrowserLeadingNav {...props} isPanel={isPanel} />}
-      primary={primary}
-      actions={actions}
-    />
   );
 }
