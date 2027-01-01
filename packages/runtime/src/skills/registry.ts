@@ -15,6 +15,7 @@ import {
   SKILL_NAMES,
 } from './constants.ts';
 import {
+  disabledSkillSet,
   type RenderedSkill,
   type RenderedSkillFile,
   renderSkillAsset,
@@ -123,7 +124,7 @@ export interface SkillRegistry {
 export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
   const loadAll = (context?: SkillRenderContext): Promise<readonly SkillAsset[]> => loader.loadAll(context);
   const byName = async (name: string, context?: SkillRenderContext): Promise<SkillAsset | undefined> => {
-    if (!isSkillName(name)) return undefined;
+    if (!isSkillName(name) || disabledSkillSet(context).has(name)) return undefined;
     return (await loadAll(context)).find((asset) => asset.name === name);
   };
   const renderedFor = async (
@@ -139,8 +140,11 @@ export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
     names: SKILL_NAMES,
     loadAll: (context) => loadAll(context),
     async list(context) {
+      const disabled = disabledSkillSet(context);
       const assets = await loadAll(context);
-      return assets.map((asset) => summaryOf(renderSkillAsset(asset, context ?? {})));
+      return assets
+        .filter((asset) => !disabled.has(asset.name))
+        .map((asset) => summaryOf(renderSkillAsset(asset, context ?? {})));
     },
     get: renderedFor,
     async resources(name, context) {
@@ -177,31 +181,22 @@ export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
       };
     },
     async buildIndexBlock(context) {
+      const disabled = disabledSkillSet(context);
       const assets = await loadAll(context);
       const rendered = assets
-        .filter((asset) => asset.tier !== 'workspace')
+        .filter((asset) => asset.tier !== 'workspace' && !disabled.has(asset.name))
         .map((asset) => renderSkillAsset(asset, context ?? {}));
       const isCliOnly = context?.toolSurface === 'cli';
+      // One line per skill: the description is the trigger, and the rest loads on demand.
       const block = createDirijenBlockPrompt('dirijen_skills', {
         note: isCliOnly
-          ? 'Trusted built-in and recipe skills injected on demand for this session (CLI fallback mode; MCP is unavailable on this harness). ' +
-            'Use `dirijen agent` and `dirijen recall` commands described in the injected skill bodies. ' +
-            'Recipe skills render live run/role context and never override server-side authority.'
-          : 'Trusted built-in and recipe skills available on demand through this MCP server or ' +
-            '`skill_load`. Call `skill_load({name})` or `agent_guide` when you need the full steps. ' +
-            'Recipe skills render live run/role context and never override server-side authority.',
+          ? 'Dirijen skills. MCP is unavailable here: use `dirijen agent` and `dirijen recall` commands. ' +
+            'The full steps of a skill are injected when it applies.'
+          : 'Dirijen skills. Before a task one of them covers, call `skill_load({name})` and follow it.',
       });
       for (const skill of rendered) {
-        const triggers = skill.triggers.join('; ');
         createDirijenCustomBlock(block, 'skill', {
-          attributes: {
-            name: skill.name,
-            kind: skill.kind,
-            resources: skill.resources,
-            digest: skill.digest,
-            ...(triggers !== '' ? { triggers } : {}),
-          },
-          body: skill.description,
+          attributes: { name: skill.name, when: skill.description },
         });
       }
       return block.render();

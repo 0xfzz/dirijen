@@ -54,6 +54,7 @@ type LastAction =
   | 'idle'
   | 'prepare'
   | 'prepare_closed'
+  | 'toggle_openui'
   | 'compaction_completed'
   | 'compaction_failed'
   | 'close'
@@ -77,9 +78,12 @@ type PrepareCase =
   | 'all_run2_cap0';
 
 let exists = true;
+let openUiEnabled = false;
 let indexInjected = false;
+let lastIndexOpenUi: boolean | 'none' = 'none';
 let injectedAgent = false;
 let injectedRecall = false;
+let injectedOpenUi = false;
 let injectedRecipeCouncilContext: RecipeContext = 'none';
 let injectedRecipeCustomContext: RecipeContext = 'none';
 let lastIndexTiers: readonly SkillTier[] = [];
@@ -94,6 +98,7 @@ let lastToolSurface: 'mcp' | 'cli' | 'none' = 'none';
 let lastCompactionReset = false;
 let lastCompactionPreserved = true;
 let preIndexInjected = false;
+let preIndexOpenUi: boolean | 'none' = 'none';
 let preAgent = false;
 let preRecall = false;
 let preRecipeCouncilContext: RecipeContext = 'none';
@@ -291,16 +296,28 @@ const containsTier = (items: readonly SkillTier[], wanted: SkillTier): boolean =
 
 const clearTracking = () => {
   indexInjected = false;
+  lastIndexOpenUi = 'none';
   injectedAgent = false;
   injectedRecall = false;
+  injectedOpenUi = false;
   injectedRecipeCouncilContext = 'none';
   injectedRecipeCustomContext = 'none';
   lastIndexTiers = [];
 };
 
+export const toggleOpenUi = (enabled: boolean) => {
+  openUiEnabled = enabled;
+  lastAction = 'toggle_openui';
+  indexInjectedThisTurn = false;
+  lastInjected = [];
+  globalWrites = 0;
+  persistedSessionWrites = 0;
+};
+
 export const prepareCase = (mode: PrepareCase) => {
   const input = caseInput(mode);
   preIndexInjected = indexInjected;
+  preIndexOpenUi = lastIndexOpenUi;
   preAgent = injectedAgent;
   preRecall = injectedRecall;
   preRecipeCouncilContext = injectedRecipeCouncilContext;
@@ -321,8 +338,12 @@ export const prepareCase = (mode: PrepareCase) => {
     return;
   }
 
-  indexInjectedThisTurn = !indexInjected;
+  if (!openUiEnabled) {
+    injectedOpenUi = false;
+  }
+  indexInjectedThisTurn = !indexInjected || lastIndexOpenUi !== openUiEnabled;
   indexInjected = true;
+  lastIndexOpenUi = openUiEnabled;
   lastIndexTiers = indexTiersFor(input.availableTiers);
   let agent = injectedAgent;
   let recall = injectedRecall;
@@ -504,7 +525,15 @@ export const indexInjectedOnceAndReset = () => {
     return !exists && indexInjected === false && indexInjectedThisTurn === false;
   }
   if (lastAction !== 'prepare') return true;
-  return indexInjected && indexInjectedThisTurn === !preIndexInjected;
+  const expectedIndexChange = !preIndexInjected || preIndexOpenUi !== openUiEnabled;
+  return indexInjected && lastIndexOpenUi === openUiEnabled && indexInjectedThisTurn === expectedIndexChange;
+};
+
+export const openUiDisabledClearsInjectedState = () => {
+  if (lastAction === 'prepare' && !openUiEnabled) {
+    return injectedOpenUi === false && lastIndexOpenUi === false;
+  }
+  return true;
 };
 
 export const workspaceTierExcludedFromTurnOneIndex = () => !containsTier(lastIndexTiers, 'workspace');
@@ -596,8 +625,10 @@ export const completedCompactionResetsAndFailurePreserves = () => {
       lastCompactionReset === true &&
       lastCompactionPreserved === true &&
       indexInjected === false &&
+      lastIndexOpenUi === 'none' &&
       injectedAgent === false &&
       injectedRecall === false &&
+      injectedOpenUi === false &&
       injectedRecipeCouncilContext === 'none' &&
       injectedRecipeCustomContext === 'none'
     );
@@ -612,8 +643,10 @@ export const closureClearsTracking = () => {
   if (lastAction === 'close' || lastAction === 'delete' || lastAction === 'dispose') {
     return (
       indexInjected === false &&
+      lastIndexOpenUi === 'none' &&
       injectedAgent === false &&
       injectedRecall === false &&
+      injectedOpenUi === false &&
       injectedRecipeCouncilContext === 'none' &&
       injectedRecipeCustomContext === 'none'
     );
@@ -622,8 +655,10 @@ export const closureClearsTracking = () => {
     return (
       exists &&
       indexInjected === false &&
+      lastIndexOpenUi === 'none' &&
       injectedAgent === false &&
       injectedRecall === false &&
+      injectedOpenUi === false &&
       injectedRecipeCouncilContext === 'none' &&
       injectedRecipeCustomContext === 'none'
     );
@@ -638,8 +673,10 @@ export const closedSessionSkipsInjection = () => {
   if (!exists) {
     return (
       indexInjected === false &&
+      lastIndexOpenUi === 'none' &&
       injectedAgent === false &&
       injectedRecall === false &&
+      injectedOpenUi === false &&
       injectedRecipeCouncilContext === 'none' &&
       injectedRecipeCustomContext === 'none'
     );

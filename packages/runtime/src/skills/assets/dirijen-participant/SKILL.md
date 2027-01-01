@@ -1,6 +1,6 @@
 ---
 name: dirijen-participant
-description: "Use when you are a spawned or attached participant in a Dirijen run: report your result, ask your parent, read and answer messages, and wait without polling. To spawn or manage agents yourself, load dirijen-agent."
+description: "Use when you are a spawned or attached participant in a Dirijen run: report your result, ask your parent and handle messages."
 ---
 
 # Dirijen participant

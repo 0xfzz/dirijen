@@ -187,7 +187,14 @@ test('recipe constants map all ids/names and defaults render version when frontm
   assert.equal(RECIPE_SKILL_NAMES.length, RECIPE_SKILL_IDS.length);
   assert.deepEqual(
     [...SKILL_NAMES],
-    ['dirijen-recall', 'dirijen-agent', 'dirijen-participant', 'dirijen-plugin', ...RECIPE_SKILL_NAMES],
+    [
+      'dirijen-recall',
+      'dirijen-agent',
+      'dirijen-participant',
+      'dirijen-plugin',
+      'dirijen-openui',
+      ...RECIPE_SKILL_NAMES,
+    ],
   );
   for (const id of RECIPE_SKILL_IDS) {
     const name = recipeSkillName(id);
@@ -298,7 +305,6 @@ test('registry lists builtins/recipes with consistent static/dynamic resources, 
   assert.ok(index.includes('<dirijen_skills'));
   for (const summary of summaries) {
     assert.ok(index.includes(`name="${summary.name}"`));
-    assert.ok(index.includes(`resources="${summary.resources}"`));
   }
   assert.ok(index.includes('skill_load'));
 });

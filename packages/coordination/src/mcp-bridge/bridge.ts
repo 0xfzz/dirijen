@@ -52,6 +52,8 @@ export interface StartMcpBridgeOptions {
   readonly resolveSessionWorkspaceId?: (
     sessionId: string,
   ) => Promise<string | undefined> | string | undefined;
+  /** Dynamic list of skill names hidden from MCP discovery and `skill_load`. */
+  readonly disabledSkills?: () => readonly string[];
   /** Diagnostics sink; never receives tokens or stack traces. */
   readonly onError?: (message: string) => void;
 }
@@ -576,7 +578,12 @@ async function handleBridgeRequest(
 
 export function startMcpBridge(options: StartMcpBridgeOptions): Promise<McpBridge> {
   const { service } = options;
-  const skillContext = options.skillContext ?? createSkillContext({ service });
+  const skillContext =
+    options.skillContext ??
+    createSkillContext({
+      service,
+      ...(options.disabledSkills !== undefined ? { disabledSkills: options.disabledSkills } : {}),
+    });
   const agentDispatch =
     options.agentDispatch ??
     createCoordAgentDispatcher({

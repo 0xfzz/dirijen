@@ -55,7 +55,18 @@ export interface SkillRenderContext {
   readonly meta?: Readonly<Record<string, unknown>>;
   /** Explicitly forced skill names for this session/prompt. */
   readonly forceSkills?: readonly string[];
+  /** Skill names hidden from discovery, preload, and MCP loading for this context. */
+  readonly disabledSkills?: readonly string[];
 }
+
+/** Return the normalized set of disabled skill names for a render context. */
+export function disabledSkillSet(context?: SkillRenderContext): ReadonlySet<string> {
+  const disabled = context?.disabledSkills;
+  if (disabled === undefined || disabled.length === 0) return EMPTY_DISABLED_SKILLS;
+  return new Set(disabled);
+}
+
+const EMPTY_DISABLED_SKILLS: ReadonlySet<string> = new Set();
 
 export interface RenderedSkillFile extends SkillAssetFile {}
 

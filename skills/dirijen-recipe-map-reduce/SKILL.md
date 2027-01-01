@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-map-reduce
-description: "Use when splitting work into parallel shard mappers, collecting structured shard outputs, and running a dependent reducer to aggregate the final result, including ask handling, failure cleanup, and run closure."
+description: "Use when splitting work into parallel shards and reducing their outputs into one result."
 ---
 
 # Dirijen Recipe — Map-Reduce

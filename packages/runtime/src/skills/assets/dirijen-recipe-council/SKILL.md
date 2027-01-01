@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-council
-description: "Use when convening multiple distinct peers for structured multi-round debate, critique, or option analysis on a shared channel and synthesizing a justified decision with recorded consensus and dissent."
+description: "Use when several peers should debate a question over rounds and record a decision with its dissent."
 ---
 
 # Dirijen Recipe — Council

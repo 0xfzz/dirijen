@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-workflow
-description: "Use when executing a multi-step DAG workflow with explicit dependencies, optional stacked worktrees, structured per-step outputs, failure policy, resumable state, and ordered cleanup under one coordination run."
+description: "Use when running a multi-step DAG with dependencies, a failure policy and resumable state."
 ---
 
 # Dirijen Recipe — Workflow (DAG)

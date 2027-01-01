@@ -16,6 +16,7 @@ import {
 import type { Registry } from '../../registry.ts';
 import { finalizeMessageToolCalls } from '../../transcript.ts';
 import { withCompactCommand } from './commands.ts';
+import { withoutInjectedContext } from './injected-context.ts';
 
 export interface AdapterFacadeDeps {
   readonly registry: Registry;
@@ -112,7 +113,7 @@ export function createAdapterFacade(deps: AdapterFacadeDeps): AdapterFacade {
       return {
         ...page,
         messages: page.messages.map((message) => {
-          const finalized = finalizeMessageToolCalls(message);
+          const finalized = finalizeMessageToolCalls(withoutInjectedContext(message));
           const normalize = adapter.normalizeToolBlock;
           if (!normalize) return finalized;
           let changed = false;

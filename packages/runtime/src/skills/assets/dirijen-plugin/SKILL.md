@@ -1,6 +1,6 @@
 ---
 name: dirijen-plugin
-description: "Use when a prompt contains a validated Dirijen plugin mention or Auto plugin index, or when discovering or executing Dirijen plugin agent tools. Covers fail-closed grants, plugin_guide/plugin_execute, and plugin errors; not agent-to-agent coordination."
+description: "Use when a prompt has a Dirijen plugin mention or plugin index, or you discover or run plugin agent tools."
 ---
 
 # Dirijen Plugin

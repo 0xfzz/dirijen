@@ -122,6 +122,16 @@ function buildFixtures(): SkillAsset[] {
         ),
       },
     ]),
+    buildSkillAsset('dirijen-openui', [
+      {
+        path: 'SKILL.md',
+        content: skillMd('dirijen-openui', '# Synthetic OpenUI\n\nEmit fenced openui blocks.\n', {
+          description: 'Render interactive OpenUI blocks in transcripts.',
+          triggers: ['openui', 'dirijen-openui'],
+          version: '1.0.0',
+        }),
+      },
+    ]),
     buildSkillAsset('dirijen-recall', [
       {
         path: 'SKILL.md',
@@ -347,8 +357,9 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
   for (const name of SKILL_NAMES) {
     assert.ok(index.includes(`name="${name}"`), `index lists ${name}`);
   }
-  assert.ok(index.includes('resources="static"'));
-  assert.ok(index.includes('resources="dynamic"'));
+  // One compact line per skill: no digests or repeated trigger text.
+  assert.equal(index.split('\n').length, SKILL_NAMES.length + 2);
+  assert.equal(/digest=|triggers=|resources=/.test(index), false);
 });
 
 test('renderSkillAsset preserves frontmatter, replaces/escapes placeholders, and digests deterministically', () => {
@@ -1342,7 +1353,7 @@ test('skill preload triggers from opts.referencedContext and renders CLI-only in
     phase: 'prompt',
   });
   assert.deepEqual(result.injected, ['dirijen-agent']);
-  assert.ok(result.context?.includes('CLI fallback mode; MCP is unavailable on this harness'));
+  assert.ok(result.context?.includes('MCP is unavailable here'));
 });
 
 test('skill preload never injects a blind <dirijen_plugins> block', async () => {
@@ -1359,4 +1370,68 @@ test('skill preload never injects a blind <dirijen_plugins> block', async () => 
   assert.equal(first.indexInjected, true);
   assert.equal(first.context?.includes('<dirijen_plugins'), false);
   assert.deepEqual(first.injected, []);
+});
+
+test('disabledSkills omits skill from registry, index, and preload and resets on disable', async () => {
+  const recallOnlyAsset = buildSkillAsset('dirijen-recall', [
+    {
+      path: 'SKILL.md',
+      content: skillMd('dirijen-recall', '# Recall\n\nRecall details.\n', {
+        description: 'Recall past sessions.',
+        triggers: ['recall'],
+        version: '1.0.0',
+      }),
+    },
+  ]);
+  const loader = createStaticSkillAssetLoader([...buildFixtures(), recallOnlyAsset]);
+  const registry = createSkillRegistry(loader);
+  const disabledCtx: SkillRenderContext = { disabledSkills: ['dirijen-recall'] };
+
+  const listEnabled = await registry.list({});
+  const listDisabled = await registry.list(disabledCtx);
+  assert.ok(listEnabled.some((s) => s.name === 'dirijen-recall'));
+  assert.ok(!listDisabled.some((s) => s.name === 'dirijen-recall'));
+  assert.equal(await registry.get('dirijen-recall', disabledCtx), undefined);
+  assert.equal(await registry.resources('dirijen-recall', disabledCtx), undefined);
+  assert.equal(await registry.readResource(skillResourceUri('dirijen-recall'), disabledCtx), undefined);
+  assert.ok((await registry.buildIndexBlock({})).includes('dirijen-recall'));
+  assert.ok(!(await registry.buildIndexBlock(disabledCtx)).includes('dirijen-recall'));
+
+  let recallDisabled = true;
+  const tracker = createSkillPreloadTracker({
+    provider: () => ({
+      loader,
+      mcpAvailable: true,
+      contextFor: () => (recallDisabled ? { disabledSkills: ['dirijen-recall'] } : {}),
+    }),
+  });
+  const session = sessionOf('ses_toggle');
+
+  // OFF: omitted from Turn 1 index and explicit mention does not preload.
+  const t1 = await prepare(tracker, session, 'please use dirijen-recall');
+  assert.equal(t1.indexInjected, true);
+  assert.ok(!t1.context?.includes('dirijen-recall'));
+  assert.deepEqual(t1.injected, []);
+
+  // OFF -> ON: digest changes so index re-injects and body loads.
+  recallDisabled = false;
+  const t2 = await prepare(tracker, session, 'please use dirijen-recall');
+  assert.equal(t2.indexInjected, true);
+  assert.ok(t2.context?.includes('name="dirijen-recall"'));
+  assert.deepEqual(t2.injected, ['dirijen-recall']);
+  assert.ok('dirijen-recall@1.0.0' in tracker.injectedDigests(session.id));
+
+  // ON -> OFF: digest drops skill and injected tracking for it is cleared.
+  recallDisabled = true;
+  const t3 = await prepare(tracker, session, 'please use dirijen-recall');
+  assert.equal(t3.indexInjected, true);
+  assert.ok(!t3.context?.includes('dirijen-recall'));
+  assert.deepEqual(t3.injected, []);
+  assert.ok(!('dirijen-recall@1.0.0' in tracker.injectedDigests(session.id)));
+
+  // OFF -> ON again: re-injects cleanly because disabling cleared injected state.
+  recallDisabled = false;
+  const t4 = await prepare(tracker, session, 'please use dirijen-recall');
+  assert.equal(t4.indexInjected, true);
+  assert.deepEqual(t4.injected, ['dirijen-recall']);
 });

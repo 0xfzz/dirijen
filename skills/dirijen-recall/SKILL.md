@@ -1,6 +1,6 @@
 ---
 name: dirijen-recall
-description: "Use when you must search or recover details from earlier Dirijen sessions on demand: locating past decisions, bugs, or discussions by keyword or safe regex, expanding session pointers, comparing recalled details against fresh file reads, reconstructing the decision journey, and citing exact session line ranges. Do not use just to answer from an already-injected mentioned-session block."
+description: "Use when you need details from earlier Dirijen sessions: search them and cite line ranges. Not needed for an already-injected session block."
 ---
 
 # Dirijen Recall (VCC recovery workflow)

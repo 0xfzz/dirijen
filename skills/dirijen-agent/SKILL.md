@@ -1,6 +1,6 @@
 ---
 name: dirijen-agent
-description: "Use when coordinating or participating in Dirijen multi-agent work: catalog-routed spawning, delegation mentions, agent messaging/asks/inbox, run and CAS state, shared channels, worktrees/diff/integrate, bounded waits, explicit @recipe: mentions, and recipe selection for council, workflow, pair-review, map-reduce, and custom recipes."
+description: "Use when coordinating Dirijen agents: spawning, delegation, messaging, shared state, worktrees and @recipe: mentions."
 ---
 
 # Dirijen Agent (MCP-first coordination)

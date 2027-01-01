@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-pair-review
-description: "Use when implementing a change with a coder in an isolated worktree and an independent sibling reviewer in a readonly worktree, running review rounds with structured verdicts, revising on rejection, and integrating only approved work."
+description: "Use when a coder's change needs an independent reviewer's approval before it is merged."
 ---
 
 # Dirijen Recipe — Pair Review

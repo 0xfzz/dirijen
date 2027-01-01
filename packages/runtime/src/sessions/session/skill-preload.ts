@@ -15,7 +15,12 @@ import { findDirijenPromptBlocks } from '@dirijen/protocol/prompt-block';
 import { createSkillAssetLoader, type SkillAssetLoader } from '../../skills/assets.ts';
 import { isSkillName, recipeSkillName } from '../../skills/constants.ts';
 import { createSkillRegistry, type SkillRegistry, type SkillSummary } from '../../skills/registry.ts';
-import { requestedSkillNames, type SkillRenderContext, selectRecipeId } from '../../skills/render.ts';
+import {
+  disabledSkillSet,
+  requestedSkillNames,
+  type SkillRenderContext,
+  selectRecipeId,
+} from '../../skills/render.ts';
 
 export interface SkillPreloadInput {
   readonly session: Session;
@@ -102,6 +107,26 @@ function isPluginTriggered(input: SkillPreloadInput, text: string): boolean {
   );
 }
 
+function purgeDisabledInjected(state: SessionTrackState, disabled: ReadonlySet<string>): void {
+  if (disabled.size === 0) return;
+  for (const key of [...state.injected.keys()]) {
+    const atIdx = key.indexOf('@');
+    const skillName = atIdx >= 0 ? key.slice(0, atIdx) : key;
+    if (disabled.has(skillName)) state.injected.delete(key);
+  }
+}
+
+function buildIndexContext(
+  surface: SessionSkillPreloadSurface,
+  disabled: ReadonlySet<string>,
+): SkillRenderContext {
+  const disabledList = [...disabled].sort((a, b) => a.localeCompare(b));
+  return {
+    ...(surface.mcpAvailable !== undefined ? { toolSurface: surface.mcpAvailable ? 'mcp' : 'cli' } : {}),
+    ...(disabledList.length > 0 ? { disabledSkills: disabledList } : {}),
+  };
+}
+
 export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = {}): SkillPreloadTracker {
   const states = new Map<string, SessionTrackState>();
   const registries = new Map<SkillAssetLoader, SkillRegistry>();
@@ -179,7 +204,9 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
       const name = requested[index];
       if (name !== undefined && isSkillName(name)) selected.push(name);
     }
-    return [...new Set(selected)];
+    const disabled = disabledSkillSet(context);
+    const unique = [...new Set(selected)];
+    return disabled.size === 0 ? unique : unique.filter((name) => !disabled.has(name));
   };
 
   const appendSkillBodies = async (
@@ -218,14 +245,14 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
       const force = [...new Set([...(surface.forceSkills ?? []), ...(context.forceSkills ?? [])])];
       const registry = registryFor(surface);
       const state = stateFor(input.session.id);
+      const disabled = disabledSkillSet(context);
+      purgeDisabledInjected(state, disabled);
       const blocks: string[] = [];
       let indexInjected = false;
 
-      // 1. Compact one-time skill index (stable template digests, tool-surface aware).
+      // 1. Compact one-time skill index (stable template digests, tool-surface and toggle aware).
       try {
-        const indexContext: SkillRenderContext =
-          surface.mcpAvailable !== undefined ? { toolSurface: surface.mcpAvailable ? 'mcp' : 'cli' } : {};
-        const indexBlock = await registry.buildIndexBlock(indexContext);
+        const indexBlock = await registry.buildIndexBlock(buildIndexContext(surface, disabled));
         const indexDigest = sha256Hex(indexBlock);
         if (state.indexDigest !== indexDigest) {
           blocks.push(indexBlock);

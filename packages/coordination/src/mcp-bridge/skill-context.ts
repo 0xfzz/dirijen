@@ -36,6 +36,8 @@ export interface CreateSkillContextOptions {
   readonly fs?: Pick<FileSystem, 'readFile' | 'readdir' | 'lstat'>;
   /** Override the bundled assets directory (tests/embedding). */
   readonly assetsRoot?: string;
+  /** Dynamic list of skill names hidden from discovery, preload, and MCP loading. */
+  readonly disabledSkills?: () => readonly string[];
 }
 
 /**
@@ -184,6 +186,7 @@ export function mergeSkillRenderContext(
     ...(live.runKind !== undefined ? { runKind: live.runKind } : {}),
     ...(live.recipe !== undefined ? { recipe: live.recipe } : {}),
     ...(mergedMeta !== undefined ? { meta: mergedMeta } : {}),
+    ...(live.disabledSkills !== undefined ? { disabledSkills: live.disabledSkills } : {}),
   };
   return merged;
 }
@@ -202,11 +205,18 @@ export function createSkillContext(opts: CreateSkillContextOptions): SkillContex
   const registry = opts.registry ?? createSkillRegistry(loader);
   const { service } = opts;
 
+  const liveContext = (sessionId: string): SkillRenderContext => {
+    const live = buildLiveSkillContext(service, sessionId);
+    const disabled = opts.disabledSkills?.() ?? [];
+    // Live host policy always owns `disabledSkills` (caller hints cannot re-enable hidden skills).
+    return disabled.length > 0 ? { ...live, disabledSkills: [...disabled] } : { ...live, disabledSkills: [] };
+  };
+
   const mergedContext = (sessionId: string, hints?: SkillRenderContext): SkillRenderContext =>
-    mergeSkillRenderContext(buildLiveSkillContext(service, sessionId), hints);
+    mergeSkillRenderContext(liveContext(sessionId), hints);
 
   return {
-    contextFor: (sessionId) => buildLiveSkillContext(service, sessionId),
+    contextFor: liveContext,
     list(sessionId, hints): Promise<readonly SkillSummary[]> {
       return registry.list(mergedContext(sessionId, hints));
     },

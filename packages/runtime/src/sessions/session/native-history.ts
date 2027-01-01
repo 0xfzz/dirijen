@@ -5,6 +5,7 @@
  */
 import type { AdapterCtx, AgentAdapter, Message, Session } from '@dirijen/protocol';
 import { RUNTIME_DEFAULTS } from '../../defaults.ts';
+import { withoutInjectedContext } from './injected-context.ts';
 
 export interface NativeHistoryCoreDeps {
   readonly log: AdapterCtx['log'];
@@ -43,7 +44,7 @@ export async function loadNativeHistory(
         limit: pageLimit,
         ...(deps.artifactDir !== undefined ? { artifactDir: deps.artifactDir } : {}),
       });
-      all.unshift(...result.messages);
+      all.unshift(...result.messages.map(withoutInjectedContext));
       if (result.nextCursor === undefined || result.nextCursor === cursor) break;
       cursor = result.nextCursor;
     }

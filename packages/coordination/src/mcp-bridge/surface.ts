@@ -128,6 +128,8 @@ export interface CreateSessionSurfaceOptions {
   readonly skillContext?: SkillContextPort;
   /** Optional per-surface tool-surface hint; defaults to MCP available. */
   readonly mcpAvailable?: boolean | ((session: Session) => boolean);
+  /** Dynamic list of skill names hidden from Turn 1 preload and trigger loading. */
+  readonly disabledSkills?: () => readonly string[];
 }
 
 export interface SessionSurface {
@@ -182,11 +184,13 @@ export function createSessionSurface(options: CreateSessionSurfaceOptions): Sess
         : (options.skillContext?.contextFor?.(session.id) ??
           options.bridge?.skillContext.contextFor?.(session.id) ?? { sessionId: session.id });
     const mcpEnabled = isMcpAvailable(session);
+    const disabled = options.disabledSkills?.() ?? live.disabledSkills ?? [];
     return {
       ...live,
       sessionId: session.id,
       cwd: live.cwd ?? session.cwd,
       toolSurface: mcpEnabled ? 'mcp' : 'cli',
+      ...(disabled.length > 0 ? { disabledSkills: [...disabled] } : {}),
     };
   };
 
