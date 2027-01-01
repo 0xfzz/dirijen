@@ -328,11 +328,37 @@
         "react-dom": "^19.0.0",
       },
     },
+    "plugins/kanban": {
+      "name": "@dirijen-plugins/kanban",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "@phosphor-icons/react": "^2.1.10",
+      },
+      "peerDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+    },
     "plugins/pickaxe-hammer": {
       "name": "@dirijen-plugins/pickaxe-hammer",
       "version": "0.1.0",
       "devDependencies": {
         "@dirijen/web-sdk": "^0.1.0",
+      },
+      "peerDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+    },
+    "plugins/pull-request": {
+      "name": "@dirijen-plugins/pull-request",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@dirijen/web-sdk": "^0.1.0",
+        "@phosphor-icons/react": "^2.1.10",
       },
       "peerDependencies": {
         "@dirijen/web-sdk": "^0.1.0",
@@ -448,7 +474,11 @@
 
     "@dirijen-plugins/example-stats": ["@dirijen-plugins/example-stats@workspace:plugins/example-stats"],
 
+    "@dirijen-plugins/kanban": ["@dirijen-plugins/kanban@workspace:plugins/kanban"],
+
     "@dirijen-plugins/pickaxe-hammer": ["@dirijen-plugins/pickaxe-hammer@workspace:plugins/pickaxe-hammer"],
+
+    "@dirijen-plugins/pull-request": ["@dirijen-plugins/pull-request@workspace:plugins/pull-request"],
 
     "@dirijen-plugins/quick-prompt": ["@dirijen-plugins/quick-prompt@workspace:plugins/quick-prompt"],
 

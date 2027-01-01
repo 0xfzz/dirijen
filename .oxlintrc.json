@@ -222,16 +222,10 @@
     },
     {
       "files": [
-        "packages/web-sdk/src/ui/components/composed/agent-avatar.tsx",
         "packages/web-sdk/src/ui/components/ui/popover.tsx",
-        "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
-        "packages/web/src/client/coordination/lifecycle/crew-creature.tsx",
-        "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
-        "packages/web/src/client/coordination/agent-avatar-customizer.tsx",
         "packages/web/src/client/files/code-preview.tsx",
         "packages/web/src/client/files/previewers/archive-preview.tsx",
         "packages/web/src/client/files/previewers/binary-preview.tsx",
-        "packages/web/src/client/files/previewers/csv-preview.tsx",
         "packages/web/src/client/files/previewers/csv-preview-lazy.tsx",
         "packages/web/src/client/files/previewers/email-preview.tsx",
         "packages/web/src/client/files/previewers/image-preview.tsx",
@@ -242,34 +236,10 @@
         "packages/web/src/client/git/diff-tables.tsx",
         "packages/web/src/client/thread/pane-template-preview.tsx",
         "packages/web/src/client/thread/transcript-view.tsx",
-        "packages/web/src/client/thread/transcript-view-parts.tsx"
+        "packages/web/src/client/thread/transcript/view-parts.tsx"
       ],
       "rules": {
         "shadcn/no-inline-styles": "off"
-      }
-    },
-    {
-      "files": [
-        "packages/web/src/client/coordination/lifecycle/**"
-      ],
-      "rules": {
-        "shadcn/no-unknown-classes": [
-          "error",
-          {
-            "allow": [
-              "crew-*"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
-        "packages/web/src/client/coordination/lifecycle/crew-creature-control.tsx"
-      ],
-      "rules": {
-        "shadcn/no-restyle": "off"
       }
     },
     {
@@ -278,15 +248,11 @@
         "packages/web/src/client/git/git-diff-view.tsx",
         "packages/web/src/client/files/previewers/email-preview.tsx",
         "packages/web/src/client/files/previewers/image-preview.tsx",
-        "packages/web/src/client/coordination/activity-view.tsx",
-        "packages/web/src/client/coordination/run-view.tsx",
         "packages/web/src/client/coordination/lifecycle-timeline.tsx",
         "packages/web/src/client/settings/settings-dialog.tsx",
         "packages/web/src/client/composer/autocomplete-popover.tsx",
-        "packages/web/src/client/thread/transcript-view.tsx",
-        "packages/web/src/client/thread/transcript-view-parts.tsx",
+        "packages/web/src/client/thread/transcript/view-parts.tsx",
         "packages/web/src/client/thread/controls/export-control.tsx",
-        "packages/web/src/client/transcript/markdown.tsx",
         "packages/web/src/client/attention/question-card.tsx",
         "packages/web-sdk/src/ui/components/composed/attachment-strip.tsx",
         "packages/web-sdk/src/ui/runtime/display-renderer.tsx"

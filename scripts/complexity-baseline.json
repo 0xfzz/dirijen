@@ -814,36 +814,6 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 25
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 7
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/gif.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 4
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 26
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/main.mjs",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 5
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
       "file": "packages/web/bench/browser.bench.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
@@ -1036,55 +1006,7 @@
     },
     {
       "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-creature.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-dock.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/model-core.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/model-format.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/model.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "packages/web/src/client/coordination/lifecycle/recipe-event-labels.ts",
+      "file": "packages/web/src/client/coordination/recipe-event-labels.ts",
       "detail": "complexity/noExcessiveCognitiveComplexity",
       "count": 1
     },
@@ -2128,24 +2050,6 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 3
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/gif.js",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 2
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/bench/browser.bench.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2284,24 +2188,6 @@
     },
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/coordination/lifecycle/crew-world.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/coordination/participant-tree.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
@@ -2411,12 +2297,6 @@
     {
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/web/src/client/panels/logs-panel.tsx",
-      "detail": "complexity/noExcessiveLinesPerFunction",
-      "count": 1
-    },
-    {
-      "rule": "complexity/noExcessiveLinesPerFunction",
-      "file": "packages/web/src/client/panels/policy-panel.tsx",
       "detail": "complexity/noExcessiveLinesPerFunction",
       "count": 1
     },
@@ -2710,37 +2590,7 @@
     },
     {
       "rule": "complexity/useMaxParams",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
-      "detail": "complexity/useMaxParams",
-      "count": 1
-    },
-    {
-      "rule": "complexity/useMaxParams",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
-      "detail": "complexity/useMaxParams",
-      "count": 3
-    },
-    {
-      "rule": "complexity/useMaxParams",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/channels.mjs",
-      "detail": "complexity/useMaxParams",
-      "count": 1
-    },
-    {
-      "rule": "complexity/useMaxParams",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
-      "detail": "complexity/useMaxParams",
-      "count": 2
-    },
-    {
-      "rule": "complexity/useMaxParams",
       "file": "packages/web/src/client/composer/use-composer-mentions.ts",
-      "detail": "complexity/useMaxParams",
-      "count": 1
-    },
-    {
-      "rule": "complexity/useMaxParams",
-      "file": "packages/web/src/client/coordination/lifecycle/model-core.ts",
       "detail": "complexity/useMaxParams",
       "count": 1
     },
@@ -2992,30 +2842,6 @@
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 6
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 3
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/.state/accounts/agy/acct_1/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/main.mjs",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
       "file": "packages/web/bench/chaos.bench.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 2
@@ -3079,18 +2905,6 @@
       "file": "packages/web/src/client/composer/use-prompt-draft-sync.ts",
       "detail": "suspicious/noEmptyBlockStatements",
       "count": 3
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/src/client/coordination/lifecycle/chime.ts",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
-    },
-    {
-      "rule": "suspicious/noEmptyBlockStatements",
-      "file": "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx",
-      "detail": "suspicious/noEmptyBlockStatements",
-      "count": 1
     },
     {
       "rule": "suspicious/noEmptyBlockStatements",

@@ -5,7 +5,7 @@
   "directories": {
     "packages/coordination/src": 6908,
     "packages/runtime/src": 6118,
-    "packages/web/src/client/composer": 7189,
+    "packages/web/src/client/composer": 7224,
     "packages/web/src/client/coordination": 8790,
     "packages/web/src/client/thread": 12020
   }
