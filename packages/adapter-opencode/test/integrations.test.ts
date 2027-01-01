@@ -35,7 +35,7 @@ test('opencode integrations install skill + MCP config, preserve existing fields
       '{\n  // keep this custom field\n  "theme": "dark",\n  "mcp": { "existing": { "type": "local", "command": ["echo"] } },\n}\n',
     );
     const methods = createOpencodeIntegrationMethods();
-    const env = { HOME: home };
+    const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') };
     const before = await methods.inspectIntegrations({ targets, cwd, env });
     assert.equal(
       before.every((status) => !status.installed && status.supported),
