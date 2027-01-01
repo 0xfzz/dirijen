@@ -37,7 +37,7 @@ function validRoot(): RootManifest {
   return {
     scripts: {
       verify: 'bun run check && bun run typecheck && bun run test',
-      check: 'biome check packages plugins scripts && bun scripts/check-strict.ts',
+      check: 'bun scripts/run-checks.ts',
       typecheck: "bun run --filter '*' --if-present typecheck",
       test: "bun run --filter '*' --if-present test",
       formal: 'bun scripts/run-formal.ts',

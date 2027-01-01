@@ -67,7 +67,7 @@ One or two lines: which surfaces and slots the change touches, and whether a plu
 
 ## Decisions
 
-Layout and wording are taste, so **show** the options: a small wireframe per option under the `DEC-NN` diagram, one marked recommended.
+Layout and wording are taste, so **show** the options: a small wireframe per option under the `DEC-NN` row, one marked recommended.
 
 ## Checks
 

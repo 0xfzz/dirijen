@@ -53,7 +53,8 @@ Follow any package-level `AGENTS.md` and `README.md` instructions when working i
 ### Skills separation
 
 - **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-participant`, `dirijen-plugin`, `dirijen-recall`) synced verbatim into `packages/runtime/src/skills/assets/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
-- **Maintainer dev skills (`.agents/skills/`):** Repository workflow skills only — never bundled into `@dirijen/cli`:
+- **When to load:** before changing code, look at the files involved, then load `dirijen-execute`; also load `dirijen-frontend` for any `.tsx` or `.css` file.
+- **Maintainer dev skills (`.agents/skills/`, linked from `.claude/skills/`):** Repository workflow skills only — never bundled into `@dirijen/cli`:
   - `dirijen-plan` — plans for features, UI/UX improvements, and bug fixes (`.artifact/YYYY-MM-DD-HHMM-name.md`): a one-screen review card, Mermaid diagrams or text wireframes, diagrammed decisions, readability verification, human review before execution, and a mandatory plan changelog.
   - `dirijen-execute` — 5-layer quality gate (static/smell, `tsc`, unit, `fast-check`, `tla-ts`) and commit/changeset rules.
   - `dirijen-frontend` — design system, `@dirijen/web-sdk/ui` primitives, 100% gallery coverage, motion/theme parity, extensibility, and client boundaries.

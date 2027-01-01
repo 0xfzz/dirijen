@@ -8,7 +8,7 @@ The skeleton for every plan. Copy it into `.artifact/{YYYY-MM-DD}-{HHMM}-{name}.
 | `ui` | the blocks in [ui-plan.md](ui-plan.md) |
 | `bugfix` | the blocks in [bugfix-plan.md](bugfix-plan.md) |
 
-After drafting, run `bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts .artifact/<plan>.md` and open every preview.
+After drafting, run `bun .agents/skills/dirijen-plan/scripts/check-plan.ts .artifact/<plan>.md` and open every preview.
 
 ````markdown
 ---
@@ -128,7 +128,7 @@ flowchart LR
 | Frontmatter | Always | `type`, `size`, `version`, `status`, `skills` |
 | Review card | Always | every open `DEC-NN` listed |
 | What changes | Always | type-specific IDs (`DG-NN`, `UI-NN`, `B-NN`, `U-NN`) |
-| Decisions | When there is one | `DEC-NN` table row **and** diagram |
+| Decisions | When there is one | `DEC-NN` table row; diagram when 3+ options or linked decisions |
 | Boundaries | `medium` and `large` | includes **Not doing** |
 | Tasks | Always | `T-NN`, **Covers**, status token |
 | Checks | Always | **Automated** and **You check** checkboxes |

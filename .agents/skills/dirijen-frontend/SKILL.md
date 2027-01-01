@@ -1,6 +1,6 @@
 ---
 name: dirijen-frontend
-description: Enforce Dirijen UI design system, @dirijen/web-sdk/ui primitives, semantic tokens, 100% gallery coverage, motion/theme parity, plugin-first extensibility, and client boundaries on every frontend change.
+description: Use when creating, editing, or reviewing any .tsx or .css file, UI text, layout, theme, motion, or plugin panel in Dirijen. Covers shared UI primitives, design tokens, gallery coverage, plugin surfaces, and browser checks.
 ---
 
 # Dirijen Frontend & UI Consistency
@@ -40,7 +40,7 @@ New primitives in `packages/web-sdk/src/ui/components/ui/*.tsx` must import `cn`
 - **Colors & surfaces:** Use semantic `@theme` tokens (`bg-card`, `bg-surface-subtle`, `bg-surface-panel`, `border-border`, `border-border-subtle`, `text-foreground`, `text-muted-foreground`, `text-destructive`). Never hardcode hex/`rgb()`/`hsl()`, `bg-white`/`bg-black` outside primitives, or retired border-opacity ladders.
 - **Typography:** Use semantic `type-*` roles (`type-hero`, `type-page-title`, `type-body`, `type-caption`, `type-label`, `type-control*`, `type-code*`, `type-identifier`, `type-kbd`, `type-dense-table`). Only `type-code*` is monospace, for code and shell text; paths, ids, names and shortcuts use sans roles. Never use raw `text-xs/sm/base/lg/...`, `font-sans`/`font-mono`, `leading-*`, `tracking-*`, `uppercase`, `font-bold`, or sub-11px sizes.
 - **Elevation & chrome:** Use `shadow-elev-1/2/3` only. Avoid retired `shadow-*` utilities, inset white highlights, `backdrop-blur` in shared chrome, left-accent borders on cards/callouts, and hand-rolled count pills.
-- **Plugin CSS isolation:** Build plugin styles via `buildPlugin()` against `@dirijen/web-sdk/styles/plugin-tokens.css` inside `@layer dirijen-plugins`, using plugin-prefixed classes allowed in that plugin's `.oxlintrc.json`.
+- **Plugin CSS isolation:** Build plugin styles via `buildPlugin()` against `@dirijen/web-sdk/styles/plugin-tokens.css` (source: `packages/web-sdk/src/ui/styles/plugin-tokens.css`) inside `@layer dirijen-plugins`, using plugin-prefixed classes allowed in that plugin's `.oxlintrc.json`.
 
 ## 3. 100% UI gallery coverage (`/__ui-gallery`)
 
@@ -60,8 +60,8 @@ Every new or changed primitive, shared composite, template, or workspace surface
 
 ## 6. Mandatory frontend verification checklist
 
-1. `bun run lint:shadcn`
-2. `bun run lint:ui`
-3. `bun run --cwd packages/web build` (plus `bun run --cwd plugins/<name> build` for touched plugins)
-4. `bun test packages/web/test/shadcn-lint.test.ts packages/web-sdk/test/ui-token-parity.test.ts` + targeted unit/`fast-check` tests (and `tla-ts` model updates if client stores/FSMs changed)
+1. While working: `bun run lint:shadcn && bun run lint:ui`, plus targeted unit and `fast-check` tests (and the `tla-ts` model if a client store or FSM changed).
+2. Build the web package (`bun run --cwd packages/web build`) and each plugin you touched (`bun run --cwd plugins/<name> build`).
+3. `bun packages/web/scripts/ux-shots.ts --only=<scene>`, then **open the images** in `.dirijen/ux-shots/`: desktop and phone, light and dark. If your screen has no scene, add one.
+4. Lines that carry meaning (tree lines, connectors) must be clearly visible in both themes. Border tokens are too faint for them, and no lint or markup test notices.
 5. `bun run verify` before completing the task.

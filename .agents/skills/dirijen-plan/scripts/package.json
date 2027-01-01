@@ -2,9 +2,9 @@
   "name": "dirijen-plan-diagrams",
   "private": true,
   "type": "module",
-  "description": "Skill-local Mermaid syntax & readability verifier for dirijen-plan documents. Not a workspace package.",
+  "description": "Skill-local plan-state and Mermaid verifier for dirijen-plan documents. Not a workspace package.",
   "scripts": {
-    "check": "bun check-diagrams.ts"
+    "check": "bun check-plan.ts"
   },
   "dependencies": {
     "mermaid": "13.0.0",

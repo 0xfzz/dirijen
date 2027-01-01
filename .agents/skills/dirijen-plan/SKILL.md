@@ -1,6 +1,6 @@
 ---
 name: dirijen-plan
-description: Plan a feature, a frontend UI/UX improvement, or a bug fix in .artifact/ so a human can approve it from the first screen and a fresh agent can execute it. Starts with a one-screen review card, then evidence, Mermaid diagrams or text wireframes, decisions, trackable tasks and checks, following Investigate → Plan → Verify → Human Review → Execute → Sync.
+description: Use when asked to plan, design, scope, audit, or propose a feature, refactor, migration, UI/UX improvement, or bug fix in Dirijen, before any source file changes. Writes a reviewable plan in .artifact/. Not for small edits the user asked to make directly.
 ---
 
 # Dirijen planning workflow
@@ -110,21 +110,21 @@ Structure and behaviour use [Mermaid](https://mermaid.js.org/); screens use ` ``
 
 Mermaid hygiene: native diagram types only, no `%%{init}%%` themes, quote labels with punctuation (`A["POST /tags (create)"]`), and never use `end`, `loop`, `alt`, `class`, or `default` as node IDs.
 
-**Verify (mandatory, and after every diagram edit):**
+**Verify (mandatory; again after every diagram edit, and before setting `status: done`):**
 
 ```bash
-bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts .artifact/<plan>.md
+bun .agents/skills/dirijen-plan/scripts/check-plan.ts .artifact/<plan>.md
 ```
 
-It parses every Mermaid block and writes temporary previews to the OS temp directory (`--no-preview` for syntax only; dependencies install into the skill's own folder, never the workspace). **Open every preview** and fix small text, overlaps, clipping, or tangled arrows until each one reads at a glance.
+It checks that status, version, tasks, and finding IDs agree, then parses every Mermaid block and writes temporary previews to the OS temp directory (`--no-preview` for syntax only; dependencies install into the skill's own folder, never the workspace). **Open every preview** and fix small text, overlaps, clipping, or tangled arrows until each one reads at a glance.
 
 Diagrams are never saved as images. A `ui` or visual `bugfix` plan may keep real screenshots as evidence in `.artifact/<plan-name>-shots/` (gitignored), taken with demo data.
 
 ## 6. Decisions
 
-Every decision is a `DEC-NN` diagram plus a row in the decision log; no decision lives only in prose.
+Every decision is a `DEC-NN` row in the decision log; no decision lives only in prose. Add a diagram when it has three or more options or changes another decision.
 
-- Question as a diamond, options as nodes with the trade-off on each edge, state as `recommended`, `chosen`, `rejected`, or `superseded` with a matching badge. [Recipe](references/uml-mermaid-cookbook.md#decision-diagram).
+- In the diagram: question as a diamond, options as nodes with the trade-off on each edge, state as `recommended`, `chosen`, `rejected`, or `superseded` with a matching badge. [Recipe](references/uml-mermaid-cookbook.md#decision-diagram).
 - When taste matters (layout, wording), also show each option as a small wireframe.
 - A changed decision keeps the old option as `superseded` and gets a changelog entry. Never rewrite history.
 
@@ -150,7 +150,7 @@ Then **STOP**. In chat, give the path and the review card (not the whole plan), 
 1. Load **`dirijen-execute`** (and **`dirijen-frontend`** for any UI file).
 2. After each task: flip its status, and log the command, its real output, and any deviation. "Tests pass" without output is not evidence.
 3. **Stop and re-plan** when reality differs from the plan (another cause, bigger scope, a broken assumption). After **3 failed fixes** of one problem, stop and question the design with the user.
-4. Done means no `T-NN` is pending or in progress, automated checks passed, and the **You check** list is handed to the user. Set `status: done`.
+4. Done means no `T-NN` is pending or in progress, automated checks passed, and the **You check** list is handed to the user. An automated check that cannot pass becomes `- [-] … (reason)`. Set `status: done`.
 
 ## 10. Changelog
 
@@ -166,19 +166,3 @@ Types: `Added` · `Changed` · `Removed` · `Decided` · `Deviated` · `Synced`.
 ## 11. Privacy
 
 Follow `AGENTS.md §1`: repo-relative paths and synthetic placeholders (`/workspace`, `/home/user/...`, `example.com`) in prose, diagrams, wireframes, and screenshots. No usernames, emails, or secrets.
-
-## Sources
-
-| Source | What this skill takes from it |
-|---|---|
-| [superpowers: systematic-debugging](https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md) | cause before fix, one hypothesis at a time, stop after 3 failed fixes |
-| [superpowers: writing-plans](https://github.com/obra/superpowers/blob/main/skills/writing-plans/SKILL.md) · [brainstorming](https://github.com/obra/superpowers/blob/main/skills/brainstorming/SKILL.md) | task size, no empty lines, show defaults, approval before building |
-| [Kiro bugfix specs](https://kiro.dev/docs/specs/bugfix-specs/) | current / expected / unchanged behaviour |
-| [HumanLayer create_plan](https://unpkg.com/humanlayer@0.17.2-npm/.claude/commands/create_plan.md) | "not doing" list, automated vs manual checks |
-| [BuilderIO visual-plan](https://github.com/BuilderIO/skills/blob/main/skills/visual-plan/SKILL.md) | one wireframe per state, reuse first, open questions in one place |
-| [improve-ui (tribunal-kit)](https://unpkg.com/tribunal-kit@9.2.8/.agent/skills/improve-ui/SKILL.md) | observation, basis, consequence per finding; evidence labels |
-| [Spec Kit spec template](https://github.com/github/spec-kit/blob/main/templates/spec-template.md) | IDs that trace, Given/When/Then |
-| [NN/g severity ratings](https://www.nngroup.com/articles/how-to-rate-the-severity-of-usability-problems/) · [heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) | how to rank and explain UI findings |
-| [Claude Code best practices](https://code.claude.com/docs/en/best-practices) | a check that returns pass or fail; evidence over claims |
-| [C4 model](https://c4model.com/) · [Moody, *Physics of Notations*](https://ieeexplore.ieee.org/document/5353439) | readable diagrams |
-| [Keep a Changelog](https://keepachangelog.com/) · [ADR](https://adr.github.io/) | changelog and decision records |

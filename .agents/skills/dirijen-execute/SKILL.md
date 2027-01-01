@@ -1,6 +1,6 @@
 ---
 name: dirijen-execute
-description: Execute Dirijen code changes and features with the 5-layer quality gate (static/smell, typecheck, unit, fast-check, tla-ts), frontend hand-off, and Conventional Commit + Changeset rules.
+description: Use when changing any code, test, script, or config in Dirijen, when executing an approved .artifact plan, and before committing or saying work is done. Covers required checks, property tests, formal models, commits, and changesets.
 ---
 
 # Dirijen Execution & Quality Gate
@@ -11,11 +11,30 @@ Use this skill whenever implementing a change, bug fix, or new feature in the Di
 
 | Layer | Command / Tool | When required | What it proves |
 |---|---|---|---|
-| **1. Static & code-smell** | `bun run check` | **Always** | Formatting, Biome lint + complexity ratchet, `@shadcn/lint` + UI gallery coverage, `knip` dead code, `oxlint --type-aware`, strict TS scan, boundaries, layering, duplicates, line counts, docs, skills sync, version checks, hygiene. |
+| **1. Static & code-smell** | `bun run check` | **Always** | Formatting, Biome lint + complexity ratchet, `@shadcn/lint` + UI gallery coverage, `oxlint --type-aware`, strict TS scan, boundaries, layering, duplicates, line counts, docs, skills sync, version checks, hygiene. Runs every step and lists all failures at the end. |
 | **2. Typecheck** | `bun run typecheck` | **Always** | Zero TypeScript 7 strict errors across workspace packages and plugins. |
 | **3. Unit & regression tests** | `bun test <targeted>` then `bun run test` | **Always** | Happy paths, edge cases, error paths, and regression fixtures without mocking away the invariant. |
-| **4. Property-based tests (`fast-check`)** | `*.property.test.ts` via `bun test` | **Pure / data / boundary logic** | Required when changing parsers, decoders, validators, serializers, normalizers, reducers, filters/rankers, path containment, or wire codecs. Check round-trips, idempotence, monotonicity, bounds, and crash freedom. |
-| **5. Formal verification (`tla-ts`)** | `bun run formal` (Node 26 required) | **Stateful / concurrent / security logic** | Required when changing FSMs, queues, locks/leases, async turn lifecycles, auth/CSRF/redaction/containment, or protocol/hook contracts. Follow `FORMAL.md`: prefer `DIRECT` models importing production code, finite literal-union bounds, independent oracle invariants, and update package `formal/README.md`. |
+| **4. Property-based tests (`fast-check`)** | `*.property.test.ts` via `bun test` | **Pure / data / boundary logic** | Required when changing parsers, decoders, validators, serializers, normalizers, reducers, filters/rankers, path containment, or wire codecs. Assert the strongest property that holds (see below). |
+| **5. Formal verification (`tla-ts`)** | `bun run formal packages/<pkg>/formal/<name>.tla.ts` | **Stateful / concurrent / security logic** | Required when changing FSMs, queues, locks/leases, async turn lifecycles, auth/CSRF/redaction/containment, or protocol/hook contracts. Follow `FORMAL.md`: prefer `DIRECT` models importing production code, finite literal-union bounds, independent oracle invariants, and update package `formal/README.md`. |
+
+- **Layer 1:** when you delete or move exports, also run `bun run check:dead-code`; `check` does not include it.
+- **Layer 4:** round-trip or comparison with a reference > idempotence > invariant > "does not crash". A test proves nothing if it repeats the implementation, or if `fc.pre` or `.filter` discards most inputs; build valid inputs in the generator instead.
+- **Layer 5:** run only the models you touched; CI runs the full set. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
+
+## Before you start, and before you say "done"
+
+Run the gate **before editing** and note what already fails.
+
+| You want to say | You need | This is not enough |
+|---|---|---|
+| "Tests pass" | this session's output, 0 failures | an earlier run, or only the targeted tests |
+| "No new failures" | the same failures before and after, listed by name | "they look unrelated" |
+| "Bug fixed" | the original steps now work, and the new test fails without the fix | the new test passes |
+| "UI works" | `ux-shots` passes and you looked at the images | lint and unit tests |
+
+`verify` stops at the first failing stage, so run `typecheck` and `test` yourself if `check` fails. Never report `verify` as passing when it exits non-zero: name the failing step and whether it failed before your change.
+
+For changes to auth, containment, approvals, stored data, wire formats, or concurrency, offer an independent review before "done". Give the reviewer the diff and the plan, not the chat. Check each finding against the code before acting on it.
 
 ## Frontend hand-off
 

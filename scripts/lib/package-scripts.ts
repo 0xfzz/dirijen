@@ -120,8 +120,8 @@ function checkRootManifest(root: RootManifest): PackageScriptFinding[] {
   }
 
   const check = normalizeCommand(scripts.check);
-  if (check !== undefined && !/\bbiome\s+check\b/.test(check)) {
-    addInvalidScript(findings, file, 'check', 'must run biome check');
+  if (check !== undefined && !/\bscripts\/run-checks\.ts\b/.test(check)) {
+    addInvalidScript(findings, file, 'check', 'must run scripts/run-checks.ts');
   }
 
   for (const script of ['typecheck', 'test'] as const) {

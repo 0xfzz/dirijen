@@ -1,6 +1,8 @@
 # UML in Mermaid — cookbook for Dirijen plans
 
-Copy-ready Mermaid for all 14 UML diagram types, plus Before/After, Decision, and ER diagrams. Every block passes official `mermaid.parse()` and renders cleanly in GitHub, VS Code, and `scripts/check-diagrams.ts`. Replace labels; keep the shape and semantic class conventions.
+Copy-ready Mermaid for all 14 UML diagram types, plus Before/After, Decision, and ER diagrams. Every block passes official `mermaid.parse()` and renders cleanly in GitHub, VS Code, and `scripts/check-plan.ts`. Replace labels; keep the shape and semantic class conventions.
+
+**Contents:** [Selection matrix](#selection-matrix) · [Shared conventions](#shared-conventions) · [Decision diagram](#decision-diagram) · [Before / after comparison (feature plans)](#before--after-comparison-feature-plans) · [Behavioral diagrams (7 UML types)](#behavioral-diagrams-7-uml-types) · [Structural diagrams (7 UML types)](#structural-diagrams-7-uml-types) · [Data diagram (non-UML)](#data-diagram-non-uml)
 
 ## Selection matrix
 
@@ -303,7 +305,7 @@ flowchart LR
     port(("«port»<br/>StateStore"))
     runtime["«component»<br/>@dirijen/runtime"]
 
-    client -->|"uses Slot / Overridable"| sdk
+    client -->|"uses Slot / defineSurface"| sdk
     server -->|"requires"| port
     runtime -. "provides" .-> port
 ```

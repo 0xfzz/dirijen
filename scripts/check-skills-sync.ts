@@ -7,14 +7,15 @@
  *     synced verbatim into `packages/runtime/src/skills/assets/<name>/...`.
  *   - Repository maintainer dev skills (`.agents/skills/<name>/SKILL.md`) with
  *     valid YAML frontmatter (`name` matching folder name + non-empty
- *     `description`).
+ *     `description`), each linked from `.claude/skills/<name>` because Claude
+ *     Code reads only that folder and a copy there goes stale unnoticed.
  *
  * Usage:
  *   bun scripts/check-skills-sync.ts
  *   bun scripts/check-skills-sync.ts --self-test
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SKILL_FILE_NAME, SKILL_NAMES } from '../packages/runtime/src/skills/constants.ts';
@@ -37,6 +38,8 @@ export interface SkillsTreeSnapshot {
   readonly devDirs: readonly string[];
   /** Contents of `.agents/skills/<name>/SKILL.md`. */
   readonly devFiles: Readonly<Record<string, string>>;
+  /** Dev skills whose `.claude/skills/<name>` resolves to `.agents/skills/<name>`. */
+  readonly claudeLinked: readonly string[];
 }
 
 export interface SkillsSyncFinding {
@@ -150,6 +153,12 @@ export function auditSkillsSync(snapshot: SkillsTreeSnapshot): SkillsSyncFinding
       });
       continue;
     }
+    if (!snapshot.claudeLinked.includes(dir)) {
+      findings.push({
+        scope: 'dev',
+        message: `.claude/skills/${dir} must link to the dev skill (ln -s ../../.agents/skills/${dir} .claude/skills/${dir})`,
+      });
+    }
     const content = snapshot.devFiles[dir];
     if (content === undefined) {
       findings.push({
@@ -253,6 +262,24 @@ async function readSkillFileMap(baseDir: string, names: readonly string[]): Prom
   return result;
 }
 
+async function listClaudeLinked(
+  devRoot: string,
+  claudeRoot: string,
+  names: readonly string[],
+): Promise<string[]> {
+  const linked: string[] = [];
+  for (const name of names) {
+    try {
+      if ((await realpath(join(claudeRoot, name))) === (await realpath(join(devRoot, name))))
+        linked.push(name);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
+      throw error;
+    }
+  }
+  return linked;
+}
+
 function assertSelfTest(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`skills-sync self-test failed: ${message}`);
 }
@@ -267,6 +294,7 @@ function runSelfTest(): void {
     bundledFiles: { alpha: { 'SKILL.md': validSkill('alpha'), 'references/guide.md': '# guide\n' } },
     devDirs: ['dev-tool'],
     devFiles: { 'dev-tool': validSkill('dev-tool') },
+    claudeLinked: ['dev-tool'],
   };
   assertSelfTest(auditSkillsSync(clean).length === 0, 'clean snapshot should pass');
 
@@ -328,6 +356,12 @@ function runSelfTest(): void {
     'built-in skill left in .agents/skills should fail',
   );
 
+  const unlinked = auditSkillsSync({ ...clean, claudeLinked: [] });
+  assertSelfTest(
+    unlinked.some((f) => f.scope === 'dev' && f.message.includes('must link to the dev skill')),
+    'dev skill without a .claude/skills link should fail',
+  );
+
   const badFm = auditSkillsSync({
     ...clean,
     devFiles: { 'dev-tool': '---\nname: wrong\ndescription: \n---\n# Body\n' },
@@ -381,6 +415,7 @@ async function main(): Promise<void> {
     bundledFiles: bundledTree.files,
     devDirs,
     devFiles,
+    claudeLinked: await listClaudeLinked(devRoot, join(ROOT, '.claude', 'skills'), devDirs),
   });
   const registered = new Set<string>(SKILL_NAMES);
   for (const dir of bundledDirs) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Validate and visually preview the ```mermaid blocks of dirijen-plan documents.
+ * Check dirijen-plan documents: consistent status, version, tasks and IDs
+ * (`plan-state.ts`), and valid, readable ```mermaid blocks.
  *
  * Plans stay pure Markdown with inline ```mermaid blocks (natively rendered in
  * Markdown viewers and directly readable by text-only AI agents). This script
@@ -16,14 +17,15 @@
  * installed here on first run, never into the repository workspace.
  *
  * Usage (from the repository root):
- *   bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts [plan.md ...]
- *   bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts --no-preview [plan.md ...]
+ *   bun .agents/skills/dirijen-plan/scripts/check-plan.ts [plan.md ...]
+ *   bun .agents/skills/dirijen-plan/scripts/check-plan.ts --no-preview [plan.md ...]
  */
 
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, extname, join, relative } from 'node:path';
+import { planStateFindings } from './plan-state.ts';
 
 const SCRIPT_DIR = import.meta.dir;
 const CAPTION_LINE = /^\*\*(.+?)\*\*\s*$/;
@@ -164,7 +166,32 @@ export function readabilityFindings(metrics: RenderMetrics): string[] {
 
 // ── browser harness ─────────────────────────────────────────────────────────
 
-async function runChecks(targets: readonly string[], writePreviews: boolean): Promise<number> {
+async function checkState(targets: readonly string[]): Promise<number> {
+  let failures = 0;
+  for (const target of targets) {
+    for (const finding of planStateFindings(await readFile(target, 'utf8'))) {
+      console.error(`${target}: ${finding}`);
+      failures++;
+    }
+  }
+  return failures > 0 ? 1 : 0;
+}
+
+/** Starts a browser only when there is a diagram to look at. */
+async function checkDiagrams(targets: readonly string[], writePreviews: boolean): Promise<number> {
+  const withDiagrams: string[] = [];
+  for (const target of targets) {
+    const lines = (await readFile(target, 'utf8')).split(/\r?\n/);
+    if (findMermaidBlocks(lines).length > 0) withDiagrams.push(target);
+  }
+  if (withDiagrams.length === 0) {
+    console.log('No Mermaid diagrams to check.');
+    return 0;
+  }
+  return renderDiagrams(withDiagrams, writePreviews);
+}
+
+async function renderDiagrams(targets: readonly string[], writePreviews: boolean): Promise<number> {
   ensureDependencies();
   const { chromium } = await import('playwright-core');
   const executablePath = findBrowserExecutable();
@@ -337,7 +364,8 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log('No plan files found.');
     return 0;
   }
-  return runChecks(targets, writePreviews);
+  const state = await checkState(targets);
+  return Math.max(state, await checkDiagrams(targets, writePreviews));
 }
 
 if (import.meta.main) process.exit(await main(Bun.argv.slice(2)));

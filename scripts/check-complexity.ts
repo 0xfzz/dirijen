@@ -99,6 +99,9 @@ async function runBiomeComplexityJson(): Promise<BiomeDiagnostic[]> {
   const configDir = await mkdtemp(join(tmpdir(), 'dirijen-complexity-'));
   const configPath = join(configDir, 'biome.json');
   const tempConfig = {
+    // Gitignored local state under packages/ is not our code. `root` is needed
+    // because this config lives in the OS temp directory.
+    vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true, root: ROOT },
     linter: {
       enabled: true,
       rules: {
