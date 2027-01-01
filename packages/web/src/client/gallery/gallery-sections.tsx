@@ -30,7 +30,6 @@ import {
 } from './gallery-workspace.tsx';
 
 export const GALLERY_PRIMITIVE_FILES = [
-  'agent-avatar',
   'alert',
   'badge',
   'button',
@@ -43,6 +42,7 @@ export const GALLERY_PRIMITIVE_FILES = [
   'input',
   'kbd',
   'label',
+  'motion',
   'popover',
   'radio-group',
   'scroll-area',
@@ -50,6 +50,8 @@ export const GALLERY_PRIMITIVE_FILES = [
   'separator',
   'sheet',
   'skeleton',
+  'spinner',
+  'svg-canvas',
   'switch',
   'tabs',
   'textarea',
@@ -66,12 +68,22 @@ export const GALLERY_COMPONENT_FILES = [
   'field',
   'folder-browser',
   'icon-button',
+  'inspector-context',
+  'list-frame',
+  'loading-state',
+  'media-stage',
   'option-item',
+  'pane-heading',
+  'panel-header-bar',
   'schema-settings-form',
   'search-input',
   'segmented-control',
+  'standalone-page-template',
   'status-badge',
   'toast-provider',
+  'workbench-alert',
+  'workbench-meta-bar',
+  'workbench-toolbar',
 ] as const;
 
 export { GALLERY_WORKSPACE_SECTIONS } from './gallery-workspace.tsx';

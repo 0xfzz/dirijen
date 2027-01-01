@@ -32,11 +32,12 @@ export function GalleryPage({
   // The catalogue is the scroll container, not the window, so reset that element.
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
-  // Child effects run before this one, so a sample that scrolls itself into view on
-  // mount (the inspector's tab strip) cannot leave the gallery opened mid-page.
+  // Child effects run before this one, so a sample that focuses or scrolls itself on
+  // mount cannot leave a newly opened tab mid-page.
   useEffect(() => {
+    void tab;
     if (scrollerRef.current !== null) scrollerRef.current.scrollTop = 0;
-  }, []);
+  }, [tab]);
 
   useEffect(() => {
     dom.setDocumentTitle(`UI Component Gallery · ${APP_NAME}`);

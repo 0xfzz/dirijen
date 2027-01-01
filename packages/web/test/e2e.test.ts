@@ -742,7 +742,8 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
       () => browser.evaluate<boolean>(`document.querySelector('[data-slot="popover-content"]') !== null`),
       { label: 'Gallery Popover open' },
     );
-    await browser.clickButtonByText('Close');
+    // Scoped: other samples have buttons whose labels also contain "Close".
+    await browser.clickButtonByText('Close', { rootSelector: '[data-slot="popover-content"]' });
 
     await browser.clickButtonByText('Trigger success toast');
     await browser.waitFor(

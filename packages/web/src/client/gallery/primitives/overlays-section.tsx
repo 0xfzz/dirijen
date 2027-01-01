@@ -86,7 +86,7 @@ export function OverlaysSection() {
           </PopoverTrigger>
           <PopoverContent variant="compact" className="w-64 space-y-2">
             <div className="text-ui-sm font-medium">Viewport-clamped Popover</div>
-            <p className="text-ui-xs text-muted-foreground">Escapes cleanly or closes via PopoverClose.</p>
+            <p className="type-caption text-muted-foreground">Escapes cleanly or closes via PopoverClose.</p>
             <div className="flex justify-end">
               <PopoverClose>Close</PopoverClose>
             </div>
@@ -196,7 +196,7 @@ export function OverlaysSection() {
           <DialogClose onClick={() => setDialogSize(null)} />
         </DialogHeader>
         <DialogBody>
-          <p className="text-ui-sm text-muted-foreground">
+          <p className="type-body-secondary text-muted-foreground">
             DialogBody content stays scrollable inside bounds.
           </p>
         </DialogBody>
@@ -223,7 +223,7 @@ export function OverlaysSection() {
           <SheetClose onClick={() => setSheetSide(null)} />
         </SheetHeader>
         <SheetBody>
-          <p className="text-ui-sm text-muted-foreground">SheetBody scrollable region.</p>
+          <p className="type-body-secondary text-muted-foreground">SheetBody scrollable region.</p>
         </SheetBody>
         <SheetFooter>
           <Button type="button" variant="outline" onClick={() => setSheetSide(null)}>

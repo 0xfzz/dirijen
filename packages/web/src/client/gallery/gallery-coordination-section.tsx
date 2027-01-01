@@ -36,6 +36,17 @@ import { client, GalleryViewportFrame, noAnswer } from './gallery-workspace-shar
 
 const noAnswerAsync = async (): Promise<void> => noAnswer();
 
+const GALLERY_STATE_ENTRIES = [
+  {
+    rootId: 'part_coord',
+    key: 'release/checklist',
+    value: { build: 'passed', docs: 'queued' },
+    version: 2,
+    updatedBy: 'coordinator',
+    updatedAt: 1_700_000_000_000,
+  },
+];
+
 const GALLERY_PLUGIN_MENTION_REFERENCE = buildPluginMentionReference({
   id: 'example-home-camera',
   name: 'Example Home Camera',
@@ -283,6 +294,42 @@ export function CoordinationSection() {
               onRefresh={async () => []}
               onPut={noAnswerAsync}
               onDelete={async () => true}
+            />
+          </div>
+        </div>
+
+        {/* Populated and failed states, beside the empty ones above. */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <InboxView
+              messages={GALLERY_COORDINATION_MESSAGES}
+              participants={GALLERY_COORDINATION_PARTICIPANTS}
+              onReply={noAnswerAsync}
+              onSendChannel={noAnswerAsync}
+            />
+          </div>
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <StateView
+              rootId="part_coord"
+              entries={GALLERY_STATE_ENTRIES}
+              participants={GALLERY_COORDINATION_PARTICIPANTS}
+              onRefresh={async () => GALLERY_STATE_ENTRIES}
+              onPut={noAnswerAsync}
+              onDelete={async () => true}
+            />
+          </div>
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <RunView
+              run={{ ...galleryRun, participants: [], hasLoaded: false, error: 'Run unavailable' }}
+              sessionId={GALLERY_SESSION_ID}
+              onOpenInbox={noAnswer}
+            />
+          </div>
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <RunView
+              run={{ ...galleryRun, participants: [], loading: true, hasLoaded: false }}
+              sessionId={GALLERY_SESSION_ID}
+              onOpenInbox={noAnswer}
             />
           </div>
         </div>

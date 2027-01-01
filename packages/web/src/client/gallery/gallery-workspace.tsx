@@ -16,9 +16,12 @@ import {
   GalleryViewportFrame,
   HarnessMarksSection,
   HeadersSection,
+  InspectorPanelsSection,
   InspectorSectionPreview,
   OnboardingSection,
+  PagesSection,
   PluginsSection,
+  SettingsPanesSection,
   SidebarSection,
 } from './gallery-workspace-sections.tsx';
 
@@ -55,6 +58,21 @@ export const WORKSPACE_SECTIONS: readonly {
     id: 'inspector',
     keywords: 'inspector detail overview file browser git diff plugin harness settings card',
     render: () => <InspectorSectionPreview />,
+  },
+  {
+    id: 'inspector-panels',
+    keywords: 'inspector panels agents logs files changes loading error empty dialog cancel close run',
+    render: () => <InspectorPanelsSection />,
+  },
+  {
+    id: 'settings',
+    keywords: 'settings general appearance harnesses agent catalog policy recall plugins shortcuts',
+    render: () => <SettingsPanesSection />,
+  },
+  {
+    id: 'pages',
+    keywords: 'pages sign in login command palette install listing markdown csv unsupported preview phone',
+    render: () => <PagesSection />,
   },
   {
     id: 'attention',
