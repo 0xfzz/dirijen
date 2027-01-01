@@ -140,6 +140,12 @@ export function createCoordHooks(hooks: ServerHookPipeline): CoordHooksPort {
     onRunClosed: async (payload) => {
       await runNotify(hooks, 'coord.onRunClosed', { run: payload.run });
     },
+    afterDelegationCreated: async (payload) => {
+      await runNotify(hooks, 'delegation.created', { delegation: payload.delegation });
+    },
+    onDelegationSettled: async (payload) => {
+      await runNotify(hooks, 'delegation.settled', { delegation: payload.delegation });
+    },
     beforeStateWrite: (payload) => runBeforeCoord('coord.beforeStateWrite', { ...payload }),
     afterStateWrite: async (payload) => {
       await runAfter(hooks, 'coord.afterStateWrite', { entry: payload.entry });

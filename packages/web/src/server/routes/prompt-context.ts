@@ -5,14 +5,13 @@
  */
 
 import { basename } from 'node:path';
-import { CoordError, type CoordService } from '@dirijen/coordination';
+import type { CoordService } from '@dirijen/coordination';
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { Dirijen, PromptContextReference, PromptOpts, Session } from '@dirijen/protocol';
 import { createDirijenBlockPrompt, createDirijenCustomBlock } from '@dirijen/runtime';
 import {
   formatPromptReferencesContext,
   isRecord,
-  type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
   orderPromptReferences,
@@ -26,15 +25,16 @@ import * as v from 'valibot';
 import type { PluginAgentToolDispatcher } from '../agent-tools/plugin-dispatch-types.ts';
 import type { PluginGrantRollback } from '../agent-tools/plugin-execution-grants.ts';
 import type { ClientState } from '../client-state.ts';
+import { type HandOverContext, prepareHandOver } from '../coordination/delegation-handover.ts';
 import { attachmentDiskPath } from '../files/attachments.ts';
 import { HttpError } from '../http.ts';
 import { recallTuningFromUnknown } from '../state/recall-config.ts';
-import { toHttpError } from './coordination.ts';
-import { compileCoordinationMentions, splitPromptReferences } from './coordination-mentions.ts';
+import { splitPromptReferences } from './coordination-mentions.ts';
 import { runBeforeHook } from './hook-seams.ts';
 import { compilePluginMentions, type PluginGrantPlacement } from './mentions/plugin-mentions.ts';
 import { compileRecipeMentions } from './mentions/recipe-mentions.ts';
 import { reconcileRecipeReferences } from './mentions/recipe-reference-reconcile.ts';
+import { compileTargetMentions } from './mentions/target-mentions.ts';
 
 /**
  * Default new or imported sessions to `'bypass'` when the adapter declares it,
@@ -470,8 +470,12 @@ export interface PreparedInboundPromptContext {
   readonly hasAttachmentPayload: boolean;
   readonly afterSeq: number;
   readonly pendingPrompt: ReturnType<ClientState['preparePromptAttachments']>;
-  readonly pluginRollback?: PluginGrantRollback | undefined;
+  /** Undo this preparation's side effects when the prompt is not accepted. */
+  readonly rollback: PluginGrantRollback;
 }
+
+const withBlock = (context: string | undefined, block: string | undefined): string | undefined =>
+  [context, block].filter((part) => part !== undefined).join('\n\n') || undefined;
 
 /**
  * Shared prompt/steer preparation: compiles delegation mentions (without
@@ -523,34 +527,17 @@ export async function prepareInboundPromptContext(
   }
 
   const splitReferences = splitPromptReferences(references);
-  let coordinationTargets: readonly MessageCoordinationTarget[] = [];
-  let targetBlock: string | undefined;
-  if (splitReferences.targetReferences.length > 0) {
-    if (coordination === undefined) {
-      throw new HttpError(503, 'INVALID_STATE', 'coordination service is unavailable');
-    }
-    try {
-      const compiled = await compileCoordinationMentions({
-        service: coordination,
-        originSession: session,
-        targets: splitReferences.targetReferences,
-        proseText: text,
-      });
-      text = compiled.text;
-      syntheticText = syntheticText || compiled.syntheticText;
-      coordinationTargets = compiled.targets;
-      targetBlock = compiled.mentionBlock;
-    } catch (error) {
-      if (mode === 'steer' && error instanceof CoordError && error.code === 'INVALID_STATE') {
-        throw new HttpError(
-          409,
-          'INVALID_STATE',
-          'Cannot steer delegation mentions into a busy session before an active coordination run exists; queue the message instead so the next turn launches with coordination env.',
-        );
-      }
-      toHttpError(error);
-    }
-  }
+  const targeted = await compileTargetMentions({
+    coordination,
+    session,
+    targets: splitReferences.targetReferences,
+    text,
+    mode,
+  });
+  text = targeted.text;
+  syntheticText = syntheticText || targeted.syntheticText;
+  const coordinationTargets = targeted.targets;
+  const targetBlock = targeted.block;
 
   // 3. Compile plugin mentions and stage fail-closed grants. Any downstream
   //    failure rolls the grants back; session routes own the submit-time rollback.
@@ -565,6 +552,13 @@ export async function prepareInboundPromptContext(
   syntheticText = syntheticText || compiledPlugin.syntheticText;
   const pluginBlock = compiledPlugin.mentionBlock;
   const pluginRollback = compiledPlugin.rollback;
+  let handOver: HandOverContext | undefined;
+  const rollback: PluginGrantRollback = {
+    rollback: () => {
+      pluginRollback?.rollback();
+      handOver?.rollback();
+    },
+  };
 
   try {
     const resolvedContext = await materializeSessionContextReferences(
@@ -650,6 +644,16 @@ export async function prepareInboundPromptContext(
       }
     }
 
+    // Last, so that nothing after it can fail and leave a task waiting for no prompt.
+    handOver = await prepareHandOver({
+      coordination,
+      dirijen,
+      clientState,
+      session,
+      named: targeted.named,
+      text: input.text,
+    });
+
     const hasAttachmentPayload =
       displayAttachments.length > 0 ||
       isSynthetic ||
@@ -671,15 +675,15 @@ export async function prepareInboundPromptContext(
     return {
       text,
       contextRefs,
-      referencedContext,
+      referencedContext: withBlock(referencedContext, handOver.block),
       recallOption,
       hasAttachmentPayload,
       afterSeq,
       pendingPrompt,
-      ...(pluginRollback !== undefined ? { pluginRollback } : {}),
+      rollback,
     };
   } catch (error) {
-    pluginRollback?.rollback();
+    rollback.rollback();
     throw error;
   }
 }

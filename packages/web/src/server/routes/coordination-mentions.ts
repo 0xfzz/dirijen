@@ -51,6 +51,9 @@ export interface ParsedCoordinationTarget {
   readonly serialized: string;
   readonly path: string;
   readonly sessionId?: string;
+  /** The agent writes this chat's task itself and hands it over; see `delegation-handover.ts`. */
+  readonly handOver?: boolean;
+  readonly includeContext?: boolean;
   readonly profileId?: string;
   readonly adapterId?: string;
   readonly model?: string | null;
@@ -150,6 +153,7 @@ const agentSessionTargetSchema = v.object({
   ...targetBaseFields,
   kind: v.literal('agent-session'),
   sessionId: requiredTrimmedField("agent-session reference requires a non-empty 'sessionId'"),
+  data: v.optional(v.unknown()),
 });
 
 const agentProfileTargetSchema = v.object({
@@ -208,6 +212,11 @@ function parseSpawnOptions(raw: unknown, label: string): AgentSpawnOptionsInput 
   return withoutUndefinedValues(parsed.output) as AgentSpawnOptionsInput;
 }
 
+function handOverFields(data: unknown): Pick<ParsedCoordinationTarget, 'handOver' | 'includeContext'> {
+  if (!isRecord(data) || data['handOver'] !== true) return {};
+  return { handOver: true, includeContext: data['includeContext'] === true };
+}
+
 function parseTargetReference(raw: Record<string, unknown>): ParsedCoordinationTarget | null {
   const kindRaw = raw['kind'];
   if (kindRaw !== 'agent-session' && kindRaw !== 'agent-profile') return null;
@@ -229,6 +238,7 @@ function parseTargetReference(raw: Record<string, unknown>): ParsedCoordinationT
       serialized: label,
       path: reference.sessionId,
       sessionId: reference.sessionId,
+      ...handOverFields(reference.data),
       ...(reference.adapterId !== undefined ? { adapterId: reference.adapterId } : {}),
       agentOptions: parseAttachOptions(reference.agentOptions, 'agent-session'),
     };
@@ -290,7 +300,7 @@ function hasOptionKeys(options: AgentAttachOptionsInput | AgentSpawnOptionsInput
   return Object.values(options).some((value) => value !== undefined);
 }
 
-function toMessageTarget(target: ParsedCoordinationTarget): MessageCoordinationTarget {
+export function toMessageTarget(target: ParsedCoordinationTarget): MessageCoordinationTarget {
   const options = target.agentOptions;
   const name = options.name?.trim() || target.name || target.label;
   const role = options.role?.trim() || (target.kind === 'agent-session' ? 'peer' : target.label);

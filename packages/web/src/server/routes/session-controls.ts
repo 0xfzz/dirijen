@@ -308,7 +308,7 @@ export const sessionControlsRoutes: WireModule = {
           ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
         });
       } catch (error) {
-        prepared.pluginRollback?.rollback();
+        prepared.rollback.rollback();
         pendingPrompt.cancel();
         throw error;
       }

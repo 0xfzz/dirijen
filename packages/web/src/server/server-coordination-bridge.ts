@@ -81,6 +81,22 @@ export async function attachCoordinationBridge(
     hooks: createCoordHooks(hooks),
     approvals: options.approvals,
     workspaceConfig: { integrationHooks: options.integrationHooks },
+    isSessionArchived: async (sessionId) => {
+      try {
+        return clientState.decorateSession(await dirijen.sessions.get(sessionId)).archived === true;
+      } catch {
+        // Not registered in a web workspace, so it was never archived here.
+        return false;
+      }
+    },
+  });
+  const delegationUnsub = service.delegations.subscribe((delegation) => {
+    publish('delegation.updated', {
+      id: delegation.id,
+      sourceSessionId: delegation.sourceSessionId,
+      targetSessionId: delegation.targetSessionId,
+      state: delegation.state,
+    });
   });
 
   try {
@@ -135,6 +151,7 @@ export async function attachCoordinationBridge(
       unsubscribe: () => {
         journalUnsub?.();
         journalUnsub = null;
+        delegationUnsub();
       },
       finalize,
     };

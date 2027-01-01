@@ -54,6 +54,9 @@ export function createCoordinationAdapter(): CoordinationAdapter {
       });
       return msgs.map((msg) => ({ ...msg }));
     },
+    async delegations(sessionId) {
+      return coordServiceRef === null ? [] : coordServiceRef.delegations.list(sessionId);
+    },
     async runs(filter) {
       if (coordServiceRef === null) return [];
       const list = await coordServiceRef.runs.list(filter);

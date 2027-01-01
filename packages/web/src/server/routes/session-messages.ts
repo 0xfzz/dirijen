@@ -3,7 +3,9 @@
  */
 
 import { type Dirijen, errorMessage, type PromptOpts, type Turn } from '@dirijen/protocol';
+import { onBusyFor } from '@dirijen/runtime';
 import type { SessionAuthSnapshot } from '@dirijen/web-sdk';
+import { takeDelegationResults } from '../coordination/delegation-results.ts';
 import { HttpError } from '../http.ts';
 import {
   createMemoryPromptRequestStore,
@@ -151,14 +153,15 @@ export const sessionMessageRoutes: WireModule = {
           { status: 409, code: 'INVALID_STATE', reason: 'prompt rejected by plugin hook' },
         );
         promptText = beforePrompt.text;
+        const onBusy = onBusyFor(promptText, body.onBusy);
 
-        const queueForBusy = body.onBusy === 'queue' && before.state === 'working';
+        const queueForBusy = onBusy === 'queue' && before.state === 'working';
         const pluginGrantPlacement = queueForBusy
           ? {
               kind: 'queue' as const,
               requestId: clientRequestId ?? nextQueuedGrantKey(id),
             }
-          : body.onBusy === 'steer' && before.state === 'working'
+          : onBusy === 'steer' && before.state === 'working'
             ? { kind: 'merge' as const }
             : { kind: 'stage' as const };
 
@@ -185,17 +188,25 @@ export const sessionMessageRoutes: WireModule = {
         // the runtime on prompt.submitted/steer.sent regardless of the text
         // transforms above (synthetic text, reference digest, hook rewrites).
         const timeoutMs = body.timeoutMs ?? defaultAttentionTimeoutMs;
+        const delegated = await takeDelegationResults({
+          coordination,
+          dirijen,
+          clientState,
+          sessionId: id,
+          text: promptText,
+        });
+        const referencedContext = [delegated.block, prepared.referencedContext]
+          .filter((part): part is string => part !== undefined)
+          .join('\n\n');
         const options: PromptOpts = {
           ...(body.interactive !== undefined ? { interactive: body.interactive } : {}),
           ...(body.effort !== undefined ? { effort: body.effort } : {}),
-          ...(body.onBusy !== undefined ? { onBusy: body.onBusy } : {}),
+          ...(onBusy !== undefined ? { onBusy } : {}),
           ...(clientRequestId !== undefined ? { clientRequestId } : {}),
           ...(timeoutMs > 0 ? { timeoutMs } : {}),
           ...(coreAttachments.length > 0 ? { attachments: coreAttachments } : {}),
           ...(prepared.contextRefs.length > 0 ? { context: [...prepared.contextRefs] } : {}),
-          ...(prepared.referencedContext !== undefined
-            ? { referencedContext: prepared.referencedContext }
-            : {}),
+          ...(referencedContext !== '' ? { referencedContext } : {}),
           ...(prepared.recallOption !== undefined ? { recall: prepared.recallOption } : {}),
           await: false,
         };
@@ -212,9 +223,10 @@ export const sessionMessageRoutes: WireModule = {
 
         let result: { readonly kind: 'queued' } | { readonly kind: 'turn'; readonly turn: Turn };
         try {
-          if (body.onBusy === 'queue' && before.state === 'working') {
+          if (queueForBusy) {
             const early = await settlePromptOrQueued(dirijen.sessions.prompt(id, promptText, options), () => {
-              prepared.pluginRollback?.rollback();
+              delegated.release();
+              prepared.rollback.rollback();
               pendingPrompt.cancel();
             });
             if (early.kind === 'error') throw early.error;
@@ -223,7 +235,8 @@ export const sessionMessageRoutes: WireModule = {
             result = { kind: 'turn', turn: await dirijen.sessions.prompt(id, promptText, options) };
           }
         } catch (error) {
-          prepared.pluginRollback?.rollback();
+          delegated.release();
+          prepared.rollback.rollback();
           pendingPrompt.cancel();
           throw error;
         }
