@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ test('contained module loader rejects escapes and cache-busts imports', async ()
   try {
     const entry = join(dir, 'mod.mjs');
     await writeFile(entry, 'export const value = 1;\n');
-    assert.equal(resolveContainedEntry(dir, './mod.mjs'), entry);
+    assert.equal(resolveContainedEntry(dir, './mod.mjs'), await realpath(entry));
     assert.equal(resolveContainedEntry(dir, '../outside.mjs'), null);
     const mod = await importContainedModule<{ value: number }>(entry);
     assert.equal(mod.value, 1);

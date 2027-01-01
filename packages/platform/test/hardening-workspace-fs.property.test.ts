@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { test } from 'node:test';
 import * as fc from 'fast-check';
 import { createNodeFileSystem } from '../src/fs.ts';
@@ -50,7 +50,10 @@ test('property: arbitrary untrusted Git names never escape the canonical workspa
             );
             assert.equal(isAbsolute(entry.relPath), false);
             assert.equal(entry.relPath.split('/').includes('..'), false);
-            const rel = relative(canonicalRoot, resolve(entry.fullPath));
+            const canonicalEntry = await fs
+              .realpath(entry.fullPath)
+              .catch(async () => join(await fs.realpath(dirname(entry.fullPath)), basename(entry.fullPath)));
+            const rel = relative(canonicalRoot, canonicalEntry);
             assert.ok(rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
           }
         },

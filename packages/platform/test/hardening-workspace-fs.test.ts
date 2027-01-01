@@ -38,13 +38,15 @@ test('workspace Git entries stay lexically and canonically inside the root while
         truncated: false,
       }),
     };
-    const service = createWorkspaceFsService({ fs: createNodeFileSystem(), git });
+    const fs = createNodeFileSystem();
+    const canonicalRoot = await fs.realpath(root);
+    const service = createWorkspaceFsService({ fs, git });
     const result = await service.listWorkspaceFiles({ cwd: root, includeDirs: false, limit: 50 });
 
     assert.deepEqual(result.files.map((entry) => entry.relPath).sort(), ['kept.ts', 'nested/valid-link.ts']);
     for (const entry of result.files) {
       assert.ok(!entry.fullPath.includes('outside'));
-      assert.equal((await createNodeFileSystem().realpath(entry.fullPath)).startsWith(root), true);
+      assert.equal((await fs.realpath(entry.fullPath)).startsWith(canonicalRoot), true);
     }
   } finally {
     await rm(base, { recursive: true, force: true });
