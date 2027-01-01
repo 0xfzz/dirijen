@@ -65,10 +65,22 @@ test('mention chips stay whole and survive editing', async (t) => {
       });
       assert.equal(saved.status, 200);
       await browser.goto(nextUrl);
-      await browser.waitFor(
-        () => browser.evaluate<boolean>(`!!${EDITOR}?.querySelector('[data-mention-id] button')`),
-        { label: 'the chip' },
-      );
+      try {
+        await browser.waitFor(
+          () => browser.evaluate<boolean>(`!!${EDITOR}?.querySelector('[data-mention-id] button')`),
+          { label: `the chip for ${JSON.stringify(text)}` },
+        );
+      } catch (err) {
+        const state = await browser
+          .evaluate<string>(
+            `JSON.stringify({ href: location.href, hasEditor: !!${EDITOR}, promptText: ${EDITOR}?.dataset.promptText, html: ${EDITOR}?.innerHTML?.slice(0, 300), body: document.body.innerText.slice(0, 200) })`,
+          )
+          .catch((e: unknown) => String(e));
+        const remote = await booted.call(`/api/sessions/${nextId}/draft`).catch((e: unknown) => String(e));
+        throw new Error(
+          `${err instanceof Error ? err.message : String(err)} | dom=${state} | draft=${JSON.stringify(remote)}`,
+        );
+      }
       await caret(text.length === 0 ? 0 : -1);
     };
     const settle = () =>

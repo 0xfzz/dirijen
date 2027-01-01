@@ -123,7 +123,8 @@ export async function boot(options: BootOptions = {}): Promise<Booted> {
     },
     async dispose() {
       await server.close();
-      if (owned) await rm(stateDir, { recursive: true, force: true });
+      // On Windows, SQLite WAL files can stay briefly locked right after close.
+      if (owned) await rm(stateDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

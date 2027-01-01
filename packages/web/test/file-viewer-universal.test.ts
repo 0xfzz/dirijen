@@ -197,6 +197,12 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.fillSelector('#new-session-cwd', workDir);
   await browser.pressKey('Escape');
   await browser.clickSelector('button[aria-label="Create conversation"]');
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('[role="dialog"]') === null`),
+    {
+      label: 'New chat dialog closes',
+    },
+  );
 
   await browser.clickSelector('button[aria-label="Show inspector"]');
   await browser.waitFor(() =>
