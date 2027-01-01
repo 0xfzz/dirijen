@@ -38,6 +38,7 @@ import {
   stagePwaIcons,
 } from './scripts/build-helpers/assets.mjs';
 import {
+  BOOT_JS_MAX_BYTES,
   BUDGET,
   buildCss,
   collectAllowedWeightsByIcon,
@@ -48,10 +49,15 @@ import {
   PUBLIC_TOTAL_MAX_BYTES,
   productionBundleRequest,
   sizeOf,
+  staticImportClosure,
 } from './scripts/build-helpers/bundler.mjs';
 import { renderBrandTemplate } from './scripts/build-helpers/manifest.mjs';
 import { createOpenUiPlugin } from './scripts/build-helpers/openui.mjs';
-import { measurePublicRawBytes, precompressAssets } from './scripts/build-helpers/optimize.mjs';
+import {
+  measurePublicRawBytes,
+  minifyScripts,
+  precompressAssets,
+} from './scripts/build-helpers/optimize.mjs';
 import {
   assertShellVersioning,
   devPrecache,
@@ -204,6 +210,7 @@ async function main() {
       `${JSON.stringify({ generatedAt: new Date().toISOString(), outputs: metafileSummary.outputs }, null, 2)}\n`,
     );
   }
+  await minifyScripts(PUBLIC);
   buildCss(PUBLIC);
   await stagePdfWorker(PUBLIC, includePdfWorker);
 
@@ -234,6 +241,16 @@ async function main() {
     await rm(PUBLIC, { recursive: true, force: true });
     STAGED_PUBLIC = null;
     process.stderr.write(`\n  app.js exceeds the hard budget (${kb(BUDGET.fail)})\n\n`);
+    process.exit(1);
+  }
+  const bootFiles = isProductionBuild ? await staticImportClosure(PUBLIC) : [];
+  const bootBytes = (await Promise.all(bootFiles.map(sizeOf))).reduce((sum, size) => sum + size, 0);
+  if (bootBytes > BOOT_JS_MAX_BYTES) {
+    await rm(PUBLIC, { recursive: true, force: true });
+    STAGED_PUBLIC = null;
+    process.stderr.write(
+      `\n  JavaScript loaded at boot (${kb(bootBytes)}) exceeds the hard budget (${kb(BOOT_JS_MAX_BYTES)})\n\n`,
+    );
     process.exit(1);
   }
   if (isProductionBuild && totalRawBytes > PUBLIC_TOTAL_MAX_BYTES) {
@@ -268,6 +285,7 @@ async function main() {
     '',
     `  built in ${Date.now() - started} ms`,
     `  public/app.js       ${kb(bundle)}`,
+    `  boot JavaScript     ${kb(bootBytes)} (app.js and its static imports)`,
     `  public/globals.css  ${kb(css)}`,
     `  public/index.html   ${kb(html.length)}`,
     `  public/sw.js        ${kb(worker)}`,

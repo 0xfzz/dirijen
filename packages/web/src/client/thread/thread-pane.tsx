@@ -1,7 +1,5 @@
+import { ChatBody, ChatStart, PaneGrid } from '../lib/deferred-chat.tsx';
 import { PaneActionsProvider } from './pane-actions-context.tsx';
-import { PaneResizableGrid } from './pane-grid.tsx';
-import { ThreadPaneBody } from './thread-pane-body.tsx';
-import { ThreadPaneEmpty } from './thread-pane-empty.tsx';
 import { ThreadPaneHeader } from './thread-pane-header.tsx';
 import { type ThreadPaneProps, useThreadPaneState } from './use-thread-pane-state.ts';
 
@@ -20,14 +18,14 @@ export function ThreadPane({
   shellState,
   onboarding,
   actions,
-  layoutRenderer: LayoutRenderer = PaneResizableGrid,
+  layoutRenderer: LayoutRenderer = PaneGrid,
   onActiveSnapshotChange,
   ports,
 }: ThreadPaneProps) {
   const model = useThreadPaneState({ paneState, shellState, actions, onActiveSnapshotChange, ports });
 
   if (model.normalizedCells.length === 0) {
-    return <ThreadPaneEmpty model={model} onboarding={onboarding} />;
+    return <ChatStart model={model} onboarding={onboarding} />;
   }
 
   return (
@@ -39,7 +37,7 @@ export function ThreadPane({
         className="@container/workspace flex h-full min-h-0 flex-col bg-background outline-none"
       >
         <ThreadPaneHeader model={model} />
-        <ThreadPaneBody model={model} LayoutRenderer={LayoutRenderer} />
+        <ChatBody model={model} LayoutRenderer={LayoutRenderer} />
       </main>
     </PaneActionsProvider>
   );

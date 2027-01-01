@@ -22,12 +22,7 @@ import { versionShellUrls } from './versioning.mjs';
  * dir renamed into place, and the old shell deleted — at every instant the
  * web root holds one COMPLETE shell, old or new, never a half-cleaned one.
  */
-const FONT_FILES = [
-  'inter-latin-400-normal.woff2',
-  'inter-latin-500-normal.woff2',
-  'inter-latin-600-normal.woff2',
-  'inter-latin-700-normal.woff2',
-];
+const FONT_FILES = ['inter-latin-wght-normal.woff2'];
 
 export async function publishStaged(staged, live) {
   const backup = `${live}.old-${process.pid}`;

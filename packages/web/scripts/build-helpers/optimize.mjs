@@ -7,6 +7,27 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
 
+/**
+ * Minify the bundler's output a second time. Bun's minifier leaves about 26 KB
+ * (Brotli) in the first-open JavaScript that oxc removes.
+ */
+export async function minifyScripts(publicDir) {
+  // Imported here so a watch build needs no minifier.
+  const { minify } = await import('oxc-minify');
+  const chunks = await readdir(join(publicDir, 'chunks')).catch(() => []);
+  const files = ['app.js', ...chunks.filter((name) => name.endsWith('.js')).map((name) => `chunks/${name}`)];
+  await Promise.all(
+    files.map(async (name) => {
+      const path = join(publicDir, name);
+      const result = await minify(name, await readFile(path, 'utf8'), { module: true });
+      if (result.errors.length > 0) {
+        throw new Error(`cannot minify ${name}: ${result.errors[0]?.message}`);
+      }
+      await writeFile(path, result.code);
+    }),
+  );
+}
+
 const brotliCompressAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const DEFAULT_PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
@@ -98,12 +119,9 @@ export async function precompressAssets(dir) {
       const { path, name } = item;
       try {
         const raw = await readFile(path);
-        // Brotli quality by payload: CSS/HTML (small, boot-critical) stay 6.
-        // JS/text use 4, and WASM uses 3 — brotli at 5 costs ~2.2 s on the
-        // 27 MB Typst compiler WASM vs ~0.7 s at 3 (9.9 MB vs 8.8 MB out,
-        // still ~63% below identity), and the viewer tree would otherwise
-        // push the whole build past the bench wall-time gate.
-        const quality = /\.wasm$/i.test(name) ? 3 : /\.(?:css|html)$/i.test(name) ? 6 : 4;
+        // Maximum quality for text, which every first open downloads. WASM is
+        // large and loads rarely, so it keeps a fast setting.
+        const quality = /\.wasm$/i.test(name) ? 3 : 11;
         const [br, gz] = await Promise.all([
           brotliCompressAsync(raw, {
             params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality },

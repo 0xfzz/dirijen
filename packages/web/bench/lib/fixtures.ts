@@ -175,11 +175,14 @@ export function createBenchDirijen(opts: { defaultCwd?: string } = {}): BenchDir
       tier: 'T1',
       auth: { allowed: ['none'], orchestratorConsumerOAuth: 'allowed', requiresUnmodifiedBinary: false },
       attention: {
-        canAsk: true,
+        structured: true,
         kinds: ['permission'],
-        answerFormats: ['choice'],
-      } as unknown as AdapterInfo['attention'],
-      probe: { ok: true, binary: 'node', version: '22.0.0' } as unknown as AdapterInfo['probe'],
+        outcomes: ['selected', 'cancelled'],
+        persistence: 'none',
+        policyBinding: false,
+        policyIntercept: false,
+      },
+      probe: { installed: true, binary: 'node', version: '22.0.0', auth: { state: 'unknown' } },
       source: 'user',
       capabilities: {
         streaming: true,

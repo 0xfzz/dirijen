@@ -23,6 +23,28 @@ export const BUDGET = { warn: 130 * 1024, fail: 192 * 1024 }; // TEMPORARY-LEAD:
 /** Raised from 5 MB for the OpenUI component library, which only downloads when a block is drawn. */
 export const PUBLIC_TOTAL_MAX_BYTES = 6 * 1024 * 1024;
 
+/**
+ * Everything the browser loads before `app.js` can run: the entry plus every
+ * chunk it imports statically, however far down. `import()` is not followed.
+ */
+export async function staticImportClosure(publicDir, entry = 'app.js') {
+  const seen = new Set();
+  const queue = [join(publicDir, entry)];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = await readFile(file, 'utf8');
+    for (const match of code.matchAll(/(?:\bfrom|\bimport)\s*["'](\.{1,2}\/[^"'?]+\.js)/g)) {
+      queue.push(join(dirname(file), match[1]));
+    }
+  }
+  return [...seen];
+}
+
+/** Raw bytes of the static closure; the build fails above this. */
+export const BOOT_JS_MAX_BYTES = 2000 * 1024;
+
 export async function sizeOf(path) {
   try {
     return (await stat(path)).size;
@@ -96,21 +118,25 @@ export async function collectAllowedWeightsByIcon() {
           }
         }
         if (fileWeights.size === 0) continue;
-        if (/<Icon\b/.test(text) || full.includes('/attention/')) {
-          for (const w of fileWeights) wildcardWeights.add(w);
-        }
-        const importMatch = text.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]@phosphor-icons\/react['"]/g);
-        for (const m of importMatch) {
-          for (const spec of m[1].split(',')) {
-            const name = spec
+        const names = [...text.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]@phosphor-icons\/react['"]/g)]
+          .flatMap((m) => m[1].split(','))
+          .map((spec) =>
+            spec
               .trim()
               .split(/\s+as\s+/)[0]
-              ?.trim();
-            if (!name) continue;
-            const set = perIcon.get(name) ?? new Set(['regular']);
-            for (const w of fileWeights) set.add(w);
-            perIcon.set(name, set);
-          }
+              ?.trim(),
+          )
+          .filter((name) => name && !name.startsWith('type '));
+        // `<Spinner weight>` draws an icon imported by the spinner's own file.
+        if (/<Spinner\b[^>]*weight=/.test(text)) names.push('SpinnerGap');
+        // A file that draws `<Icon>` without importing any gets it from elsewhere.
+        if (names.length === 0 && /<Icon\b/.test(text)) {
+          for (const w of fileWeights) wildcardWeights.add(w);
+        }
+        for (const name of names) {
+          const set = perIcon.get(name) ?? new Set(['regular']);
+          for (const w of fileWeights) set.add(w);
+          perIcon.set(name, set);
         }
       }
     }

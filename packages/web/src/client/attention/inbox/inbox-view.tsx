@@ -141,7 +141,7 @@ export function AttentionInboxView({
           </IconButton>
         </div>
         <CollapsibleContent>
-          <ul className="pb-1">
+          <ul className="max-h-64 overflow-y-auto pb-1 touch-or-compact:max-h-none">
             {rows.map((row) => (
               <li key={`${row.ask.sessionId}:${row.ask.id}`}>
                 <InboxItemSurface row={row} now={now} onOpen={onOpen} />

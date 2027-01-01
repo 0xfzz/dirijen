@@ -178,5 +178,27 @@
   ],
   "display infrastructure that translators plug into": [
     "display/target.tsx#DisplayTarget"
+  ],
+  "loads a component on demand; what it draws keeps its own surface": [
+    "attention/deferred-attention.tsx#BuiltInAttention",
+    "attention/deferred-attention.tsx#DeferredAttentionCard",
+    "display/deferred-renderers.tsx#CodeLine",
+    "display/deferred-renderers.tsx#DiffView",
+    "display/deferred-renderers.tsx#MarkdownView",
+    "files/previewers/deferred-previews.tsx#CodePreview",
+    "files/previewers/deferred-previews.tsx#CsvPreview",
+    "files/previewers/deferred-previews.tsx#MarkdownPreview",
+    "files/previewers/deferred-previews.tsx#MediaPreview",
+    "files/previewers/deferred-previews.tsx#UniversalPreview",
+    "files/previewers/deferred-previews.tsx#VisualOrSourcePreview",
+    "lib/deferred-chat.tsx#ChatBody",
+    "lib/deferred-chat.tsx#ChatStart",
+    "lib/deferred-chat.tsx#PaneGrid",
+    "transcript/deferred-block.tsx#BuiltinBlock"
+  ],
+  "built-in renderer that plugins replace through the display adapter, not a screen region": [
+    "display/diff-view.tsx#HostDiffView",
+    "display/highlighted-line.tsx#HighlightedLine",
+    "transcript/builtin-block.tsx#RenderedBlock"
   ]
 }

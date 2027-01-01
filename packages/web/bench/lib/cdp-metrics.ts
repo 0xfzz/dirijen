@@ -25,11 +25,13 @@ export async function selectSidebarView(
   page: BrowserPage,
   view: 'workspaces' | 'panes',
 ): Promise<void> {
-  const selector = `[data-ui="sidebar-view-${view}"]`;
+  // The sidebar tabs are a segmented radio group titled with their label.
+  const label = view === 'workspaces' ? 'Chats' : 'Panes';
+  const selector = `[aria-label="Sidebar views"] [role="radio"][title^="${label}"]`;
   await page.waitFor(
     async () => {
       const selected = await page.evaluate<boolean>(
-        `document.querySelector('${selector}')?.getAttribute('aria-selected') === 'true'`,
+        `document.querySelector('${selector}')?.getAttribute('aria-checked') === 'true'`,
       );
       if (selected) return true;
       await page.evaluate(`document.querySelector('${selector}')?.click()`);

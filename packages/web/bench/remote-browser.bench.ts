@@ -202,6 +202,15 @@ function bootWireBytes(snapshot: PerfSnapshot): number {
   return total;
 }
 
+/** Compressed JavaScript downloaded before the session list works, lazy chunks included. */
+function bootJsBytes(snapshot: PerfSnapshot): number {
+  let total = 0;
+  for (const res of snapshot.resources) {
+    if (resourcePath(res.name).endsWith('.js')) total += res.encodedBodySize;
+  }
+  return total;
+}
+
 function apiDataBytes(resources: readonly PerfResource[]): number {
   let total = 0;
   for (const res of resources) {
@@ -546,6 +555,15 @@ export async function runRemoteBrowserMetrics(
             resources: coldPerf.resources.length,
             apiRequests: coldApi.requests,
           },
+        }),
+        makeMetric({
+          suite: 'remote',
+          id: `remote.browser_${profile.id}_boot_js_kb`,
+          name: `[${profile.id}] JavaScript downloaded until session list (compressed)`,
+          unit: 'kb',
+          direction: 'lower',
+          value: round2(bootJsBytes(coldPerf) / 1024),
+          budget: { max: 325, label: '<= 325 KB' },
         }),
         makeMetric({
           suite: 'remote',

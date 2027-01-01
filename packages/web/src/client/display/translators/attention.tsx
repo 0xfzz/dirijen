@@ -7,7 +7,8 @@
  * and wrap or replace the built-in card.
  */
 import type { DisplayTranslator } from '@dirijen/web-sdk/display';
-import { type AttentionCardProps, BuiltInAttentionView } from '../../attention/dispatcher.tsx';
+import { BuiltInAttention } from '../../attention/deferred-attention.tsx';
+import type { AttentionCardProps } from '../../attention/dispatcher.tsx';
 import { attentionPayloadClaimed } from './logic.ts';
 
 export const attentionTranslator: DisplayTranslator = {
@@ -28,7 +29,7 @@ export const attentionTranslator: DisplayTranslator = {
     return {
       id: input.id,
       sourcePluginId: 'builtin',
-      body: { type: 'custom', render: () => <BuiltInAttentionView {...props} /> },
+      body: { type: 'custom', render: () => <BuiltInAttention {...props} /> },
     };
   },
 };

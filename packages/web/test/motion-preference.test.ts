@@ -30,6 +30,7 @@ import {
 } from '../src/client/thread/transcript/live-messages.ts';
 import { TranscriptBusyIndicator } from '../src/client/thread/transcript/view-parts.tsx';
 import { CompactionBlockView } from '../src/client/transcript/compaction-block.tsx';
+import { BuiltinBlock } from '../src/client/transcript/deferred-block.tsx';
 import { DiffBlockView } from '../src/client/transcript/diff-block.tsx';
 import { ErrorBlockView } from '../src/client/transcript/error-block.tsx';
 import { Markdown } from '../src/client/transcript/markdown.tsx';
@@ -540,7 +541,9 @@ test('extended transcript blocks animate only when live and never replay the sam
   }
 });
 
-test('transcriptBlockTranslator forwards live, activeStreaming, autoOpenFailed, and appearKey to built-in renderers', () => {
+test('transcriptBlockTranslator forwards live, activeStreaming, autoOpenFailed, and appearKey to built-in renderers', async () => {
+  // Static markup cannot wait for a renderer that loads on first use.
+  await BuiltinBlock.preload();
   const input = {
     id: 'block:thinking',
     domain: 'transcript.block' as const,

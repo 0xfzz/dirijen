@@ -98,6 +98,27 @@ process trees and exits with status 130.
 The installed command is `dirijen-web`, and the package entrypoint is `server.ts`
 (`startServer()`), so a test or another program can boot it in-process.
 
+## Compiled server
+
+```bash
+bun run build          # the client and plugin servers it serves and embeds
+bun run build:server   # dist/dirijen-web
+./dist/dirijen-web --port 9000
+```
+
+One program with the server, the built-in adapters and the bundled plugins,
+compiled with bytecode: it starts about three times faster than `bun server.ts`
+and uses less memory. It belongs to the checkout that built it, which it reads
+`public/`, manifests and skill files from. A source file changed since the build
+is loaded from disk; rebuild after updating Bun or the sources.
+
+## Load on demand
+
+The shell (sidebar and header) loads first. The chat view, Markdown,
+highlighting, file previews and attention cards are fetched when first shown
+(`src/client/lib/deferred.tsx`), and ahead of time once the session list is up.
+`bun run bench:bundle` limits what `app.js` loads before it can run.
+
 ## Architecture
 
 ```

@@ -23,6 +23,8 @@ import {
   useShellShortcuts,
   useShellTitle,
 } from './hooks/use-shell-effects.ts';
+import { preloadInBackground } from './lib/deferred.tsx';
+import { ChatBody } from './lib/deferred-chat.tsx';
 import { SETTINGS_SECTION_IDS } from './lib/settings-sections.ts';
 import { focusSearchSignal } from './lib/shell-signals.ts';
 import type { InspectorTab } from './panels/detail-panel.tsx';
@@ -89,6 +91,10 @@ export function Shell({
   const { layout, remember } = usePersistedShellLayout();
 
   const sessionsState = useSessions(client, events);
+  // The list is what gets clicked next: fetch the conversation view right after it.
+  useEffect(() => {
+    if (!sessionsState.loading) preloadInBackground(ChatBody.preload);
+  }, [sessionsState.loading]);
 
   const allSessions = useMemo(
     () => [...sessionsState.sessions, ...sessionsState.archivedSessions],

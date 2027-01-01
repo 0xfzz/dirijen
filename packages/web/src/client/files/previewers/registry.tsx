@@ -4,10 +4,14 @@ import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk
 import { Alert, AlertDescription, PluginErrorBoundary } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { type ReactNode, useMemo } from 'react';
-import { CodePreview } from '../code-preview.tsx';
-import { CsvPreview } from './csv-preview.tsx';
-import { MarkdownPreview } from './markdown-preview.tsx';
-import { MediaPreview } from './media-preview.tsx';
+import {
+  CodePreview,
+  CsvPreview,
+  MarkdownPreview,
+  MediaPreview,
+  UniversalPreview,
+  VisualOrSourcePreview,
+} from './deferred-previews.tsx';
 import {
   createFilePreviewRegistry,
   defaultFilePreviewSpecs,
@@ -15,9 +19,7 @@ import {
   type FilePreviewRegistry,
   unsupportedFilePreviewSpec,
 } from './types.tsx';
-import { UniversalPreview } from './universal-preview.tsx';
 import { UnsupportedPreview } from './unsupported-preview.tsx';
-import { VisualOrSourcePreview } from './visual-source-preview.tsx';
 
 function renderWithTruncationBanner(truncated: boolean, children: ReactNode): ReactNode {
   return (

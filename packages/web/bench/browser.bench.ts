@@ -439,8 +439,7 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
     await startBrowserFpsProbe(page);
     await page.evaluate<void>(`
       (async () => {
-        const candidates = Array.from(document.querySelectorAll('div')).filter((el) => el.scrollHeight > el.clientHeight + 200);
-        const scroller = candidates.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+        const scroller = document.querySelector('[data-slot="transcript"]');
         if (!scroller) return;
         const maxTop = scroller.scrollHeight - scroller.clientHeight;
         for (let step = 0; step < 30; step += 1) {
@@ -513,8 +512,7 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
     const hugeWatchdog = await startNoHangWatchdog(page);
     await page.evaluate<void>(`
       (async () => {
-        const candidates = Array.from(document.querySelectorAll('div')).filter((el) => el.scrollHeight > el.clientHeight + 200);
-        const scroller = candidates.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+        const scroller = document.querySelector('[data-slot="transcript"]');
         if (!scroller) return;
         // bottom -> middle -> top -> bottom: tail pinning, mid-list windows, jump-to-first-row.
         for (const fraction of [1, 0.5, 0, 1]) {
@@ -527,21 +525,19 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
     `);
     await hugeWatchdog.ping();
     await hugeWatchdog.ping();
-    // Jump back to the very top and require the first virtual row to mount
-    // (the scroll handler re-windows asynchronously via React state).
-    await page.evaluate<void>(`
-      (() => {
-        const candidates = Array.from(document.querySelectorAll('div')).filter((el) => el.scrollHeight > el.clientHeight + 200);
-        const scroller = candidates.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
-        if (scroller) scroller.scrollTop = 0;
-      })()
-    `);
+    // Jump back to the very top and require the first row to mount. Older
+    // history is paged, so keep loading earlier pages until it appears.
     await page.waitFor(
       () =>
-        page.evaluate<boolean>(
-          `document.querySelector('[data-virtual-row-id="msg_${hugeSession.id}_0"]') !== null`,
-        ),
-      { timeoutMs: 8000, label: '2000-message jump to first row mounts' },
+        page.evaluate<boolean>(`(() => {
+          if (document.querySelector('[data-virtual-row-id="msg_${hugeSession.id}_0"]') !== null) return true;
+          const scroller = document.querySelector('[data-slot="transcript"]');
+          if (scroller) scroller.scrollTop = 0;
+          const more = document.querySelector('[data-slot="transcript-earlier-controls"] button:not([disabled])');
+          if (more) more.click();
+          return false;
+        })()`),
+      { timeoutMs: 20_000, label: '2000-message jump to first row mounts' },
     );
     const hugeScrollFps = await stopBrowserFpsProbe(page);
     const hugeNoHang = await hugeWatchdog.stop();
@@ -814,7 +810,7 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
     await page.waitFor(
       () =>
         page.evaluate<boolean>(
-          `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 4 && document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.body.innerText.includes('Analysis Step 248')`,
+          `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 2 && document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.body.innerText.includes('Analysis Step 248')`,
         ),
       { timeoutMs: 8000, label: 'mobile 4-pane view with rendered transcript' },
     );
@@ -825,9 +821,11 @@ export async function runBrowserBench(): Promise<BenchMetric[]> {
 
     const barCoords = await page.evaluate<{ leftX: number; rightX: number; midY: number }>(`(() => {
       const pager = document.querySelector('[data-ui="mobile-pane-pager"]').getBoundingClientRect();
+      // The whole title bar takes the swipe; the dots alone are narrower than the
+      // minimum swipe distance.
       return {
-        leftX: Math.round(pager.left + 6),
-        rightX: Math.round(pager.right - 6),
+        leftX: Math.round(window.innerWidth * 0.2),
+        rightX: Math.round(window.innerWidth * 0.8),
         midY: Math.round(pager.top + pager.height / 2),
       };
     })()`);

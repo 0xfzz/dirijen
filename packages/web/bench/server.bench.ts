@@ -29,6 +29,7 @@ import {
   saveBenchReport,
   WEB_ROOT,
 } from './lib/runner.ts';
+import { measureServerStart } from './lib/server-process.ts';
 
 async function assertOkGet(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
@@ -39,7 +40,38 @@ async function assertOkGet(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
+/** Median of several cold process starts (Linux only: reads /proc). */
+async function startupMetrics(runs = 5): Promise<BenchMetric[]> {
+  if (process.platform !== 'linux') return [];
+  const starts = [];
+  await measureServerStart(); // warm Bun's transpiler cache
+  for (let i = 0; i < runs; i += 1) starts.push(await measureServerStart());
+  const median = (values: number[]): number => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  const meta = { adapters: starts[0]?.adapters, plugins: starts[0]?.plugins, runs };
+  return [
+    makeMetric({
+      suite: 'server',
+      id: 'server.startup_ms',
+      name: 'Server process start until ready',
+      unit: 'ms',
+      value: round2(median(starts.map((start) => start.readyMs))),
+      budget: { max: 125, label: '<= 125 ms' },
+      meta,
+    }),
+    makeMetric({
+      suite: 'server',
+      id: 'server.idle_rss_mb',
+      name: 'Server resident memory, idle with no history',
+      unit: 'mb',
+      value: round2(median(starts.map((start) => start.rssMb))),
+      budget: { max: 60, label: '<= 60 MB' },
+      meta,
+    }),
+  ];
+}
+
 export async function runServerBench(): Promise<BenchMetric[]> {
+  const startup = await startupMetrics();
   const server = await startBenchServer({
     sessionCount: 200,
     messagesPerPrimarySession: 500,
@@ -48,7 +80,7 @@ export async function runServerBench(): Promise<BenchMetric[]> {
     repoModifiedCount: 50,
   });
 
-  const metrics: BenchMetric[] = [];
+  const metrics: BenchMetric[] = [...startup];
   const primaryId = server.sessionIds[0] ?? 'bench_sess_0';
   const baseUrl = server.url;
 

@@ -18,6 +18,8 @@ import { AppRootSurface, LoginSurface } from './app-surfaces.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
 import { hostClientRuntime as runtime } from './lib/client-runtime.ts';
+import { preloadDeferredViews, preloadInBackground } from './lib/deferred.tsx';
+import { ChatBody } from './lib/deferred-chat.tsx';
 import {
   clearShellOfflineCache,
   clearShellOfflineCaches,
@@ -31,7 +33,7 @@ import { hydrateOpenUiConfig } from './lib/openui-config.ts';
 import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
 import { ensureBuiltinOverlayPages } from './router/builtin-overlay-pages.tsx';
-import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
+import { isOverlayPageRoute, pageIdOfRoute, parseRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { lazyBuiltinSidebarViewRenderers } from './sidebar/builtin-view-renderers-lazy.tsx';
 import { ensureBuiltinSidebarViews } from './sidebar/builtin-views.ts';
@@ -44,6 +46,13 @@ type AuthPhase = 'checking' | 'login' | 'ready';
 
 ensureBuiltinOverlayPages(runtime.extensions.points.overlayPage);
 ensureBuiltinSidebarViews(lazyBuiltinSidebarViewRenderers);
+
+/** Idle time after sign-in before fetching the views nothing has asked for yet. */
+const PRELOAD_DELAY_MS = 2_000;
+
+// A link straight into a conversation: fetch its view alongside the data.
+const bootRoute = parseRoute(window.location.pathname, window.location.search).kind;
+if (bootRoute === 'session' || bootRoute === 'pane') preloadInBackground(ChatBody.preload);
 
 /**
  * Point the shell offline cache at the authenticated session before the
@@ -251,6 +260,14 @@ function App() {
   }, []);
 
   useVisualViewportSync();
+
+  // Fetch the rest once the shell has settled, so the first use of each view is
+  // instant and the service worker holds it for offline use.
+  useEffect(() => {
+    if (authPhase !== 'ready') return;
+    const timer = setTimeout(preloadDeferredViews, PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [authPhase]);
 
   const activePageId = pageIdOfRoute(route);
 

@@ -19,6 +19,7 @@ import {
   saveBenchReport,
   WEB_ROOT,
 } from './lib/runner.ts';
+import { staticImportClosure } from '../scripts/build-helpers/bundler.mjs';
 
 interface DirStats {
   readonly bytes: number;
@@ -142,6 +143,11 @@ export async function runBundleBench(): Promise<BenchMetric[]> {
   };
   const precompressedCount = Object.values(precompressed).filter(Boolean).length;
 
+  // `app.js` alone says little: it statically imports large shared chunks.
+  const bootFiles = await Promise.all((await staticImportClosure(publicDir)).map((file) => readFile(file)));
+  const bootRawKb = bootFiles.reduce((sum, code) => sum + code.byteLength, 0) / 1024;
+  const bootBrotliKb = bootFiles.reduce((sum, code) => sum + brotliCompressSync(code).byteLength, 0) / 1024;
+
   // Budgets are regression guards around the measured React-floor shell:
   // app.js cannot go below React 19's own size without dropping React, so
   // the plan's stretch targets are tracked via these tightened hard gates
@@ -173,6 +179,15 @@ export async function runBundleBench(): Promise<BenchMetric[]> {
       value: round2(appJsBrotli.byteLength / 1024),
       budget: { max: 40, label: '<= 40 KB brotli' },
       meta: { bytes: appJsBrotli.byteLength },
+    }),
+    makeMetric({
+      id: 'bundle.boot_js_brotli_kb',
+      suite: 'bundle',
+      name: 'JavaScript loaded before app.js can run (Brotli)',
+      unit: 'kb',
+      value: round2(bootBrotliKb),
+      budget: { max: 325, label: '<= 325 KB Brotli' },
+      meta: { files: bootFiles.length, rawKb: round2(bootRawKb) },
     }),
     makeMetric({
       id: 'bundle.globals_css_raw_kb',

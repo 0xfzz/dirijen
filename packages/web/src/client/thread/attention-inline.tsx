@@ -21,7 +21,7 @@ import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel } from '../attention/card-shell.tsx';
 import { AttentionClockProvider } from '../attention/clock.tsx';
-import { AttentionCard } from '../attention/dispatcher.tsx';
+import { DeferredAttentionCard } from '../attention/deferred-attention.tsx';
 import { type AnswerIntent, encodeIntent, outcomeSummary } from '../attention/encoding.ts';
 import { FeedbackBanner } from '../attention/feedback-banner.tsx';
 import type { AttentionRequestView } from '../attention/types.ts';
@@ -205,7 +205,7 @@ export function AttentionInline({ block, now, clock, scheduler, intervalMs }: At
           {...(scheduler !== undefined ? { scheduler } : {})}
           {...(intervalMs !== undefined ? { intervalMs } : {})}
         >
-          <AttentionCard
+          <DeferredAttentionCard
             key={`${view.id}:${view.generation}`}
             request={view}
             capabilities={view.capabilities}

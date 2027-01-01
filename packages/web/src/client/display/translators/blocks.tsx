@@ -8,8 +8,9 @@
  */
 import type { Block } from '@dirijen/web-sdk';
 import type { DisplayLinkedDiff, DisplayTranslator } from '@dirijen/web-sdk/display';
-import type { ComponentType } from 'react';
-import { type BlockRendererProps, blockDescriptorForType } from '../../transcript/block-descriptors.ts';
+import type { BlockRendererProps } from '../../transcript/block-descriptors.ts';
+import { BLOCK_METADATA } from '../../transcript/block-metadata.ts';
+import { BuiltinBlock } from '../../transcript/deferred-block.tsx';
 
 type BlockRendererPropsWithDisplayDiffs = Omit<BlockRendererProps, 'linkedDiffs'> & {
   readonly linkedDiffs?: readonly DisplayLinkedDiff[] | undefined;
@@ -32,9 +33,7 @@ export const transcriptBlockTranslator: DisplayTranslator = {
     const block = input.payload as Block | null | undefined;
     if (typeof block !== 'object' || block === null || !('type' in block)) return null;
 
-    const descriptor = blockDescriptorForType(block.type);
-    if (descriptor === undefined) return null;
-    const Renderer = descriptor.render as ComponentType<BlockRendererPropsWithDisplayDiffs>;
+    if (!Object.hasOwn(BLOCK_METADATA, block.type)) return null;
 
     const { context } = input;
     const extraProps = pickDefined({
@@ -55,7 +54,7 @@ export const transcriptBlockTranslator: DisplayTranslator = {
       sourcePluginId: 'builtin',
       body: {
         type: 'custom',
-        render: () => <Renderer block={block} {...extraProps} />,
+        render: () => <BuiltinBlock {...(extraProps as BlockRendererPropsWithDisplayDiffs)} block={block} />,
       },
     };
   },

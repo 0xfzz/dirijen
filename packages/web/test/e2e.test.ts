@@ -774,17 +774,18 @@ test('browser e2e: component gallery covers all primitives and accessibility lan
       { label: 'Return from Gallery back to workspace shell' },
     );
 
-    const a11yLandmarks = await browser.evaluate<boolean>(`
+    // The start screen, which holds the heading, loads on first show.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`
       document.querySelector('main#main-content') !== null &&
       document.querySelector('aside[aria-label="Conversations"]') !== null &&
       document.querySelector('nav[aria-label="Conversation history"]') !== null &&
       document.querySelector('a[href="#main-content"]') !== null &&
       document.querySelector('h1') !== null &&
       document.querySelector('output[aria-live="polite"]') !== null
-    `);
-    assert.ok(
-      a11yLandmarks,
-      'workspace must render main, aside, nav, h1, skip link, and polite status region',
+    `),
+      { label: 'workspace renders main, aside, nav, h1, skip link, and polite status region' },
     );
 
     assert.deepEqual(browser.errors, []);

@@ -22,6 +22,7 @@
   "scripts": {
     "start": "bun server.ts",
     "build": "bun build.mjs",
+    "build:server": "bun scripts/build-server.mjs",
     "lint:ui": "bun scripts/lint-shadcn.ts && bun --cwd ../.. run lint:shadcn",
     "lint": "bun run lint:ui && biome check .",
     "typecheck": "tsc -p .",
@@ -73,6 +74,7 @@
     "@types/react-dom": "^19",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
+    "oxc-minify": "0.165.1",
     "tailwindcss": "^4.3.5",
     "typescript": "7.1.2"
   }

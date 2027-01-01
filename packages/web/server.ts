@@ -12,7 +12,7 @@ import {
   startMcpBridge,
 } from '@dirijen/coordination';
 import { defineExecAdapter } from '@dirijen/exec';
-import { CODE_TRUST_FILE, createApprovalPins, shutdownSignals } from '@dirijen/platform';
+import { CODE_TRUST_FILE, createApprovalPins, releaseMemory, shutdownSignals } from '@dirijen/platform';
 import { APP_VERSION, CONTRACT_VERSION, type EnvRecord } from '@dirijen/platform/config';
 /**
  * `dirijen-web` — the Dirijen web server.
@@ -36,6 +36,7 @@ import { createServerHookPipeline } from '@dirijen/web-sdk/server';
 import { createAuthService } from './src/server/auth.ts';
 import { createIntegrationRegistry } from './src/server/builtin-tools.ts';
 import { MetadataCache } from './src/server/caches.ts';
+import type { LegacyBuiltinCleanupLogEntry } from './src/server/cleanup/legacy-builtin-cleanup-policy.ts';
 import { createClientState } from './src/server/client-state.ts';
 import { createLocalCodeTrust, hostOwnedRoots } from './src/server/code-trust.ts';
 import { approveStartupWorktreeConfig } from './src/server/coordination/startup-worktree-approval.ts';
@@ -82,6 +83,8 @@ export { runLegacyBuiltinCleanup } from './src/server/legacy-builtin-cleanup.ts'
 export type { Running, StartOptions };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** After listening, once loading garbage has settled. */
+const MEMORY_TRIM_DELAY_MS = 1_000;
 const SERVER_PATHS: ServerPathPort = {
   resolve: (...parts) => resolve(...parts),
 };
@@ -230,6 +233,8 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       onNoAnswer: 'deny',
       strict: true,
       adapters: [...wrappers.adapters, ...specs],
+      // A long-lived host, so it is the one to clean an older database.
+      transcriptCleanup: true,
       ...(opts.historyLimit !== undefined
         ? { historyLimit: opts.historyLimit, retain: opts.historyLimit }
         : {}),
@@ -326,33 +331,6 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           })
         : null;
     await harnessManager?.start();
-
-    // Safe, idempotent upgrade cleanup: remove only verified Dirijen-owned
-    // legacy global skill/MCP copies; user-modified/unrelated entries stay.
-    try {
-      await runLegacyBuiltinCleanup({
-        fs,
-        env,
-        homeDir,
-        cwd,
-        adapters: dirijen.adapters,
-        ...(hostResources.skillsDir !== null ? { canonicalSkillsDir: hostResources.skillsDir } : {}),
-        onLog: (entry) => {
-          logBuffer.push({
-            source: 'web',
-            level: entry.level,
-            message: entry.message,
-            ...(entry.data !== undefined ? { data: entry.data } : {}),
-          });
-        },
-      });
-    } catch (error) {
-      logBuffer.push({
-        source: 'web',
-        level: 'warn',
-        message: `legacy builtin cleanup failed: ${errorMessage(error)}`,
-      });
-    }
 
     const serverVersion = APP_VERSION;
     const registeredAdapters = await dirijen.adapters.list();
@@ -574,6 +552,47 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       );
     }
 
+    // Safe, idempotent upgrade cleanup: remove only verified Dirijen-owned
+    // legacy global skill/MCP copies; user-modified/unrelated entries stay.
+    const cleanupOptions = {
+      fs,
+      env,
+      homeDir,
+      cwd,
+      ...(hostResources.skillsDir !== null ? { canonicalSkillsDir: hostResources.skillsDir } : {}),
+      onLog: (entry: LegacyBuiltinCleanupLogEntry) => {
+        logBuffer.push({
+          source: 'web',
+          level: entry.level,
+          message: entry.message,
+          ...(entry.data !== undefined ? { data: entry.data } : {}),
+        });
+      },
+    };
+    const cleanupFailed = (error: unknown): void => {
+      logBuffer.push({
+        source: 'web',
+        level: 'warn',
+        message: `legacy builtin cleanup failed: ${errorMessage(error)}`,
+      });
+    };
+    // Skill files first, so no session can start with a stale copy.
+    await runLegacyBuiltinCleanup(cleanupOptions).catch(cleanupFailed);
+    // Asking the adapters runs their CLIs, which takes hundreds of
+    // milliseconds, so that part runs once the server is already answering.
+    const legacyCleanup = runLegacyBuiltinCleanup({ ...cleanupOptions, adapters: dirijen.adapters }).then(
+      () => undefined,
+      cleanupFailed,
+    );
+    // Start-up garbage is not needed again: hand the memory back once.
+    let trimMemory: ReturnType<typeof setTimeout> | undefined;
+    const startupDone = legacyCleanup.then(() => {
+      trimMemory = setTimeout(() => {
+        releaseMemory();
+      }, MEMORY_TRIM_DELAY_MS);
+      trimMemory.unref();
+    });
+
     let closing: Promise<void> | null = null;
     const close = (): Promise<void> => {
       closing ??= closeOwnedResources([
@@ -585,6 +604,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
         { name: 'coordination host', close: () => coordHost?.close() },
         { name: 'coordination service', close: () => coordService?.close() },
         { name: 'wire', close: () => wire.dispose() },
+        { name: 'legacy cleanup', close: () => startupDone.then(() => clearTimeout(trimMemory)) },
         { name: 'plugins', close: () => pluginManager?.manager.shutdown() },
         { name: 'harnesses', close: () => harnessManager?.dispose() },
         { name: 'runtime', close: () => dirijen?.close() },

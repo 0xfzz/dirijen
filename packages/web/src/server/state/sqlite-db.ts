@@ -244,7 +244,7 @@ export async function openWebDatabase(
     pragmas: {
       ...DEFAULT_STATE_DATABASE_PRAGMAS,
       pageSize: 8192,
-      cacheSize: -8192,
+      cacheSize: -512,
     },
     schemaSql: `${WEB_SCHEMA}
 DROP INDEX IF EXISTS idx_plugin_kv_scope;`,

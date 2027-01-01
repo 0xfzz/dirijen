@@ -10,6 +10,7 @@
  * any plugin server entry is dynamically imported.
  */
 import { fileURLToPath } from 'node:url';
+import { embeddedPackages } from '@dirijen/platform/embedded';
 
 const HOST_SDK_SPECIFIER = /^@dirijen\/web-sdk(?:\/.*)?$/;
 
@@ -23,6 +24,11 @@ export function registerHostSdkModuleResolver(): void {
   Bun.plugin({
     name: 'dirijen-web-sdk-resolver',
     setup(build) {
+      // In a compiled program the SDK is built in: hand out that copy, so the
+      // host and plugins loaded from disk share one `HttpError` and registry.
+      for (const [specifier, load] of embeddedPackages()) {
+        build.module(specifier, async () => ({ exports: await load(), loader: 'object' }));
+      }
       build.onResolve({ filter: HOST_SDK_SPECIFIER }, (args) => {
         try {
           return { path: fileURLToPath(import.meta.resolve(args.path)) };
