@@ -3,6 +3,7 @@
  * across height/viewport changes and on first paint of a loaded thread.
  */
 import { type RefObject, useEffect } from 'react';
+import { useFollowWhileEditing } from '../hooks/use-follow-while-editing.ts';
 import { pinnedForDistance } from './transcript-scroll-policy.ts';
 import { distanceFromBottom } from './transcript-view-types.ts';
 import type { TranscriptViewportStore } from './transcript-viewport-store.ts';
@@ -50,6 +51,8 @@ export function useTranscriptLayoutFollow({
     if (scroller !== null) observer.observe(scroller);
     return () => observer.disconnect();
   }, [detectUserScrollUp, innerRef, scheduleLayoutSnap, scrollerRef, store, syncVirtualWindowFromScroll]);
+
+  useFollowWhileEditing({ scrollerRef, store, follow: snapToBottom });
 
   // The first paint of a loaded thread should start at the bottom.
   useEffect(() => {
