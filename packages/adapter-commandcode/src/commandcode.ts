@@ -201,6 +201,14 @@ export const commandCodeAcpSpec: AcpAdapterSpec = {
   description: COMMAND_CODE_DESCRIPTOR.description,
   homepage: COMMAND_CODE_DESCRIPTOR.homepage,
   tier: COMMAND_CODE_DESCRIPTOR.tier,
+  usageProfile: {
+    verified: false,
+    missesTokens: false,
+    reportsCost: true,
+    costReport: 'session-total',
+    cacheInInput: false,
+    reasoningSeparate: false,
+  },
 
   probe: {
     binary: COMMAND_CODE_DESCRIPTOR.binary,

@@ -34,7 +34,7 @@ import { readCodexHistory } from './codex-history.ts';
 import { createCodexIntegrationMethods, listCodexMcpServers } from './codex-mcp.ts';
 import { withCodexNormalization } from './codex-normalize.ts';
 import { codexTools } from './codex-tools.ts';
-import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
+import { CODEX_AUTH, CODEX_PERMISSION_MODES, CODEX_USAGE_PROFILE, codexDescriptor } from './descriptor.ts';
 
 export {
   approvalDraft,
@@ -146,6 +146,7 @@ export function createCodexAppServer(opts: AppServerOptions = {}): AgentAdapter 
     },
     permissionModes: () => permissionModesFrom(CODEX_PERMISSION_MODES),
     auth,
+    usageProfile: CODEX_USAGE_PROFILE,
     attention: { structured: true, kinds: ['permission'], persistence: 'session' },
     probe: probeWith(
       ctx,

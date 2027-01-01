@@ -88,6 +88,14 @@ export const agySpec: AcpAdapterSpec = {
   homepage: agyDescriptor.homepage,
   // T0: it speaks ACP natively, so the transport does the framing.
   tier: 'T0',
+  usageProfile: {
+    verified: true,
+    missesTokens: false,
+    reportsCost: false,
+    costReport: 'session-total',
+    cacheInInput: false,
+    reasoningSeparate: false,
+  },
 
   probe: {
     binary: agyDescriptor.binary,

@@ -46,7 +46,7 @@ import { readOpencodeModelWindows } from './opencode-model-windows.ts';
 export const isProcessAlive = (pid: number, ctx?: AdapterCtx): boolean =>
   (ctx ?? createCtx({ quiet: true })).process.isAlive(pid);
 
-import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
+import { OPENCODE_AUTH, OPENCODE_USAGE_PROFILE, opencodeDescriptor } from './descriptor.ts';
 import { listOpencodeCommands, OPENCODE_PROBE_AUTH, opencodeModels } from './opencode.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
@@ -269,6 +269,7 @@ export const opencodeAcpSpec: AcpAdapterSpec = {
   name: opencodeDescriptor.name,
   homepage: opencodeDescriptor.homepage,
   tier: 'T0',
+  usageProfile: OPENCODE_USAGE_PROFILE,
 
   probe: {
     binary: opencodeDescriptor.binary,

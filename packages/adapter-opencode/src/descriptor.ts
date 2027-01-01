@@ -2,13 +2,23 @@
  * Single source for OpenCode's launch names, config/data paths, timeouts, limits,
  * and manifest metadata shared by the ACP default adapter and exec fallback.
  */
-import { type AuthProfile, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import { type AuthProfile, CONTRACT_VERSION, type UsageProfile } from '@dirijen/protocol/adapter';
 import pkg from '../package.json' with { type: 'json' };
 
 export const OPENCODE_AUTH: AuthProfile = {
   allowed: ['api-key', 'oauth-personal', 'cloud'],
   orchestratorConsumerOAuth: 'allowed',
   requiresUnmodifiedBinary: true,
+};
+
+/** A turn's usage covers only its last model request. */
+export const OPENCODE_USAGE_PROFILE: UsageProfile = {
+  verified: true,
+  missesTokens: true,
+  reportsCost: true,
+  costReport: 'session-total',
+  cacheInInput: false,
+  reasoningSeparate: true,
 };
 
 export const opencodeDescriptor = {

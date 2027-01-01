@@ -78,6 +78,14 @@ export function createPiAdapter(opts: PiAdapterOptions = {}): AgentAdapter {
       ...(loginProvider ? { login: true } : {}),
     },
     auth,
+    usageProfile: {
+      verified: true,
+      missesTokens: false,
+      reportsCost: true,
+      costReport: 'per-turn',
+      cacheInInput: false,
+      reasoningSeparate: false,
+    },
     attention: {
       structured: true,
       kinds: ['permission', 'question'],

@@ -3,7 +3,7 @@
  * manifest metadata. Both the default app-server adapter and the one-shot exec
  * spec consume this table so compliance and mode semantics cannot drift.
  */
-import { type AuthProfile, CONTRACT_VERSION } from '@dirijen/protocol/adapter';
+import { type AuthProfile, CONTRACT_VERSION, type UsageProfile } from '@dirijen/protocol/adapter';
 import pkg from '../package.json' with { type: 'json' };
 
 export const CODEX_AUTH: AuthProfile = {
@@ -12,6 +12,15 @@ export const CODEX_AUTH: AuthProfile = {
   // both Codex wrappers declare the same truthful compliance footer.
   orchestratorConsumerOAuth: 'discouraged',
   requiresUnmodifiedBinary: true,
+};
+
+export const CODEX_USAGE_PROFILE: UsageProfile = {
+  verified: true,
+  missesTokens: false,
+  reportsCost: false,
+  costReport: 'per-turn',
+  cacheInInput: true,
+  reasoningSeparate: false,
 };
 
 export const CODEX_PERMISSION_MODES: Readonly<Record<string, string>> = {

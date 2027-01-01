@@ -28,7 +28,7 @@ import {
   sanitizeCodexValue,
 } from './codex-normalize.ts';
 import { codexTools } from './codex-tools.ts';
-import { CODEX_AUTH, CODEX_PERMISSION_MODES, codexDescriptor } from './descriptor.ts';
+import { CODEX_AUTH, CODEX_PERMISSION_MODES, CODEX_USAGE_PROFILE, codexDescriptor } from './descriptor.ts';
 
 export async function listCodexCommands(
   opts: { cwd?: string; env?: Record<string, string>; ctx?: AdapterCtx } = {},
@@ -147,6 +147,7 @@ export const codexSpec: ExecAdapterSpec = {
   name: codexDescriptor.name,
   homepage: codexDescriptor.homepage,
   tier: 'T1',
+  usageProfile: CODEX_USAGE_PROFILE,
 
   tools: codexTools,
 

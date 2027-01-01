@@ -35,7 +35,7 @@ import {
 import { normalizeTranscriptText, sanitizeTranscriptMedia } from '@dirijen/harness-kit/normalize';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, AuthState, Command } from '@dirijen/protocol/adapter';
-import { OPENCODE_AUTH, opencodeDescriptor } from './descriptor.ts';
+import { OPENCODE_AUTH, OPENCODE_USAGE_PROFILE, opencodeDescriptor } from './descriptor.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
 import { createOpencodeIntegrationMethods, listOpencodeMcpServers } from './opencode-mcp.ts';
 import { normalizeOpencodeToolOutput } from './opencode-normalize.ts';
@@ -193,6 +193,7 @@ export const opencodeSpec: ExecAdapterSpec = {
   name: opencodeDescriptor.name,
   homepage: opencodeDescriptor.homepage,
   tier: 'T1',
+  usageProfile: OPENCODE_USAGE_PROFILE,
 
   tools: opencodeTools,
 

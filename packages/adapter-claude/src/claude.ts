@@ -291,6 +291,14 @@ export const claudeSpec: ExecAdapterSpec = {
   name: claudeDescriptor.name,
   homepage: claudeDescriptor.homepage,
   tier: 'T1',
+  usageProfile: {
+    verified: true,
+    missesTokens: false,
+    reportsCost: true,
+    costReport: 'per-turn',
+    cacheInInput: false,
+    reasoningSeparate: false,
+  },
 
   tools: claudeTools,
 
