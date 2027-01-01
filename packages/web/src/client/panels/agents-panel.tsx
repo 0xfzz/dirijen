@@ -5,27 +5,13 @@
  */
 
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import { recipeRunViewExtensionPoint } from '@dirijen/web-sdk/client';
-import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  Overridable,
-  PluginErrorBoundary,
-  ScopeProvider,
-} from '@dirijen/web-sdk/ui';
-import { Robot } from '@phosphor-icons/react';
+import { Alert, AlertDescription, Button, defineSurface, ScopeProvider } from '@dirijen/web-sdk/ui';
+import { UsersThree } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DelegateSessionDialog } from '../composer/delegate-session-dialog.tsx';
 import { SpawnAgentDialog } from '../composer/spawn-agent-dialog.tsx';
-import { ActivityView } from '../coordination/activity-view.tsx';
-import { InboxView } from '../coordination/inbox-view.tsx';
-import { RunView } from '../coordination/run-view.tsx';
-import { StateView } from '../coordination/state-view.tsx';
-import { type CoordinationRunHook, useCoordinationRun } from '../coordination/use-coordination-run.ts';
+import { useCoordinationRun } from '../coordination/use-coordination-run.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
-import { useEventStatus } from '../hooks/event-hub.ts';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { SETTINGS_SECTION_IDS } from '../lib/settings-sections.ts';
@@ -35,11 +21,20 @@ import {
   agentsPanelTabSignal,
   agentsRunHintSignal,
 } from '../lib/shell-signals.ts';
+import { AgentsPanelFooter, AgentsPanelMenu } from './agents-panel-actions.tsx';
 import { AgentsCancelAllDialog, AgentsCloseRunDialog } from './agents-panel-dialogs.tsx';
 import { AgentsPanelHeader, type AgentsTab } from './agents-panel-header.tsx';
+import {
+  AgentsActivitySurface,
+  AgentsInboxSurface,
+  AgentsRunSurface,
+  AgentsStateSurface,
+} from './agents-panel-views.tsx';
 import { InspectorNoSessionState } from './inspector-empty-state.tsx';
 
-export function AgentsPanel({
+export const AgentsPanel = defineSurface('inspector.agents', AgentsPanelView);
+
+function AgentsPanelView({
   session,
   onSelectSession,
 }: {
@@ -57,50 +52,6 @@ export function AgentsPanel({
   return <AgentsPanelConnected app={app} session={session} onSelectSession={onSelectSession} />;
 }
 
-function RecipeRunViewHost({
-  session,
-  run,
-}: {
-  readonly session: Session;
-  readonly run: CoordinationRunHook;
-}) {
-  const contributions = useExtensionContributions(recipeRunViewExtensionPoint);
-  const viewerKind =
-    typeof run.run?.meta?.['viewerKind'] === 'string' && run.run.meta['viewerKind'].trim() !== ''
-      ? run.run.meta['viewerKind'].trim()
-      : 'default';
-  const snapshot =
-    run.rootId === null
-      ? null
-      : {
-          sessionId: session.id,
-          rootId: run.rootId,
-          run: run.run,
-          selfParticipant: run.selfParticipant,
-          ...(run.caps !== undefined ? { caps: run.caps } : {}),
-          participants: run.participants,
-          messages: run.messages,
-          stateEntries: run.stateEntries,
-          events: run.events,
-          headSeq: run.headSeq,
-          truncated: run.truncated,
-          pendingAnswerCount: run.pendingAnswerCount,
-        };
-  const context = { sessionId: session.id, run: run.run, snapshot, viewerKind };
-  const active = contributions.find((entry) => entry.spec.supports(context));
-  if (active === undefined) return null;
-  return (
-    <div data-ui="recipe-run-view-slot" className="shrink-0 border-b border-border-subtle">
-      <PluginErrorBoundary
-        pluginId={active.pluginId}
-        resetKey={`${active.pluginId}:${active.spec.id}:${run.rootId ?? 'none'}`}
-      >
-        {renderWithPluginSdk(active.sdk, active.spec.render(context))}
-      </PluginErrorBoundary>
-    </div>
-  );
-}
-
 function AgentsPanelConnected({
   app,
   session,
@@ -111,7 +62,6 @@ function AgentsPanelConnected({
   readonly onSelectSession?: ((sessionId: string) => void) | undefined;
 }) {
   const run = useCoordinationRun(session?.id);
-  const status = useEventStatus(app.events);
   const shellActions = useShellActions();
   const [tab, setTab] = useState<AgentsTab>('run');
   const [cancelAllOpen, setCancelAllOpen] = useState(false);
@@ -126,6 +76,9 @@ function AgentsPanelConnected({
   const [runHint, setRunHint] = useState<string | null>(null);
   const [spawnAgentOpen, setSpawnAgentOpen] = useState(false);
   const [delegateSessionOpen, setDelegateSessionOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(true);
+  const [rosterFilter, setRosterFilter] = useState('');
+  const [filterEditing, setFilterEditing] = useState(false);
 
   useEffect(() => {
     void session?.id;
@@ -134,6 +87,8 @@ function AgentsPanelConnected({
     setCloseRunOpen(false);
     setCloseRunError(null);
     setRunHint(null);
+    setRosterFilter('');
+    setFilterEditing(false);
   }, [session?.id]);
 
   useEffect(() => {
@@ -148,6 +103,11 @@ function AgentsPanelConnected({
       unsubscribeHint();
     };
   }, []);
+
+  const rosterCount = useMemo(
+    () => run.participants.filter((participant) => participant.id !== run.selfParticipant?.id).length,
+    [run.participants, run.selfParticipant],
+  );
 
   const counts = useMemo(() => {
     const selfId = run.selfParticipant?.id;
@@ -192,7 +152,7 @@ function AgentsPanelConnected({
     return (
       <InspectorNoSessionState
         panelId="agents"
-        icon={<Robot size={28} aria-hidden="true" />}
+        icon={<UsersThree size={28} aria-hidden="true" />}
         hint="Select or start a conversation to see its coordination run."
       />
     );
@@ -277,142 +237,137 @@ function AgentsPanelConnected({
     }
   };
 
-  const showRefreshBanner =
-    run.error !== null && (tab !== 'run' || (run.hasLoaded && run.participants.length > 0));
-
   return (
     <ScopeProvider value={{ sessionId: session.id, ...(run.rootId !== null ? { runId: run.rootId } : {}) }}>
       <div data-ui="agents-panel" className="flex h-full min-h-0 flex-col">
         <AgentsPanelHeader
           session={session}
           run={run}
-          connected={status.connected}
           tab={tab}
           onTabChange={setTab}
           needsYouCount={counts.needsYou}
-          childSessionIds={childSessionIds}
-          canOpenAllPanes={shellActions !== undefined}
-          onOpenAllPanes={() => shellActions?.openSessionsInSplit(childSessionIds)}
-          onOpenSettings={() => openSettings(SETTINGS_SECTION_IDS.coordinationCatalog)}
-          onSpawnAgent={() => setSpawnAgentOpen(true)}
-          onDelegateSession={() => setDelegateSessionOpen(true)}
-          activeDescendantCount={activeDescendants.length}
-          onRequestCancelAll={() => {
-            setCancelAllError(null);
-            setCancelAllOpen(true);
-          }}
-          onRequestCloseRun={() => {
-            setCloseRunError(null);
-            setCloseRunState('cancelled');
-            setCloseRunOpen(true);
-          }}
-          showRefreshBanner={showRefreshBanner}
+          rosterCount={rosterCount}
+          menu={
+            tab === 'run' ? (
+              <AgentsPanelMenu
+                run={run}
+                childSessionIds={childSessionIds}
+                canOpenAllPanes={shellActions !== undefined}
+                onOpenAllPanes={() => shellActions?.openSessionsInSplit(childSessionIds)}
+                onOpenSettings={() => openSettings(SETTINGS_SECTION_IDS.coordinationCatalog)}
+                onSpawnAgent={() => setSpawnAgentOpen(true)}
+                onDelegateSession={() => setDelegateSessionOpen(true)}
+                activeDescendantCount={activeDescendants.length}
+                onRequestCancelAll={() => {
+                  setCancelAllError(null);
+                  setCancelAllOpen(true);
+                }}
+                onRequestCloseRun={() => {
+                  setCloseRunError(null);
+                  setCloseRunState('cancelled');
+                  setCloseRunOpen(true);
+                }}
+                onOpenFilter={() => setFilterEditing(true)}
+              />
+            ) : null
+          }
         />
 
         <div className="flex min-h-0 flex-1 flex-col">
           {runHint !== null ? (
-            <Alert variant="default" className="mx-3 mt-2 px-2.5 py-2 text-ui-xs">
-              <AlertDescription className="flex flex-wrap items-center gap-2 text-ui-xs">
-                <span>{runHint}</span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="h-6 px-1.5"
-                  onClick={() => setRunHint(null)}
-                >
-                  Dismiss
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <div className="px-3 pt-2">
+              <Alert variant="default" className="px-2.5 py-2 text-ui-xs">
+                <AlertDescription className="flex flex-wrap items-center gap-2 text-ui-xs">
+                  <span>{runHint}</span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="h-6 px-1.5"
+                    onClick={() => setRunHint(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>
           ) : null}
           {tab === 'run' ? (
-            <Overridable
-              id="inspector.agents.run"
-              props={{ session, run }}
-              fallback={() => (
-                <>
-                  <RecipeRunViewHost session={session} run={run} />
-                  <RunView
-                    run={run}
-                    sessionId={session.id}
-                    sessionTitle={session.title}
-                    onOpenSession={openSession}
-                    onOpenSplit={openSplit}
-                    onOpenDiffParticipant={(participant) => {
-                      if (participant.sessionId !== null) {
-                        openSession(participant.sessionId);
-                        shellActions?.openInspectorPanel('git');
-                      }
-                    }}
-                    onOpenInbox={() => setTab('inbox')}
-                  />
-                </>
-              )}
-            />
+            <>
+              <AgentsRunSurface
+                session={session}
+                run={run}
+                onOpenSession={openSession}
+                onOpenSplit={openSplit}
+                onOpenDiffParticipant={(participant) => {
+                  if (participant.sessionId !== null) {
+                    openSession(participant.sessionId);
+                    shellActions?.openInspectorPanel('git');
+                  }
+                }}
+                onOpenInbox={() => setTab('inbox')}
+                rosterFilter={rosterFilter}
+                onRosterFilterChange={setRosterFilter}
+                filterEditing={filterEditing}
+                onFilterEditingChange={setFilterEditing}
+              />
+              <AgentsPanelFooter
+                run={run}
+                rosterFilterActive={rosterFilter.trim() !== ''}
+                onClearRosterFilter={() => {
+                  setRosterFilter('');
+                  setFilterEditing(false);
+                }}
+              />
+            </>
           ) : null}
           {tab === 'inbox' ? (
-            <Overridable
-              id="inspector.agents.inbox"
-              props={{ messages: run.messages, participants: run.participants }}
-              fallback={() => (
-                <InboxView
-                  messages={run.messages}
-                  participants={run.participants}
-                  onReply={run.replyMessage}
-                  onSendChannel={run.sendChannelMessage}
-                  onOpenAgent={(participant) => {
-                    setTab('run');
-                    agentsFocusParticipantSignal.emit(participant.id);
-                  }}
-                  onOpenChat={openSession}
-                />
-              )}
+            <AgentsInboxSurface
+              messages={run.messages}
+              participants={run.participants}
+              onReply={run.replyMessage}
+              onSendChannel={run.sendChannelMessage}
+              onOpenAgent={(participant) => {
+                setTab('run');
+                agentsFocusParticipantSignal.emit(participant.id);
+              }}
+              onOpenChat={openSession}
             />
           ) : null}
           {tab === 'state' ? (
-            <Overridable
-              id="inspector.agents.state"
-              props={{ rootId: run.rootId, entries: run.stateEntries, participants: run.participants }}
-              fallback={() => (
-                <StateView
-                  rootId={run.rootId}
-                  entries={run.stateEntries}
-                  participants={run.participants}
-                  onPut={run.putStateEntry}
-                  onDelete={run.deleteStateEntry}
-                  onRefresh={async () => {
-                    const store = run.store;
-                    await run.refresh();
-                    return store === null ? undefined : store.getState().stateEntries;
-                  }}
-                  onOpenAgent={(participant) => {
-                    setTab('run');
-                    agentsFocusParticipantSignal.emit(participant.id);
-                  }}
-                />
-              )}
+            <AgentsStateSurface
+              rootId={run.rootId}
+              entries={run.stateEntries}
+              participants={run.participants}
+              onPut={run.putStateEntry}
+              onDelete={run.deleteStateEntry}
+              onRefresh={async () => {
+                const store = run.store;
+                await run.refresh();
+                return store === null ? undefined : store.getState().stateEntries;
+              }}
+              onOpenAgent={(participant) => {
+                setTab('run');
+                agentsFocusParticipantSignal.emit(participant.id);
+              }}
             />
           ) : null}
           {tab === 'activity' ? (
-            <Overridable
-              id="inspector.agents.activity"
-              props={{ events: run.events, participants: run.participants, truncated: run.truncated }}
-              fallback={() => (
-                <ActivityView
-                  events={run.events}
-                  participants={run.participants}
-                  messages={run.messages}
-                  truncated={run.truncated}
-                  onSelectParticipant={(participantId) => {
-                    setTab('run');
-                    agentsFocusParticipantSignal.emit(participantId);
-                  }}
-                  onOpenInbox={() => setTab('inbox')}
-                  onOpenWorkspace={() => setTab('run')}
-                  onLoadOlder={run.loadOlder}
-                />
-              )}
+            <AgentsActivitySurface
+              session={session}
+              events={run.events}
+              participants={run.participants}
+              messages={run.messages}
+              truncated={run.truncated}
+              timelineOpen={timelineOpen}
+              onTimelineOpenChange={setTimelineOpen}
+              onSelectParticipant={(participantId) => {
+                setTab('run');
+                agentsFocusParticipantSignal.emit(participantId);
+              }}
+              onOpenInbox={() => setTab('inbox')}
+              onOpenWorkspace={() => setTab('run')}
+              onLoadOlder={run.loadOlder}
             />
           ) : null}
         </div>

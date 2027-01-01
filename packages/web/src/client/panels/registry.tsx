@@ -42,9 +42,9 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
     },
     signalTargets: [openFileSignal],
     renderIcon: (size) => <FolderOpen size={size} aria-hidden="true" />,
-    renderBody: ({ session }) => (
+    renderBody: ({ session, workspace }) => (
       <Suspense fallback={INSPECTOR_LOADING}>
-        <LazyFilesPanel session={session} />
+        <LazyFilesPanel session={session} workspace={workspace} />
       </Suspense>
     ),
   },
@@ -95,9 +95,9 @@ export const defaultInspectorPanels: readonly InspectorPanelPlugin[] = [
   {
     ...getRightPanelMeta('logs'),
     renderIcon: (size) => <Terminal size={size} aria-hidden="true" />,
-    renderBody: ({ open }) => (
+    renderBody: ({ open, session }) => (
       <Suspense fallback={INSPECTOR_LOADING}>
-        <LazyLogsPanel active={open} />
+        <LazyLogsPanel active={open} sessionId={session?.id} />
       </Suspense>
     ),
   },

@@ -1,8 +1,8 @@
 import { MAX_WORKSPACE_PANE_SESSIONS, type Pane, type PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
-import { Button, Field, Input } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Field, Input } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Columns } from '@phosphor-icons/react';
+import { Check } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePaneApi } from '../hooks/app-context.tsx';
 import { validateRequiredText } from '../lib/form-validation.ts';
@@ -54,13 +54,15 @@ function resizeSlotsForTemplate(
   return out;
 }
 
+export const PaneDialog = defineSurface('pane.dialog', PaneDialogView);
+
 /**
  * Simple prompt for creating or editing a top-level cross-workspace Pane:
  * asks only for Pane Name and Grid Template. Users populate empty grid slots
  * directly in the workspace by dragging sessions from the sidebar or clicking
  * any empty cell to select a conversation.
  */
-export function PaneDialog({
+function PaneDialogView({
   open,
   onOpenChange,
   pane,
@@ -148,35 +150,18 @@ export function PaneDialog({
 
   return (
     <FormDialog
-      overridableId="pane.dialog"
-      overridableProps={{
-        open,
-        onOpenChange,
-        pane,
-        existingPaneCount,
-        initialSessionIds,
-        initialTemplate,
-        onSaved,
-      }}
+      dialogSize="pane"
       open={open}
       onOpenChange={onOpenChange}
-      title={
-        <>
-          <Columns size={16} aria-hidden="true" />
-          <span>{isEditing ? `Edit pane · ${pane.name}` : 'New pane'}</span>
-        </>
-      }
-      titleClassName="flex items-center gap-2"
+      title={isEditing ? `Edit pane · ${pane.name}` : 'New pane'}
       description="Pick a name and grid template. You can combine conversations from any workspace inside one pane."
       refusal={form.refusal}
       pending={form.pending}
       onSubmit={handleSubmit}
-      bodyClassName="space-y-4"
-      submitLabel={isEditing ? 'Save pane' : 'Create pane'}
+      submitLabel={isEditing ? 'Save pane' : 'Confirm'}
       pendingLabel="Saving…"
-      buttonSize="sm"
     >
-      <Field label="Pane name" htmlFor="pane-name" required error={nameError}>
+      <Field label="Pane name" htmlFor="pane-name" error={nameError}>
         <Input
           ref={nameInputRef}
           id="pane-name"
@@ -202,7 +187,7 @@ export function PaneDialog({
           role="radiogroup"
           aria-label="Grid template"
           data-ui="pane-template-selector"
-          className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
           {templates.map((item) => {
             const selected = item.id === template;
@@ -212,20 +197,21 @@ export function PaneDialog({
                 type="button"
                 role="radio"
                 size="xs"
-                variant={selected ? 'secondary' : 'outline'}
+                variant={selected ? 'selected' : 'outline'}
                 data-ui="pane-template-option"
                 data-template-option-id={item.id}
                 aria-checked={selected}
                 onClick={() => setTemplate(item.id)}
                 className={cn(
-                  'h-auto justify-start gap-2 px-2 py-2 font-normal',
-                  selected
-                    ? 'border-ring bg-control text-foreground ring-1 ring-ring/40'
-                    : 'text-muted-foreground hover:text-foreground',
+                  'relative h-16.5 flex-col justify-center gap-1.5 px-2 py-2 font-normal',
+                  selected ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
+                {selected ? (
+                  <Check size={10} className="absolute top-1 right-1 text-foreground" aria-hidden="true" />
+                ) : null}
                 <PaneTemplatePreview template={item.id} size="md" className="shrink-0" />
-                <span className="min-w-0 truncate text-left text-ui-xs font-medium">{item.shortLabel}</span>
+                <span className="min-w-0 truncate text-center text-ui-xs font-medium">{item.shortLabel}</span>
               </Button>
             );
           })}

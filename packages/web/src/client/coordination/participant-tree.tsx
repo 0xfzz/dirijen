@@ -1,22 +1,32 @@
 /**
- * Run roster tree: layout-free parent/child rendering with keyboard tree
- * navigation, queue positions, and lifecycle metadata.
+ * Run roster: one 32px row per agent (harness glyph, name, status), matching
+ * the Agents panel body. The origin session is the viewer, not a roster row;
+ * its direct children sit at the top level. Keyboard tree navigation and
+ * collapse of sub-trees are kept for nested runs.
  */
 
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { Badge, Button, IconButton, StatusDot } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, IconButton, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretDown, CaretRight, ChatCircle, Columns, GitBranch } from '@phosphor-icons/react';
+import {
+  CaretDown,
+  CaretRight,
+  ChatCircle,
+  CheckCircle,
+  CircleNotch,
+  Columns,
+  GitBranch,
+  WarningCircle,
+} from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import {
   clearParticipantHover,
   setParticipantHover,
   useParticipantHover,
 } from '../lib/participant-hover-store.ts';
-import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
-import { participantStateMeta } from './registry.ts';
+import { AgentIcon } from './agent-icon.tsx';
+import { type RosterStatusIcon, rosterStatus } from './roster/roster-status.ts';
 import { selectChildrenByParent, selectPendingCountByAddress, toneClass } from './selectors.ts';
 
 export interface ParticipantTreeProps {
@@ -27,7 +37,6 @@ export interface ParticipantTreeProps {
   readonly onSelect: (participantId: string) => void;
   readonly onOpenSession?: ((sessionId: string) => void) | undefined;
   readonly onOpenSplit?: ((sessionId: string) => void) | undefined;
-  readonly rootLabel?: string | undefined;
 }
 
 interface FlatNode {
@@ -38,34 +47,63 @@ interface FlatNode {
   readonly pendingAsks: number;
 }
 
-function turnLabel(participant: CoordParticipantDto): string {
-  return participant.caps !== undefined
-    ? `${participant.turnCount}/${participant.caps.maxTurnsPerParticipant}`
-    : `${participant.turnCount}`;
+const STATUS_ICON: Record<RosterStatusIcon, typeof CircleNotch | null> = {
+  spin: CircleNotch,
+  warning: WarningCircle,
+  check: CheckCircle,
+  none: null,
+};
+
+/** Flattens the roster in tree order, dropping the viewer's own root row. */
+export function flattenRoster(
+  participants: readonly CoordParticipantDto[],
+  selfId: string | undefined,
+  collapsed: ReadonlySet<string>,
+  pendingByAddress: ReadonlyMap<string, number>,
+  queuePositions: ReadonlyMap<string, number>,
+): FlatNode[] {
+  const ids = new Set(participants.map((participant) => participant.id));
+  const childrenByParent = selectChildrenByParent(participants);
+  // Anchor at the real run root; a child session being viewed must stay in
+  // its parent's subtree instead of being hoisted to depth 0.
+  const root =
+    participants.find((participant) => participant.parentId === null && participant.role === 'coordinator') ??
+    participants.find((participant) => participant.parentId === null) ??
+    null;
+  const hideRoot = root !== null && root.id === selfId;
+  const topLevel: CoordParticipantDto[] = [];
+  if (hideRoot && root !== null) topLevel.push(...(childrenByParent.get(root.id) ?? []));
+  else if (root !== null) topLevel.push(root);
+  for (const participant of participants) {
+    if (participant.id === root?.id) continue;
+    if (participant.parentId === null || !ids.has(participant.parentId)) topLevel.push(participant);
+  }
+  const flat: FlatNode[] = [];
+  const visited = new Set<string>();
+  const visit = (participant: CoordParticipantDto, depth: number): void => {
+    if (visited.has(participant.id) || participant.id === selfId) return;
+    visited.add(participant.id);
+    const children = (childrenByParent.get(participant.id) ?? []).filter(
+      (child) => child.id !== participant.id,
+    );
+    flat.push({
+      participant,
+      depth,
+      hasChildren: children.length > 0,
+      queuePosition: queuePositions.get(participant.id),
+      pendingAsks: pendingByAddress.get(participant.address) ?? 0,
+    });
+    if (!collapsed.has(participant.id)) {
+      for (const child of children) visit(child, depth + 1);
+    }
+  };
+  for (const node of topLevel) visit(node, 0);
+  return flat;
 }
 
-function conciseStateLabel(
-  participant: CoordParticipantDto,
-  queuePosition: number | undefined,
-  pendingAsks: number,
-  unmetDepCount: number,
-): string {
-  if (participant.state === 'queued') {
-    if (unmetDepCount > 0) return `Waiting on ${unmetDepCount}`;
-    return queuePosition !== undefined ? `Queued #${queuePosition}` : 'Queued';
-  }
-  if (participant.state === 'running') return `Running · T${turnLabel(participant)}`;
-  if (participant.state === 'waiting') {
-    return participant.turnCount > 0 ? `Waiting · T${turnLabel(participant)}` : 'Waiting';
-  }
-  if (participant.state === 'blocked' || pendingAsks > 0) return 'Needs reply';
-  if (participant.state === 'completed') return 'Done';
-  if (participant.state === 'failed') return 'Failed';
-  if (participant.state === 'cancelled') return 'Cancelled';
-  return participantStateMeta(participant.state).label;
-}
+export const ParticipantTree = defineSurface('agents.tree', ParticipantTreeView);
 
-export function ParticipantTree({
+function ParticipantTreeView({
   participants,
   messages,
   selfParticipant,
@@ -73,7 +111,6 @@ export function ParticipantTree({
   onSelect,
   onOpenSession,
   onOpenSplit,
-  rootLabel,
 }: ParticipantTreeProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const hover = useParticipantHover();
@@ -97,47 +134,10 @@ export function ParticipantTree({
     return map;
   }, [participants]);
 
-  const childrenByParent = useMemo(() => selectChildrenByParent(participants), [participants]);
-
-  const nodes = useMemo<FlatNode[]>(() => {
-    const ids = new Set(participants.map((participant) => participant.id));
-    // Anchor at the real run root; a child session being viewed must stay in
-    // its parent's subtree instead of being hoisted to depth 0.
-    const root =
-      participants.find(
-        (participant) => participant.parentId === null && participant.role === 'coordinator',
-      ) ??
-      participants.find((participant) => participant.parentId === null) ??
-      null;
-    const topLevel: CoordParticipantDto[] = [];
-    if (root !== null) topLevel.push(root);
-    for (const participant of participants) {
-      if (participant.id === root?.id) continue;
-      if (participant.parentId === null || !ids.has(participant.parentId)) topLevel.push(participant);
-    }
-    const flat: FlatNode[] = [];
-    const visited = new Set<string>();
-    const visit = (participant: CoordParticipantDto, depth: number): void => {
-      if (visited.has(participant.id)) return;
-      visited.add(participant.id);
-      const children = (childrenByParent.get(participant.id) ?? []).filter(
-        (child) => child.id !== participant.id,
-      );
-      const isCollapsed = collapsed.has(participant.id);
-      flat.push({
-        participant,
-        depth,
-        hasChildren: children.length > 0,
-        queuePosition: queuePositions.get(participant.id),
-        pendingAsks: pendingByAddress.get(participant.address) ?? 0,
-      });
-      if (!isCollapsed) {
-        for (const child of children) visit(child, depth + 1);
-      }
-    };
-    for (const node of topLevel) visit(node, 0);
-    return flat;
-  }, [childrenByParent, collapsed, participants, pendingByAddress, queuePositions]);
+  const nodes = useMemo(
+    () => flattenRoster(participants, selfParticipant?.id, collapsed, pendingByAddress, queuePositions),
+    [collapsed, participants, pendingByAddress, queuePositions, selfParticipant?.id],
+  );
 
   const toggleCollapsed = (id: string): void => {
     setCollapsed((previous) => {
@@ -214,37 +214,32 @@ export function ParticipantTree({
       aria-label="Run agents"
       data-ui="coordination-participant-tree"
       onKeyDown={handleKeyDown}
-      className="space-y-0.5"
+      className="flex flex-col gap-4"
     >
       {nodes.map((node) => {
         const participant = node.participant;
-        const meta = participantStateMeta(participant.state);
-        const StateIcon = meta.icon;
-        const isRootCoordinator = participant.parentId === null && participant.role === 'coordinator';
-        const isViewing = selfParticipant != null && participant.id === selfParticipant.id;
-        const label = isRootCoordinator
-          ? participant.name?.trim() || (isViewing ? rootLabel?.trim() || 'You' : participant.role)
-          : participant.name?.trim() || participant.role;
-        const secondary = isRootCoordinator ? 'coordinator' : participant.role;
+        const label = participant.name?.trim() || participant.role;
         const selected = participant.id === selectedId;
-        const unmetDepCount =
+        const unmetDependencies =
           participant.state === 'queued' && participant.dependsOn !== undefined
             ? participant.dependsOn.filter((depId) => {
                 const st = stateById.get(depId);
                 return st !== 'completed' && st !== 'failed' && st !== 'cancelled';
               }).length
             : 0;
-        const stateLabel = conciseStateLabel(
-          participant,
-          node.queuePosition,
-          node.pendingAsks,
-          unmetDepCount,
-        );
+        const status = rosterStatus(participant, {
+          needsYou: node.pendingAsks > 0,
+          queuePosition: node.queuePosition,
+          unmetDependencies,
+        });
+        const StatusIcon = STATUS_ICON[status.icon];
+        // Bold marks who owes a reply; selection is shown by the detail pane, not the row.
+        const emphasised = status.needsYou;
         const row = (
           <div
             className={cn(
-              'group/tree-row relative flex items-center gap-0.5 rounded-md transition-colors',
-              selected ? 'bg-sidebar-accent/80' : 'hover:bg-sidebar-accent/50',
+              'group/tree-row relative flex items-center gap-0.5 rounded-lg transition-colors',
+              'hover:bg-sidebar-accent/50',
               hover?.id === participant.id && hover.source !== 'sidebar'
                 ? 'bg-sidebar-accent/50 ring-1 ring-brand/40 ring-inset'
                 : '',
@@ -314,59 +309,40 @@ export function ParticipantTree({
               onDoubleClick={() => {
                 if (participant.sessionId !== null) onOpenSession?.(participant.sessionId);
               }}
-              className="h-auto min-h-10 min-w-0 flex-1 justify-start gap-2 rounded-md bg-transparent px-2 py-1.5 text-left font-normal hover:bg-transparent aria-[expanded=true]:bg-transparent active:bg-transparent touch-or-compact:min-h-11"
+              className="h-8 min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg bg-transparent px-3 py-0 text-left font-normal hover:bg-transparent aria-[expanded=true]:bg-transparent active:bg-transparent touch-or-compact:min-h-11"
               data-selected={selected ? 'true' : undefined}
             >
-              <span className="relative flex size-6 shrink-0 items-center justify-center">
-                <ConnectedAgentAvatar
-                  id={participantAvatarId(participant)}
-                  role={participant.role}
-                  size={24}
-                  animation="none"
-                />
-                <span
-                  className={cn(
-                    'absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full border border-sidebar bg-sidebar',
-                    toneClass(meta.tone),
-                  )}
-                  aria-hidden="true"
-                >
-                  <StateIcon
-                    size={9}
-                    className={participant.state === 'running' ? 'animate-spin' : undefined}
-                  />
-                </span>
+              <AgentIcon adapterId={participant.adapterId} size={24} />
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate text-ui-xs',
+                  emphasised ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {label}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="min-w-0 truncate text-ui-xs font-medium text-foreground">{label}</span>
-                  {participant.adapterId !== null ? (
-                    <HarnessGlyph adapterId={participant.adapterId} size={12} />
-                  ) : null}
-                  {participant.workspace !== undefined ? (
-                    <GitBranch
-                      size={11}
-                      className="shrink-0 text-muted-foreground"
-                      aria-label="Isolated worktree"
-                    />
-                  ) : null}
-                  {isViewing ? (
-                    <span
-                      className="inline-flex shrink-0 items-center gap-1 text-ui-xs font-normal text-muted-foreground"
-                      title="Currently open session"
-                    >
-                      <StatusDot tone="info" size="xs" />
-                      Viewing
-                    </span>
-                  ) : null}
-                  {node.pendingAsks > 0 ? (
-                    <Badge variant="warning-subtle" size="sm" className="shrink-0 text-ui-xs tabular-nums">
-                      {`${node.pendingAsks} ask`}
-                    </Badge>
-                  ) : null}
-                </span>
-                <span className="block truncate text-ui-xs text-muted-foreground">
-                  {`${secondary} · ${stateLabel}`}
+              {participant.workspace !== undefined ? (
+                <GitBranch
+                  size={11}
+                  className="shrink-0 text-muted-foreground"
+                  aria-label="Isolated worktree"
+                />
+              ) : null}
+              <span
+                className={cn('inline-flex shrink-0 items-center gap-1.5 text-ui-xs', toneClass(status.tone))}
+                data-ui="coordination-roster-status"
+              >
+                {StatusIcon !== null ? (
+                  <StatusIcon
+                    size={12}
+                    className={status.icon === 'spin' ? 'animate-spin' : undefined}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <StatusDot tone={status.tone} size="xs" />
+                )}
+                <span className={status.tone === 'neutral' ? 'text-muted-foreground' : undefined}>
+                  {status.label}
                 </span>
               </span>
             </Button>
@@ -378,7 +354,7 @@ export function ParticipantTree({
                   size="icon-sm"
                   label={`Open chat for ${label}`}
                   onClick={() => onOpenSession(participant.sessionId as string)}
-                  className="size-6 text-muted-foreground hover:text-foreground"
+                  className="size-6 text-muted-foreground touch-or-compact:size-11 hover:text-foreground"
                 >
                   <ChatCircle size={13} aria-hidden="true" />
                 </IconButton>
@@ -390,7 +366,7 @@ export function ParticipantTree({
                   size="icon-sm"
                   label={`Open ${label} in split`}
                   onClick={() => onOpenSplit(participant.sessionId as string)}
-                  className="size-6 text-muted-foreground hover:text-foreground"
+                  className="size-6 text-muted-foreground touch-or-compact:size-11 hover:text-foreground"
                 >
                   <Columns size={13} aria-hidden="true" />
                 </IconButton>

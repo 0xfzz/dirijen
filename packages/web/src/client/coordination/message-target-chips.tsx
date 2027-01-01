@@ -5,29 +5,55 @@
  */
 
 import type { MessageCoordinationTarget } from '@dirijen/web-sdk';
-import { Button } from '@dirijen/web-sdk/ui';
-import { UserSwitch } from '@phosphor-icons/react';
+import { Button, defineSurface } from '@dirijen/web-sdk/ui';
+import { MENTION_ICON_CLASS } from '../composer/reference-chip.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
 import {
   agentsFocusParticipantSignal,
   agentsPanelTabSignal,
   agentsRunHintSignal,
 } from '../lib/shell-signals.ts';
-import { ConnectedAgentAvatar } from './connected-agent-avatar.tsx';
+import { AgentIcon } from './agent-icon.tsx';
 import { useCoordinationRun } from './use-coordination-run.ts';
 
-export function CoordinationTargetChips({
+export const CoordinationTargetChips = defineSurface('composer.targetChips', CoordinationTargetChipsView);
+
+function CoordinationTargetChipsView({
   sessionId,
   targets,
 }: {
   readonly sessionId: string;
   readonly targets: readonly MessageCoordinationTarget[];
 }) {
+  if (targets.length === 0) return null;
+  return (
+    <div
+      data-ui="message-coordination-targets"
+      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
+    >
+      {targets.map((target) => (
+        <CoordinationTargetChip key={target.referenceId} sessionId={sessionId} target={target} />
+      ))}
+    </div>
+  );
+}
+
+/** One delegation target: a standalone `bar` chip, or `inline` inside prompt prose. */
+export const CoordinationTargetChip = defineSurface('transcript.targetChip', CoordinationTargetChipView);
+
+function CoordinationTargetChipView({
+  sessionId,
+  target,
+  layout = 'bar',
+}: {
+  readonly sessionId: string | undefined;
+  readonly target: MessageCoordinationTarget;
+  readonly layout?: 'bar' | 'inline';
+}) {
   const run = useCoordinationRun(sessionId);
   const shellActions = useShellActions();
-  if (targets.length === 0) return null;
 
-  const openMention = async (target: MessageCoordinationTarget): Promise<void> => {
+  const openMention = async (): Promise<void> => {
     let matchId: string | undefined;
     const store = run.store;
     if (store !== null) {
@@ -67,39 +93,27 @@ export function CoordinationTargetChips({
     shellActions?.openInspectorPanel('agents');
   };
 
+  const isSpawn = target.kind === 'agent-profile';
+  const intent = isSpawn
+    ? `Spawn ${target.name}${target.adapterId !== undefined ? ` · ${target.adapterId}:${target.model ?? 'fixed'}` : ''}`
+    : `Attach ${target.name}${target.sessionId !== undefined ? ` · ${target.sessionId}` : ''}`;
+  const inline = layout === 'inline';
   return (
-    <div
-      data-ui="message-coordination-targets"
-      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
+    <Button
+      type="button"
+      variant={inline ? 'mention' : 'mention-chip'}
+      size={inline ? 'mention' : 'mention-chip'}
+      data-ui="message-coordination-target"
+      data-kind={target.kind}
+      data-layout={layout}
+      title={intent}
+      aria-label={intent}
+      onClick={() => void openMention()}
     >
-      {targets.map((target) => {
-        const isSpawn = target.kind === 'agent-profile';
-        return (
-          <Button
-            key={target.referenceId}
-            type="button"
-            variant="outline"
-            size="xs"
-            data-ui="message-coordination-target"
-            data-kind={target.kind}
-            title={
-              isSpawn
-                ? `Spawn ${target.name}${target.adapterId !== undefined ? ` · ${target.adapterId}:${target.model ?? 'fixed'}` : ''}`
-                : `Attach ${target.name}${target.sessionId !== undefined ? ` · ${target.sessionId}` : ''}`
-            }
-            onClick={() => void openMention(target)}
-            className="inline-flex items-center border border-border text-foreground hover:bg-secondary transition-colors max-w-full gap-1.5 text-ui-xs h-auto min-h-8 rounded-lg bg-card px-2.5 py-1 font-normal shadow-elev-1"
-          >
-            {isSpawn ? (
-              <ConnectedAgentAvatar id={target.profileId ?? target.name} size={28} animation="none" />
-            ) : (
-              <UserSwitch size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            )}
-            <span className="max-w-48 truncate font-medium">{target.name}</span>
-            <span className="shrink-0 text-ui-xs text-muted-foreground">{isSpawn ? 'Spawn' : 'Attach'}</span>
-          </Button>
-        );
-      })}
-    </div>
+      <span className={MENTION_ICON_CLASS}>
+        <AgentIcon adapterId={target.adapterId} size={14} />
+      </span>
+      <span className="min-w-0 wrap-anywhere">{target.name}</span>
+    </Button>
   );
 }

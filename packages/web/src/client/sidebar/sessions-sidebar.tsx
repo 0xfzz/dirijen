@@ -26,14 +26,20 @@ export function SessionsSidebar(props: SessionsSidebarProps) {
           className="@container/sidebar flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground"
         >
           <SidebarHeader
+            onOpenSettings={model.onOpenSettings}
+            onOpenPolicy={model.onOpenPolicy}
+            onOpenPlugins={model.onOpenPlugins}
+            onOpenGallery={model.onOpenGallery}
+            onLogout={model.onLogout}
             onCreate={model.onCreate}
             onCreatePane={model.onCreatePane}
             onCreateWorkspace={model.onCreateWorkspace}
             onRefresh={model.onRefresh}
             onNavigated={model.onNavigated}
+            onCollapseSidebar={model.onCollapseSidebar}
+            onOpenPalette={model.onOpenPalette}
           />
-          <AttentionInboxSection onNavigated={model.onNavigated} />
-          <SidebarViewBody model={model} />
+          <SidebarViewBody model={model} lead={<AttentionInboxSection onNavigated={model.onNavigated} />} />
           <SidebarFooterMenu
             onOpenSettings={model.onOpenSettings}
             onOpenPolicy={model.onOpenPolicy}

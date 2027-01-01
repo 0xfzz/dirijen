@@ -3,13 +3,8 @@ import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-vi
 import {
   Badge,
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  defineSurface,
   IconButton,
-  Overridable,
   Separator,
   Slot,
   TabsTrigger,
@@ -18,7 +13,7 @@ import {
   TooltipTrigger,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsIn, ArrowsOut, CaretDown, Check, X } from '@phosphor-icons/react';
+import { ArrowsIn, ArrowsOut, X } from '@phosphor-icons/react';
 import { type RefObject, useEffect, useRef } from 'react';
 import { useCoordinationLineage } from '../coordination/use-coordination-lineage.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
@@ -35,7 +30,20 @@ import {
 
 export type InspectorTab = RightPanelId;
 
-const CORE_PANEL_IDS = new Set<string>(['files', 'git', 'overview', 'agents']);
+// Design rail order: the five core panels, a divider, then plugin-contributed panels.
+const CORE_PANEL_IDS = ['overview', 'files', 'git', 'agents', 'logs'] as const;
+const PANEL_SHORT_TITLES: Readonly<Record<string, string>> = {
+  overview: 'Details',
+  files: 'Files',
+  git: 'Changes',
+  agents: 'Agents',
+  logs: 'Logs',
+  tools: 'Details',
+};
+
+function panelShortTitle(entry: PanelEntry): string {
+  return PANEL_SHORT_TITLES[entry.id] ?? entry.title;
+}
 
 interface DetailPanelProps {
   session: Session | undefined;
@@ -50,6 +58,8 @@ interface DetailPanelProps {
   onToggleMaximize?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   onOpenPolicy?: (() => void) | undefined;
+  /** The panel is inside a sheet rather than a docked column. */
+  readonly overlay?: boolean | undefined;
 }
 
 type PanelEntry = InspectorPanelPlugin<RightPanelId>;
@@ -84,24 +94,25 @@ function InspectorRailButton({
           data-panel-id={entry.id}
           aria-label={badge > 0 ? `${entry.title} (${badge} waiting)` : entry.title}
           className={cn(
-            'relative size-8 min-h-8 shrink-0 rounded-md p-0 shadow-none dark:data-[state=active]:bg-sidebar-accent',
+            'relative flex h-11 w-14 min-h-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg p-0.5 shadow-none dark:data-[state=active]:bg-sidebar-accent',
             isSelected
               ? 'bg-sidebar-accent text-foreground'
               : 'text-muted-foreground hover:bg-sidebar-accent/55 hover:text-foreground',
           )}
         >
           <span className="shrink-0" aria-hidden="true">
-            {entry.renderIcon(16)}
+            {entry.renderIcon(14)}
           </span>
           {badge > 0 ? (
             <Badge
               variant="warning"
               size="count"
-              className="pointer-events-none absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 px-0.5 text-ui-xs"
+              className="pointer-events-none absolute top-0.5 right-0.5 h-3.5 min-w-3.5 px-0.5 text-ui-xs"
             >
               {badge}
             </Badge>
           ) : null}
+          <span className="max-w-full truncate type-dense-table">{panelShortTitle(entry)}</span>
         </TabsTrigger>
       </TooltipTrigger>
       <TooltipContent side="left">
@@ -142,163 +153,67 @@ function InspectorRail({
     <>
       {corePanels.map(renderButton)}
       {corePanels.length > 0 && secondaryPanels.length > 0 ? (
-        <Separator className="my-1 w-5 bg-sidebar-border" />
+        <Separator className="w-6 bg-sidebar-border" />
       ) : null}
       {secondaryPanels.map(renderButton)}
     </>
   );
 }
 
-function InspectorMenuItem({
+function InspectorCompactTab({
   entry,
   activeTab,
   session,
   badge,
-  onSelectTab,
+  activeTabRef,
 }: {
   readonly entry: PanelEntry;
   readonly activeTab: InspectorTab;
   readonly session: Session | undefined;
   readonly badge: number;
-  readonly onSelectTab: ((tab: InspectorTab) => void) | undefined;
+  readonly activeTabRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const disabled = entry.sessionOnly && session === undefined;
-  const isSelected = entry.id === activeTab;
+  const selected = entry.id === activeTab;
   return (
-    <DropdownMenuItem
-      disabled={disabled}
+    <TabsTrigger
+      ref={selected ? activeTabRef : undefined}
+      value={entry.id}
+      disabled={entry.sessionOnly && session === undefined}
       data-ui="inspector-tab"
       data-panel-id={entry.id}
-      onSelect={() => onSelectTab?.(entry.id as InspectorTab)}
+      aria-label={badge > 0 ? `${entry.title} (${badge} waiting)` : entry.title}
+      className={cn(
+        'relative flex h-9 min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 whitespace-nowrap shadow-none touch-or-compact:h-11 touch-or-compact:min-h-11',
+        selected
+          ? 'bg-sidebar-accent text-foreground'
+          : 'text-muted-foreground hover:bg-sidebar-accent/55 hover:text-foreground',
+      )}
     >
-      <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-        {entry.renderIcon(15)}
+      <span className="shrink-0" aria-hidden="true">
+        {entry.renderIcon(14)}
       </span>
-      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+      <span>{panelShortTitle(entry)}</span>
       {badge > 0 ? (
         <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
           {badge}
         </Badge>
       ) : null}
-      {isSelected ? <Check size={14} className="shrink-0 text-foreground" aria-hidden="true" /> : null}
-    </DropdownMenuItem>
-  );
-}
-
-function InspectorSwitcher({
-  plugin,
-  activeBadge,
-  corePanels,
-  secondaryPanels,
-  activeTab,
-  session,
-  waitingCount,
-  coordinationPendingCount,
-  onSelectTab,
-}: {
-  readonly plugin: PanelEntry | undefined;
-  readonly activeBadge: number;
-  readonly corePanels: readonly PanelEntry[];
-  readonly secondaryPanels: readonly PanelEntry[];
-  readonly activeTab: InspectorTab;
-  readonly session: Session | undefined;
-  readonly waitingCount: number;
-  readonly coordinationPendingCount: number;
-  readonly onSelectTab: ((tab: InspectorTab) => void) | undefined;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-ui="inspector-switcher"
-          className="h-8 max-w-full gap-1.5 px-2 text-ui-sm font-medium text-foreground touch-or-compact:h-9"
-        >
-          <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-            {plugin?.renderIcon(15)}
-          </span>
-          <span className="truncate">{plugin?.title ?? 'Inspector'}</span>
-          {activeBadge > 0 ? (
-            <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
-              {activeBadge}
-            </Badge>
-          ) : null}
-          <CaretDown size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-60">
-        {corePanels.map((entry) => (
-          <InspectorMenuItem
-            key={entry.id}
-            entry={entry}
-            activeTab={activeTab}
-            session={session}
-            badge={panelBadgeCount(entry, waitingCount, coordinationPendingCount)}
-            onSelectTab={onSelectTab}
-          />
-        ))}
-        {corePanels.length > 0 && secondaryPanels.length > 0 ? <DropdownMenuSeparator /> : null}
-        {secondaryPanels.map((entry) => (
-          <InspectorMenuItem
-            key={entry.id}
-            entry={entry}
-            activeTab={activeTab}
-            session={session}
-            badge={panelBadgeCount(entry, waitingCount, coordinationPendingCount)}
-            onSelectTab={onSelectTab}
-          />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    </TabsTrigger>
   );
 }
 
 function InspectorHeaderTitle({
-  compact,
   plugin,
   activeBadge,
-  corePanels,
-  secondaryPanels,
-  activeTab,
-  session,
-  waitingCount,
-  coordinationPendingCount,
-  onSelectTab,
 }: {
-  readonly compact: boolean;
   readonly plugin: PanelEntry | undefined;
   readonly activeBadge: number;
-  readonly corePanels: readonly PanelEntry[];
-  readonly secondaryPanels: readonly PanelEntry[];
-  readonly activeTab: InspectorTab;
-  readonly session: Session | undefined;
-  readonly waitingCount: number;
-  readonly coordinationPendingCount: number;
-  readonly onSelectTab: ((tab: InspectorTab) => void) | undefined;
 }) {
-  if (compact) {
-    return (
-      <InspectorSwitcher
-        plugin={plugin}
-        activeBadge={activeBadge}
-        corePanels={corePanels}
-        secondaryPanels={secondaryPanels}
-        activeTab={activeTab}
-        session={session}
-        waitingCount={waitingCount}
-        coordinationPendingCount={coordinationPendingCount}
-        onSelectTab={onSelectTab}
-      />
-    );
-  }
   return (
     <div className="flex min-w-0 items-center gap-2 px-1">
-      <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-        {plugin?.renderIcon(15)}
+      <span className="truncate type-label font-semibold text-foreground">
+        {plugin?.title ?? 'Inspector'}
       </span>
-      <span className="truncate type-label text-foreground">{plugin?.title ?? 'Inspector'}</span>
       {activeBadge > 0 ? (
         <Badge variant="warning" size="count" className="h-4 min-w-4 px-1 text-ui-xs">
           {activeBadge}
@@ -364,7 +279,7 @@ function InspectorActions({
           size="icon-sm"
           label="Close inspector"
           onClick={onClose}
-          className="size-7 text-muted-foreground touch-or-compact:size-9 hover:text-foreground"
+          className="size-7 text-muted-foreground touch-or-compact:size-11 hover:text-foreground"
         >
           <X size={14} aria-hidden="true" />
         </IconButton>
@@ -373,7 +288,7 @@ function InspectorActions({
   );
 }
 
-function InspectorPanelContent({
+function InspectorPanelView({
   client,
   session,
   workspace,
@@ -381,7 +296,7 @@ function InspectorPanelContent({
   pending,
   waiting,
   open,
-  activeTab,
+  tab,
   compact,
   plugin,
   onOpenPolicy,
@@ -394,54 +309,49 @@ function InspectorPanelContent({
   readonly pending: readonly AttentionRequest[];
   readonly waiting: readonly AttentionRequest[];
   readonly open: boolean;
-  readonly activeTab: InspectorTab;
+  readonly tab: InspectorTab;
   readonly compact: boolean;
   readonly plugin: PanelEntry | undefined;
   readonly onOpenPolicy: (() => void) | undefined;
   readonly onClose: (() => void) | undefined;
 }) {
   return (
-    <Overridable
-      id="inspector.panel"
-      props={{ tab: activeTab, session, workspace }}
-      fallback={() => (
-        <DisplayTarget
-          compact={compact}
-          input={{
-            id: `inspector:${activeTab}`,
-            domain: 'inspector.section',
-            kind: activeTab,
-            surface: 'inspector',
-            payload: { session, workspace, messages, pending, waiting, open },
-            context: {
-              ...(session !== undefined ? { session } : {}),
-              ...(workspace !== undefined ? { workspace } : {}),
-              compact,
-            },
-          }}
-          fallback={
-            plugin?.renderBody({
-              client,
-              session,
-              workspace,
-              messages,
-              pending,
-              waiting,
-              open,
-              onOpenPolicy,
-              onClose,
-            }) ?? null
-          }
-        />
-      )}
+    <DisplayTarget
+      compact={compact}
+      input={{
+        id: `inspector:${tab}`,
+        domain: 'inspector.section',
+        kind: tab,
+        surface: 'inspector',
+        payload: { session, workspace, messages, pending, waiting, open },
+        context: {
+          ...(session !== undefined ? { session } : {}),
+          ...(workspace !== undefined ? { workspace } : {}),
+          compact,
+        },
+      }}
+      fallback={
+        plugin?.renderBody({
+          client,
+          session,
+          workspace,
+          messages,
+          pending,
+          waiting,
+          open,
+          onOpenPolicy,
+          onClose,
+        }) ?? null
+      }
     />
   );
 }
 
+const InspectorPanelContent = defineSurface('inspector.panel', InspectorPanelView);
+
 /**
  * Right inspector panel: uses a docked vertical icon rail + clean title header
- * on desktop (scalable to 10+ built-in and plugin panels) and a compact panel
- * switcher dropdown on mobile/compact sheets.
+ * on desktop and a persistent labeled horizontal tab strip on compact sheets.
  */
 export function DetailPanel({
   session,
@@ -451,6 +361,7 @@ export function DetailPanel({
   open = true,
   tab = 'overview',
   maximized = false,
+  overlay = false,
   registry: explicitRegistry,
   onSelectTab,
   onToggleMaximize,
@@ -459,7 +370,9 @@ export function DetailPanel({
 }: DetailPanelProps) {
   const liveMessages = useThreadMessages(session?.id, open && explicitMessages === undefined);
   const messages = explicitMessages ?? liveMessages;
-  const compact = useCompactViewport();
+  const narrow = useCompactViewport();
+  // A sheet is at most a tablet column wide, so it takes the tab strip instead of the rail.
+  const compact = overlay || narrow;
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const { client } = useApp();
   const coordinationLineage = useCoordinationLineage();
@@ -490,8 +403,13 @@ export function DetailPanel({
   );
 
   const waiting = session === undefined ? [] : pending.filter((request) => request.sessionId === session.id);
-  const corePanels = registry.plugins.filter((entry) => CORE_PANEL_IDS.has(entry.id));
-  const secondaryPanels = registry.plugins.filter((entry) => !CORE_PANEL_IDS.has(entry.id));
+  const corePanels = CORE_PANEL_IDS.flatMap((id) => {
+    const entry = registry.plugins.find((candidate) => candidate.id === id);
+    return entry === undefined ? [] : [entry];
+  });
+  const secondaryPanels = registry.plugins.filter(
+    (entry) => !CORE_PANEL_IDS.includes(entry.id as (typeof CORE_PANEL_IDS)[number]),
+  );
   const activeBadge =
     plugin === undefined ? 0 : panelBadgeCount(plugin, waiting.length, coordinationPendingCount);
 
@@ -499,20 +417,8 @@ export function DetailPanel({
     <InspectorPanelTemplate
       activeTab={activeTab}
       onSelectTab={(next) => onSelectTab?.(next as InspectorTab)}
-      headerTitle={
-        <InspectorHeaderTitle
-          compact={compact}
-          plugin={plugin}
-          activeBadge={activeBadge}
-          corePanels={corePanels}
-          secondaryPanels={secondaryPanels}
-          activeTab={activeTab}
-          session={session}
-          waitingCount={waiting.length}
-          coordinationPendingCount={coordinationPendingCount}
-          onSelectTab={onSelectTab}
-        />
-      }
+      // The sheet's tab strip already names the panel, so it shares one row with the close button.
+      headerTitle={compact ? undefined : <InspectorHeaderTitle plugin={plugin} activeBadge={activeBadge} />}
       rail={
         compact ? undefined : (
           <InspectorRail
@@ -536,6 +442,20 @@ export function DetailPanel({
           onClose={onClose}
         />
       }
+      tabs={
+        compact
+          ? [...corePanels, ...secondaryPanels].map((entry) => (
+              <InspectorCompactTab
+                key={entry.id}
+                entry={entry}
+                activeTab={activeTab}
+                session={session}
+                badge={panelBadgeCount(entry, waiting.length, coordinationPendingCount)}
+                activeTabRef={activeTabRef}
+              />
+            ))
+          : undefined
+      }
     >
       <InspectorPanelContent
         client={client}
@@ -545,7 +465,7 @@ export function DetailPanel({
         pending={pending}
         waiting={waiting}
         open={open}
-        activeTab={activeTab}
+        tab={activeTab}
         compact={compact}
         plugin={plugin}
         onOpenPolicy={onOpenPolicy}

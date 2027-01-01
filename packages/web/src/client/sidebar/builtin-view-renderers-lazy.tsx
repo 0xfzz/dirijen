@@ -29,7 +29,7 @@ function WorkspacesViewHost({ model }: { readonly model: SidebarViewHostRenderCo
     return <View model={model} />;
   }
   return (
-    <Suspense fallback={<nav aria-label="Conversation history" className="px-2 pt-0.5 pb-3" />}>
+    <Suspense fallback={<nav aria-label="Conversation history" className="pb-3" />}>
       <LazyWorkspacesView model={model} />
     </Suspense>
   );

@@ -34,7 +34,7 @@ const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRigh
   },
   overview: {
     id: 'overview',
-    title: 'Session',
+    title: 'Details',
     description: 'Session facts, harness controls, commands, and MCP servers',
     sessionOnly: false,
     ariaLabel: 'Show inspector',
@@ -42,7 +42,7 @@ const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRigh
   },
   tools: {
     id: 'tools',
-    title: 'Session',
+    title: 'Details',
     description: 'Model, permissions, shell, tasks & rollback',
     sessionOnly: true,
     ariaLabel: 'Session controls',
@@ -57,7 +57,7 @@ const PANEL_MAP: Readonly<Record<BuiltInRightPanelId, RightPanelMeta<BuiltInRigh
   logs: {
     id: 'logs',
     title: 'Logs',
-    description: 'Live server diagnostics and core events',
+    description: 'Session activity, live server diagnostics and core events',
     sessionOnly: false,
     ariaLabel: 'Web logs',
   },

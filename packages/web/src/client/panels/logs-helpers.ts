@@ -42,3 +42,17 @@ export function levelVariant(
       return 'outline';
   }
 }
+
+/**
+ * Compact age for activity rows ("now", "4m", "2h", "1d"). Future or same-second
+ * timestamps read as "now" so clock skew never prints a negative age.
+ */
+export function formatRelativeAge(ts: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - ts) / 1000));
+  if (seconds < 60) return 'now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}

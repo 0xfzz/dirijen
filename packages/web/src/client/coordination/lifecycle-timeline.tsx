@@ -10,6 +10,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
+  defineSurface,
   EmptyState,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -55,7 +56,9 @@ function timelineIcon(
   return formatterFor(item.eventType).icon;
 }
 
-export function LifecycleTimeline({
+export const LifecycleTimeline = defineSurface('agents.timeline', LifecycleTimelineView);
+
+function LifecycleTimelineView({
   participant,
   events,
   formatterFor,

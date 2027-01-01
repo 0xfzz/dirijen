@@ -11,6 +11,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   EmptyState,
   ListFrame,
   Popover,
@@ -39,7 +40,9 @@ import {
   coordinationEventFormatterFor,
 } from './registry.ts';
 
-export function ActivityView({
+export const ActivityView = defineSurface('agents.activity', ActivityViewView);
+
+function ActivityViewView({
   events,
   participants,
   messages = [],
@@ -319,38 +322,40 @@ export function ActivityView({
             onSubjectFilterChange={setSubjectFilter}
             participants={participants}
           />
-          <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Filter activity"
-                title="Filter activity"
-                className="relative size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
-              >
-                <FunnelSimple size={14} aria-hidden="true" />
-                {activeFilterCount > 0 ? (
-                  <Badge
-                    variant="warning"
-                    size="count"
-                    className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-xs"
-                  >
-                    {activeFilterCount}
-                  </Badge>
-                ) : null}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" variant="compact" className="w-64">
-              <ActivityFilterSelects
-                category={category}
-                onCategoryChange={setCategory}
-                subjectFilter={subjectFilter}
-                onSubjectFilterChange={setSubjectFilter}
-                participants={participants}
-              />
-            </PopoverContent>
-          </Popover>
+          <div className="shrink-0 @[33.75rem]/inspector:hidden">
+            <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Filter activity"
+                  title="Filter activity"
+                  className="relative size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
+                >
+                  <FunnelSimple size={14} aria-hidden="true" />
+                  {activeFilterCount > 0 ? (
+                    <Badge
+                      variant="warning"
+                      size="count"
+                      className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-ui-xs"
+                    >
+                      {activeFilterCount}
+                    </Badge>
+                  ) : null}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" variant="compact" className="w-64">
+                <ActivityFilterSelects
+                  category={category}
+                  onCategoryChange={setCategory}
+                  subjectFilter={subjectFilter}
+                  onSubjectFilterChange={setSubjectFilter}
+                  participants={participants}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
           <Button
             type="button"
             size="xs"

@@ -12,14 +12,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Overridable,
 } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import type { FormEvent, ReactNode } from 'react';
 import { type Refusal, RefusalNotice } from '../thread/controls/refusal.tsx';
 
 export interface FormDialogProps {
-  readonly overridableId: string;
-  readonly overridableProps: Record<string, unknown>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly ariaLabel?: string | undefined;
@@ -32,19 +30,21 @@ export interface FormDialogProps {
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   readonly bodyClassName?: string | undefined;
   readonly contentClassName?: string | undefined;
+  /** FigCraft Dialog Shell width per form (e.g. 376px); the primitive's size class is the fallback. */
+  readonly dialogSize?: 'card' | 'pane' | undefined;
   readonly footerClassName?: string | undefined;
   readonly footerStart?: ReactNode;
   readonly cancelLabel?: string | undefined;
   readonly submitLabel: string;
+  readonly submitIcon?: ReactNode | undefined;
   readonly pendingLabel: string;
   readonly submitDisabled?: boolean | undefined;
-  readonly buttonSize?: 'sm' | 'default' | undefined;
+  /** Submit button size; Cancel and Submit both reach the 44px touch target on touch/compact. */
+  readonly buttonSize?: 'compact' | 'sm' | undefined;
   readonly children: ReactNode;
 }
 
 export function FormDialog({
-  overridableId,
-  overridableProps,
   open,
   onOpenChange,
   ariaLabel,
@@ -57,80 +57,81 @@ export function FormDialog({
   onSubmit,
   bodyClassName,
   contentClassName,
+  dialogSize,
   footerClassName,
   footerStart,
   cancelLabel = 'Cancel',
   submitLabel,
+  submitIcon,
   pendingLabel,
   submitDisabled = false,
-  buttonSize,
+  buttonSize = 'sm',
   children,
 }: FormDialogProps) {
   const content = (
     <>
+      <DialogDescription>{description}</DialogDescription>
       <RefusalNotice refusal={refusal} />
       {children}
     </>
   );
 
   return (
-    <Overridable
-      id={overridableId}
-      props={overridableProps}
-      fallback={() => (
-        <Dialog
-          open={open}
-          dismissOnBackdrop={!pending}
-          onOpenChange={(next) => {
-            if (!next && pending) return;
-            onOpenChange(next);
+    <Dialog
+      open={open}
+      size={dialogSize}
+      dismissOnBackdrop={!pending}
+      onOpenChange={(next) => {
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
+    >
+      {/* FigCraft Dialog Shell draws no header/footer dividers; the card border carries the edge. */}
+      <DialogHeader className="border-b-0 pb-3 touch-or-compact:pb-2">
+        <DialogTitle className={titleClassName}>{title}</DialogTitle>
+        <DialogClose
+          disabled={pending}
+          {...(closeLabel === undefined ? {} : { label: closeLabel })}
+          onClick={() => {
+            if (!pending) onOpenChange(false);
           }}
-          {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
+        />
+      </DialogHeader>
+
+      <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+        <DialogBody
+          className={cn('gap-3 pt-0 pb-1 touch-or-compact:pt-0 touch-or-compact:pb-1', bodyClassName)}
         >
-          <DialogHeader>
-            <div className="min-w-0 flex-1">
-              <DialogTitle className={titleClassName}>{title}</DialogTitle>
-              <DialogDescription>{description}</DialogDescription>
-            </div>
-            <DialogClose
+          {contentClassName === undefined ? content : <div className={contentClassName}>{content}</div>}
+        </DialogBody>
+
+        <DialogFooter borderless className={footerClassName}>
+          {footerStart}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              responsiveTouch
+              onClick={() => onOpenChange(false)}
               disabled={pending}
-              {...(closeLabel === undefined ? {} : { label: closeLabel })}
-              onClick={() => {
-                if (!pending) onOpenChange(false);
-              }}
-            />
-          </DialogHeader>
-
-          <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
-            <DialogBody className={bodyClassName}>
-              {contentClassName === undefined ? content : <div className={contentClassName}>{content}</div>}
-            </DialogBody>
-
-            <DialogFooter className={footerClassName}>
-              {footerStart}
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size={buttonSize}
-                  onClick={() => onOpenChange(false)}
-                  disabled={pending}
-                >
-                  {cancelLabel}
-                </Button>
-                <Button
-                  type="submit"
-                  size={buttonSize}
-                  loading={pending}
-                  disabled={pending || submitDisabled}
-                >
-                  {pending ? pendingLabel : submitLabel}
-                </Button>
-              </div>
-            </DialogFooter>
-          </form>
-        </Dialog>
-      )}
-    />
+            >
+              {cancelLabel}
+            </Button>
+            <Button
+              type="submit"
+              size={buttonSize}
+              responsiveTouch
+              loading={pending}
+              disabled={pending || submitDisabled}
+            >
+              {submitIcon}
+              {pending ? pendingLabel : submitLabel}
+            </Button>
+          </div>
+        </DialogFooter>
+      </form>
+    </Dialog>
   );
 }

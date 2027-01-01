@@ -18,6 +18,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  defineSurface,
   Input,
   Label,
   SegmentedControl,
@@ -25,7 +26,7 @@ import {
 import { CaretDown, CaretRight, UserSwitch } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
-import { ConnectedAgentAvatar } from './connected-agent-avatar.tsx';
+import { AgentIcon } from './agent-icon.tsx';
 
 function cleanOptions<T extends AgentTargetOptions>(options: T): T | undefined {
   const out: Record<string, unknown> = {};
@@ -37,7 +38,9 @@ function cleanOptions<T extends AgentTargetOptions>(options: T): T | undefined {
   return Object.keys(out).length === 0 ? undefined : (out as T);
 }
 
-export function TargetConfigFields({
+export const TargetConfigFields = defineSurface('composer.targetConfig', TargetConfigFieldsView);
+
+function TargetConfigFieldsView({
   reference,
   onChange,
   onRemove,
@@ -79,7 +82,7 @@ export function TargetConfigFields({
           <div className="flex flex-wrap items-center gap-1.5">
             {isSpawn ? (
               <Badge variant="secondary" size="sm" className="gap-1">
-                <ConnectedAgentAvatar id={reference.profileId ?? reference.name} size={24} animation="none" />
+                <AgentIcon adapterId={reference.adapterId} size={13} />
                 <span>Spawn</span>
               </Badge>
             ) : (
@@ -119,25 +122,25 @@ export function TargetConfigFields({
 
       <div className="grid grid-cols-1 gap-2 @[280px]:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor={`target-role-${reference.id}`} className="text-ui-xs text-muted-foreground">
+          <Label htmlFor={`target-role-${reference.id}`} size="sm" tone="muted">
             Role
           </Label>
           <Input
             id={`target-role-${reference.id}`}
             value={roleValue}
             onChange={(event) => patchOptions({ role: event.target.value })}
-            className="h-8 text-ui-xs"
+            size="sm"
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`target-name-${reference.id}`} className="text-ui-xs text-muted-foreground">
+          <Label htmlFor={`target-name-${reference.id}`} size="sm" tone="muted">
             Name
           </Label>
           <Input
             id={`target-name-${reference.id}`}
             value={nameValue}
             onChange={(event) => patchOptions({ name: event.target.value })}
-            className="h-8 text-ui-xs"
+            size="sm"
           />
         </div>
       </div>
@@ -209,10 +212,7 @@ export function TargetConfigFields({
             <CollapsibleContent className="mt-2 space-y-2">
               <div className="grid grid-cols-1 gap-2 @[280px]:grid-cols-2">
                 <div className="space-y-1">
-                  <Label
-                    htmlFor={`target-effort-${reference.id}`}
-                    className="text-ui-xs text-muted-foreground"
-                  >
+                  <Label htmlFor={`target-effort-${reference.id}`} size="sm" tone="muted">
                     Effort
                   </Label>
                   <Input
@@ -220,14 +220,11 @@ export function TargetConfigFields({
                     value={options.effort ?? ''}
                     placeholder="Harness default"
                     onChange={(event) => patchOptions({ effort: event.target.value })}
-                    className="h-8 text-ui-xs"
+                    size="sm"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label
-                    htmlFor={`target-permission-${reference.id}`}
-                    className="text-ui-xs text-muted-foreground"
-                  >
+                  <Label htmlFor={`target-permission-${reference.id}`} size="sm" tone="muted">
                     Approval mode
                   </Label>
                   <Input
@@ -235,7 +232,7 @@ export function TargetConfigFields({
                     value={options.permissionMode ?? ''}
                     placeholder="Harness default"
                     onChange={(event) => patchOptions({ permissionMode: event.target.value })}
-                    className="h-8 text-ui-xs"
+                    size="sm"
                   />
                 </div>
               </div>
@@ -250,17 +247,14 @@ export function TargetConfigFields({
                           patchOptions({ includeDirty: checked ? true : undefined })
                         }
                       />
-                      <Label htmlFor={`target-dirty-${reference.id}`} className="text-ui-xs font-normal">
+                      <Label htmlFor={`target-dirty-${reference.id}`} size="sm" className="font-normal">
                         Include uncommitted parent changes
                       </Label>
                     </div>
                   ) : null}
                   <div className="grid grid-cols-1 gap-2 @[280px]:grid-cols-2">
                     <div className="space-y-1">
-                      <Label
-                        htmlFor={`target-stack-participant-${reference.id}`}
-                        className="text-ui-xs text-muted-foreground"
-                      >
+                      <Label htmlFor={`target-stack-participant-${reference.id}`} size="sm" tone="muted">
                         Stack on participant
                       </Label>
                       <Input
@@ -268,14 +262,11 @@ export function TargetConfigFields({
                         value={options.fromParticipantId ?? ''}
                         placeholder="Optional agent id"
                         onChange={(event) => patchOptions({ fromParticipantId: event.target.value })}
-                        className="h-8 text-ui-xs"
+                        size="sm"
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label
-                        htmlFor={`target-base-ref-${reference.id}`}
-                        className="text-ui-xs text-muted-foreground"
-                      >
+                      <Label htmlFor={`target-base-ref-${reference.id}`} size="sm" tone="muted">
                         Base ref
                       </Label>
                       <Input
@@ -283,17 +274,14 @@ export function TargetConfigFields({
                         value={options.baseRef ?? ''}
                         placeholder="HEAD / branch / sha"
                         onChange={(event) => patchOptions({ baseRef: event.target.value })}
-                        className="h-8 text-ui-xs"
+                        size="sm"
                       />
                     </div>
                   </div>
                 </div>
               ) : null}
               <div className="space-y-1">
-                <Label
-                  htmlFor={`target-depends-on-${reference.id}`}
-                  className="text-ui-xs text-muted-foreground"
-                >
+                <Label htmlFor={`target-depends-on-${reference.id}`} size="sm" tone="muted">
                   Depends on (comma-separated agent ids)
                 </Label>
                 <Input
@@ -307,7 +295,7 @@ export function TargetConfigFields({
                       .filter((part, index, arr) => part !== '' && arr.indexOf(part) === index);
                     patchOptions({ dependsOn: parsed.length > 0 ? parsed : undefined });
                   }}
-                  className="h-8 text-ui-xs"
+                  size="sm"
                 />
               </div>
             </CollapsibleContent>

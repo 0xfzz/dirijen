@@ -1,15 +1,14 @@
 /**
- * Compact transcript notice for `<dirijen_coordination_wakeup>` (and legacy
- * `[coordination wakeup]`) system-injected digests so they render as a
- * structured coordination update instead of a right-aligned user bubble.
+ * Transcript line for `<dirijen_coordination_wakeup>` (and legacy
+ * `[coordination wakeup]`) system-injected digests: who did what, on one quiet
+ * row like a tool group, instead of a right-aligned user bubble.
  */
 
-import { Alert, Badge, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@dirijen/web-sdk/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, defineSurface } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
-import { CaretRight, WarningCircle } from '@phosphor-icons/react';
+import { ArrowBendDownRight, CaretRight, Check, Question, X } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
-import { ConnectedAgentAvatar } from './connected-agent-avatar.tsx';
 
 export interface CoordinationWakeupEvent {
   readonly kind?: string | undefined;
@@ -111,7 +110,89 @@ export function parseCoordinationWakeup(rawText: string): ParsedCoordinationWake
   return null;
 }
 
-export function CoordinationWakeupNotice({
+type WakeupTone = 'done' | 'failed' | 'attention' | 'update';
+
+export interface WakeupHeadline {
+  /** The participant the event is about, when the line names one. */
+  readonly who: string | null;
+  readonly verb: string;
+  readonly detail: string;
+  readonly tone: WakeupTone;
+}
+
+const STATE_WORDS: Readonly<Record<string, { readonly verb: string; readonly tone: WakeupTone }>> = {
+  completed: { verb: 'finished', tone: 'done' },
+  succeeded: { verb: 'finished', tone: 'done' },
+  failed: { verb: 'failed', tone: 'failed' },
+  cancelled: { verb: 'was cancelled', tone: 'failed' },
+  blocked: { verb: 'is blocked', tone: 'attention' },
+  waiting: { verb: 'is waiting', tone: 'update' },
+  running: { verb: 'is running', tone: 'update' },
+  idle: { verb: 'is idle', tone: 'update' },
+};
+
+const MESSAGE_WORDS: Readonly<Record<string, { readonly verb: string; readonly tone: WakeupTone }>> = {
+  question: { verb: 'asks', tone: 'attention' },
+  escalation: { verb: 'needs approval', tone: 'attention' },
+  answer: { verb: 'answered', tone: 'update' },
+};
+
+/** `question msg_1 from worker: body`, as the host writes a message event. */
+const MESSAGE_LINE = /^([a-z]+) msg_\S+ from (.+?): ([\s\S]*)$/;
+/** `name (role) completed: summary`, as the host writes a lifecycle event. */
+const STATE_LINE = /^(.+?)(?: \([^)]*\))? ([a-z]+): ([\s\S]*)$/;
+
+/** Split an event line into who, what and the rest; an unknown shape is shown whole. */
+export function wakeupHeadline(text: string): WakeupHeadline {
+  const message = MESSAGE_LINE.exec(text);
+  const messageWord = MESSAGE_WORDS[message?.[1] ?? ''];
+  if (message !== null && messageWord !== undefined) {
+    return { who: message[2] ?? null, ...messageWord, detail: message[3] ?? '' };
+  }
+  const state = STATE_LINE.exec(text);
+  const stateWord = STATE_WORDS[state?.[2] ?? ''];
+  if (state !== null && stateWord !== undefined) {
+    return { who: state[1] ?? null, ...stateWord, detail: state[3] ?? '' };
+  }
+  return { who: null, verb: '', detail: text, tone: 'update' };
+}
+
+function ToneMark({ tone }: { readonly tone: WakeupTone }) {
+  if (tone === 'done') return <Check size={13} className="shrink-0 text-positive" aria-label="Finished" />;
+  if (tone === 'failed') return <X size={13} className="shrink-0 text-destructive" aria-label="Failed" />;
+  if (tone === 'attention')
+    return <Question size={13} className="shrink-0 text-warning" aria-label="Needs attention" />;
+  return <ArrowBendDownRight size={13} className="shrink-0" aria-label="Update" />;
+}
+
+/** The collapsed row: one event in words, or how many there are. */
+function WakeupSummary({ wakeup }: { readonly wakeup: ParsedCoordinationWakeup }) {
+  const first = wakeup.events[0];
+  if (first === undefined || wakeup.events.length > 1) {
+    const tone = wakeup.kind === 'ask' ? 'attention' : 'update';
+    return (
+      <>
+        <ToneMark tone={tone} />
+        <span className="min-w-0 truncate">
+          {wakeup.events.length === 0 ? 'Agent update' : `${wakeup.events.length} agent updates`}
+        </span>
+      </>
+    );
+  }
+  const { who, verb, detail, tone } = wakeupHeadline(first.text);
+  return (
+    <>
+      <ToneMark tone={tone} />
+      {who === null ? null : <span className="max-w-2/5 shrink-0 truncate text-foreground">{who}</span>}
+      {verb === '' ? null : <span className="shrink-0">{verb}</span>}
+      <span className="min-w-0 truncate text-subtle-foreground">{detail}</span>
+    </>
+  );
+}
+
+export const CoordinationWakeupNotice = defineSurface('agents.wakeupNotice', CoordinationWakeupNoticeView);
+
+function CoordinationWakeupNoticeView({
   messageId,
   wakeup,
   at,
@@ -120,64 +201,42 @@ export function CoordinationWakeupNotice({
   readonly wakeup: ParsedCoordinationWakeup;
   readonly at?: number | undefined;
 }) {
-  const [showInstructions, setShowInstructions] = useState(false);
-  const isAsk = wakeup.kind === 'ask';
+  const [open, setOpen] = useState(false);
   const timeText = at !== undefined && at > 0 ? formatRelativeTime(at) : '';
 
   const notice = (
-    <Alert
-      variant={isAsk ? 'warning' : 'info'}
-      size="compact"
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
       data-slot="coordination-wakeup-notice"
       data-ui="coordination-wakeup-notice"
       data-kind={wakeup.kind}
-      className="w-full text-ui-xs"
+      className="w-full min-w-0"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-medium text-foreground">
-          {isAsk ? (
-            <WarningCircle size={13} className="shrink-0 text-warning" aria-hidden="true" />
-          ) : (
-            <ConnectedAgentAvatar id={wakeup.events[0]?.from ?? messageId} size={28} animation="none" />
-          )}
-          <span>{isAsk ? 'Coordination ask' : 'Coordination wakeup'}</span>
-          <Badge variant={isAsk ? 'secondary' : 'outline'} size="sm">
-            {isAsk ? 'Reply needed' : 'Update'}
-          </Badge>
-        </div>
-        {timeText !== '' ? <span className="text-ui-xs text-muted-foreground">{timeText}</span> : null}
-      </div>
-
-      {wakeup.events.length > 0 ? (
-        <ul className="mt-1.5 space-y-1 text-ui-xs text-foreground">
-          {wakeup.events.map((event, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: parsed wakeup events are static per message
-            <li key={index} className="flex min-w-0 items-baseline gap-1.5">
-              <span className="text-muted-foreground" aria-hidden="true">
-                •
-              </span>
-              <span className="min-w-0 break-words">{event.text}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {wakeup.instructions !== undefined ? (
-        <Collapsible open={showInstructions} onOpenChange={setShowInstructions} className="mt-1.5">
-          <CollapsibleTrigger className="group/trig inline-flex items-center gap-1 text-ui-xs text-muted-foreground hover:text-foreground">
-            <CaretRight
-              size={11}
-              className="transition-transform group-data-[state=open]/trig:rotate-90"
-              aria-hidden="true"
-            />
-            <span>Agent instructions</span>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 rounded-md border border-border bg-background/60 px-2.5 py-1.5 type-identifier text-muted-foreground break-words">
-            {wakeup.instructions}
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
-    </Alert>
+      <CollapsibleTrigger className="group/trig flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground touch-or-compact:min-h-11">
+        <WakeupSummary wakeup={wakeup} />
+        <CaretRight
+          size={12}
+          className="shrink-0 opacity-60 transition-transform group-data-[state=open]/trig:rotate-90"
+          aria-hidden="true"
+        />
+        {timeText === '' ? null : <span className="shrink-0 text-ui-xs">{timeText}</span>}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-1 ml-2 space-y-2 border-l border-border py-0.5 pl-3 text-ui-sm">
+        {wakeup.events.map((event, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: parsed wakeup events are static per message
+          <p key={index} className="m-0 min-w-0 whitespace-pre-line break-words text-foreground">
+            {event.text}
+          </p>
+        ))}
+        {wakeup.instructions === undefined ? null : (
+          <div className="min-w-0 type-caption text-muted-foreground">
+            <p className="m-0">Sent to the agent</p>
+            <p className="m-0 break-words">{wakeup.instructions}</p>
+          </div>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 
   return (

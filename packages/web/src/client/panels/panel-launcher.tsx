@@ -1,4 +1,11 @@
-import { Button, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  defineSurface,
+  StatusDot,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { SidebarSimple } from '@phosphor-icons/react';
 import type { RightPanelId } from './panel-pins.ts';
@@ -31,12 +38,14 @@ interface PanelLauncherProps {
   onToggle: (id: RightPanelId) => void;
 }
 
+export const PanelLauncher = defineSurface('inspector.launcher', PanelLauncherView);
+
 /**
  * Stable header toggle control for the right inspector panel. Keeps a single
  * calm anchor button so opening/closing the inspector never shifts controls
  * under the pointer; full panel switching lives in `DetailPanel`'s vertical rail.
  */
-export function PanelLauncher({ activePanel, waitingCount = 0, onToggle }: PanelLauncherProps) {
+function PanelLauncherView({ activePanel, waitingCount = 0, onToggle }: PanelLauncherProps) {
   const inspectorOpen = activePanel !== null;
   const inspectorTarget: RightPanelId = activePanel ?? 'overview';
 
@@ -59,7 +68,7 @@ export function PanelLauncher({ activePanel, waitingCount = 0, onToggle }: Panel
             data-panel-id="overview"
             onClick={() => onToggle(inspectorTarget)}
             className={cn(
-              'relative size-7 rounded-md touch-or-compact:size-9',
+              'relative size-7 rounded-md text-muted-foreground hover:text-foreground touch-or-compact:size-11',
               inspectorOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >

@@ -6,14 +6,22 @@
 import { channelSlug, isChannelAddress } from '@dirijen/web-sdk';
 import type { CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Alert, AlertDescription, Button, CopyButton, Input, Slot, StatusBadge } from '@dirijen/web-sdk/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  CopyButton,
+  defineSurface,
+  Input,
+  Slot,
+  StatusBadge,
+} from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowRight, ChatCircle, PaperPlaneRight, WarningCircle } from '@phosphor-icons/react';
+import { ChatCircle, PaperPlaneRight, WarningCircle } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
-import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
 import { messageKindMeta } from './registry.ts';
 import { isAttentionMessageKind, isPendingMessage } from './selectors.ts';
 
@@ -42,7 +50,9 @@ export interface CoordMessageCardProps {
   readonly highlightPending?: boolean | undefined;
 }
 
-export function CoordMessageCard({
+export const CoordMessageCard = defineSurface('agents.messageCard', CoordMessageCardView);
+
+function CoordMessageCardView({
   message,
   byAddress,
   onReply,
@@ -63,7 +73,6 @@ export function CoordMessageCard({
   const canReply = onReply !== undefined && isPendingMessage(message);
   const canOpenChat = from?.sessionId !== null && from?.sessionId !== undefined && onOpenChat !== undefined;
   const canOpenInbox = isAttentionMessageKind(message.kind) && onOpenInbox !== undefined;
-  const avatarId = from !== undefined ? participantAvatarId(from) : message.from;
 
   const submitAnswer = async (payload: {
     readonly answer?: string;
@@ -88,6 +97,9 @@ export function CoordMessageCard({
     }
   };
 
+  const awaitingAnswer = canReply && highlightPending;
+  const delegatedAwaitingReply =
+    !awaitingAnswer && message.kind === 'instruction' && isPendingMessage(message);
   const card = (
     <div
       data-slot="coord-message-card"
@@ -96,36 +108,36 @@ export function CoordMessageCard({
       data-kind={message.kind}
       data-status={message.status}
       className={cn(
-        'group/message rounded-lg border px-3 py-2 text-ui-xs transition-colors',
-        canReply && highlightPending ? 'border-warning-border bg-warning-soft' : 'border-border bg-card/50',
+        'group/message rounded-xl border p-3 text-ui-xs transition-colors',
+        awaitingAnswer && 'border-warning-border bg-warning-soft',
+        delegatedAwaitingReply && 'border-info-border bg-info-soft',
+        !awaitingAnswer && !delegatedAwaitingReply && 'border-border bg-card',
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <ConnectedAgentAvatar id={avatarId} role={from?.role} size={18} animation="none" />
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={from === undefined || onOpenAgent === undefined}
-            onClick={() => {
-              if (from !== undefined) onOpenAgent?.(from);
-            }}
-            className="h-auto min-h-0 max-w-40 min-w-0 shrink-0 truncate px-0 py-0 text-ui-xs font-semibold text-foreground hover:bg-transparent"
-          >
-            {fromLabel}
-          </Button>
-          <ArrowRight size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          {awaitingAnswer ? (
+            <span className="inline-flex min-w-0 items-center gap-1 font-medium text-warning">
+              <WarningCircle size={13} aria-hidden="true" />
+              <span>Agent asks</span>
+            </span>
+          ) : delegatedAwaitingReply ? (
+            <span className="min-w-0 truncate font-medium text-info">
+              {`Delegated task sent to ${toLabel} · pending reply`}
+            </span>
+          ) : (
+            <span className="min-w-0 truncate font-semibold text-foreground">{`Message to ${toLabel}`}</span>
+          )}
           {isChannelAddress(message.to) ? (
             <StatusBadge tone="info" size="sm">
               {`#${channelSlug(message.to)}`}
             </StatusBadge>
-          ) : (
-            <span className="min-w-0 truncate font-medium text-foreground/85">{toLabel}</span>
-          )}
-          <StatusBadge tone={meta.tone} size="sm">
-            {meta.label}
-          </StatusBadge>
+          ) : null}
+          {!awaitingAnswer && !delegatedAwaitingReply ? (
+            <StatusBadge tone={meta.tone} size="sm">
+              {meta.label}
+            </StatusBadge>
+          ) : null}
           {message.deliveryState === 'undeliverable' ? (
             <StatusBadge tone="warning" size="sm">
               Not delivered
@@ -139,7 +151,7 @@ export function CoordMessageCard({
             idleText=""
             copiedText=""
             iconSize={11}
-            className="h-5 min-h-0 px-1 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 touch-or-compact:opacity-100"
+            className="h-5 min-h-0 px-1 opacity-45 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100"
           />
           <span
             className="text-ui-xs tabular-nums text-muted-foreground"
@@ -151,6 +163,20 @@ export function CoordMessageCard({
       </div>
 
       <p className="mt-1 whitespace-pre-wrap break-words text-ui-xs text-foreground/90">{message.body}</p>
+      {awaitingAnswer ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={from === undefined || onOpenAgent === undefined}
+          onClick={() => {
+            if (from !== undefined) onOpenAgent?.(from);
+          }}
+          className="mt-1 h-auto min-h-0 max-w-full truncate px-0 py-0 type-dense-table font-normal text-muted-foreground hover:bg-transparent"
+        >
+          {`From ${fromLabel}`}
+        </Button>
+      ) : null}
 
       {message.answer !== undefined ? (
         <div className="mt-2 rounded-md bg-positive-soft/40 px-2 py-1.5">
@@ -222,7 +248,7 @@ export function CoordMessageCard({
               className="touch-or-compact:min-h-11"
             >
               <PaperPlaneRight size={12} aria-hidden="true" />
-              <span>{submitting ? 'Replying…' : 'Reply'}</span>
+              <span>{submitting ? 'Replying…' : 'Reply to agent'}</span>
             </Button>
           </form>
         </div>

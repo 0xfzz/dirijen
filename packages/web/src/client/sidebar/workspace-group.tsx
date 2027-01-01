@@ -1,21 +1,15 @@
-import type { Session } from '@dirijen/web-sdk';
+import type { Session, Workspace } from '@dirijen/web-sdk';
 import {
   Badge,
   Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  defineSurface,
   IconButton,
-  Overridable,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight, DotsThree, GitBranch, PencilSimple, Plus } from '@phosphor-icons/react';
+import { CaretRight, Plus } from '@phosphor-icons/react';
 import { type CSSProperties, Fragment, type ReactNode } from 'react';
 import {
   type SessionCoordinationMeta,
@@ -28,6 +22,7 @@ import { useSidebarActions } from './sidebar-context.tsx';
 import { useSessionDropTarget } from './use-session-drop.ts';
 import { useWorkspaceCollapsed } from './workspace-collapse.ts';
 import type { WorkspaceGroup } from './workspace-grouping.ts';
+import { WorkspaceMenu } from './workspace-menu.tsx';
 import type { WorkspaceTone } from './workspace-tone.ts';
 
 interface WorkspaceGroupSectionProps {
@@ -40,7 +35,69 @@ interface WorkspaceGroupSectionProps {
   readonly forceExpanded?: boolean | undefined;
 }
 
-export function WorkspaceGroupSection({
+interface SessionChildrenProps {
+  readonly session: Session;
+  readonly workspace: Workspace;
+  readonly depth: number;
+  readonly renderChild: (session: Session, depth: number) => ReactNode;
+  /** The sessions spawned by `session`. */
+  readonly children: readonly Session[];
+}
+
+/** Past this depth children keep their order but stop indenting. */
+const MAX_INDENT_DEPTH = 4;
+
+/**
+ * One child's piece of the tree: an elbow into its row, and the line carrying on
+ * to the next sibling. Depth is already in the list nesting, so both are hidden
+ * from assistive tech.
+ */
+function TreeElbow({ first, last }: { readonly first: boolean; readonly last: boolean }) {
+  return (
+    // The strokes are solid and fade as one group, so where they overlap they do not darken.
+    // Only the first child reaches up, across the gap below the parent row.
+    <span
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute bottom-0 left-0 w-2 opacity-70',
+        first ? '-top-0.5' : 'top-0',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        data-ui="session-tree-elbow"
+        className="absolute top-0 left-0 h-5.5 w-2 rounded-bl-md border-b border-l border-muted-foreground touch-or-compact:h-7 max-compact:h-7.5"
+      />
+      {last ? null : (
+        <span
+          aria-hidden="true"
+          data-ui="session-tree-rail"
+          className="absolute inset-y-0 left-0 border-l border-muted-foreground"
+        />
+      )}
+    </span>
+  );
+}
+
+function SessionChildren({ depth, renderChild, children }: SessionChildrenProps) {
+  const indented = depth < MAX_INDENT_DEPTH;
+  return (
+    <ul className={indented ? 'mt-0.5 ml-4' : 'mt-0.5'}>
+      {children.map((child, index) => (
+        <li key={child.id} className={cn('relative list-none pt-0.5 first:pt-0', indented ? 'pl-2.5' : '')}>
+          {indented ? <TreeElbow first={index === 0} last={index === children.length - 1} /> : null}
+          <ul>{renderChild(child, depth + 1)}</ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const SessionChildrenSurface = defineSurface('sidebar.session-children', SessionChildren);
+
+export const WorkspaceGroupSection = defineSurface('sidebar.workspaceGroup', WorkspaceGroupSectionView);
+
+function WorkspaceGroupSectionView({
   group,
   tone,
   view,
@@ -62,10 +119,9 @@ export function WorkspaceGroupSection({
   const latestSessionCwd = visibleSessions[0]?.cwd ?? '';
   const [collapsed, setCollapsed] = useWorkspaceCollapsed(ws.id);
   const isOpen = forceExpanded || !collapsed;
-  const hasActions =
-    (onCreateInWorkspace !== undefined && view === 'active') ||
-    onEditWorkspace !== undefined ||
-    (onCreateWorktree !== undefined && latestSessionCwd !== '');
+  const newChatAvailable = onCreateInWorkspace !== undefined && view === 'active';
+  const worktreeAvailable = onCreateWorktree !== undefined && latestSessionCwd !== '';
+  const hasMenu = newChatAvailable || worktreeAvailable || onEditWorkspace !== undefined;
 
   const coordinationLineage = useCoordinationLineage();
   const { dropActive: isDropTarget, dropProps } = useSessionDropTarget(
@@ -114,19 +170,16 @@ export function WorkspaceGroupSection({
           : '',
       )}
     >
-      <div className="group/ws-header relative flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 select-none transition-colors hover:bg-sidebar-accent/40">
-        <CollapsibleTrigger className="group/ws-trigger flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left transition-colors hover:text-foreground touch-or-compact:min-h-9">
+      <div className="group/ws-header relative flex h-6 items-center justify-between gap-1 rounded-md px-1 select-none transition-colors hover:bg-sidebar-accent/40 max-compact:px-2">
+        <CollapsibleTrigger
+          variant="row"
+          className="group/ws-trigger h-6 min-h-0 min-w-0 flex-1 gap-1 px-1 py-0 hover:bg-transparent touch-or-compact:h-11 touch-or-compact:min-h-11"
+        >
           <CaretRight
-            size={11}
-            className="shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90"
+            size={12}
+            className="shrink-0 text-muted-foreground/65 transition-transform duration-(--duration-fast) group-data-[state=open]/ws-trigger:rotate-90 max-compact:hidden"
             aria-hidden="true"
           />
-          {tone !== undefined ? (
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-(--workspace-tone-accent)"
-            />
-          ) : null}
           <DisplayTarget
             input={{
               id: `ws:${ws.id}`,
@@ -138,11 +191,14 @@ export function WorkspaceGroupSection({
             }}
             compact
             fallback={
-              <span className="min-w-0 flex-1 truncate text-ui-xs font-semibold text-foreground/80">
+              <span className="min-w-0 truncate text-ui-xs font-normal text-muted-foreground max-compact:font-semibold">
                 {ws.name}
               </span>
             }
           />
+          <span className="hidden min-w-0 flex-1 text-left text-ui-xs tabular-nums text-muted-foreground max-compact:block">
+            {`· ${group.totalCount}`}
+          </span>
         </CollapsibleTrigger>
 
         {isDropTarget ? (
@@ -150,76 +206,31 @@ export function WorkspaceGroupSection({
             Drop here
           </Badge>
         ) : (
-          <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-9">
-            <span
-              className={cn(
-                'pointer-events-none absolute right-0.5 text-ui-xs text-muted-foreground tabular-nums transition-opacity',
-                hasActions
-                  ? 'touch-or-compact:hidden group-hover/ws-header:opacity-0 group-focus-within/ws-header:opacity-0'
-                  : '',
-              )}
-            >
-              {group.totalCount}
-            </span>
-            {hasActions ? (
-              <div className="flex items-center gap-0.5 opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover/ws-header:opacity-100 group-focus-within/ws-header:opacity-100">
+          <div className="relative flex h-6 shrink-0 items-center justify-end touch-or-compact:h-11">
+            {hasMenu ? (
+              <div className="flex items-center gap-0.5">
                 {onCreateInWorkspace === undefined || view !== 'active' ? null : (
                   <IconButton
                     label={`New chat in ${ws.name}`}
-                    size="icon-sm"
+                    size="icon-xs"
+                    responsiveTouch
                     onClick={() => onCreateInWorkspace(latestSessionCwd, ws.id)}
-                    className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
+                    className="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
                   >
                     <Plus size={12} aria-hidden="true" />
                   </IconButton>
                 )}
 
-                {onEditWorkspace !== undefined ||
-                (onCreateWorktree !== undefined && latestSessionCwd !== '') ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Workspace menu for ${ws.name}`}
-                        className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
-                      >
-                        <DotsThree size={14} aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-52">
-                      <DropdownMenuLabel className="truncate text-ui-xs">{ws.name}</DropdownMenuLabel>
-
-                      {onCreateWorktree !== undefined && latestSessionCwd !== '' ? (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onSelect={() => onCreateWorktree(ws)}>
-                            <GitBranch
-                              size={13}
-                              className="shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>New branch worktree…</span>
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-
-                      {onEditWorkspace !== undefined ? (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onSelect={() => onEditWorkspace(ws)}>
-                            <PencilSimple
-                              size={13}
-                              className="shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>Edit workspace…</span>
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                {hasMenu ? (
+                  <WorkspaceMenu
+                    workspace={ws}
+                    newChatCwd={latestSessionCwd}
+                    onNewChat={
+                      newChatAvailable ? () => onCreateInWorkspace(latestSessionCwd, ws.id) : undefined
+                    }
+                    onCreateWorktree={onCreateWorktree}
+                    onEditWorkspace={onEditWorkspace}
+                  />
                 ) : null}
               </div>
             ) : null}
@@ -227,7 +238,7 @@ export function WorkspaceGroupSection({
         )}
       </div>
 
-      <CollapsibleContent className="mt-0.5 ml-3 border-l border-sidebar-border/60 pl-1.5">
+      <CollapsibleContent className="mt-3 max-compact:mt-2">
         {visibleSessions.length > 0 ? (
           (() => {
             const visibleIds = new Set(visibleSessions.map((s) => s.id));
@@ -285,27 +296,22 @@ export function WorkspaceGroupSection({
                   />
                   {children.length > 0 ? (
                     <li className="list-none">
-                      <Overridable
-                        id="sidebar.session-children"
-                        props={{ session, workspace: ws, children }}
-                        fallback={() => (
-                          <ul
-                            className={
-                              depth < 4
-                                ? 'mt-0.5 ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-1.5'
-                                : 'mt-0.5 space-y-0.5'
-                            }
-                          >
-                            {children.map((child) => renderNode(child, depth + 1))}
-                          </ul>
-                        )}
-                      />
+                      <SessionChildrenSurface
+                        session={session}
+                        workspace={ws}
+                        depth={depth}
+                        renderChild={renderNode}
+                      >
+                        {children}
+                      </SessionChildrenSurface>
                     </li>
                   ) : null}
                 </Fragment>
               );
             };
-            return <ul className="space-y-0.5">{topLevel.map((s) => renderNode(s, 0))}</ul>;
+            return (
+              <ul className="space-y-1 max-compact:space-y-0">{topLevel.map((s) => renderNode(s, 0))}</ul>
+            );
           })()
         ) : onCreateInWorkspace !== undefined && view === 'active' ? (
           <Button

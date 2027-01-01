@@ -37,6 +37,7 @@ import { DEFAULT_COORD_CHANNEL_SLUG } from './constants.ts';
 import { CoordMessageCard } from './message-card.tsx';
 import { COORD_UPDATE_MESSAGE_KINDS } from './registry-core.ts';
 import { isPendingMessage, pendingMessages, selectChannels } from './selectors.ts';
+import { AgentsTabEmptyState } from './tab-empty-state.tsx';
 
 type HistoryFilter = 'all' | 'questions' | 'escalations' | 'updates' | 'channels';
 
@@ -121,27 +122,43 @@ export function InboxView({
     }
   };
 
+  // With nothing sent yet there is no channel strip or history worth drawing.
+  if (messages.length === 0 && !channelComposerOpen) {
+    return (
+      <div data-ui="coordination-inbox" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <AgentsTabEmptyState
+          dataUi="coordination-inbox-empty"
+          icon={<Tray size={18} aria-hidden="true" />}
+          title="No questions waiting"
+          hint="Questions and approval requests from agents show up here."
+          action={
+            onSendChannel === undefined ? undefined : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                responsiveTouch
+                data-ui="coordination-channel-composer-toggle"
+                onClick={() => setChannelComposerOpen(true)}
+              >
+                <Plus size={12} aria-hidden="true" />
+                <span>New post</span>
+              </Button>
+            )
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div data-ui="coordination-inbox" className="min-h-0 flex-1 overflow-y-auto p-3">
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="m-0 text-ui-xs font-medium text-muted-foreground">Waiting for you</h3>
-          {pending.length > 0 ? (
-            <Badge variant="warning-subtle" size="sm">{`${pending.length} pending`}</Badge>
-          ) : null}
-        </div>
-        {pending.length > 0 ? (
-          <p className="m-0 text-ui-xs text-muted-foreground">
-            Replies unblock agents live and are visible to the agents.
-          </p>
-        ) : null}
         {pending.length === 0 ? (
-          <EmptyState
-            variant="list"
-            icon={<Tray size={18} aria-hidden="true" />}
-            title="No questions waiting"
-            hint="Agents can ask or escalate and they'll show up here."
-          />
+          <p className="m-0 flex items-center gap-1.5 px-1 type-caption text-muted-foreground">
+            <Tray size={14} aria-hidden="true" />
+            <span>No questions waiting</span>
+          </p>
         ) : (
           <div className="space-y-2">
             {pending.map((message) => (
@@ -179,7 +196,7 @@ export function InboxView({
                   variant="ghost"
                   data-ui="coordination-channel-composer-toggle"
                   aria-expanded={channelComposerOpen}
-                  className="h-6 px-1.5 text-ui-xs touch-or-compact:min-h-9"
+                  className="h-6 px-1.5 text-ui-xs touch-or-compact:min-h-11"
                   onClick={() => setChannelComposerOpen((prev) => !prev)}
                 >
                   <Plus size={11} aria-hidden="true" />
@@ -292,102 +309,104 @@ export function InboxView({
         </div>
       ) : null}
 
-      <Collapsible
-        open={historyOpen}
-        onOpenChange={(open) => {
-          setHistoryTouched(true);
-          setHistoryOpen(open);
-        }}
-        className="mt-4"
-      >
-        <CollapsibleTrigger
-          variant="subtle"
-          className="flex w-full items-center justify-between gap-2 rounded-md px-1 py-1 text-ui-xs touch-or-compact:min-h-11"
+      {messages.length > pending.length ? (
+        <Collapsible
+          open={historyOpen}
+          onOpenChange={(open) => {
+            setHistoryTouched(true);
+            setHistoryOpen(open);
+          }}
+          className="mt-4"
         >
-          <span className="flex items-center gap-1.5">
-            <CaretRight
-              size={10}
-              aria-hidden="true"
-              className={cn('transition-transform', historyOpen ? 'rotate-90' : '')}
-            />
-            <ChatCircleDots size={13} aria-hidden="true" />
-            <span>{`History (${resolvedHistory.length})`}</span>
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-2 space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <SearchInput
-              aria-label="Search messages"
-              value={query}
-              onValueChange={setQuery}
-              placeholder="Search messages…"
-              wrapperClassName="min-w-36 flex-1"
-              className="h-7 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
-            />
-            <Select
-              aria-label="Message filter"
-              value={filter}
-              onValueChange={(value) => {
-                setFilter(value as HistoryFilter);
-                if (value !== 'channels') setActiveChannelSlug(null);
-              }}
-              wrapperClassName="w-auto shrink-0"
-              className="h-7 min-h-7 w-auto pl-2 pr-1.5 text-ui-xs touch-or-compact:h-9"
-            >
-              <SelectItem value="all" label="All messages">
-                All messages
-              </SelectItem>
-              <SelectItem value="questions" label="Questions">
-                Questions
-              </SelectItem>
-              <SelectItem value="escalations" label="Escalations">
-                Escalations
-              </SelectItem>
-              <SelectItem value="updates" label="Updates">
-                Updates
-              </SelectItem>
-              <SelectItem value="channels" label="Channels">
-                Channels
-              </SelectItem>
-            </Select>
-          </div>
-          {resolvedHistory.length === 0 ? (
-            <EmptyState
-              variant="list"
-              title={messages.length === 0 ? 'No messages yet.' : 'No messages match this filter yet.'}
-              action={
-                filter !== 'all' || activeChannelSlug !== null || query.trim() !== '' ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="touch-or-compact:min-h-11"
-                    onClick={() => {
-                      setFilter('all');
-                      setActiveChannelSlug(null);
-                      setQuery('');
-                    }}
-                  >
-                    Reset filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <div className="space-y-1.5">
-              {resolvedHistory.map((message) => (
-                <CoordMessageCard
-                  key={message.id}
-                  message={message}
-                  byAddress={byAddress}
-                  onOpenAgent={onOpenAgent}
-                  onOpenChat={onOpenChat}
-                />
-              ))}
+          <CollapsibleTrigger
+            variant="subtle"
+            className="flex w-full items-center justify-between gap-2 rounded-md px-1 py-1 text-ui-xs touch-or-compact:min-h-11"
+          >
+            <span className="flex items-center gap-1.5">
+              <CaretRight
+                size={10}
+                aria-hidden="true"
+                className={cn('transition-transform', historyOpen ? 'rotate-90' : '')}
+              />
+              <ChatCircleDots size={13} aria-hidden="true" />
+              <span>{`History (${resolvedHistory.length})`}</span>
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-2 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <SearchInput
+                aria-label="Search messages"
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Search messages…"
+                wrapperClassName="min-w-36 flex-1"
+                className="h-7 text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl"
+              />
+              <Select
+                aria-label="Message filter"
+                value={filter}
+                onValueChange={(value) => {
+                  setFilter(value as HistoryFilter);
+                  if (value !== 'channels') setActiveChannelSlug(null);
+                }}
+                wrapperClassName="w-auto shrink-0"
+                className="h-7 min-h-7 w-auto pl-2 pr-1.5 text-ui-xs touch-or-compact:h-9"
+              >
+                <SelectItem value="all" label="All messages">
+                  All messages
+                </SelectItem>
+                <SelectItem value="questions" label="Questions">
+                  Questions
+                </SelectItem>
+                <SelectItem value="escalations" label="Escalations">
+                  Escalations
+                </SelectItem>
+                <SelectItem value="updates" label="Updates">
+                  Updates
+                </SelectItem>
+                <SelectItem value="channels" label="Channels">
+                  Channels
+                </SelectItem>
+              </Select>
             </div>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+            {resolvedHistory.length === 0 ? (
+              <EmptyState
+                variant="list"
+                title="No messages match this filter yet."
+                action={
+                  filter !== 'all' || activeChannelSlug !== null || query.trim() !== '' ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="touch-or-compact:min-h-11"
+                      onClick={() => {
+                        setFilter('all');
+                        setActiveChannelSlug(null);
+                        setQuery('');
+                      }}
+                    >
+                      Reset filters
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="space-y-1.5">
+                {resolvedHistory.map((message) => (
+                  <CoordMessageCard
+                    key={message.id}
+                    message={message}
+                    byAddress={byAddress}
+                    onOpenAgent={onOpenAgent}
+                    onOpenChat={onOpenChat}
+                  />
+                ))}
+              </div>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
     </div>
   );
 }

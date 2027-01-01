@@ -1,5 +1,6 @@
 /**
- * State tab: shared run key-value inspector and optimistic version-checked editor.
+ * State tab: shared run key-value inspector and an optimistic, version-checked
+ * editor. The editor opens inline under the list; deletes still confirm in a dialog.
  */
 
 import type { CoordParticipantDto, CoordStateEntryDto } from '@dirijen/web-sdk/client';
@@ -9,7 +10,6 @@ import {
   AlertDescription,
   Badge,
   Button,
-  CopyButton,
   Dialog,
   DialogBody,
   DialogDescription,
@@ -18,29 +18,19 @@ import {
   DialogTitle,
   EmptyState,
   IconButton,
-  Input,
-  Label,
-  ListFrame,
   SearchInput,
   Slot,
-  Textarea,
 } from '@dirijen/web-sdk/ui';
-import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
-import { cn } from '@dirijen/web-sdk/ui/utils';
-import {
-  ArrowsClockwise,
-  CaretRight,
-  Database,
-  PencilSimple,
-  Plus,
-  Trash,
-  WarningCircle,
-} from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { Database, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
+import { useEffect, useMemo, useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { buildParticipantIndex } from './activity-model.ts';
-import { selectParticipantByRef } from './selectors.ts';
+import { StateConflictNotice, StateEditor } from './roster/state-editor.tsx';
+import { isInternalStateKey, selectParticipantByRef } from './selectors.ts';
+import { AgentsTabEmptyState } from './tab-empty-state.tsx';
+
+const SHARED_STATE_HINT = 'Keys agents share during a run, such as tasks, claims and verdicts, show up here.';
 
 function formatEntryValue(value: unknown, pretty = false): string {
   if (typeof value === 'string') return value;
@@ -49,6 +39,16 @@ function formatEntryValue(value: unknown, pretty = false): string {
   } catch {
     return String(value);
   }
+}
+
+/** One-line card preview: strings as written, an object's summary field, else compact JSON. */
+function entryPreview(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const summary = (value as Record<string, unknown>)['summary'];
+    if (typeof summary === 'string' && summary.trim() !== '') return summary;
+  }
+  return formatEntryValue(value, false);
 }
 
 function parseInputValue(raw: string, asPlainString: boolean): unknown {
@@ -88,7 +88,6 @@ export function StateView({
   onOpenAgent,
 }: StateViewProps) {
   const [prefix, setPrefix] = useState('');
-  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [editOpen, setEditOpen] = useState(false);
   const [editMode, setEditMode] = useState<'create' | 'edit'>('create');
   const [editKey, setEditKey] = useState('');
@@ -101,13 +100,28 @@ export function StateView({
   const [deleteTarget, setDeleteTarget] = useState<CoordStateEntryDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [editorSession, setEditorSession] = useState(0);
 
   const participantIndex = useMemo(() => buildParticipantIndex(participants), [participants]);
+  const visibleEntries = useMemo(() => entries.filter((entry) => !isInternalStateKey(entry.key)), [entries]);
+
+  // Another agent saving the key we are editing makes our expected version stale.
+  const editedVersion =
+    editOpen && editMode === 'edit' ? visibleEntries.find((e) => e.key === editKey)?.version : undefined;
+  useEffect(() => {
+    if (
+      editedVersion !== undefined &&
+      editExpectedVersion !== undefined &&
+      editedVersion > editExpectedVersion
+    ) {
+      setConflictDetected(true);
+    }
+  }, [editedVersion, editExpectedVersion]);
 
   const filtered = useMemo(() => {
     const q = prefix.trim().toLowerCase();
-    if (q === '') return entries;
-    return entries.filter((entry) => {
+    if (q === '') return visibleEntries;
+    return visibleEntries.filter((entry) => {
       const updater = selectParticipantByRef(participantIndex, entry.updatedBy);
       const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
       return (
@@ -116,18 +130,10 @@ export function StateView({
         entry.updatedBy.toLowerCase().includes(q)
       );
     });
-  }, [entries, participantIndex, prefix]);
-
-  const toggleExpanded = (key: string): void => {
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  }, [visibleEntries, participantIndex, prefix]);
 
   const openCreate = (): void => {
+    setEditorSession((n) => n + 1);
     setEditMode('create');
     setEditKey('');
     setEditRawValue('{\n  "status": "ready"\n}');
@@ -139,6 +145,7 @@ export function StateView({
   };
 
   const openEdit = (entry: CoordStateEntryDto): void => {
+    setEditorSession((n) => n + 1);
     setEditMode('edit');
     setEditKey(entry.key);
     const isString = typeof entry.value === 'string';
@@ -148,6 +155,11 @@ export function StateView({
     setFormError(null);
     setConflictDetected(false);
     setEditOpen(true);
+  };
+
+  const closeEditor = (): void => {
+    if (saving) return;
+    setEditOpen(false);
   };
 
   const submitSave = async (): Promise<void> => {
@@ -206,277 +218,116 @@ export function StateView({
 
   if (rootId === null) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col" data-ui="coordination-state-empty">
-        <EmptyState
-          icon={<Database size={22} aria-hidden="true" />}
-          title="No shared state yet"
-          hint="Agents can store shared keys here to coordinate tasks, claims, and verdicts."
-        />
-      </div>
+      <AgentsTabEmptyState
+        dataUi="coordination-state-empty"
+        icon={<Database size={18} aria-hidden="true" />}
+        title="No coordination run yet"
+        hint={SHARED_STATE_HINT}
+      />
     );
   }
 
+  // Before the first key there is nothing to head or filter.
+  const blank = visibleEntries.length === 0 && !editOpen;
+  const headerSlot = <Slot id="agents.state.header.actions" context={{ rootId, entries }} />;
+  const addKeyButton = (
+    <Button type="button" size="xs" variant="outline" responsiveTouch onClick={openCreate}>
+      <Plus size={12} aria-hidden="true" />
+      <span>Add key</span>
+    </Button>
+  );
+
   return (
     <div data-ui="coordination-state-view" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
-        <SearchInput
-          aria-label="Filter state keys"
-          value={prefix}
-          onValueChange={setPrefix}
-          placeholder="Filter prefix or agent…"
-          wrapperClassName="min-w-32 flex-1"
-          className="h-7 text-ui-xs"
-        />
-        <Slot id="agents.state.header.actions" context={{ rootId, entries }} />
-        <Button type="button" size="xs" variant="outline" onClick={openCreate}>
-          <Plus size={12} aria-hidden="true" />
-          <span>Add key</span>
-        </Button>
-      </div>
+      {blank ? null : (
+        <div className="flex items-start justify-between gap-2 px-3 pt-4 pb-2">
+          <div className="min-w-0">
+            <h2 className="m-0 text-ui-xs font-semibold text-foreground">Shared state</h2>
+            <p className="m-0 type-dense-table text-muted-foreground">Run key-value, versioned</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {headerSlot}
+            {addKeyButton}
+          </div>
+        </div>
+      )}
+      {visibleEntries.length > 4 ? (
+        <div className="px-3 pb-2">
+          <SearchInput
+            aria-label="Filter state keys"
+            value={prefix}
+            onValueChange={setPrefix}
+            placeholder="Filter prefix or agent…"
+            wrapperClassName="w-full"
+            className="h-7 text-ui-xs"
+          />
+        </div>
+      ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {filtered.length === 0 ? (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
+        {blank ? (
+          <AgentsTabEmptyState
+            dataUi="coordination-state-blank"
+            icon={<Database size={18} aria-hidden="true" />}
+            title="No shared state yet"
+            hint={SHARED_STATE_HINT}
+            action={
+              <div className="flex items-center justify-center gap-1.5">
+                {headerSlot}
+                {addKeyButton}
+              </div>
+            }
+          />
+        ) : filtered.length === 0 && visibleEntries.length > 0 ? (
           <EmptyState
             variant="list"
-            icon={<Database size={18} aria-hidden="true" />}
-            title={entries.length === 0 ? 'No shared state yet' : 'No entries match this filter'}
-            hint="Agents can store shared keys here to coordinate tasks, claims, and verdicts."
+            title="No entries match your filter."
             action={
-              entries.length === 0 ? (
-                <Button type="button" size="xs" variant="outline" onClick={openCreate}>
-                  Create first key
-                </Button>
-              ) : (
-                <Button type="button" size="xs" variant="outline" onClick={() => setPrefix('')}>
-                  Reset filter
-                </Button>
-              )
+              <Button type="button" size="xs" variant="outline" responsiveTouch onClick={() => setPrefix('')}>
+                Clear filter
+              </Button>
             }
           />
         ) : (
-          <ListFrame>
-            {filtered.map((entry) => {
-              const updater = selectParticipantByRef(participantIndex, entry.updatedBy);
-              const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
-              const expanded = expandedKeys.has(entry.key);
-              const prettyValue = formatEntryValue(entry.value, true);
-              return (
-                <div
-                  key={entry.key}
-                  data-ui="coordination-state-entry"
-                  data-state-key={entry.key}
-                  className="px-3 py-2 text-ui-xs"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        aria-expanded={expanded}
-                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.key}`}
-                        onClick={() => toggleExpanded(entry.key)}
-                        className="h-6 min-h-6 min-w-0 gap-1 truncate px-1 py-0.5 text-left type-identifier text-foreground hover:bg-muted/40 touch-or-compact:min-h-9"
-                        title={entry.key}
-                      >
-                        <CaretRight
-                          size={10}
-                          aria-hidden="true"
-                          className={cn(
-                            'shrink-0 text-muted-foreground transition-transform',
-                            expanded ? 'rotate-90' : '',
-                          )}
-                        />
-                        <span className="truncate">{entry.key}</span>
-                      </Button>
-                      <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs tabular-nums" mono>
-                        {`v${entry.version}`}
-                      </Badge>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <CopyButton
-                        text={prettyValue}
-                        label={`Copy ${entry.key}`}
-                        idleText=""
-                        copiedText=""
-                        iconSize={11}
-                        className="h-6 min-h-0 px-1 touch-or-compact:min-h-9"
-                      />
-                      <IconButton
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        label={`Edit ${entry.key}`}
-                        onClick={() => openEdit(entry)}
-                        className="size-6 text-muted-foreground hover:text-foreground touch-or-compact:size-9"
-                      >
-                        <PencilSimple size={12} aria-hidden="true" />
-                      </IconButton>
-                      <IconButton
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        label={`Delete ${entry.key}`}
-                        onClick={() => {
-                          setDeleteError(null);
-                          setDeleteTarget(entry);
-                        }}
-                        className="size-6 text-muted-foreground hover:text-destructive touch-or-compact:size-9"
-                      >
-                        <Trash size={12} aria-hidden="true" />
-                      </IconButton>
-                    </div>
-                  </div>
-                  <div className="mt-1 flex min-w-0 items-center gap-1.5 pl-4 text-ui-xs text-muted-foreground">
-                    {expanded ? null : (
-                      <>
-                        <DisplayTarget
-                          input={{
-                            id: `coord-state:${entry.rootId}:${entry.key}`,
-                            domain: 'coordination.state',
-                            kind: 'state-entry',
-                            surface: 'inspector',
-                            payload: entry,
-                            context: { compact: true },
-                          }}
-                          fallback={
-                            <span className="min-w-0 truncate type-identifier">
-                              {formatEntryValue(entry.value, false)}
-                            </span>
-                          }
-                        />
-                        <span className="shrink-0" aria-hidden="true">
-                          ·
-                        </span>
-                      </>
-                    )}
-                    <span className="shrink-0">updated by</span>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={updater === undefined || onOpenAgent === undefined}
-                      onClick={() => {
-                        if (updater !== undefined) onOpenAgent?.(updater);
-                      }}
-                      className="h-5 min-h-0 min-w-0 truncate px-1 py-0 text-ui-xs text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
-                      title={entry.updatedBy}
-                    >
-                      {updaterLabel}
-                    </Button>
-                    <span className="shrink-0" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="shrink-0 tabular-nums" title={new Date(entry.updatedAt).toISOString()}>
-                      {formatRelativeTime(entry.updatedAt)}
-                    </span>
-                  </div>
-                  {expanded ? (
-                    <pre className="m-0 mt-1.5 max-h-48 overflow-auto rounded-md bg-background/70 p-2 type-code text-foreground">
-                      {prettyValue}
-                    </pre>
-                  ) : null}
-                </div>
-              );
-            })}
-          </ListFrame>
+          <div className="flex flex-col gap-2">
+            {filtered.map((entry) => (
+              <StateEntryCard
+                key={entry.key}
+                entry={entry}
+                participantIndex={participantIndex}
+                onEdit={() => openEdit(entry)}
+                onDelete={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(entry);
+                }}
+                onOpenAgent={onOpenAgent}
+              />
+            ))}
+          </div>
         )}
-      </div>
 
-      <Dialog
-        open={editOpen}
-        onOpenChange={(open) => {
-          if (!open && !saving) setEditOpen(false);
-        }}
-      >
         {editOpen ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>{editMode === 'create' ? 'Write state entry' : `Update ${editKey}`}</DialogTitle>
-              <DialogDescription>
-                Shared key-value state for this run. Updates check the current version to prevent overwriting
-                newer edits.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody className="space-y-3">
-              <div className="space-y-1">
-                <Label htmlFor="state-key-input" className="text-ui-xs text-muted-foreground">
-                  Key
-                </Label>
-                <Input
-                  id="state-key-input"
-                  value={editKey}
-                  disabled={editMode === 'edit' || saving}
-                  onChange={(event) => setEditKey(event.target.value)}
-                  placeholder="plan.phase"
-                  className="h-8 type-identifier"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="state-value-input" className="text-ui-xs text-muted-foreground">
-                    Value
-                  </Label>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setAsPlainString((prev) => !prev)}
-                    className="h-auto px-1 py-0 text-ui-xs text-muted-foreground underline hover:text-foreground"
-                  >
-                    {asPlainString ? 'Switch to JSON mode' : 'Treat input as plain string'}
-                  </Button>
-                </div>
-                <Textarea
-                  id="state-value-input"
-                  value={editRawValue}
-                  disabled={saving}
-                  onChange={(event) => setEditRawValue(event.target.value)}
-                  className="min-h-28 type-identifier"
-                />
-              </div>
-              {editExpectedVersion !== undefined ? (
-                <p className="m-0 text-ui-xs text-muted-foreground">
-                  {`Updating from version ${editExpectedVersion}. If another agent saves first, you'll be asked to reload.`}
-                </p>
-              ) : null}
-              {formError !== null ? (
-                <Alert variant="destructive">
-                  <WarningCircle size={13} aria-hidden="true" />
-                  <AlertDescription className="flex flex-wrap items-center gap-2 text-ui-xs">
-                    <span className="min-w-0 flex-1">{formError}</span>
-                    {conflictDetected ? (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => void reloadLatestForEdit()}
-                      >
-                        <ArrowsClockwise size={11} aria-hidden="true" />
-                        <span>Reload latest</span>
-                      </Button>
-                    ) : null}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => setEditOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="button" size="xs" loading={saving} onClick={() => void submitSave()}>
-                Save entry
-              </Button>
-            </DialogFooter>
-          </>
+          <div className="mt-3 flex flex-col gap-2">
+            {conflictDetected ? (
+              <StateConflictNotice saving={saving} onReload={() => void reloadLatestForEdit()} />
+            ) : null}
+            <StateEditor
+              key={editorSession}
+              mode={editMode}
+              keyName={editKey}
+              rawValue={editRawValue}
+              asPlainString={asPlainString}
+              saving={saving}
+              formError={formError}
+              onKeyChange={setEditKey}
+              onRawValueChange={setEditRawValue}
+              onTogglePlainString={() => setAsPlainString((prev) => !prev)}
+              onSave={() => void submitSave()}
+              onCancel={closeEditor}
+            />
+          </div>
         ) : null}
-      </Dialog>
+      </div>
 
       <Dialog
         open={deleteTarget !== null}
@@ -522,6 +373,105 @@ export function StateView({
           </>
         ) : null}
       </Dialog>
+    </div>
+  );
+}
+
+function StateEntryCard({
+  entry,
+  participantIndex,
+  onEdit,
+  onDelete,
+  onOpenAgent,
+}: {
+  readonly entry: CoordStateEntryDto;
+  readonly participantIndex: ReturnType<typeof buildParticipantIndex>;
+  readonly onEdit: () => void;
+  readonly onDelete: () => void;
+  readonly onOpenAgent?: ((participant: CoordParticipantDto) => void) | undefined;
+}) {
+  const updater = selectParticipantByRef(participantIndex, entry.updatedBy);
+  const updaterLabel = updater?.name?.trim() || updater?.role || entry.updatedBy;
+
+  return (
+    <div
+      data-ui="coordination-state-entry"
+      data-state-key={entry.key}
+      className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2 text-ui-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 truncate type-identifier font-semibold text-foreground" title={entry.key}>
+            {entry.key}
+          </span>
+          <Badge variant="secondary" size="sm" className="shrink-0 tabular-nums" mono>
+            {`v${entry.version}`}
+          </Badge>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton
+            type="button"
+            size="icon-xs"
+            variant="outline"
+            label={`Edit ${entry.key}`}
+            onClick={onEdit}
+            className="rounded-lg text-muted-foreground hover:text-foreground touch-or-compact:size-9"
+          >
+            <PencilSimple size={12} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            type="button"
+            size="icon-xs"
+            variant="outline"
+            label={`Delete ${entry.key}`}
+            onClick={onDelete}
+            className="rounded-lg text-muted-foreground hover:text-destructive touch-or-compact:size-9"
+          >
+            <Trash size={12} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+
+      <div className="min-w-0 text-ui-xs text-foreground">
+        <DisplayTarget
+          input={{
+            id: `coord-state:${entry.rootId}:${entry.key}`,
+            domain: 'coordination.state',
+            kind: 'state-entry',
+            surface: 'inspector',
+            payload: entry,
+            context: { compact: true },
+          }}
+          fallback={
+            <span className="line-clamp-2 break-words text-ui-xs text-foreground">
+              {entryPreview(entry.value)}
+            </span>
+          }
+        />
+      </div>
+
+      <div className="flex min-w-0 items-center gap-1 whitespace-nowrap type-dense-table text-muted-foreground">
+        <span className="shrink-0">Updated by</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={updater === undefined || onOpenAgent === undefined}
+          onClick={() => {
+            if (updater !== undefined) onOpenAgent?.(updater);
+          }}
+          className="h-5 min-h-0 min-w-0 truncate px-1 py-0 type-dense-table text-muted-foreground hover:text-foreground disabled:opacity-100 touch-or-compact:min-h-9"
+          title={entry.updatedBy}
+        >
+          {updaterLabel}
+        </Button>
+        <span className="shrink-0" aria-hidden="true">
+          ·
+        </span>
+        <span className="shrink-0 tabular-nums" title={new Date(entry.updatedAt).toISOString()}>
+          {`expectedVersion ${entry.version}`}
+        </span>
+      </div>
     </div>
   );
 }

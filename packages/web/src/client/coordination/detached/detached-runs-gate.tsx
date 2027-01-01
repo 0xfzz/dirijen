@@ -12,8 +12,10 @@ export function DetachedRunsGate({ sessionId, onAdopted }: { sessionId: string; 
     <DetachedRunsNotice
       runs={detached.runs}
       busyRootId={detached.busyRootId}
+      busyAction={detached.busyAction}
       error={detached.error}
       onAdopt={detached.adopt}
+      onClose={detached.close}
     />
   );
 }

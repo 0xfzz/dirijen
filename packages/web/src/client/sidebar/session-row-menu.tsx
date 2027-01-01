@@ -17,6 +17,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  defineSurface,
 } from '@dirijen/web-sdk/ui';
 import {
   At,
@@ -112,7 +113,9 @@ function AddToPaneItems({
   );
 }
 
-export function SessionRowMenu({
+export const SessionRowMenu = defineSurface('sidebar.sessionMenu', SessionRowMenuView);
+
+function SessionRowMenuView({
   session,
   compact,
   title,
@@ -150,7 +153,7 @@ export function SessionRowMenu({
           variant="ghost"
           size="icon-sm"
           aria-label={`Actions for ${title}`}
-          className="size-6 text-muted-foreground touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
+          className="size-6 text-muted-foreground touch-or-compact:size-11 hover:bg-sidebar-accent hover:text-foreground"
         >
           <DotsThreeVertical size={14} aria-hidden="true" />
         </Button>
@@ -173,7 +176,7 @@ export function SessionRowMenu({
           }}
         >
           <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span>Mention in active session</span>
+          <span>Recall in active session</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           data-ui="session-delegate-to-active"

@@ -43,6 +43,21 @@ export function isPendingMessage(message: CoordMessageDto): boolean {
   );
 }
 
+/** Agents shown in the roster: every run participant except the viewer's own root session. */
+/** Keys the server writes for its own bookkeeping; they are not shared state for people to read. */
+const INTERNAL_STATE_KEY_PREFIXES = ['recipe:'] as const;
+
+export function isInternalStateKey(key: string): boolean {
+  return INTERNAL_STATE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+export function selectRoster(
+  participants: readonly CoordParticipantDto[],
+  selfId: string | undefined,
+): readonly CoordParticipantDto[] {
+  return participants.filter((participant) => participant.id !== selfId);
+}
+
 export function pendingMessages(messages: readonly CoordMessageDto[]): readonly CoordMessageDto[] {
   return messages.filter(isPendingMessage).sort((a, b) => a.createdAt - b.createdAt);
 }

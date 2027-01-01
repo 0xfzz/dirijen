@@ -10,6 +10,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   Input,
   Label,
   SegmentedControl,
@@ -26,7 +27,9 @@ export interface AgentsCancelAllDialogProps {
   readonly onConfirm: () => Promise<void>;
 }
 
-export function AgentsCancelAllDialog({
+export const AgentsCancelAllDialog = defineSurface('dialog.cancelAgents', AgentsCancelAllDialogView);
+
+function AgentsCancelAllDialogView({
   open,
   onOpenChange,
   activeDescendants,
@@ -123,7 +126,9 @@ export interface AgentsCloseRunDialogProps {
   readonly onConfirm: () => Promise<void>;
 }
 
-export function AgentsCloseRunDialog({
+export const AgentsCloseRunDialog = defineSurface('dialog.closeRun', AgentsCloseRunDialogView);
+
+function AgentsCloseRunDialogView({
   open,
   onOpenChange,
   state,

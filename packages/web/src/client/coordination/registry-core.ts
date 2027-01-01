@@ -157,8 +157,8 @@ export type CoordinationEventCategory =
   | 'recipes';
 
 import { COORDINATOR_SEAT_FORMATTERS } from './detached/seat-formatters.ts';
-import { numberField, textField, titleCaseRecipe } from './lifecycle/recipe-event-labels.ts';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';
+import { numberField, textField, titleCaseRecipe } from './recipe-event-labels.ts';
 
 export const COORD_JOURNAL_FORMATTERS = [
   {

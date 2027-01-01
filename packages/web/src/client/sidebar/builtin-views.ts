@@ -6,7 +6,7 @@ import type { SessionsSidebarModel } from './use-sessions-sidebar.ts';
 export interface SidebarTabSpec {
   readonly id: string;
   readonly dataUi: string;
-  readonly label: (counts: { readonly workspaces: number; readonly panes: number }) => string;
+  readonly label: (counts: SidebarViewCounts) => string;
 }
 
 /** Declarative sidebar navigation tabs registry (also self-hosted on `sidebarViewExtensionPoint`). */
@@ -14,7 +14,7 @@ export const SIDEBAR_TABS: readonly SidebarTabSpec[] = [
   {
     id: 'workspaces',
     dataUi: 'sidebar-view-workspaces',
-    label: ({ workspaces }) => `Workspaces (${workspaces})`,
+    label: ({ sessions }) => `Chats (${sessions})`,
   },
   {
     id: 'panes',

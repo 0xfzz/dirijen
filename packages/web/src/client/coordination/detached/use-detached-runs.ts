@@ -3,6 +3,7 @@
  * session, plus the person-only action that adopts one into the current chat.
  */
 
+import { folderName } from '@dirijen/web-sdk/ui/format';
 import { useCallback, useEffect, useState } from 'react';
 import { useOptionalApp } from '../../hooks/app-context.tsx';
 import type { DetachedRun } from './detached-runs-notice.tsx';
@@ -10,14 +11,17 @@ import type { DetachedRun } from './detached-runs-notice.tsx';
 export interface DetachedRunsHook {
   readonly runs: readonly DetachedRun[];
   readonly busyRootId: string | null;
+  readonly busyAction: 'adopt' | 'close' | null;
   readonly error: string | null;
   readonly adopt: (rootId: string) => void;
+  readonly close: (rootId: string) => void;
 }
 
 export function useDetachedRuns(sessionId: string, onAdopted: () => void): DetachedRunsHook {
   const app = useOptionalApp();
   const [runs, setRuns] = useState<readonly DetachedRun[]>([]);
   const [busyRootId, setBusyRootId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'adopt' | 'close' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -37,8 +41,15 @@ export function useDetachedRuns(sessionId: string, onAdopted: () => void): Detac
         const children = await app.client.coordinationParticipants({ rootId: run.id });
         found.push({
           rootId: run.id,
-          title: run.title ?? coordinator.name ?? 'A coordination run',
+          title: run.title ?? `Coordination run in ${folderName(run.cwd)}`,
           runningChildren: children.participants.filter((child) => child.state === 'running').length,
+          cwd: run.cwd,
+          participants: [
+            ...new Set(
+              children.participants.map((child) => child.name?.trim() || child.role.trim() || child.id),
+            ),
+          ].slice(0, 4),
+          updatedAt: run.updatedAt,
         });
       }
       setRuns(found);
@@ -57,6 +68,7 @@ export function useDetachedRuns(sessionId: string, onAdopted: () => void): Detac
     (rootId: string): void => {
       if (app === null) return;
       setBusyRootId(rootId);
+      setBusyAction('adopt');
       setError(null);
       app.client
         .adoptCoordinationRun(rootId, { sessionId })
@@ -67,10 +79,38 @@ export function useDetachedRuns(sessionId: string, onAdopted: () => void): Detac
         .catch((cause: unknown) => {
           setError(cause instanceof Error ? cause.message : 'Could not adopt this run.');
         })
-        .finally(() => setBusyRootId(null));
+        .finally(() => {
+          setBusyRootId(null);
+          setBusyAction(null);
+        });
     },
     [app, load, onAdopted, sessionId],
   );
 
-  return { runs, busyRootId, error, adopt };
+  const close = useCallback(
+    (rootId: string): void => {
+      if (app === null) return;
+      setBusyRootId(rootId);
+      setBusyAction('close');
+      setError(null);
+      app.client
+        .closeCoordinationRun(rootId, {
+          state: 'cancelled',
+          cancelActive: true,
+          reason: 'Ended from Agents inspector',
+        })
+        .then(() => load())
+        .then(() => onAdopted())
+        .catch((cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : 'Could not end this run.');
+        })
+        .finally(() => {
+          setBusyRootId(null);
+          setBusyAction(null);
+        });
+    },
+    [app, load, onAdopted],
+  );
+
+  return { runs, busyRootId, busyAction, error, adopt, close };
 }

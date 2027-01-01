@@ -2,17 +2,17 @@ import { renderWithPluginSdk } from '@dirijen/web-sdk/client/plugins/react';
 import {
   Alert,
   AlertDescription,
+  defineSurface,
   Kbd,
   PluginErrorBoundary,
   ScrollArea,
   SearchInput,
+  SegmentedControl,
   Slot,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '@dirijen/web-sdk/ui';
-import { modKeyLabel } from '../lib/platform.ts';
+import type { ReactNode } from 'react';
+import { formatChordForPlatform } from '../lib/keyboard-chord.ts';
+import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import type { SidebarViewHostRenderContext } from './builtin-views.ts';
 import { useSidebarRowFocus } from './sidebar-row-focus.tsx';
 import { renderSidebarViewToolbar } from './sidebar-view-contract.ts';
@@ -20,21 +20,29 @@ import type { useSessionsSidebarModel } from './use-sessions-sidebar.ts';
 
 export type SidebarModel = ReturnType<typeof useSessionsSidebarModel>;
 
-export function SidebarViewBody({ model }: { readonly model: SidebarModel }) {
+export const SidebarViewBody = defineSurface('sidebar.viewBody', SidebarViewBodyView);
+
+/**
+ * Sidebar body: one scroller holding the lead section (waiting agents), the view
+ * switcher, search and the active view, so short screens keep the list reachable.
+ * The active registered view owns its toolbar and list inside one error boundary.
+ */
+function SidebarViewBodyView({ model, lead }: { readonly model: SidebarModel; readonly lead?: ReactNode }) {
   const {
     filter,
     setFilter,
     filterRef,
     sidebarViews,
-    activeNavView,
-    setNavView,
-    setView,
     sessions,
     workspaces,
     panes,
     loading,
     error,
+    activeNavView,
+    setNavView,
   } = model;
+
+  const rowFocus = useSidebarRowFocus();
 
   const renderContext: SidebarViewHostRenderContext = {
     filter,
@@ -47,74 +55,78 @@ export function SidebarViewBody({ model }: { readonly model: SidebarModel }) {
     },
     model,
   };
-  const activeContribution = sidebarViews.find((entry) => entry.id === activeNavView);
-  const toolbar =
-    activeContribution === undefined
-      ? null
-      : renderSidebarViewToolbar(activeContribution.spec, renderContext);
-  const rowFocus = useSidebarRowFocus();
+  const activeView = sidebarViews.find((entry) => entry.id === activeNavView);
 
   return (
-    <Tabs
-      value={activeNavView}
-      onValueChange={(next) => {
-        const matched = sidebarViews.find((tab) => tab.id === next);
-        if (matched === undefined) return;
-        setNavView(matched.id);
-        setView('active');
-      }}
-      className="min-h-0 flex-1 flex-col gap-0 touch-or-compact:gap-0"
-    >
-      <div className="shrink-0 space-y-2 px-2.5 py-2">
+    <ScrollArea className="min-h-0 flex-1">
+      {lead}
+      <div className="space-y-2 px-3 pt-1 pb-2">
         <Slot id="sidebar.header" className="flex flex-wrap items-center gap-1" />
-        <TabsList aria-label="Sidebar sections" data-ui="sidebar-view-tabs" className="w-full">
-          {sidebarViews.map((tab) => (
-            <TabsTrigger
-              key={tab.id}
-              value={tab.id}
-              data-ui={tab.spec.dataUi ?? `sidebar-view-${tab.id}`}
-              className="flex-1"
-            >
-              {tab.spec.label(renderContext.counts)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <SearchInput
-          ref={filterRef}
-          value={filter}
-          onValueChange={setFilter}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            if (rowFocus.focusEdge(event.key === 'ArrowDown' ? 'first' : 'last')) {
-              event.preventDefault();
-            }
-          }}
-          placeholder="Search chats…"
-          aria-label="Filter conversations"
-          clearLabel="Clear filter"
-          trailingHint={<Kbd className="hidden wide:inline-flex">{`${modKeyLabel()}K`}</Kbd>}
-          className="bg-background/60 compact:text-ui-md"
+        <SegmentedControl
+          aria-label="Sidebar views"
+          fullWidth
+          value={activeNavView}
+          onValueChange={setNavView}
+          options={sidebarViews.map((entry) => ({
+            value: entry.id,
+            label: entry.spec.label(renderContext.counts),
+          }))}
+          className="touch-or-compact:[&_button]:h-9 touch-or-compact:[&_button]:min-h-9"
         />
-        {toolbar}
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput
+            ref={filterRef}
+            value={filter}
+            onValueChange={setFilter}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+              if (rowFocus.focusEdge(event.key === 'ArrowDown' ? 'first' : 'last')) {
+                event.preventDefault();
+              }
+            }}
+            placeholder="Search chats…"
+            aria-label="Filter conversations"
+            clearLabel="Clear filter"
+            trailingHint={
+              <Kbd className="hidden @[272px]/sidebar:[@media(hover:hover)]:inline-flex">
+                {formatChordForPlatform('mod+shift+f', IS_APPLE_PLATFORM, modKeyLabel())}
+              </Kbd>
+            }
+            surface="control"
+            size="sm"
+            wrapperClassName="min-w-0 flex-1"
+          />
+          {activeView === undefined ? null : (
+            <PluginErrorBoundary
+              key={`${activeView.pluginId}:${activeView.id}:toolbar`}
+              pluginId={activeView.pluginId}
+              resetKey={`${activeView.pluginId}:${activeView.id}`}
+            >
+              {renderSidebarViewToolbar(activeView.spec, renderContext)}
+            </PluginErrorBoundary>
+          )}
+        </div>
       </div>
 
       {error === null ? null : (
-        <div className="px-2.5 pb-2">
+        <div className="px-3 pb-2">
           <Alert variant="destructive" className="px-3 py-2">
             <AlertDescription className="text-ui-xs">{error}</AlertDescription>
           </Alert>
         </div>
       )}
 
-      <ScrollArea className="min-h-0 flex-1">
-        {sidebarViews.map((entry) => (
-          <TabsContent key={entry.id} value={entry.id}>
-            <PluginErrorBoundary pluginId={entry.pluginId} resetKey={`${entry.pluginId}:${entry.id}`}>
-              {renderWithPluginSdk(entry.sdk, entry.spec.render(renderContext))}
-            </PluginErrorBoundary>
-          </TabsContent>
-        ))}
-      </ScrollArea>
-    </Tabs>
+      <div className="px-3 pt-2 pb-3">
+        {activeView === undefined ? null : (
+          <PluginErrorBoundary
+            key={`${activeView.pluginId}:${activeView.id}`}
+            pluginId={activeView.pluginId}
+            resetKey={`${activeView.pluginId}:${activeView.id}`}
+          >
+            {renderWithPluginSdk(activeView.sdk, activeView.spec.render(renderContext))}
+          </PluginErrorBoundary>
+        )}
+      </div>
+    </ScrollArea>
   );
 }

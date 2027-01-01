@@ -1,5 +1,5 @@
 import type { Workspace } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Button, Field, Input, useToast } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button, defineSurface, Field, Input, useToast } from '@dirijen/web-sdk/ui';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceApi } from '../hooks/app-context.tsx';
@@ -18,11 +18,13 @@ export interface WorkspaceDialogProps {
   onDeleted?: ((workspaceId: string) => void) | undefined;
 }
 
+export const WorkspaceDialog = defineSurface('dialog.workspace', WorkspaceDialogView);
+
 /**
  * Create, rename, or cascade-delete a workspace container. Workspaces group
  * conversations logically without tying the workspace itself to a folder path.
  */
-export function WorkspaceDialog({
+function WorkspaceDialogView({
   open,
   onOpenChange,
   workspace,
@@ -89,8 +91,7 @@ export function WorkspaceDialog({
 
   return (
     <FormDialog
-      overridableId="dialog.workspace"
-      overridableProps={{ open, onOpenChange, workspace, sessionCount, onSaved, onDeleted }}
+      dialogSize="card"
       open={open}
       onOpenChange={onOpenChange}
       ariaLabel={isEditing ? 'Edit workspace' : 'New workspace'}
@@ -100,7 +101,7 @@ export function WorkspaceDialog({
       refusal={form.refusal}
       pending={form.pending}
       onSubmit={handleSubmit}
-      contentClassName="space-y-4 pt-1"
+      contentClassName="space-y-4"
       footerClassName={isEditing ? 'compact:justify-between' : undefined}
       footerStart={
         isEditing ? (
@@ -108,6 +109,8 @@ export function WorkspaceDialog({
             <Button
               type="button"
               variant={confirmDelete ? 'destructive' : 'ghost'}
+              size="sm"
+              responsiveTouch
               onClick={remove}
               disabled={form.pending}
               className={

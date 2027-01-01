@@ -26,6 +26,10 @@ export interface SidebarActions {
   readonly onArchiveSession?: ((session: Session) => void) | undefined;
   readonly onDeleteSession?: ((session: Session) => void) | undefined;
   readonly onMoveSessionToWorkspace?: ((sessionId: string, targetWorkspaceId: string) => void) | undefined;
+  /** Desktop only: collapse the docked sidebar from its own header. */
+  readonly onCollapseSidebar?: (() => void) | undefined;
+  /** Opens the command palette from touch-friendly drawer chrome. */
+  readonly onOpenPalette?: (() => void) | undefined;
   /** Compact only: close the drawer after a selection or from header. */
   readonly onNavigated?: (() => void) | undefined;
 }

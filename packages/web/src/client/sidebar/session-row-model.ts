@@ -53,12 +53,25 @@ export function buildSessionRowViewModel(input: SessionRowViewInput): SessionRow
   };
 }
 
+/** The words a row shows for its pending delegations, in either direction. */
+export function delegationRowLabels(
+  sent: number,
+  fromTitle: string | null,
+): { readonly sent: string | null; readonly from: string | null } {
+  return {
+    sent: sent > 0 ? `${sent} delegated` : null,
+    from: fromTitle === null ? null : `from ${fromTitle}`,
+  };
+}
+
 export function sessionDragPayload(session: Session, workspace: Workspace): DraggedSessionPayload {
   const knownTitle = sessionKnownTitle(session);
   return {
     sessionId: session.id,
     sourceWorkspaceId: workspace.id,
     adapterId: session.adapterId,
+    cwd: session.cwd,
+    ...(session.archived === true ? { archived: true } : {}),
     ...(knownTitle !== undefined ? { title: knownTitle } : {}),
   };
 }

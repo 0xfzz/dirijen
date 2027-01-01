@@ -1,4 +1,4 @@
-import { MAX_WORKSPACE_PANE_SESSIONS, type Pane } from '@dirijen/web-sdk';
+import type { Pane } from '@dirijen/web-sdk';
 import {
   Alert,
   AlertDescription,
@@ -11,14 +11,14 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Overridable,
+  defineSurface,
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, Columns, DotsThree, PencilSimple, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { PaneTemplatePreview } from '../thread/pane-template-preview.tsx';
-import { defaultTemplateForCount, getPaneTemplateSlotCount } from '../thread/panes.ts';
+import { defaultTemplateForCount } from '../thread/panes.ts';
 import { SessionRowItem } from './session-row.tsx';
 import { useSessionDropTarget } from './use-session-drop.ts';
 import type { TopLevelPaneEntry } from './workspace-grouping.ts';
@@ -67,11 +67,10 @@ function PaneCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const template = pane.settings?.template ?? defaultTemplateForCount(Math.max(2, pane.sessionIds.length));
-  const slotCount = getPaneTemplateSlotCount(template, MAX_WORKSPACE_PANE_SESSIONS);
 
   return (
     <Collapsible
-      defaultOpen={true}
+      defaultOpen={false}
       data-ui="pane-tree"
       data-pane-id={pane.id}
       data-drop-target={dropActive ? 'true' : undefined}
@@ -83,30 +82,41 @@ function PaneCard({
     >
       <div
         className={cn(
-          'group/pane flex min-h-8 items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors touch-or-compact:min-h-9',
+          'group/pane flex min-h-8 items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors touch-or-compact:min-h-9 max-compact:min-h-12 max-compact:px-3',
           isActive
             ? 'bg-sidebar-accent text-foreground'
             : 'text-foreground/90 hover:bg-sidebar-accent/55 hover:text-foreground',
         )}
       >
-        <CollapsibleTrigger
-          aria-label={`Toggle ${pane.name}`}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/75 transition-colors touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground [&[data-state=open]>svg]:rotate-90"
-        >
-          <CaretRight size={12} className="transition-transform" aria-hidden="true" />
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            responsiveTouch
+            aria-label={`Toggle ${pane.name}`}
+            className="group/pane-toggle shrink-0 hover:bg-sidebar-accent hover:text-foreground"
+          >
+            <CaretRight
+              size={12}
+              className="transition-transform group-data-[state=open]/pane-toggle:rotate-90"
+              aria-hidden="true"
+            />
+          </Button>
         </CollapsibleTrigger>
 
         <Button
           type="button"
-          variant="ghost"
+          variant="nav"
           size="xs"
           data-ui="pane-open"
           data-pane-id={pane.id}
+          data-active={isActive ? '' : undefined}
           onClick={() => {
             onOpenPane(pane);
             onNavigated?.();
           }}
-          className="h-7 min-w-0 flex-1 justify-start gap-1.5 px-1 text-ui-xs font-semibold hover:bg-transparent"
+          className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 text-ui-sm font-normal hover:bg-transparent"
         >
           <PaneTemplatePreview template={template} size="sm" className="shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate text-left">{pane.name}</span>
@@ -119,17 +129,18 @@ function PaneCard({
         />
 
         <div className="relative flex h-6 min-w-7 shrink-0 items-center justify-end touch-or-compact:h-9 touch-or-compact:min-w-9">
-          <span className="text-ui-xs text-muted-foreground tabular-nums transition-opacity group-hover/pane:opacity-0 group-focus-within/pane:opacity-0 touch-or-compact:opacity-0">
-            {`${sessions.length}/${slotCount}`}
+          <span className="text-ui-xs text-muted-foreground tabular-nums">
+            {sessions.length === 1 ? '1 chat' : `${sessions.length} chats`}
           </span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon-xs"
+                responsiveTouch
                 aria-label={`Pane menu for ${pane.name}`}
-                className="absolute inset-0 size-6 text-muted-foreground opacity-0 transition-opacity group-hover/pane:opacity-100 group-focus-within/pane:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100 touch-or-compact:size-9 hover:bg-sidebar-accent hover:text-foreground"
+                className="shrink-0 text-muted-foreground opacity-45 transition-opacity group-hover/pane:opacity-100 group-focus-within/pane:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
               >
                 <DotsThree size={14} aria-hidden="true" />
               </Button>
@@ -218,7 +229,14 @@ function PaneCard({
  * opens that session independently, while clicking a Pane opens its configured
  * grid layout.
  */
-export function PaneSection({
+export function PaneSection(props: PaneSectionProps) {
+  if (props.entries.length === 0) return null;
+  return <PaneListSurface {...props} />;
+}
+
+const PaneListSurface = defineSurface('sidebar.panes', PaneList);
+
+function PaneList({
   entries,
   activePaneId,
   selectedId,
@@ -230,42 +248,23 @@ export function PaneSection({
   onRemoveSessionFromPane,
   onNavigated,
 }: PaneSectionProps) {
-  if (entries.length === 0) return null;
-
   return (
-    <Overridable
-      id="sidebar.panes"
-      props={{
-        entries,
-        activePaneId,
-        selectedId,
-        attentionBySession,
-        onOpenPane,
-        onEditPane,
-        onDeletePane,
-        onAssignSessionToPane,
-        onRemoveSessionFromPane,
-        onNavigated,
-      }}
-      fallback={() => (
-        <section aria-label="Panes" data-ui="panes-section" className="space-y-1.5">
-          {entries.map((entry) => (
-            <PaneCard
-              key={entry.pane.id}
-              entry={entry}
-              isActive={activePaneId === entry.pane.id}
-              selectedId={selectedId}
-              attentionBySession={attentionBySession ?? EMPTY_ATTENTION}
-              onOpenPane={onOpenPane}
-              onEditPane={onEditPane}
-              onDeletePane={onDeletePane}
-              onAssignSessionToPane={onAssignSessionToPane}
-              onRemoveSessionFromPane={onRemoveSessionFromPane}
-              onNavigated={onNavigated}
-            />
-          ))}
-        </section>
-      )}
-    />
+    <section aria-label="Panes" data-ui="panes-section" className="space-y-1.5">
+      {entries.map((entry) => (
+        <PaneCard
+          key={entry.pane.id}
+          entry={entry}
+          isActive={activePaneId === entry.pane.id}
+          selectedId={selectedId}
+          attentionBySession={attentionBySession ?? EMPTY_ATTENTION}
+          onOpenPane={onOpenPane}
+          onEditPane={onEditPane}
+          onDeletePane={onDeletePane}
+          onAssignSessionToPane={onAssignSessionToPane}
+          onRemoveSessionFromPane={onRemoveSessionFromPane}
+          onNavigated={onNavigated}
+        />
+      ))}
+    </section>
   );
 }

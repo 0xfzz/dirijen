@@ -19,6 +19,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  defineSurface,
   EmptyState,
   type FactItem,
   FactList,
@@ -48,13 +49,18 @@ import {
 } from '@phosphor-icons/react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { modKeyLabel } from '../lib/platform.ts';
-import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
+import { AgentIcon } from './agent-icon.tsx';
 import { LifecycleTimeline } from './lifecycle-timeline.tsx';
 import { CoordMessageCard } from './message-card.tsx';
 import type { DetailTab } from './participant-detail-types.ts';
 import type { CoordinationEventFormatter, ParticipantStateMeta } from './registry.ts';
 
-export function ParticipantDetailHeader({
+export const ParticipantDetailHeader = defineSurface(
+  'agents.participant.header',
+  ParticipantDetailHeaderView,
+);
+
+function ParticipantDetailHeaderView({
   participant,
   meta,
   label,
@@ -86,35 +92,9 @@ export function ParticipantDetailHeader({
   return (
     <div className="sticky top-0 z-10 border-b border-border-subtle bg-sidebar px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <ConnectedAgentAvatar
-            id={participantAvatarId(participant)}
-            role={participant.role}
-            size={32}
-            animation="none"
-          />
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h2 className="m-0 min-w-0 truncate text-ui-md font-semibold text-foreground">{label}</h2>
-              <StatusBadge
-                tone={meta.tone}
-                size="sm"
-                pulse={participant.state === 'running'}
-                className="shrink-0"
-              >
-                {meta.label}
-              </StatusBadge>
-            </div>
-            <div
-              className="flex min-w-0 items-center gap-1.5 text-ui-xs text-muted-foreground"
-              title={metadata}
-            >
-              {participant.adapterId !== null ? (
-                <HarnessGlyph adapterId={participant.adapterId} size={12} />
-              ) : null}
-              <span className="truncate">{metadata}</span>
-            </div>
-          </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <AgentIcon adapterId={participant.adapterId} size={24} />
+          <h2 className="m-0 min-w-0 flex-1 truncate text-ui-md font-semibold text-foreground">{label}</h2>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Slot id="agents.participant.header.actions" context={{ participant }} />
@@ -169,11 +149,35 @@ export function ParticipantDetailHeader({
           ) : null}
         </div>
       </div>
+      <div
+        className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui-xs text-muted-foreground"
+        title={metadata}
+      >
+        <StatusBadge
+          tone={meta.tone}
+          size="sm"
+          pulse={participant.state === 'running'}
+          className="max-w-full shrink-0"
+        >
+          {meta.label}
+        </StatusBadge>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {participant.adapterId !== null ? (
+            <HarnessGlyph adapterId={participant.adapterId} size={12} />
+          ) : null}
+          <span className="truncate">{metadata}</span>
+        </span>
+      </div>
     </div>
   );
 }
 
-export function ParticipantDependencyBar({
+export const ParticipantDependencyBar = defineSurface(
+  'agents.participant.dependencies',
+  ParticipantDependencyBarView,
+);
+
+function ParticipantDependencyBarView({
   participant,
   dependencyPeers,
   inspectPeers,
@@ -239,7 +243,12 @@ export function ParticipantDependencyBar({
   );
 }
 
-export function ParticipantNeedsReply({
+export const ParticipantNeedsReply = defineSurface(
+  'agents.participant.needsReply',
+  ParticipantNeedsReplyView,
+);
+
+function ParticipantNeedsReplyView({
   needsReplyMessages,
   byAddress,
   onReply,
@@ -282,7 +291,12 @@ export function ParticipantNeedsReply({
   );
 }
 
-export function ParticipantReportSection({ participant }: { readonly participant: CoordParticipantDto }) {
+export const ParticipantReportSection = defineSurface(
+  'agents.participant.report',
+  ParticipantReportSectionView,
+);
+
+function ParticipantReportSectionView({ participant }: { readonly participant: CoordParticipantDto }) {
   if (participant.report !== undefined) {
     return (
       <InspectorSection
@@ -360,7 +374,9 @@ export function ParticipantReportSection({ participant }: { readonly participant
   );
 }
 
-export function ParticipantDetailTabs({
+export const ParticipantDetailTabs = defineSurface('agents.participant.tabs', ParticipantDetailTabsView);
+
+function ParticipantDetailTabsView({
   activeTab,
   onTabChange,
   timelineCount,
@@ -464,7 +480,12 @@ export function ParticipantDetailTabs({
   );
 }
 
-export function ParticipantInstructionDock({
+export const ParticipantInstructionDock = defineSurface(
+  'agents.participant.instructions',
+  ParticipantInstructionDockView,
+);
+
+function ParticipantInstructionDockView({
   participant,
   label,
   compact,
@@ -567,7 +588,9 @@ export function ParticipantInstructionDock({
   );
 }
 
-export function ParticipantCancelDialog({
+export const ParticipantCancelDialog = defineSurface('dialog.cancelParticipant', ParticipantCancelDialogView);
+
+function ParticipantCancelDialogView({
   open,
   onOpenChange,
   label,

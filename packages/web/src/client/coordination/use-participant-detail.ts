@@ -1,5 +1,6 @@
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useMemo, useState } from 'react';
+import { useModelCatalogue } from '../hooks/use-model-catalogue.ts';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { buildParticipantDetailModel } from './participant-detail-model.ts';
 import type { DetailTab, ParticipantDetailProps } from './participant-detail-types.ts';
@@ -23,6 +24,7 @@ export function useParticipantDetail({
 }: ParticipantDetailProps) {
   const compact = useCompactViewport();
   const meta = participantStateMeta(participant.state);
+  const models = useModelCatalogue(participant.adapterId ?? undefined);
   const model = useMemo(
     () =>
       buildParticipantDetailModel({
@@ -33,8 +35,9 @@ export function useParticipantDetail({
         messages,
         events,
         formatterFor,
+        models,
       }),
-    [caps, events, formatterFor, messages, participant, participants, workspace],
+    [caps, events, formatterFor, messages, models, participant, participants, workspace],
   );
   const canSend = participant.sessionId !== null && onSendInstruction !== undefined;
   const showMenu = model.cancellable || (model.isTerminal && canSend);

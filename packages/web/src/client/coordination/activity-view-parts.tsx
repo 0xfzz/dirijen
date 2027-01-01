@@ -6,13 +6,13 @@
 import type { CoordJournalEventDto, CoordMessageDto, CoordParticipantDto } from '@dirijen/web-sdk/client';
 import {
   Alert,
-  AlertDescription,
   Badge,
   Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
+  defineSurface,
   Select,
   SelectItem,
   Slot,
@@ -35,7 +35,7 @@ import {
   type ParticipantIndex,
   resolveEventParticipants,
 } from './activity-model.ts';
-import { ConnectedAgentAvatar, participantAvatarId } from './connected-agent-avatar.tsx';
+import { AgentIcon } from './agent-icon.tsx';
 import { formatClockTime } from './message-text.ts';
 import {
   COORDINATION_EVENT_CATEGORIES,
@@ -211,7 +211,9 @@ export function RawEventBlock({
   );
 }
 
-export function GroupedActivityRow({
+export const GroupedActivityRow = defineSurface('agents.activityRow', GroupedActivityRowView);
+
+function GroupedActivityRowView({
   item,
   index,
   formatterFor,
@@ -233,10 +235,6 @@ export function GroupedActivityRow({
   const ariaLabel = ['Event', name, item.title, item.summary, clockLabel]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
-  const avatarId =
-    primary !== undefined
-      ? participantAvatarId(primary)
-      : (item.participantId ?? item.events[0]?.subjectId ?? item.id);
   const workspaceEvent = item.events.find((event) => event.type.startsWith('workspace.'));
   const workspaceParticipant =
     workspaceEvent !== undefined
@@ -262,7 +260,7 @@ export function GroupedActivityRow({
           >
             <Icon size={14} />
           </span>
-          <ConnectedAgentAvatar id={avatarId} role={primary?.role} size={16} animation="none" />
+          <AgentIcon adapterId={primary?.adapterId} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
               {name !== undefined ? (
@@ -326,7 +324,9 @@ export function GroupedActivityRow({
   );
 }
 
-export function RawActivityRow({
+export const RawActivityRow = defineSurface('agents.rawActivityRow', RawActivityRowView);
+
+function RawActivityRowView({
   event,
   index,
   formatter,
@@ -353,7 +353,6 @@ export function RawActivityRow({
   const ariaLabel = ['Event', name, title, summary, clockLabel]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
-  const avatarId = primary !== undefined ? participantAvatarId(primary) : event.subjectId;
   return (
     <Collapsible>
       <div data-ui="coordination-activity-event" data-event-type={event.type} data-event-seq={event.seq}>
@@ -370,9 +369,7 @@ export function RawActivityRow({
           >
             <Icon size={14} />
           </span>
-          {avatarId !== undefined ? (
-            <ConnectedAgentAvatar id={avatarId} role={primary?.role} size={16} animation="none" />
-          ) : null}
+          <AgentIcon adapterId={primary?.adapterId} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
               {name !== undefined ? (
@@ -417,7 +414,9 @@ export function RawActivityRow({
   );
 }
 
-export function ActivityFilterSelects({
+export const ActivityFilterSelects = defineSurface('agents.activityFilters', ActivityFilterSelectsView);
+
+function ActivityFilterSelectsView({
   category,
   onCategoryChange,
   subjectFilter,
@@ -506,21 +505,23 @@ export function timestampRowOnDemand(
   if (onLoadOlder === undefined) return null;
   if (loadError !== null) {
     return (
-      <Alert variant="destructive" className="mx-3 mt-2 px-2 py-1.5 text-ui-xs">
-        <WarningCircle size={12} aria-hidden="true" />
-        <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs">
-          <span className="min-w-0 flex-1 wrap-anywhere">{loadError}</span>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={loadingOlder}
-            className="shrink-0 touch-or-compact:min-h-11"
-            onClick={() => void loadOlder()}
-          >
-            {loadingOlder ? 'Retrying…' : 'Retry'}
-          </Button>
-        </AlertDescription>
+      <Alert
+        variant="destructive"
+        size="compact"
+        className="flex flex-wrap items-center justify-center gap-1.5 border-0 bg-transparent py-0 px-3 pt-2 text-ui-xs text-destructive"
+      >
+        <WarningCircle size={12} aria-hidden="true" className="shrink-0" />
+        <span className="min-w-0 wrap-anywhere">{loadError}</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={loadingOlder}
+          className="h-6 shrink-0 px-1.5 text-ui-xs text-foreground touch-or-compact:min-h-11"
+          onClick={() => void loadOlder()}
+        >
+          {loadingOlder ? 'Retrying…' : 'Retry'}
+        </Button>
       </Alert>
     );
   }

@@ -3,6 +3,7 @@
  * pending-message and conversation slices, timeline count, report facts, and
  * dependency/inspect peer rows.
  */
+import type { Model } from '@dirijen/web-sdk';
 import type {
   CoordCapsDto,
   CoordJournalEventDto,
@@ -10,7 +11,7 @@ import type {
   CoordParticipantDto,
   CoordWorkspaceDto,
 } from '@dirijen/web-sdk/client';
-import { displayModelName } from '../lib/live-values.ts';
+import { modelLabel } from '../lib/live-values.ts';
 import { buildParticipantIndex, correlateActivityItems } from './activity-model.ts';
 import type { CoordinationEventFormatter } from './registry.ts';
 import { countActiveDescendants, selectPendingMessagesForAddress } from './selectors.ts';
@@ -23,6 +24,8 @@ export interface ParticipantDetailModelInput {
   readonly messages: readonly CoordMessageDto[];
   readonly events: readonly CoordJournalEventDto[];
   readonly formatterFor: (type: string) => CoordinationEventFormatter;
+  /** The participant harness's catalogue, for the model's display name. */
+  readonly models?: readonly Model[] | undefined;
 }
 
 export function buildParticipantDetailModel({
@@ -33,6 +36,7 @@ export function buildParticipantDetailModel({
   messages,
   events,
   formatterFor,
+  models,
 }: ParticipantDetailModelInput) {
   const label = participant.name?.trim() || participant.role;
   const cancellable =
@@ -62,7 +66,7 @@ export function buildParticipantDetailModel({
       : `${participant.turnCount}`;
   const modelDisplay =
     participant.model !== null && participant.model !== undefined
-      ? displayModelName(participant.model)
+      ? modelLabel(models, participant.model)
       : participant.adapterId !== null
         ? `${participant.adapterId} (default)`
         : '—';

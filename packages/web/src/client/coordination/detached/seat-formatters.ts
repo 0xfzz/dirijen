@@ -3,7 +3,7 @@
  * `coordinator.adopted`), kept beside the detached-run UI they explain.
  */
 
-import { textField } from '../lifecycle/recipe-event-labels.ts';
+import { textField } from '../recipe-event-labels.ts';
 import type { CoordinationEventFormatterCore } from '../registry-core.ts';
 
 export const COORDINATOR_SEAT_FORMATTERS = [

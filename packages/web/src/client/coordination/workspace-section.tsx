@@ -24,6 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  defineSurface,
   FactList,
   InspectorSection,
   Label,
@@ -63,7 +64,9 @@ export interface WorkspaceSectionProps {
   }>;
 }
 
-export function WorkspaceSection({
+export const WorkspaceSection = defineSurface('agents.workspace', WorkspaceSectionView);
+
+function WorkspaceSectionView({
   participant,
   workspace,
   participants,
