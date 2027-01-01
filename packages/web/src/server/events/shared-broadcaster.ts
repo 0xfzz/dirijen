@@ -5,7 +5,10 @@
 
 import { errorMessage } from '@dirijen/protocol';
 import type { StreamItem } from '@dirijen/web-sdk';
-import { Cause, Duration, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import type { LogBuffer } from '../log-buffer.ts';
 import type { WireServices } from '../router.ts';
 import { encodeSseFrame } from './delta-coalescer.ts';

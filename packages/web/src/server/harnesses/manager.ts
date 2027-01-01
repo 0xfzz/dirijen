@@ -12,7 +12,11 @@
 import { type FileSystem, nodeFileSystem } from '@dirijen/platform/fs';
 import type { AdapterInstallRequest } from '@dirijen/web-sdk';
 import { HttpError } from '@dirijen/web-sdk/server';
-import { Cause, Effect, Exit, FiberSet, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FiberSet from 'effect/FiberSet';
+import * as Scope from 'effect/Scope';
 import { createNodeModuleResolver } from '../module-resolver.ts';
 import { computeIconUrls, readContainedIcon } from './assets.ts';
 import { type DiscoveredHarness, describeHarnessPath } from './discovery.ts';

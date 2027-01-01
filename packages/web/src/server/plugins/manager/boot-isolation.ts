@@ -10,7 +10,12 @@
 import { errorMessage } from '@dirijen/protocol';
 import type { PluginServerContext, PluginServerModule, ResolvedPlugin } from '@dirijen/web-sdk/server';
 import { HttpError } from '@dirijen/web-sdk/server';
-import { Cause, Duration, Effect, Exit, Option, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Scope from 'effect/Scope';
 import type { CodeTrust } from '../../code-trust.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import { type PluginBootHook, PluginBootHookError, PluginBootTimeoutError } from '../errors.ts';

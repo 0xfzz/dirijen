@@ -6,7 +6,8 @@
  */
 
 import type { Dirijen } from '@dirijen/protocol';
-import { Context, Layer } from 'effect';
+import * as Context from 'effect/Context';
+import * as Layer from 'effect/Layer';
 import type { HarnessStoragePort } from './storage.ts';
 import type { HarnessLifecycleStore } from './store.ts';
 

@@ -5,7 +5,7 @@
  * conditions, so they are represented explicitly and quarantined per plugin.
  */
 
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 
 export type PluginBootHook = 'load' | 'onLoad' | 'onStart';
 

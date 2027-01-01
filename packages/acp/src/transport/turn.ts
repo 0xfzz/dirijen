@@ -21,7 +21,7 @@ import type {
   RunOptions,
 } from '@dirijen/protocol/adapter';
 import { DirijenError } from '@dirijen/protocol/adapter';
-import type { Clock } from 'effect';
+import type * as Clock from 'effect/Clock';
 import type { ElicitationSpec, SubagentChannelSpec, TaskLivenessSpec } from '../spec.ts';
 import { decodeRpcMessage } from './envelope.ts';
 import { type EstablishedSession, sessionStartedEvent } from './handshake.ts';

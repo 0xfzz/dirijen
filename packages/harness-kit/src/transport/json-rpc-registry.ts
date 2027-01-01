@@ -6,7 +6,11 @@
  * inject the framed write function, an error factory (so each wrapper keeps its
  * public error taxonomy), and an optional Effect clock for deterministic tests.
  */
-import { Clock, Context, Deferred, Duration, Effect } from 'effect';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 
 export interface JsonRpcRequestWaitOptions {
   /** Fail and remove the pending entry if no response arrives in time. */

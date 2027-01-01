@@ -4,7 +4,8 @@
  * bounded per-adapter timeouts so slow CLIs never stall autocomplete.
  */
 import type { Dirijen, NativeSessionInfo, SessionSearchHit } from '@dirijen/protocol';
-import { Duration, Effect } from 'effect';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import { TtlCoalescingCache } from '../caches.ts';
 
 const NATIVE_LIST_CACHE_TTL_MS = 30_000;

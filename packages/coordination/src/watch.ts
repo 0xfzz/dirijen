@@ -8,7 +8,16 @@
  */
 
 import type { AttentionOutcome } from '@dirijen/protocol';
-import { Cause, Clock, Context, Duration, Effect, Exit, FiberMap, FiberSet, Option, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as FiberMap from 'effect/FiberMap';
+import * as FiberSet from 'effect/FiberSet';
+import * as Option from 'effect/Option';
+import * as Scope from 'effect/Scope';
 import { attentionOutcomeSummary } from './attention.ts';
 import { participantAddress } from './ids.ts';
 import { hasActiveChildren } from './parent-wake.ts';

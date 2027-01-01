@@ -2,7 +2,9 @@
  * Ports the watch stream handlers are built over.
  */
 import type { AttentionOutcome, AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
-import type { Effect as EffectValue, FiberMap, FiberSet } from 'effect';
+import type * as EffectValue from 'effect/Effect';
+import type * as FiberMap from 'effect/FiberMap';
+import type * as FiberSet from 'effect/FiberSet';
 import type { JournalService } from '../journal.ts';
 import type { TurnEndVerdict } from '../policy/outcome.ts';
 import type { SettlementDeps } from '../settlement.ts';

@@ -1,5 +1,5 @@
 import type { AttentionRequest, Dirijen, StreamItem } from '@dirijen/protocol';
-import type { Clock } from 'effect';
+import type * as Clock from 'effect/Clock';
 import type { JournalService } from '../journal.ts';
 import type { ParentWakeService } from '../parent-wake.ts';
 import type { CoordStore } from '../store.ts';

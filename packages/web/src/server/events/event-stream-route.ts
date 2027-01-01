@@ -6,7 +6,10 @@
 import { errorMessage } from '@dirijen/protocol';
 import type { StreamItem } from '@dirijen/web-sdk';
 import { HookVetoError, runBefore } from '@dirijen/web-sdk/server';
-import { Cause, Effect, type Fiber, Queue } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import type * as Fiber from 'effect/Fiber';
+import * as Queue from 'effect/Queue';
 import type { Context } from 'hono';
 import { parseBoolQueryDefault } from '../query.ts';
 import { createSseResponse, parseOptionalIntQuery, type WireServices } from '../router.ts';

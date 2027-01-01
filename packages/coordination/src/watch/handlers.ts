@@ -4,7 +4,10 @@
 
 import type { Dirijen, StreamItem } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { Cause, Duration, Effect, FiberSet } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as FiberSet from 'effect/FiberSet';
 import { detachSeat } from '../participant/detach.ts';
 import { isRootCoordinator, isTerminalParticipantState, transitionParticipant } from '../participant/fsm.ts';
 import { appendTail, classifyStopReason, isFatalTurnError } from '../policy/outcome.ts';

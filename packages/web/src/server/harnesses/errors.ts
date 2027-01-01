@@ -6,7 +6,7 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 
 export class ManifestReadError extends Data.TaggedError('ManifestReadError')<{
   readonly path: string;

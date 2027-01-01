@@ -10,7 +10,7 @@ import type {
   ManagedAdapterSnapshot,
 } from '@dirijen/web-sdk';
 import type { PluginHarnessProvider, ServerHookPipeline, SqlDatabase } from '@dirijen/web-sdk/server';
-import type { Layer } from 'effect';
+import type * as Layer from 'effect/Layer';
 import type { CodeTrust } from '../../code-trust.ts';
 import type { LogBuffer } from '../../log-buffer.ts';
 import type { ModuleResolver } from '../../module-resolver.ts';

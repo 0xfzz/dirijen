@@ -4,7 +4,9 @@
 
 import { createServer, type Server, type Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
-import { Cause, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import { type CoordinationFsPort, defaultCoordinationFs } from '../io-ports.ts';
 import type { CoordService } from '../service.ts';
 import type { MethodRegistry } from './dispatch.ts';

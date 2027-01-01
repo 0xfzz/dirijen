@@ -12,7 +12,7 @@
  */
 import { createJsonRpcPendingRegistry } from '@dirijen/harness-kit';
 import { DirijenError } from '@dirijen/protocol/adapter';
-import type { Clock } from 'effect';
+import type * as Clock from 'effect/Clock';
 import { AcpRpcAbortedError, AcpRpcClosedError, type AcpRpcError, AcpRpcTimeoutError } from '../errors.ts';
 import { decodeRpcResponse } from './envelope.ts';
 import type { RpcMessage } from './protocol.ts';

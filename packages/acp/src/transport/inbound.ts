@@ -17,7 +17,9 @@ import {
   carriesAgentId,
   type RunOptions,
 } from '@dirijen/protocol/adapter';
-import { Cause, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import type { ElicitationSpec, SubagentChannelSpec } from '../spec.ts';
 import { decodeRpcEnvelope } from './envelope.ts';
 import {

@@ -11,7 +11,11 @@
 import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import type { AdapterCtx, ByteStream, Child, SpawnOpts } from '@dirijen/protocol/adapter';
 import { DirijenError, withSyncedPwd } from '@dirijen/protocol/adapter';
-import { Cause, Duration, Effect, Fiber, type Fiber as FiberType } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import type * as FiberType from 'effect/Fiber';
+import * as Fiber from 'effect/Fiber';
 import { DEFAULT_TRANSPORT_LIMITS } from '../spec.ts';
 
 /**

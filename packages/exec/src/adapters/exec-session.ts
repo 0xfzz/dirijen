@@ -15,7 +15,12 @@ import {
   type RunOptions,
   type SessionLaunch,
 } from '@dirijen/protocol/adapter';
-import { Cause, Duration, Effect, Exit, Option, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Scope from 'effect/Scope';
 import { type ExecControlFailure, ExecControlRefusedError, ExecControlTimeoutError } from '../errors.ts';
 import type { ExecAdapterSpec, Line } from '../spec.ts';
 import { type ExecProcess, openExecProcess } from '../transport/exec-process.ts';

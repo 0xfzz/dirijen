@@ -1,5 +1,6 @@
 /** Single-consumer FIFO with indefinite waits and bounded admission. */
-import { Deferred, Effect } from 'effect';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
 
 const DEFAULT_MAX_ITEMS = 1_024;
 

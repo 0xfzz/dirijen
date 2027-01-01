@@ -7,7 +7,8 @@
  * which a pure event wait with bounded retention could.
  */
 
-import { Clock, Effect } from 'effect';
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
 import { isTerminalParticipantState } from '../participant/fsm.ts';
 import { CoordError, type Participant, type ParticipantId } from '../types.ts';
 import type { JoinOptions } from './contract.ts';

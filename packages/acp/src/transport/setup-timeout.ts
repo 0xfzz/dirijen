@@ -1,5 +1,6 @@
 import { DirijenError } from '@dirijen/protocol/adapter';
-import { Duration, Effect } from 'effect';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 
 /** Default total ACP setup budget, including all handshake stages. */
 export const DEFAULT_SETUP_REPLY_MS = 30_000;

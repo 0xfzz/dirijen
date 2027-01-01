@@ -79,6 +79,23 @@
   },
   "overrides": [
     {
+      "includes": ["packages/*/src/**", "plugins/*/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "effect": "Import the module (import * as Effect from 'effect/Effect'): the root loads the whole library."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "packages/*/test/**",
         "packages/*/examples/**"

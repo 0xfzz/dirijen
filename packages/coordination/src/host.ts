@@ -1,7 +1,11 @@
 /** Host descriptor/token discovery and single-writer host lifecycle. */
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { Cause, Clock, Context, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import { type CoordServer, createCoordClient, createCoordServer } from './broker.ts';
 import { isPidAlive, ownStartId } from './host/liveness.ts';
 import {

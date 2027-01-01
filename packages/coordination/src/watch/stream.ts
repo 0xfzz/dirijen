@@ -4,7 +4,9 @@
  */
 
 import type { StreamItem } from '@dirijen/protocol';
-import { Cause, Duration, Effect } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 
 export function warnUnlessInterrupted(prefix: string, cause: Cause.Cause<unknown>): void {
   if (!Cause.hasInterruptsOnly(cause)) {

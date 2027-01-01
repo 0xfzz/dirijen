@@ -22,7 +22,8 @@
 import type { ToolNormalizerSpec } from '@dirijen/harness-kit';
 import { DEFAULT_PROCESS_KILL_GRACE_MS, resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import type { AdapterCtx, AgentEvent, ConfigOption, RunOptions } from '@dirijen/protocol/adapter';
-import { Duration, Effect } from 'effect';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import type {
   AcpHoldTimeouts,
   CompactSpec,

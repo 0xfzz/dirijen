@@ -5,7 +5,7 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 import { CoordError } from '../types.ts';
 
 export type CommitRejectionReason =

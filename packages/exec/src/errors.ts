@@ -5,7 +5,7 @@
  * closed union while the public adapter edge still throws `DirijenError`.
  */
 
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 
 export class ExecControlTimeoutError extends Data.TaggedError('ExecControlTimeoutError')<{
   readonly harnessName: string;

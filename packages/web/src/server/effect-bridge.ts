@@ -8,7 +8,10 @@
  */
 
 import { HttpError } from '@dirijen/web-sdk/server';
-import { Cause, Effect, Exit, Option } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import type { LogBuffer } from './log-buffer.ts';
 
 export interface RunEffectOptions<E> {

@@ -6,7 +6,7 @@
  * paths can distinguish timeout, close, and interruption.
  */
 
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 
 export class AcpRpcTimeoutError extends Data.TaggedError('AcpRpcTimeoutError')<{
   readonly method: string;

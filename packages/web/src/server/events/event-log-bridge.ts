@@ -4,7 +4,11 @@
 
 import { toError } from '@dirijen/protocol';
 import type { StreamItem } from '@dirijen/web-sdk';
-import { Cause, Duration, Effect, Exit, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Scope from 'effect/Scope';
 import type { LogBuffer } from '../log-buffer.ts';
 import type { WireServices } from '../router.ts';
 import { runNotifyHook } from '../routes/hook-seams.ts';

@@ -13,7 +13,10 @@
 import { createCtx } from '@dirijen/platform';
 import { resolveTimeoutMs } from '@dirijen/platform/timeouts';
 import { type AdapterCtx, type ByteStream, DirijenError } from '@dirijen/protocol/adapter';
-import { Clock, Context, Duration, Effect } from 'effect';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import { isRecord } from '../data/get.ts';
 import { DEFAULT_TRANSPORT_LIMITS } from '../spec.ts';
 import { createJsonRpcPendingRegistry, type JsonRpcFailureInfo } from './json-rpc-registry.ts';

@@ -7,7 +7,13 @@
  * aborts — zero polling.
  */
 
-import { Cause, Clock, Context, Deferred, Duration, Effect, type Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import type * as Fiber from 'effect/Fiber';
 import { EventTypeRegistry } from './events.ts';
 import type { CoordStore } from './store.ts';
 import type {

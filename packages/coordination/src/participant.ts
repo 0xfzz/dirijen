@@ -6,7 +6,9 @@
  */
 
 import { errorMessage } from '@dirijen/protocol';
-import { Cause, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import { newParticipantId } from './ids.ts';
 import { createAdopt } from './participant/adopt.ts';
 import { createAttach } from './participant/attach.ts';

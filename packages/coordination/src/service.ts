@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { type ApprovalPins, type SqlDatabase, type SqlDriver, STATE_DIR_NAME } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
-import type { Clock } from 'effect';
+import type * as Clock from 'effect/Clock';
 import { createAttentionBridge } from './attention.ts';
 import { createAuthority } from './authority.ts';
 import { MethodRegistry } from './broker/dispatch.ts';

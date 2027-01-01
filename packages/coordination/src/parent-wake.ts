@@ -17,7 +17,15 @@
  */
 
 import type { Dirijen } from '@dirijen/protocol';
-import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FiberMap from 'effect/FiberMap';
+import * as Scope from 'effect/Scope';
 import { nextAttemptDelayMs, shouldWake } from './policy/delivery.ts';
 import type { CoordStore } from './store.ts';
 import type { CoordHooksPort, CoordMessage, MailboxPort, Participant, ParticipantId } from './types.ts';
