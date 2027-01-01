@@ -10,6 +10,7 @@ const spinnerVariants = cva('animate-spin', {
       muted: 'text-muted-foreground',
       foreground: 'text-foreground',
       warning: 'text-warning',
+      info: 'text-info',
     },
   },
   defaultVariants: { tone: 'inherit' },

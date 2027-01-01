@@ -130,7 +130,7 @@ export function SegmentedControl<T extends string>({
             title={option.title ?? option.label}
             onClick={() => selectValue(option.value)}
             className={cn(
-              'min-h-0 min-w-0 rounded-lg transition-[color,background-color,box-shadow]',
+              'min-h-0 min-w-0 rounded-lg transition-[color,background-color,box-shadow] coarse:min-w-11',
               typeClass,
               heightClass,
               paddingClass,

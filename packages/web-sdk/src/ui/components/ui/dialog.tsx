@@ -216,6 +216,7 @@ function DialogClose({
       type="button"
       variant="ghost"
       size="icon-sm"
+      responsiveTouch
       aria-label={label}
       title={label}
       data-slot="dialog-close"

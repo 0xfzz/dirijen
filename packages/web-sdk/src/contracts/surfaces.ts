@@ -191,6 +191,7 @@ const EXPERIMENTAL_SURFACE_IDS = [
   'inspector.launcher',
   'inspector.logs',
   'inspector.overview',
+  'inspector.panelError',
   'onboarding.backdrop',
   'onboarding.compactDialogs',
   'onboarding.conversationMenu',

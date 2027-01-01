@@ -63,12 +63,12 @@ const buttonVariants = cva(
         // FigCraft "M Button": 44px touch-height label button, 12px radius, semibold 14px.
         touch: "h-11 gap-2 rounded-xl px-4 text-ui-md font-semibold [&_svg:not([class*='size-'])]:size-3.5",
         // Status pill sized as a 22px chip; grows to the 44px touch target on touch/compact.
-        "pill-status": "h-5.5 rounded-full px-2 text-ui-xs touch-or-compact:h-11 touch-or-compact:px-1",
+        "pill-status": "h-5.5 rounded-full px-2 text-ui-xs before:content-[''] before:absolute before:inset-x-0 before:-inset-y-px touch-or-compact:h-11 touch-or-compact:px-1",
         // FigCraft "M Icon Button": 44px round target with an 18px glyph.
         "icon-touch": "size-11 rounded-full text-ui-md focus-visible:ring-inset [&_svg:not([class*='size-'])]:size-[18px]",
         // Prose mention: the size and baseline of the text around it, wrapping with it.
         mention: "h-auto min-h-0 max-w-full min-w-0 shrink items-baseline gap-1 rounded-md px-0.5 py-0 text-left align-baseline text-ui-md font-semibold whitespace-normal touch-or-compact:text-ui-lg",
-        "mention-chip": "h-auto min-h-7 max-w-full min-w-0 shrink gap-1.5 rounded-md px-2 py-1 text-ui-sm font-medium whitespace-normal touch-or-compact:min-h-9",
+        "mention-chip": "h-auto min-h-7 max-w-full min-w-0 shrink gap-1.5 rounded-md px-2 py-1 text-ui-sm font-medium whitespace-normal touch-or-compact:min-h-9 coarse:before:content-[''] coarse:before:absolute coarse:before:-inset-y-1 coarse:before:inset-x-0",
         // Chip height matches the 26px status row; touch expands to the 44px target.
         chip: "h-6.5 min-w-0 gap-2 rounded-lg px-2 text-ui-xs font-normal whitespace-nowrap touch-or-compact:min-h-11",
       },

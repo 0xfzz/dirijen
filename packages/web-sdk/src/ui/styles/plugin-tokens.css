@@ -381,7 +381,7 @@
 
 @utility type-code-inline {
   font-family: var(--ui-font-mono);
-  font-size: 0.88em;
+  font-size: max(0.88em, var(--ui-text-2xs));
   font-weight: 400;
   line-height: var(--ui-leading-code);
 }

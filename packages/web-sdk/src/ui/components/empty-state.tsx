@@ -85,7 +85,7 @@ export function EmptyState({
       <h2
         className={cn(
           'text-foreground',
-          titleMono ? 'type-identifier' : isSheet ? 'type-label' : 'type-section-title-compact',
+          titleMono ? 'type-code' : isSheet ? 'type-label' : 'type-section-title-compact',
         )}
       >
         {title}

@@ -305,6 +305,7 @@ function SheetClose({
       type="button"
       variant="ghost"
       size="icon-sm"
+      responsiveTouch
       aria-label={label}
       title={label}
       data-slot="sheet-close"

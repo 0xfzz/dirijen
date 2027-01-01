@@ -96,7 +96,7 @@ export function ChoiceChipGroup({
                 className={cn(
                   active &&
                     (outlineTone
-                      ? 'border-foreground/40 text-foreground'
+                      ? 'border-foreground text-foreground'
                       : 'border-primary-foreground/30 text-primary-foreground'),
                 )}
               >

@@ -45,7 +45,7 @@ const inputVariants = cva(
 
 // Adornments need a border around the field, so the group owns the surface and the input goes bare inside it.
 const inputGroupVariants = cva(
-  `flex w-full min-w-0 items-center gap-2 py-1 ${FIELD_CONTROL_SURFACE} focus-within:border-2 focus-within:border-ring has-[:disabled]:opacity-60`,
+  `flex w-full min-w-0 items-center gap-2 ${FIELD_CONTROL_SURFACE} focus-within:border-2 focus-within:border-ring has-[:disabled]:opacity-60`,
   {
     variants: { size: fieldSize },
     defaultVariants: { size: "default" },

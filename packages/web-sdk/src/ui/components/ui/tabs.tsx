@@ -24,7 +24,7 @@ const tabsListVariants = cva(
 );
 
 const tabsTriggerVariants = cva(
-  `inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 type-control`,
+  `inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap outline-none transition-[color,background-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 coarse:min-w-11 type-control`,
   {
     variants: {
       variant: {
@@ -56,6 +56,9 @@ interface TabsContextValue {
   baseId: string;
   activationMode: TabsActivationMode;
   keepMounted: boolean;
+  /** Values whose panel element is in the DOM, so a trigger never points at a missing id. */
+  panels: ReadonlySet<string>;
+  registerPanel: (value: string) => () => void;
 }
 
 interface TabsListContextValue {
@@ -111,6 +114,18 @@ function Tabs({
   const [uncontrolledValue, setUncontrolledValue] = React.useState(defaultValue);
   const value = controlledValue ?? uncontrolledValue;
   const baseId = React.useId();
+  const [panels, setPanels] = React.useState<ReadonlySet<string>>(() => new Set());
+
+  const registerPanel = React.useCallback((panel: string) => {
+    setPanels((previous) => new Set(previous).add(panel));
+    return () => {
+      setPanels((previous) => {
+        const next = new Set(previous);
+        next.delete(panel);
+        return next;
+      });
+    };
+  }, []);
 
   const setValue = React.useCallback(
     (next: string) => {
@@ -121,8 +136,8 @@ function Tabs({
   );
 
   const ctx = React.useMemo(
-    () => ({ value, setValue, baseId, activationMode, keepMounted }),
-    [value, setValue, baseId, activationMode, keepMounted],
+    () => ({ value, setValue, baseId, activationMode, keepMounted, panels, registerPanel }),
+    [value, setValue, baseId, activationMode, keepMounted, panels, registerPanel],
   );
 
   return (
@@ -242,7 +257,7 @@ function TabsTrigger({ value, className, count, badge, onClick, children, tabInd
       id={`${ctx.baseId}-tab-${value}`}
       tabIndex={tabIndex ?? (active ? 0 : -1)}
       aria-selected={active}
-      aria-controls={active ? `${ctx.baseId}-panel-${value}` : undefined}
+      aria-controls={active && ctx.panels.has(value) ? `${ctx.baseId}-panel-${value}` : undefined}
       data-slot="tabs-trigger"
       data-state={active ? "active" : "inactive"}
       className={cn(tabsTriggerVariants({ variant: listCtx.variant, size: listCtx.size }), className)}
@@ -271,7 +286,10 @@ function TabsContent({ value, className, children, ...props }: TabsContentProps)
   const ctx = React.useContext(TabsContext);
   if (ctx === null) throw new Error("TabsContent must be rendered inside Tabs");
   const active = ctx.value === value;
-  if (!active && !ctx.keepMounted) return null;
+  const mounted = active || ctx.keepMounted;
+  const { registerPanel } = ctx;
+  React.useLayoutEffect(() => (mounted ? registerPanel(value) : undefined), [mounted, registerPanel, value]);
+  if (!mounted) return null;
 
   return (
     <div

@@ -1,8 +1,9 @@
-import { CheckCircle, CircleNotch, Clock, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
+import { CheckCircle, Clock, SpinnerGap, WarningCircle, WarningOctagon } from '@phosphor-icons/react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Session } from '../../contracts/index.ts';
 import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
+import { Spinner } from './ui/spinner.tsx';
 
 export type StatusTone = 'neutral' | 'info' | 'pending' | 'success' | 'warning' | 'danger';
 export type StatusDotTone = StatusTone | 'ws-rose';
@@ -78,7 +79,11 @@ export function StatusGlyph({
     case 'danger':
       return <WarningOctagon size={11} className={className} aria-hidden="true" />;
     case 'info':
-      return <CircleNotch size={11} className={cn(className, pulse && 'animate-spin')} aria-hidden="true" />;
+      return pulse ? (
+        <Spinner size={11} tone="info" className="shrink-0" />
+      ) : (
+        <SpinnerGap size={11} className={className} aria-hidden="true" />
+      );
     case 'pending':
       return <Clock size={11} className={className} aria-hidden="true" />;
     default:

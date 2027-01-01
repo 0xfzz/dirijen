@@ -186,6 +186,43 @@ test('Collapsible omits dangling aria-controls while closed and attaches it when
   });
 });
 
+test('Tabs only point aria-controls at a panel that is in the DOM', async () => {
+  await withUiDom(async (win, createRootFn) => {
+    const host = win.document.createElement('div');
+    win.document.body.append(host);
+    const root = createRootFn(host);
+    const render = (withPanels: boolean) =>
+      h(
+        Tabs,
+        { defaultValue: 'a' },
+        h(TabsList, null, h(TabsTrigger, { value: 'a' }, 'First'), h(TabsTrigger, { value: 'b' }, 'Second')),
+        withPanels ? h(TabsContent, { value: 'a' }, 'Panel A') : null,
+        withPanels ? h(TabsContent, { value: 'b' }, 'Panel B') : null,
+      );
+    const controlled = (): string[] =>
+      [...host.querySelectorAll('[role="tab"][aria-controls]')].map(
+        (tab) => tab.getAttribute('aria-controls') as string,
+      );
+
+    await act(async () => root.render(render(false)));
+    assert.deepEqual(controlled(), []);
+
+    await act(async () => root.render(render(true)));
+    assert.equal(controlled().length, 1);
+    assert.ok(win.document.getElementById(controlled()[0] as string));
+
+    await act(async () => {
+      host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click();
+    });
+    assert.equal(controlled().length, 1);
+    assert.ok(win.document.getElementById(controlled()[0] as string));
+
+    await act(async () => root.render(render(false)));
+    assert.deepEqual(controlled(), []);
+    await act(async () => root.unmount());
+  });
+});
+
 test('Tabs vertical orientation navigates with ArrowDown and ArrowUp', async () => {
   await withUiDom(async (win, createRootFn) => {
     const host = win.document.createElement('div');
