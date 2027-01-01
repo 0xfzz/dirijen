@@ -19,7 +19,7 @@ export const SETTINGS_SECTION_IDS = {
 
 /**
  * How the settings dialog frames a built-in section. `self` panels wrap their
- * own `<Overridable id="settings.<id>">` surface (the manager pages) because
+ * own `settings.<id>` surface (the manager pages) because
  * they expose richer override props (`embedded`, `manager`) and the Plugins
  * manager is also rendered standalone; every other section is framed uniformly
  * by `SettingsSectionFrame` with `{ sectionId }` props only.

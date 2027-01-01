@@ -15,7 +15,8 @@ import { useShellDialogs } from './use-shell-dialogs.ts';
 import { useShellLayout } from './use-shell-layout.ts';
 
 export interface ShellChromeOptions {
-  readonly compact: boolean;
+  readonly sidebarOverlay: boolean;
+  readonly inspectorOverlay: boolean;
   readonly layout: ShellLayout | null;
   readonly remember: (next: ShellLayout) => void;
   readonly initialSettingsTab: SettingsSectionId | undefined;
@@ -25,7 +26,8 @@ export interface ShellChromeOptions {
 }
 
 export function useShellChrome({
-  compact,
+  sidebarOverlay,
+  inspectorOverlay,
   layout,
   remember,
   initialSettingsTab,
@@ -46,7 +48,7 @@ export function useShellChrome({
     onKeyboardSessionsStep,
     onResetDetail,
     onKeyboardDetailStep,
-  } = useShellLayout({ compact, layout, remember });
+  } = useShellLayout({ sidebarOverlay, inspectorOverlay, layout, remember });
 
   const dialogs = useShellDialogs({ initialSettingsTab, paneDialogOpen });
   const [detailTab, setDetailTab] = useState<InspectorTab>('overview');
@@ -58,23 +60,31 @@ export function useShellChrome({
     inspectorStateRef.current = { open: detailOpen, tab: detailTab };
   }, [detailOpen, detailTab]);
 
-  const dismissDrawers = useCallback((): void => {
-    setSessionsOpen(false);
+  const closeSessions = useCallback((): void => setSessionsOpen(false), [setSessionsOpen]);
+
+  const closeDetailDrawer = useCallback((): void => {
     setDetailOpen(false);
     setDetailMaximized(false);
-  }, [setDetailMaximized, setDetailOpen, setSessionsOpen]);
+  }, [setDetailMaximized, setDetailOpen]);
 
-  // One owner for both compact drawer rules: wide -> compact closes any open
-  // drawers, and opening any dialog on compact dismisses modal drawer sheets so
-  // two top-layer overlays never stack.
-  const prevCompactRef = useRef(compact);
+  // Closes whatever is a modal overlay right now; docked panels are left alone.
+  const dismissDrawers = useCallback((): void => {
+    if (sidebarOverlay) closeSessions();
+    if (inspectorOverlay) closeDetailDrawer();
+  }, [closeDetailDrawer, closeSessions, inspectorOverlay, sidebarOverlay]);
+
+  // One owner for both overlay rules: a side that just became an overlay starts
+  // closed, and opening any dialog dismisses overlay sheets so two top-layer
+  // surfaces never stack.
+  const prevOverlayRef = useRef({ sidebarOverlay, inspectorOverlay });
   useEffect(() => {
-    const wasCompact = prevCompactRef.current;
-    prevCompactRef.current = compact;
-    if (shouldDismissShellDrawers(compact, wasCompact, dialogs.anyDialogOpen)) {
-      dismissDrawers();
+    const was = prevOverlayRef.current;
+    prevOverlayRef.current = { sidebarOverlay, inspectorOverlay };
+    if (shouldDismissShellDrawers(sidebarOverlay, was.sidebarOverlay, dialogs.anyDialogOpen)) closeSessions();
+    if (shouldDismissShellDrawers(inspectorOverlay, was.inspectorOverlay, dialogs.anyDialogOpen)) {
+      closeDetailDrawer();
     }
-  }, [compact, dialogs.anyDialogOpen, dismissDrawers]);
+  }, [closeDetailDrawer, closeSessions, dialogs.anyDialogOpen, inspectorOverlay, sidebarOverlay]);
 
   // After a drawer closes, restore focus to the main reading surface only when
   // the previous focus target disappeared with the sheet.
@@ -100,33 +110,27 @@ export function useShellChrome({
 
   const openDetailDrawer = useCallback(
     (tab: InspectorTab): void => {
-      if (compact) {
-        setSessionsOpen(false);
-        setDetailMaximized(false);
-      }
+      // Two modal sheets cannot stack. A docked sidebar is never touched.
+      if (sidebarOverlay) setSessionsOpen(false);
+      if (inspectorOverlay) setDetailMaximized(false);
       setDetailTab(tab);
       setDetailOpen(true);
     },
-    [compact, setDetailMaximized, setDetailOpen, setSessionsOpen],
+    [inspectorOverlay, setDetailMaximized, setDetailOpen, setSessionsOpen, sidebarOverlay],
   );
 
-  const closeDetailDrawer = useCallback((): void => {
-    setDetailOpen(false);
-    setDetailMaximized(false);
-  }, [setDetailMaximized, setDetailOpen]);
-
   const openSessionsDrawer = useCallback((): void => {
-    if (compact) setDetailOpen(false);
+    if (sidebarOverlay) setDetailOpen(false);
     setDetailMaximized(false);
     setSessionsOpen(true);
-  }, [compact, setDetailMaximized, setDetailOpen, setSessionsOpen]);
+  }, [setDetailMaximized, setDetailOpen, setSessionsOpen, sidebarOverlay]);
 
   const openSettingsSection = useCallback(
     (section: SettingsSectionId = DEFAULT_SETTINGS_SECTION_ID): void => {
-      if (compact) dismissDrawers();
+      dismissDrawers();
       dialogs.setSettingsDialog({ open: true, tab: section });
     },
-    [compact, dialogs.setSettingsDialog, dismissDrawers],
+    [dialogs.setSettingsDialog, dismissDrawers],
   );
 
   return {

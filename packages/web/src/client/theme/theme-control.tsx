@@ -5,6 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  defineSurface,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -25,11 +26,13 @@ function ThemeIcon({ preference, size = 14 }: { preference: ThemePreference; siz
   return <Monitor size={size} aria-hidden="true" />;
 }
 
+export const ThemeControl = defineSurface('theme.control', ThemeControlView);
+
 /**
  * One host-owned theme control for the shell header. System is a first-class
  * choice that clears storage, and plugin-registered themes appear below when present.
  */
-export function ThemeControl({
+function ThemeControlView({
   labelClassName = 'hidden',
   triggerClassName,
 }: {

@@ -127,9 +127,11 @@ export function ShellDialogs({
             ? allSessions.filter((s) => s.workspaceId === worktreeTarget.id).map((s) => s.cwd)
             : []
         }
-        onCreated={(updatedWorkspace, subworkspace: Subworkspace) => {
+        onCreated={(updatedWorkspace) => {
           sessionsActions.upsertWorkspace(updatedWorkspace);
           sessionsActions.refresh();
+        }}
+        onOpenNewChat={(updatedWorkspace, subworkspace: Subworkspace) => {
           onOpenNewSession('new', subworkspace.cwd, updatedWorkspace.id);
         }}
       />

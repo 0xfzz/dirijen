@@ -38,7 +38,7 @@ export function ManagerPageTemplate({
         title={heading}
         description={description}
         as={embedded ? 'h3' : 'h2'}
-        size="pane"
+        size={embedded ? 'page' : 'pane'}
         action={actions}
       />
       {banners}

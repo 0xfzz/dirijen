@@ -7,7 +7,7 @@
  * concrete value from the harness's own declarations (a default model in the
  * catalogue, a declared mode), then a truthful phrase — never a bare dash.
  */
-import type { Session } from '@dirijen/web-sdk';
+import type { Model, Session } from '@dirijen/web-sdk';
 
 export const HARNESS_DEFAULT_LABEL = 'harness default';
 
@@ -23,6 +23,15 @@ const DEFAULT_MODE_IDS = ['bypass', 'ask'] as const;
 export function displayModelName(raw: string): string {
   const slash = raw.lastIndexOf('/');
   return slash >= 0 && slash < raw.length - 1 ? raw.slice(slash + 1) : raw;
+}
+
+/**
+ * The harness's own display name for a model id, shown exactly as it sends it. A model
+ * it never named, or "named" with the id again, falls back to the short id.
+ */
+export function modelLabel(models: readonly Model[] | undefined, id: string): string {
+  const name = models?.find((model) => model.id === id)?.name;
+  return name === undefined || name === id ? displayModelName(id) : name;
 }
 
 export function liveModelLabel(session: ModelSource | null | undefined, fallback?: string): string {

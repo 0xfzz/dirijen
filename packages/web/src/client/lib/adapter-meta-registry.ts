@@ -32,6 +32,12 @@ export function normalizeAdapterId(adapterId: string): string {
   return adapterId.trim().toLowerCase();
 }
 
+/** Human-facing short harness label, stripping trailing parenthetical notes like "(spawns …)". */
+export function shortHarnessName(label: string): string {
+  const short = label.split(' (')[0]?.trim();
+  return short === undefined || short === '' ? label.trim() : short;
+}
+
 export function metaOf(input: HarnessMetaInput): HarnessMeta {
   const label = typeof input.label === 'string' && input.label.trim() !== '' ? input.label : null;
   return {

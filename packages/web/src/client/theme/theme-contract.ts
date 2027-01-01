@@ -38,7 +38,7 @@ export interface ThemeOptionDescriptor {
 export const THEME_OPTIONS = [
   { value: 'light', label: 'Light', menuLabel: 'Light', hint: 'Bright background' },
   { value: 'dark', label: 'Dark', menuLabel: 'Dark', hint: 'Dark background' },
-  { value: 'system', label: 'System', menuLabel: 'Auto', hint: 'Match your device' },
+  { value: 'system', label: 'System', menuLabel: 'System', hint: 'Match your device' },
 ] as const satisfies readonly ThemeOptionDescriptor[];
 
 export function themeOptionFor(preference: ThemePreference): ThemeOptionDescriptor {

@@ -1,12 +1,16 @@
 import { APP_NAME, type Session } from '@dirijen/web-sdk';
-import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import {
+  useCompactViewport,
+  useInspectorOverlaySide,
+  useShellMode,
+} from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useShellLayout as usePersistedShellLayout } from '@dirijen/web-sdk/client/hooks/use-shell-layout';
 import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
-import { Overridable, ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
+import { SHELL_MODE_SPECS } from '@dirijen/web-sdk/client/runtime/responsive';
+import { ScopeProvider, Slot, useToast } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AttentionInboxProvider } from './attention/inbox/inbox-context.tsx';
 import { useAttentionInbox } from './attention/inbox/use-attention-inbox.ts';
-import { CommandPalette, type CommandPaletteItem } from './command-palette/command-palette.tsx';
 import { SessionSyncProvider, useApp } from './hooks/app-context.tsx';
 import { useEventStatus } from './hooks/event-hub.ts';
 import { useAttention } from './hooks/use-attention.ts';
@@ -21,8 +25,7 @@ import {
 } from './hooks/use-shell-effects.ts';
 import { SETTINGS_SECTION_IDS } from './lib/settings-sections.ts';
 import { focusSearchSignal } from './lib/shell-signals.ts';
-import { canShowSidebarAndWideInspector } from './lib/viewport.ts';
-import { DetailPanel, type InspectorTab } from './panels/detail-panel.tsx';
+import type { InspectorTab } from './panels/detail-panel.tsx';
 import { useInspectorPanelRegistry } from './panels/registry.tsx';
 /**
  * The three-region shell:
@@ -31,26 +34,35 @@ import { useInspectorPanelRegistry } from './panels/registry.tsx';
  *
  * On wide viewports, the sessions sidebar starts open and the inspector starts
  * collapsed so the reading column gets calm breathing room; both are toggleable
- * from the header and resizable with persisted widths. On compact viewports,
- * both side regions become overlay sheets.
+ * from the header and resizable with persisted widths. Narrower shell modes turn
+ * the inspector, then the sidebar, into overlay sheets (`SHELL_MODE_SPECS`).
  */
 import { openSettings } from './settings/settings-navigation.ts';
 import { LazyShellDialogs, type ShellProps } from './shell/shell-contracts.ts';
+import {
+  InspectorSurface,
+  ShellLayoutSurface,
+  SidebarSurface,
+  ThreadPaneSurface,
+} from './shell/shell-surfaces.tsx';
+import { usePhoneSessionStart } from './shell/use-phone-session-start.ts';
 import { useShellCapabilities } from './shell/use-shell-capabilities.ts';
 import { useShellChrome } from './shell/use-shell-chrome.ts';
 import { useShellCommands } from './shell/use-shell-commands.ts';
 import { useShellPaneActions, useShellSidebarActions } from './shell/use-shell-region-actions.ts';
 import { useShellSessionActions } from './shell/use-shell-session-actions.ts';
 import { sessionTitle } from './sidebar/session-title.ts';
-import { SessionsSidebar } from './sidebar/sessions-sidebar.tsx';
-import { WorkspaceShellTemplate } from './templates/index.ts';
 import { type AttentionSlot, AttentionSlotProvider } from './thread/attention-inline.tsx';
 import { resolveGridSlots } from './thread/panes.ts';
 import type { PaneThreadSnapshot } from './thread/session-pane.tsx';
-import { ThreadPane } from './thread/thread-pane.tsx';
 
 const LazySelectionMentionAction = lazy(() =>
   import('@/files/selection-mention-action.tsx').then((mod) => ({ default: mod.SelectionMentionAction })),
+);
+
+// Separate chunk: the palette is closed at boot, so its code stays out of the eager bundle.
+const LazyCommandPalette = lazy(() =>
+  import('./command-palette/command-palette-host.tsx').then((mod) => ({ default: mod.CommandPaletteHost })),
 );
 
 export type { ShellProps } from './shell/shell-contracts.ts';
@@ -67,7 +79,12 @@ export function Shell({
   const runtime = useClientRuntime();
   const { client, events } = useApp();
   const toast = useToast();
+  // `compact` shapes content; the shell mode decides which side panels overlay.
   const compact = useCompactViewport();
+  const modeSpec = SHELL_MODE_SPECS[useShellMode()];
+  const sidebarOverlay = modeSpec.sidebar === 'overlay';
+  const inspectorOverlay = modeSpec.inspector === 'overlay';
+  const inspectorSide = useInspectorOverlaySide();
   const status = useEventStatus(events);
   const { layout, remember } = usePersistedShellLayout();
 
@@ -156,7 +173,8 @@ export function Shell({
   });
 
   const chrome = useShellChrome({
-    compact,
+    sidebarOverlay,
+    inspectorOverlay,
     layout,
     remember,
     initialSettingsTab,
@@ -202,7 +220,7 @@ export function Shell({
     client,
     sessionsState,
     allSessions,
-    compact,
+    compact: sidebarOverlay,
     onSelect,
     setSessionsOpen,
     newSessionDraft,
@@ -293,7 +311,13 @@ export function Shell({
     onOpenGalleryRef.current?.();
   }, []);
 
+  const newChatCommand = useCallback(() => {
+    openNewSession('new');
+    if (sidebarOverlay) setPaletteOpen(false);
+  }, [openNewSession, sidebarOverlay]);
+
   useShellCommands({
+    onNewChat: newChatCommand,
     session,
     inspectorStateRef,
     openDetailDrawer,
@@ -305,6 +329,12 @@ export function Shell({
     onOpenGallery: hasOpenGallery ? openGalleryCommand : undefined,
   });
 
+  usePhoneSessionStart({
+    loading: sessionsState.loading,
+    atHome: route.kind === 'home',
+    hasSessions: sessionsState.sessions.length > 0,
+    openSessions: openSessionsDrawer,
+  });
   useShellTitle(session, title, waitingCount);
   const liveAnnouncement = useShellAnnouncements(session, title, waitingCount, status.connected);
 
@@ -329,6 +359,10 @@ export function Shell({
 
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  const openPalette = useCallback(() => {
+    setPaletteOpen(true);
+  }, []);
+
   const openPaletteShortcut = useCallback(() => {
     setPaletteOpen((prev) => !prev);
   }, []);
@@ -341,31 +375,6 @@ export function Shell({
     onToggleSidebar: toggleSidebarShortcut,
     onOpenSettings: openSettingsShortcut,
   });
-
-  const paletteItems = useMemo<readonly CommandPaletteItem[]>(() => {
-    if (!paletteOpen) return [];
-    const items: CommandPaletteItem[] = runtime.commands
-      .list()
-      .filter((cmd) => cmd.id !== 'palette.open' && cmd.id !== 'pane.focusSlot')
-      .map((cmd) => ({
-        id: `cmd:${cmd.id}`,
-        label: cmd.title,
-        category: cmd.category ?? 'Command',
-        onSelect: () => {
-          void runtime.commands.execute(cmd.id);
-        },
-      }));
-    for (const candidate of sessionsState.sessions) {
-      items.push({
-        id: `session:${candidate.id}`,
-        label: sessionTitle(candidate, []),
-        category: 'Session',
-        description: candidate.cwd,
-        onSelect: () => onSelect(candidate.id),
-      });
-    }
-    return items;
-  }, [onSelect, paletteOpen, runtime.commands, sessionsState.sessions]);
 
   const attentionSlot: AttentionSlot = {
     lookup: (requestId) => attention.byId(requestId),
@@ -391,22 +400,9 @@ export function Shell({
         closeDetailDrawer();
         return;
       }
-      // On medium screens (<1040px), close sidebar before opening wide split panels
-      // so the main thread and inspector stay legible side-by-side.
-      if (!compact && panelRegistry.isWide(targetTab) && !canShowSidebarAndWideInspector()) {
-        setSessionsOpen(false);
-      }
       openDetailDrawer(targetTab);
     },
-    [
-      closeDetailDrawer,
-      compact,
-      detailOpen,
-      effectiveDetailTab,
-      openDetailDrawer,
-      panelRegistry,
-      setSessionsOpen,
-    ],
+    [closeDetailDrawer, detailOpen, effectiveDetailTab, openDetailDrawer],
   );
 
   const toggleSessions = useCallback((): void => {
@@ -414,19 +410,8 @@ export function Shell({
       setSessionsOpen(false);
       return;
     }
-    if (detailOpen && panelRegistry.isWide(effectiveDetailTab) && !canShowSidebarAndWideInspector()) {
-      closeDetailDrawer();
-    }
     openSessionsDrawer();
-  }, [
-    closeDetailDrawer,
-    detailOpen,
-    effectiveDetailTab,
-    openSessionsDrawer,
-    panelRegistry,
-    sessionsOpen,
-    setSessionsOpen,
-  ]);
+  }, [openSessionsDrawer, sessionsOpen, setSessionsOpen]);
 
   useShellCapabilities({
     client,
@@ -450,15 +435,16 @@ export function Shell({
   });
 
   const openGallery = useCallback((): void => {
-    if (compact) dismissDrawers();
+    dismissDrawers();
     onOpenGallery?.();
-  }, [compact, dismissDrawers, onOpenGallery]);
+  }, [dismissDrawers, onOpenGallery]);
 
   const sidebarActions = useShellSidebarActions({
     paneManager,
-    compact,
+    compact: sidebarOverlay,
     onSelect,
     onOpenGallery,
+    onOpenPalette: openPalette,
     onLogout,
     openGallery,
     openNewSession,
@@ -481,82 +467,63 @@ export function Shell({
         surface: 'thread',
       }}
     >
-      <Overridable
-        id="thread.pane"
-        fallback={() => (
-          <ThreadPane
-            paneState={{
-              paneSessions,
-              gridSlots,
-              activeSession: session,
-              template: currentPaneState.template,
-              sizes: currentPaneState.sizes,
-              maximizedSessionId: currentPaneState.maximizedSessionId,
-              savedPaneName: paneManager.matchingSavedPane?.name,
-            }}
-            shellState={{
-              adapters: sessionsState.adapters,
-              allSessions,
-              attentionPending: attention.pending,
-              status,
-              compact,
-              hasSessions: sessionsState.sessions.length > 0,
-              sessionsOpen,
-              activePanel,
-            }}
-            onboarding={onboarding}
-            actions={paneActions}
-            onActiveSnapshotChange={handleActiveSnapshotChange}
-          />
-        )}
+      <ThreadPaneSurface
+        paneState={{
+          paneSessions,
+          gridSlots,
+          activeSession: session,
+          template: currentPaneState.template,
+          sizes: currentPaneState.sizes,
+          maximizedSessionId: currentPaneState.maximizedSessionId,
+          savedPaneName: paneManager.matchingSavedPane?.name,
+        }}
+        shellState={{
+          adapters: sessionsState.adapters,
+          allSessions,
+          attentionPending: attention.pending,
+          status,
+          compact,
+          hasSessions: sessionsState.sessions.length > 0,
+          sessionsOpen,
+          activePanel,
+        }}
+        onboarding={onboarding}
+        actions={paneActions}
+        onActiveSnapshotChange={handleActiveSnapshotChange}
       />
     </ScopeProvider>
   );
 
   const sidebar = (
-    <Overridable
-      id="shell.sidebar"
-      fallback={() => (
-        <SessionsSidebar
-          sessions={sessionsState.sessions}
-          archivedSessions={sessionsState.archivedSessions}
-          workspaces={sessionsState.workspaces}
-          panes={sessionsState.panes}
-          pending={attention.pending}
-          selectedId={selectedId}
-          openPaneIds={paneManager.openPaneIdsSet}
-          activePaneId={currentPaneState.workspacePaneId}
-          loading={sessionsState.loading}
-          error={sessionsState.error}
-          actions={sidebarActions}
-        />
-      )}
+    <SidebarSurface
+      sessions={sessionsState.sessions}
+      archivedSessions={sessionsState.archivedSessions}
+      workspaces={sessionsState.workspaces}
+      panes={sessionsState.panes}
+      pending={attention.pending}
+      selectedId={selectedId}
+      openPaneIds={paneManager.openPaneIdsSet}
+      activePaneId={currentPaneState.workspacePaneId}
+      loading={sessionsState.loading}
+      error={sessionsState.error}
+      actions={sidebarActions}
     />
   );
 
   const detail = (
-    <Overridable
-      id="shell.inspector"
-      fallback={() => (
-        <DetailPanel
-          session={session}
-          workspace={workspace}
-          pending={attention.pending}
-          open={detailOpen}
-          tab={effectiveDetailTab}
-          registry={panelRegistry}
-          maximized={compact ? undefined : detailMaximized}
-          onSelectTab={(nextTab) => {
-            if (!compact && panelRegistry.isWide(nextTab) && !canShowSidebarAndWideInspector()) {
-              setSessionsOpen(false);
-            }
-            openDetailDrawer(nextTab);
-          }}
-          onToggleMaximize={compact ? undefined : () => setDetailMaximized((prev) => !prev)}
-          onClose={closeDetailDrawer}
-          onOpenPolicy={() => openSettings(SETTINGS_SECTION_IDS.policy)}
-        />
-      )}
+    <InspectorSurface
+      session={session}
+      workspace={workspace}
+      pending={attention.pending}
+      open={detailOpen}
+      tab={effectiveDetailTab}
+      registry={panelRegistry}
+      overlay={inspectorOverlay}
+      maximized={inspectorOverlay ? undefined : detailMaximized}
+      onSelectTab={openDetailDrawer}
+      onToggleMaximize={inspectorOverlay ? undefined : () => setDetailMaximized((prev) => !prev)}
+      onClose={closeDetailDrawer}
+      onOpenPolicy={() => openSettings(SETTINGS_SECTION_IDS.policy)}
     />
   );
 
@@ -573,78 +540,84 @@ export function Shell({
           <output aria-live="polite" aria-atomic="true" className="sr-only">
             {liveAnnouncement}
           </output>
-          <Overridable
-            id="shell.layout"
-            props={{ compact, sessionsOpen, detailOpen }}
-            fallback={() => (
-              <WorkspaceShellTemplate
-                compact={compact}
-                sessionsOpen={sessionsOpen}
-                detailOpen={detailOpen}
-                detailMaximized={detailMaximized}
-                onSessionsOpenChange={setSessionsOpen}
-                onDetailOpenChange={setDetailOpen}
-                sidebar={sidebar}
-                main={mainPane}
-                inspector={detail}
-                banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
-                overlay={
-                  <>
-                    {dialogsEverOpened ? (
-                      <Suspense fallback={null}>
-                        <LazyShellDialogs
-                          client={client}
-                          allSessions={allSessions}
-                          selectedId={selectedId}
-                          activeSessionId={session?.id}
-                          currentPaneState={currentPaneState}
-                          paneCount={sessionsState.panes.length}
-                          workspaceDialog={workspaceDialog}
-                          onWorkspaceDialogOpenChange={(open) =>
-                            setWorkspaceDialog((prev) => ({ ...prev, open }))
-                          }
-                          paneDialog={paneManager.paneDialog}
-                          onPaneDialogOpenChange={(open) =>
-                            paneManager.setPaneDialog((prev) => ({ ...prev, open }))
-                          }
-                          worktreeTarget={worktreeTarget}
-                          onClearWorktreeTarget={() => setWorktreeTarget(null)}
-                          renameTarget={renameTarget}
-                          onClearRenameTarget={() => setRenameTarget(null)}
-                          deleteTarget={deleteTarget}
-                          onClearDeleteTarget={() => setDeleteTarget(null)}
-                          settingsDialog={settingsDialog}
-                          onSettingsOpenChange={(open) => {
-                            setSettingsDialog((prev) => ({ ...prev, open }));
-                            if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
-                          }}
-                          onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
-                          onLogout={onLogout}
-                          onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
-                          onSelect={onSelect}
-                          onOpenPane={paneManager.handleOpenPane}
-                          onOpenNewSession={openNewSession}
-                          commitPaneState={commitPaneState}
-                          sessionsActions={sessionsState}
-                        />
-                      </Suspense>
-                    ) : null}
-                    <Suspense fallback={null}>
-                      <LazySelectionMentionAction />
-                    </Suspense>
-                    <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
-                  </>
-                }
-                layout={layout}
-                defaultLayout={defaultLayout}
-                groupRef={groupRef}
-                onLayoutChanged={onLayoutChanged}
-                onResetSessions={onResetSessions}
-                onKeyboardSessionsStep={onKeyboardSessionsStep}
-                onResetDetail={onResetDetail}
-                onKeyboardDetailStep={onKeyboardDetailStep}
-              />
-            )}
+          <ShellLayoutSurface
+            compact={sidebarOverlay}
+            sidebarOverlay={sidebarOverlay}
+            inspectorOverlay={inspectorOverlay}
+            inspectorSide={inspectorSide}
+            sessionsOpen={sessionsOpen}
+            detailOpen={detailOpen}
+            detailMaximized={detailMaximized}
+            onSessionsOpenChange={setSessionsOpen}
+            onDetailOpenChange={setDetailOpen}
+            sidebar={sidebar}
+            main={mainPane}
+            inspector={detail}
+            inspectorPanelId={effectiveDetailTab}
+            banner={<Slot id="shell.banner" context={{ session, workspace, compact, onOpenPlugins }} />}
+            overlay={
+              <>
+                {dialogsEverOpened ? (
+                  <Suspense fallback={null}>
+                    <LazyShellDialogs
+                      client={client}
+                      allSessions={allSessions}
+                      selectedId={selectedId}
+                      activeSessionId={session?.id}
+                      currentPaneState={currentPaneState}
+                      paneCount={sessionsState.panes.length}
+                      workspaceDialog={workspaceDialog}
+                      onWorkspaceDialogOpenChange={(open) =>
+                        setWorkspaceDialog((prev) => ({ ...prev, open }))
+                      }
+                      paneDialog={paneManager.paneDialog}
+                      onPaneDialogOpenChange={(open) =>
+                        paneManager.setPaneDialog((prev) => ({ ...prev, open }))
+                      }
+                      worktreeTarget={worktreeTarget}
+                      onClearWorktreeTarget={() => setWorktreeTarget(null)}
+                      renameTarget={renameTarget}
+                      onClearRenameTarget={() => setRenameTarget(null)}
+                      deleteTarget={deleteTarget}
+                      onClearDeleteTarget={() => setDeleteTarget(null)}
+                      settingsDialog={settingsDialog}
+                      onSettingsOpenChange={(open) => {
+                        setSettingsDialog((prev) => ({ ...prev, open }));
+                        if (!open && initialSettingsTab !== undefined) onCloseSettings?.();
+                      }}
+                      onSettingsSectionChange={(tab) => setSettingsDialog((prev) => ({ ...prev, tab }))}
+                      onLogout={onLogout}
+                      onOpenGallery={onOpenGallery === undefined ? undefined : openGallery}
+                      onSelect={onSelect}
+                      onOpenPane={paneManager.handleOpenPane}
+                      onOpenNewSession={openNewSession}
+                      commitPaneState={commitPaneState}
+                      sessionsActions={sessionsState}
+                    />
+                  </Suspense>
+                ) : null}
+                <Suspense fallback={null}>
+                  <LazySelectionMentionAction />
+                </Suspense>
+                <Suspense fallback={null}>
+                  <LazyCommandPalette
+                    open={paletteOpen}
+                    onOpenChange={setPaletteOpen}
+                    commands={runtime.commands}
+                    sessions={sessionsState.sessions}
+                    onSelectSession={onSelect}
+                  />
+                </Suspense>
+              </>
+            }
+            layout={layout}
+            defaultLayout={defaultLayout}
+            groupRef={groupRef}
+            onLayoutChanged={onLayoutChanged}
+            onResetSessions={onResetSessions}
+            onKeyboardSessionsStep={onKeyboardSessionsStep}
+            onResetDetail={onResetDetail}
+            onKeyboardDetailStep={onKeyboardDetailStep}
           />
         </AttentionInboxProvider>
       </AttentionSlotProvider>

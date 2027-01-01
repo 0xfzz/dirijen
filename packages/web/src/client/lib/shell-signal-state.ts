@@ -33,13 +33,3 @@ export function consumePendingTarget(
 export function consumePendingParticipant(pending: string | null): PendingTargetConsumption<string> {
   return { next: null, matched: pending };
 }
-
-/** Unregister clears the handler only if the caller owns the current handler. */
-export function unregisterCrewGlanceHandler<T>(current: T | null, handler: T): T | null {
-  return current === handler ? null : current;
-}
-
-/** A mounted handler decides acceptance; no handler rejects. */
-export function crewGlanceAccepted(handlerResult: boolean | undefined): boolean {
-  return handlerResult ?? false;
-}

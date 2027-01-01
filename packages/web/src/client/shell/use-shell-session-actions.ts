@@ -109,6 +109,7 @@ export function useShellSessionActions({
     serverCwd: sessionsState.serverCwd,
     recentFolders,
     refreshing: sessionsState.loading,
+    loadError: sessionsState.error,
     onRefresh: sessionsState.refresh,
     draft: newSessionDraft,
     onSelectSession: onSelect,

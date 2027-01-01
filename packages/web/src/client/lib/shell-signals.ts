@@ -10,9 +10,7 @@ import {
   type CrossPanelFileTarget,
   consumePendingParticipant,
   consumePendingTarget,
-  crewGlanceAccepted,
   pendingTargetAfterRequest,
-  unregisterCrewGlanceHandler,
 } from './shell-signal-state.ts';
 import { createTypedSignal } from './typed-signal.ts';
 
@@ -87,18 +85,3 @@ export const agentsFocusParticipantSignal = {
 
 /** "Show a short hint in the Run tab (e.g. coordinator hasn't prepared a mention yet)." */
 export const agentsRunHintSignal = createSignal<string | null>();
-
-/** "Open the in-thread Glance Card for this participant if the live agent strip is mounted." */
-let crewGlanceHandler: ((participantId: string) => boolean) | null = null;
-
-export function registerCrewGlanceHandler(handler: (participantId: string) => boolean): () => void {
-  crewGlanceHandler = handler;
-  return () => {
-    crewGlanceHandler = unregisterCrewGlanceHandler(crewGlanceHandler, handler);
-  };
-}
-
-/** Returns true when a mounted live surface accepted the Glance Card request. */
-export function requestCrewGlance(participantId: string): boolean {
-  return crewGlanceAccepted(crewGlanceHandler?.(participantId));
-}

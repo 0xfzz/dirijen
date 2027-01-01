@@ -157,6 +157,15 @@ export function useShellShortcuts({
         { pluginId: 'host', layer: 'builtin' },
       ),
       runtime.commands.registerKeybinding(
+        {
+          id: 'builtin:sidebar.focusSearch',
+          commandId: 'sidebar.focusSearch',
+          key: 'mod+shift+f',
+          allowInInput: true,
+        },
+        { pluginId: 'host', layer: 'builtin' },
+      ),
+      runtime.commands.registerKeybinding(
         { id: 'builtin:sidebar.toggle', commandId: 'sidebar.toggle', key: 'mod+b', allowInInput: true },
         { pluginId: 'host', layer: 'builtin' },
       ),

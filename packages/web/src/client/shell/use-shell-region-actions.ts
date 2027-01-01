@@ -93,6 +93,7 @@ export interface ShellSidebarActionsOptions {
   readonly archiveSession: (session: Session) => void;
   readonly moveSessionToWorkspace: (sessionId: string, targetWorkspaceId: string) => void;
   readonly onRefresh: () => void;
+  readonly onOpenPalette: () => void;
   readonly setSessionsOpen: (open: boolean) => void;
   readonly setWorkspaceDialog: (next: WorkspaceDialogState) => void;
   readonly setWorktreeTarget: (target: Workspace | null) => void;
@@ -111,6 +112,7 @@ export function useShellSidebarActions({
   archiveSession,
   moveSessionToWorkspace,
   onRefresh,
+  onOpenPalette,
   setSessionsOpen,
   setWorkspaceDialog,
   setWorktreeTarget,
@@ -149,6 +151,8 @@ export function useShellSidebarActions({
       onArchiveSession: archiveSession,
       onDeleteSession: (target) => setDeleteTarget(target),
       onMoveSessionToWorkspace: moveSessionToWorkspace,
+      onOpenPalette,
+      onCollapseSidebar: compact ? undefined : () => setSessionsOpen(false),
       onNavigated: compact ? () => setSessionsOpen(false) : undefined,
     }),
     [
@@ -158,6 +162,7 @@ export function useShellSidebarActions({
       onLogout,
       onRefresh,
       onOpenGallery,
+      onOpenPalette,
       onSelect,
       openGallery,
       openNewSession,

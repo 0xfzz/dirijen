@@ -12,8 +12,9 @@
  *     has not already reported a figure for this turn. The estimate is chars/4,
  *     the same rule core uses, and is never presented as a measurement.
  *
- * Everything is optional. An unknown window renders as "—" rather than a
- * confident "0%": a percentage without a denominator would be invented.
+ * Everything is optional. A conversation with nothing in it is 0% of any window;
+ * one with history and no reported count is estimated and marked "~"; history
+ * with no known window renders as "—", since a percentage would be invented.
  */
 import type { Block, Message, Usage } from '@dirijen/web-sdk';
 
@@ -27,6 +28,10 @@ export interface ContextReading {
   tokens?: number;
   /** The window size, when the harness declared one. */
   contextWindow?: number;
+  /** Nothing has been sent yet, so the share is 0 whatever the window is. */
+  untouched?: boolean;
+  /** `tokens` is our own transcript estimate, not the harness's count. */
+  estimated?: boolean;
 }
 
 /** Guards that keep transcript history from resurrecting a previous model's reading. */
@@ -178,6 +183,36 @@ export function liveContext(
   };
 }
 
+/** A block's cost in history, where a tool call's result is replayed with it. */
+function replayedTokens(block: Block): number {
+  const result = block.type === 'tool_call' ? block.result : undefined;
+  return blockTokens(block) + (result === undefined ? 0 : estimateTokens(JSON.stringify(result) ?? ''));
+}
+
+/** Rough size of what the model still holds: every block since the last compaction. */
+export function estimateTranscript(messages: readonly Message[]): number {
+  const blocks = messages.flatMap((message) => message.blocks);
+  const boundary = blocks.findLastIndex(
+    (block) => block.type === 'compaction' && block.status === 'completed',
+  );
+  return blocks.slice(boundary + 1).reduce((total, block) => total + replayedTokens(block), 0);
+}
+
+/**
+ * Supply the token count a harness has not reported. An unloaded transcript says
+ * nothing yet, so the reading is returned untouched.
+ */
+export function completeReading(
+  reading: ContextReading | null,
+  messages: readonly Message[],
+  transcriptLoaded: boolean,
+): ContextReading | null {
+  if (!transcriptLoaded || reading?.tokens !== undefined) return reading;
+  if (messages.length === 0) return { ...reading, tokens: 0, untouched: true };
+  if (reading?.contextWindow === undefined) return reading;
+  return { ...reading, tokens: estimateTranscript(messages), estimated: true };
+}
+
 /**
  * Is a compaction running right now?
  *
@@ -269,6 +304,26 @@ export interface ContextDisplay {
   level: ContextLevel;
 }
 
+/** Without a denominator the count stands alone: "45k / —" would look like a bug. */
+function compactLabelFor(view: Omit<ContextDisplay, 'compactLabel'>): string {
+  if (!view.hasPercent) {
+    // With a window but no fresh count — after a compaction that reported none —
+    // usage is UNKNOWN, not zero.
+    if (view.tokensLabel !== '—') return `${view.tokensLabel} used`;
+    return view.hasWindow ? `— / ${view.maxLabel}` : '— / —';
+  }
+  return view.hasWindow ? `${view.percentLabel} / ${view.maxLabel}` : view.percentLabel;
+}
+
+/** The share of the window, or `null` when either side is unknown. */
+function percentOfWindow(reading: ContextReading): number | null {
+  if (reading.untouched === true) return 0;
+  const { tokens, contextWindow } = reading;
+  if (contextWindow === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0) return null;
+  if (tokens === undefined || !Number.isFinite(tokens) || tokens < 0) return null;
+  return clampPercent((tokens / contextWindow) * 100);
+}
+
 export function contextDisplay(reading: ContextReading | null | undefined): ContextDisplay {
   if (reading === null || reading === undefined || isEmpty(reading)) {
     return {
@@ -286,31 +341,16 @@ export function contextDisplay(reading: ContextReading | null | undefined): Cont
   const window = reading.contextWindow;
   const hasWindow = window !== undefined && Number.isFinite(window) && window > 0;
   const hasTokens = reading.tokens !== undefined && Number.isFinite(reading.tokens) && reading.tokens >= 0;
-  const percent = hasWindow && hasTokens ? clampPercent(((reading.tokens ?? 0) / window) * 100) : null;
-  const percentLabel = percent === null ? '—' : `${Math.round(percent)}%`;
-  const tokensLabel = hasTokens ? formatTokens(reading.tokens ?? 0) : '—';
-  const maxLabel = hasWindow ? formatTokens(window) : '—';
-
-  return {
-    percentLabel,
-    tokensLabel,
-    maxLabel,
-    // Without a denominator, show the count alone: "45k / —" would look like a bug.
-    // With a denominator but no fresh count — the state after a compaction that
-    // reported no reading, until the next turn measures the new context — usage
-    // is UNKNOWN, not zero: the compacted context (summary + system + tools) is
-    // real, and "0 / 1M" would claim an empty window that does not exist.
-    compactLabel:
-      percent === null
-        ? hasTokens
-          ? `${tokensLabel} used`
-          : hasWindow
-            ? `— / ${maxLabel}`
-            : '— / —'
-        : `${percentLabel} / ${maxLabel}`,
+  const percent = percentOfWindow(reading);
+  const approximate = reading.estimated === true ? '~' : '';
+  const view = {
+    percentLabel: percent === null ? '—' : `${approximate}${Math.round(percent)}%`,
+    tokensLabel: hasTokens ? formatTokens(reading.tokens ?? 0) : '—',
+    maxLabel: hasWindow ? formatTokens(window) : '—',
     fillPercent: percent ?? 0,
     hasPercent: percent !== null,
     hasWindow,
     level: percent === null ? 'normal' : contextLevel(percent),
-  };
+  } satisfies Omit<ContextDisplay, 'compactLabel'>;
+  return { ...view, compactLabel: compactLabelFor(view) };
 }

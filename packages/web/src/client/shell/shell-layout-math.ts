@@ -10,6 +10,7 @@ import { clamp } from '@dirijen/web-sdk';
 import {
   SHELL_LAYOUT_BOUNDS,
   SHELL_LAYOUT_DEFAULT_SIZES,
+  SHELL_LAYOUT_MIN_SIZES_PX,
   SHELL_LAYOUT_PANEL_IDS,
   type ShellLayout,
 } from '@dirijen/web-sdk/client';
@@ -22,6 +23,7 @@ export const SESSIONS_MAX = SHELL_LAYOUT_BOUNDS.sessions.max;
 export const DETAIL_MIN = SHELL_LAYOUT_BOUNDS.detail.min;
 export const DETAIL_MAX = SHELL_LAYOUT_BOUNDS.detail.max;
 export const MAIN_MIN = SHELL_LAYOUT_BOUNDS.main.min;
+export const SHELL_MIN_SIZES_PX = SHELL_LAYOUT_MIN_SIZES_PX;
 
 /** Resolve persisted split fractions into a full requested layout for the current visible panels. */
 export function resolveGroupLayout(

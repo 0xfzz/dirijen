@@ -100,10 +100,6 @@ export function preflightCoordinationTargets(
 
   const issues: CoordinationTargetIssue[] = [];
   const catalogById = new Map((ctx.catalogEntries ?? []).map((entry) => [entry.id, entry]));
-  const participantsBySession = new Map<string, CoordParticipantDto>();
-  for (const participant of ctx.participants ?? []) {
-    if (participant.sessionId !== null) participantsBySession.set(participant.sessionId, participant);
-  }
   const nameCounts = new Map<string, number>();
   for (const ref of targets) {
     const name = effectiveName(ref);
@@ -180,17 +176,6 @@ export function preflightCoordinationTargets(
         severity: 'blocking',
         referenceId: ref.id,
         message: 'This is already the current chat; remove the attach mention.',
-        fix: 'remove',
-      });
-      continue;
-    }
-    const existing = participantsBySession.get(sessionId);
-    if (existing !== undefined && existing.rootId !== ctx.rootId) {
-      issues.push({
-        code: 'TARGET_IN_OTHER_RUN',
-        severity: 'blocking',
-        referenceId: ref.id,
-        message: `Session "${ref.name}" is already part of another run.`,
         fix: 'remove',
       });
     }

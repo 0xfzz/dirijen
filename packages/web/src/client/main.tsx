@@ -8,16 +8,13 @@
 
 import { createClient, createClientPluginSdk, type WireClient } from '@dirijen/web-sdk/client';
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
-import {
-  ClientRuntimeProvider,
-  renderWithPluginSdk,
-  useExtensionContributions,
-} from '@dirijen/web-sdk/client/plugins/react';
+import { ClientRuntimeProvider, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
-import { Overridable, PluginErrorBoundary, Slot, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
+import { ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AppRootSurface, LoginSurface } from './app-surfaces.tsx';
 import { AppProvider } from './hooks/app-context.tsx';
 import { createEventHub, type EventHub } from './hooks/event-hub.ts';
 import { hostClientRuntime as runtime } from './lib/client-runtime.ts';
@@ -35,15 +32,10 @@ import { registerServiceWorker } from './pwa/register.ts';
 import { ensureBuiltinOverlayPages } from './router/builtin-overlay-pages.tsx';
 import { isOverlayPageRoute, pageIdOfRoute } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
-import { Shell } from './shell.tsx';
 import { lazyBuiltinSidebarViewRenderers } from './sidebar/builtin-view-renderers-lazy.tsx';
 import { ensureBuiltinSidebarViews } from './sidebar/builtin-views.ts';
 import { initAnimations } from './theme/animations.ts';
 import { initTheme } from './theme/index.ts';
-
-const LazyLoginScreen = lazy(() =>
-  import('./auth/login-screen.tsx').then((mod) => ({ default: mod.LoginScreen })),
-);
 
 const ICON_CONTEXT_VALUE = { weight: 'regular' } as const;
 
@@ -51,32 +43,6 @@ type AuthPhase = 'checking' | 'login' | 'ready';
 
 ensureBuiltinOverlayPages(runtime.extensions.points.overlayPage);
 ensureBuiltinSidebarViews(lazyBuiltinSidebarViewRenderers);
-
-function renderOverlayPage(pageId: string, onBack: () => void): ReactNode {
-  const contribution = runtime.extensions.points.overlayPage.find(pageId);
-  const overridableId = `page.${pageId}`;
-  return (
-    <Overridable
-      id={overridableId}
-      props={{ pageId, onBack }}
-      fallback={() => {
-        if (contribution === undefined) return null;
-        const rendered = contribution.spec.render({ pageId, onBack });
-        if (contribution.layer === 'builtin') return rendered;
-        return (
-          <div data-slot="plugin-overlay-page" className="flex h-dvh min-h-0 flex-col overflow-hidden">
-            <PluginErrorBoundary
-              pluginId={contribution.pluginId}
-              resetKey={`${contribution.pluginId}:${pageId}`}
-            >
-              {renderWithPluginSdk(contribution.sdk, rendered)}
-            </PluginErrorBoundary>
-          </div>
-        );
-      }}
-    />
-  );
-}
 
 /**
  * Point the shell offline cache at the authenticated session before the
@@ -291,17 +257,10 @@ function App() {
         <TooltipProvider delayDuration={350}>
           <ToastProvider>
             {authPhase === 'login' ? (
-              <Overridable
-                id="app.login"
-                fallback={() => (
-                  <Suspense fallback={null}>
-                    <LazyLoginScreen
-                      authApi={client}
-                      sessionExpired={sessionExpired}
-                      onAuthenticated={handleAuthenticated}
-                    />
-                  </Suspense>
-                )}
+              <LoginSurface
+                authApi={client}
+                sessionExpired={sessionExpired}
+                onAuthenticated={handleAuthenticated}
               />
             ) : authPhase === 'checking' || events === null ? (
               <div
@@ -316,35 +275,14 @@ function App() {
               </div>
             ) : (
               <AppProvider services={{ client, events }}>
-                <Overridable
-                  id="app.root"
-                  fallback={() => (
-                    <>
-                      <Slot
-                        id="nav.pages"
-                        context={{
-                          selectedId: route.kind === 'session' ? route.sessionId : null,
-                          route,
-                          pluginsOpen: activePageId === 'plugins',
-                          galleryOpen: activePageId === 'gallery',
-                          openPlugins,
-                          openGallery,
-                          onSelect,
-                        }}
-                      />
-                      {activePageId !== null ? (
-                        renderOverlayPage(activePageId, closeOverlay)
-                      ) : (
-                        <Shell
-                          route={route}
-                          onSelect={onSelect}
-                          onOpenPlugins={openPlugins}
-                          onOpenGallery={openGallery}
-                          onLogout={authEnabled ? handleLogout : undefined}
-                        />
-                      )}
-                    </>
-                  )}
+                <AppRootSurface
+                  route={route}
+                  activePageId={activePageId}
+                  onSelect={onSelect}
+                  openPlugins={openPlugins}
+                  openGallery={openGallery}
+                  closeOverlay={closeOverlay}
+                  onLogout={authEnabled ? handleLogout : undefined}
                 />
               </AppProvider>
             )}

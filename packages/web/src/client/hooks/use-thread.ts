@@ -10,6 +10,7 @@ import { sanitizeMessagesForCache } from '../thread/offline-sanitize.ts';
 import {
   publishThreadCoreMessages,
   publishThreadOlderMessages,
+  setThreadLoaded,
   setThreadTranscript,
   useThreadMessages,
 } from '../thread/thread-snapshot-store.ts';
@@ -376,11 +377,13 @@ export function useThread(
         watermarkRef.current = cached.watermark;
         setCoreTruncated(cached.truncated === true);
         setOwnerSessionId(id);
+        setThreadLoaded(id, true);
         setThreadTranscript(id, { core: cached.folder.messages(), older: [] });
         return false;
       }
       setOwnerSessionId(null);
       setCoreTruncated(false);
+      setThreadLoaded(id, false);
       setThreadTranscript(id, { core: [], older: [] });
       return true;
     },
@@ -470,6 +473,7 @@ export function useThread(
       });
       setCoreTruncated(snapshot.truncated === true);
       setOwnerSessionId(id);
+      setThreadLoaded(id, true);
       publishThreadCoreMessages(id, folder.messages());
       // Write-through for the next cold load (bounded, fire-and-forget).
       void shellOfflineCache()

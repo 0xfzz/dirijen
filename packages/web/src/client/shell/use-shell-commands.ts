@@ -6,8 +6,9 @@ import type { Session } from '@dirijen/web-sdk';
 import { InspectorCapabilityToken } from '@dirijen/web-sdk/client';
 import { useClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import { useEffect } from 'react';
-import { toggleCrewStripVisible } from '../coordination/lifecycle/preferences.ts';
 import type { InspectorTab } from '../panels/detail-panel.tsx';
+import { activeTheme, setThemePreference } from '../theme/index.ts';
+import { CHAT_DETAILS_CHORD, THEME_TOGGLE_CHORD } from './shell-chords.ts';
 
 export interface ShellCommandDeps {
   readonly session: Session | undefined;
@@ -19,6 +20,7 @@ export interface ShellCommandDeps {
   readonly hasOpenGallery: boolean;
   readonly openPluginsSettings: () => void;
   readonly onOpenGallery?: (() => void) | undefined;
+  readonly onNewChat: () => void;
 }
 
 export function useShellCommands(deps: ShellCommandDeps): void {
@@ -33,6 +35,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
     hasOpenGallery,
     openPluginsSettings,
     onOpenGallery,
+    onNewChat,
   } = deps;
   useEffect(() => {
     const inspectorRef = runtime.scopes.provide(
@@ -72,14 +75,45 @@ export function useShellCommands(deps: ShellCommandDeps): void {
       ),
       runtime.commands.register(
         {
-          id: 'crew.toggleStrip',
-          title: 'Toggle agent strip',
-          category: 'Agents',
+          id: 'chat.new',
+          title: 'New chat',
+          category: 'Chats',
           handler: () => {
-            toggleCrewStripVisible();
+            onNewChat();
           },
         },
-        { pluginId: 'host', layer: 'builtin', order: 42 },
+        { pluginId: 'host', layer: 'builtin', order: 26 },
+      ),
+      runtime.commands.register(
+        {
+          id: 'details.toggle',
+          title: 'Toggle inspector',
+          category: 'Inspector',
+          handler: async () => {
+            const open = inspectorStateRef.current.open;
+            await runtime.commands.execute(open ? 'inspector.close' : 'inspector.openPanel');
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 44 },
+      ),
+      runtime.commands.registerKeybinding(
+        { id: 'builtin:details.toggle', commandId: 'details.toggle', key: CHAT_DETAILS_CHORD },
+        { pluginId: 'host', layer: 'builtin' },
+      ),
+      runtime.commands.register(
+        {
+          id: 'theme.toggle',
+          title: 'Switch light / dark theme',
+          category: 'Preferences',
+          handler: () => {
+            setThemePreference(activeTheme() === 'dark' ? 'light' : 'dark');
+          },
+        },
+        { pluginId: 'host', layer: 'builtin', order: 27 },
+      ),
+      runtime.commands.registerKeybinding(
+        { id: 'builtin:theme.toggle', commandId: 'theme.toggle', key: THEME_TOGGLE_CHORD },
+        { pluginId: 'host', layer: 'builtin' },
       ),
       runtime.commands.register(
         {
@@ -127,6 +161,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
   }, [
     hasOpenGallery,
     hasOpenPlugins,
+    onNewChat,
     openDetailDrawer,
     session?.id,
     session?.workspaceId,

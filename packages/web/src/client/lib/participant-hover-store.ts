@@ -1,7 +1,7 @@
 /**
- * Shared hover bridge between the Agents sidebar roster and the living crew
- * stage. Whichever surface is hovered publishes its participant id; the other
- * surface reacts (highlight/wave) without prop drilling across the shell.
+ * Shared hover bridge for the Agents roster: whichever surface is hovered
+ * publishes its participant id and the others highlight it, without prop
+ * drilling across the shell.
  */
 
 import { useSyncExternalStore } from 'react';
