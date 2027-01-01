@@ -197,8 +197,6 @@
           "coarse:before:content-[\"\"]",
           "coarse:before:content-['']",
           "after:content-['']",
-          "[backdrop-filter:*]",
-          "[-webkit-backdrop-filter:*]",
           "[content-visibility:auto]",
           "[contain-intrinsic-size:*]",
           "rounded-[inherit]"
@@ -280,7 +278,6 @@
               "max-h-[min(*",
               "h-[min(*",
               "pb-[*vh]",
-              "text-[*em]",
               "group-hover/att:scale-[1.03]",
               "coarse:active:scale-[0.995]"
             ]

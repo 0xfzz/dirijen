@@ -1,20 +1,23 @@
 #!/usr/bin/env bun
 /**
- * Repeatable live-Chromium UX verification harness (T-19).
+ * Repeatable live-Chromium UX verification harness.
  *
- * Captures a light/dark × desktop/mobile screenshot matrix into gitignored
- * `.dirijen/ux-shots/`, then runs real hit-testing, ARIA dangling-ID, and
- * signal-budget assertions against the mounted app.
+ * Opens every scene (sign-in, a session, each inspector tab, each settings pane,
+ * the command palette, the plugins page and each gallery tab) on light/dark ×
+ * desktop/phone, runs the assertions in `ux-page-check.ts`, and captures a PNG
+ * of each into gitignored `.dirijen/ux-shots/<view>/`.
  *
  * Usage:
- *   bun packages/web/scripts/ux-shots.ts            # capture + check
- *   bun packages/web/scripts/ux-shots.ts --check    # check only (no PNG writes)
+ *   bun packages/web/scripts/ux-shots.ts                   # capture + check
+ *   bun packages/web/scripts/ux-shots.ts --check           # check only (no PNG writes)
+ *   bun packages/web/scripts/ux-shots.ts --only=settings   # scenes whose name contains "settings"
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STATE_DIR_NAME } from '@dirijen/platform/config';
 import { BrowserPage, findChromiumBinary } from '../test/e2e-browser.ts';
 import { boot, createTestSession } from '../test/helpers.ts';
+import { type CheckIssue, pageCheckExpression } from './ux-page-check.ts';
 
 type MatrixCase = {
   readonly name: string;
@@ -31,125 +34,91 @@ const MATRIX: readonly MatrixCase[] = [
   { name: 'mobile-light', width: 390, height: 844, dark: false, coarse: true },
 ];
 
-const OUTPUT_DIR = join(import.meta.dirname, '..', '..', STATE_DIR_NAME, 'ux-shots');
+const OUTPUT_DIR = join(import.meta.dirname, '..', '..', '..', STATE_DIR_NAME, 'ux-shots');
 
-interface CheckIssue {
-  readonly kind: 'dangling-aria' | 'hit-target' | 'hit-overlap' | 'hit-clip' | 'signal-budget';
-  readonly detail: string;
+interface Scene {
+  readonly name: string;
+  readonly url: string;
+  /** Selector that must exist before the scene counts as loaded. */
+  readonly ready: string;
+  /** Page expressions run in order after load; each waits for its target to exist. */
+  readonly steps?: readonly string[];
 }
 
-const PAGE_CHECK = `(() => {
-  const issues = [];
-  const minSize = __MIN_SIZE__;
-  const coarse = __COARSE__;
+const chord = (key: string): string =>
+  `(window.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', ctrlKey: true, bubbles: true })), true)`;
+const click = (selector: string): string =>
+  `(() => { const el = document.querySelector('${selector}'); el?.click(); return el !== null; })()`;
 
-  // 1. Dangling ARIA references.
-  const refAttrs = ['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-activedescendant'];
-  for (const el of document.querySelectorAll('[' + refAttrs.join('],[') + ']')) {
-    for (const attr of refAttrs) {
-      const value = el.getAttribute(attr);
-      if (!value) continue;
-      // aria-controls on a closed disclosure may legitimately point to an unmounted region;
-      // only require targets when the owner is expanded, or when the target is mounted.
-      const expanded = el.getAttribute('aria-expanded');
-      if (attr === 'aria-controls' && expanded === 'false') continue;
-      for (const id of value.split(/\\s+/).filter(Boolean)) {
-        const target = document.getElementById(id);
-        if (!target) {
-          issues.push({ kind: 'dangling-aria', detail: attr + '="' + id + '" on ' + el.tagName.toLowerCase() + ' (no target)' });
-        } else if ((attr === 'aria-labelledby' || attr === 'aria-describedby') && !target.textContent?.trim() && !target.getAttribute('aria-label')) {
-          issues.push({ kind: 'dangling-aria', detail: attr + '="' + id + '" points to an empty element' });
-        }
-      }
-    }
-  }
+const INSPECTOR_PANELS = ['overview', 'files', 'git', 'agents', 'logs'] as const;
+const SETTINGS_SECTIONS = [
+  'general',
+  'appearance',
+  'harnesses',
+  'coordination-catalog',
+  'coordination-recipes',
+  'policy',
+  'recall',
+  'plugins',
+  'shortcuts',
+] as const;
+const GALLERY_TABS = ['Foundations', 'Primitives', 'Reusable', 'Composed', 'Templates', 'Workspace'] as const;
 
-  // 2. Effective hit areas including coarse::before expanders.
-  const isVisible = (el) => {
-    const style = getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  };
-  const selector = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="combobox"], [role="menuitem"], [role="option"]';
-  const boxes = [];
-  for (const el of document.querySelectorAll(selector)) {
-    if (!isVisible(el)) continue;
-    if (el.closest('[aria-hidden="true"], [inert], [hidden]')) continue;
-    if (el.matches('a[href^="#"]') && el.classList.contains('sr-only')) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.right < 0 || rect.bottom < 0 || rect.left > window.innerWidth || rect.top > window.innerHeight) continue;
-    let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
-    if (coarse) {
-      const pseudo = getComputedStyle(el, '::before');
-      if (pseudo.content && pseudo.content !== 'none' && pseudo.content !== 'normal' && pseudo.position === 'absolute') {
-        const parseInset = (v) => (v === 'auto' || !v ? 0 : Number.parseFloat(v) || 0);
-        // Negative insets expand the hit box; positive insets shrink it.
-        const insetLeft = parseInset(pseudo.left);
-        const insetTop = parseInset(pseudo.top);
-        const insetRight = parseInset(pseudo.right);
-        const insetBottom = parseInset(pseudo.bottom);
-        left = Math.min(left, rect.left - insetLeft);
-        top = Math.min(top, rect.top - insetTop);
-        right = Math.max(right, rect.right + insetRight);
-        bottom = Math.max(bottom, rect.bottom + insetBottom);
-      }
-    }
-    const width = right - left, height = bottom - top;
-    const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40) || el.tagName.toLowerCase();
-    if (width + 1 < minSize || height + 1 < minSize) {
-      issues.push({ kind: 'hit-target', detail: label + ' (' + el.tagName.toLowerCase() + ') ' + Math.round(width) + 'x' + Math.round(height) + ' < ' + minSize });
-    }
-    // 3. Clip detection for coarse expanders inside overflow-hidden ancestors.
-    if (coarse && (width > rect.width + 1 || height > rect.height + 1)) {
-      for (let ancestor = el.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-        const style = getComputedStyle(ancestor);
-        if (style.overflow !== 'hidden' && style.overflowX !== 'hidden' && style.overflowY !== 'hidden') continue;
-        const ar = ancestor.getBoundingClientRect();
-        if (left < ar.left - 1 || top < ar.top - 1 || right > ar.right + 1 || bottom > ar.bottom + 1) {
-          issues.push({ kind: 'hit-clip', detail: label + ' expander clipped by <' + ancestor.tagName.toLowerCase() + '> ' + ancestor.className.toString().slice(0, 60) });
-        }
-        break;
-      }
-    }
-    boxes.push({ el, label, left, top, right, bottom });
-  }
+function scenes(appUrl: string, sessionId: string, loginUrl: string): readonly Scene[] {
+  const session = `${appUrl}/?session=${encodeURIComponent(sessionId)}`;
+  const shell = '[data-slot="button"]';
+  return [
+    { name: 'login', url: loginUrl, ready: 'input[type="password"]' },
+    { name: 'home', url: `${appUrl}/`, ready: shell },
+    { name: 'session', url: session, ready: shell },
+    ...INSPECTOR_PANELS.map((panel) => ({
+      name: `inspector-${panel}`,
+      url: session,
+      ready: shell,
+      steps: [chord('i'), click(`[data-ui="inspector-tab"][data-panel-id="${panel}"]`)],
+    })),
+    ...SETTINGS_SECTIONS.map((section) => ({
+      name: `settings-${section}`,
+      url: session,
+      ready: shell,
+      steps: [chord(','), click(`[data-ui="settings-nav-${section}"]`)],
+    })),
+    { name: 'command-palette', url: session, ready: shell, steps: [chord('k')] },
+    { name: 'plugins', url: `${appUrl}/plugins`, ready: '[data-slot="plugins-manager"]' },
+    ...GALLERY_TABS.map((tab) => ({
+      name: `gallery-${tab.toLowerCase()}`,
+      url: `${appUrl}/gallery`,
+      ready: '[data-slot="ui-gallery"]',
+      steps: [
+        `(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.startsWith('${tab}')); el?.click(); return el !== undefined; })()`,
+      ],
+    })),
+  ];
+}
 
-  // 4. Overlap detection for adjacent non-nested controls.
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      if (overlapX > 2 && overlapY > 2) {
-        issues.push({ kind: 'hit-overlap', detail: a.label + ' overlaps ' + b.label + ' by ' + Math.round(overlapX) + 'x' + Math.round(overlapY) });
-      }
-    }
-  }
+const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // 5. Signal budget: no duplicate visible permission alerts or working pills.
-  const alerts = Array.from(document.querySelectorAll('[data-slot="alert"], [role="alert"], [role="status"]'))
-    .filter((el) => isVisible(el) && /permission|action needed/i.test(el.textContent || ''));
-  if (alerts.length > 1) {
-    issues.push({ kind: 'signal-budget', detail: alerts.length + ' simultaneous permission/attention alerts' });
+async function openScene(browser: BrowserPage, scene: Scene): Promise<void> {
+  await browser.goto(scene.url);
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('${scene.ready}') !== null`),
+    { label: `${scene.name} ready` },
+  );
+  await settle(350);
+  for (const step of scene.steps ?? []) {
+    await browser.waitFor(() => browser.evaluate<boolean>(step), { label: `${scene.name} step` });
+    await settle(300);
   }
-  const working = Array.from(document.querySelectorAll('[data-ui="working-pill"], [data-ui="header-working"]'))
-    .filter((el) => isVisible(el));
-  if (working.length > 1) {
-    issues.push({ kind: 'signal-budget', detail: working.length + ' header working indicators' });
-  }
-
-  return issues;
-})()`;
+  await settle(300);
+}
 
 async function captureView(
   binary: string,
-  url: string,
   view: MatrixCase,
+  list: readonly Scene[],
   checkOnly: boolean,
-  allIssues: Array<{ view: string; issue: CheckIssue }>,
-): Promise<void> {
+): Promise<Array<{ where: string; issue: CheckIssue }>> {
+  const found: Array<{ where: string; issue: CheckIssue }> = [];
   const browser = await BrowserPage.launch(binary, { width: view.width, height: view.height });
   try {
     await browser.send('Emulation.setEmulatedMedia', {
@@ -157,42 +126,36 @@ async function captureView(
         { name: 'prefers-color-scheme', value: view.dark ? 'dark' : 'light' },
         { name: 'pointer', value: view.coarse ? 'coarse' : 'fine' },
         { name: 'hover', value: view.coarse ? 'none' : 'hover' },
+        { name: 'prefers-reduced-motion', value: 'reduce' },
       ],
     });
     if (view.coarse) {
       await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     }
-    await browser.goto(url);
-    await browser.waitFor(
-      () => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-slot="button"]'))`),
-      { label: `app shell for ${view.name}` },
-    );
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    const expression = PAGE_CHECK.replace('__MIN_SIZE__', String(view.coarse ? 44 : 24)).replace(
-      '__COARSE__',
-      String(view.coarse),
-    );
-    const issues = await browser.evaluate<CheckIssue[]>(expression);
-    for (const issue of issues) allIssues.push({ view: view.name, issue });
-
-    if (!checkOnly) {
+    if (!checkOnly) await mkdir(join(OUTPUT_DIR, view.name), { recursive: true });
+    for (const scene of list) {
+      await openScene(browser, scene);
+      const issues = await browser.evaluate<CheckIssue[]>(pageCheckExpression(view.coarse));
+      for (const issue of issues) found.push({ where: `${view.name} ${scene.name}`, issue });
+      if (checkOnly) continue;
       const shot = await browser.send('Page.captureScreenshot', {
         format: 'png',
         captureBeyondViewport: false,
       });
       const data = shot['data'];
       if (typeof data === 'string') {
-        await writeFile(join(OUTPUT_DIR, `${view.name}.png`), Buffer.from(data, 'base64'));
+        await writeFile(join(OUTPUT_DIR, view.name, `${scene.name}.png`), Buffer.from(data, 'base64'));
       }
     }
   } finally {
     await browser.close();
   }
+  return found;
 }
 
 async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
+  const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
   const binary = findChromiumBinary();
   if (binary === null) {
     throw new Error(
@@ -200,20 +163,23 @@ async function main(): Promise<void> {
     );
   }
   const booted = await boot();
-  if (!checkOnly) await mkdir(OUTPUT_DIR, { recursive: true });
-  const allIssues: Array<{ view: string; issue: CheckIssue }> = [];
+  // A second server with auth on, so the sign-in screen is a real scene.
+  const locked = await boot({ password: 'ux-shots-passphrase' });
+  const allIssues: Array<{ where: string; issue: CheckIssue }> = [];
+  let sceneCount = 0;
 
   try {
     const created = await createTestSession(booted, { title: 'UX verification' });
     if (created.status !== 201)
       throw new Error(`Failed to create fixture session: ${JSON.stringify(created.body)}`);
-    const url = `${booted.server.url}/?session=${encodeURIComponent(created.body.id)}`;
-
-    for (const view of MATRIX) {
-      await captureView(binary, url, view, checkOnly, allIssues);
-    }
+    const list = scenes(booted.server.url, created.body.id, `${locked.server.url}/`).filter(
+      (scene) => only === undefined || scene.name.includes(only),
+    );
+    sceneCount = list.length;
+    for (const view of MATRIX) allIssues.push(...(await captureView(binary, view, list, checkOnly)));
   } finally {
     await booted.dispose();
+    await locked.dispose();
   }
 
   if (allIssues.length > 0) {
@@ -222,13 +188,13 @@ async function main(): Promise<void> {
     process.stderr.write(
       `ux-shots --check failed (${allIssues.length} issue(s): ${[...grouped].map(([k, v]) => `${k}=${v}`).join(', ')})\n`,
     );
-    for (const { view, issue } of allIssues.slice(0, 60)) {
-      process.stderr.write(`  ${view} [${issue.kind}] ${issue.detail}\n`);
+    for (const { where, issue } of allIssues) {
+      process.stderr.write(`  ${where} [${issue.kind}] ${issue.detail}\n`);
     }
     process.exit(1);
   }
   process.stdout.write(
-    `ux-shots passed (${MATRIX.length} viewports, 0 dangling ARIA, 0 undersized/overlapping/clipped targets, 0 signal-budget violations)\n`,
+    `ux-shots passed (${MATRIX.length} viewports × ${sceneCount} scenes, 0 dangling ARIA, 0 undersized/overlapping/clipped targets, 0 sub-11px text, 0 sideways overflow, 0 signal-budget violations)\n`,
   );
 }
 

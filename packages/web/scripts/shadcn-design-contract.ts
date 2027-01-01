@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
+import { pluginSourceDirs } from './shadcn-text-ratchet.ts';
 import type { LintViolation } from './shadcn-types.ts';
 
 /** Design-contract limits (audit F1/F5/F6/F7) that the component rules cannot see. */
@@ -13,6 +14,11 @@ const MAX_SHADOW_TOKENS = 5;
 const INSET_HIGHLIGHT_RE = /inset[^;{}]*rgba\(\s*255\s*,\s*255\s*,\s*255/;
 /** `animate-pulse` is reserved for Skeleton; status liveness uses the halo ring. */
 const PULSE_ALLOWED_FILES = new Set(['skeleton.tsx']);
+/** One busy indicator: `<Spinner>` is the only place that spins an icon. */
+const SPIN_ALLOWED_FILES = new Set(['spinner.tsx']);
+/** `<Field>` owns the inline error paragraph. */
+const ALERT_PARAGRAPH_ALLOWED_FILES = new Set(['field.tsx']);
+const ALERT_PARAGRAPH_RE = /<p\b(?:=>|[^>])*?\brole="alert"/g;
 /** Explicit mono variants are the only places raw font-family utilities remain. */
 const RAW_FONT_FAMILY_ALLOWED_FILES = new Set([
   'packages/web-sdk/src/ui/components/ui/badge.tsx',
@@ -49,6 +55,34 @@ function listSourceFiles(dir: string): string[] {
     else if (entry.isFile() && (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts'))) out.push(full);
   }
   return out.sort();
+}
+
+function alertParagraphViolations(file: string, relPath: string, source: string): LintViolation[] {
+  if (ALERT_PARAGRAPH_ALLOWED_FILES.has(basename(file))) return [];
+  return [...source.matchAll(ALERT_PARAGRAPH_RE)].map((match) => ({
+    file: relPath,
+    line: source.slice(0, match.index).split('\n').length,
+    rule: 'design/alert-owner',
+    message: 'Use <Field error> or <Alert variant="destructive">, not a <p role="alert">.',
+  }));
+}
+
+function spinnerViolations(file: string, relPath: string, text: string, line: number): LintViolation[] {
+  if (!/\banimate-spin\b|\bCircleNotch\b/.test(text) || SPIN_ALLOWED_FILES.has(basename(file))) return [];
+  return [
+    {
+      file: relPath,
+      line,
+      rule: 'design/spinner-owner',
+      message: 'Use <Spinner> or <LoadingState>; only Spinner spins an icon.',
+    },
+  ];
+}
+
+/** Plugin sources hold prose too ("2–8 uppercase letters"), so only class-bearing lines count there. */
+function usesUppercaseUtility(relPath: string, line: string): boolean {
+  if (relPath.includes('plugins/') && !/class|cn\(|cva\(/.test(line)) return false;
+  return /(?:^|[\s"'`:])uppercase(?=$|[\s"'`:])/.test(line);
 }
 
 export function validateDesignContract(
@@ -112,6 +146,8 @@ export function validateDesignContract(
 
   const roots = [join(rootDir, 'src')];
   if (sdkRoot !== undefined) roots.push(join(sdkRoot, 'src'));
+  // Plugins ship beside the host, so they follow the same contract.
+  roots.push(...pluginSourceDirs(join(rootDir, '..', '..')));
   const sourceFiles: string[] = [];
   for (const root of roots) {
     if (existsSync(root)) sourceFiles.push(...listSourceFiles(root));
@@ -125,7 +161,9 @@ export function validateDesignContract(
     const inSharedComponent = file.startsWith(`${reusableDir}/`);
     const inSdkUiSource = sdkRoot !== undefined && file.startsWith(join(sdkRoot, 'src', 'ui'));
     const inFormalClientUi = file.startsWith(join(rootDir, 'src', 'client'));
-    const lines = readFileSync(file, 'utf8').split('\n');
+    const source = readFileSync(file, 'utf8');
+    violations.push(...alertParagraphViolations(file, relPath, source));
+    const lines = source.split('\n');
     lines.forEach((line, index) => {
       for (const match of line.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) {
         if (Number(match[1]) < TYPE_FLOOR_PX) {
@@ -173,6 +211,7 @@ export function validateDesignContract(
           break;
         }
       }
+      violations.push(...spinnerViolations(file, relPath, line, index + 1));
       if (/\banimate-pulse\b/.test(line) && !PULSE_ALLOWED_FILES.has(basename(file))) {
         violations.push({
           file: relPath,
@@ -227,7 +266,7 @@ export function validateDesignContract(
           message: 'Raw tracking-* utilities are disallowed; use a semantic type-* role.',
         });
       }
-      if (/(?:^|[\s"'`:])uppercase(?=$|[\s"'`:])/.test(line)) {
+      if (usesUppercaseUtility(relPath, line)) {
         violations.push({
           file: relPath,
           line: index + 1,

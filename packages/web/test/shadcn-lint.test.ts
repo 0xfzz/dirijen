@@ -17,6 +17,7 @@ import {
   validateDesignContract,
   WEB_ROOT,
 } from '../scripts/lint-shadcn.ts';
+import { checkTextSizeRatchet } from '../scripts/shadcn-text-ratchet.ts';
 
 test('shadcn lint passes across the entire @dirijen/web client with 100% gallery coverage', () => {
   const result = lintShadcn(WEB_ROOT);
@@ -239,4 +240,42 @@ test('oxlintrc no-restyle color token classes all exist in globals.css', async (
   }
 
   assert.deepEqual(missing, []);
+});
+
+test('hand-rolled spinners and alert paragraphs fail, in the host and in plugins', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'shadcn-lint-busy-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const root = join(repo, 'packages', 'web');
+  const plugin = join(repo, 'plugins', 'sample', 'src');
+  await mkdir(join(root, 'src', 'client'), { recursive: true });
+  await mkdir(plugin, { recursive: true });
+  await writeFile(
+    join(root, 'src', 'client', 'busy.tsx'),
+    'export const Busy = () => <CircleNotch className="animate-spin" />;\n',
+  );
+  await writeFile(
+    join(plugin, 'view.tsx'),
+    // Split so the fixture's template literal is not read as a placeholder in this file.
+    'export const View = ({ id, error }) => (\n  <p\n    id={`$' +
+      '{id}-error`}\n    role="alert"\n  >\n    {error}\n  </p>\n);\n',
+  );
+
+  const found = validateDesignContract(root, undefined, join(root, 'src', 'client', 'components', 'ui'));
+  assert.deepEqual(
+    found.map((violation) => [violation.rule, violation.line]),
+    [
+      ['design/spinner-owner', 1],
+      ['design/alert-owner', 2],
+    ],
+  );
+});
+
+test('the raw text-size ratchet allows what is baselined and rejects anything new', () => {
+  const baseline = { 'a.tsx': 2 };
+  assert.deepEqual(checkTextSizeRatchet({ 'a.tsx': 1 }, baseline), []);
+  assert.deepEqual(checkTextSizeRatchet({ 'a.tsx': 2 }, baseline), []);
+  assert.deepEqual(
+    checkTextSizeRatchet({ 'a.tsx': 3, 'b.tsx': 1 }, baseline).map((violation) => violation.file),
+    ['a.tsx', 'b.tsx'],
+  );
 });

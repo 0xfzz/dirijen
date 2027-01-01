@@ -15,11 +15,12 @@
  *
  * Rule walkers live in `shadcn-ast.ts`, config checks in `shadcn-config.ts`,
  * design-contract checks in `shadcn-design-contract.ts`, and gallery coverage
- * in `shadcn-gallery.ts`. Policy predicates stay in `@dirijen/web-sdk`'s
+ * in `shadcn-gallery.ts`, and the raw text-size ratchet in
+ * `shadcn-text-ratchet.ts`. Policy predicates stay in `@dirijen/web-sdk`'s
  * `ui-lint-policy.ts`.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ScriptKind } from 'typescript/ast';
@@ -29,6 +30,7 @@ import { addExportedSymbolsFromFile, isReExportOnly, lintSourceFile, listTsxFile
 import { resolveSdkRoot, validateComponentsConfig } from './shadcn-config.ts';
 import { validateDesignContract } from './shadcn-design-contract.ts';
 import { evaluateGalleryCoverage, REQUIRED_WORKSPACE_GALLERY_COMPONENTS } from './shadcn-gallery.ts';
+import { checkTextSizeRatchet, countRawTextSizes, type TextSizeCounts } from './shadcn-text-ratchet.ts';
 import type { LintResult, LintShadcnOptions, LintViolation } from './shadcn-types.ts';
 
 export { lintFileSource } from './shadcn-ast.ts';
@@ -42,6 +44,15 @@ export { REQUIRED_WORKSPACE_GALLERY_COMPONENTS, validateComponentsConfig, valida
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const WEB_ROOT = join(HERE, '..');
+const REPO_ROOT = join(WEB_ROOT, '..', '..');
+const TEXT_BASELINE_PATH = join(HERE, 'shadcn-text-baseline.json');
+
+/** The ratchet applies to this repository only; fixture roots have no baseline. */
+function textRatchetViolations(rootDir: string): LintViolation[] {
+  if (rootDir !== WEB_ROOT) return [];
+  const baseline = JSON.parse(readFileSync(TEXT_BASELINE_PATH, 'utf8')) as TextSizeCounts;
+  return checkTextSizeRatchet(countRawTextSizes(REPO_ROOT), baseline);
+}
 
 export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOptions = {}): LintResult {
   const clientDir = join(rootDir, 'src', 'client');
@@ -67,6 +78,7 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
   const galleryFiles = listTsx(galleryDir);
 
   violations.push(...validateDesignContract(rootDir, sdkRoot, uiDir));
+  violations.push(...textRatchetViolations(rootDir));
 
   const exportedPrimitives = new Set<string>();
   const exportedReusable = new Set<string>();
@@ -163,6 +175,10 @@ export function lintShadcn(rootDir: string = WEB_ROOT, options: LintShadcnOption
 }
 
 function runCli(): void {
+  if (process.argv.includes('--write-baseline')) {
+    writeFileSync(TEXT_BASELINE_PATH, `${JSON.stringify(countRawTextSizes(REPO_ROOT), null, 2)}\n`);
+    process.stdout.write('shadcn lint: raw text-size baseline rewritten\n');
+  }
   const result = lintShadcn(WEB_ROOT);
   const { summary, violations } = result;
   if (violations.length > 0) {
