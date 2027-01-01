@@ -14,8 +14,14 @@ import { join } from 'node:path';
 import { readJsonFile } from '@dirijen/platform';
 import type { RecallConfig } from '@dirijen/protocol';
 import { errorMessage, isRecord } from '@dirijen/protocol';
-import type { Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
+import type { OpenUiConfig, Pane, PromptHistoryEntry, PromptReference, SessionDraft } from '@dirijen/web-sdk';
 import * as v from 'valibot';
+import {
+  decodeOpenUiConfigRow,
+  decodeStoredOpenUiConfigJson,
+  normalizeOpenUiConfig,
+  OPENUI_CONFIG_SETTING_KEY,
+} from './openui-config.ts';
 import {
   decodeRecallConfigRow,
   decodeStoredRecallConfigJson,
@@ -63,6 +69,8 @@ export interface StateStore {
   }): PromptHistoryEntry[];
   loadRecallConfig?(): Promise<RecallConfig | null>;
   saveRecallConfig?(config: RecallConfig): Promise<void>;
+  loadOpenUiConfig?(): Promise<OpenUiConfig | null>;
+  saveOpenUiConfig?(config: OpenUiConfig): Promise<void>;
   close?(): Promise<void>;
 }
 
@@ -635,6 +643,37 @@ export function createSqliteStateStore(
            value_json = excluded.value_json,
            updated_at = excluded.updated_at`,
       ).run(RECALL_CONFIG_SETTING_KEY, JSON.stringify(normalized), now());
+    },
+
+    async loadOpenUiConfig() {
+      const { db } = await ensureDb();
+      const rawRow = db
+        .prepare('SELECT value_json FROM web_settings WHERE key = ?')
+        .get(OPENUI_CONFIG_SETTING_KEY);
+      if (rawRow === undefined) return null;
+      const decodedRow = decodeOpenUiConfigRow(rawRow);
+      if (!decodedRow.ok) {
+        console.warn(`[state-store] skipping malformed web_settings row: ${decodedRow.error}`);
+        return null;
+      }
+      const decoded = decodeStoredOpenUiConfigJson(decodedRow.value);
+      if (!decoded.ok) {
+        console.warn(`[state-store] malformed openui_config JSON: ${decoded.error}`);
+        return null;
+      }
+      return decoded.value;
+    },
+
+    async saveOpenUiConfig(config) {
+      const { db } = await ensureDb();
+      const normalized = normalizeOpenUiConfig(config);
+      db.prepare(
+        `INSERT INTO web_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`,
+      ).run(OPENUI_CONFIG_SETTING_KEY, JSON.stringify(normalized), now());
     },
 
     async close() {

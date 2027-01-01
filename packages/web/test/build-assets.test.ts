@@ -2,7 +2,7 @@
  * Regression guards for the staged-asset build pipeline (`build.mjs`):
  *
  * 1. `measurePublicRawBytes` excludes `.br`/`.gz` siblings, and `public/`
- *    stays under the 5 MB raw budget with no `file-viewer/` tree.
+ *    stays under the 6 MB raw budget with no `file-viewer/` tree.
  * 2. Chunks/WASM assets (including >2 MB) get `.br`/`.gz` siblings;
  *    `sw.js` and sub-512 B files do not.
  * 3. A smoke build (`--entry`/`--out`, as the test-suite spawns) must not
@@ -33,7 +33,7 @@ const PACKAGE_DIR = join(import.meta.dirname, '..');
 
 // --- 1. public/ footprint guard ----------------------------------------------
 
-test('measurePublicRawBytes excludes .br/.gz siblings and built public/ stays <= 5 MB without file-viewer/', async (t) => {
+test('measurePublicRawBytes excludes .br/.gz siblings and built public/ stays <= 6 MB without file-viewer/', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-public-size-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, 'chunks'), { recursive: true });
@@ -49,8 +49,8 @@ test('measurePublicRawBytes excludes .br/.gz siblings and built public/ stays <=
     assert.equal(existsSync(join(livePublic, 'file-viewer')), false, 'public/file-viewer must not exist');
     const totalRaw = await measurePublicRawBytes(livePublic);
     assert.ok(
-      totalRaw <= 5 * 1024 * 1024,
-      `public/ raw footprint (${(totalRaw / (1024 * 1024)).toFixed(2)} MB) must be <= 5.00 MB`,
+      totalRaw <= 6 * 1024 * 1024,
+      `public/ raw footprint (${(totalRaw / (1024 * 1024)).toFixed(2)} MB) must be <= 6.00 MB`,
     );
   }
 });

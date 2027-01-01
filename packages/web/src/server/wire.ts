@@ -34,6 +34,7 @@ import { bootstrapRoutes } from './routes/bootstrap.ts';
 import { attachEventLogBridge, eventRoutes } from './routes/events.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { createNativeSearchCache, type NativeSearchCache } from './routes/native-session-search.ts';
+import { openUiRoutes } from './routes/openui.ts';
 import { paneRoutes } from './routes/panes.ts';
 import { policyRoutes } from './routes/policy.ts';
 import { recallRoutes } from './routes/recall.ts';
@@ -100,6 +101,7 @@ export const DEFAULT_WIRE_MODULES: readonly WireModule[] = [
   paneRoutes,
   attachmentRoutes,
   mediaRoutes,
+  openUiRoutes,
   recallRoutes,
   sessionRoutes,
   sessionControlsRoutes,

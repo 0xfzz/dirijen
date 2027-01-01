@@ -12,6 +12,7 @@ export const BUILTIN_SKILL_NAMES = [
   'dirijen-agent',
   'dirijen-participant',
   'dirijen-plugin',
+  'dirijen-openui',
 ] as const;
 export type BuiltinSkillName = (typeof BUILTIN_SKILL_NAMES)[number];
 

@@ -73,6 +73,7 @@ import { attachCoordinationBridge } from './src/server/server-coordination-bridg
 import { resolveStartConfig } from './src/server/server-start-config.ts';
 import type { Running, ServerPathPort, StartOptions } from './src/server/server-types.ts';
 import { installShutdownHandlers, processShutdownPort } from './src/server/shutdown.ts';
+import { OPENUI_SKILL_NAME } from './src/server/state/openui-config.ts';
 import { openWebDatabase } from './src/server/state/sqlite-db.ts';
 import type { StaticFetchOptions } from './src/server/static.ts';
 import { createFetchWire } from './src/server/wire.ts';
@@ -430,6 +431,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
           return undefined;
         }
       },
+      disabledSkills: () => (clientState?.getOpenUiConfig().enabled ? [] : [OPENUI_SKILL_NAME]),
       onError: (message) => {
         logBuffer.push({ source: 'web', level: 'warn', message: `mcp bridge: ${message}` });
       },
@@ -439,6 +441,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       stateDir,
       env,
       service: activeCoordService,
+      disabledSkills: () => (clientState?.getOpenUiConfig().enabled ? [] : [OPENUI_SKILL_NAME]),
       mcpAvailable: (session) => mcpAvailability.get(session.adapterId) ?? false,
     });
 

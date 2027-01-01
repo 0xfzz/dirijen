@@ -465,6 +465,7 @@ export const pluginAgentToolsDecoder = schemaDecoder(
 export const pluginAgentModeDecoder = schemaDecoder(v.object({ id: str, mode: pluginAutoModeSchema }));
 
 export const serverInfoDecoder = schemaDecoder(serverInfoSchema);
+export const openUiConfigDecoder = schemaDecoder(v.object({ enabled: boolean }));
 export const streamItemDecoder = schemaDecoder(streamItemSchema);
 export const logStreamEntryDecoder = schemaDecoder(logEntrySchema);
 export const bootstrapDecoder = schemaDecoder(

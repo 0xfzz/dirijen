@@ -27,6 +27,7 @@ import {
   setShellOfflineCacheScopeForSession,
   shellOfflineCacheScopes,
 } from './lib/offline-cache.ts';
+import { hydrateOpenUiConfig } from './lib/openui-config.ts';
 import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
 import { ensureBuiltinOverlayPages } from './router/builtin-overlay-pages.tsx';
@@ -196,6 +197,7 @@ function App() {
         ...(entry?.layer !== undefined ? { layer: entry.layer } : {}),
       });
     const stopSync = startPluginLifecycleSync({ client, events, sdkFactory, runtime });
+    const stopOpenUiSync = hydrateOpenUiConfig(client, events);
     // Plugins bootstrap concurrently with the shell's own boot data fetch
     // (not gated in front of first paint): plugin contributions appear as
     // soon as they register, saving a serial boot RTT.
@@ -205,6 +207,7 @@ function App() {
       runtime,
     }).catch(() => {});
     return () => {
+      stopOpenUiSync();
       stopSync();
     };
   }, [authPhase, client, events]);

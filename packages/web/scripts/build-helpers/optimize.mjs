@@ -11,7 +11,7 @@ const brotliCompressAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const DEFAULT_PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
 
-/** Sum raw (non-.br/.gz) asset bytes under `dir` to enforce the < 5 MB public/ budget. */
+/** Sum raw (non-.br/.gz) asset bytes under `dir` to enforce the public/ budget. */
 export async function measurePublicRawBytes(dir = DEFAULT_PUBLIC) {
   let entries;
   try {

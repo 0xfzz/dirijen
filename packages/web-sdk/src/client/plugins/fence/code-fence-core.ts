@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import type { ExtensionPoint, ExtensionPointRegistry } from '../../../shared/extension-registry.ts';
 
-/** What a code-fence renderer is handed: the fence language (lowercased) and its raw text. */
+/** What a code-fence renderer is handed: the fence language (lowercased), raw text, and optional live/session hints. */
 export interface CodeFenceRenderContext {
   readonly language: string;
   readonly code: string;
+  readonly isStreaming?: boolean | undefined;
+  readonly sessionId?: string | undefined;
 }
 
 /**

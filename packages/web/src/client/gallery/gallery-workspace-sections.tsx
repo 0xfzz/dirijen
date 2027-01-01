@@ -15,6 +15,7 @@ export { HeadersSection } from './sections/headers.tsx';
 export { InspectorSectionPreview } from './sections/inspector.tsx';
 export { InspectorPanelsSection } from './sections/inspector-panels.tsx';
 export { OnboardingSection } from './sections/onboarding.tsx';
+export { OpenUiSection } from './sections/openui.tsx';
 export { PagesSection } from './sections/pages.tsx';
 export { PluginsSection } from './sections/plugins.tsx';
 export { SettingsPanesSection } from './sections/settings.tsx';

@@ -300,6 +300,7 @@ const EXPERIMENTAL_SURFACE_IDS = [
   'transcript.earlier',
   'transcript.loading',
   'transcript.messageRow',
+  'transcript.openuiBlock',
   'transcript.promptReferences',
   'transcript.row',
   'transcript.sessionMentions',

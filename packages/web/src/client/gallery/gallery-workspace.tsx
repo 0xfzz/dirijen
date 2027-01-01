@@ -19,6 +19,7 @@ import {
   InspectorPanelsSection,
   InspectorSectionPreview,
   OnboardingSection,
+  OpenUiSection,
   PagesSection,
   PluginsSection,
   SettingsPanesSection,
@@ -66,8 +67,13 @@ export const WORKSPACE_SECTIONS: readonly {
   },
   {
     id: 'settings',
-    keywords: 'settings general appearance harnesses agent catalog policy recall plugins shortcuts',
+    keywords: 'settings general appearance harnesses agent catalog policy recall plugins shortcuts openui',
     render: () => <SettingsPanesSection />,
+  },
+  {
+    id: 'openui',
+    keywords: 'openui transcript fence rendered streaming fallback source interactive card metric',
+    render: () => <OpenUiSection />,
   },
   {
     id: 'pages',

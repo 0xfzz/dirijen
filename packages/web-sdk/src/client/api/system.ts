@@ -2,14 +2,16 @@ import type {
   FsDirsResponse,
   FsFilesResponse,
   HealthInfo,
+  OpenUiConfig,
   PanesListResponse,
   ServerInfo,
   SessionsListResponse,
+  UpdateOpenUiConfigBody,
   WorkspacesListResponse,
 } from '../../contracts/index.ts';
 import type { HttpTransport } from '../runtime/http-transport.ts';
 import { fsDirsDecoder, fsFilesDecoder, healthDecoder } from '../runtime/wire-core-schemas.ts';
-import { bootstrapDecoder, serverInfoDecoder } from '../runtime/wire-feature-schemas.ts';
+import { bootstrapDecoder, openUiConfigDecoder, serverInfoDecoder } from '../runtime/wire-feature-schemas.ts';
 import { apiCall } from './call.ts';
 
 /** `GET /api/bootstrap` — the boot snapshot, each part exactly as its own endpoint returns it. */
@@ -34,6 +36,8 @@ export interface SystemApi {
     limit?: number;
     includeDirs?: boolean;
   }): Promise<FsFilesResponse>;
+  openUiConfig(): Promise<OpenUiConfig>;
+  setOpenUiConfig(body: UpdateOpenUiConfigBody): Promise<OpenUiConfig>;
 }
 
 export function createSystemApi(transport: HttpTransport): SystemApi {
@@ -67,6 +71,15 @@ export function createSystemApi(transport: HttpTransport): SystemApi {
           includeDirs: opts.includeDirs,
         },
         decode: fsFilesDecoder,
+      }),
+    openUiConfig: () =>
+      apiCall(transport, { method: 'GET', path: '/api/settings/openui', decode: openUiConfigDecoder }),
+    setOpenUiConfig: (body) =>
+      apiCall(transport, {
+        method: 'PUT',
+        path: '/api/settings/openui',
+        body,
+        decode: openUiConfigDecoder,
       }),
   };
 }

@@ -25,6 +25,7 @@ import type {
   MessageCoordinationTarget,
   MessagePromptReference,
   MessageSessionMention,
+  OpenUiConfig,
   Pane,
   PromptHistoryEntry,
   PromptReference,
@@ -43,6 +44,7 @@ import {
   decorateMessages as decorateMessagesForEntry,
   decorateStreamItem as decorateStreamItemWith,
 } from './client-state/messages.ts';
+import { createOpenUiConfigStore } from './client-state/openui-settings.ts';
 import { createPersistQueue } from './client-state/persistence.ts';
 import { createRecallConfigStore } from './client-state/recall-settings.ts';
 import { type AttachmentStore, createAttachmentStore } from './files/attachments.ts';
@@ -123,6 +125,8 @@ export interface ClientState {
   decorateStreamItem(item: StreamItem): StreamItem;
   getRecallConfig(): RecallConfig;
   setRecallConfig(config: RecallConfig): Promise<RecallConfig>;
+  getOpenUiConfig(): OpenUiConfig;
+  setOpenUiConfig(config: OpenUiConfig): Promise<OpenUiConfig>;
   readonly coordination: PluginCoordinationView;
   /** Drive surface behind the `coordination:drive` capability; the plugin context gates it. */
   readonly coordinationDrive: PluginCoordinationDrive;
@@ -157,6 +161,7 @@ export async function createClientState(
   const coordination = createCoordinationAdapter();
   const recallConfigFile = stateDir !== undefined ? join(stateDir, RECALL_CONFIG_FILE_NAME) : undefined;
   const recallSettings = await createRecallConfigStore(store, { stateDir, recallConfigFile });
+  const openUiSettings = await createOpenUiConfigStore(store);
 
   const persist = async (): Promise<void> => {
     await store.save({
@@ -366,6 +371,8 @@ export async function createClientState(
     sessionIdsInWorkspace,
     getRecallConfig: recallSettings.get,
     setRecallConfig: recallSettings.set,
+    getOpenUiConfig: openUiSettings.get,
+    setOpenUiConfig: openUiSettings.set,
 
     async onSessionCreated(session, workspaceId) {
       return mutateMetadata(() => {

@@ -574,6 +574,11 @@ export function createGalleryMockClient(): WireClient {
     bootstrap: gallerySystemBootstrap,
     systemBootstrap: gallerySystemBootstrap,
     pluginBootstrap: galleryPluginBootstrap,
+    openUiConfig: async () => ({ enabled: galleryOpenUiEnabled }),
+    setOpenUiConfig: async (body) => {
+      galleryOpenUiEnabled = body.enabled;
+      return { enabled: galleryOpenUiEnabled };
+    },
     enable: async () => ({ plugin: GALLERY_PLUGIN_SNAPSHOT, restartRequired: false }),
     disable: async () => ({
       plugin: { ...GALLERY_PLUGIN_SNAPSHOT, enabled: false, status: 'disabled' },
@@ -593,6 +598,8 @@ export function createGalleryMockClient(): WireClient {
 
   return client;
 }
+
+let galleryOpenUiEnabled = false;
 
 /** No-op event hub: gallery components subscribe safely but receive no live traffic. */
 export function createGalleryEventHub(): EventHub {

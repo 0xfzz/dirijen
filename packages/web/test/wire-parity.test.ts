@@ -55,6 +55,8 @@ const CLIENT_OWNED_ROUTES = new Set<string>([
   'GET /api/prompts/history',
   'GET /api/recall/config',
   'PUT /api/recall/config',
+  'GET /api/settings/openui',
+  'PUT /api/settings/openui',
 ]);
 
 const NO_DIRECT_CALL = new Set<string>(['GET /api/health']);
@@ -156,8 +158,8 @@ test('the route table declares the expected number of routes', () => {
   // plugin Auto controller, coordination recipes, run budgets, and delegations.
   assert.equal(
     routes.length,
-    154,
-    `expected 154 interface C routes across recursively registered route modules, found ${routes.length}: ${routes
+    156,
+    `expected 156 interface C routes across recursively registered route modules, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );

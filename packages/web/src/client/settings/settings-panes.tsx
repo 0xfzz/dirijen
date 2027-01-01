@@ -32,6 +32,7 @@ import { ArrowSquareOut, ArrowsClockwise, SignOut } from '@phosphor-icons/react'
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { formatChordForPlatform } from '../lib/keyboard-chord.ts';
+import { setOpenUiConfigLocal, useOpenUiEnabled } from '../lib/openui-config.ts';
 import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import { settingsSectionFrameMode } from '../lib/settings-sections.ts';
 import { SettingsPaneTemplate } from '../templates/index.ts';
@@ -81,8 +82,32 @@ export function SettingRow({
 export const GeneralSettingsPane = defineSurface('settingsPane.general', GeneralSettingsPaneView);
 
 function GeneralSettingsPaneView() {
+  const app = useOptionalApp();
   const { onLogout, onClose } = useSettingsHost();
   const [swipeMode, setSwipeMode] = useState<PaneSwipeMode>(() => loadPaneSwipeMode());
+  const openUiEnabled = useOpenUiEnabled();
+  const [openUiSaving, setOpenUiSaving] = useState(false);
+  const [openUiError, setOpenUiError] = useState<string | null>(null);
+
+  const handleOpenUiToggle = (checked: boolean): void => {
+    setOpenUiError(null);
+    if (app === null) {
+      setOpenUiConfigLocal({ enabled: checked });
+      return;
+    }
+    setOpenUiSaving(true);
+    void app.client
+      .setOpenUiConfig({ enabled: checked })
+      .then((saved) => {
+        setOpenUiConfigLocal(saved);
+      })
+      .catch((err) => {
+        setOpenUiError(describeError(err, 'Could not update OpenUI setting.'));
+      })
+      .finally(() => {
+        setOpenUiSaving(false);
+      });
+  };
 
   const handleSwipeChange = (value: string): void => {
     if (value === 'off' || value === 'bar' || value === 'anywhere') {
@@ -106,6 +131,24 @@ function GeneralSettingsPaneView() {
             </Badge>
           }
         />
+        <SettingRow
+          title="Rich UI blocks (OpenUI)"
+          description="Let agents emit interactive OpenUI blocks in transcripts and render ```openui code fences as native components."
+          control={
+            <Switch
+              aria-label="Rich UI blocks (OpenUI)"
+              data-ui="settings-openui-toggle"
+              checked={openUiEnabled}
+              disabled={openUiSaving}
+              onCheckedChange={handleOpenUiToggle}
+            />
+          }
+        />
+        {openUiError !== null ? (
+          <Alert variant="destructive" className="my-2">
+            <AlertDescription className="type-caption">{openUiError}</AlertDescription>
+          </Alert>
+        ) : null}
         <h3 className="mt-1 mb-0 pt-3 text-left text-ui-xs font-semibold text-foreground">
           Mobile &amp; Touch
         </h3>

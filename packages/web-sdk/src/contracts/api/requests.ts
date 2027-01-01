@@ -83,6 +83,10 @@ export interface RecallPreviewBody {
   maxTokens?: number;
 }
 
+export interface UpdateOpenUiConfigBody {
+  enabled: boolean;
+}
+
 export interface ResumeLatestBody {
   adapterId?: string;
   archived?: boolean;

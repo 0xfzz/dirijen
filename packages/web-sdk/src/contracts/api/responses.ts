@@ -134,6 +134,12 @@ export type RecallConfigResponse = RecallConfig;
 export type RecallStatsResponse = RecallStats;
 export type PointerResolutionResponse = PointerResolution;
 
+/** Host-persisted toggle controlling `dirijen-openui` skill exposure and transcript rendering. */
+export interface OpenUiConfig {
+  readonly enabled: boolean;
+}
+export type OpenUiConfigResponse = OpenUiConfig;
+
 /** `POST /api/attention/:requestId/answer` — an acceptance *value*, never an exception. */
 export interface AttentionAnswerResponse {
   acceptance: Acceptance;

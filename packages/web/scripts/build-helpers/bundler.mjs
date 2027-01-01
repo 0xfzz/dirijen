@@ -20,7 +20,8 @@ const SRC = join(ROOT, 'src', 'client');
  * bundle bench enforces separate hard gates on the measured outputs.
  */
 export const BUDGET = { warn: 130 * 1024, fail: 192 * 1024 }; // TEMPORARY-LEAD: restore 176 before finishing
-export const PUBLIC_TOTAL_MAX_BYTES = 5 * 1024 * 1024;
+/** Raised from 5 MB for the OpenUI component library, which only downloads when a block is drawn. */
+export const PUBLIC_TOTAL_MAX_BYTES = 6 * 1024 * 1024;
 
 export async function sizeOf(path) {
   try {

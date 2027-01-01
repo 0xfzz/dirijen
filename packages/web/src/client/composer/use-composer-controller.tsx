@@ -26,6 +26,7 @@ import { useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
 import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { handOverRefusal, planDelegationSend } from '../delegation/delegation-send.ts';
 import { useSessionDropActions } from '../delegation/use-session-drop-actions.ts';
+import { subscribeComposerPrefill } from '../lib/openui-config.ts';
 import { hasBlockingCoordinationIssue } from '../lib/preflight.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
 import { hasDraggedSessionType } from '../sidebar/session-drag.ts';
@@ -191,6 +192,13 @@ export function useComposerController({
     },
     [draftSync.commitDraftText],
   );
+
+  useEffect(() => {
+    return subscribeComposerPrefill(sessionId, (prompt) => {
+      draftSync.focusWithCaret(prompt, prompt.length);
+      clearRefusalRef.current();
+    });
+  }, [draftSync.focusWithCaret, sessionId]);
 
   const onReferencesChange = useCallback(
     (nextRefs: readonly PromptReference[]) => {

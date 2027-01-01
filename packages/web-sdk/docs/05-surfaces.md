@@ -59,7 +59,7 @@ Besides these, each overlay page is `page.<pageId>` and each built-in settings s
 | `sidebar` | `sidebar.compactRow`, `sidebar.empty.panes`, `sidebar.empty.workspaces`, `sidebar.footerMenu`, `sidebar.footerMenuItems`, `sidebar.header`, `sidebar.panes`, `sidebar.paneViews`, `sidebar.savedViews`, `sidebar.session-children`, `sidebar.sessionMenu`, `sidebar.sessionRow`, `sidebar.toolbar`, `sidebar.viewBody`, `sidebar.workspaceGroup`, `sidebar.workspaceMenu`, `sidebar.workspaces` |
 | `theme` | `theme.control` |
 | `thread` | `thread.actions`, `thread.actionsMenu`, `thread.addToPane`, `thread.backgroundTasks`, `thread.body`, `thread.connectionLost`, `thread.cwdBar`, `thread.emptyCanvas`, `thread.emptyPane`, `thread.folderBranch`, `thread.header` (stable), `thread.header.coordination`, `thread.navToggle`, `thread.pane`, `thread.session`, `thread.title` |
-| `transcript` | `transcript.agentMessage`, `transcript.busy`, `transcript.delegatedFrom`, `transcript.delegationCard`, `transcript.delegationRow`, `transcript.earlier`, `transcript.empty` (stable), `transcript.loading`, `transcript.messageRow`, `transcript.promptReferences`, `transcript.row`, `transcript.sessionMentions`, `transcript.targetChip`, `transcript.toolStepGroup`, `transcript.view` |
+| `transcript` | `transcript.agentMessage`, `transcript.busy`, `transcript.delegatedFrom`, `transcript.delegationCard`, `transcript.delegationRow`, `transcript.earlier`, `transcript.empty` (stable), `transcript.loading`, `transcript.messageRow`, `transcript.openuiBlock`, `transcript.promptReferences`, `transcript.row`, `transcript.sessionMentions`, `transcript.targetChip`, `transcript.toolStepGroup`, `transcript.view` |
 
 ## Regions reached another way
 

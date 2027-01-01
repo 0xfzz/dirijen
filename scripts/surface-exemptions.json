@@ -37,6 +37,8 @@
     "composer/composer-shell.tsx#ComposerShell",
     "coordination/participant-detail.tsx#ParticipantDetail",
     "git/git-panel-sections.tsx#GitDiffEmptyState",
+    "lib/engines/openui.tsx#OpenUiRendererView",
+    "lib/engines/openui-theme.tsx#OpenUiTheme",
     "panels/agents-recipe-run-view.tsx#RecipeRunViewHost",
     "shell.tsx#Shell",
     "sidebar/form-dialog.tsx#FormDialog",

@@ -50,6 +50,7 @@ import {
   sizeOf,
 } from './scripts/build-helpers/bundler.mjs';
 import { renderBrandTemplate } from './scripts/build-helpers/manifest.mjs';
+import { createOpenUiPlugin } from './scripts/build-helpers/openui.mjs';
 import { measurePublicRawBytes, precompressAssets } from './scripts/build-helpers/optimize.mjs';
 import {
   assertShellVersioning,
@@ -122,7 +123,7 @@ async function main() {
   const started = Date.now();
   const bundler = await createDefaultBundler();
   const phosphorWeights = createPhosphorWeightsPlugin(await collectAllowedWeightsByIcon());
-  const plugins = [createAliasPlugin(SRC), phosphorWeights];
+  const plugins = [createAliasPlugin(SRC), phosphorWeights, createOpenUiPlugin()];
   if (WATCH) {
     const buildDevOnce = async () => {
       await bundler.build(devBundleRequest({ entry: ENTRY, publicDir: PUBLIC, plugins }));
@@ -239,7 +240,7 @@ async function main() {
     await rm(PUBLIC, { recursive: true, force: true });
     STAGED_PUBLIC = null;
     process.stderr.write(
-      `\n  public/ raw footprint (${(totalRawBytes / (1024 * 1024)).toFixed(2)} MB) exceeds hard 5.00 MB limit\n\n`,
+      `\n  public/ raw footprint (${(totalRawBytes / (1024 * 1024)).toFixed(2)} MB) exceeds hard ${(PUBLIC_TOTAL_MAX_BYTES / (1024 * 1024)).toFixed(2)} MB limit\n\n`,
     );
     process.exit(1);
   }
