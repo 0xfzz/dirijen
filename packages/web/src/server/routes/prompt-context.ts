@@ -88,9 +88,27 @@ export async function resolveDefaultPermissionMode(
   }
 }
 
+/** Strip exact token/serialized matches bounded by line edges or whitespace. */
+function stripSessionTokens(rawText: string, tokens: ReadonlySet<string>): string {
+  const escaped = [...tokens]
+    .sort((left, right) => right.length - left.length)
+    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(`(^|\\s)(?:${escaped.join('|')})(?=\\s|$)`, 'g');
+  const lines: string[] = [];
+  for (const line of rawText.split('\n')) {
+    const stripped = line.replace(pattern, '$1');
+    if (stripped === line) lines.push(line);
+    else {
+      const cleaned = stripped.replace(/ {2,}/g, ' ').trim();
+      if (cleaned !== '') lines.push(cleaned);
+    }
+  }
+  return lines.join('\n').trim();
+}
+
 /**
  * Convert composer session references into explicit context references and
- * strip their standalone token/serialized lines from the visible prompt.
+ * strip their exact token/serialized matches from the visible prompt.
  * Stale mentions contribute nothing and never block the prompt.
  */
 export function resolveSessionContextReferences(
@@ -108,19 +126,10 @@ export function resolveSessionContextReferences(
 
   const tokensToStrip = new Set<string>();
   for (const ref of sessionReferences) {
-    if (ref.token !== undefined && ref.token !== '') tokensToStrip.add(ref.token);
-    if (ref.serialized !== undefined && ref.serialized !== '') {
-      tokensToStrip.add(ref.serialized);
-    }
+    if (ref.token) tokensToStrip.add(ref.token);
+    if (ref.serialized) tokensToStrip.add(ref.serialized);
   }
-  const promptText =
-    tokensToStrip.size > 0
-      ? rawText
-          .split('\n')
-          .filter((line) => !tokensToStrip.has(line.trim()))
-          .join('\n')
-          .trim()
-      : rawText;
+  const promptText = tokensToStrip.size > 0 ? stripSessionTokens(rawText, tokensToStrip) : rawText;
 
   const contextRefs: PromptContextReference[] = [];
   const seenSessionIds = new Set<string>();

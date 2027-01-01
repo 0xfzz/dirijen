@@ -7,12 +7,34 @@ import { claimInstructionInjection } from '../recall-runtime-state.ts';
 import { DEFAULT_REDACTOR, type Redactor } from '../redact.ts';
 import {
   defaultRecallInstructionLines,
+  hasHostRecallInstructions,
+  hasHostRecallNotes,
   type RecallInstructions,
   renderRecallTemplate,
   resolveRecallInstructions,
 } from './instructions.ts';
 import { escapeUntrusted } from './query.ts';
 import type { GatherResult } from './types.ts';
+
+function escapeAttribute(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function replaceRecalledSessionsNote(body: string, note: string): string {
+  const open = `<dirijen_recalled_sessions note="${escapeAttribute(note)}">`;
+  if (!body.startsWith('<dirijen_recalled_sessions')) return body;
+  const close = body.indexOf('>');
+  if (close === -1 || body[close - 1] === '/') return body;
+  return `${open}${body.slice(close + 1)}`;
+}
+
+function trimmedTitle(value: string | undefined): string | undefined {
+  return value !== undefined && value.trim() !== '' ? value : undefined;
+}
 
 export function capabilityInstructions(scope: RecallScope, instructions?: RecallInstructions): string {
   const resolved = resolveRecallInstructions(instructions);
@@ -38,24 +60,18 @@ export function buildContext(
   const block = createDirijenBlockPrompt('recalled_sessions', { note });
   for (const item of gathered.references) {
     const date = new Date(item.reference.updatedAt).toISOString().slice(0, 10);
-    const title = item.reference.title ?? item.session.title ?? '(untitled)';
+    const title = trimmedTitle(item.reference.title ?? item.session.title);
     const viewLabel = item.reference.view;
     const querySuffix =
       viewLabel === 'adaptive' || viewLabel === 'transposed'
         ? ` (query: ${escapeUntrusted(redactor.redact(gathered.query).text)})`
         : '';
-    const lines = [
-      `[session ${item.reference.sessionId} | ${escapeUntrusted(item.reference.adapterId)} | ${date} | cwd ${escapeUntrusted(item.session.cwd)}${item.session.nativeId !== null ? ` | native ${escapeUntrusted(item.session.nativeId)}` : ''}]`,
-      `  title: ${escapeUntrusted(title)}`,
-    ];
-    if (item.explicit === true) {
-      lines.push(
-        '  REFERENCED SESSION: the user explicitly referenced this session in the prompt via @session mention; its title may appear in the user message. Answer from this block as that session.',
-      );
-    }
-    lines.push(`  ${viewLabel} view${querySuffix} — pointers point to the full view:`);
+    const lines: string[] = [];
+    if (title !== undefined) lines.push(`title: ${escapeUntrusted(title)}`);
+    if (item.explicit === true) lines.push('REFERENCED SESSION');
+    lines.push(`${viewLabel}${querySuffix}:`);
     for (const line of item.markdown.split('\n')) {
-      lines.push(line === '' ? '' : `    ${line}`);
+      lines.push(line === '' ? '' : `  ${line}`);
     }
     const sessionAttrs: Record<string, string> = {
       id: item.reference.sessionId,
@@ -82,9 +98,10 @@ export interface PrepareRecallContextInput {
 }
 
 /**
- * One path for capability-instruction injection and redaction of recall
- * context: instructions are prepended once per session, then the complete
- * block is redacted.
+ * One path for recall-context wording and redaction: defaults use a single
+ * ultra-slim note (full on turn 1, compact on turn 2+), host-supplied
+ * instructions prepend their trusted block once per session, then the
+ * complete block is redacted.
  */
 export function prepareRecallContext(input: PrepareRecallContextInput): {
   readonly context: string;
@@ -92,10 +109,18 @@ export function prepareRecallContext(input: PrepareRecallContextInput): {
   readonly instructionsInjected: boolean;
 } {
   const redactor = input.redactor ?? DEFAULT_REDACTOR;
+  const resolved = resolveRecallInstructions(input.instructions);
   const injectInstructions = claimInstructionInjection(input.sent, input.sessionId);
-  const withInstructions = injectInstructions
-    ? `${capabilityInstructions(input.scope, input.instructions)}\n\n${input.body}`
-    : input.body;
+  const hostInstructions = hasHostRecallInstructions(input.instructions);
+  const customNotes = hasHostRecallNotes(input.instructions);
+  const body =
+    !injectInstructions && !customNotes
+      ? replaceRecalledSessionsNote(input.body, resolved.notes.followUp)
+      : input.body;
+  const withInstructions =
+    injectInstructions && hostInstructions
+      ? `${capabilityInstructions(input.scope, input.instructions)}\n\n${body}`
+      : body;
   const redacted = redactor.redact(withInstructions);
   return {
     context: redacted.text,

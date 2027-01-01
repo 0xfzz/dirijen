@@ -28,8 +28,11 @@
  * completed compaction resets tracking while failed compaction preserves it;
  * close/delete/dispose clear tracking; closed sessions skip injection; no
  * global config or persisted session writes occur.
- * Exclusions: real asset SHA-256/bytes, actual prompt text assembly, recall
- * trigger parsing details, Effect scheduling; direct tracker tests and
+ * Recall never auto-preloads from `recallInjected` or recall tags in this
+ * model (explicit name requests only); the `all` preset therefore selects
+ * agent plus the active recipe only.
+ * Exclusions: real asset SHA-256/bytes, actual prompt text assembly, explicit
+ * recall-name parsing, Effect scheduling; direct tracker tests and
  * Layer-4 property tests cover the production implementation.
  * @covers packages/runtime/src/sessions/session/skill-preload.ts packages/runtime/src/skills/registry.ts packages/runtime/src/sessions/sessions.ts packages/runtime/src/sessions/session/turn.ts
  */
@@ -113,8 +116,8 @@ const selectedFor = (trigger: Trigger): SkillKey[] => {
   }
   if (trigger === 'recipe_council') return ['recipe_council'];
   if (trigger === 'recipe_custom') return ['recipe_custom'];
-  if (trigger === 'recall_tag') return ['recall'];
-  if (trigger === 'all') return ['agent', 'recipe_council', 'recall'];
+  if (trigger === 'recall_tag') return [];
+  if (trigger === 'all') return ['agent', 'recipe_council'];
   return [];
 };
 
@@ -566,6 +569,11 @@ export const injectedUpdatesMatchState = () => {
 export const maxSkillsPerTurnBound = () => {
   if (lastAction !== 'prepare') return true;
   return lastInjected.length <= lastMaxSkills;
+};
+
+export const recallNeverAutoPreloads = () => {
+  if (lastAction !== 'prepare') return true;
+  return injectedRecall === false && !containsSkill(lastInjected, 'recall');
 };
 
 export const delegationMentionsInjectOnlyAgent = () => {

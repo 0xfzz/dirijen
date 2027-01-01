@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { COORDINATION_MENTIONS_NOTE } from '../src/contracts/coordination-mentions.ts';
+import { PLUGIN_INDEX_NOTE } from '../src/contracts/plugin-index-block.ts';
 import {
   buildPluginMentionReference,
+  PLUGIN_MENTIONS_NOTE,
   parsePluginMentionsBlock,
   renderPluginMentionsBlock,
 } from '../src/contracts/plugin-mentions.ts';
@@ -32,6 +35,7 @@ import {
 import {
   buildRecipeMentionReference,
   parseRecipeMentionBlock,
+  RECIPE_MENTION_NOTE,
   renderRecipeMentionBlock,
 } from '../src/contracts/recipe-mentions.ts';
 
@@ -515,6 +519,18 @@ test('legacy block recovery keeps working with the table-driven built-in registr
   const afterDispose = recoverPromptReferencesFromText(`hello ${block.render()} world`);
   assert.equal(afterDispose.references.length, 0);
   assert.match(afterDispose.text, /<dirijen_p3_recovery/);
+});
+
+test('mention-block note constants stay ultra-slim and keep their required prefixes', () => {
+  const notes = [COORDINATION_MENTIONS_NOTE, PLUGIN_MENTIONS_NOTE, PLUGIN_INDEX_NOTE, RECIPE_MENTION_NOTE];
+  for (const note of notes) {
+    assert.ok(note.length <= 95, `mention note too large (${note.length}): ${note}`);
+  }
+  assert.ok(COORDINATION_MENTIONS_NOTE.startsWith('Delegation mentions from the user.'));
+  assert.match(COORDINATION_MENTIONS_NOTE, /dirijen-agent/);
+  assert.match(PLUGIN_MENTIONS_NOTE, /plugin_guide\/plugin_execute/);
+  assert.match(PLUGIN_INDEX_NOTE, /plugin_guide\/plugin_execute/);
+  assert.match(RECIPE_MENTION_NOTE, /recipe/i);
 });
 
 test('plugin and recipe mention blocks round-trip with canonical attributes', () => {

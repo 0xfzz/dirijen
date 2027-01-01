@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-workflow
-description: "Use when running a multi-step DAG with dependencies, a failure policy and resumable state."
+description: "resumable DAG"
 ---
 
 # Dirijen Recipe — Workflow (DAG)

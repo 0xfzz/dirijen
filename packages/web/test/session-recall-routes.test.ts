@@ -436,6 +436,44 @@ test('prompt session references become explicit context refs and strip token lin
   assert.equal(harness.calls.recall.length, 0, 'the route no longer performs a blocking digest recall');
 });
 
+test('inline session mention tokens are stripped cleanly from text and recall query', async (t) => {
+  const harness = makeHarness();
+  t.after(() => harness.dispose());
+
+  const ref = {
+    kind: 'session',
+    name: 'Fix auth bug',
+    token: '@session:Fix-auth-bug',
+    serialized: '@session:Fix-auth-bug',
+    sessionId: 'ses_source',
+    adapterId: 'adapter-a',
+  };
+  const res = await harness.app.request(
+    '/api/sessions/ses_source/prompt',
+    post({
+      text: 'Continue @session:Fix-auth-bug what is this',
+      references: [ref],
+    }),
+  );
+  assert.equal(res.status, 202);
+  assert.equal(harness.calls.prompt[0]?.text, 'Continue what is this');
+  assert.ok(!(harness.calls.prompt[0]?.text ?? '').includes('@session:'));
+  const context = harness.calls.prompt[0]?.opts['context'] as Array<Record<string, unknown>> | undefined;
+  assert.equal(context?.[0]?.['query'], 'Continue what is this');
+  assert.ok(!String(context?.[0]?.['query'] ?? '').includes('@session:'));
+
+  // Exact token matches bounded by line start/end or whitespace only; embedded text stays.
+  const embedded = await harness.app.request(
+    '/api/sessions/ses_source/prompt',
+    post({
+      text: 'See prefix@session:Fix-auth-bug and @session:Fix-auth-bug suffix',
+      references: [ref],
+    }),
+  );
+  assert.equal(embedded.status, 202);
+  assert.equal(harness.calls.prompt[1]?.text, 'See prefix@session:Fix-auth-bug and suffix');
+});
+
 test('prompt onBusy steer and direct steer route forward session context and recall options', async (t) => {
   const harness = makeHarness();
   t.after(() => harness.dispose());

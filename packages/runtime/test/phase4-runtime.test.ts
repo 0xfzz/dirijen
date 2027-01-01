@@ -386,7 +386,7 @@ test('digest, compaction marker, instruction prep, and outbound text helpers sta
     redactor,
   });
   assert.equal(first.instructionsInjected, true);
-  assert.ok(first.context.includes('dirijen_recall_instructions'));
+  assert.ok(!first.context.includes('dirijen_recall_instructions'));
   assert.ok(!first.context.includes('hosttok_ABCDEFGH1234'));
   assert.equal(second.instructionsInjected, false);
   assert.ok(!second.context.includes('dirijen_recall_instructions'));

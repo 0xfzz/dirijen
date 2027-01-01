@@ -190,9 +190,8 @@ export function createSkillRegistry(loader: SkillAssetLoader): SkillRegistry {
       // One line per skill: the description is the trigger, and the rest loads on demand.
       const block = createDirijenBlockPrompt('dirijen_skills', {
         note: isCliOnly
-          ? 'Dirijen skills. MCP is unavailable here: use `dirijen agent` and `dirijen recall` commands. ' +
-            'The full steps of a skill are injected when it applies.'
-          : 'Dirijen skills. Before a task one of them covers, call `skill_load({name})` and follow it.',
+          ? 'MCP is unavailable here: use dirijen agent/recall.'
+          : 'Call skill_load({name}) when needed.',
       });
       for (const skill of rendered) {
         createDirijenCustomBlock(block, 'skill', {

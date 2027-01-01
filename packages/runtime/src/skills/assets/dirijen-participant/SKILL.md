@@ -1,6 +1,6 @@
 ---
 name: dirijen-participant
-description: "Use when you are a spawned or attached participant in a Dirijen run: report your result, ask your parent and handle messages."
+description: "report/ask parent in a run"
 ---
 
 # Dirijen participant

@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-council
-description: "Use when several peers should debate a question over rounds and record a decision with its dissent."
+description: "multi-peer debate"
 ---
 
 # Dirijen Recipe — Council

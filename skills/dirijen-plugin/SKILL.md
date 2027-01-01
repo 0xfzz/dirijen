@@ -1,6 +1,6 @@
 ---
 name: dirijen-plugin
-description: "Use when a prompt has a Dirijen plugin mention or plugin index, or you discover or run plugin agent tools."
+description: "plugin mentions & agent tools"
 ---
 
 # Dirijen Plugin

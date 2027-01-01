@@ -39,7 +39,8 @@
  * >200 chars, caches TTL 30000/timeout 2500, limits 0/1/10/100.
  * Properties: session references require kind `session` + nonblank trimmed
  * sessionId, leniently drop non-string/blank adapter/name/token fields, strip
- * matching token/serialized lines only when present, dedupe session ids and
+ * exact token/serialized matches bounded by line start/end or whitespace
+ * (collapsing double spaces on modified lines) only when present, dedupe session ids and
  * cap context refs at 5, default empty prompt to `See referenced session.`
  * with syntheticSessionText; `resolveDefaultPermissionMode` returns bypass
  * only when adapter declares it and swallows list errors; materialize merges
@@ -216,6 +217,25 @@ const lenientTrim = (value: unknown): string | undefined => {
   return trimmed === '' ? undefined : trimmed;
 };
 
+const stripTokensModel = (rawText: string, tokens: ReadonlySet<string>): string => {
+  const alternatives = [...tokens]
+    .sort((left, right) => right.length - left.length)
+    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const pattern = new RegExp(`(^|\\s)(?:${alternatives})(?=\\s|$)`, 'g');
+  return rawText
+    .split('\n')
+    .map((line) => {
+      const stripped = line.replace(pattern, '$1');
+      if (stripped === line) return line;
+      const cleaned = stripped.replace(/ {2,}/g, ' ').trim();
+      return cleaned === '' ? null : cleaned;
+    })
+    .filter((line): line is string => line !== null)
+    .join('\n')
+    .trim();
+};
+
 const resolveSessionRefsModel = (rawText: string, references: readonly Record<string, unknown>[]) => {
   const sessionReferences: Array<{
     sessionId: string;
@@ -239,17 +259,10 @@ const resolveSessionRefsModel = (rawText: string, references: readonly Record<st
   if (sessionReferences.length === 0) return { text: rawText, contextRefs: [], syntheticSessionText: false };
   const tokensToStrip = new Set<string>();
   for (const ref of sessionReferences) {
-    if (ref.token !== undefined && ref.token !== '') tokensToStrip.add(ref.token);
-    if (ref.serialized !== undefined && ref.serialized !== '') tokensToStrip.add(ref.serialized);
+    if (ref.token) tokensToStrip.add(ref.token);
+    if (ref.serialized) tokensToStrip.add(ref.serialized);
   }
-  const promptText =
-    tokensToStrip.size > 0
-      ? rawText
-          .split('\n')
-          .filter((line) => !tokensToStrip.has(line.trim()))
-          .join('\n')
-          .trim()
-      : rawText;
+  const promptText = tokensToStrip.size > 0 ? stripTokensModel(rawText, tokensToStrip) : rawText;
   const contextRefs: Array<Record<string, unknown>> = [];
   const seen = new Set<string>();
   const queryText = promptText.trim();
@@ -397,16 +410,22 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'session_refs_parse_filter_and_strip') {
-    const out = resolveSessionRefsModel('Look\n@session:p1\nPlease', [
+    const refs = [
       { kind: 'session', sessionId: ' s1 ', token: '@session:p1', name: 'Title', adapterId: ' a1 ' },
       { kind: 'session', sessionId: '   ' },
       { kind: 'file', path: '/x' },
-    ]);
+    ];
+    const out = resolveSessionRefsModel('Look\n@session:p1\nPlease', refs);
+    const inline = resolveSessionRefsModel('Continue @session:p1 what is this', refs);
+    const embedded = resolveSessionRefsModel('prefix@session:p1 stays', refs);
     return (
       out.contextRefs.length === 1 &&
       out.text === 'Look\nPlease' &&
       out.text.includes('Please') &&
-      out.syntheticSessionText === false
+      out.syntheticSessionText === false &&
+      inline.text === 'Continue what is this' &&
+      inline.contextRefs[0]?.['query'] === 'Continue what is this' &&
+      embedded.text === 'prefix@session:p1 stays'
     );
   }
   if (id === 'session_refs_dedupe_cap_and_synthetic') {

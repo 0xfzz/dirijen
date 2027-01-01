@@ -1,6 +1,6 @@
 ---
 name: dirijen-recall
-description: "Use when you need details from earlier Dirijen sessions: search them and cite line ranges. Not needed for an already-injected session block."
+description: "search prior sessions & cite lines"
 ---
 
 # Dirijen Recall (VCC recovery workflow)

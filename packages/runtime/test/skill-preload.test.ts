@@ -9,6 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { nodeFileSystem } from '@dirijen/platform/fs';
 import {
   type AgentAdapter,
   type AgentEvent,
@@ -29,6 +30,7 @@ import {
 } from '../src/sessions/session/skill-preload.ts';
 import {
   buildSkillAsset,
+  createSkillAssetLoader,
   createStaticSkillAssetLoader,
   type SkillAsset,
   type SkillAssetLoader,
@@ -741,22 +743,22 @@ test('skill preload tracker triggers dispatch, coordinator role, recall tags/fla
   const recallFlag = await prepare(recallFlagTracker, sessionOf('ses_recall_flag'), 'plain', 'prompt', {
     recallInjected: true,
   });
-  assert.deepEqual(recallFlag.injected, ['dirijen-recall']);
-  assert.ok(recallFlag.context?.includes('<dirijen_skill name="dirijen-recall"'));
+  assert.deepEqual(recallFlag.injected, []);
+  assert.equal(recallFlag.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
 
   const recallTag = await prepare(
     recallFlagTracker,
     sessionOf('ses_recall_tag'),
     '<dirijen_recalled_sessions session="ses_0">',
   );
-  assert.deepEqual(recallTag.injected, ['dirijen-recall']);
+  assert.deepEqual(recallTag.injected, []);
 
   const recallInstructions = await prepare(
     recallFlagTracker,
     sessionOf('ses_recall_instructions'),
     '<recall_instructions>check</recall_instructions>',
   );
-  assert.deepEqual(recallInstructions.injected, ['dirijen-recall']);
+  assert.deepEqual(recallInstructions.injected, []);
 
   const requestedTracker = createSkillPreloadTracker({
     provider: () => ({ loader, context: baseContext, mcpAvailable: true }),
@@ -919,8 +921,9 @@ test('skill preload tracker bounds skills per turn and fails open-friendly on er
     sessionOf('ses_two'),
     '<dirijen_coordination_mentions> <recall_instructions>all',
   );
-  assert.deepEqual(two.injected, ['dirijen-agent', 'dirijen-recall']);
+  assert.deepEqual(two.injected, ['dirijen-agent']);
   assert.equal(two.context?.includes('<dirijen_skill name="dirijen-recipe-council"'), false);
+  assert.equal(two.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
 
   const zeroTracker = createSkillPreloadTracker({
     provider: () => ({ loader, context: baseContext, mcpAvailable: true, maxSkillsPerTurn: 0 }),
@@ -1434,4 +1437,50 @@ test('disabledSkills omits skill from registry, index, and preload and resets on
   const t4 = await prepare(tracker, session, 'please use dirijen-recall');
   assert.equal(t4.indexInjected, true);
   assert.deepEqual(t4.injected, ['dirijen-recall']);
+});
+
+test('recall never auto-preloads, while explicit requests still load it', async () => {
+  const loader = createStaticSkillAssetLoader(buildFixtures());
+  const tracker = createSkillPreloadTracker({
+    provider: () => ({ loader, context: { role: 'participant' }, mcpAvailable: true }),
+  });
+  const flag = await prepare(tracker, sessionOf('ses_no_recall_flag'), 'plain mention', 'prompt', {
+    recallInjected: true,
+  });
+  assert.deepEqual(flag.injected, []);
+  assert.equal(flag.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
+
+  const recalled = await prepare(
+    tracker,
+    sessionOf('ses_no_recall_tag'),
+    '<dirijen_recalled_sessions><session id="ses_0">body</session></dirijen_recalled_sessions>',
+  );
+  assert.deepEqual(recalled.injected, []);
+  assert.equal(recalled.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
+
+  const instructions = await prepare(
+    tracker,
+    sessionOf('ses_no_recall_instructions'),
+    '<recall_instructions scope="cwd">check</recall_instructions>',
+  );
+  assert.deepEqual(instructions.injected, []);
+  assert.equal(instructions.context?.includes('<dirijen_skill name="dirijen-recall"'), false);
+
+  const explicit = await prepare(tracker, sessionOf('ses_explicit_recall'), 'please load dirijen-recall');
+  assert.deepEqual(explicit.injected, ['dirijen-recall']);
+  assert.ok(explicit.context?.includes('<dirijen_skill name="dirijen-recall"'));
+});
+
+test('builtin skill index stays ultra-slim in MCP and CLI modes', async () => {
+  const registry = createSkillRegistry(createSkillAssetLoader({ fs: nodeFileSystem }));
+  const mcpIndex = await registry.buildIndexBlock({ toolSurface: 'mcp' });
+  const cliIndex = await registry.buildIndexBlock({ toolSurface: 'cli' });
+  assert.ok(mcpIndex.includes('<dirijen_skills note="Call skill_load({name}) when needed.">'));
+  assert.ok(cliIndex.includes('MCP is unavailable here'));
+  assert.ok(mcpIndex.length <= 750, `MCP index too large: ${mcpIndex.length}`);
+  assert.ok(cliIndex.length <= 750, `CLI index too large: ${cliIndex.length}`);
+  for (const name of SKILL_NAMES) {
+    assert.ok(mcpIndex.includes(`name="${name}"`), `index lists ${name}`);
+  }
+  assert.equal(mcpIndex.includes('Use when'), false);
 });

@@ -78,16 +78,10 @@ export function buildExplicitFallbackContext(
     const target = getSession(ref.sessionId);
     const adapterId = target?.adapterId ?? ref.adapterId ?? 'unknown';
     const cwd = target?.cwd;
-    const title = target?.title ?? ref.title ?? '(untitled)';
+    const rawTitle = target?.title ?? ref.title;
+    const title = rawTitle !== undefined && rawTitle.trim() !== '' ? rawTitle : undefined;
     const nativeId = target?.nativeId ?? null;
     const date = target !== undefined ? new Date(target.updatedAt).toISOString().slice(0, 10) : undefined;
-    const meta = [
-      `session ${ref.sessionId}`,
-      escapeUntrusted(adapterId),
-      ...(date !== undefined ? [date] : []),
-      ...(cwd !== undefined ? [`cwd ${escapeUntrusted(cwd)}`] : []),
-      ...(nativeId !== null ? [`native ${escapeUntrusted(nativeId)}`] : []),
-    ].join(' | ');
     const sessionAttrs: Record<string, string> = {
       id: ref.sessionId,
       adapter: adapterId,
@@ -95,14 +89,15 @@ export function buildExplicitFallbackContext(
     if (date !== undefined) sessionAttrs['date'] = date;
     if (cwd !== undefined) sessionAttrs['cwd'] = cwd;
     if (nativeId !== null) sessionAttrs['native'] = nativeId;
+    const lines: string[] = [];
+    if (title !== undefined) lines.push(`title: ${escapeUntrusted(title)}`);
+    lines.push('REFERENCED SESSION');
+    lines.push(
+      `Inspect: ${resolved.viewTool}({sessionId: "${escapeUntrusted(ref.sessionId)}", view: "brief"}) or run \`${renderCommandForSession(resolved.briefCommand, escapeUntrusted(ref.sessionId))}\`.`,
+    );
     createDirijenCustomBlock(block, 'session', {
       attributes: sessionAttrs,
-      body: [
-        `[${meta}]`,
-        `  title: ${escapeUntrusted(title)}`,
-        '  REFERENCED SESSION: the user explicitly referenced this session in the prompt via @session mention, but no transcript digest was attached automatically.',
-        `  Use ${resolved.viewTool}({sessionId: "${escapeUntrusted(ref.sessionId)}", view: "brief"}) or run \`${renderCommandForSession(resolved.briefCommand, escapeUntrusted(ref.sessionId))}\` to inspect it.`,
-      ].join('\n'),
+      body: lines.join('\n'),
     });
   }
   if (block.children.length === 0) return undefined;

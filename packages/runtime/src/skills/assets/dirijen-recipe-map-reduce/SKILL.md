@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-map-reduce
-description: "Use when splitting work into parallel shards and reducing their outputs into one result."
+description: "parallel shard + reduce"
 ---
 
 # Dirijen Recipe — Map-Reduce

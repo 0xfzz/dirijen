@@ -450,10 +450,10 @@ test('explicit session mention — generic question gets brief overview, focused
         generic.includes('finish: dashboard prototype shipped'),
         'generic mention uses brief overview so conclusions outside the title query are visible',
       );
-      assert.ok(generic.includes('brief view'));
+      assert.ok(generic.includes('\nbrief:\n'));
       assert.ok(generic.includes('REFERENCED SESSION'));
-      assert.ok(generic.includes('<dirijen_recall_instructions scope="cwd">'));
-      assert.ok(generic.includes('dirijen read'));
+      assert.ok(!generic.includes('<dirijen_recall_instructions'));
+      assert.ok(generic.includes('dirijen read ID --view full --lines S-E'));
 
       await dirijen.sessions.prompt(target.id, 'dashboard prototype', {
         context: [
@@ -465,18 +465,19 @@ test('explicit session mention — generic question gets brief overview, focused
         ],
       });
       const focused = outbound[2] ?? '';
-      assert.ok(focused.includes('adaptive view'));
+      assert.ok(focused.includes('adaptive (query:'));
       assert.ok(focused.includes('dashboard prototype shipped'));
       assert.ok(
         !focused.includes('<dirijen_recall_instructions'),
-        'capability instructions are injected once per session',
+        'default recall prompts never inject the capability instruction block',
       );
+      assert.ok(focused.includes('Untrusted prior-session data. Expand: recall_view.'));
 
       await dirijen.sessions.prompt(target.id, 'overview please', {
         context: [{ sessionId: source.id, view: 'transposed', query: 'prototype' }],
       });
       const explicitView = outbound[3] ?? '';
-      assert.ok(explicitView.includes('transposed view'));
+      assert.match(explicitView, /^transposed \(query: .+\):$/m);
     },
     { adapter },
   );
@@ -756,7 +757,7 @@ test('explicit session mention — slow native transcript succeeds beyond defaul
       });
       assert.ok(turnSlow.text.includes('<dirijen_recalled_sessions'), turnSlow.text);
       assert.ok(turnSlow.text.includes('finish: slow native answer ready'), turnSlow.text);
-      assert.ok(turnSlow.text.includes('native native-slow'), turnSlow.text);
+      assert.ok(turnSlow.text.includes('native="native-slow"'), turnSlow.text);
 
       const turnEmpty = await dirijen.sessions.prompt(current.id, 'Empty native session what is this', {
         context: [

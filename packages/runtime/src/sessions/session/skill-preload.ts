@@ -77,11 +77,8 @@ export interface SkillPreloadTrackerOptions {
 }
 
 const MAX_SKILLS_PER_TURN_DEFAULT = 3;
-const RECALL_TAG_RE = /<dirijen_recalled_sessions\b|<recall_instructions\b/;
 
-function isRecallTriggered(input: SkillPreloadInput, text: string): boolean {
-  if (input.recallInjected === true) return true;
-  if (RECALL_TAG_RE.test(text)) return true;
+function isRecallTriggered(text: string): boolean {
   return requestedSkillNames(text).includes('dirijen-recall');
 }
 
@@ -197,7 +194,7 @@ export function createSkillPreloadTracker(options: SkillPreloadTrackerOptions = 
     if (isCoordinationTriggered(text, context, force)) selected.push('dirijen-agent');
     const recipeId = selectRecipeId({ text, context });
     if (recipeId !== undefined) selected.push(recipeSkillName(recipeId));
-    if (isRecallTriggered(input, text)) selected.push('dirijen-recall');
+    if (isRecallTriggered(text)) selected.push('dirijen-recall');
     if (isPluginTriggered(input, text)) selected.push('dirijen-plugin');
     const requested = [...requestedSkillNames(text), ...force];
     for (let index = 0; index < requested.length; index += 1) {

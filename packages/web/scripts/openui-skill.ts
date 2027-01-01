@@ -15,7 +15,7 @@ export const OPENUI_SKILL_PATH = fileURLToPath(
 
 const HEADER = `---
 name: dirijen-openui
-description: Use when the user wants a graph, chart, table, form, dashboard or step-by-step view: draw it in the reply with an \`openui\` block.
+description: "charts/tables/forms via \`openui\`"
 triggers: openui, graph, chart, plot, visualize, visualization, trend, dashboard, kpi, table, form, comparison
 ---
 

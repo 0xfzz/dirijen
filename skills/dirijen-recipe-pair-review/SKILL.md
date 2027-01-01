@@ -1,6 +1,6 @@
 ---
 name: dirijen-recipe-pair-review
-description: "Use when a coder's change needs an independent reviewer's approval before it is merged."
+description: "coder + reviewer gate"
 ---
 
 # Dirijen Recipe — Pair Review
