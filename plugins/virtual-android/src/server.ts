@@ -1,4 +1,4 @@
-import { registerAnnotationPromptReferenceKind } from '@dirijen/plugin-annotation';
+import { registerAnnotationPromptReferenceKind } from '@dirijen/plugin-annotation/server';
 import { errorMessage } from '@dirijen/web-sdk';
 import {
   createPluginApp,

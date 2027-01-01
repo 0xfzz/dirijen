@@ -23,6 +23,17 @@ metadata and filenames stay in each plugin.
 | Host tool locator | `HostToolLocator`, `createHostToolLocator`, `HostToolEnv`, `HostToolFs`, `platformCandidates` | Injected env/fs discovery primitives for plugins that locate host binaries (`chromium`, `adb`, `scrcpy`); plugins supply data-driven OS candidate tables and PATH/PATHEXT/cache checks stay testable with fakes. |
 | Reference UI | `buildAnnotationReference`, `parseAnnotationReferenceData`, `annotationReferenceInfoOf`, `annotationSurfaceLabel`, `recoverAnnotationReferenceFromBlock`, `annotationPromptReferenceKind`, `registerAnnotationPromptReferenceKind`, `registerAnnotationReferenceUi`, `AnnotationReferenceChipContent`, `AnnotationReferencePreview` | Registers the annotation prompt-reference kind/UI once (ref-counted across active plugins) and renders composer/transcript chips with previews; includes legacy inline-block recovery. |
 
+## Entry points
+
+| Import | For |
+|---|---|
+| `@dirijen/plugin-annotation` | the browser: the editor and everything below |
+| `@dirijen/plugin-annotation/server` | plugin servers: prompt references, input registry, host tools, no UI code |
+| `@dirijen/plugin-annotation/runtime` | code built for both sides: media states, clamping, idle cleanup |
+
+A server that imports the package root loads React and the icon library;
+`bun run check:server-bundles` fails on that.
+
 ## Mark kinds
 
 Every mark-type behavior lives in `MARK_KIND_SPECS` as a single `AnnotationMarkKindSpec` registry keyed

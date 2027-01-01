@@ -3,7 +3,7 @@
  * and control sockets, H.264 frame fan-out, serialized input, screenshots, and
  * idle cleanup. Switching devices stops the previous session first.
  */
-import { IdleController } from '@dirijen/plugin-annotation';
+import { IdleController } from '@dirijen/plugin-annotation/server';
 import { clamp, errorMessage } from '@dirijen/web-sdk';
 import type { PluginHostPorts, PluginNetworkSocket } from '@dirijen/web-sdk/server';
 import { captureAndroidScreenshot, probeForegroundPackage } from './adb.ts';

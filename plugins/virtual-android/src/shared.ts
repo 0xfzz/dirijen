@@ -4,7 +4,7 @@ import {
   MAX_PLUGIN_IDLE_MINUTES,
   type PluginMediaState,
   type PluginMediaStatus,
-} from '@dirijen/plugin-annotation';
+} from '@dirijen/plugin-annotation/runtime';
 import { isRecord } from '@dirijen/web-sdk';
 
 export const PLUGIN_ID = 'virtual-android';

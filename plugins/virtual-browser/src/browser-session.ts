@@ -4,7 +4,7 @@
  * process), starts on first open, and auto-stops after an idle window, so
  * "lightweight" is the steady state rather than a mode.
  */
-import { DEFAULT_PLUGIN_IDLE_MINUTES, IdleController } from '@dirijen/plugin-annotation';
+import { DEFAULT_PLUGIN_IDLE_MINUTES, IdleController } from '@dirijen/plugin-annotation/server';
 import { errorMessage, isRecord } from '@dirijen/web-sdk';
 import type { PluginHostPorts, PluginScheduledTask } from '@dirijen/web-sdk/server';
 import {

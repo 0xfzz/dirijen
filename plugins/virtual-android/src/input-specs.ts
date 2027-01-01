@@ -4,7 +4,7 @@ import {
   type InputParseResult,
   type InputValibot,
   inputParseFailure,
-} from '@dirijen/plugin-annotation';
+} from '@dirijen/plugin-annotation/server';
 
 export type AndroidInputAction = 'down' | 'move' | 'up';
 

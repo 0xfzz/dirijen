@@ -7,7 +7,7 @@ import {
   type HostToolLocator,
   type PlatformCandidateTable,
   platformCandidates,
-} from '@dirijen/plugin-annotation';
+} from '@dirijen/plugin-annotation/server';
 import type { PluginHostPorts } from '@dirijen/web-sdk/server';
 
 export const ANDROID_ENV_KEYS = {
