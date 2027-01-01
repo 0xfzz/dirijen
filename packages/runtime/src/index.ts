@@ -58,6 +58,7 @@ export {
 } from './redact.ts';
 export { createDirijen, createDirijenReadOnly, type DirijenRuntimeOptions } from './runtime.ts';
 export * from './sessions/gate/agent-gate.ts';
+export { onBusyFor } from './sessions/session/commands.ts';
 export type { SessionLaunchOverride } from './sessions/session/handles.ts';
 export * from './sessions/session/mcp-surface.ts';
 export * from './sessions/session/skill-preload.ts';

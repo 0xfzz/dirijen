@@ -68,21 +68,60 @@ const HANDLE_FIELD_OPS = {
     write: (entry: HandleEntry, value: string) => {
       entry.model = value;
     },
-    setter: (handle: AgentSession) => handle.setModel,
+    setter: (handle: AgentSession) => {
+      const setModel = handle.setModel;
+      if (setModel !== undefined) {
+        return async (model: string) => (await setModel.call(handle, model)) ?? [];
+      }
+      const setMode = handle.setMode;
+      if (setMode !== undefined) {
+        return async (model: string) => {
+          await setMode.call(handle, model);
+          return [];
+        };
+      }
+      return undefined;
+    },
   },
   mode: {
     read: (entry: HandleEntry) => entry.mode,
     write: (entry: HandleEntry, value: string) => {
       entry.mode = value;
     },
-    setter: (handle: AgentSession) => handle.setMode,
+    setter: (handle: AgentSession) => {
+      const setMode = handle.setMode;
+      if (setMode !== undefined) {
+        return async (mode: string) => {
+          await setMode.call(handle, mode);
+          return [];
+        };
+      }
+      const setModel = handle.setModel;
+      if (setModel !== undefined) {
+        return async (mode: string) => (await setModel.call(handle, mode)) ?? [];
+      }
+      return undefined;
+    },
   },
   effort: {
     read: (entry: HandleEntry) => entry.effort,
     write: (entry: HandleEntry, value: string) => {
       entry.effort = value;
     },
-    setter: (handle: AgentSession) => handle.setEffort,
+    setter: (handle: AgentSession) => {
+      const setEffort = handle.setEffort;
+      if (setEffort !== undefined) {
+        return async (effort: string) => {
+          await setEffort.call(handle, effort);
+          return [];
+        };
+      }
+      const setModel = handle.setModel;
+      if (setModel !== undefined) {
+        return async (effort: string) => (await setModel.call(handle, effort)) ?? [];
+      }
+      return undefined;
+    },
   },
 } as const;
 

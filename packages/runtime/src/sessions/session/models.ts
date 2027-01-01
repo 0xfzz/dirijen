@@ -40,9 +40,21 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
   const cache = new Map<string, Model[]>();
   const learned = new Map<string, Model[]>();
 
+  /** A harness may list bare ids yet name them when a session starts: keep those names. */
+  const named = (adapterId: string, models: Model[]): Model[] => {
+    const names = new Map(
+      (learned.get(adapterId) ?? []).flatMap((model) => (model.name ? [[model.id, model.name]] : [])),
+    );
+    if (names.size === 0) return models;
+    return models.map((model) => {
+      const name = model.name ?? names.get(model.id);
+      return name === undefined ? model : { ...model, name };
+    });
+  };
+
   const list: ModelCatalog['list'] = async (adapterId, refresh = false) => {
     const cached = cache.get(adapterId);
-    if (!refresh && cached) return cached;
+    if (!refresh && cached) return named(adapterId, cached);
 
     const adapter = registry.get(adapterId);
     let models: Model[] = [];
@@ -55,7 +67,7 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
     }
     if (models.length === 0) models = learned.get(adapterId) ?? [];
     if (models.length > 0) cache.set(adapterId, models);
-    return models;
+    return named(adapterId, models);
   };
 
   return {

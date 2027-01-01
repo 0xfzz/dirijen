@@ -15,6 +15,7 @@ import {
 } from '@dirijen/protocol';
 import type { Registry } from '../../registry.ts';
 import { finalizeMessageToolCalls } from '../../transcript.ts';
+import { withCompactCommand } from './commands.ts';
 
 export interface AdapterFacadeDeps {
   readonly registry: Registry;
@@ -39,11 +40,11 @@ export function createAdapterFacade(deps: AdapterFacadeDeps): AdapterFacade {
   return {
     async adapterCommands(adapterId: string, cmdOpts: { readonly cwd?: string } = {}) {
       const adapter = registry.get(adapterId);
-      if (!adapter.listCommands) return [];
-      return adapter.listCommands({
+      const listed = await adapter.listCommands?.({
         ...(cmdOpts.cwd !== undefined ? { cwd: cmdOpts.cwd } : {}),
         ...(baseEnv !== undefined ? { env: baseEnv } : {}),
       });
+      return withCompactCommand(listed ?? [], adapter.capabilities.compact);
     },
 
     async adapterMcpServers(adapterId: string, mcpOpts: { readonly cwd?: string } = {}) {

@@ -98,6 +98,16 @@ function buildFixtures(): SkillAsset[] {
         ),
       },
     ]),
+    buildSkillAsset('dirijen-participant', [
+      {
+        path: 'SKILL.md',
+        content: skillMd('dirijen-participant', '# Synthetic Participant\n\nReport with agent_report.\n', {
+          description: 'Report and ask as a Dirijen participant.',
+          triggers: ['participant', 'dirijen-participant'],
+          version: '1.0.0',
+        }),
+      },
+    ]),
     buildSkillAsset('dirijen-plugin', [
       {
         path: 'SKILL.md',
@@ -222,7 +232,7 @@ test('skill registry lists skills, enforces skill:// containment, and serves con
     assert.equal(summary?.description, `Use when selecting the ${id} recipe.`);
     assert.deepEqual(summary?.triggers, [`recipe ${id}`, id]);
   }
-  for (const name of ['dirijen-agent', 'dirijen-recall', 'dirijen-plugin'] as const) {
+  for (const name of ['dirijen-agent', 'dirijen-participant', 'dirijen-recall', 'dirijen-plugin'] as const) {
     const summary = list.find((entry) => entry.name === name);
     assert.equal(summary?.kind, 'builtin');
     assert.equal(summary?.resources, 'static');

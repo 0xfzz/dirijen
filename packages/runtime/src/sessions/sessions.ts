@@ -1,10 +1,11 @@
-import type { AgentAdapter, CompactionOutcome, CreateSession, Session } from '@dirijen/protocol';
+import type { AgentAdapter, Command, CompactionOutcome, CreateSession, Session } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { resolveViewLimits } from '../config/limits.ts';
 import { buildDigest } from '../recall.ts';
 import { createRecallRuntime, digestFromView } from '../recall-runtime.ts';
 import { DEFAULT_REDACTOR } from '../redact.ts';
 import { createTranscriptCompiler } from '../views/compiler.ts';
+import { withCompactCommand } from './session/commands.ts';
 import { assertConfigValue, byRecency, matches, type SessionsOptions } from './session/config.ts';
 import type { Sessions } from './session/contracts.ts';
 import { applyThoughtConfigSelection } from './session/effort-projection.ts';
@@ -49,7 +50,35 @@ export function createSessions(opts: SessionsOptions): Sessions {
     defaultOnNoAnswer: opts.defaultOnNoAnswer,
     now,
   });
-  const reduce = createEventReducer({ bus, lifecycle, models });
+  const completeCommands = (session: Session, commands: Command[]): Command[] =>
+    withCompactCommand(commands, registry.get(session.adapterId).capabilities.compact);
+  const reduce = createEventReducer({ bus, lifecycle, models, completeCommands });
+
+  /** Fill the session's command catalogue, so the `/` menu is ready before the first turn. */
+  const prepareCommands = async (session: Session, adapter: AgentAdapter): Promise<void> => {
+    if (session.commands.length === 0 && adapter.listCommands) {
+      await adapter
+        .listCommands({ cwd: session.cwd, ...(opts.env !== undefined ? { env: opts.env } : {}) })
+        .then((commands) => {
+          if (commands.length > 0 && session.commands.length === 0) {
+            reduce(session, { type: 'commands', commands });
+          }
+        })
+        .catch((error: unknown) => {
+          ctx.log.debug({
+            msg: 'adapter.listCommands failed',
+            adapterId: adapter.id,
+            error: String(error),
+          });
+        });
+    }
+    // An empty or older stored catalogue still needs the built-in commands. Not activity,
+    // so it must not move the session up the list.
+    const complete = completeCommands(session, session.commands);
+    if (complete === session.commands) return;
+    session.commands = complete;
+    store.touchSession(session);
+  };
   const journal = createSessionEventJournal({ bus, reduce });
   const queue = createPromptQueue(bus, {
     ...(opts.promptJournal !== undefined ? { journal: opts.promptJournal } : {}),
@@ -571,25 +600,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
     async prepare(id, prepareOpts = {}) {
       const { session, adapter } = resolve(id);
       await Promise.all([
-        session.commands.length === 0 && adapter.listCommands
-          ? adapter
-              .listCommands({
-                cwd: session.cwd,
-                ...(opts.env !== undefined ? { env: opts.env } : {}),
-              })
-              .then((commands) => {
-                if (commands.length > 0 && session.commands.length === 0) {
-                  reduce(session, { type: 'commands', commands });
-                }
-              })
-              .catch((error: unknown) => {
-                ctx.log.debug({
-                  msg: 'adapter.listCommands failed',
-                  adapterId: adapter.id,
-                  error: String(error),
-                });
-              })
-          : Promise.resolve(),
+        prepareCommands(session, adapter),
         session.mcpStatus === undefined ? resolveSessionMcpFor(session, adapter) : Promise.resolve(),
         seedModelContextWindow(session),
       ]);

@@ -93,25 +93,45 @@ export function createFacadeHelpers(deps: FacadeHelperDeps) {
     expirePendingAttention(router, session, reason);
   };
 
-  /** Seed `session.usage.contextWindow` from the adapter's model catalogue when known. */
+  /** The window a turn on the same model already reported, newest session first. */
+  const reportedWindow = (adapterId: string, model: string): number | undefined =>
+    store
+      .allSessions()
+      .filter((other) => other.adapterId === adapterId && (other.activeModel ?? other.model) === model)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((other) => other.usage?.contextWindow)
+      .find((window) => window !== undefined && window > 0);
+
+  /**
+   * Seed `session.usage.contextWindow` from the adapter's model catalogue, else
+   * from an earlier session on the same model (some harnesses only report the
+   * size during a turn).
+   */
   const seedModelContextWindow = async (session: Session): Promise<void> => {
     if (session.usage?.contextWindow !== undefined) return;
     const known = await models.list(session.adapterId);
-    if (known.length === 0) return;
     const targetId = session.activeModel ?? session.model;
     const matched = targetId
       ? known.find((m) => m.id === targetId)
       : (known.find((m) => m.default) ?? (known.length === 1 ? known[0] : undefined));
-    if (matched?.contextWindow !== undefined && matched.contextWindow > 0) {
-      // Publish the seeded window as a real `usage` event so every connected
-      // client receives it over SSE, not only the caller reading the response.
-      journal.publishAgent({
-        session,
-        adapterId: session.adapterId,
-        event: { type: 'usage', contextWindow: matched.contextWindow },
-      });
-      lifecycle.touch(session);
-    }
+    const listed = matched?.contextWindow;
+    const model = targetId ?? matched?.id;
+    const contextWindow =
+      listed !== undefined && listed > 0
+        ? listed
+        : model
+          ? reportedWindow(session.adapterId, model)
+          : undefined;
+    if (contextWindow === undefined) return;
+    // Publish the seeded window as a real `usage` event so every connected
+    // client receives it over SSE, not only the caller reading the response.
+    journal.publishAgent({
+      session,
+      adapterId: session.adapterId,
+      event: { type: 'usage', contextWindow },
+    });
+    // Saved without bumping `updatedAt`: opening an old session is not activity.
+    store.touchSession(session);
   };
 
   /** Publish a new session, once it is stored. Shared by `create` and `importNative`. */

@@ -6,7 +6,7 @@
  * A type with no handler is not an error — most events do not touch the session.
  */
 
-import type { AgentEvent, QuotaWindow, Session, Usage } from '@dirijen/protocol';
+import type { AgentEvent, Command, QuotaWindow, Session, Usage } from '@dirijen/protocol';
 import { assertNever, mergeMcpStatus } from '@dirijen/protocol';
 import { addPendingAttention } from '../../attention.ts';
 import type { Bus } from '../../bus.ts';
@@ -19,6 +19,8 @@ export interface ReducerDeps {
   bus: Bus;
   lifecycle: Lifecycle;
   models: ModelCatalog;
+  /** Adds the commands the runtime itself answers to a harness's catalogue. */
+  completeCommands?: (session: Session, commands: Command[]) => Command[];
 }
 
 export type EventReducer = (session: Session, event: AgentEvent) => void;
@@ -136,9 +138,9 @@ export function createEventReducer(deps: ReducerDeps): EventReducer {
 
     commands(session, event) {
       // A REPLACEMENT list, so it is assigned wholesale — never merged.
-      session.commands = event.commands;
+      session.commands = deps.completeCommands?.(session, event.commands) ?? event.commands;
       bus.publishRuntime(
-        { type: 'session.commands', sessionId: session.id, commands: event.commands },
+        { type: 'session.commands', sessionId: session.id, commands: session.commands },
         session.id,
       );
       lifecycle.touch(session);

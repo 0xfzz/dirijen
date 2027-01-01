@@ -5,6 +5,7 @@ This directory is the canonical source for **built-in Dirijen app skills** — t
 | Skill | Purpose |
 |---|---|
 | [`dirijen-agent`](dirijen-agent/SKILL.md) | Teaches agents to coordinate using Dirijen's MCP `agent_*` tools and recipe skills |
+| [`dirijen-participant`](dirijen-participant/SKILL.md) | The short version a spawned or attached agent gets: report, ask, read messages |
 | [`dirijen-plugin`](dirijen-plugin/SKILL.md) | Teaches agents to discover and execute plugin tools within Mention or Auto grants |
 | [`dirijen-recall`](dirijen-recall/SKILL.md) | Teaches agents to search and inspect prior sessions on demand with the VCC workflow |
 | `dirijen-recipe-council` | Multi-round council recipe |

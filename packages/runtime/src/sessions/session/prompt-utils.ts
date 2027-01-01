@@ -2,6 +2,7 @@
  * Prompt/steer outbound text validation and recall-context prefix assembly.
  */
 import { DirijenError } from '@dirijen/protocol';
+import { isSlashCommand } from './commands.ts';
 
 export type OutboundTextKind = 'prompt' | 'steer';
 
@@ -14,13 +15,19 @@ export function validateOutboundText(text: string, kind: OutboundTextKind): void
   }
 }
 
-/** Assemble recall/reference context blocks in front of an outbound prompt. */
+/**
+ * Assemble recall/reference context blocks around an outbound prompt. Context goes in
+ * front, except for a command: a harness only runs `/name` when it comes first, so
+ * there the context follows it, as the command's input.
+ */
 export function composeOutboundPrompt(
   text: string,
   blocks: ReadonlyArray<string | undefined>,
-): { readonly prefix: string; readonly text: string } {
-  const prefix = blocks
+): { readonly context: string; readonly text: string } {
+  const context = blocks
     .filter((block): block is string => typeof block === 'string' && block.trim() !== '')
     .join('\n\n');
-  return { prefix, text: prefix !== '' ? `${prefix}\n\n${text}` : text };
+  if (context === '') return { context, text };
+  const ordered = isSlashCommand(text) ? [text.trim(), context] : [context, text];
+  return { context, text: ordered.join('\n\n') };
 }

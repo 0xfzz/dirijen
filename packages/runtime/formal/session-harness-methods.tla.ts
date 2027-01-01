@@ -53,6 +53,8 @@ export const chooseHarnessInputs = (
 const adapterOf = (): AgentAdapter =>
   ({
     id: 'a1',
+    // Declared independently of the catalogue, so every combination is explored.
+    capabilities: { compact: nativeCap === 1 },
     ...(commandsCap === 1
       ? { listCommands: (opts: unknown) => Promise.resolve([{ name: `cmd:${JSON.stringify(opts)}` }]) }
       : {}),
@@ -123,7 +125,10 @@ export const runAdapterFacadeContracts = async () => {
       cwd: '/w',
       env: { A: 'override' },
     } as unknown as IntegrationInspectOptions);
-    if (commandsCap !== 1 && commands.length !== 0) ok = false;
+    // A harness that compacts always offers `/compact`, after its own commands.
+    const own = nativeCap === 1 ? commands.slice(0, -1) : commands;
+    if (nativeCap === 1 && commands.at(-1)?.name !== 'compact') ok = false;
+    if (commandsCap !== 1 && own.length !== 0) ok = false;
     if (mcpCap !== 1 && mcps.length !== 0) ok = false;
     if (integrationsCap !== 1) {
       if (inspected.length !== 1 || inspected[0]?.installed !== false || inspected[0]?.supported !== false)

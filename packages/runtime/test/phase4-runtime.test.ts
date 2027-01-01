@@ -400,7 +400,7 @@ test('digest, compaction marker, instruction prep, and outbound text helpers sta
     (error: unknown) => (error as { message?: string }).message === 'steer text contains a NUL byte',
   );
   const composed = composeOutboundPrompt('hello', ['  ', 'ctx', undefined]);
-  assert.deepEqual(composed, { prefix: 'ctx', text: 'ctx\n\nhello' });
+  assert.deepEqual(composed, { context: 'ctx', text: 'ctx\n\nhello' });
 });
 
 test('transcript loader — explicit source decision table, one native attempt per resolve, and cache reuse', async () => {

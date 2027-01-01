@@ -473,7 +473,8 @@ test('facade, runtime, models, reducer, turn, and sessions cover full lifecycle 
     assert.equal((await rt.adapters.listNative('full')).length, 1);
     await assert.rejects(() => rt.adapters.commands('full'), /cmd fail/);
     listCommandsThrows = false;
-    assert.equal((await rt.adapters.commands('full')).length, 1);
+    // The harness lists one command; it compacts, so `/compact` joins it.
+    assert.equal((await rt.adapters.commands('full')).at(-1)?.name, 'compact');
     assert.equal((await rt.adapters.mcpServers('full')).length, 1);
     const loginRes = await rt.adapters.login('full');
     assert.equal(loginRes.ok, true);

@@ -4,6 +4,7 @@
 import type { Prompt, PromptOpts, Session, Turn } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
 import { type AgentGate, gatePrompt, gatesPrompts } from '../gate/agent-gate.ts';
+import { assertSteerable, commandPromptOpts, isSlashCommand } from './commands.ts';
 import { byRecency, matches, normalise, type SessionsOptions } from './config.ts';
 import type { Sessions } from './contracts.ts';
 import { isEffortUsable, mirrorEffortToThoughtConfig } from './effort-projection.ts';
@@ -105,6 +106,24 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     return live;
   };
 
+  /** Skill context for one outbound text. Fail-open: the message still goes without it. */
+  const preloadSkills = async (
+    input: Parameters<SkillPreloadTracker['prepare']>[0],
+  ): Promise<string | undefined> => {
+    // Automatic context would land in a command's input, and the next prose turn can take it.
+    if (skillPreloader === undefined || isSlashCommand(input.text)) return undefined;
+    try {
+      return (await skillPreloader.prepare(input)).context;
+    } catch (error) {
+      log?.warn({
+        msg: `skill preload failed before ${input.phase === 'steer' ? 'steer' : 'prompt'}`,
+        sessionId: input.session.id,
+        error: String(error),
+      });
+      return undefined;
+    }
+  };
+
   const effectivePromptOpts = (
     promptOpts: PromptOpts,
     adapter: Parameters<typeof assertSelectable>[0],
@@ -127,9 +146,10 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     const { phase } = queued;
     const submitted = typeof promptInput === 'string' ? promptInput : promptInput.text;
     validateOutboundText(submitted, 'prompt');
+    const opts = commandPromptOpts(submitted, promptOpts);
     // A queue drain already passed the gate when it was accepted, and a busy steer is gated
     // by `steer()` itself; everything else passes the gate exactly once, here.
-    const gatedBySteer = turns.isRunning(id) && promptOpts.onBusy === 'steer';
+    const gatedBySteer = turns.isRunning(id) && opts.onBusy === 'steer';
     const text =
       phase === 'queued' || gatedBySteer || !gatesPrompts(agentGate)
         ? submitted
@@ -144,25 +164,25 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
     if (text !== submitted) validateOutboundText(text, 'prompt');
 
     if (turns.isRunning(id)) {
-      const busy = await handleBusyPrompt(session, text, promptOpts);
+      const busy = await handleBusyPrompt(session, text, opts);
       if (busy !== undefined) return busy;
     }
 
     assertPromptable(session, turns.isRunning(id));
 
     const adapter = registry.get(session.adapterId);
-    if (promptOpts.model) {
-      assertSelectable(adapter, promptOpts.model);
-      await models.assertKnown(adapter.id, promptOpts.model);
+    if (opts.model) {
+      assertSelectable(adapter, opts.model);
+      await models.assertKnown(adapter.id, opts.model);
     }
-    assertTurnOptions(adapter, promptOpts, session);
+    assertTurnOptions(adapter, opts, session);
 
     // The session's selected effort rides every turn that does not override
     // it — unless the harness has since told us the current model offers
     // nothing (or not that level): some models simply have no adjustable
     // thinking level, and a stale selection must never fail their turns.
     // The selection stays recorded and resumes if the model changes back.
-    const effectiveOpts = effectivePromptOpts(promptOpts, adapter, session);
+    const effectiveOpts = effectivePromptOpts(opts, adapter, session);
     // Model validation can await an adapter lookup. Re-check right before
     // reserving the single-turn lock so a concurrent prompt cannot overlap.
     assertPromptable(session, turns.isRunning(id));
@@ -177,32 +197,20 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
           ...(effectiveOpts.context !== undefined ? { explicitContext: effectiveOpts.context } : {}),
           ...(signal !== undefined ? { signal } : {}),
         });
-        let skillContext: string | undefined;
-        if (skillPreloader !== undefined) {
-          try {
-            const prepared = await skillPreloader.prepare({
-              session,
-              text,
-              opts: effectiveOpts,
-              phase,
-              recallInjected: outcome.event?.type === 'recall.applied' || outcome.context !== undefined,
-            });
-            skillContext = prepared.context;
-          } catch (error) {
-            log?.warn({
-              msg: 'skill preload failed before prompt',
-              sessionId: session.id,
-              error: String(error),
-            });
-          }
-        }
+        const skillContext = await preloadSkills({
+          session,
+          text,
+          opts: effectiveOpts,
+          phase,
+          recallInjected: outcome.event?.type === 'recall.applied' || outcome.context !== undefined,
+        });
         const composed = composeOutboundPrompt(text, [
           skillContext,
           outcome.context,
           effectiveOpts.referencedContext,
         ]);
         return {
-          ...(composed.prefix !== '' ? { outboundText: composed.text } : {}),
+          ...(composed.context !== '' ? { outboundText: composed.text } : {}),
           ...(outcome.event !== undefined ? { event: outcome.event } : {}),
         };
       },
@@ -349,6 +357,7 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
         );
       }
       validateOutboundText(steerText, 'steer');
+      assertSteerable(steerText);
       const text = !gatesPrompts(agentGate)
         ? steerText
         : await gatePrompt(agentGate, {
@@ -390,27 +399,15 @@ export function createSessionTurnMethods(deps: SessionTurnMethodDeps): SessionTu
       } catch {
         recallOutcome = undefined;
       }
-      let skillContext: string | undefined;
-      if (skillPreloader !== undefined) {
-        try {
-          const prepared = await skillPreloader.prepare({
-            session,
-            text,
-            ...(opts !== undefined ? { opts } : {}),
-            phase: 'steer',
-            ...(recallOutcome?.event?.type === 'recall.applied' || recallOutcome?.context !== undefined
-              ? { recallInjected: true }
-              : {}),
-          });
-          skillContext = prepared.context;
-        } catch (error) {
-          log?.warn({
-            msg: 'skill preload failed before steer',
-            sessionId: session.id,
-            error: String(error),
-          });
-        }
-      }
+      const skillContext = await preloadSkills({
+        session,
+        text,
+        ...(opts !== undefined ? { opts } : {}),
+        phase: 'steer',
+        ...(recallOutcome?.event?.type === 'recall.applied' || recallOutcome?.context !== undefined
+          ? { recallInjected: true }
+          : {}),
+      });
       const composed = composeOutboundPrompt(text, [
         skillContext,
         recallOutcome?.context,

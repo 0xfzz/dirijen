@@ -5,7 +5,7 @@
  * seeding, and session registration) with fake stores/bus/router/lifecycle.
  *
  * State: scenario preset and pass/fail result.
- * Bounds: 14 scenarios covering gating, active task detection, setting change/
+ * Bounds: 15 scenarios covering gating, active task detection, setting change/
  * same/clear/validation/live-events, pending expiry, context window seeding,
  * registration.
  * Properties: capability/declared gates reject before mutation; setting updates
@@ -13,8 +13,9 @@
  * fields/usage, fold and publish the live switch's own config/usage events AFTER
  * invalidation, publish, and touch; validation failures leave state unchanged;
  * registration stores/publishes/runs lifecycle; expiry clears pending; context
- * window seeds through the event journal from the matching/default model only
- * when positive.
+ * window seeds through the event journal from the matching/default model, else
+ * from the newest session that reported one for the same adapter and model, and
+ * is saved without counting as activity.
  * Exclusions: real store persistence, bus/attention internals, logger text.
  * @covers packages/runtime/src/sessions/session/facade-helpers.ts
  */
@@ -35,6 +36,7 @@ type HelperScenario =
   | 'expire_pending'
   | 'seed_context_window'
   | 'seed_no_match'
+  | 'seed_reported_window'
   | 'register';
 
 let scenario: HelperScenario = 'has_task_true';
@@ -108,7 +110,7 @@ const makeHarness = () => {
   }
   const models = {
     list: async () =>
-      scenario === 'seed_no_match'
+      scenario === 'seed_no_match' || scenario === 'seed_reported_window'
         ? [{ id: 'other', contextWindow: 50 }]
         : scenario === 'seed_context_window'
           ? [{ id: 'old', contextWindow: 200 }]
@@ -122,8 +124,21 @@ const makeHarness = () => {
           { type: 'usage', contextWindow: 400 },
         ]
       : [];
+  const sibling = (id: string, model: string, updatedAt: number, contextWindow: number): Session =>
+    ({ ...sessionOf(), id, model, updatedAt, usage: { contextWindow } }) as Session;
   const helpers = createFacadeHelpers({
     store: {
+      touchSession: () => {
+        events.push('store.touchSession');
+      },
+      allSessions: () =>
+        scenario === 'seed_reported_window'
+          ? [
+              sibling('older', 'old', 1, 300),
+              sibling('newer', 'old', 2, 700),
+              sibling('other-model', 'else', 3, 900),
+            ]
+          : [],
       putSession: (s: Session) => {
         stored = s;
         events.push('store.putSession');
@@ -304,7 +319,13 @@ export const runHelperScenario = async () => {
         h.session.usage?.contextWindow === 200 &&
         h.journalEvents.length === 1 &&
         h.journalEvents[0]?.['type'] === 'usage' &&
-        h.journalEvents[0]?.['contextWindow'] === 200;
+        h.journalEvents[0]?.['contextWindow'] === 200 &&
+        h.events.includes('store.touchSession') &&
+        !h.events.includes('touch');
+    } else if (scenario === 'seed_reported_window') {
+      h.session.usage = {};
+      await h.helpers.seedModelContextWindow(h.session);
+      ok = h.session.usage?.contextWindow === 700 && h.journalEvents.length === 1;
     } else if (scenario === 'seed_no_match') {
       h.session.usage = {};
       h.session.model = 'none';

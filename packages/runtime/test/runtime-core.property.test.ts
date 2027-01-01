@@ -230,6 +230,27 @@ test('policy coerces error shapes cleanly and registry rejects contract mismatch
   assert.equal(registry.unregister('ok'), true);
 });
 
+test('a listed catalogue without names takes the names a session start reports', async () => {
+  const registry = createRegistry();
+  registry.register({
+    id: 'bare',
+    name: 'Bare',
+    contract: CONTRACT_VERSION,
+    models: async () => [{ id: 'p/one' }, { id: 'p/two', name: 'Listed Two' }, { id: 'p/three' }],
+  } as unknown as AgentAdapter);
+  const catalog = createModelCatalog({ ctx: createCtx(), registry });
+  await catalog.list('bare');
+  catalog.learn('bare', [
+    { id: 'p/one', name: 'Vendor/One' },
+    { id: 'p/two', name: 'Learned Two' },
+  ]);
+  assert.deepEqual(await catalog.list('bare'), [
+    { id: 'p/one', name: 'Vendor/One' },
+    { id: 'p/two', name: 'Listed Two' },
+    { id: 'p/three' },
+  ]);
+});
+
 test('recall buildDigest covers stringify, inputField, toolTarget, searchableText, and renderBlock variants', () => {
   const circular: Record<string, unknown> = {};
   circular['self'] = circular;
