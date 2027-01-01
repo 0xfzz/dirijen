@@ -1,13 +1,10 @@
-import { Badge, ChoiceChipGroup, EmptyState, MediaStage, Spinner, StatusBadge } from '@dirijen/web-sdk/ui';
+import { Badge, ChoiceChipGroup, EmptyState, MediaStage, Spinner } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Browser } from '@phosphor-icons/react';
 import type { CSSProperties, KeyboardEventHandler, PointerEventHandler, RefObject } from 'react';
 import type { BrowserStatus, BrowserViewport, VirtualBrowserSettings } from './shared.ts';
 
 const QUICK_PICKS = ['http://localhost:5173/', 'http://localhost:8080/'] as const;
-const BROWSER_DOTS = [0, 1, 2] as const;
-const PAGE_CHROME_PX = 36;
-const PANEL_CHROME_PX = 32;
 
 export function quickPicksFor(settings: Required<VirtualBrowserSettings>): string[] {
   const candidates = [settings.defaultUrl, ...QUICK_PICKS, `http://127.0.0.1:${settings.hostPort}/`];
@@ -59,41 +56,6 @@ export interface BrowserStageProps {
   readonly bare?: boolean;
 }
 
-/** Window chrome: the three-dot row and the live URL pill, as drawn in the FigCraft browser frames. */
-function BrowserWindowChrome({
-  compact,
-  url,
-  badge,
-}: {
-  readonly compact: boolean;
-  readonly url: string;
-  readonly badge: string | null;
-}) {
-  return (
-    <div
-      data-slot="browser-window-chrome"
-      className={cn(
-        'flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-subtle px-3',
-        compact ? 'h-8' : 'h-9',
-      )}
-    >
-      <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
-        {BROWSER_DOTS.map((dot) => (
-          <span key={dot} className="size-2 rounded-full bg-border" />
-        ))}
-      </span>
-      <span className="type-caption min-w-0 flex-1 truncate rounded-md border border-border-subtle bg-background px-2 py-0.5 text-center text-muted-foreground">
-        {url}
-      </span>
-      {badge === null ? null : (
-        <StatusBadge tone="success" size="sm" className="shrink-0">
-          {badge}
-        </StatusBadge>
-      )}
-    </div>
-  );
-}
-
 /** Covers the frame while Chromium navigates, with the design's progress bar, pill and URL copy. */
 function NavigatingOverlay({ url, viewport }: { readonly url: string; readonly viewport: BrowserViewport }) {
   return (
@@ -101,7 +63,7 @@ function NavigatingOverlay({ url, viewport }: { readonly url: string; readonly v
       role="status"
       className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/95 px-6 text-center"
     >
-      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 w-1/2 animate-pulse bg-info" />
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 w-1/2 bg-info" />
       <p className="type-label flex items-center gap-2 text-foreground">
         <Spinner size={16} />
         Navigating to page…
@@ -138,7 +100,6 @@ export function BrowserStage({
   const isPanel = variant === 'panel';
   const showWindow = running;
   const navigating = running && status?.loading === true;
-  const chromePx = bare ? 0 : isPanel ? PANEL_CHROME_PX : PAGE_CHROME_PX;
 
   return (
     <MediaStage
@@ -170,17 +131,10 @@ export function BrowserStage({
           )}
           style={
             {
-              '--virtual-browser-aspect': `${viewport.width} / ${viewport.height + chromePx}`,
+              '--virtual-browser-aspect': `${viewport.width} / ${viewport.height}`,
             } as CSSProperties
           }
         >
-          {bare ? null : (
-            <BrowserWindowChrome
-              compact={isPanel}
-              url={status?.url ?? ''}
-              badge={isPanel ? null : `Live · ${viewport.width} × ${viewport.height}`}
-            />
-          )}
           <div className="relative min-h-0 flex-1">
             {frameSrc === null ? null : (
               <img

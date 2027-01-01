@@ -5,7 +5,7 @@
     user-select: none;
   }
 
-  /* Window keeps the device viewport plus chrome proportion; the ratio is set per viewport. */
+  /* The frame keeps the device viewport proportion; the ratio is set per viewport. */
   .virtual-browser-window {
     aspect-ratio: var(--virtual-browser-aspect);
   }

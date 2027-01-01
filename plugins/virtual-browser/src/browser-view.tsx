@@ -183,10 +183,7 @@ export function BrowserView({
               onTogglePageSize={() => applyPreset(presetValue === 'mobile' ? 'desktop' : 'mobile')}
             />
             {compact ? null : (
-              <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2">
-                <StatusBadge tone="success" size="sm">
-                  Live web preview
-                </StatusBadge>
+              <div className="flex shrink-0 items-center justify-end gap-2 px-3 pb-2">
                 <div className="flex items-center gap-2">
                   <span className="type-caption tabular-nums text-muted-foreground">{`${presetName} · scaled`}</span>
                   <IconButton
@@ -247,19 +244,19 @@ export function BrowserView({
     />
   );
 
-  // The page badge reads like the FigCraft workbench status: live size, navigating size, or the lifecycle state.
+  // A running page needs no status: the frame shows it and the viewport bar names its size.
   const pageBadge =
     running && loading
-      ? { label: `Navigating · ${viewport.width} × ${viewport.height}`, tone: 'info' as const, pulse: true }
+      ? { label: `Navigating · ${viewport.width} × ${viewport.height}`, tone: 'info' as const }
       : running
-        ? { label: `Live · ${viewport.width} × ${viewport.height}`, tone: 'success' as const, pulse: false }
+        ? null
         : status === null
-          ? { label: 'Checking…', tone: 'neutral' as const, pulse: false }
+          ? { label: 'Checking…', tone: 'neutral' as const }
           : status.state === 'starting'
-            ? { label: 'Starting…', tone: 'pending' as const, pulse: true }
+            ? { label: 'Starting…', tone: 'pending' as const }
             : status.state === 'error'
-              ? { label: 'Error', tone: 'danger' as const, pulse: false }
-              : { label: 'Stopped', tone: 'neutral' as const, pulse: false };
+              ? { label: 'Error', tone: 'danger' as const }
+              : { label: 'Stopped', tone: 'neutral' as const };
 
   return (
     <StandalonePageTemplate
@@ -270,9 +267,11 @@ export function BrowserView({
       onBack={onBack}
       mainId="virtual-browser-main"
       meta={
-        <StatusBadge tone={pageBadge.tone} pulse={pageBadge.pulse} size="sm">
-          {pageBadge.label}
-        </StatusBadge>
+        pageBadge === null ? null : (
+          <StatusBadge tone={pageBadge.tone} size="sm" showGlyph={false}>
+            {pageBadge.label}
+          </StatusBadge>
+        )
       }
       actions={<span className="type-caption text-muted-foreground">Shared session</span>}
       toolbar={toolbar}
