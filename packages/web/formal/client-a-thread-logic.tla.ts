@@ -531,7 +531,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     for (const flag of flags) {
       if (!availability(omitted, flag).available) return false;
       const denied = availability(explicitFalse, flag);
-      if (denied.available || denied.reason === null || !denied.reason.includes('= false')) return false;
+      if (denied.available || denied.reason === null || !denied.reason.includes('cannot ')) return false;
       if (!availability(explicitTrue, flag).available) return false;
     }
     return availability(explicitFalse, 'fork').reason?.includes('Harness') === true;
@@ -571,14 +571,18 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     });
     for (const flag of flags) {
       const missing = availability(omitted, flag);
-      if (missing.available || missing.reason === null || !missing.reason.includes('does not declare')) {
+      if (
+        missing.available ||
+        missing.reason === null ||
+        !missing.reason.includes('does not support asking it to ')
+      ) {
         return false;
       }
       if (availability(explicitFalse, flag).available) return false;
       if (!availability(explicitTrue, flag).available) return false;
     }
     return (
-      availability(omitted, 'compact').reason?.includes('capabilities.compact') === true &&
+      availability(omitted, 'compact').reason?.includes('summarise its own context') === true &&
       availability(omitted, 'shell').reason?.includes('run a shell command') === true
     );
   }
@@ -598,7 +602,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       steerLong.reason === null &&
       steerPerTurn.available === false &&
       steerPerTurn.reason?.includes('PerTurn') === true &&
-      steerPerTurn.reason?.includes('session.longLived is false') === true &&
+      steerPerTurn.reason?.includes('runs one turn at a time') === true &&
       idleAvailability('idle').available &&
       idleAvailability('blocked').available &&
       idleAvailability('done').available &&

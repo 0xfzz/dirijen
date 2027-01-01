@@ -8,7 +8,7 @@
  * Bounds: token alphabet covers text, thinking, tool ok/failed/in-progress,
  * settled/open attention, linked diff, orphan diff; at most 4 blocks.
  * Properties: segmentation preserves every block exactly once in order with
- * accurate startIndex; activity groups are maximal runs of 3+ activity blocks;
+ * accurate startIndex; activity groups are maximal runs of 2+ activity blocks;
  * shorter runs stay single; linked diffs attach only to matching tool_call ids
  * and orphan diffs remain standalone while preserving total block count;
  * activity summary counts, failed/running/unsettled flags, and non-empty label
@@ -147,7 +147,7 @@ export const activityGroupsAreMaximal = () => {
   const segments = segmentBlocks(blocks);
   for (const segment of segments) {
     if (segment.kind === 'activity_group') {
-      if (segment.blocks.length < 3) return false;
+      if (segment.blocks.length < 2) return false;
       for (const block of segment.blocks) {
         if (!isActivityBlock(block)) return false;
       }
@@ -158,7 +158,7 @@ export const activityGroupsAreMaximal = () => {
     } else {
       const index = segment.startIndex;
       const block = blocks[index] as Block;
-      if (isActivityBlock(block) && runLengthAt(blocks, index) >= 3) return false;
+      if (isActivityBlock(block) && runLengthAt(blocks, index) >= 2) return false;
     }
   }
   return true;
@@ -259,11 +259,7 @@ export const activityTypeRulesHold = () => {
     ) {
       if (!isActivityBlock(block)) return false;
     }
-    if (block.type === 'attention') {
-      const expected = block.outcome !== undefined;
-      if (isActivityBlock(block) !== expected) return false;
-    }
-    if (block.type === 'text' || block.type === 'diff') {
+    if (block.type === 'text' || block.type === 'diff' || block.type === 'attention') {
       if (isActivityBlock(block)) return false;
     }
   }

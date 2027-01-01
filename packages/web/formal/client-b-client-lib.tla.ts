@@ -190,10 +190,10 @@ const evaluate = (id: LibCase): boolean => {
       WIDE_VIEWPORT_WIDTH === 900 &&
       isWideViewportWidth(899) === false &&
       isWideViewportWidth(900) === true &&
-      canShowSidebarAndWideInspectorWidth(1039) === false &&
-      canShowSidebarAndWideInspectorWidth(1040) === true &&
-      isDesktopWidth(720) === false &&
-      isDesktopWidth(721) === true &&
+      canShowSidebarAndWideInspectorWidth(1199) === false &&
+      canShowSidebarAndWideInspectorWidth(1200) === true &&
+      isDesktopWidth(1023) === false &&
+      isDesktopWidth(1024) === true &&
       INSPECTOR_SPLIT_MIN_WIDTH === 640
     );
   }

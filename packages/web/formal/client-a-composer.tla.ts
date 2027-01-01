@@ -315,10 +315,11 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const warning = referenceChipVariants({ tone: 'warning', layout: 'bar' });
     return (
       base.includes('inline-flex') &&
-      base.includes('rounded-full') &&
-      base.includes('hover:bg-secondary') &&
+      base.includes('rounded-md') &&
+      base.includes('hover:bg-muted/80') &&
       base.includes('max-w-full') &&
-      agent.includes('hover:border-ring/40') &&
+      agent.includes('bg-muted') &&
+      agent.includes('hover:bg-muted/80') &&
       agent.includes('max-w-60') &&
       warning.includes('border-warning-border') &&
       warning.includes('max-w-full') &&
