@@ -126,7 +126,9 @@ const evaluate = (id: CaseId): boolean => {
     if (!exec('PRAGMA synchronous = NORMAL;')) return false;
     if (!exec('PRAGMA foreign_keys = ON;')) return false;
     if (!exec('PRAGMA busy_timeout = 5000;')) return false;
-    if (!exec('PRAGMA temp_store = MEMORY;')) return false;
+    if (!exec('PRAGMA temp_store = FILE;')) return false;
+    if (!exec('PRAGMA cache_size = -512;')) return false;
+    if (!exec('PRAGMA mmap_size = 0;')) return false;
     if (!exec(schemaSql)) return false;
     if (!exec('ALTER TABLE items ADD COLUMN title TEXT')) return false;
     if (!world.chmods.includes(`/state/dirijen.db:${STATE_DATABASE_FILE_MODE.toString(8)}`)) return false;

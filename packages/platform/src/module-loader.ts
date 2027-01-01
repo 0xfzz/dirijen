@@ -5,6 +5,7 @@
  */
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { embeddedModule } from './embedded.ts';
 import { nodeFileSystem } from './fs.ts';
 
 /** Structural filesystem slice needed by the synchronous containment checks. */
@@ -45,12 +46,16 @@ export async function importContainedModule<T = Record<string, unknown>>(
   fs: ModuleLoaderFs = nodeFileSystem,
 ): Promise<T> {
   let rev = '';
+  let modifiedMs = Number.POSITIVE_INFINITY;
   try {
     const info = fs.statSync(entryPath, { bigint: true });
     rev = `?rev=${info.mtimeNs}-${info.size}`;
+    if (info.mtimeNs !== undefined) modifiedMs = Number(info.mtimeNs / 1_000_000n);
   } catch {
     rev = '';
   }
+  const compiled = embeddedModule(entryPath, modifiedMs);
+  if (compiled !== undefined) return (await compiled()) as T;
   // Bun strips `?rev=` from `file://` URLs; raw paths preserve the query cache key under Bun
   // while Node ESM requires a `file://` URL.
   const base = 'Bun' in globalThis ? entryPath : pathToFileURL(entryPath).href;

@@ -12,6 +12,7 @@
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
     "./env": "./src/env.ts",
+    "./embedded": "./src/embedded.ts",
     "./fs": "./src/fs.ts",
     "./process": "./src/process.ts",
     "./sleep": "./src/sleep.ts",

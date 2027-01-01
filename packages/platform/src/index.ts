@@ -16,6 +16,7 @@ export {
   type PinVerdict,
 } from './approval-pins.ts';
 export * from './async-context.ts';
+export { compressText, decompressText } from './compression.ts';
 export {
   APP_VERSION,
   CONTRACT_VERSION,
@@ -45,6 +46,7 @@ export {
 } from './contained-files.ts';
 export { createFs } from './ctx/fs.ts';
 export { createCtx, platformFetch } from './ctx.ts';
+export { type EmbeddedLoader, embeddedPackages, embedModules } from './embedded.ts';
 export {
   type BoolEnvOptions,
   createEnvReader,
@@ -136,6 +138,7 @@ export {
   type StoredMediaInfo,
   sniffRasterMediaType,
 } from './media.ts';
+export { releaseMemory } from './memory.ts';
 export {
   importContainedModule,
   resolveContainedEntry,

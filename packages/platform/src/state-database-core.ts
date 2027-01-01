@@ -45,9 +45,12 @@ export const DEFAULT_STATE_DATABASE_PRAGMAS: StateDatabasePragmas = {
   foreignKeys: true,
   busyTimeoutMs: 5000,
   synchronous: 'NORMAL',
-  tempStore: 'MEMORY',
+  tempStore: 'FILE',
   journalSizeLimit: 64 * 1024 * 1024,
-  mmapSize: 64 * 1024 * 1024,
+  // A 512KB page cache and no mmap: these databases are small, and the OS file
+  // cache already serves them.
+  cacheSize: -512,
+  mmapSize: 0,
 };
 
 const JOURNAL_MODES = new Set(['WAL', 'DELETE', 'TRUNCATE', 'MEMORY', 'OFF']);
