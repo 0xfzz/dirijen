@@ -52,7 +52,7 @@ test('project and user commands/skills are discovered with precedence and skill 
     const commands = await listCommandCodeCommands({ cwd: workspace, env: { HOME: home } });
     assert.deepEqual(
       commands.map((command) => command.name),
-      ['review', 'ops:deploy', 'skill:code-review', 'skill:helper', 'global', 'skill:user-skill'],
+      ['ops:deploy', 'review', 'skill:code-review', 'skill:helper', 'global', 'skill:user-skill'],
     );
     const review = commands.find((command) => command.name === 'review');
     assert.equal(review?.description, 'project review command');

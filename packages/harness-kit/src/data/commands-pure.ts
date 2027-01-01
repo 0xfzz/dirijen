@@ -86,7 +86,8 @@ export function parseCommandMarkdownSummary(content: string): FrontmatterSummary
 
 async function safeReadDir(fs: CommandFsPort, dir: string): Promise<readonly CommandDirEntry[]> {
   try {
-    return await fs.readDir(dir);
+    const entries = await fs.readDir(dir);
+    return [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   } catch {
     return [];
   }
