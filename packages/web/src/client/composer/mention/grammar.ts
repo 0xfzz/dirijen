@@ -5,6 +5,7 @@
  * Palette, completion providers, and trigger helpers all consume this module so
  * `@` parsing and edit insertion cannot drift between entry points.
  */
+import type { PromptReference } from '@dirijen/web-sdk';
 
 export type MentionPrefix = 'plain' | 'spawn' | 'agent' | 'session';
 
@@ -58,10 +59,20 @@ export function parseMentionTokenAt(text: string, cursor: number): MentionTokenS
 }
 
 /** Parse the plain workspace-file `@` query at the cursor. */
-export function findMentionPaletteMatch(text: string, cursor: number): MentionMatch | null {
+export function findMentionPaletteMatch(
+  text: string,
+  cursor: number,
+  references: readonly Pick<PromptReference, 'token'>[] = [],
+): MentionMatch | null {
   const raw = parseMentionTokenAt(text, cursor);
   if (raw === null) return null;
   if (isInlineMentionQuery(raw.query)) return null;
+  // The `@` of a chip already names something: with the caret against it there is
+  // nothing to search for, and an open palette would swallow Enter.
+  const chip = references.some(
+    ({ token }) => text.startsWith(token, raw.start) && raw.end <= raw.start + token.length,
+  );
+  if (chip) return null;
   return { ...raw, prefix: 'plain', term: raw.query };
 }
 

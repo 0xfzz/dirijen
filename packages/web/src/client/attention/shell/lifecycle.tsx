@@ -1,9 +1,10 @@
 import type { AttentionRequest } from '@dirijen/web-sdk';
 import { Badge } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
+import { useContext } from 'react';
 import type { AttentionGates } from '../capabilities.ts';
 import { gatesFor } from '../capabilities.ts';
-import { useAttentionCountdown } from '../clock.tsx';
+import { AttentionCountdownBadgeContext, useAttentionCountdown } from '../clock.tsx';
 import { formatRemaining } from './format.ts';
 
 /**
@@ -31,6 +32,7 @@ export function BehaviourNote({ request }: { request: AttentionRequest }) {
 /** Expiry, stated honestly: a past `expiresAt` reads as expired, not pending. */
 export function ExpiryNote({ request, now }: { request: AttentionRequest; now?: number }) {
   const { expired, seconds } = useAttentionCountdown(request.expiresAt, now === undefined ? {} : { now });
+  const badgeShown = useContext(AttentionCountdownBadgeContext);
   if (request.expiresAt === undefined) return null;
   if (expired) {
     return (
@@ -39,7 +41,8 @@ export function ExpiryNote({ request, now }: { request: AttentionRequest; now?: 
       </p>
     );
   }
-  if (seconds === null) return null;
+  // The countdown badge already states the remaining time; repeating it here is noise.
+  if (seconds === null || badgeShown) return null;
   return (
     <p className={cn('text-ui-xs', seconds < 15 ? 'font-medium text-warning' : 'text-muted-foreground')}>
       Expires in {formatRemaining(seconds)}.
@@ -61,6 +64,7 @@ export function isExpired(request: AttentionRequest, now: number): boolean {
  */
 export function CardLifecycleFooter({ request, now }: { request: AttentionRequest; now?: number }) {
   const { expired, seconds } = useAttentionCountdown(request.expiresAt, now === undefined ? {} : { now });
+  const badgeShown = useContext(AttentionCountdownBadgeContext);
   const turnEnding = request.behaviour === 'turn-ending';
   if (!turnEnding && request.expiresAt === undefined) return null;
 
@@ -73,7 +77,7 @@ export function CardLifecycleFooter({ request, now }: { request: AttentionReques
       ) : null}
       {expired ? (
         <span className="text-ui-xs font-medium text-destructive">Expired — denied by default</span>
-      ) : seconds === null ? null : (
+      ) : seconds === null || badgeShown ? null : (
         <span
           className={cn(
             'text-ui-xs tabular-nums',

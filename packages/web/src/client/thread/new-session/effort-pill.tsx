@@ -2,10 +2,10 @@ import type { AdapterInfo, EffortLevel } from '@dirijen/web-sdk';
 import {
   Button,
   ChoiceChipGroup,
+  defineSurface,
   Input,
   Label,
   OptionListItem,
-  Overridable,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -55,7 +55,11 @@ export interface EffortPickerFieldsProps {
   readonly onFreeEffortChange: (next: string) => void;
   readonly onApplied?: (() => void) | undefined;
   readonly idPrefix?: string | undefined;
+  /** The surrounding page already names the choice. */
+  readonly bare?: boolean | undefined;
 }
+
+export const EffortPickerFields = defineSurface('onboarding.effortFields', EffortPickerFieldsView);
 
 /**
  * The effort chooser body shared by the onboarding pill popover and the
@@ -63,7 +67,7 @@ export interface EffortPickerFieldsProps {
  * harnesses get common presets plus a free-text field for the harness's own
  * vocabulary.
  */
-export function EffortPickerFields({
+function EffortPickerFieldsView({
   effort,
   freeEffort,
   levels,
@@ -71,6 +75,7 @@ export function EffortPickerFields({
   onFreeEffortChange,
   onApplied,
   idPrefix = 'new-session',
+  bare = false,
 }: EffortPickerFieldsProps) {
   const usesFreeEffort = levels.length === 0;
   const inputId = `${idPrefix}-effort-input`;
@@ -80,14 +85,19 @@ export function EffortPickerFields({
 
   return (
     <div className="space-y-2">
-      <Label
-        htmlFor={usesFreeEffort ? inputId : undefined}
-        className="text-ui-xs font-medium text-foreground"
-      >
-        Thinking level
-      </Label>
+      {bare && !usesFreeEffort ? null : (
+        <Label
+          htmlFor={usesFreeEffort ? inputId : undefined}
+          className="text-ui-xs font-medium text-foreground"
+        >
+          Thinking level
+        </Label>
+      )}
       {usesFreeEffort ? (
         <div className="space-y-2">
+          <p className="text-ui-xs text-muted-foreground">
+            Presets shown — exact levels depend on the selected model.
+          </p>
           <ChoiceChipGroup
             aria-label="Common thinking levels"
             selectedId={chosenPreset}
@@ -125,7 +135,7 @@ export function EffortPickerFields({
           </div>
         </div>
       ) : (
-        <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+        <div className={cn('flex flex-col gap-0.5', !bare && 'max-h-56 overflow-y-auto')}>
           <OptionListItem
             label={HARNESS_DEFAULT_EFFORT_LABEL}
             selected={effort === ''}
@@ -169,66 +179,57 @@ export interface EffortPillProps {
  * level before a session exists — mirrors `ModePill` and is wrapped in the
  * plugin-first `onboarding.effort` override seam.
  */
-export function EffortPill({
+export function EffortPill(props: EffortPillProps) {
+  if (!props.supportsEffort) return null;
+  return <EffortPillSurface {...props} />;
+}
+
+const EffortPillSurface = defineSurface('onboarding.effort', EffortPillView);
+
+function EffortPillView({
   open,
   onOpenChange,
   effort,
   freeEffort,
   levels,
-  supportsEffort,
   onEffortChange,
   onFreeEffortChange,
   idPrefix = 'new-session',
 }: EffortPillProps) {
-  if (!supportsEffort) return null;
   const usesFreeEffort = levels.length === 0;
   const activeEffort = usesFreeEffort ? freeEffort.trim() : effort;
   const label = effortSelectionLabel(activeEffort, levels);
 
   return (
-    <Overridable
-      id="onboarding.effort"
-      props={{
-        open,
-        effort,
-        freeEffort,
-        levels,
-        supportsEffort,
-        onEffortChange,
-        onFreeEffortChange,
-      }}
-      fallback={() => (
-        <Popover open={open} onOpenChange={onOpenChange}>
-          <PopoverTrigger
-            id={`${idPrefix}-effort-pill`}
-            variant="ghost"
-            size="xs"
-            shape="pill"
-            aria-label={`Thinking level: ${label}`}
-            title={`Thinking level: ${label}`}
-            className={cn(
-              'hidden h-7 max-w-32 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:inline-flex',
-              activeEffort !== '' ? 'text-foreground' : '',
-            )}
-          >
-            <Brain size={13} className="shrink-0" aria-hidden="true" />
-            <span className="max-w-24 truncate text-foreground">{label}</span>
-            <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
-          </PopoverTrigger>
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        id={`${idPrefix}-effort-pill`}
+        variant="ghost"
+        size="xs"
+        shape="pill"
+        aria-label={`Thinking level: ${label}`}
+        title={`Thinking level: ${label}`}
+        className={cn(
+          'hidden h-7 max-w-48 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 coarse:h-11 hover:text-foreground @[480px]/thread:inline-flex',
+          activeEffort !== '' ? 'text-foreground' : '',
+        )}
+      >
+        <Brain size={13} className="shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate text-foreground">{label}</span>
+        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
+      </PopoverTrigger>
 
-          <PopoverContent side="top" align="start" className="w-76 popover-max-w space-y-2 p-3">
-            <EffortPickerFields
-              idPrefix={idPrefix}
-              effort={effort}
-              freeEffort={freeEffort}
-              levels={levels}
-              onEffortChange={onEffortChange}
-              onFreeEffortChange={onFreeEffortChange}
-              onApplied={() => onOpenChange(false)}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
-    />
+      <PopoverContent side="top" align="start" className="w-76 popover-max-w space-y-2 p-3">
+        <EffortPickerFields
+          idPrefix={idPrefix}
+          effort={effort}
+          freeEffort={freeEffort}
+          levels={levels}
+          onEffortChange={onEffortChange}
+          onFreeEffortChange={onFreeEffortChange}
+          onApplied={() => onOpenChange(false)}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

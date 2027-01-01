@@ -14,13 +14,21 @@
  */
 
 import type { AttentionRequest } from '@dirijen/web-sdk';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Badge,
+  Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetHeader,
+  SheetTitle,
   Slot,
+  Spinner,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
@@ -28,16 +36,18 @@ import {
   ChatCircleDots,
   FolderLock,
   Gauge,
+  Info,
   Key,
   ListChecks,
   PuzzlePiece,
   ShieldWarning,
   SlidersHorizontal,
+  Terminal,
   TerminalWindow,
 } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import { useExpiryCountdown, useNow } from '../thread/use-now.ts';
-import { AttentionClockProvider, useAttentionCountdown } from './clock.tsx';
+import { AttentionClockProvider, AttentionCountdownBadgeContext, useAttentionCountdown } from './clock.tsx';
 
 export { useExpiryCountdown, useNow };
 
@@ -175,6 +185,21 @@ export function SafeText({
 
 // --- the frame ---------------------------------------------------------------
 
+/** Shown in place of the footnote while an answer is in flight. */
+const BUSY_NOTE = 'Controls are disabled so the request is not answered twice.';
+
+/**
+ * True while the dispatcher is sending an answer. Read by the frame so every
+ * card shows the submitting state without threading `busy` through its own props.
+ */
+export const AttentionBusyContext = createContext(false);
+
+/** The header tag: a neutral kind/state label, a danger state, or a plain warning line. */
+export interface AttentionStatus {
+  label: string;
+  tone: 'neutral' | 'danger' | 'warning';
+}
+
 /**
  * The raw provider payload, shown only on demand and **as text**.
  *
@@ -217,24 +242,77 @@ function NativeDisclosure({ native }: { native: unknown }) {
   );
 }
 
+/**
+ * The command or path being acted on, in the design's command block: a quiet
+ * surface with a terminal glyph and a copy control. Tool and path sit below.
+ */
+function AttentionCommandMeta({ request }: { request: AttentionRequest }) {
+  const meta: NonNullable<AttentionRequest['meta']> = request.meta ?? {};
+  if (meta.command === undefined && meta.path === undefined && meta.tool === undefined) {
+    return null;
+  }
+  const copyText = meta.command ?? meta.path;
+  return (
+    <div className="space-y-1 rounded-ui-md border border-border-subtle bg-surface-subtle px-3 py-2">
+      {meta.command === undefined ? null : (
+        <div className="flex items-start gap-2">
+          <Terminal size={13} className="mt-1 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <div data-untrusted="text" className="min-w-0 flex-1 break-all type-code text-foreground">
+            {meta.command}
+          </div>
+          {copyText === undefined ? null : (
+            <CopyButton
+              text={copyText}
+              label="Copy command"
+              className="shrink-0 touch-or-compact:h-8 touch-hit-area"
+            />
+          )}
+        </div>
+      )}
+      {meta.tool !== undefined || meta.path !== undefined ? (
+        <div className="flex flex-wrap items-center gap-x-3 text-ui-xs text-muted-foreground">
+          {meta.tool === undefined ? null : <span data-untrusted="text">{meta.tool}</span>}
+          {meta.path === undefined ? null : (
+            <span data-untrusted="text" className="break-all">
+              {meta.path}
+            </span>
+          )}
+          {meta.command === undefined && copyText !== undefined ? (
+            <CopyButton
+              text={copyText}
+              label="Copy path"
+              className="shrink-0 touch-or-compact:h-8 touch-hit-area"
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 interface AttentionFrameProps {
   request: AttentionRequest;
-  /** `danger` tints the whole card for a request that is a hard stop. */
+  /** `danger` tints the header tag and makes the frame an alert for a hard stop. */
   tone?: 'default' | 'danger';
   /**
    * Suppress the frame's own `detail` paragraph when a card renders the same
    * text in a richer form (a plan step list, a monospace trust target).
    */
   hideDetail?: boolean;
-  children: ReactNode;
+  /** The state glyph. Defaults to the kind glyph, coloured by `tone`. */
+  glyph?: ReactNode;
+  /** The header tag. Defaults to the kind label (or a danger tag for a danger tone). */
+  status?: AttentionStatus;
+  /** One line under the actions. The busy note replaces it while submitting. */
+  footnote?: ReactNode;
+  children?: ReactNode;
 }
 
 /**
- * The live, human-blocking prompt as a cohesive interactive sheet: an elevated
- * card with the same geometry as `ToolCallBlockView`/`PlanBlockView`, a
- * semantic kind glyph (never a blanket warning), and a quiet kind pill. Only
- * auditing history (the settled receipt) is quieter than this — a live ask is
- * the one thing in the thread that must never be mistaken for past text.
+ * The live, human-blocking prompt as one card: a title row (state glyph, title,
+ * status tag), the detail, the command block, the actions, and a footnote. A
+ * live ask is the one thing in the thread that must never be mistaken for past
+ * text, so it keeps the elevated card; the settled receipt is the quiet line.
  */
 export function AttentionFrame(props: AttentionFrameProps) {
   return (
@@ -244,82 +322,154 @@ export function AttentionFrame(props: AttentionFrameProps) {
   );
 }
 
+function AttentionStatusTag({ status }: { status: AttentionStatus }) {
+  if (status.tone === 'warning') {
+    return <span className="shrink-0 text-ui-xs font-medium text-warning">{status.label}</span>;
+  }
+  return (
+    <Badge
+      variant={status.tone === 'danger' ? 'destructive-subtle' : 'secondary'}
+      size="sm"
+      className="shrink-0"
+    >
+      {status.label}
+    </Badge>
+  );
+}
+
 function AttentionFrameBody({
   request,
   tone = 'default',
   hideDetail = false,
+  glyph,
+  status,
+  footnote,
   children,
 }: AttentionFrameProps) {
+  const touchOrCompact = useTouchOrCompact();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const busy = useContext(AttentionBusyContext);
   const dangerous = tone === 'danger';
   const { seconds } = useAttentionCountdown(request.expiresAt);
-  const countdownSoon = seconds !== null && seconds < 15;
-  const copyText = request.meta?.command ?? request.meta?.path;
+  const countdown =
+    seconds === null ? null : (
+      <Badge
+        variant={seconds < 15 ? 'warning-subtle' : 'outline'}
+        size="sm"
+        className="shrink-0 tabular-nums"
+        aria-label={`Expires in ${formatRemaining(seconds)}`}
+      >
+        {formatRemaining(seconds)}
+      </Badge>
+    );
+  // The countdown only earns a place in the title row once it is running out;
+  // before that the card's lifecycle footer already states the deadline.
+  const countdownSoon = seconds !== null && seconds < 15 ? countdown : null;
+  // The sheet always shows its countdown; the card shows one only when it is running out.
+  const countdownBadgeShown = touchOrCompact ? countdown !== null : countdownSoon !== null;
+
+  const headGlyph = busy ? (
+    <Spinner size={15} weight="duotone" tone="warning" className="shrink-0" />
+  ) : (
+    (glyph ?? <AttentionKindIcon kind={request.kind} tone={tone} />)
+  );
+  const resolvedStatus: AttentionStatus = busy
+    ? { label: 'Submitting…', tone: 'warning' }
+    : (status ?? { label: kindLabel(request.kind), tone: dangerous ? 'danger' : 'neutral' });
+  const note = busy ? BUSY_NOTE : footnote;
+
+  const header = (
+    <div className="flex items-center gap-2">
+      {headGlyph}
+      <h3 className="min-w-0 flex-1 text-ui-sm font-semibold text-foreground line-clamp-2">
+        {request.title}
+      </h3>
+      {countdownSoon}
+      <AttentionStatusTag status={resolvedStatus} />
+    </div>
+  );
+
+  const details = (
+    <AttentionCountdownBadgeContext.Provider value={countdownBadgeShown}>
+      {hideDetail || request.detail === undefined ? null : (
+        <SafeText className="text-ui-xs">{request.detail}</SafeText>
+      )}
+      <AttentionCommandMeta request={request} />
+      {children}
+      <Slot id="attention.card.actions" context={{ request }} />
+      {note === undefined ? null : <p className="text-ui-xs text-muted-foreground">{note}</p>}
+      {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
+    </AttentionCountdownBadgeContext.Provider>
+  );
+
+  if (touchOrCompact) {
+    return (
+      <div
+        role={dangerous ? 'alert' : 'status'}
+        aria-live={dangerous ? 'assertive' : 'polite'}
+        data-block="attention"
+        data-kind={request.kind}
+        data-tone={tone}
+        data-attention-id={request.id}
+        className="overflow-hidden rounded-ui-xl border bg-card"
+      >
+        <div className="flex flex-col gap-3 px-4 pt-3">{header}</div>
+        <div className="flex flex-col gap-3 px-4 pt-2.5 pb-3">
+          {request.meta?.command !== undefined || (!hideDetail && request.detail !== undefined) ? (
+            <AttentionCommandMeta request={request} />
+          ) : null}
+          <Button
+            type="button"
+            variant={dangerous ? 'destructive' : 'default'}
+            size="sm"
+            responsiveTouch
+            data-ui="attention-sheet-trigger"
+            onClick={() => setSheetOpen(true)}
+            className="w-full"
+          >
+            Review &amp; respond
+          </Button>
+        </div>
+        <Sheet
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+          side="bottom"
+          size="content"
+          aria-label={request.title}
+        >
+          <SheetHeader variant="plain">
+            <div className="-mb-1 flex w-full items-center justify-between gap-2">
+              {headGlyph}
+              <SheetTitle className="type-settings-title">{request.title}</SheetTitle>
+              {countdown}
+              <SheetClose label="Close approval sheet" onClick={() => setSheetOpen(false)} />
+            </div>
+          </SheetHeader>
+          <SheetBody className="flex flex-col gap-3 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <AttentionStatusTag status={resolvedStatus} />
+            </div>
+            {details}
+          </SheetBody>
+        </Sheet>
+      </div>
+    );
+  }
+
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={dangerous ? 'alert' : 'status'}
+      aria-live={dangerous ? 'assertive' : 'polite'}
       data-block="attention"
       data-kind={request.kind}
       data-tone={tone}
       data-attention-id={request.id}
-      className={cn(
-        'overflow-hidden rounded-xl border bg-card',
-        dangerous ? 'border-destructive-border' : 'border-border',
-      )}
+      data-busy={busy ? 'true' : undefined}
+      className="overflow-hidden rounded-ui-xl border bg-card"
     >
-      <div className="flex items-center gap-2 px-3.5 pt-3 pb-2">
-        <AttentionKindIcon kind={request.kind} tone={tone} />
-        <h3 className="min-w-0 flex-1 type-body text-foreground line-clamp-2">{request.title}</h3>
-        {seconds === null ? null : (
-          <Badge
-            variant={countdownSoon ? 'warning-subtle' : 'secondary'}
-            size="sm"
-            className="shrink-0 tabular-nums"
-            aria-label={`Expires in ${formatRemaining(seconds)}`}
-          >
-            {formatRemaining(seconds)}
-          </Badge>
-        )}
-        <Badge variant={dangerous ? 'destructive-subtle' : 'secondary'} size="sm" className="shrink-0">
-          {kindLabel(request.kind)}
-        </Badge>
-      </div>
-      <div className="space-y-2.5 px-3.5 pb-3">
-        {hideDetail || request.detail === undefined ? null : <SafeText>{request.detail}</SafeText>}
-        {request.meta?.command !== undefined ||
-        request.meta?.path !== undefined ||
-        request.meta?.tool !== undefined ? (
-          <div className="space-y-0.5 rounded-lg bg-code px-2.5 py-2 type-code">
-            {request.meta.command === undefined ? null : (
-              <div className="flex items-start gap-1">
-                <div data-untrusted="text" className="min-w-0 flex-1 break-all text-foreground">
-                  {request.meta.command}
-                </div>
-                {copyText === undefined ? null : (
-                  <CopyButton text={copyText} label="Copy command" className="shrink-0" />
-                )}
-              </div>
-            )}
-            {request.meta.tool !== undefined || request.meta.path !== undefined ? (
-              <div className="flex flex-wrap items-center gap-x-3 text-ui-xs text-muted-foreground">
-                {request.meta.tool === undefined ? null : (
-                  <span data-untrusted="text">{request.meta.tool}</span>
-                )}
-                {request.meta.path === undefined ? null : (
-                  <span data-untrusted="text" className="break-all">
-                    {request.meta.path}
-                  </span>
-                )}
-                {request.meta.command === undefined && copyText !== undefined ? (
-                  <CopyButton text={copyText} label="Copy path" className="shrink-0" />
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {request.native === undefined ? null : <NativeDisclosure native={request.native} />}
-        {children}
-        <Slot id="attention.card.actions" context={{ request }} />
+      <div className="flex flex-col gap-3 px-4 py-3">
+        {header}
+        {details}
       </div>
     </div>
   );
@@ -339,7 +489,14 @@ export function InformationOnlyCard({
 }) {
   const options = request.options ?? [];
   return (
-    <AttentionFrame request={request}>
+    <AttentionFrame
+      request={request}
+      glyph={
+        <Info size={15} className="shrink-0 text-muted-foreground" weight="duotone" aria-hidden="true" />
+      }
+      status={{ label: 'Information only', tone: 'neutral' }}
+      footnote="For your information. No reply needed."
+    >
       {options.length === 0 ? null : (
         <div className="flex flex-wrap gap-1.5">
           {options.map((option) => (
@@ -350,9 +507,9 @@ export function InformationOnlyCard({
         </div>
       )}
       <p className="text-ui-xs text-foreground">
-        This harness has no structured ask/answer channel
-        {gates.known ? ' (adapter.attention.structured is false)' : ''}, so this is shown for information only
-        — there is nothing here to answer.
+        {gates.known
+          ? 'This harness does not support interactive replies, so this is shown for information only — there is nothing here to answer.'
+          : 'Interactive replies are unavailable for this harness, so this is shown for information only — there is nothing here to answer.'}
       </p>
       <ExpiryNote request={request} />
     </AttentionFrame>

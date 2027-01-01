@@ -13,8 +13,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   ListFrame,
-  Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -256,11 +256,13 @@ function RecipeMentionPanel({
   );
 }
 
+export const RecipeMentionDialog = defineSurface('dialog.recipeMention', RecipeMentionDialogView);
+
 /**
  * Dedicated recipe picker opened from the composer `+` menu. Selecting a recipe
  * appends an explicit `@recipe:<id>` reference bound on the server at send time.
  */
-export function RecipeMentionDialog({
+function RecipeMentionDialogView({
   open,
   onOpenChange,
   client,
@@ -268,29 +270,23 @@ export function RecipeMentionDialog({
   onAddReference,
 }: RecipeMentionDialogProps) {
   return (
-    <Overridable
-      id="dialog.recipeMention"
-      props={{ open, onOpenChange, client, cwd, onAddReference }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Select recipe">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Select recipe</DialogTitle>
-            <DialogClose label="Close select recipe" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogDescription className="sr-only">
-            Choose a coordination recipe to bind to this session prompt.
-          </DialogDescription>
-          <DialogBody className="space-y-2.5">
-            <RecipeMentionPanel
-              client={client}
-              cwd={cwd}
-              open={open}
-              onAddReference={onAddReference}
-              onSelectDone={() => onOpenChange(false)}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Select recipe">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Select recipe</DialogTitle>
+        <DialogClose label="Close select recipe" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogDescription className="sr-only">
+        Choose a coordination recipe to bind to this session prompt.
+      </DialogDescription>
+      <DialogBody className="space-y-2.5">
+        <RecipeMentionPanel
+          client={client}
+          cwd={cwd}
+          open={open}
+          onAddReference={onAddReference}
+          onSelectDone={() => onOpenChange(false)}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

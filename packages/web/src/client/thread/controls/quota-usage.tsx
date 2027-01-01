@@ -1,4 +1,5 @@
 import type { QuotaWindow } from '@dirijen/web-sdk';
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   formatQuotaReset,
@@ -13,6 +14,8 @@ import {
   sortedQuota,
 } from '../../lib/quota.ts';
 
+export const QuotaUsage = defineSurface('session.quota', QuotaUsageView);
+
 /**
  * The quota rows: one bar per allowance window (percent USED, reset
  * countdown) — the unified shape of each harness's own usage panel.
@@ -26,7 +29,7 @@ import {
  *
  * These are LIMITS — plan quota — never the context window.
  */
-export function QuotaUsage({
+function QuotaUsageView({
   quota,
   emptyNote = 'No quota windows reported.',
 }: {

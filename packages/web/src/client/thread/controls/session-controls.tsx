@@ -1,8 +1,14 @@
 import type { Message, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger, Separator } from '@dirijen/web-sdk/ui';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  defineSurface,
+  Separator,
+} from '@dirijen/web-sdk/ui';
 import { CaretRight } from '@phosphor-icons/react';
-import { type ReactNode, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { useAdapterInfo } from './adapter-info.ts';
 import { availability } from './capability.ts';
 import { ConfigControl } from './config-control.tsx';
@@ -10,7 +16,11 @@ import type { ControlProps } from './control-props.ts';
 import { ControlSection } from './control-section.tsx';
 import { OperationsControl } from './operations-control.tsx';
 import { RefusalNotice } from './refusal.tsx';
-import { RollbackControl } from './rollback-control.tsx';
+
+// Recovery is one of many inspector sections; its chunk loads with the inspector, not at boot.
+const LazyRollbackControl = lazy(() =>
+  import('./rollback-control.tsx').then((mod) => ({ default: mod.RollbackControl })),
+);
 
 export type SessionControlsBodyClient = Pick<
   SessionApi,
@@ -19,12 +29,14 @@ export type SessionControlsBodyClient = Pick<
 
 export type SessionControlsClient = SessionControlsBodyClient & Pick<AdapterApi, 'adapter'>;
 
+export const SessionControlsBody = defineSurface('session.controlsBody', SessionControlsBodyView);
+
 /**
  * Advanced per-session harness tools (shown inside the Inspector's Tools tab).
  * Supported capabilities render directly; unsupported ones collapse neatly so
  * users can still inspect what the harness does not declare without noise.
  */
-export function SessionControlsBody({
+function SessionControlsBodyView({
   client,
   session,
   adapter,
@@ -52,7 +64,11 @@ export function SessionControlsBody({
       key: 'rollback',
       title: 'Recovery',
       supported: adapter === undefined || availability(adapter, 'rollback').available,
-      node: <RollbackControl client={client} session={session} adapter={adapter} messages={messages} />,
+      node: (
+        <Suspense fallback={null}>
+          <LazyRollbackControl client={client} session={session} adapter={adapter} messages={messages} />
+        </Suspense>
+      ),
     },
   ];
 
@@ -96,10 +112,12 @@ export function SessionControlsBody({
   );
 }
 
+export const SessionControls = defineSurface('session.controls', SessionControlsView);
+
 /**
  * The controls, with the harness declaration read once.
  */
-export function SessionControls({
+function SessionControlsView({
   client,
   session,
   messages,

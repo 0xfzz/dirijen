@@ -1,4 +1,5 @@
 import {
+  cutReferenceToken,
   findReferenceTokenIndex,
   insertReferenceToken,
   moveReferenceToken,
@@ -170,14 +171,15 @@ export function useComposerMentions(
     (id: string): void => {
       const target = referencesRef.current.find((item) => item.id === id);
       if (target !== undefined && findReferenceTokenIndex(textRef.current, target.token) >= 0) {
-        const nextText = removeReferenceToken(textRef.current, target);
-        textRef.current = nextText;
-        onApplyText(nextText, nextText.length);
+        const caret = surfaceCaretOf(surfaceRef.current, textRef.current.length);
+        const cut = cutReferenceToken(textRef.current, target, caret);
+        textRef.current = cut.text;
+        onApplyText(cut.text, cut.caret);
       }
       const nextRefs = referencesRef.current.filter((item) => item.id !== id);
       updateReferences(nextRefs);
     },
-    [onApplyText, updateReferences],
+    [onApplyText, surfaceRef, updateReferences],
   );
 
   const pruneMissingReferences = useCallback(

@@ -1,4 +1,9 @@
-import type { Block, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
+import type {
+  Block,
+  MessageCoordinationTarget,
+  MessagePromptReference,
+  MessageSessionMention,
+} from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
 import { type ComponentType, memo, useMemo } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
@@ -34,6 +39,7 @@ export function BuiltInBlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  coordinationTargets,
   live,
   autoOpenFailed,
 }: {
@@ -44,6 +50,7 @@ export function BuiltInBlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
@@ -61,6 +68,7 @@ export function BuiltInBlockView({
       sessionId={sessionId}
       sessionMentions={sessionMentions}
       promptReferences={promptReferences}
+      coordinationTargets={coordinationTargets}
       live={live}
       autoOpenFailed={autoOpenFailed}
     />
@@ -80,6 +88,7 @@ export const BlockView = memo(function BlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  coordinationTargets,
   live,
   autoOpenFailed,
 }: {
@@ -90,6 +99,7 @@ export const BlockView = memo(function BlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
@@ -107,6 +117,7 @@ export const BlockView = memo(function BlockView({
       sessionId={sessionId}
       sessionMentions={sessionMentions}
       promptReferences={promptReferences}
+      coordinationTargets={coordinationTargets}
       live={live}
       autoOpenFailed={autoOpenFailed}
     />
@@ -121,6 +132,7 @@ function TranslatedBlockView({
   sessionId,
   sessionMentions,
   promptReferences,
+  coordinationTargets,
   live,
   autoOpenFailed,
 }: {
@@ -131,6 +143,7 @@ function TranslatedBlockView({
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
@@ -148,6 +161,7 @@ function TranslatedBlockView({
         ...(sessionId !== undefined ? { sessionId } : {}),
         ...(sessionMentions !== undefined ? { sessionMentions } : {}),
         ...(promptReferences !== undefined ? { promptReferences } : {}),
+        ...(coordinationTargets !== undefined ? { coordinationTargets } : {}),
         ...(linkedDiffs !== undefined ? { linkedDiffs } : {}),
         ...(live !== undefined ? { live } : {}),
         ...(autoOpenFailed !== undefined ? { autoOpenFailed } : {}),
@@ -160,6 +174,7 @@ function TranslatedBlockView({
       live,
       plain,
       promptReferences,
+      coordinationTargets,
       sessionId,
       sessionMentions,
       startedAt,
@@ -177,6 +192,7 @@ function TranslatedBlockView({
           sessionId={sessionId}
           sessionMentions={sessionMentions}
           promptReferences={promptReferences}
+          coordinationTargets={coordinationTargets}
           live={live}
           autoOpenFailed={autoOpenFailed}
         />

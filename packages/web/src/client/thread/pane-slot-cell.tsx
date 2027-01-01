@@ -1,4 +1,5 @@
 import type { Session } from '@dirijen/web-sdk';
+import { useMediaQuery } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
   Button,
   DropdownMenu,
@@ -6,7 +7,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Overridable,
+  defineSurface,
   Slot,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -24,7 +25,9 @@ export interface GridSlotEntry {
 
 const MAX_INLINE_QUICK_PICKS = 3;
 
-export function EmptyPaneSlot({
+export const EmptyPaneSlot = defineSurface('pane.emptySlot', EmptyPaneSlotView);
+
+function EmptyPaneSlotView({
   slotIndex,
   compact = false,
   candidates,
@@ -40,127 +43,119 @@ export function EmptyPaneSlot({
   });
 
   const quickPicks = candidates.slice(0, MAX_INLINE_QUICK_PICKS);
+  const finePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
 
   return (
-    <Overridable
-      id="pane.emptySlot"
-      props={{ slotIndex, compact, candidates, onAssignSession }}
-      fallback={() => (
-        <section
-          aria-label={`Empty grid slot ${slotIndex + 1}`}
-          data-ui="empty-pane-slot"
-          data-slot-index={slotIndex}
-          data-drop-target={dropActive ? 'true' : undefined}
-          {...dropProps}
-          className="relative flex h-full min-h-0 flex-col items-center justify-center overflow-y-auto bg-muted/15 p-3 @[440px]/thread:p-4"
+    <section
+      aria-label={`Empty grid slot ${slotIndex + 1}`}
+      data-ui="empty-pane-slot"
+      data-slot-index={slotIndex}
+      data-drop-target={dropActive ? 'true' : undefined}
+      {...dropProps}
+      className="relative flex h-full min-h-0 flex-col items-center justify-center overflow-y-auto bg-muted/15 p-3 @[440px]/thread:p-4"
+    >
+      {dropActive ? (
+        <div
+          aria-hidden="true"
+          data-ui="pane-drop-overlay"
+          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
         >
-          {dropActive ? (
-            <div
-              aria-hidden="true"
-              data-ui="pane-drop-overlay"
-              className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-brand-soft/90 p-4 text-center ring-2 ring-inset ring-brand"
-            >
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
-                <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
-                {`Drop to open in Slot ${slotIndex + 1}`}
-              </span>
-            </div>
-          ) : null}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-background/95 px-3 py-1 text-ui-xs font-medium text-foreground shadow-elev-1">
+            <ArrowsDownUp size={13} className="text-brand" aria-hidden="true" />
+            {`Drop to open in Slot ${slotIndex + 1}`}
+          </span>
+        </div>
+      ) : null}
 
-          <div
-            className={cn('my-auto flex w-full max-w-xs flex-col select-none', compact ? 'gap-1.5' : 'gap-2')}
-          >
-            <div className="flex items-center gap-1.5 px-2">
-              <span className="text-ui-xs text-muted-foreground/70 tabular-nums">{`${slotIndex + 1}`}</span>
-              <span className="truncate text-ui-xs font-medium text-muted-foreground">Open conversation</span>
-            </div>
+      <div className={cn('my-auto flex w-full max-w-xs flex-col select-none', compact ? 'gap-1.5' : 'gap-2')}>
+        <div className="flex items-center gap-1.5 px-2">
+          <span className="text-ui-xs text-muted-foreground/70 tabular-nums">{`${slotIndex + 1}`}</span>
+          <span className="truncate text-ui-xs font-medium text-muted-foreground">Open conversation</span>
+        </div>
 
-            {quickPicks.length > 0 && onAssignSession !== undefined ? (
-              <ul className="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Recent conversations">
-                {quickPicks.map((candidate) => (
-                  <li key={candidate.id}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      data-ui="empty-slot-quick-pick"
-                      data-session-id={candidate.id}
-                      onClick={() => onAssignSession(slotIndex, candidate.id)}
-                      className="h-7 w-full justify-between gap-2 rounded-md px-2 text-left font-normal text-muted-foreground touch-or-compact:h-11 coarse:before:hidden hover:bg-muted/60 hover:text-foreground"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground/90">
-                        {candidate.title}
-                      </span>
-                      <span
-                        title={`Harness id: ${candidate.adapterId}`}
-                        className="inline-flex shrink-0 items-center gap-1 text-ui-xs text-muted-foreground/70"
-                      >
-                        <HarnessLabel adapterId={candidate.adapterId} size={12} />
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+        {quickPicks.length > 0 && onAssignSession !== undefined ? (
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Recent conversations">
+            {quickPicks.map((candidate) => (
+              <li key={candidate.id}>
                 <Button
                   type="button"
-                  variant={quickPicks.length > 0 ? 'ghost' : 'secondary'}
+                  variant="ghost"
                   size="xs"
-                  data-ui="empty-pane-slot-trigger"
-                  data-slot-index={slotIndex}
-                  className={cn(
-                    'h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui-xs font-normal touch-or-compact:h-11 coarse:before:hidden',
-                    quickPicks.length > 0
-                      ? 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                      : 'justify-center font-medium text-foreground',
-                  )}
+                  data-ui="empty-slot-quick-pick"
+                  data-session-id={candidate.id}
+                  onClick={() => onAssignSession(slotIndex, candidate.id)}
+                  className="h-7 w-full justify-between gap-2 rounded-md px-2 text-left font-normal text-muted-foreground touch-or-compact:h-11 coarse:before:hidden hover:bg-muted/60 hover:text-foreground"
                 >
-                  <Plus size={13} aria-hidden="true" />
-                  <span className="flex-1 truncate text-left">
-                    {candidates.length > quickPicks.length
-                      ? `Browse all (${candidates.length})`
-                      : 'Select conversation'}
+                  <span className="min-w-0 flex-1 truncate text-ui-xs text-foreground/90">
+                    {candidate.title}
                   </span>
-                  <CaretDown size={11} className="shrink-0 text-muted-foreground/75" aria-hidden="true" />
+                  <span
+                    title={`Harness id: ${candidate.adapterId}`}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ui-xs text-muted-foreground/70"
+                  >
+                    <HarnessLabel adapterId={candidate.adapterId} size={12} />
+                  </span>
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="center" className="max-h-72 w-72 popover-max-w overflow-y-auto">
-                <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
-                  {`Assign conversation to Slot ${slotIndex + 1}`}
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {candidates.length === 0 ? (
-                  <div className="px-2 py-3 text-center text-ui-xs text-muted-foreground">
-                    No unassigned conversations available.
-                  </div>
-                ) : (
-                  <SplitCandidateMenuItems
-                    candidates={candidates}
-                    itemDataUi="empty-slot-session-item"
-                    onSelect={(sessionId) => onAssignSession?.(slotIndex, sessionId)}
-                  />
-                )}
-                <Slot
-                  id="pane.emptySlot.options"
-                  context={{ slotIndex, compact, candidates, onAssignSession }}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
-            {compact ? null : (
-              <p className="m-0 px-2 text-ui-xs text-muted-foreground/60">Or drag a chat from the sidebar</p>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant={quickPicks.length > 0 ? 'ghost' : 'default'}
+              size="xs"
+              data-ui="empty-pane-slot-trigger"
+              data-slot-index={slotIndex}
+              className={cn(
+                'h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui-xs font-normal touch-or-compact:h-11 coarse:before:hidden',
+                quickPicks.length > 0
+                  ? 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  : 'justify-center font-medium text-foreground',
+              )}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span className="flex-1 truncate text-left">
+                {candidates.length > quickPicks.length
+                  ? `Choose a chat (${candidates.length})`
+                  : 'Choose a chat'}
+              </span>
+              <CaretDown size={11} className="shrink-0 text-muted-foreground/75" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" className="max-h-72 w-72 popover-max-w overflow-y-auto">
+            <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
+              {`Assign conversation to Slot ${slotIndex + 1}`}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {candidates.length === 0 ? (
+              <div className="px-2 py-3 text-center text-ui-xs text-muted-foreground">
+                No unassigned conversations available.
+              </div>
+            ) : (
+              <SplitCandidateMenuItems
+                candidates={candidates}
+                itemDataUi="empty-slot-session-item"
+                onSelect={(sessionId) => onAssignSession?.(slotIndex, sessionId)}
+              />
             )}
-          </div>
-        </section>
-      )}
-    />
+            <Slot id="pane.emptySlot.options" context={{ slotIndex, compact, candidates, onAssignSession }} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {!compact && finePointer ? (
+          <p className="m-0 px-2 text-ui-xs text-muted-foreground/60">Or drag a chat from the sidebar</p>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
-export function FilledDropCell({
+export const FilledDropCell = defineSurface('pane.filledCell', FilledDropCellView);
+
+function FilledDropCellView({
   slotIndex,
   onAssignSession,
   children,

@@ -1,61 +1,28 @@
 import type { Model } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import { Button, Input, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  defineSurface,
+  IconButton,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
-import { displayModelName, liveEffortLabel, liveModelLabel } from '../../lib/live-values.ts';
+import { liveEffortLabel, liveModelLabel, modelLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
 import { EffortPickerBody, effortLevelsOf } from './effort-control.tsx';
 import { ModelSearchList } from './model-picker.tsx';
-import { type Refusal, RefusalNotice, refusalOf } from './refusal.tsx';
-
-function useModelsList(client: Pick<AdapterApi, 'adapterModels'>, adapterId: string, listable: boolean) {
-  const [models, setModels] = useState<Model[] | undefined>(undefined);
-  const [listing, setListing] = useState(false);
-  const [listRefusal, setListRefusal] = useState<Refusal | null>(null);
-  const [nonce, setNonce] = useState(0);
-
-  useEffect(() => {
-    if (!listable) {
-      setModels(undefined);
-      return;
-    }
-
-    let live = true;
-    setListing(true);
-    void client
-      .adapterModels(adapterId, { refresh: nonce > 0 })
-      .then((list) => {
-        if (!live) return;
-        setModels(list);
-        setListRefusal(null);
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        setListRefusal(refusalOf(error));
-      })
-      .finally(() => {
-        if (live) setListing(false);
-      });
-
-    return () => {
-      live = false;
-    };
-  }, [adapterId, client, listable, nonce]);
-
-  return {
-    models,
-    listing,
-    listRefusal,
-    refresh: () => setNonce((value) => value + 1),
-  };
-}
+import { type Refusal, RefusalNotice } from './refusal.tsx';
+import { useModelsList } from './use-models-list.ts';
 
 export interface ModelPickerBodyProps extends ControlProps<Pick<SessionApi, 'setModel'>> {
   /** The catalogue, loaded by `ModelChip` so the pill can name the harness default. */
@@ -64,7 +31,11 @@ export interface ModelPickerBodyProps extends ControlProps<Pick<SessionApi, 'set
   listRefusal: Refusal | null;
   onRefresh: () => void;
   onApplied?: (() => void) | undefined;
+  /** Touch sheet: the list fills the page. */
+  compact?: boolean | undefined;
 }
+
+export const ModelPickerBody = defineSurface('session.modelPicker', ModelPickerBodyView);
 
 /**
  * The model-selector body inside the composer model pill (`ModelChip`): one
@@ -72,7 +43,7 @@ export interface ModelPickerBodyProps extends ControlProps<Pick<SessionApi, 'set
  * by the chip (it also feeds the pill's label), so opening the popover never
  * refetches what the toolbar already knows.
  */
-export function ModelPickerBody({
+function ModelPickerBodyView({
   client,
   session,
   adapter,
@@ -81,6 +52,7 @@ export function ModelPickerBody({
   listRefusal,
   onRefresh,
   onApplied,
+  compact = false,
 }: ModelPickerBodyProps) {
   const { upsertSession } = useSessionSync();
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,6 +73,8 @@ export function ModelPickerBody({
   const reported = session.activeModel ?? null;
   const hasChoices = models !== undefined && models.length > 0;
   const freeTextValue = freeText.trim();
+  // A catalogue is on screen (not still loading, not switched to a typed id).
+  const searchable = !blocked && hasChoices && !showFreeText;
   const canApplyFreeText = freeTextValue !== '' && freeTextValue !== (current ?? '');
 
   const apply = (value: string | null): void => {
@@ -119,27 +93,30 @@ export function ModelPickerBody({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-ui-xs font-medium text-foreground">AI model for next message</span>
-        {listable ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            aria-label="Refresh models"
-            loading={listing}
-            onClick={onRefresh}
-            className="h-6 gap-1 px-2 text-ui-xs text-muted-foreground hover:text-foreground"
-          >
-            <ArrowsClockwise size={12} aria-hidden="true" />
-            <span>Refresh</span>
-          </Button>
-        ) : null}
-      </div>
+    <div className={compact ? 'flex min-h-0 flex-1 flex-col gap-2.5' : 'space-y-2.5'}>
+      {searchable || !listable ? null : (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ui-xs font-medium text-foreground">AI model for next message</span>
+          {listable ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label="Refresh models"
+              loading={listing}
+              onClick={onRefresh}
+              className="h-6 gap-1 px-2 text-ui-xs text-muted-foreground coarse:h-11 hover:text-foreground"
+            >
+              <ArrowsClockwise size={12} aria-hidden="true" />
+              <span>Refresh</span>
+            </Button>
+          ) : null}
+        </div>
+      )}
 
-      {reported !== null && reported !== current ? (
-        <div className="text-ui-xs text-muted-foreground">
+      {/* In the composer's tab the pill already names an unchosen model. */}
+      {reported !== null && reported !== current && (!compact || current !== null) ? (
+        <div className={cn('text-ui-xs text-muted-foreground', compact && 'px-2.5')}>
           Active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
       ) : null}
@@ -148,8 +125,17 @@ export function ModelPickerBody({
         <DisabledReason reason={gate.reason} />
       ) : listing && models === undefined ? (
         <div className="py-2 text-ui-xs text-muted-foreground">Loading models…</div>
-      ) : hasChoices && !showFreeText ? (
+      ) : searchable ? (
         <ModelSearchList
+          {...(listable
+            ? {
+                searchAction: (
+                  <IconButton label="Refresh models" loading={listing} onClick={onRefresh}>
+                    <ArrowsClockwise size={14} aria-hidden="true" />
+                  </IconButton>
+                ),
+              }
+            : {})}
           models={models}
           value={current}
           query={searchQuery}
@@ -158,6 +144,8 @@ export function ModelPickerBody({
           disabled={busy}
           allowDirectCustom
           autoFocusSearch
+          fill={compact}
+          maxListClassName="max-h-48"
           onCustomId={() => setShowFreeText(true)}
         />
       ) : (
@@ -214,13 +202,15 @@ export function ModelPickerBody({
   );
 }
 
+export const ModelChip = defineSurface('composer.modelChip', ModelChipView);
+
 /**
  * The model pill in the composer toolbar: the current model, always visible,
  * opening the picker popover. Choosing the model for the next message is a
  * per-turn decision, so it lives in the toolbar itself — never behind the
  * session-details gear, which only displays what this session is.
  */
-export function ModelChip({
+function ModelChipView({
   client,
   session,
   adapter,
@@ -239,10 +229,7 @@ export function ModelChip({
   const { models, listing, listRefusal, refresh } = useModelsList(client, session.adapterId, listable);
 
   const defaultModel = models?.find((model) => model.default) ?? models?.[0];
-  const displayLabel = liveModelLabel(
-    session,
-    defaultModel === undefined ? undefined : (defaultModel.name ?? defaultModel.id),
-  );
+  const displayLabel = modelLabel(models, liveModelLabel(session, defaultModel?.id));
   const effortLevels = effortLevelsOf(session, adapter);
   const hasEffort = effortLevels.length > 0;
   const effortLabel = liveEffortLabel(session);
@@ -259,13 +246,17 @@ export function ModelChip({
         aria-label={`Model: ${modelAndEffort}`}
         title={blocked && gate.reason !== null ? gate.reason : `Model: ${modelAndEffort}`}
         className={cn(
-          'h-7 min-w-0 max-w-full shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[420px]/thread:max-w-44 @[480px]/thread:inline-flex @[480px]/thread:max-w-52 @[480px]/thread:flex-none',
+          'h-7 min-w-0 max-w-full shrink gap-2 pr-2 pl-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[420px]/thread:max-w-44 @[480px]/thread:inline-flex @[480px]/thread:max-w-52 @[480px]/thread:flex-none',
           'flex-1 @[480px]/thread:flex-none',
           blocked ? 'opacity-70' : '',
         )}
       >
-        <HarnessGlyph adapterId={session.adapterId} size={13} className="shrink-0 text-muted-foreground/80" />
-        <span className="min-w-0 truncate text-foreground">{displayModelName(displayLabel)}</span>
+        <HarnessGlyph
+          adapterId={session.adapterId}
+          size={14.5}
+          className="shrink-0 text-muted-foreground/80"
+        />
+        <span className="min-w-0 truncate text-foreground">{displayLabel}</span>
         {hasEffort ? (
           <>
             <span aria-hidden="true" className="shrink-0 text-subtle-foreground @[480px]/thread:hidden">
@@ -276,7 +267,7 @@ export function ModelChip({
             </span>
           </>
         ) : null}
-        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
+        <CaretDown size={10} className="shrink-0 opacity-70" aria-hidden="true" />
       </PopoverTrigger>
 
       <PopoverContent

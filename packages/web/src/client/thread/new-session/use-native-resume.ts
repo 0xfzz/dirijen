@@ -1,4 +1,5 @@
 import type { AdapterInfo, AdapterNativeResponse, Session } from '@dirijen/web-sdk';
+import { describeError } from '@dirijen/web-sdk/client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdapterApi, useSessionApi } from '../../hooks/app-context.tsx';
 import { type Refusal, refusalOf } from '../controls/refusal.tsx';
@@ -37,30 +38,41 @@ export function useNativeResume({
   const [resumeQuery, setResumeQuery] = useState('');
   const [past, setPast] = useState<AdapterNativeResponse | undefined>(undefined);
   const [pastLoading, setPastLoading] = useState(false);
+  const [pastError, setPastError] = useState<string | null>(null);
+  const [pastReloadTick, setPastReloadTick] = useState(0);
   const [resumingId, setResumingId] = useState<string | null>(null);
 
   const canResume = adapter?.session.importable === true;
 
   useEffect(() => {
+    void pastReloadTick;
     if (!active || adapterId === '' || !canResume) {
-      if (!canResume) setPast(undefined);
+      if (!canResume) {
+        setPast(undefined);
+        setPastError(null);
+      }
       return;
     }
     const folder = cwd.trim();
     if (resumeScope === 'folder' && folder === '') {
       setPast([]);
+      setPastError(null);
       return;
     }
 
     let live = true;
     setPastLoading(true);
+    setPastError(null);
     void adapterApi
       .adapterNative(adapterId, resumeScope === 'folder' ? { cwd: folder } : {})
       .then((list) => {
         if (live) setPast(list);
       })
-      .catch(() => {
-        if (live) setPast(undefined);
+      .catch((error: unknown) => {
+        if (live) {
+          setPast(undefined);
+          setPastError(describeError(error, 'Could not load past conversations.'));
+        }
       })
       .finally(() => {
         if (live) setPastLoading(false);
@@ -69,7 +81,7 @@ export function useNativeResume({
     return () => {
       live = false;
     };
-  }, [active, adapterApi, adapterId, canResume, cwd, resumeScope]);
+  }, [active, adapterApi, adapterId, canResume, cwd, pastReloadTick, resumeScope]);
 
   const filteredPast = useMemo(() => {
     const list = past ?? [];
@@ -83,7 +95,15 @@ export function useNativeResume({
     );
   }, [past, resumeQuery]);
 
-  const resetPast = useCallback(() => setPast(undefined), []);
+  const resetPast = useCallback(() => {
+    setPast(undefined);
+    setPastError(null);
+  }, []);
+
+  const retryPast = useCallback(() => {
+    setPastError(null);
+    setPastReloadTick((tick) => tick + 1);
+  }, []);
 
   const resumeConversation = useCallback(
     (nativeId: string, nativeCwd: string | undefined, nativeTitle: string | undefined): void => {
@@ -131,9 +151,11 @@ export function useNativeResume({
     resumeQuery,
     setResumeQuery,
     pastLoading,
+    pastError,
     filteredPast,
     resumingId,
     resetPast,
+    retryPast,
     resumeConversation,
   };
 }

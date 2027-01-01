@@ -6,11 +6,11 @@
  * without mounting the view.
  */
 
-import type { Block } from '@dirijen/web-sdk';
-import { isMcpToolName } from '@dirijen/web-sdk';
+import { type Block, finalizeToolBlockActivity, isMcpToolName, type ToolActivity } from '@dirijen/web-sdk';
 import { isActiveOrFailedBlock, isActivityBlock } from '../transcript/block-metadata.ts';
 import { resolvedKind } from '../transcript/tool-catalog.ts';
 import { toolKindSummaryLabel, toolOperationSummaryLabel } from '../transcript/tool-descriptors.ts';
+import { toolInputFileChanges, withCanonicalHints } from '../transcript/tool-input-changes.ts';
 
 export { isActivityBlock };
 
@@ -47,6 +47,74 @@ function formatToolBreakdown(tools: readonly Extract<Block, { type: 'tool_call' 
   return ` (${shown.join(', ')})`;
 }
 
+type ToolBlock = Extract<Block, { type: 'tool_call' }>;
+
+const EDIT_OPERATIONS: ReadonlySet<string> = new Set(['edit', 'write', 'delete', 'move']);
+const TEST_COMMAND = /\b(test|tests|vitest|jest|pytest|bun test)\b/i;
+
+function toolOutputText(tool: ToolBlock): string {
+  if (typeof tool.result === 'string') return tool.result;
+  return tool.output ?? '';
+}
+
+/** Same canonical view the card renders, so the summary and the cards never disagree. */
+function canonicalActivity(tool: ToolBlock): ToolActivity {
+  return finalizeToolBlockActivity(withCanonicalHints(tool));
+}
+
+function changedPaths(tool: ToolBlock): string[] {
+  const fromActivity = canonicalActivity(tool).changes?.map((change) => change.path) ?? [];
+  return fromActivity.length > 0 ? fromActivity : toolInputFileChanges(tool).map((change) => change.path);
+}
+
+/** Sum of `N pass` counts a test runner printed, or undefined when none was printed. */
+function passedTestCount(tools: readonly ToolBlock[]): number | undefined {
+  let total: number | undefined;
+  for (const tool of tools) {
+    const match = /(\d+)\s+pass\b/i.exec(toolOutputText(tool));
+    if (match?.[1] !== undefined) total = (total ?? 0) + Number(match[1]);
+  }
+  return total;
+}
+
+/**
+ * Plain outcome for a settled run made only of edits and shell commands:
+ * "Edited 1 file and ran 12 tests · All passed". Returns undefined for any other mix.
+ */
+function settledToolSummary(
+  blocks: readonly Block[],
+  tools: readonly ToolBlock[],
+  failedCount: number,
+): string | undefined {
+  if (tools.length === 0 || tools.length !== blocks.length) return undefined;
+  const edits = tools.filter((tool) => EDIT_OPERATIONS.has(canonicalActivity(tool).operation));
+  const shells = tools.filter((tool) => canonicalActivity(tool).operation === 'shell');
+  if (edits.length + shells.length !== tools.length) return undefined;
+
+  const phrases: string[] = [];
+  if (edits.length > 0) {
+    const files = new Set(edits.flatMap(changedPaths)).size || edits.length;
+    phrases.push(`Edited ${files} file${files === 1 ? '' : 's'}`);
+  }
+  if (shells.length > 0) {
+    const testRuns = shells.filter((tool) => TEST_COMMAND.test(commandOf(tool)));
+    const passed = passedTestCount(testRuns);
+    if (testRuns.length > 0 && passed !== undefined) {
+      phrases.push(`ran ${passed} test${passed === 1 ? '' : 's'}`);
+    } else {
+      const others = shells.length;
+      phrases.push(`ran ${others} command${others === 1 ? '' : 's'}`);
+    }
+  }
+  const outcome = failedCount > 0 ? `${failedCount} failed` : 'All passed';
+  return `${phrases.join(' and ')} · ${outcome}`;
+}
+
+function commandOf(tool: ToolBlock): string {
+  const subject = canonicalActivity(tool).subject;
+  return subject?.type === 'command' ? subject.command : '';
+}
+
 /** Build a concise, human-readable summary for a collapsed `ActivityGroup`. */
 export function summarizeActivityGroup(blocks: readonly Block[]): ActivitySummary {
   const tools = blocks.filter((b): b is Extract<Block, { type: 'tool_call' }> => b.type === 'tool_call');
@@ -62,6 +130,7 @@ export function summarizeActivityGroup(blocks: readonly Block[]): ActivitySummar
     (b) => b.type === 'tool_call' && (b.status === 'in_progress' || b.status === 'pending'),
   );
 
+  const settledSummary = running || unsettled ? undefined : settledToolSummary(blocks, tools, failedCount);
   const parts: string[] = [];
   if (tools.length > 0) {
     const breakdown = tools.length >= 3 ? formatToolBreakdown(tools) : '';
@@ -83,7 +152,7 @@ export function summarizeActivityGroup(blocks: readonly Block[]): ActivitySummar
       ? 'Running steps'
       : unsettled
         ? 'Waiting on approval'
-        : `Worked through ${parts.join(', ')}`,
+        : (settledSummary ?? `Worked through ${parts.join(', ')}`),
     toolCount: tools.length,
     thinkingCount,
     approvalCount,
@@ -98,15 +167,20 @@ export type Segment =
   | { kind: 'activity_group'; blocks: Block[]; startIndex: number };
 
 /**
- * Group runs of 3+ consecutive activity blocks (tool calls, thinking, tasks)
+ * Group runs of 2+ consecutive activity blocks (tool calls, thinking, tasks)
  * so huge agent turns don't bury the conversation in 50+ identical rows.
- * Runs of 1-2 blocks stay directly visible.
+ * A lone block stays directly visible. Token telemetry gets no segment of
+ * its own (the reply's details carry it), though it still ends a run.
  */
 export function segmentBlocks(blocks: readonly Block[]): Segment[] {
   const segments: Segment[] = [];
   let i = 0;
   while (i < blocks.length) {
     const current = blocks[i] as Block;
+    if (current.type === 'usage') {
+      i += 1;
+      continue;
+    }
     if (!isActivityBlock(current)) {
       segments.push({ kind: 'single', block: current, startIndex: i });
       i += 1;
@@ -120,7 +194,7 @@ export function segmentBlocks(blocks: readonly Block[]): Segment[] {
       i += 1;
     }
 
-    if (run.length >= 3) {
+    if (run.length >= 2) {
       segments.push({ kind: 'activity_group', blocks: run, startIndex: start });
     } else {
       run.forEach((block, offset) => {

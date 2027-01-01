@@ -1,14 +1,23 @@
-import { Badge, CopyButton, EmptyState, ListFrame, SearchInput } from '@dirijen/web-sdk/ui';
+import { Badge, CopyButton, defineSurface, EmptyState, ListFrame, SearchInput } from '@dirijen/web-sdk/ui';
 import { useMemo, useState } from 'react';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
 
+export const CommandsList = defineSurface('session.commands', CommandsListView);
+
 /**
  * The harness's command catalogue (`/name` commands typed in the composer),
  * with quick search and click-to-copy.
  */
-export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, 'session' | 'adapter'>) {
+function CommandsListView({
+  session,
+  adapter,
+  bare = false,
+}: Pick<ControlProps<unknown>, 'session' | 'adapter'> & {
+  /** Phone: the surrounding row names the list, and each command is one line. */
+  readonly bare?: boolean;
+}) {
   const gate = availability(adapter, 'commands');
   const commands = session.commands;
   const [filter, setFilter] = useState('');
@@ -23,12 +32,14 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-ui-xs font-medium text-muted-foreground">Commands</span>
-        <Badge variant="secondary" size="sm" mono>
-          {commands.length}
-        </Badge>
-      </div>
+      {bare ? null : (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ui-xs font-medium text-muted-foreground">Commands</span>
+          <Badge variant="secondary" size="sm" mono>
+            {commands.length}
+          </Badge>
+        </div>
+      )}
 
       {gate.available ? null : <DisabledReason reason={gate.reason} />}
 
@@ -49,6 +60,20 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
         ) : null
       ) : visible.length === 0 ? (
         <EmptyState variant="list" title="No matching commands." />
+      ) : bare ? (
+        <ul>
+          {visible.map((command) => (
+            <li key={command.name} className="flex min-h-11 min-w-0 items-center gap-2">
+              <span className="max-w-1/2 shrink-0 truncate type-identifier text-foreground">
+                /{command.name}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-ui-xs text-muted-foreground">
+                {command.description}
+              </span>
+              <CopyButton text={`/${command.name}`} label={`Copy /${command.name}`} className="shrink-0" />
+            </li>
+          ))}
+        </ul>
       ) : (
         <ListFrame as="ul" maxHeight="lg" className="bg-background/50">
           {visible.map((command) => (
@@ -65,7 +90,7 @@ export function CommandsList({ session, adapter }: Pick<ControlProps<unknown>, '
                 <CopyButton
                   text={`/${command.name}`}
                   label={`Copy /${command.name}`}
-                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 touch-or-compact:opacity-100"
+                  className="shrink-0 opacity-45 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                 />
               </div>
               {command.description === '' ? null : (

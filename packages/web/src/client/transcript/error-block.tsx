@@ -1,34 +1,44 @@
 import type { Block } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Badge } from '@dirijen/web-sdk/ui';
+import { Badge, CopyButton } from '@dirijen/web-sdk/ui';
 import { WarningCircle } from '@phosphor-icons/react';
 
 type ErrorBlock = Extract<Block, { type: 'error' }>;
 
-/** Core's error, with its code and — when it has one — the failure class. */
+/**
+ * A turn that stopped with an error. Shows only what the core reported (message,
+ * code, failure class); no recovery actions the backend does not provide.
+ */
 export function ErrorBlockView({ block }: { block: ErrorBlock }) {
+  const copyText = [
+    block.message,
+    block.code !== undefined ? `Code: ${block.code}` : null,
+    block.failureClass !== undefined ? `Class: ${block.failureClass}` : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join('\n');
+
   return (
-    <Alert data-block="error" variant="destructive">
-      <WarningCircle size={15} className="shrink-0 text-destructive" aria-hidden="true" />
-      <AlertDescription>
+    <section
+      data-block="error"
+      role="alert"
+      className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card px-4 py-3"
+    >
+      <WarningCircle size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-ui-sm font-medium text-foreground whitespace-pre-wrap break-words">
-            {block.message}
-          </span>
+          <h3 className="text-ui-sm font-semibold text-warning">Turn failed — the agent stopped</h3>
           {block.code === undefined ? null : (
-            <Badge
-              variant="outline"
-              size="sm"
-              className="shrink-0 border-destructive-border bg-background text-destructive"
-              mono
-            >
+            <Badge variant="outline" size="sm" className="shrink-0" mono>
               {block.code}
             </Badge>
           )}
         </div>
+        <p className="text-ui-xs whitespace-pre-wrap break-words text-muted-foreground">{block.message}</p>
         {block.failureClass === undefined ? null : (
-          <div className="mt-1 type-identifier text-muted-foreground">{block.failureClass}</div>
+          <div className="type-identifier text-muted-foreground">{block.failureClass}</div>
         )}
-      </AlertDescription>
-    </Alert>
+      </div>
+      <CopyButton text={copyText} label="Copy error details" className="shrink-0 touch-or-compact:min-h-9" />
+    </section>
   );
 }

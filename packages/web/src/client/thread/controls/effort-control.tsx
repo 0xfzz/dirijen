@@ -1,6 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { OptionListItem, Overridable, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import { defineSurface, OptionListItem, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Brain, CaretDown } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -53,13 +53,28 @@ export function effortLevelsOf(
 
 export interface EffortPickerBodyProps extends ControlProps<Pick<SessionApi, 'setEffort'>> {
   onApplied?: (() => void) | undefined;
+  /** False inside a tab, which already names the section. */
+  heading?: boolean | undefined;
 }
+
+/** Under an unset choice, what the harness says it is using. */
+function currently(current: string | null, reported: string | null): string | undefined {
+  return current === null && reported !== null ? `Currently ${reported}` : undefined;
+}
+
+export const EffortPickerBody = defineSurface('session.effortPicker', EffortPickerBodyView);
 
 /**
  * The thinking/effort selector body, shared by the composer effort pill.
  * One row per level the current model offers, plus the harness default.
  */
-export function EffortPickerBody({ client, session, adapter, onApplied }: EffortPickerBodyProps) {
+function EffortPickerBodyView({
+  client,
+  session,
+  adapter,
+  onApplied,
+  heading: showHeading = true,
+}: EffortPickerBodyProps) {
   const { upsertSession } = useSessionSync();
   const gate = availability(adapter, 'effort');
   const blocked = !gate.available;
@@ -87,9 +102,9 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
 
   return (
     <div className="space-y-2.5">
-      <div className="text-ui-xs font-medium text-foreground">{heading}</div>
+      {showHeading ? <div className="text-ui-xs font-medium text-foreground">{heading}</div> : null}
 
-      {reported !== null && reported !== current ? (
+      {reported !== null && reported !== current && (showHeading || current !== null) ? (
         <div className="text-ui-xs text-muted-foreground">
           Active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
@@ -103,7 +118,7 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
           aria-label={heading}
           data-roving-list
           onKeyDown={handleRovingListKeyDown}
-          className="flex max-h-56 flex-col gap-0.5 overflow-y-auto"
+          className={cn('flex flex-col gap-0.5', showHeading && 'max-h-56 overflow-y-auto')}
         >
           <OptionListItem
             data-roving-item
@@ -111,6 +126,7 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
             tabIndex={defaultTabStop ? 0 : -1}
             onFocus={handleRovingItemFocus}
             label="Harness default"
+            description={showHeading ? undefined : currently(current, reported)}
             selected={current === null}
             disabled={busy}
             onClick={() => apply(null)}
@@ -144,55 +160,52 @@ export function EffortPickerBody({ client, session, adapter, onApplied }: Effort
  * `off` for a non-reasoning model) renders nothing — no disabled control
  * for a knob that does not exist.
  */
-export function EffortChip({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setEffort'>>) {
+export function EffortChip(props: ControlProps<Pick<SessionApi, 'setEffort'>>) {
+  if (effortLevelsOf(props.session, props.adapter).length === 0) return null;
+  return <EffortChipSurface {...props} />;
+}
+
+const EffortChipSurface = defineSurface('composer.effort', EffortChipView);
+
+function EffortChipView({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setEffort'>>) {
   const [open, setOpen] = useState(false);
   const gate = availability(adapter, 'effort');
   const blocked = !gate.available;
-  const levels = effortLevelsOf(session, adapter);
-
-  if (levels.length === 0) return null;
-
   const label = liveEffortLabel(session);
   const heading = thoughtOption(session)?.name ?? 'Thinking level';
 
   return (
-    <Overridable
-      id="composer.effort"
-      props={{ client, session, adapter }}
-      fallback={() => (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            variant="ghost"
-            size="xs"
-            shape="pill"
-            data-ui="composer-effort-trigger"
-            aria-label={`${heading}: ${label}`}
-            title={blocked && gate.reason !== null ? gate.reason : `${heading}: ${label}`}
-            className={cn(
-              'hidden h-7 max-w-32 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:max-w-40 @[480px]/thread:inline-flex',
-              blocked ? 'opacity-70' : '',
-            )}
-          >
-            <Brain size={13} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
-            <span className="truncate text-foreground">{label}</span>
-            <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
-          </PopoverTrigger>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        variant="ghost"
+        size="xs"
+        shape="pill"
+        data-ui="composer-effort-trigger"
+        aria-label={`${heading}: ${label}`}
+        title={blocked && gate.reason !== null ? gate.reason : `${heading}: ${label}`}
+        className={cn(
+          'hidden h-7 max-w-32 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:max-w-40 @[480px]/thread:inline-flex',
+          blocked ? 'opacity-70' : '',
+        )}
+      >
+        <Brain size={13} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
+        <span className="truncate text-foreground">{label}</span>
+        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
+      </PopoverTrigger>
 
-          <PopoverContent
-            side="top"
-            align="start"
-            data-ui="composer-effort-panel"
-            className="w-64 popover-max-w-sm p-3"
-          >
-            <EffortPickerBody
-              client={client}
-              session={session}
-              adapter={adapter}
-              onApplied={() => setOpen(false)}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
-    />
+      <PopoverContent
+        side="top"
+        align="start"
+        data-ui="composer-effort-panel"
+        className="w-64 popover-max-w-sm p-3"
+      >
+        <EffortPickerBody
+          client={client}
+          session={session}
+          adapter={adapter}
+          onApplied={() => setOpen(false)}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -1,5 +1,5 @@
 import type { PromptReference, Session } from '@dirijen/web-sdk';
-import type { CoordinationApi, CoordParticipantDto, SessionApi } from '@dirijen/web-sdk/client';
+import type { SessionApi } from '@dirijen/web-sdk/client';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useAsyncResource } from '@dirijen/web-sdk/client/hooks';
 import {
@@ -13,8 +13,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   ListFrame,
-  Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
@@ -26,21 +26,13 @@ import { buildSessionAttachReference } from './mention-sources.ts';
 
 export type DelegateSessionDialogClient = {
   readonly sessions?: SessionApi['sessions'] | undefined;
-  readonly coordinationParticipants?: CoordinationApi['coordinationParticipants'] | undefined;
 };
 
-interface DelegateResourceData {
-  readonly sessions: readonly Session[];
-  readonly participants: readonly CoordParticipantDto[];
-}
-
-const EMPTY_DELEGATE_DATA: DelegateResourceData = { sessions: [], participants: [] };
+const NO_SESSIONS: readonly Session[] = [];
 
 export interface DelegateSessionCandidate {
   readonly session: Session;
   readonly title: string;
-  readonly attached: boolean;
-  readonly otherRun: boolean;
   readonly current: boolean;
   readonly disabled: boolean;
   readonly reason?: string | undefined;
@@ -54,41 +46,24 @@ export interface DelegateSessionDialogProps {
   readonly onAddReference: (reference: PromptReference) => void;
 }
 
-/** Pure candidate/disabled-state derivation shared by the picker and tests. */
+/** Every chat can take a task, whatever run it is in, except the one asking. */
 export function buildDelegateSessionCandidates({
   sessions,
-  participants,
   activeSessionId,
 }: {
   readonly sessions: readonly Session[];
-  readonly participants: readonly CoordParticipantDto[];
   readonly activeSessionId?: string | undefined;
 }): DelegateSessionCandidate[] {
-  const activeId = activeSessionId;
-  const selfParticipant =
-    activeId === undefined ? undefined : participants.find((entry) => entry.sessionId === activeId);
-  const activeRootId = selfParticipant?.rootId;
   return [...sessions]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((session) => {
-      const title = session.title?.trim() || session.id;
-      const participant = participants.find((entry) => entry.sessionId === session.id);
-      const current = activeId !== undefined && session.id === activeId;
-      const attached =
-        participant !== undefined &&
-        activeRootId !== undefined &&
-        participant.rootId === activeRootId &&
-        !current;
-      const otherRun = participant !== undefined && !attached && !current;
-      const disabled = current || otherRun;
+      const current = activeSessionId !== undefined && session.id === activeSessionId;
       return {
         session,
-        title,
-        attached,
-        otherRun,
+        title: session.title?.trim() || session.id,
         current,
-        disabled,
-        ...(current ? { reason: 'Current chat' } : otherRun ? { reason: 'Already part of another run' } : {}),
+        disabled: current,
+        ...(current ? { reason: 'Current chat' } : {}),
       };
     });
 }
@@ -135,29 +110,19 @@ function DelegateSessionPanel({
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const resource = useAsyncResource<DelegateResourceData>({
+  const resource = useAsyncResource<readonly Session[]>({
     enabled: open,
     deps: [client],
-    initialData: EMPTY_DELEGATE_DATA,
+    initialData: NO_SESSIONS,
     resetOnError: true,
     onStart: () => {
       setQuery('');
       setActiveIndex(0);
     },
     formatError: (caught) => describeError(caught, 'Could not load sessions.'),
-    load: async () => {
-      const loadSessions: Promise<readonly Session[]> =
-        client.sessions !== undefined ? client.sessions({ archived: false }) : Promise.resolve([]);
-      const loadParticipants: Promise<{ readonly participants: readonly CoordParticipantDto[] }> =
-        client.coordinationParticipants !== undefined
-          ? client.coordinationParticipants().catch(() => ({ participants: [] }))
-          : Promise.resolve({ participants: [] });
-      const [loadedSessions, loadedParticipants] = await Promise.all([loadSessions, loadParticipants]);
-      return { sessions: loadedSessions, participants: loadedParticipants.participants };
-    },
+    load: async () => (client.sessions !== undefined ? client.sessions({ archived: false }) : NO_SESSIONS),
   });
-  const sessions = resource.data?.sessions ?? EMPTY_DELEGATE_DATA.sessions;
-  const participants = resource.data?.participants ?? EMPTY_DELEGATE_DATA.participants;
+  const sessions = resource.data ?? NO_SESSIONS;
   const loading = resource.loading;
   const error = resource.error;
 
@@ -166,12 +131,11 @@ function DelegateSessionPanel({
       filterDelegateSessionCandidates(
         buildDelegateSessionCandidates({
           sessions,
-          participants,
           ...(activeSession !== undefined ? { activeSessionId: activeSession.id } : {}),
         }),
         query,
       ),
-    [activeSession, participants, query, sessions],
+    [activeSession, query, sessions],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset active option when results change
@@ -328,16 +292,6 @@ function DelegateSessionPanel({
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="flex shrink-0 items-center gap-1">
-                      {candidate.attached ? (
-                        <Badge variant="outline" size="sm" className="text-ui-xs">
-                          Attached
-                        </Badge>
-                      ) : null}
-                      {candidate.otherRun ? (
-                        <Badge variant="outline" size="sm" className="text-ui-xs text-warning">
-                          Other run
-                        </Badge>
-                      ) : null}
                       {candidate.current ? (
                         <Badge variant="outline" size="sm" className="text-ui-xs text-muted-foreground">
                           Current chat
@@ -358,11 +312,13 @@ function DelegateSessionPanel({
   );
 }
 
+export const DelegateSessionDialog = defineSurface('dialog.delegateSession', DelegateSessionDialogView);
+
 /**
- * Dedicated session-attach picker opened from the composer `+` menu. Selecting
- * an eligible session appends its agent-session PromptReference directly.
+ * Delegate picker opened from the composer `+` menu. Selecting a session adds
+ * its delegate chip to the prompt.
  */
-export function DelegateSessionDialog({
+function DelegateSessionDialogView({
   open,
   onOpenChange,
   client,
@@ -370,29 +326,23 @@ export function DelegateSessionDialog({
   onAddReference,
 }: DelegateSessionDialogProps) {
   return (
-    <Overridable
-      id="dialog.delegateSession"
-      props={{ open, onOpenChange, client, activeSession, onAddReference }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Delegate to session">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Delegate to session</DialogTitle>
-            <DialogClose label="Close delegate to session" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogDescription className="sr-only">
-            Choose an existing session to attach as a delegation target reference in the composer.
-          </DialogDescription>
-          <DialogBody className="space-y-2.5">
-            <DelegateSessionPanel
-              client={client}
-              activeSession={activeSession}
-              open={open}
-              onAddReference={onAddReference}
-              onSelectDone={() => onOpenChange(false)}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Delegate to session">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Delegate to session</DialogTitle>
+        <DialogClose label="Close delegate to session" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogDescription className="sr-only">
+        Choose an existing session. This agent writes the task and hands it over when ready.
+      </DialogDescription>
+      <DialogBody className="space-y-2.5">
+        <DelegateSessionPanel
+          client={client}
+          activeSession={activeSession}
+          open={open}
+          onAddReference={onAddReference}
+          onSelectDone={() => onOpenChange(false)}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

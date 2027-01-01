@@ -13,12 +13,12 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   ListFrame,
-  Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Robot } from '@phosphor-icons/react';
+import { UserPlus } from '@phosphor-icons/react';
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
 import { buildAgentProfileReference } from './mention-sources.ts';
@@ -73,6 +73,7 @@ function SpawnAgentPanel({
   onOpenCatalog,
   onAddReference,
   onSelectDone,
+  onCancel,
 }: {
   readonly client: SpawnAgentDialogClient;
   readonly cwd?: string | undefined;
@@ -80,9 +81,11 @@ function SpawnAgentPanel({
   readonly onOpenCatalog?: (() => void) | undefined;
   readonly onAddReference: (reference: PromptReference) => void;
   readonly onSelectDone: () => void;
+  readonly onCancel: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const resource = useAsyncResource<readonly CatalogProfileDto[]>({
@@ -92,6 +95,7 @@ function SpawnAgentPanel({
     onStart: () => {
       setQuery('');
       setActiveIndex(0);
+      setSelectedId(null);
     },
     formatError: (caught) => describeError(caught, 'Could not load the Agent Catalog.'),
     load: async () => {
@@ -128,6 +132,9 @@ function SpawnAgentPanel({
     onAddReference(reference);
     onSelectDone();
   };
+
+  const selectedProfile = entries.find((profile) => profile.id === selectedId);
+  const canSpawn = selectedProfile?.ready === true;
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (handlePickerNavigationKey(event, displayed.length, setActiveIndex)) return;
@@ -178,7 +185,7 @@ function SpawnAgentPanel({
           </Alert>
         ) : displayed.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-3 py-5 text-center text-ui-xs text-muted-foreground">
-            <Robot size={18} aria-hidden="true" />
+            <UserPlus size={18} aria-hidden="true" />
             <span>
               {entries.length === 0
                 ? 'No catalog agents yet. Set up profiles to spawn agents from the composer.'
@@ -208,7 +215,7 @@ function SpawnAgentPanel({
                   variant="ghost"
                   size="sm"
                   role="option"
-                  aria-selected={active}
+                  aria-selected={profile.id === selectedId}
                   aria-disabled={unavailable || undefined}
                   disabled={unavailable}
                   data-active={active ? 'true' : undefined}
@@ -216,10 +223,11 @@ function SpawnAgentPanel({
                   onMouseMove={() => {
                     if (!active) setActiveIndex(index);
                   }}
-                  onClick={() => choose(profile)}
+                  onClick={() => setSelectedId(profile.id)}
+                  onDoubleClick={() => choose(profile)}
                   className={cn(
                     'h-auto w-full items-center justify-between gap-2 rounded-none px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-accent/50',
-                    active ? 'bg-accent/50' : '',
+                    profile.id === selectedId || active ? 'bg-accent' : '',
                     unavailable ? 'opacity-60' : '',
                   )}
                 >
@@ -262,16 +270,34 @@ function SpawnAgentPanel({
           </ListFrame>
         )}
       </div>
+      <div className="flex justify-end gap-2" data-ui="spawn-agent-actions">
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          disabled={!canSpawn}
+          onClick={() => {
+            if (selectedProfile !== undefined) choose(selectedProfile);
+          }}
+        >
+          Spawn
+        </Button>
+      </div>
     </div>
   );
 }
+
+export const SpawnAgentDialog = defineSurface('dialog.spawnAgent', SpawnAgentDialogView);
 
 /**
  * Dedicated catalog-agent picker opened from the composer `+` menu. Selecting
  * a profile appends its agent-profile PromptReference directly instead of
  * inserting a raw `@spawn:` trigger into the prompt.
  */
-export function SpawnAgentDialog({
+function SpawnAgentDialogView({
   open,
   onOpenChange,
   client,
@@ -280,30 +306,25 @@ export function SpawnAgentDialog({
   onOpenCatalog,
 }: SpawnAgentDialogProps) {
   return (
-    <Overridable
-      id="dialog.spawnAgent"
-      props={{ open, onOpenChange, client, cwd, onAddReference, onOpenCatalog }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Spawn agent">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Spawn agent</DialogTitle>
-            <DialogClose label="Close spawn agent" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogDescription className="sr-only">
-            Choose a catalog profile to add as a spawn target reference in the composer.
-          </DialogDescription>
-          <DialogBody className="space-y-2.5">
-            <SpawnAgentPanel
-              client={client}
-              cwd={cwd}
-              open={open}
-              onOpenCatalog={onOpenCatalog}
-              onAddReference={onAddReference}
-              onSelectDone={() => onOpenChange(false)}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Spawn agent">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Spawn agent</DialogTitle>
+        <DialogClose label="Close spawn agent" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogDescription className="sr-only">
+        Choose a catalog profile to add as a spawn target reference in the composer.
+      </DialogDescription>
+      <DialogBody className="space-y-2.5">
+        <SpawnAgentPanel
+          client={client}
+          cwd={cwd}
+          open={open}
+          onOpenCatalog={onOpenCatalog}
+          onAddReference={onAddReference}
+          onSelectDone={() => onOpenChange(false)}
+          onCancel={() => onOpenChange(false)}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

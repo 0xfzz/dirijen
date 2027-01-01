@@ -1,5 +1,6 @@
 import type { Block, ToolOperation } from '@dirijen/web-sdk';
 import { getDefaultClientRuntime, type ToolRendererSpec } from '@dirijen/web-sdk/client';
+import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useOptionalClientRuntime } from '@dirijen/web-sdk/client/plugins/react';
 import {
   AnimatedCollapsibleContent,
@@ -12,7 +13,16 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight, Check, Image as ImageIcon } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { DisplayTarget, useDisplaySession } from '../display/target.tsx';
 import { DiffStats } from './code-highlight.tsx';
 import { toolStatus } from './status.ts';
@@ -27,7 +37,28 @@ import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
-function OperationIcon({ operation }: { operation: ToolOperation }) {
+/** Phone step rows load on demand, so desktop never pays for their code. */
+const ToolStepView = lazy(() => import('./tool-step-view.tsx'));
+
+/** Card headers read as what happened: "Edited login-page.tsx", "Ran command". */
+const CARD_ACTION_BY_OPERATION: Partial<Record<ToolOperation, string>> = {
+  edit: 'Edited',
+  write: 'Wrote',
+  delete: 'Deleted',
+  move: 'Moved',
+  shell: 'Ran command',
+};
+
+function lastPathSegment(path: string): string {
+  return path.split('/').pop() ?? path;
+}
+
+/** Success is the glyph alone; an exit code already says how a command failed. */
+function showStatusBadge(status: ToolCallBlock['status'], failedWithExit: boolean): boolean {
+  return status !== 'ok' && !failedWithExit;
+}
+
+export function OperationIcon({ operation }: { operation: ToolOperation }) {
   const Icon = TOOL_OPERATION_PRESENTERS[operation]?.icon ?? TOOL_OPERATION_PRESENTERS.other.icon;
   return <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />;
 }
@@ -42,10 +73,14 @@ interface ToolCardShellProps {
   readonly metrics?: ReactNode;
   readonly hasBody: boolean;
   readonly showAsCard: boolean;
+  /** Whether the body is expanded at first; defaults to `showAsCard`. */
+  readonly startsOpen?: boolean | undefined;
   readonly dataFileTool?: string | undefined;
   readonly live?: boolean | undefined;
   readonly autoOpenFailed?: boolean | undefined;
   readonly hasNonZeroExit?: boolean | undefined;
+  /** Set when a shell row's target is a summary rather than the command itself. */
+  readonly targetIsText?: boolean | undefined;
   readonly children?: ReactNode;
 }
 
@@ -63,6 +98,7 @@ interface ToolCardTriggerProps {
   readonly isFailed: boolean;
   readonly hasNonZeroExit: boolean;
   readonly statusChanged: boolean;
+  readonly targetIsCommand: boolean;
 }
 
 function ToolCardTrigger({
@@ -79,6 +115,7 @@ function ToolCardTrigger({
   isFailed,
   hasNonZeroExit,
   statusChanged,
+  targetIsCommand,
 }: ToolCardTriggerProps) {
   return (
     <CollapsibleTrigger
@@ -86,8 +123,9 @@ function ToolCardTrigger({
       className={cn(
         'group/trig relative flex w-full items-center gap-2 overflow-hidden text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
         showAsCard
-          ? 'px-3 py-2'
-          : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
+          ? // Collapsed cards pad evenly; an open card leaves the bottom edge to its body.
+            'min-h-8 px-3 py-1.5 data-[state=open]:pt-2 data-[state=open]:pb-0'
+          : '-ml-1 min-h-7.5 rounded-md px-1 py-1 touch-or-compact:ml-0 touch-or-compact:px-0 touch-or-compact:rounded-none touch-or-compact:border-b touch-or-compact:border-border-subtle [&>svg:first-of-type]:size-4 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
         hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
       )}
     >
@@ -96,7 +134,12 @@ function ToolCardTrigger({
       ) : null}
       <span
         key={block.status}
-        className={cn('relative inline-flex shrink-0 items-center', statusChanged && 'ui-status-swap')}
+        className={cn(
+          'relative inline-flex shrink-0 items-center',
+          statusChanged && 'ui-status-swap',
+          // A settled phone step row leads with its operation icon, as the design's "Edited file" row does.
+          !showAsCard && block.status === 'ok' && 'touch-or-compact:hidden',
+        )}
       >
         <StatusGlyph
           tone={status.tone}
@@ -105,42 +148,93 @@ function ToolCardTrigger({
         />
       </span>
       {icon}
-      <span
-        className={cn(
-          'text-ui-sm font-medium',
-          showAsCard ? 'text-foreground' : 'text-foreground/85 group-hover/trig:text-foreground',
-          target !== undefined ? 'shrink-0' : 'min-w-0 flex-1 truncate',
-        )}
-      >
-        {action}
-      </span>
-      {target !== undefined ? (
-        <span
-          className="min-w-0 flex-1 truncate type-identifier text-muted-foreground"
-          title={targetTitle ?? target}
-        >
-          {target}
-        </span>
-      ) : null}
+      <ToolCardActionLabel action={action} showAsCard={showAsCard} hasTarget={target !== undefined} />
+      {target === undefined ? null : (
+        <ToolCardTargetLabel
+          target={target}
+          targetTitle={targetTitle}
+          showAsCard={showAsCard}
+          isCommand={targetIsCommand}
+        />
+      )}
       {metrics}
-      {block.status !== 'ok' && !(isFailed && hasNonZeroExit) ? (
-        <StatusBadge tone={status.tone} size="sm" pulse={isRunning} showGlyph={false} className="shrink-0">
+      {showStatusBadge(block.status, isFailed && hasNonZeroExit) ? (
+        <StatusBadge
+          tone={status.tone}
+          size="sm"
+          pulse={isRunning}
+          showGlyph={false}
+          className="shrink-0 border-transparent"
+        >
           {status.label}
         </StatusBadge>
       ) : null}
-      {hasBody ? (
-        <CaretRight
-          size={12}
-          className={cn(
-            'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
-            showAsCard
-              ? 'touch-or-compact:opacity-60'
-              : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
-          )}
-          aria-hidden="true"
-        />
-      ) : null}
+      {hasBody ? <ToolCardCaret showAsCard={showAsCard} /> : null}
     </CollapsibleTrigger>
+  );
+}
+
+function ToolCardActionLabel({
+  action,
+  showAsCard,
+  hasTarget,
+}: {
+  readonly action: string;
+  readonly showAsCard: boolean;
+  readonly hasTarget: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        showAsCard
+          ? 'type-caption text-foreground'
+          : 'type-control-compact text-foreground group-hover/trig:text-foreground',
+        hasTarget ? 'shrink-0' : 'min-w-0 flex-1 truncate',
+      )}
+    >
+      {action}
+    </span>
+  );
+}
+
+function ToolCardTargetLabel({
+  target,
+  targetTitle,
+  showAsCard,
+  isCommand,
+}: {
+  readonly target: string;
+  readonly targetTitle: string | undefined;
+  readonly showAsCard: boolean;
+  readonly isCommand: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        // Only a shell command is monospace; paths and queries read as text.
+        'min-w-0 flex-1 truncate text-muted-foreground',
+        isCommand ? 'type-code' : 'type-identifier',
+        showAsCard ? '' : 'touch-or-compact:text-right',
+      )}
+      title={targetTitle ?? target}
+    >
+      {target}
+    </span>
+  );
+}
+
+function ToolCardCaret({ showAsCard }: { readonly showAsCard: boolean }) {
+  return (
+    <CaretRight
+      size={12}
+      className={cn(
+        'shrink-0 text-muted-foreground transition-[transform,opacity] group-data-[state=open]/trig:rotate-90',
+        showAsCard
+          ? 'touch-or-compact:opacity-60'
+          : 'opacity-0 touch-or-compact:opacity-60 group-hover/trig:opacity-80 group-focus-visible/trig:opacity-80 group-data-[state=open]/trig:opacity-100',
+      )}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -149,7 +243,7 @@ function ToolCardTrigger({
  * container chrome stays neutral; failure styling is scoped to the card itself
  * and live/latest-turn failures auto-open their error body.
  */
-function ToolCardShell({
+export function ToolCardShell({
   block,
   operation,
   action,
@@ -163,13 +257,16 @@ function ToolCardShell({
   live = true,
   autoOpenFailed = true,
   hasNonZeroExit = false,
+  startsOpen = showAsCard,
   children,
+  targetIsText = false,
 }: ToolCardShellProps) {
   const status = toolStatus(block.status);
   const isRunning = block.status === 'in_progress';
   const isFailed = block.status === 'failed';
   const shouldAutoOpen = isFailed && autoOpenFailed;
-  const [open, setOpen] = useState(shouldAutoOpen);
+  // Changes and commands show their body (diff, output) at once; other rows wait to be opened.
+  const [open, setOpen] = useState(shouldAutoOpen || startsOpen);
   const prevStatusRef = useRef(block.status);
   const statusChanged = prevStatusRef.current !== block.status;
 
@@ -195,7 +292,7 @@ function ToolCardShell({
         data-operation={operation}
         data-file-tool={dataFileTool}
         data-tool-card={showAsCard ? 'true' : 'false'}
-        defaultOpen={shouldAutoOpen}
+        defaultOpen={shouldAutoOpen || startsOpen}
       >
         <ToolCardTrigger
           block={block}
@@ -203,6 +300,7 @@ function ToolCardShell({
           action={action}
           target={target}
           targetTitle={targetTitle}
+          targetIsCommand={operation === 'shell' && !targetIsText}
           icon={icon}
           metrics={metrics}
           hasBody={hasBody}
@@ -214,7 +312,9 @@ function ToolCardShell({
         />
         {hasBody ? (
           <AnimatedCollapsibleContent>
-            <div className="border-t border-border p-2.5">{children}</div>
+            <div className={cn(showAsCard ? 'px-2 pt-1.5 pb-2' : 'border-t border-border p-2')}>
+              {children}
+            </div>
           </AnimatedCollapsibleContent>
         ) : null}
       </TranscriptBlockCollapsible>
@@ -278,6 +378,42 @@ function useToolRenderer(
   return { spec, adapterId, session };
 }
 
+type CanonicalCardSpec = Extract<ToolRendererSpec, { readonly mode: 'card' }>;
+type CanonicalBodySpec = Extract<ToolRendererSpec, { readonly mode: 'body' }>;
+
+/** Header facts the default card and any body-override shell both derive from the model. */
+interface CanonicalCardHeader {
+  readonly startsOpen: boolean;
+  readonly hasNonZeroExit: boolean;
+  readonly cardAction: string;
+  readonly cardTarget: CanonicalToolModel['target'];
+  readonly firstChangePath: string | undefined;
+}
+
+interface CanonicalToolFrame {
+  readonly block: ToolCallBlock;
+  readonly model: CanonicalToolModel;
+  readonly sessionId: string | undefined;
+  readonly live: boolean | undefined;
+  readonly autoOpenFailed: boolean | undefined;
+  readonly adapterId: string | undefined;
+  readonly session: ReturnType<typeof useDisplaySession>;
+}
+
+function deriveCardHeader(model: CanonicalToolModel, block: ToolCallBlock): CanonicalCardHeader {
+  const firstChangePath = model.changes[0]?.path;
+  return {
+    startsOpen: model.hasChanges || block.status === 'failed' || model.operation === 'shell',
+    hasNonZeroExit: model.exitCode !== undefined && model.exitCode !== '0',
+    cardAction: CARD_ACTION_BY_OPERATION[model.operation] ?? model.action,
+    cardTarget:
+      model.hasChanges && model.changes.length === 1 && firstChangePath !== undefined
+        ? lastPathSegment(firstChangePath)
+        : model.target,
+    firstChangePath,
+  };
+}
+
 function CanonicalToolCallView({
   block,
   sessionId,
@@ -291,89 +427,134 @@ function CanonicalToolCallView({
 }) {
   const model = useMemo(() => resolveCanonicalToolModel(block, sessionId), [block, sessionId]);
   const { spec, adapterId, session } = useToolRenderer(block, model, sessionId);
-  const Body = model.presenter.body;
-  const hasNonZeroExit = model.exitCode !== undefined && model.exitCode !== '0';
+  const frame: CanonicalToolFrame = { block, model, sessionId, live, autoOpenFailed, adapterId, session };
+  // Touch shows a settled call as a full-width step row; a plugin renderer keeps its own card.
+  const touchOrCompact = useTouchOrCompact();
+  if (touchOrCompact && block.status === 'ok' && spec === undefined) {
+    return (
+      <Suspense fallback={null}>
+        <ToolStepView
+          block={block}
+          model={model}
+          icon={<OperationIcon operation={model.operation} />}
+          Shell={ToolCardShell}
+          live={live}
+          autoOpenFailed={autoOpenFailed}
+        />
+      </Suspense>
+    );
+  }
+  const header = deriveCardHeader(model, block);
+  const defaultCard = <DefaultCanonicalCard frame={frame} header={header} />;
 
-  const defaultCard = (
+  if (spec?.mode === 'card')
+    return <PluginCardOverride spec={spec} frame={frame} defaultCard={defaultCard} />;
+  if (spec?.mode === 'body') return <PluginBodyOverride spec={spec} frame={frame} header={header} />;
+  return defaultCard;
+}
+
+function DefaultCanonicalCard({ frame, header }: { frame: CanonicalToolFrame; header: CanonicalCardHeader }) {
+  const { block, model, live, autoOpenFailed } = frame;
+  const Body = model.presenter.body;
+  return (
     <ToolCardShell
       block={block}
       operation={model.operation}
-      action={model.action}
-      target={model.target}
-      targetTitle={model.targetTitle}
+      action={header.cardAction}
+      target={header.cardTarget}
+      targetTitle={model.hasChanges ? header.firstChangePath : model.targetTitle}
       icon={<OperationIcon operation={model.operation} />}
       metrics={<CanonicalMetrics model={model} />}
       hasBody={model.hasBody}
-      showAsCard={model.hasChanges || block.status === 'failed'}
+      showAsCard
+      startsOpen={header.startsOpen}
       dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
       live={live}
       autoOpenFailed={autoOpenFailed}
-      hasNonZeroExit={hasNonZeroExit}
+      hasNonZeroExit={header.hasNonZeroExit}
     >
       <Body {...model.bodyProps} />
     </ToolCardShell>
   );
+}
 
-  if (spec?.mode === 'card') {
-    const CustomCard = spec.renderCard;
-    return (
-      <PluginErrorBoundary pluginId={spec.id} fallback={defaultCard}>
-        <CustomCard
+function PluginCardOverride({
+  spec,
+  frame,
+  defaultCard,
+}: {
+  spec: CanonicalCardSpec;
+  frame: CanonicalToolFrame;
+  defaultCard: ReactNode;
+}) {
+  const { block, model, sessionId, live, autoOpenFailed, adapterId, session } = frame;
+  const CustomCard = spec.renderCard;
+  return (
+    <PluginErrorBoundary pluginId={spec.id} fallback={defaultCard}>
+      <CustomCard
+        adapterId={adapterId}
+        block={block}
+        activity={model.activity}
+        session={session}
+        sessionId={sessionId}
+        live={live ?? true}
+        autoOpenFailed={autoOpenFailed ?? true}
+        DefaultCard={() => defaultCard}
+      />
+    </PluginErrorBoundary>
+  );
+}
+
+function PluginBodyOverride({
+  spec,
+  frame,
+  header,
+}: {
+  spec: CanonicalBodySpec;
+  frame: CanonicalToolFrame;
+  header: CanonicalCardHeader;
+}) {
+  const { block, model, sessionId, live, autoOpenFailed, adapterId, session } = frame;
+  const Body = model.presenter.body;
+  const CustomBody = spec.renderBody;
+  const headerOverride = spec.describeHeader?.({
+    adapterId,
+    block,
+    activity: model.activity,
+    session,
+    sessionId,
+  });
+  const defaultBody = <Body {...model.bodyProps} />;
+  return (
+    <ToolCardShell
+      block={block}
+      operation={model.operation}
+      action={headerOverride?.action ?? header.cardAction}
+      target={headerOverride?.target ?? header.cardTarget}
+      targetTitle={headerOverride?.targetTitle ?? model.targetTitle}
+      icon={headerOverride?.icon ?? <OperationIcon operation={model.operation} />}
+      metrics={headerOverride?.metrics ?? <CanonicalMetrics model={model} />}
+      hasBody={headerOverride?.hasBody ?? true}
+      showAsCard={headerOverride?.showAsCard ?? true}
+      startsOpen={headerOverride?.showAsCard ?? header.startsOpen}
+      dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
+      live={live}
+      autoOpenFailed={autoOpenFailed}
+      hasNonZeroExit={header.hasNonZeroExit}
+    >
+      <PluginErrorBoundary pluginId={spec.id} fallback={defaultBody}>
+        <CustomBody
           adapterId={adapterId}
           block={block}
           activity={model.activity}
           session={session}
           sessionId={sessionId}
           live={live ?? true}
-          autoOpenFailed={autoOpenFailed ?? true}
-          DefaultCard={() => defaultCard}
+          DefaultBody={() => defaultBody}
         />
       </PluginErrorBoundary>
-    );
-  }
-
-  if (spec?.mode === 'body') {
-    const CustomBody = spec.renderBody;
-    const headerOverride = spec.describeHeader?.({
-      adapterId,
-      block,
-      activity: model.activity,
-      session,
-      sessionId,
-    });
-    const defaultBody = <Body {...model.bodyProps} />;
-    return (
-      <ToolCardShell
-        block={block}
-        operation={model.operation}
-        action={headerOverride?.action ?? model.action}
-        target={headerOverride?.target ?? model.target}
-        targetTitle={headerOverride?.targetTitle ?? model.targetTitle}
-        icon={headerOverride?.icon ?? <OperationIcon operation={model.operation} />}
-        metrics={headerOverride?.metrics ?? <CanonicalMetrics model={model} />}
-        hasBody={headerOverride?.hasBody ?? true}
-        showAsCard={headerOverride?.showAsCard ?? (model.hasChanges || block.status === 'failed')}
-        dataFileTool={model.hasChanges ? model.changes[0]?.change : undefined}
-        live={live}
-        autoOpenFailed={autoOpenFailed}
-        hasNonZeroExit={hasNonZeroExit}
-      >
-        <PluginErrorBoundary pluginId={spec.id} fallback={defaultBody}>
-          <CustomBody
-            adapterId={adapterId}
-            block={block}
-            activity={model.activity}
-            session={session}
-            sessionId={sessionId}
-            live={live ?? true}
-            DefaultBody={() => defaultBody}
-          />
-        </PluginErrorBoundary>
-      </ToolCardShell>
-    );
-  }
-
-  return defaultCard;
+    </ToolCardShell>
+  );
 }
 
 /**

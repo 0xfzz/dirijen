@@ -1,8 +1,11 @@
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import type { ThreadPaneModel } from './use-thread-pane-state.ts';
 import { WorkspacePaneBar } from './workspace-pane-bar.tsx';
 
+export const ThreadPaneHeader = defineSurface('pane.header', ThreadPaneHeaderView);
+
 /** Split-pane workspace bar; renders only when the pane is a multi-session grid. */
-export function ThreadPaneHeader({ model }: { readonly model: ThreadPaneModel }) {
+function ThreadPaneHeaderView({ model }: { readonly model: ThreadPaneModel }) {
   const {
     isGridView,
     paneSummaries,

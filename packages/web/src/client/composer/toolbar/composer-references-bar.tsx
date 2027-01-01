@@ -1,4 +1,5 @@
 import { findReferenceTokenIndex, type PromptReference } from '@dirijen/web-sdk';
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { DotsSixVertical } from '@phosphor-icons/react';
 import { type DragEvent, useState } from 'react';
@@ -7,7 +8,9 @@ import { referenceChipVariants } from '../reference-chip.ts';
 import { ReferenceChipView } from '../reference-chip-view.tsx';
 import { referenceDisplayText, usePromptReferencePresentations } from '../reference-presentations.tsx';
 
-export function ComposerReferencesBar({
+export const ComposerReferencesBar = defineSurface('composer.referencesBar', ComposerReferencesBarView);
+
+function ComposerReferencesBarView({
   references,
   cwd,
   promptText = '',

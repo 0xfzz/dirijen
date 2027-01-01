@@ -1,8 +1,10 @@
-import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button, defineSurface } from '@dirijen/web-sdk/ui';
 import { Terminal, WarningCircle } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { formatElapsed, type RunningBackgroundTask } from './running-tasks.ts';
 import { type NowScheduler, useNow } from './use-now.ts';
+
+export const RunningBackgroundStrip = defineSurface('thread.backgroundTasks', RunningBackgroundStripView);
 
 /**
  * The running-background strip: one in-flow `Alert` line between the transcript
@@ -20,7 +22,7 @@ import { type NowScheduler, useNow } from './use-now.ts';
  * finish was probably lost (stale) — and stale strips offer the treatment,
  * marking the tasks cancelled, in the same place.
  */
-export function RunningBackgroundStrip({
+function RunningBackgroundStripView({
   tasks,
   busy,
   onView,
@@ -91,7 +93,15 @@ export function RunningBackgroundStrip({
               : `oldest running ${oldest.startedAt > 0 ? formatElapsed(now - oldest.startedAt) : '…'} · turn held open for it`}
           </span>
         </AlertDescription>
-        <Button type="button" size="xs" variant="outline" onClick={() => onView(oldest)} className="shrink-0">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-ui="view-background-task"
+          aria-label="View background task"
+          onClick={() => onView(oldest)}
+          className="shrink-0"
+        >
           View
         </Button>
         {stale && onMarkCancelled !== undefined ? (

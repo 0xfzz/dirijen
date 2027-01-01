@@ -1,6 +1,6 @@
 import type { AdapterInfo, QuotaWindow, Session } from '@dirijen/web-sdk';
 import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button, defineSurface } from '@dirijen/web-sdk/ui';
 import { mergeQuotaWindows } from '../../lib/quota.ts';
 import { ModePickerBody } from './mode-control.tsx';
 import { QuotaUsage } from './quota-usage.tsx';
@@ -8,12 +8,14 @@ import { QuotaUsage } from './quota-usage.tsx';
 export type SessionDetailsClient = Pick<SessionApi, 'setMode' | 'mcpServers'> &
   Pick<AdapterApi, 'adapterQuota'>;
 
+export const SessionDetailsSections = defineSurface('session.details', SessionDetailsSectionsView);
+
 /**
  * Shared session-detail body: approval mode, live quota usage, and MCP servers.
  * Hosted by the desktop gear popover and, below the compact container
  * breakpoint, inside the context/status popover so no info is lost on phones.
  */
-export function SessionDetailsSections({
+function SessionDetailsSectionsView({
   client,
   session,
   adapter,

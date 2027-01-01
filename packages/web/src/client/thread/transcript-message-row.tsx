@@ -1,11 +1,5 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code and transcript regions are keyboard reachable
-import {
-  type Block,
-  findReferenceTokenIndex,
-  type Message,
-  type MessagePromptReference,
-  type MessageSessionMention,
-} from '@dirijen/web-sdk';
+import { type Block, findReferenceTokenIndex, type Message } from '@dirijen/web-sdk';
 import type { ScopeSnapshot } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import {
@@ -17,6 +11,7 @@ import {
   Collapsible,
   CollapsibleTrigger,
   CopyButton,
+  defineSurface,
   IconButton,
   Popover,
   PopoverContent,
@@ -27,29 +22,24 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowBendUpLeft, CaretRight, ChatCircle, CircleNotch, Info } from '@phosphor-icons/react';
-import { memo, useEffect, useState } from 'react';
+import { ArrowBendUpLeft, CaretRight, CircleNotch, DotsThree, Info } from '@phosphor-icons/react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
-import {
-  GenericPromptReferencePreview,
-  promptReferenceFromMessageReference,
-  referenceChipLabel,
-  renderPromptReferenceNode,
-  renderReferenceIcon,
-  usePromptReferencePresentations,
-} from '../composer/reference-presentations.tsx';
-import { CoordinationStoryStripConnected } from '../coordination/lifecycle/crew-story-strip.tsx';
-import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
+import { AgentMessageHeader, splitAgentMessage } from '../coordination/agent-message.tsx';
 import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
-import { parseCoordinationWakeup } from '../coordination/wakeup-notice.tsx';
+import { coordinationTargetsNotInText } from '../coordination/target-mentions.ts';
+import { CoordinationWakeupNotice, parseCoordinationWakeup } from '../coordination/wakeup-notice.tsx';
+import { DelegatedFromHeader, DelegationTranscriptRow } from '../delegation/delegation-card.tsx';
+import { delegationIdOf } from '../delegation/delegation-selectors.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
+import { useDisplaySession } from '../display/target.tsx';
+import { useModelName } from '../hooks/use-model-catalogue.ts';
 import { formatUsageSummary } from '../lib/context-usage.ts';
-import { displayModelName } from '../lib/live-values.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
-import { splitRawLines } from '../lib/text-lines.ts';
-import { navigate } from '../router/use-route.ts';
 import { BlockView } from '../transcript/block-view.tsx';
+import { PromptReferencesStrip, SessionMentionsStrip } from '../transcript/message-references.tsx';
 import { registerActivityGroupReveal } from './activity-group-reveal.ts';
+import { useTapToReveal } from './transcript/use-tap-reveal.ts';
 import {
   type DiffBlock,
   foldLinkedDiffs,
@@ -70,6 +60,8 @@ function messageActionScope(message: Message): ScopeSnapshot {
   };
 }
 const ACTIVITY_WINDOW_SIZE = 40;
+/** Phone step rows load on demand; desktop never fetches this chunk. */
+const ToolStepGroup = lazy(() => import('./transcript/tool-step-group.tsx'));
 
 function ActivityGroup({
   blocks,
@@ -121,7 +113,35 @@ function ActivityGroup({
   const effectiveLimit = Math.max(visibleLimit, furthestRelevant + 1);
   const renderedBlocks = open ? filteredBlocks.slice(0, effectiveLimit) : [];
   const remainingCount = open ? Math.max(0, filteredBlocks.length - effectiveLimit) : 0;
-  const activeGroup = running || unsettled || failed > 0;
+  // Only work still under way earns a card. A failure is marked by its badge, on the
+  // same quiet line as every other settled group.
+  const inFlight = running || unsettled;
+  const touchOrCompact = useTouchOrCompact();
+  const activityChevron = running ? (
+    <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
+  ) : (
+    <CaretRight
+      size={12}
+      className="shrink-0 text-muted-foreground opacity-60 transition-transform group-data-[state=open]/trig:rotate-90 touch-or-compact:opacity-60"
+      aria-hidden="true"
+    />
+  );
+
+  // Touch shows a settled run of tool calls as its own full-width step rows, with no group summary.
+  if (touchOrCompact && !inFlight && taskIds.length === 0 && blocks.every((b) => b.type === 'tool_call')) {
+    return (
+      <Suspense fallback={null}>
+        <ToolStepGroup
+          blocks={blocks}
+          diffsByToolId={diffsByToolId}
+          startedAt={startedAt}
+          sessionId={sessionId}
+          live={live}
+          autoOpenFailed={autoOpenFailed}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <Collapsible
@@ -129,37 +149,31 @@ function ActivityGroup({
       onOpenChange={setOpen}
       data-block="activity_group"
       data-task-ids={taskIds.length > 0 ? taskIds.join(' ') : undefined}
-      data-status={activeGroup ? (running ? 'running' : failed > 0 ? 'failed' : 'unsettled') : 'settled'}
+      data-status={running ? 'running' : failed > 0 ? 'failed' : unsettled ? 'unsettled' : 'settled'}
       className={cn(
         'overflow-hidden transition-colors',
-        activeGroup ? 'rounded-xl border border-border bg-card' : 'min-w-0',
+        inFlight ? 'rounded-xl border border-border bg-card' : 'min-w-0',
       )}
     >
       <CollapsibleTrigger
         className={cn(
           'group/trig flex w-full items-center gap-2 text-left transition-colors',
-          activeGroup
+          inFlight
             ? 'px-3 py-2 hover:bg-accent/40'
             : 'rounded-md px-1 py-1 text-muted-foreground hover:bg-muted/35 hover:text-foreground',
         )}
       >
-        {running ? (
-          <CircleNotch size={13} className="shrink-0 animate-spin text-info" aria-hidden="true" />
-        ) : (
-          <CaretRight
-            size={12}
-            className="shrink-0 text-muted-foreground opacity-60 transition-transform group-data-[state=open]/trig:rotate-90 touch-or-compact:opacity-60"
-            aria-hidden="true"
-          />
-        )}
+        {inFlight ? activityChevron : null}
         <span
           className={cn(
-            'min-w-0 flex-1 truncate text-ui-sm',
-            activeGroup ? 'font-medium text-foreground' : 'font-normal',
+            'min-w-0 truncate text-ui-sm',
+            inFlight ? 'flex-1 font-medium text-foreground' : 'font-normal',
           )}
         >
           {summary.label}
         </span>
+        {/* Settled summaries read "label ›": the chevron trails the text, as in the design. */}
+        {inFlight ? null : activityChevron}
         {failed > 0 ? (
           <Badge variant="destructive-subtle" size="sm">
             {failed} failed
@@ -169,7 +183,7 @@ function ActivityGroup({
       <AnimatedCollapsibleContent>
         <div
           className={cn(
-            activeGroup
+            inFlight
               ? 'space-y-1.5 border-t border-border-subtle p-2'
               : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
           )}
@@ -244,119 +258,19 @@ function messagePlainText(message: Message): string {
     .trim();
 }
 
-function TranscriptPromptReferenceChip({
-  reference: rawReference,
-  resolveUrl,
-}: {
-  readonly reference: MessagePromptReference;
-  readonly resolveUrl?: ((url: string) => string) | undefined;
-}) {
-  const presentations = usePromptReferencePresentations();
-  const reference = promptReferenceFromMessageReference(rawReference);
-  const presentation = presentations.get(reference.kind);
-  const spec = presentation?.spec;
-  const snippetLines =
-    reference.snippet !== undefined && reference.snippet !== '' ? splitRawLines(reference.snippet).length : 0;
-  const renderContext = { reference, layout: 'bar' as const, resolveUrl };
-  const preview =
-    spec?.renderPreview !== undefined
-      ? renderPromptReferenceNode(presentation, spec.renderPreview({ reference, resolveUrl }))
-      : null;
-  return (
-    <Popover>
-      <PopoverTrigger
-        type="button"
-        variant="outline"
-        size="xs"
-        data-ui="message-prompt-reference"
-        data-reference-kind={reference.kind}
-        title={reference.detail}
-        className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
-      >
-        {spec?.renderChipContent !== undefined ? (
-          renderPromptReferenceNode(presentation, spec.renderChipContent(renderContext))
-        ) : (
-          <>
-            {renderReferenceIcon(presentation, renderContext)}
-            <span
-              className={cn(
-                'min-w-0 max-w-full truncate font-medium text-foreground',
-                spec?.sans === true ? 'type-control-compact' : 'type-identifier',
-              )}
-            >
-              {referenceChipLabel(spec, reference)}
-            </span>
-            {reference.context !== undefined && reference.context !== '' ? (
-              <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
-                {reference.context}
-              </Badge>
-            ) : snippetLines > 1 ? (
-              <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs" mono>
-                {snippetLines}L
-              </Badge>
-            ) : null}
-          </>
-        )}
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-104 popover-max-w p-3">
-        {preview ?? <GenericPromptReferencePreview reference={reference} presentation={presentation} />}
-      </PopoverContent>
-    </Popover>
-  );
+const MessageRowSurface = defineSurface('transcript.messageRow', MessageRowView);
+
+/** A delegated task sits in the message list as its own row, drawn by its card. */
+export const MessageRow = memo(defineSurface('transcript.row', TranscriptRowView));
+
+function TranscriptRowView(props: Parameters<typeof MessageRowView>[0]) {
+  const delegationId = delegationIdOf(props.message);
+  if (delegationId !== null) return <DelegationTranscriptRow delegationId={delegationId} />;
+  return <MessageRowSurface {...props} />;
 }
 
-function PromptReferencesStrip({
-  references,
-  resolveUrl,
-}: {
-  references: readonly MessagePromptReference[];
-  resolveUrl?: ((url: string) => string) | undefined;
-}) {
-  return (
-    <div
-      data-ui="message-prompt-references"
-      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
-    >
-      {references.map((ref) => (
-        <TranscriptPromptReferenceChip key={ref.id} reference={ref} resolveUrl={resolveUrl} />
-      ))}
-    </div>
-  );
-}
-
-function SessionMentionsStrip({ mentions }: { mentions: readonly MessageSessionMention[] }) {
-  return (
-    <div
-      data-ui="message-session-mentions"
-      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
-    >
-      {mentions.map((mention) => (
-        <Button
-          key={mention.sessionId}
-          type="button"
-          variant="outline"
-          size="xs"
-          data-ui="message-session-mention"
-          data-session-id={mention.sessionId}
-          title={`Open session ${mention.title} (${mention.sessionId})`}
-          onClick={() => navigate({ kind: 'session', sessionId: mention.sessionId })}
-          className="h-auto min-h-7 max-w-full gap-1.5 rounded-lg border-border bg-card px-2.5 py-1 text-ui-xs font-normal whitespace-normal text-foreground shadow-elev-1 hover:bg-muted/60 touch-or-compact:min-h-9"
-        >
-          <ChatCircle size={13} className="shrink-0 text-info" aria-hidden="true" />
-          <span className="min-w-0 max-w-full truncate font-medium text-foreground">{mention.title}</span>
-          {mention.adapterId ? (
-            <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
-              {mention.adapterId}
-            </Badge>
-          ) : null}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-export const MessageRow = memo(function MessageRow({
-  message,
+function MessageRowView({
+  message: stored,
   resolveAttachmentUrl,
   live = true,
   autoOpenFailed = true,
@@ -366,8 +280,16 @@ export const MessageRow = memo(function MessageRow({
   live?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
+  const agentMessage = splitAgentMessage(stored);
+  const message = agentMessage?.message ?? stored;
+  const cleanModel = useModelName(useDisplaySession()?.adapterId, message.model);
   const touchOrCompact = useTouchOrCompact();
-  const crewPreferences = useCrewPreferences();
+  // Touch folds the action rows behind a visible "⋯"; a tap on the message opens them too.
+  const [actionsRevealed, setActionsRevealed] = useState(false);
+  const actionsHidden = touchOrCompact && !actionsRevealed;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const toggleActionsRevealed = useCallback(() => setActionsRevealed((prev) => !prev), []);
+  useTapToReveal(rowRef, touchOrCompact, toggleActionsRevealed);
   const isUser = message.role === 'user';
   const isSubagent = message.agentId !== undefined;
 
@@ -389,7 +311,6 @@ export const MessageRow = memo(function MessageRow({
     isUser && !hasAttachments && !hasSessionMentions && !hasPromptReferences && !hasCoordinationTargets
       ? parseCoordinationWakeup(plainText)
       : null;
-  if (coordinationWakeup !== null && crewPreferences.storyStrip === 'hidden') return null;
   const inlineSessionTokens = isUser && !hideSyntheticBody ? findSessionMentionTokens(plainText) : [];
   const nonInlineSessionMentions =
     inlineSessionTokens.length === 0
@@ -407,9 +328,16 @@ export const MessageRow = memo(function MessageRow({
           const tok = ref.token ?? `@${ref.name}`;
           return tok === '' || findReferenceTokenIndex(plainText, tok) < 0;
         });
+  const nonInlineCoordinationTargets = coordinationTargetsNotInText(
+    plainText,
+    coordinationTargets,
+    hideSyntheticBody,
+  );
   const showStripMentions =
     isUser &&
-    (nonInlineSessionMentions.length > 0 || nonInlinePromptReferences.length > 0 || hasCoordinationTargets);
+    (nonInlineSessionMentions.length > 0 ||
+      nonInlinePromptReferences.length > 0 ||
+      nonInlineCoordinationTargets.length > 0);
   const trailingBlock = message.blocks.at(-1);
   const trailingUsage =
     !isUser && trailingBlock !== undefined && trailingBlock.type === 'usage' ? trailingBlock : null;
@@ -421,17 +349,20 @@ export const MessageRow = memo(function MessageRow({
   const usageSummary = trailingUsage === null ? '' : formatUsageSummary(trailingUsage);
   const usageText = usageSummary === '' ? null : usageSummary;
   const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
-  const cleanModel = message.model !== undefined ? displayModelName(message.model) : null;
   const detailsTooltip = [cleanModel, usageText].filter(Boolean).join(' · ');
 
+  // The list spaces rows with space-y-6 (margin-bottom on each row); a user row overrides it to
+  // 16px. Its desktop footer floats below the bubble, so pb-3 makes room for it. Use padding, not
+  // margin: the virtualizer assumes a 16px margin (USER_ROW_GAP_PX) and measures padding.
   return (
     <div
       data-message-id={message.id}
       data-role={message.role}
       data-agent-id={message.agentId ?? undefined}
+      ref={rowRef}
       className={
         isUser && coordinationWakeup === null
-          ? 'group flex min-w-0 justify-end'
+          ? 'group mb-4 flex min-w-0 justify-end pb-3 touch-or-compact:pb-0'
           : 'group flex min-w-0 justify-start'
       }
     >
@@ -447,18 +378,15 @@ export const MessageRow = memo(function MessageRow({
         fallback={
           coordinationWakeup !== null ? (
             <div className="w-full min-w-0">
-              <CoordinationStoryStripConnected
-                messageId={message.id}
-                wakeup={coordinationWakeup}
-                at={message.at}
-                sessionId={message.sessionId}
-              />
+              <CoordinationWakeupNotice messageId={message.id} wakeup={coordinationWakeup} at={message.at} />
             </div>
           ) : (
             <div
               className={[
                 'min-w-0',
-                isUser ? 'flex max-w-[92%] @[420px]/thread:max-w-[85%] flex-col items-end gap-2' : 'w-full',
+                isUser
+                  ? 'relative flex max-w-[92%] @[420px]/thread:max-w-[85%] touch-or-compact:max-w-none touch-or-compact:pl-14 flex-col items-end gap-2'
+                  : 'w-full',
                 isSubagent ? 'border-l border-border pl-3' : '',
               ].join(' ')}
             >
@@ -467,6 +395,11 @@ export const MessageRow = memo(function MessageRow({
                   <Badge variant="outline">Agent</Badge>
                   <span className="truncate type-identifier">{message.agentId}</span>
                 </div>
+              ) : null}
+
+              {isUser ? <DelegatedFromHeader message={message} /> : null}
+              {agentMessage !== null ? (
+                <AgentMessageHeader from={agentMessage.from} sessionId={message.sessionId} />
               ) : null}
 
               {hasAttachments ? (
@@ -491,7 +424,7 @@ export const MessageRow = memo(function MessageRow({
                 <div
                   className={
                     isUser
-                      ? 'min-w-0 max-w-full space-y-2 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground shadow-elev-1'
+                      ? 'min-w-0 max-w-full space-y-2 rounded-2xl touch-or-compact:rounded-br-lg bg-bubble-user px-4 py-3 text-secondary-foreground shadow-elev-1'
                       : 'min-w-0 max-w-full space-y-2.5'
                   }
                 >
@@ -509,10 +442,10 @@ export const MessageRow = memo(function MessageRow({
                           resolveUrl={resolveAttachmentUrl}
                         />
                       ) : null}
-                      {hasCoordinationTargets ? (
+                      {nonInlineCoordinationTargets.length > 0 ? (
                         <CoordinationTargetChips
                           sessionId={message.sessionId}
-                          targets={coordinationTargets}
+                          targets={nonInlineCoordinationTargets}
                         />
                       ) : null}
                     </div>
@@ -528,8 +461,9 @@ export const MessageRow = memo(function MessageRow({
                         plain
                         startedAt={message.at}
                         sessionId={message.sessionId}
-                        sessionMentions={hasSessionMentions ? sessionMentions : undefined}
-                        promptReferences={hasPromptReferences ? promptReferences : undefined}
+                        sessionMentions={message.sessionMentions}
+                        promptReferences={message.promptReferences}
+                        coordinationTargets={message.coordinationTargets}
                       />
                     ))
                   ) : (
@@ -562,8 +496,30 @@ export const MessageRow = memo(function MessageRow({
                 </div>
               )}
 
+              {/* The folded state only: once open, the action row takes its place. */}
+              {actionsHidden && (isUser ? !hideSyntheticBody && plainText !== '' : plainText !== '') ? (
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  responsiveTouch
+                  label="Message actions"
+                  aria-expanded={false}
+                  onClick={toggleActionsRevealed}
+                  data-ui="message-actions-toggle"
+                  className={cn('-my-2 text-muted-foreground', isUser ? '-mr-3.5' : '-ml-3.5')}
+                >
+                  <DotsThree size={16} aria-hidden="true" />
+                </IconButton>
+              ) : null}
+
               {!isUser && plainText !== '' ? (
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                <div
+                  className={cn(
+                    'mt-1 flex flex-wrap items-center gap-2 text-ui-xs text-muted-foreground',
+                    actionsHidden && 'hidden',
+                  )}
+                >
                   {plainText !== '' ? (
                     <CopyButton
                       text={plainText}
@@ -613,7 +569,15 @@ export const MessageRow = memo(function MessageRow({
                   ) : null}
                 </div>
               ) : isUser && (timeText !== '' || (plainText !== '' && !hideSyntheticBody)) ? (
-                <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-ui-xs text-subtle-foreground opacity-0 transition-opacity touch-or-compact:opacity-100 group-hover:opacity-100 focus-within:opacity-100">
+                // Desktop: floats in the gap under the bubble so hidden actions take no layout space.
+                // Touch has no hover, so the row stays in flow and is always visible.
+                <div
+                  className={cn(
+                    // w-max: a short bubble such as "hi" must not squeeze the footer into wrapping.
+                    'absolute top-full right-0 mt-0.5 flex w-max items-center justify-end gap-2 text-ui-xs text-muted-foreground pointer-events-auto touch-or-compact:static touch-or-compact:mt-1 touch-or-compact:w-auto touch-or-compact:flex-wrap',
+                    actionsHidden && 'hidden',
+                  )}
+                >
                   {plainText !== '' && !hideSyntheticBody ? (
                     <IconButton
                       type="button"
@@ -640,4 +604,4 @@ export const MessageRow = memo(function MessageRow({
       />
     </div>
   );
-});
+}

@@ -56,7 +56,7 @@ export function CompactionBlockView({
         block.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
       )}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-3">
         <Separator className="flex-1" />
         <span className="text-ui-xs">
           {WORD[block.status]}
@@ -81,7 +81,7 @@ export function CompactionBlockView({
           role="alert"
           tabIndex={0}
           data-no-swipe="true"
-          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border bg-muted/40 p-2 type-code whitespace-pre-wrap text-foreground wrap-anywhere"
+          className="max-h-64 overflow-auto overscroll-contain rounded-lg border border-border bg-muted/40 p-2 type-caption whitespace-pre-wrap text-foreground wrap-anywhere"
         >
           {recovered}
         </pre>

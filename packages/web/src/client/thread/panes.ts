@@ -21,7 +21,8 @@ import {
 } from './pane-template-registry.ts';
 
 export { MAX_OPEN_PANES };
-export const MOBILE_MAX_VISIBLE_PANES = 1;
+/** A phone or tablet shows at most two panes at a time; the rest are on the next page. */
+export const MOBILE_MAX_VISIBLE_PANES = 2;
 
 export type PaneTemplateMeta = PaneTemplateSpec;
 export {
@@ -554,11 +555,7 @@ export function extractWorkspacePaneSettings(state: PaneLayoutState): WorkspaceP
   };
 }
 
-// --- Mobile responsive paging (1 focused pane per page, or 2 stacked rows for `rows-2`) ---
-
-export function mobileVisiblePaneLimit(template?: PaneTemplateId): number {
-  return template === 'rows-2' ? 2 : MOBILE_MAX_VISIBLE_PANES;
-}
+// --- Compact responsive paging (two panes per page) ---
 
 export function mobilePageCount(totalPanes: number, perPage = MOBILE_MAX_VISIBLE_PANES): number {
   if (totalPanes <= 0) return 1;

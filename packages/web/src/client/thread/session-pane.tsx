@@ -10,15 +10,15 @@ import {
   Alert,
   AlertDescription,
   Button,
-  Overridable,
+  defineSurface,
   Slot,
   useProvideScopedCapability,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { WarningCircle } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef } from 'react';
-import { LiveCrewLifecycle } from '../coordination/lifecycle/live-crew-lifecycle.tsx';
+import { ArrowsClockwise, WarningCircle } from '@phosphor-icons/react';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { TeamBarSlot } from '../coordination/team-bar/team-bar-slot.tsx';
 import { DisplaySessionProvider } from '../display/adapter.tsx';
 import { useApp, useSessionSync } from '../hooks/app-context.tsx';
 import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
@@ -26,10 +26,15 @@ import { useThread } from '../hooks/use-thread.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { sessionIsBusy, sessionTitle } from '../sidebar/session-title.ts';
 import { usePaneActions } from './pane-actions-context.tsx';
-import { RunningBackgroundStrip } from './running-background-strip.tsx';
 import { runningBackgroundTasks } from './running-tasks.ts';
-import { type SplitCandidate, ThreadHeader } from './thread-header.tsx';
+import type { SplitCandidate } from './thread-header.tsx';
+import { ThreadHeaderSurface } from './thread-header-surface.tsx';
 import { TranscriptView, type TranscriptViewportHandle } from './transcript-view.tsx';
+
+// Only shown while a background task runs, so it stays out of the eager shell budget.
+const RunningBackgroundStrip = lazy(() =>
+  import('./running-background-strip.tsx').then((module) => ({ default: module.RunningBackgroundStrip })),
+);
 
 export interface PaneThreadSnapshot {
   readonly sessionId: string;
@@ -52,12 +57,14 @@ interface SessionPaneProps {
   readonly onSnapshotChange: (snapshot: PaneThreadSnapshot) => void;
 }
 
+export const SessionPane = defineSurface('thread.session', SessionPaneView);
+
 /**
  * An individual live conversation pane: header + live transcript + scoped
  * attention/status notices. Shares the single workspace composer rather than
  * owning one per pane.
  */
-export function SessionPane({
+function SessionPaneView({
   session,
   adapter,
   waitingCount,
@@ -71,7 +78,7 @@ export function SessionPane({
   splitCandidates,
   onSnapshotChange,
 }: SessionPaneProps) {
-  const { compact, onFocusPane, onClosePane, onClearSlot, onToggleMaximizePane } = usePaneActions();
+  const { compact, status, onFocusPane, onClosePane, onClearSlot, onToggleMaximizePane } = usePaneActions();
   const effectiveHideHeader = hideHeader ?? (compact && multiPane);
   const toast = useToast();
   const { client, events } = useApp();
@@ -205,106 +212,113 @@ export function SessionPane({
         hidden ? 'hidden' : '',
       )}
     >
-      {/* Subtle native top active-pane accent line instead of a heavy 4-sided box outline. */}
-      {multiPane && isFocused ? (
-        <span
-          aria-hidden="true"
-          data-ui="pane-focus-ring"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 bg-brand"
-        />
-      ) : null}
-      <Overridable
-        id="thread.header"
-        props={{ session, title, compact, hidden: effectiveHideHeader }}
-        fallback={() => (
-          <ThreadHeader
-            session={session}
-            title={title}
-            waitingCount={waitingCount}
-            showShellControls={!multiPane}
-            hidden={effectiveHideHeader}
-            isFocusedPane={multiPane && isFocused}
-            isMaximizedPane={isMaximized}
-            paneNumber={paneNumber}
-            onClosePane={handleCloseThisPane}
-            onToggleMaximizePane={handleToggleMaximizeThisPane}
-            splitCandidates={multiPane ? undefined : splitCandidates}
-          />
-        )}
+      <ThreadHeaderSurface
+        session={session}
+        title={title}
+        compact={compact}
+        hidden={effectiveHideHeader}
+        waitingCount={waitingCount}
+        showShellControls={!multiPane}
+        isFocusedPane={multiPane && isFocused}
+        isMaximizedPane={isMaximized}
+        paneNumber={paneNumber}
+        onClosePane={handleCloseThisPane}
+        onToggleMaximizePane={handleToggleMaximizeThisPane}
+        splitCandidates={multiPane ? undefined : splitCandidates}
+        onJumpToAttention={jumpToAttention}
       />
 
-      {thread.error === null ? null : (
+      <TeamBarSlot sessionId={session.id} offline={!status.connected && (!multiPane || isFocused)} />
+
+      {thread.error !== null && (thread.messages.length > 0 || thread.loading) ? (
         <div className="shrink-0 border-b border-destructive/40 px-4 py-2 max-compact:px-3">
-          <Alert variant="destructive" className="mx-auto max-w-(--chat-content-max-width) py-2">
-            <AlertDescription className="text-ui-sm">{thread.error}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-
-      <LiveCrewLifecycle placement="header" sessionId={session.id} />
-
-      <DisplaySessionProvider session={session}>
-        <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
-        <TranscriptView
-          key={`transcript:${session.id}`}
-          viewportRef={transcriptViewportRef}
-          messages={thread.messages}
-          loading={thread.loading}
-          busy={busy}
-          hasOlder={thread.hasOlder}
-          initialVisibleCount={multiPane && compact ? 12 : undefined}
-          resolveAttachmentUrl={client.attachmentUrl}
-          loadingOlder={thread.loadingOlder}
-          onLoadOlder={thread.loadOlder}
-          session={session}
-          emptyBranchLabel={formatGitBranchLabel(gitContext)}
-          emptyDirtyCount={gitContext?.changedCount ?? 0}
-          onSelectStarter={handleSelectStarter}
-        />
-        <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
-      </DisplaySessionProvider>
-
-      {runningTasks.length > 0 ? (
-        <RunningBackgroundStrip
-          tasks={runningTasks}
-          busy={busy}
-          onView={handleViewBackgroundTask}
-          onMarkCancelled={handleMarkBackgroundTasksCancelled}
-        />
-      ) : null}
-
-      {waitingCount > 0 ? (
-        <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
-            variant="warning"
-            className="mx-auto w-full max-w-(--chat-content-max-width) items-center justify-between gap-2 px-3 py-1.5 text-ui-xs"
+            variant="destructive"
+            className="mx-auto max-w-(--chat-content-max-width) items-center gap-2 py-2"
           >
-            <WarningCircle size={15} className="mt-0 shrink-0 text-warning" aria-hidden="true" />
-            <AlertDescription className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-xs">
-              <span className="min-w-0 flex-1 font-medium text-foreground">
-                {waitingCount === 1
-                  ? 'Action needed: 1 request is waiting for your answer'
-                  : `Action needed: ${waitingCount} requests are waiting for your answer`}
-              </span>
+            <WarningCircle size={15} className="mt-0 shrink-0 text-destructive" aria-hidden="true" />
+            <AlertDescription className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-sm">
+              <span className="min-w-0 flex-1">{thread.error}</span>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
-                onClick={jumpToAttention}
-                className="shrink-0"
+                onClick={thread.refresh}
+                className="shrink-0 touch-or-compact:min-h-9"
               >
-                Jump to request
+                Retry
               </Button>
             </AlertDescription>
           </Alert>
         </div>
-      ) : (session.state === 'errored' &&
-          !thread.messages
-            .at(-1)
-            ?.blocks.some(
-              (block) => block.type === 'error' || (block.type === 'tool_call' && block.status === 'failed'),
-            )) ||
-        session.state === 'exited' ? (
+      ) : null}
+
+      {thread.error !== null && thread.messages.length === 0 && !thread.loading ? (
+        <div
+          data-ui="conversation-unavailable"
+          className="flex min-h-0 flex-1 items-center justify-center p-6 max-compact:items-start max-compact:p-4"
+        >
+          <div className="flex w-full max-w-lg flex-col items-center gap-3 rounded-xl border border-border bg-sidebar p-5 text-center">
+            <WarningCircle size={24} className="shrink-0 text-destructive" aria-hidden="true" />
+            <div className="space-y-1">
+              <h2 className="text-ui-md font-semibold text-foreground">Conversation unavailable</h2>
+              <p className="text-ui-xs text-muted-foreground">{thread.error}</p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={thread.refresh}
+              className="mt-1 h-8 gap-1.5 bg-card px-3 text-ui-xs touch-or-compact:min-h-11"
+            >
+              <ArrowsClockwise size={13} aria-hidden="true" />
+              <span>Try again</span>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <DisplaySessionProvider session={session}>
+          <Slot id="transcript.above" context={{ session, busy, messages: thread.messages }} />
+          <TranscriptView
+            key={`transcript:${session.id}`}
+            viewportRef={transcriptViewportRef}
+            messages={thread.messages}
+            loading={thread.loading}
+            error={thread.error}
+            busy={busy}
+            hasOlder={thread.hasOlder}
+            initialVisibleCount={multiPane && compact ? 12 : undefined}
+            resolveAttachmentUrl={client.attachmentUrl}
+            loadingOlder={thread.loadingOlder}
+            onLoadOlder={thread.loadOlder}
+            session={session}
+            emptyBranchLabel={formatGitBranchLabel(gitContext)}
+            emptyDirtyCount={gitContext?.changedCount ?? 0}
+            onSelectStarter={handleSelectStarter}
+          />
+          <Slot id="transcript.below" context={{ session, busy, messages: thread.messages }} />
+        </DisplaySessionProvider>
+      )}
+
+      {runningTasks.length > 0 ? (
+        <Suspense fallback={null}>
+          <RunningBackgroundStrip
+            tasks={runningTasks}
+            busy={busy}
+            onView={handleViewBackgroundTask}
+            onMarkCancelled={handleMarkBackgroundTasksCancelled}
+          />
+        </Suspense>
+      ) : null}
+
+      {/* Waiting requests surface as the header's "N waiting" pill, not a strip. */}
+      {(session.state === 'errored' &&
+        !thread.messages
+          .at(-1)
+          ?.blocks.some(
+            (block) => block.type === 'error' || (block.type === 'tool_call' && block.status === 'failed'),
+          )) ||
+      session.state === 'exited' ? (
         <div className="shrink-0 bg-background px-4 pb-1 max-compact:px-3">
           <Alert
             variant="destructive"

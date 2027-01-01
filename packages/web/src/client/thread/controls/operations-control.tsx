@@ -1,5 +1,5 @@
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { Button, Input, Label } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Input, Label } from '@dirijen/web-sdk/ui';
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { validateRequiredText } from '../../lib/form-validation.ts';
 import { useAction } from './action.ts';
@@ -7,6 +7,8 @@ import { availability, firstReason, idleAvailability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
 import { NoteLine, RefusalNotice } from './refusal.tsx';
+
+export const OperationsControl = defineSurface('session.operations', OperationsControlView);
 
 /**
  * The turn-less operations a session accepts: a shell command
@@ -16,7 +18,7 @@ import { NoteLine, RefusalNotice } from './refusal.tsx';
  * true — and both need an idle session, so the section says which of the two
  * blockers applies. Neither is hidden when unavailable.
  */
-export function OperationsControl({
+function OperationsControlView({
   client,
   session,
   adapter,

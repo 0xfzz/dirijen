@@ -1,6 +1,7 @@
 import type { Block } from '@dirijen/web-sdk';
 import { languageFromPath } from '@dirijen/web-sdk';
 import { AnimatedCollapsibleContent, Badge, CollapsibleTrigger, CopyButton } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 import { parseUnifiedDiff, summarizeDiffLines } from './change-extractors/diff-lines.ts';
@@ -29,7 +30,7 @@ export function DiffBlockView({ block }: { block: DiffBlock }) {
         disabled={!hasBody}
         className="group/trig flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 touch-or-compact:min-h-11 focus-visible:ring-inset"
       >
-        <ChangeIcon size={14} className={`shrink-0 ${changeSpec.iconClass}`} aria-hidden />
+        <ChangeIcon size={14} className={cn('shrink-0', changeSpec.iconClass)} aria-hidden />
         <span className="min-w-0 flex-1 truncate type-identifier text-ui-sm" title={block.path}>
           {block.path}
         </span>

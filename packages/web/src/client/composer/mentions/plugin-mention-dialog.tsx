@@ -14,9 +14,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   Label,
   ListFrame,
-  Overridable,
   SearchInput,
   SegmentedControl,
 } from '@dirijen/web-sdk/ui';
@@ -398,39 +398,30 @@ function PluginMentionPanel({
   );
 }
 
+export const PluginMentionDialog = defineSurface('dialog.pluginMention', PluginMentionDialogView);
+
 /**
  * Dedicated plugin picker opened from the composer `+` menu. Selecting a plugin
  * and its tool/scope/mode grants appends an explicit `@plugin:<id>` reference.
  */
-export function PluginMentionDialog({
-  open,
-  onOpenChange,
-  client,
-  onAddReference,
-}: PluginMentionDialogProps) {
+function PluginMentionDialogView({ open, onOpenChange, client, onAddReference }: PluginMentionDialogProps) {
   return (
-    <Overridable
-      id="dialog.pluginMention"
-      props={{ open, onOpenChange, client, onAddReference }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Mention plugin">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Mention plugin</DialogTitle>
-            <DialogClose label="Close mention plugin" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogDescription className="sr-only">
-            Explicitly grant an active agent-tools plugin for this prompt or session.
-          </DialogDescription>
-          <DialogBody className="space-y-2.5">
-            <PluginMentionPanel
-              client={client}
-              open={open}
-              onAddReference={onAddReference}
-              onSelectDone={() => onOpenChange(false)}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Mention plugin">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Mention plugin</DialogTitle>
+        <DialogClose label="Close mention plugin" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogDescription className="sr-only">
+        Explicitly grant an active agent-tools plugin for this prompt or session.
+      </DialogDescription>
+      <DialogBody className="space-y-2.5">
+        <PluginMentionPanel
+          client={client}
+          open={open}
+          onAddReference={onAddReference}
+          onSelectDone={() => onOpenChange(false)}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

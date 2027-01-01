@@ -47,6 +47,9 @@ export const transcriptBlockTranslator: DisplayTranslator = {
             {...(context.promptReferences !== undefined
               ? { promptReferences: context.promptReferences }
               : {})}
+            {...(context.coordinationTargets !== undefined
+              ? { coordinationTargets: context.coordinationTargets }
+              : {})}
             {...(context.linkedDiffs !== undefined ? { linkedDiffs: context.linkedDiffs } : {})}
           />
         ),

@@ -1,6 +1,8 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
+
 import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Fragment, memo, type ReactNode } from 'react';
 import { isFileUrl, isSafeHttpUrl, type MarkdownToken } from '@/lib/engines/markdown.ts';
 import { splitTextLines } from '@/lib/text-lines.ts';
@@ -252,9 +254,10 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         <Tag
           key={key}
           start={startAttr}
-          className={`type-body my-1.5 space-y-1 pl-5 touch-or-compact:text-ui-lg ${
-            token.ordered ? 'list-decimal' : 'list-disc'
-          }`}
+          className={cn(
+            'type-body my-1.5 space-y-1 pl-5 touch-or-compact:text-ui-sm',
+            token.ordered ? 'list-decimal' : 'list-disc',
+          )}
         >
           {token.items.map((item, idx) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: list item position
@@ -278,14 +281,14 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
     }
     case 'paragraph':
       return (
-        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
+        <p key={key} className="type-body touch-or-compact:text-ui-sm wrap-anywhere">
           {token.tokens.length > 0 ? renderInlineTokens(token.tokens, `${key}-p`) : token.text}
         </p>
       );
     case 'html':
       // Security invariant: raw HTML blocks render strictly as literal escaped text.
       return (
-        <p key={key} className="type-body whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere">
+        <p key={key} className="type-body whitespace-pre-wrap touch-or-compact:text-ui-sm wrap-anywhere">
           {token.raw}
         </p>
       );
@@ -294,13 +297,13 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
         return <Fragment key={key}>{renderInlineTokens(token.tokens, `${key}-g`)}</Fragment>;
       }
       return (
-        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
+        <p key={key} className="type-body touch-or-compact:text-ui-sm wrap-anywhere">
           {token.raw}
         </p>
       );
     default:
       return (
-        <p key={key} className="type-body touch-or-compact:text-ui-lg wrap-anywhere">
+        <p key={key} className="type-body touch-or-compact:text-ui-sm wrap-anywhere">
           {token.raw}
         </p>
       );

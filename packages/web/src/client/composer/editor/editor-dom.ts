@@ -1,5 +1,77 @@
 import type { PromptTextSegment } from '@dirijen/web-sdk';
 
+/**
+ * A browser keeps a last `<br>` in a block it has emptied so the caret has a line.
+ * It draws nothing, so it is not a newline the user typed.
+ */
+function isPlaceholderBreak(el: HTMLElement): boolean {
+  return el.getAttribute('data-trailing-br') === 'true' || el.parentNode?.lastChild === el;
+}
+
+/** Characters that would fuse with a token and stop it being recognised. */
+const GLUES_BEFORE = /[\w@]$/;
+const GLUES_AFTER = /^[\w:@-]/;
+
+const isChip = (node: Node | null): boolean =>
+  node !== null && node.nodeType === 1 && (node as HTMLElement).hasAttribute('data-mention-token');
+
+/** The nearest sibling that holds something; browsers leave empty text nodes behind. */
+function neighbour(node: Node, side: 'previousSibling' | 'nextSibling'): Node | null {
+  let found = node[side];
+  while (found !== null && found.nodeType === 3 && found.nodeValue === '') found = found[side];
+  return found;
+}
+
+/**
+ * Put a space wherever typing or deleting left text touching a chip, which would
+ * otherwise turn the chip back into raw `@token` text. Edits the text nodes in
+ * place, so the browser keeps the caret where the user is typing.
+ */
+export function keepChipsApart(root: HTMLElement): void {
+  for (const chip of Array.from(root.querySelectorAll<HTMLElement>('[data-mention-token]'))) {
+    const before = neighbour(chip, 'previousSibling');
+    const after = neighbour(chip, 'nextSibling');
+    if (before?.nodeType === 3 && GLUES_BEFORE.test(before.nodeValue ?? '')) {
+      (before as Text).appendData(' ');
+    }
+    if (isChip(after)) chip.after(' ');
+    else if (after?.nodeType === 3 && GLUES_AFTER.test(after.nodeValue ?? ''))
+      (after as Text).insertData(0, ' ');
+  }
+}
+
+/**
+ * Replace `[start, end)` with `chunk` (a paste, a newline, a cut), spacing it from
+ * any chip it would otherwise touch.
+ */
+export function spliceBesideChips(
+  text: string,
+  segments: readonly PromptTextSegment[],
+  { start, end }: { readonly start: number; readonly end: number },
+  chunk: string,
+): { text: string; caret: number } {
+  const head = text.slice(0, start);
+  const tail = text.slice(end);
+  const chipBefore = segments.some((seg) => seg.kind === 'reference' && seg.end === start);
+  const chipAfter = segments.some((seg) => seg.kind === 'reference' && seg.start === end);
+  const lead = chipBefore && GLUES_AFTER.test(`${chunk}${tail}`) ? ' ' : '';
+  const trail = chipAfter && GLUES_BEFORE.test(`${head}${lead}${chunk}`) ? ' ' : '';
+  return { text: `${head}${lead}${chunk}${trail}${tail}`, caret: start + lead.length + chunk.length };
+}
+
+/** Where `caret` belongs after the text changed around it: it stays with its neighbours. */
+export function carryCaret(before: string, after: string, caret: number): number {
+  const shortest = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < shortest && before[head] === after[head]) head += 1;
+  if (caret <= head) return caret;
+  let tail = 0;
+  while (tail < shortest - head && before[before.length - 1 - tail] === after[after.length - 1 - tail])
+    tail += 1;
+  if (caret >= before.length - tail) return caret + after.length - before.length;
+  return Math.min(caret, after.length - tail);
+}
+
 /** Serialize DOM child tree of `contentEditable` back to canonical prompt string + surviving chip ids. */
 export function serializeEditorDom(root: Node): { text: string; presentIds: Set<string> } {
   const presentIds = new Set<string>();
@@ -15,9 +87,7 @@ export function serializeEditorDom(root: Node): { text: string; presentIds: Set<
       if (mentionId) presentIds.add(mentionId);
       return mentionToken;
     }
-    if (el.tagName === 'BR') {
-      return el.getAttribute('data-trailing-br') === 'true' ? '' : '\n';
-    }
+    if (el.tagName === 'BR') return isPlaceholderBreak(el) ? '' : '\n';
     let out = '';
     const children = Array.from(el.childNodes);
     for (let i = 0; i < children.length; i += 1) {
@@ -44,7 +114,7 @@ function nodeSerializedLength(node: Node): number {
   const el = node as HTMLElement;
   const token = el.getAttribute('data-mention-token');
   if (token !== null) return token.length;
-  if (el.tagName === 'BR') return el.getAttribute('data-trailing-br') === 'true' ? 0 : 1;
+  if (el.tagName === 'BR') return isPlaceholderBreak(el) ? 0 : 1;
   return serializeEditorDom(el).text.length;
 }
 

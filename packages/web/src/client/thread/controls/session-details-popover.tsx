@@ -1,4 +1,4 @@
-import { Overridable, Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
+import { defineSurface, Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
 import { GearSix } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
@@ -7,6 +7,8 @@ import { type SessionDetailsClient, SessionDetailsSections } from './session-det
 import { useQuotaSnapshot } from './use-quota-snapshot.ts';
 
 export type { SessionDetailsClient } from './session-details-sections.tsx';
+
+export const SessionDetailsPopover = defineSurface('composer.sessionDetails', SessionDetailsPopoverView);
 
 /**
  * The composer's gear: the session's DETAIL panel — information about this
@@ -34,7 +36,7 @@ export type { SessionDetailsClient } from './session-details-sections.tsx';
  * Below the compact container breakpoint (`@[480px]/thread`) the trigger hides
  * and `ContextMeter` hosts the same sections in its popover instead.
  */
-export function SessionDetailsPopover({
+function SessionDetailsPopoverView({
   client,
   session,
   adapter,
@@ -44,59 +46,53 @@ export function SessionDetailsPopover({
   const quota = useQuotaSnapshot(client, session.adapterId, open);
 
   return (
-    <Overridable
-      id="composer.sessionDetails"
-      props={{ client, session, adapter, hasIssue }}
-      fallback={() => (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            data-ui="composer-details-trigger"
-            aria-label={
-              hasIssue
-                ? 'Session details: approval mode, MCP servers need attention, quota usage'
-                : 'Session details: approval mode, MCP servers, quota usage'
-            }
-            title="Session details — approval mode, MCP servers, quota"
-            className="relative hidden size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9 @[480px]/thread:inline-flex"
-          >
-            <GearSix size={15} aria-hidden="true" />
-            {hasIssue ? (
-              <StatusDot
-                data-ui="composer-details-issue"
-                tone="warning"
-                size="xs"
-                className="absolute top-0.5 right-0.5"
-              />
-            ) : null}
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            data-ui="composer-details-panel"
-            className="w-84 popover-max-w-sm space-y-2.5 p-3"
-          >
-            <div className="flex items-center gap-2">
-              <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />
-              <span className="text-ui-sm font-semibold text-foreground">Session details</span>
-              <span className="min-w-0 flex-1 truncate text-right text-ui-xs text-muted-foreground">
-                {adapter?.name ?? session.adapterId}
-              </span>
-            </div>
-            <SessionDetailsSections
-              client={client}
-              session={session}
-              adapter={adapter}
-              fetchedQuota={quota.quota}
-              quotaLoading={quota.loading}
-              quotaError={quota.error}
-              onRetryQuota={quota.retry}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
-    />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        variant="ghost"
+        size="icon-sm"
+        shape="pill"
+        data-ui="composer-details-trigger"
+        aria-label={
+          hasIssue
+            ? 'Session details: approval mode, MCP servers need attention, quota usage'
+            : 'Session details: approval mode, MCP servers, quota usage'
+        }
+        title="Session details — approval mode, MCP servers, quota"
+        className="relative hidden size-7 shrink-0 text-muted-foreground hover:text-foreground touch-or-compact:size-9 @[480px]/thread:inline-flex"
+      >
+        <GearSix size={15} aria-hidden="true" />
+        {hasIssue ? (
+          <StatusDot
+            data-ui="composer-details-issue"
+            tone="warning"
+            size="xs"
+            className="absolute top-0.5 right-0.5"
+          />
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        data-ui="composer-details-panel"
+        className="w-84 popover-max-w-sm space-y-2.5 p-3"
+      >
+        <div className="flex items-center gap-2">
+          <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />
+          <span className="text-ui-sm font-semibold text-foreground">Session details</span>
+          <span className="min-w-0 flex-1 truncate text-right text-ui-xs text-muted-foreground">
+            {adapter?.name ?? session.adapterId}
+          </span>
+        </div>
+        <SessionDetailsSections
+          client={client}
+          session={session}
+          adapter={adapter}
+          fetchedQuota={quota.quota}
+          quotaLoading={quota.loading}
+          quotaError={quota.error}
+          onRetryQuota={quota.retry}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

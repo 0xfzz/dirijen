@@ -13,14 +13,14 @@
  * An unrecognised kind falls through to `GenericCard`, never to nothing.
  */
 
-import type { AttentionRequest } from '@dirijen/web-sdk';
+import { type AttentionRequest, isProtectedSurface } from '@dirijen/web-sdk';
 import type { DisplayInput } from '@dirijen/web-sdk/display';
-import { Badge } from '@dirijen/web-sdk/ui';
+import { Clock } from '@phosphor-icons/react';
 import { type ComponentType, useMemo } from 'react';
 import { DisplayTarget } from '../display/target.tsx';
 import { AuthCard } from './auth-card.tsx';
 import { type AttentionCapabilities, type AttentionGates, gatesFor } from './capabilities.ts';
-import { AttentionFrame, ExpiryNote, InformationOnlyCard, kindLabel } from './card-shell.tsx';
+import { AttentionBusyContext, AttentionFrame, InformationOnlyCard, kindLabel } from './card-shell.tsx';
 import { AttentionClockProvider, useAttentionCountdown } from './clock.tsx';
 import type { AttentionKind } from './contract.ts';
 import type { AnswerIntent } from './encoding.ts';
@@ -67,16 +67,16 @@ function UnsupportedKindCard({ request }: { request: AttentionRequest }) {
   );
 }
 
-/** Past its deadline: over, not pending. */
+/** Past its deadline: over, not pending. Nothing to answer, so no controls. */
 function ExpiredCard({ request }: { request: AttentionRequest }) {
   return (
-    <AttentionFrame request={request}>
-      <ExpiryNote request={request} />
-      <p className="text-ui-xs text-muted-foreground">This request can no longer be answered.</p>
-      <Badge variant="outline" className="w-fit">
-        expired
-      </Badge>
-    </AttentionFrame>
+    <AttentionFrame
+      request={request}
+      tone="danger"
+      glyph={<Clock size={15} className="shrink-0 text-destructive" weight="duotone" aria-hidden="true" />}
+      status={{ label: 'Expired', tone: 'danger' }}
+      footnote="Expired. The request was denied by default."
+    />
   );
 }
 
@@ -88,7 +88,9 @@ function ExpiredCard({ request }: { request: AttentionRequest }) {
 export function BuiltInAttentionView(props: AttentionCardProps) {
   return (
     <AttentionClockProvider expiresAt={props.request.expiresAt}>
-      <BuiltInAttentionViewBody {...props} />
+      <AttentionBusyContext.Provider value={props.busy}>
+        <BuiltInAttentionViewBody {...props} />
+      </AttentionBusyContext.Provider>
     </AttentionClockProvider>
   );
 }
@@ -123,7 +125,9 @@ function BuiltInAttentionViewBody({ request, capabilities, answer, busy }: Atten
 
 /**
  * Route an attention request through the Unified Display Adapter, falling back
- * to `BuiltInAttentionView` when no translator claims it.
+ * to `BuiltInAttentionView` when no translator claims it. Protected kinds
+ * (permission, trust, auth) skip translators, so an approval prompt always shows
+ * what the harness actually asked.
  */
 export function AttentionCard(props: AttentionCardProps) {
   const { request, capabilities, answer, busy } = props;
@@ -138,9 +142,14 @@ export function AttentionCard(props: AttentionCardProps) {
     }),
     [request, capabilities, answer, busy],
   );
+  const builtIn = <BuiltInAttentionView {...props} />;
   return (
     <AttentionClockProvider expiresAt={request.expiresAt}>
-      <DisplayTarget input={input} fallback={<BuiltInAttentionView {...props} />} />
+      {isProtectedSurface(`attention.card.${request.kind}`) ? (
+        builtIn
+      ) : (
+        <DisplayTarget input={input} fallback={builtIn} />
+      )}
     </AttentionClockProvider>
   );
 }

@@ -1,8 +1,16 @@
 import type { AdapterInfo, PromptReference, Session } from '@dirijen/web-sdk';
-import { EffortChip } from '../../thread/controls/effort-control.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogHeader,
+  DialogTitle,
+  defineSurface,
+} from '@dirijen/web-sdk/ui';
+import { HarnessGlyph } from '../../lib/harness-meta.tsx';
 import { ModeDialog } from '../../thread/controls/mode-control.tsx';
-import { ModelChip } from '../../thread/controls/model-control.tsx';
-import { SessionDetailsPopover } from '../../thread/controls/session-details-popover.tsx';
+import { SessionDetailsSections } from '../../thread/controls/session-details-sections.tsx';
+import { useQuotaSnapshot } from '../../thread/controls/use-quota-snapshot.ts';
 import type { SessionPromptReference } from '../completion-logic.ts';
 import { DelegateSessionDialog } from '../delegate-session-dialog.tsx';
 import { PluginMentionDialog } from '../mentions/plugin-mention-dialog.tsx';
@@ -12,26 +20,25 @@ import { SessionMentionDialog } from '../session-mention-dialog.tsx';
 import { SpawnAgentDialog } from '../spawn-agent-dialog.tsx';
 import type { ComposerToolbarSessionContext } from './types.ts';
 
+export type ToolbarDialogId =
+  | 'spawn'
+  | 'delegate'
+  | 'session'
+  | 'plugin'
+  | 'recipe'
+  | 'prompts'
+  | 'mode'
+  | 'details';
+
+const SessionDetailsDialogSurface = defineSurface('composer.sessionDetails', SessionDetailsDialog);
+
 export function ComposerToolbarDialogs({
   client,
   session,
   adapter,
-  compactThread,
-  mcpIssueCount,
-  spawnAgentOpen,
-  onSpawnAgentOpenChange,
-  delegateSessionOpen,
-  onDelegateSessionOpenChange,
-  sessionMentionOpen,
-  onSessionMentionOpenChange,
-  pluginMentionOpen,
-  onPluginMentionOpenChange,
-  recipeMentionOpen,
-  onRecipeMentionOpenChange,
-  pastPromptsOpen,
-  onPastPromptsOpenChange,
-  modeDialogOpen,
-  onModeDialogOpenChange,
+  openDialog,
+  onOpenDialogChange,
+  hasDetailsIssue = false,
   onAddReference,
   onSelectSessionReference,
   onSelectPastPrompt,
@@ -40,88 +47,103 @@ export function ComposerToolbarDialogs({
   readonly client: ComposerToolbarSessionContext['client'];
   readonly session: Session;
   readonly adapter: AdapterInfo | undefined;
-  readonly compactThread: boolean;
-  readonly mcpIssueCount: number;
-  readonly spawnAgentOpen: boolean;
-  readonly onSpawnAgentOpenChange: (open: boolean) => void;
-  readonly delegateSessionOpen: boolean;
-  readonly onDelegateSessionOpenChange: (open: boolean) => void;
-  readonly sessionMentionOpen: boolean;
-  readonly onSessionMentionOpenChange: (open: boolean) => void;
-  readonly pluginMentionOpen: boolean;
-  readonly onPluginMentionOpenChange: (open: boolean) => void;
-  readonly recipeMentionOpen: boolean;
-  readonly onRecipeMentionOpenChange: (open: boolean) => void;
-  readonly pastPromptsOpen: boolean;
-  readonly onPastPromptsOpenChange: (open: boolean) => void;
-  readonly modeDialogOpen: boolean;
-  readonly onModeDialogOpenChange: (open: boolean) => void;
+  readonly openDialog: ToolbarDialogId | null;
+  readonly onOpenDialogChange: (next: ToolbarDialogId | null) => void;
+  readonly hasDetailsIssue?: boolean | undefined;
   readonly onAddReference?: ((reference: PromptReference) => void) | undefined;
   readonly onSelectSessionReference?: ((reference: SessionPromptReference) => void) | undefined;
   readonly onSelectPastPrompt: (text: string) => void;
   readonly onOpenCatalog?: (() => void) | undefined;
 }) {
+  const bind = (id: ToolbarDialogId) => ({
+    open: openDialog === id,
+    onOpenChange: (open: boolean) => onOpenDialogChange(open ? id : null),
+  });
   return (
     <>
       <SpawnAgentDialog
-        open={spawnAgentOpen}
-        onOpenChange={onSpawnAgentOpenChange}
+        {...bind('spawn')}
         client={client}
         cwd={session.cwd}
         onAddReference={(reference) => onAddReference?.(reference)}
         {...(onOpenCatalog !== undefined ? { onOpenCatalog } : {})}
       />
       <DelegateSessionDialog
-        open={delegateSessionOpen}
-        onOpenChange={onDelegateSessionOpenChange}
+        {...bind('delegate')}
         client={client}
         activeSession={session}
         onAddReference={(reference) => onAddReference?.(reference)}
       />
       <SessionMentionDialog
-        open={sessionMentionOpen}
-        onOpenChange={onSessionMentionOpenChange}
+        {...bind('session')}
         client={client}
         activeSession={session}
-        onSelectSession={(reference) => {
-          onSelectSessionReference?.(reference);
-        }}
+        onSelectSession={(reference) => onSelectSessionReference?.(reference)}
       />
       <PluginMentionDialog
-        open={pluginMentionOpen}
-        onOpenChange={onPluginMentionOpenChange}
+        {...bind('plugin')}
         client={client}
         onAddReference={(reference) => onAddReference?.(reference)}
       />
       <RecipeMentionDialog
-        open={recipeMentionOpen}
-        onOpenChange={onRecipeMentionOpenChange}
+        {...bind('recipe')}
         client={client}
         cwd={session.cwd}
         onAddReference={(reference) => onAddReference?.(reference)}
       />
       <PastPromptsDialog
-        open={pastPromptsOpen}
-        onOpenChange={onPastPromptsOpenChange}
+        {...bind('prompts')}
         client={client}
         session={session}
         onSelectPrompt={onSelectPastPrompt}
       />
-      <ModeDialog
-        open={modeDialogOpen}
-        onOpenChange={onModeDialogOpenChange}
+      <ModeDialog {...bind('mode')} client={client} session={session} adapter={adapter} />
+      <SessionDetailsDialogSurface
+        {...bind('details')}
         client={client}
         session={session}
         adapter={adapter}
-      />
-      <ModelChip client={client} session={session} adapter={adapter} compactMerged={compactThread} />
-      <EffortChip client={client} session={session} adapter={adapter} />
-      <SessionDetailsPopover
-        client={client}
-        session={session}
-        adapter={adapter}
-        hasIssue={mcpIssueCount > 0}
+        hasIssue={hasDetailsIssue}
       />
     </>
+  );
+}
+
+function SessionDetailsDialog({
+  open,
+  onOpenChange,
+  client,
+  session,
+  adapter,
+}: Pick<ComposerToolbarSessionContext, 'client' | 'adapter'> & {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly session: Session;
+  /** Read by plugin overrides; the dialog itself does not show it. */
+  readonly hasIssue?: boolean | undefined;
+}) {
+  const quota = useQuotaSnapshot(client, session.adapterId, open);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Session details">
+      <DialogHeader>
+        <HarnessGlyph adapterId={session.adapterId} size={15} className="shrink-0" />
+        <DialogTitle className="flex-1">Session details</DialogTitle>
+        <span className="truncate text-ui-xs text-muted-foreground">
+          {adapter?.name ?? session.adapterId}
+        </span>
+        <DialogClose label="Close session details" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogBody data-ui="composer-details-panel" className="space-y-2.5">
+        <SessionDetailsSections
+          client={client}
+          session={session}
+          adapter={adapter}
+          fetchedQuota={quota.quota}
+          quotaLoading={quota.loading}
+          quotaError={quota.error}
+          onRetryQuota={quota.retry}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

@@ -1,6 +1,6 @@
 import type { Block } from '@dirijen/web-sdk';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Check, Circle, CircleNotch } from '@phosphor-icons/react';
+import { Check, Circle } from '@phosphor-icons/react';
 import { TranscriptBlockCard } from './transcript-block-card.tsx';
 
 type PlanBlock = Extract<Block, { type: 'plan' }>;
@@ -12,7 +12,7 @@ function StepMarker({ status }: { status: PlanStep['status'] }) {
     case 'completed':
       return <Check size={13} className="text-positive" aria-hidden="true" />;
     case 'in_progress':
-      return <CircleNotch size={13} className="animate-spin text-info" aria-hidden="true" />;
+      return <Circle size={13} weight="bold" className="text-info" aria-hidden="true" />;
     default:
       return <Circle size={13} className="text-muted-foreground/70" aria-hidden="true" />;
   }
@@ -24,9 +24,9 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
   const completed = block.steps.filter((step) => step.status === 'completed').length;
 
   return (
-    <TranscriptBlockCard data-block="plan" className="bg-card/65 px-3.5 py-2.5">
+    <TranscriptBlockCard data-block="plan" className="bg-card px-4 py-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h3 className="min-w-0 truncate text-ui-sm font-medium">{block.title ?? 'Plan'}</h3>
+        <h3 className="min-w-0 truncate text-ui-sm font-semibold">{block.title ?? 'Plan'}</h3>
         <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
           {`${completed}/${total}`}
         </span>
@@ -41,7 +41,7 @@ export function PlanBlockView({ block }: { block: PlanBlock }) {
             <span
               className={cn(
                 'min-w-0 flex-1 wrap-anywhere',
-                step.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground',
+                step.status === 'completed' ? 'text-muted-foreground' : 'text-foreground',
               )}
             >
               <span className="sr-only">

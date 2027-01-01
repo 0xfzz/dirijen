@@ -19,7 +19,6 @@ import {
   clampMobilePage,
   mobilePageCount,
   mobilePageForIndex,
-  mobileVisiblePaneLimit,
   resolveEffectiveTemplate,
   visibleMobileSlice,
 } from './panes.ts';
@@ -246,7 +245,6 @@ export function useThreadPaneState({
 
   const isGridView = normalizedCells.length > 1 || savedPaneName !== undefined;
   const effectiveTemplate = resolveEffectiveTemplate(normalizedCells.length, template, compact);
-  const mobilePerPage = mobileVisiblePaneLimit(effectiveTemplate);
   const maximizedSession =
     isGridView && maximizedSessionId
       ? paneSessions.find((candidate) => candidate.id === maximizedSessionId)
@@ -273,9 +271,9 @@ export function useThreadPaneState({
     if (!compact || nextId === undefined) return;
     const idx = normalizedCells.findIndex((c) => c.session?.id === nextId);
     if (idx !== -1) {
-      setMobilePage(mobilePageForIndex(idx, mobilePerPage));
+      setMobilePage(mobilePageForIndex(idx));
     }
-  }, [activeSession?.id, compact, mobilePerPage, normalizedCells]);
+  }, [activeSession?.id, compact, normalizedCells]);
 
   const handleSnapshotChange = useCallback(
     (snapshot: PaneThreadSnapshot) => {
@@ -317,8 +315,8 @@ export function useThreadPaneState({
     });
   }, []);
 
-  const mobilePages = mobilePageCount(normalizedCells.length, mobilePerPage);
-  const safeMobilePage = clampMobilePage(mobilePage, normalizedCells.length, mobilePerPage);
+  const mobilePages = mobilePageCount(normalizedCells.length);
+  const safeMobilePage = clampMobilePage(mobilePage, normalizedCells.length);
 
   useEffect(() => {
     if (!compact || !isGridView) return;
@@ -326,7 +324,7 @@ export function useThreadPaneState({
     lastSyncedMobilePageRef.current = safeMobilePage;
     if (previousPage === null || previousPage === safeMobilePage) return;
     if (keyboardCollapsed && activeSession !== undefined) return;
-    const pageSessions = visibleMobileSlice(normalizedCells, safeMobilePage, mobilePerPage)
+    const pageSessions = visibleMobileSlice(normalizedCells, safeMobilePage)
       .map((cell) => cell.session)
       .filter((candidate): candidate is Session => candidate !== null && candidate !== undefined);
     if (pageSessions.length === 0) return;
@@ -335,16 +333,7 @@ export function useThreadPaneState({
     }
     const first = pageSessions[0];
     if (first !== undefined) onFocusPane(first.id);
-  }, [
-    activeSession,
-    compact,
-    isGridView,
-    keyboardCollapsed,
-    mobilePerPage,
-    normalizedCells,
-    onFocusPane,
-    safeMobilePage,
-  ]);
+  }, [activeSession, compact, isGridView, keyboardCollapsed, normalizedCells, onFocusPane, safeMobilePage]);
 
   const canSwipeMobile =
     compact &&
@@ -414,7 +403,7 @@ export function useThreadPaneState({
       : keyboardFocusedPane && activeSession !== undefined
         ? [{ slotIndex: activeSlotIndex, session: activeSession }]
         : compact && isGridView
-          ? visibleMobileSlice(normalizedCells, safeMobilePage, mobilePerPage)
+          ? visibleMobileSlice(normalizedCells, safeMobilePage)
           : normalizedCells;
 
   const activeWaitingCount = activeSession
@@ -469,7 +458,6 @@ export function useThreadPaneState({
     normalizedCells,
     isGridView,
     effectiveTemplate,
-    mobilePerPage,
     maximizedSession,
     keyboardCollapsed,
     handleSnapshotChange,

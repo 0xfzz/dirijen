@@ -1,6 +1,6 @@
 import type { Message } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { Button, Checkbox, Label, Select, SelectItem } from '@dirijen/web-sdk/ui';
+import { Button, Checkbox, defineSurface, Label, Select, SelectItem } from '@dirijen/web-sdk/ui';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useAction } from './action.ts';
@@ -51,6 +51,8 @@ function turnsOf(messages: readonly Message[]): TurnOption[] {
   return [...found.values()].sort((a, b) => b.at - a.at);
 }
 
+export const RollbackControl = defineSurface('session.rollback', RollbackControlView);
+
 /**
  * Drop the conversation back to just BEFORE a turn (`capabilities.rollback`).
  *
@@ -61,7 +63,7 @@ function turnsOf(messages: readonly Message[]): TurnOption[] {
  * When the harness does not declare `rollback` the select and button are still
  * rendered, disabled, with that declaration as the reason.
  */
-export function RollbackControl({
+function RollbackControlView({
   client,
   session,
   adapter,

@@ -22,19 +22,20 @@ import {
   type WireClient,
 } from '@dirijen/web-sdk/client';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { useProvideScopedCapability } from '@dirijen/web-sdk/ui';
+import { useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
 import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { handOverRefusal, planDelegationSend } from '../delegation/delegation-send.ts';
+import { useSessionDropActions } from '../delegation/use-session-drop-actions.ts';
 import { hasBlockingCoordinationIssue } from '../lib/preflight.ts';
 import { useShellActions } from '../lib/shell-actions.ts';
-import { hasDraggedSessionType, readDraggedSession } from '../sidebar/session-drag.ts';
-import { sessionKnownTitle } from '../sidebar/session-title.ts';
+import { hasDraggedSessionType } from '../sidebar/session-drag.ts';
 import { useAdapterInfo } from '../thread/controls/adapter-info.ts';
 import { availability, steerAvailability } from '../thread/controls/capability.ts';
-import { buildSessionPromptReferenceFromSession } from './completion-logic.ts';
 import { createSlashCommandProvider } from './completion-providers.tsx';
 import { overlayMaxHeightForAnchor } from './composer-constants.ts';
 import { hasDraggedReferenceType, readDraggedReferenceId } from './composer-toolbar.tsx';
 import { useMentionPalette } from './mention-palette.tsx';
+import { withInlineMentionReferences } from './mentions/mention-references.ts';
 import type { PromptSurfaceHandle } from './prompt-editor.tsx';
 import type { SessionMentionDialogClient } from './session-mention-dialog.tsx';
 import { useAttachmentDrafts } from './use-attachment-drafts.ts';
@@ -86,6 +87,10 @@ export interface ComposerProps {
   adapter?: AdapterInfo | undefined;
   /** Optional host content (such as active split-pane selector) rendered inside the top tray lip. */
   topTray?: ReactNode | undefined;
+  /** Host content floated above the composer card, centred (the split target chip). */
+  above?: ReactNode | undefined;
+  /** True when the prompt goes to one of several split panes; names the target in the placeholder. */
+  multiTarget?: boolean | undefined;
   /** Opens Agent Catalog settings for preflight/palette repair links. */
   onOpenCatalog?: (() => void) | undefined;
   /**
@@ -120,6 +125,8 @@ export function useComposerController({
   busy,
   adapter: injectedAdapter,
   topTray,
+  above,
+  multiTarget = false,
   onOpenCatalog,
   onOptimisticSubmit,
 }: ComposerProps) {
@@ -154,6 +161,7 @@ export function useComposerController({
   const adapterRefusal = directAdapter.refusal;
   const steer = steerAvailability(adapter);
   const imagesAvail = availability(adapter, 'images');
+  const handOverRefused = handOverRefusal(adapter);
 
   const clearRefusalRef = useRef<() => void>(() => {});
   const clearError = useCallback(() => clearRefusalRef.current(), []);
@@ -253,6 +261,7 @@ export function useComposerController({
     ...(session !== undefined ? { session } : {}),
     disabled: slashMenu.open,
     pluginSources: pluginPaletteSources,
+    references,
     onApply: draftSync.focusWithCaret,
     onRegisterReference: registerPromptReference,
   });
@@ -303,6 +312,15 @@ export function useComposerController({
     session,
     references,
   );
+  const delegationPlan = useMemo(
+    () =>
+      planDelegationSend(
+        draftSync.text,
+        withInlineMentionReferences(draftSync.text, references),
+        handOverRefused,
+      ),
+    [draftSync.text, references, handOverRefused],
+  );
   const resetSlashMenu = slashMenu.reset;
   const resetCustomMenu = customMenu.reset;
   const { refusal, clearRefusal, sending, stopping, send, sendDirect, stop } = useComposerSubmit({
@@ -314,6 +332,7 @@ export function useComposerController({
     readyAttachments,
     uploadingAny,
     hasAttachmentErrors,
+    handOverRefused,
     onResetMenus: resetSlashMenu,
     onClearAfterSubmit: draftSync.clearAfterSubmit,
     onClearReferences: clearReferences,
@@ -459,40 +478,25 @@ export function useComposerController({
     slashMenu,
     mentionPalette,
     customMenu,
+    references,
     addPromptReference,
     updatePromptReference,
   });
 
-  const [sessionDragOver, setSessionDragOver] = useState(false);
-  const sessionDragDepthRef = useRef(0);
-
+  const toast = useToast();
+  const refuseDrop = useCallback((reason: string) => toast.push(reason, 'info'), [toast]);
+  const sessionDrop = useSessionDropActions({
+    sessionId,
+    loadSession: client.session,
+    insertReferenceAt,
+    onRefused: refuseDrop,
+    handOverRefused,
+  });
+  const { enter: enterSessionDrag, leave: leaveSessionDrag, drop: dropSession } = sessionDrop;
   const dropSessionPayloadAt = useCallback(
-    (event: DragEvent<HTMLElement>, explicitCaret?: number): boolean => {
-      const payload = readDraggedSession(event.dataTransfer);
-      if (payload === null && !hasDraggedSessionType(event.dataTransfer)) return false;
-      event.preventDefault();
-      sessionDragDepthRef.current = 0;
-      setSessionDragOver(false);
-      if (payload === null) return true;
-      if (payload.adapterId !== undefined) {
-        const reference = buildSessionPromptReferenceFromSession(
-          {
-            id: payload.sessionId,
-            adapterId: payload.adapterId,
-            ...(payload.title !== undefined ? { title: payload.title } : {}),
-          },
-          payload.title,
-        );
-        if (reference !== null) insertReferenceAt(reference, explicitCaret);
-        return true;
-      }
-      void client.session?.(payload.sessionId).then((fetched) => {
-        const reference = buildSessionPromptReferenceFromSession(fetched, sessionKnownTitle(fetched));
-        if (reference !== null) insertReferenceAt(reference, explicitCaret);
-      });
-      return true;
-    },
-    [client, insertReferenceAt],
+    (event: DragEvent<HTMLElement>, explicitCaret?: number): boolean =>
+      dropSession(event, undefined, explicitCaret),
+    [dropSession],
   );
 
   const handleShellDragEnter = useCallback(
@@ -503,13 +507,12 @@ export function useComposerController({
       }
       if (hasDraggedSessionType(event.dataTransfer)) {
         event.preventDefault();
-        sessionDragDepthRef.current += 1;
-        setSessionDragOver(true);
+        enterSessionDrag();
         return;
       }
       handleDragEnter(event);
     },
-    [handleDragEnter],
+    [enterSessionDrag, handleDragEnter],
   );
 
   const handleShellDragOver = useCallback(
@@ -537,13 +540,12 @@ export function useComposerController({
       }
       if (hasDraggedSessionType(event.dataTransfer)) {
         event.preventDefault();
-        sessionDragDepthRef.current = Math.max(0, sessionDragDepthRef.current - 1);
-        if (sessionDragDepthRef.current === 0) setSessionDragOver(false);
+        leaveSessionDrag();
         return;
       }
       handleDragLeave(event);
     },
-    [handleDragLeave],
+    [handleDragLeave, leaveSessionDrag],
   );
 
   const handleShellDrop = useCallback(
@@ -573,7 +575,12 @@ export function useComposerController({
   const hasText = draftSync.text.trim() !== '';
   const hasContent = hasText || readyAttachments.length > 0 || references.length > 0;
   const canSubmit =
-    sending === null && !uploadingAny && !hasAttachmentErrors && hasContent && !coordinationBlocked;
+    sending === null &&
+    !uploadingAny &&
+    !hasAttachmentErrors &&
+    hasContent &&
+    !coordinationBlocked &&
+    delegationPlan.kind !== 'blocked';
 
   const openCatalog =
     onOpenCatalog ??
@@ -583,12 +590,17 @@ export function useComposerController({
     ? steer.available
       ? 'Queue a follow-up or steer…'
       : 'Queue a follow-up…'
-    : 'Ask anything…';
+    : multiTarget
+      ? 'Message split…'
+      : touchOrCompact
+        ? 'Ask anything…'
+        : 'Ask a follow-up, @file, or /command…';
   return {
     sessionId,
     session,
     busy,
     topTray,
+    above,
     touchOrCompact,
     textareaRef,
     fileInputRef,
@@ -602,7 +614,7 @@ export function useComposerController({
     imagesAvail,
     drafts,
     dragOver,
-    sessionDragOver,
+    sessionDrop,
     stageFiles,
     removeDraft,
     handlePaste,
@@ -616,6 +628,9 @@ export function useComposerController({
     comboActiveDescendant,
     references,
     addPromptReference,
+    insertReferenceAt,
+    delegationPlan,
+    handOverRefused,
     updatePromptReference,
     removePromptReference,
     pruneMissingReferences,

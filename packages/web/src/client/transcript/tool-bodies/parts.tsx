@@ -9,9 +9,9 @@ import {
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { stringifySafe } from '@/lib/redaction.ts';
+import { stringifySafe } from '../../lib/redaction.ts';
 
-export { stringifySafe } from '@/lib/redaction.ts';
+export { stringifySafe } from '../../lib/redaction.ts';
 
 export function rawText(value: unknown): string {
   if (value === undefined) return '';
@@ -56,6 +56,8 @@ export interface ToolTextProps {
   readonly autoFollowTail?: boolean | undefined;
   readonly streaming?: boolean | undefined;
   readonly className?: string | undefined;
+  /** The caller draws the box and the copy button; only the text and "show more" remain. */
+  readonly bare?: boolean | undefined;
 }
 
 /**
@@ -70,6 +72,7 @@ export function ToolText({
   autoFollowTail = false,
   streaming = false,
   className,
+  bare = false,
 }: ToolTextProps) {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -93,19 +96,21 @@ export function ToolText({
 
   if (normalized === '') return null;
   return (
-    <div className={cn('min-w-0 space-y-1.5', className)}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="type-overline text-muted-foreground">{label}</span>
-        <div className="flex items-center gap-1">
-          {streaming ? (
-            <span className="inline-flex items-center gap-1 text-ui-xs text-info">
-              <StatusDot tone="info" pulse size="xs" />
-              streaming
-            </span>
-          ) : null}
-          <CopyButton text={normalized} label={label} />
+    <div className={cn('min-w-0', !bare && 'space-y-1.5', className)}>
+      {bare ? null : (
+        <div className="flex items-center justify-between gap-2">
+          <span className="type-overline text-muted-foreground">{label}</span>
+          <div className="flex items-center gap-1">
+            {streaming ? (
+              <span className="inline-flex items-center gap-1 text-ui-xs text-info">
+                <StatusDot tone="info" pulse size="xs" />
+                streaming
+              </span>
+            ) : null}
+            <CopyButton text={normalized} label={label} />
+          </div>
         </div>
-      </div>
+      )}
       <pre
         ref={preRef}
         data-no-swipe="true"
@@ -115,7 +120,8 @@ export function ToolText({
           stickRef.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 24;
         }}
         className={cn(
-          'overflow-auto overscroll-x-contain rounded-md border border-border bg-code p-2.5 type-code whitespace-pre-wrap wrap-anywhere',
+          'overflow-auto overscroll-x-contain p-2.5 type-code whitespace-pre-wrap wrap-anywhere',
+          !bare && 'rounded-md border border-border bg-code',
           !expanded ? maxHeightClass : 'max-h-96',
         )}
       >

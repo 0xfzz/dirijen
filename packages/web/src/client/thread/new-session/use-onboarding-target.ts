@@ -232,7 +232,11 @@ export function useOnboardingTarget({
     : workspaceId === ''
       ? 'Please select a workspace.'
       : null;
-  const rawCwdError = validateRequiredText(cwd, 'Working folder');
+  // Copy follows FigCraft 16.2: the requirement says what a valid folder is, not only that one is missing.
+  const rawCwdError =
+    validateRequiredText(cwd, 'Working folder') === null
+      ? null
+      : 'Working folder is required. Choose an existing directory.';
   const workspaceError = shouldShowFieldError(workspaceTouched, attempted, rawWorkspaceError);
   const folderError = shouldShowFieldError(cwdTouched, attempted, rawCwdError);
 

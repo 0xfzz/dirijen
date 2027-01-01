@@ -7,10 +7,11 @@ import {
   DialogClose,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   Input,
   OptionListItem,
-  Overridable,
 } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '../../lib/roving-focus.ts';
 import { useAction, useStaged } from './action.ts';
@@ -27,18 +28,39 @@ export interface ModePickerBodyProps extends ControlProps<Pick<SessionApi, 'setM
    * height; dialogs keep the descriptions.
    */
   compact?: boolean | undefined;
+  /** False inside a sheet tab, which already names the section. */
+  heading?: boolean | undefined;
 }
+
+/** Under an unset choice, what the harness says it is using. */
+function currently(current: string | null, reported: string | null): string | undefined {
+  return current === null && reported !== null ? `Currently ${reported}` : undefined;
+}
+
+/** A tab keeps rows short: only the chosen mode explains itself. */
+function rowDetail(
+  mode: { readonly id: string; readonly detail?: string | null | undefined },
+  current: string | null,
+  compact: boolean,
+  heading: boolean,
+): string | undefined {
+  if (compact || (!heading && mode.id !== current)) return undefined;
+  return mode.detail ?? undefined;
+}
+
+export const ModePickerBody = defineSurface('session.modePicker', ModePickerBodyView);
 
 /**
  * The approval-mode selector body, shared by the session-details (gear)
  * panel and the `+` menu's mode dialog.
  */
-export function ModePickerBody({
+function ModePickerBodyView({
   client,
   session,
   adapter,
   onApplied,
   compact = false,
+  heading = true,
 }: ModePickerBodyProps) {
   const { upsertSession } = useSessionSync();
   const gate = availability(adapter, 'modes');
@@ -73,21 +95,25 @@ export function ModePickerBody({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-ui-xs font-medium text-foreground">Approval mode</span>
-        {compact && hasChoices ? (
-          <span className="min-w-0 truncate text-ui-xs text-muted-foreground">{currentLabel}</span>
-        ) : null}
-      </div>
+      {heading ? (
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-ui-xs font-medium text-foreground">Approval mode</span>
+          {compact && hasChoices ? (
+            <span className="min-w-0 truncate text-ui-xs text-muted-foreground">{currentLabel}</span>
+          ) : null}
+        </div>
+      ) : null}
 
-      {reported !== null && reported !== current ? (
-        <div className="text-ui-xs text-muted-foreground">
+      {reported !== null && reported !== current && (heading || current !== null) ? (
+        <div className={cn('text-ui-xs text-muted-foreground', !heading && 'px-2.5')}>
           Harness reports active: <span className="type-identifier text-foreground">{reported}</span>
         </div>
       ) : null}
 
       {blocked ? (
-        <DisabledReason reason={gate.reason} />
+        <div className={heading ? undefined : 'px-2.5'}>
+          <DisabledReason reason={gate.reason} />
+        </div>
       ) : hasChoices && compact ? (
         // Dense-panel form: every choice as a chip in one wrapping row (plus
         // the selected mode's own description as the caption below), instead
@@ -116,7 +142,7 @@ export function ModePickerBody({
           aria-label="Approval mode"
           data-roving-list
           onKeyDown={handleRovingListKeyDown}
-          className="flex max-h-56 flex-col gap-0.5 overflow-y-auto"
+          className={cn('flex flex-col gap-0.5', heading && 'max-h-56 overflow-y-auto')}
         >
           <OptionListItem
             data-roving-item
@@ -124,6 +150,7 @@ export function ModePickerBody({
             tabIndex={defaultTabStop ? 0 : -1}
             onFocus={handleRovingItemFocus}
             label="Harness default"
+            description={heading ? undefined : currently(current, reported)}
             selected={current === null}
             disabled={busy}
             onClick={() => apply(null)}
@@ -136,7 +163,7 @@ export function ModePickerBody({
               tabIndex={current === mode.id ? 0 : -1}
               onFocus={handleRovingItemFocus}
               label={mode.name ?? mode.id}
-              description={compact ? undefined : mode.detail}
+              description={rowDetail(mode, current, compact, heading)}
               selected={current === mode.id}
               disabled={busy}
               onClick={() => apply(mode.id)}
@@ -182,10 +209,12 @@ export function ModePickerBody({
   );
 }
 
+export const ModeDialog = defineSurface('dialog.mode', ModeDialogView);
+
 /**
  * Modal/sheet wrapper around `ModePickerBody` used from the compact mobile `+` menu.
  */
-export function ModeDialog({
+function ModeDialogView({
   open,
   onOpenChange,
   client,
@@ -196,25 +225,19 @@ export function ModeDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Overridable
-      id="dialog.mode"
-      props={{ open, onOpenChange, client, session, adapter }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Approval mode">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Approval mode</DialogTitle>
-            <DialogClose label="Close approval mode" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogBody>
-            <ModePickerBody
-              client={client}
-              session={session}
-              adapter={adapter}
-              onApplied={() => onOpenChange(false)}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Approval mode">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Approval mode</DialogTitle>
+        <DialogClose label="Close approval mode" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogBody>
+        <ModePickerBody
+          client={client}
+          session={session}
+          adapter={adapter}
+          onApplied={() => onOpenChange(false)}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

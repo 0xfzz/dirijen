@@ -1,4 +1,5 @@
-import { type AdapterInfo, APP_NAME } from '@dirijen/web-sdk';
+import type { AdapterInfo } from '@dirijen/web-sdk';
+import { shortHarnessName } from '../../lib/adapter-meta-registry.ts';
 
 /**
  * Capability gating, as data.
@@ -73,12 +74,13 @@ export function availability(adapter: AdapterInfo | undefined, flag: GatedFlag):
 
   const declaration = DECLARATIONS[flag];
   const declared = adapter.capabilities[flag];
+  const name = shortHarnessName(adapter.name);
 
   if (declaration.gate === 'refuses-when-false') {
     if (declared === false) {
       return {
         available: false,
-        reason: `${adapter.name} declares capabilities.${flag} = false, so it cannot ${declaration.feature}.`,
+        reason: `${name} cannot ${declaration.feature}.`,
       };
     }
     return { available: true, reason: null };
@@ -87,7 +89,7 @@ export function availability(adapter: AdapterInfo | undefined, flag: GatedFlag):
   if (declared === true) return { available: true, reason: null };
   return {
     available: false,
-    reason: `${adapter.name} does not declare capabilities.${flag}, so ${APP_NAME} will not ask it to ${declaration.feature}.`,
+    reason: `${name} does not support asking it to ${declaration.feature}.`,
   };
 }
 
@@ -103,9 +105,10 @@ export function availability(adapter: AdapterInfo | undefined, flag: GatedFlag):
 export function steerAvailability(adapter: AdapterInfo | undefined): Availability {
   if (adapter === undefined) return WAITING;
   if (adapter.session.longLived) return { available: true, reason: null };
+  const name = shortHarnessName(adapter.name);
   return {
     available: false,
-    reason: `${adapter.name} runs one process per turn (session.longLived is false), so there is no running turn to steer into — Queue instead.`,
+    reason: `${name} runs one turn at a time, so there is no running turn to steer into — use Queue instead.`,
   };
 }
 

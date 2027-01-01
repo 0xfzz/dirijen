@@ -144,11 +144,15 @@ function sanitizeAgentName(raw: string): string {
   return cleaned || 'agent';
 }
 
+/**
+ * A delegate chip: sending it hands the task to that chat. It offers this chat's
+ * context by default; `cwd` lets the composer warn about a different folder.
+ */
 export function buildSessionAttachReference(
-  session: Session | Pick<Session, 'id' | 'adapterId' | 'title'>,
+  session: Pick<Session, 'id' | 'adapterId' | 'title'> & { readonly cwd?: string | undefined },
 ): PromptReference | null {
   const title = session.title?.trim() || session.id;
-  return buildAgentSessionTargetReference({
+  const reference = buildAgentSessionTargetReference({
     kind: 'agent-session',
     label: title,
     name: title,
@@ -156,6 +160,8 @@ export function buildSessionAttachReference(
     adapterId: session.adapterId,
     agentOptions: { role: 'peer', name: sanitizeAgentName(title) },
   });
+  if (reference === null) return null;
+  return { ...reference, data: { includeContext: true, ...(session.cwd ? { cwd: session.cwd } : {}) } };
 }
 
 function buildRecallReferenceFromSession(session: Session): PromptReference | null {

@@ -1,6 +1,7 @@
 import type { AdapterInfo } from '@dirijen/web-sdk';
 import {
   Button,
+  defineSurface,
   Input,
   Kbd,
   Label,
@@ -26,13 +27,17 @@ export interface ModePillProps {
   readonly onFreeModeChange: (next: string) => void;
   /** Optional DOM id prefix when multiple pills coexist (e.g. gallery previews). */
   readonly idPrefix?: string | undefined;
+  /** Drop the chip's own outline when a surrounding surface already frames it. */
+  readonly bare?: boolean | undefined;
 }
+
+export const ModePill = defineSurface('onboarding.mode', ModePillView);
 
 /**
  * Rounded pill below the onboarding composer for selecting permission/autonomy mode,
  * paired with the Shift+Tab keyboard shortcut when modes are listed.
  */
-export function ModePill({
+function ModePillView({
   open,
   onOpenChange,
   usesFreeMode,
@@ -42,6 +47,7 @@ export function ModePill({
   onModeChange,
   onFreeModeChange,
   idPrefix = 'new-session',
+  bare = false,
 }: ModePillProps) {
   const activeMode = usesFreeMode ? freeMode.trim() : mode;
   const activeOption = modes.find((choice) => choice.id === activeMode);
@@ -54,19 +60,18 @@ export function ModePill({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         id={`${idPrefix}-mode-pill`}
-        variant="ghost"
+        variant={bare ? 'ghost' : 'outline'}
         size="xs"
-        shape="pill"
         aria-label={`Approval mode: ${label}`}
         title={modes.length > 0 ? `Approval mode: ${label} (Shift+Tab to cycle)` : `Approval mode: ${label}`}
         className={cn(
-          'hidden h-7 max-w-36 gap-1 px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:inline-flex',
-          activeMode !== '' ? 'text-foreground' : '',
+          'hidden h-7.5 max-w-52 shrink-0 gap-1 rounded-lg px-2 text-ui-xs font-normal text-foreground touch-or-compact:h-9 coarse:h-11 hover:text-foreground @[480px]/thread:inline-flex',
         )}
       >
-        <ShieldCheck size={13} className="shrink-0" aria-hidden="true" />
-        <span className="max-w-28 truncate text-foreground">{label}</span>
-        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
+        <ShieldCheck size={13} className="shrink-0 opacity-80" aria-hidden="true" />
+        {/* The shield names the setting; only the bare default needs the word. */}
+        <span className="truncate">{label === 'Harness default' ? 'Default approval' : label}</span>
+        <CaretDown size={10} className="shrink-0 opacity-65" aria-hidden="true" />
       </PopoverTrigger>
 
       <PopoverContent side="top" align="start" className="w-76 popover-max-w space-y-2 p-3">

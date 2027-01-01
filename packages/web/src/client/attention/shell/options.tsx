@@ -1,5 +1,6 @@
 import { Button } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
+import type { ReactNode } from 'react';
 import type { AttentionGates } from '../capabilities.ts';
 import { alwaysAllowLabel, canOffer, persistenceExplanation } from '../capabilities.ts';
 import type { AttentionOption } from '../contract.ts';
@@ -41,7 +42,15 @@ export function OptionList({
   answer,
   busy,
   showPersistenceCaption = true,
-}: KindCardProps & { showPersistenceCaption?: boolean }) {
+  actions,
+  trailing,
+}: KindCardProps & {
+  showPersistenceCaption?: boolean;
+  /** Extra buttons that share the option row, after the options. */
+  actions?: ReactNode;
+  /** Escape-hatch buttons that share the option row, pushed to the right. */
+  trailing?: ReactNode;
+}) {
   const options = request.options ?? [];
   const offered = options.filter((option) => optionOffered(option, gates));
   const remembered = offered.some(
@@ -50,7 +59,7 @@ export function OptionList({
   const firstPrimaryIndex = offered.findIndex((option) => !isReject(option));
   const rich = offered.length > 4 || offered.some((option) => option.detail !== undefined);
 
-  if (options.length === 0) return null;
+  if (options.length === 0 && actions === undefined && trailing === undefined) return null;
 
   const persistenceCaption = !showPersistenceCaption ? null : remembered ? (
     <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
@@ -77,15 +86,21 @@ export function OptionList({
                 type="button"
                 variant={variant}
                 size="sm"
+                responsiveTouch
                 disabled={busy}
+                loading={busy && index === firstPrimaryIndex}
                 data-severity={option.severity ?? 'normal'}
-                className="h-auto max-w-full whitespace-normal text-left touch-or-compact:min-h-10"
+                className="max-w-full whitespace-normal text-left"
                 onClick={() => answer({ kind: 'option', optionId: option.id })}
               >
                 <span className="font-medium">{optionControlLabel(option, gates)}</span>
               </Button>
             );
           })}
+          {actions}
+          {trailing === undefined ? null : (
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">{trailing}</div>
+          )}
         </div>
         {persistenceCaption}
       </div>
@@ -108,7 +123,8 @@ export function OptionList({
               disabled={busy}
               data-severity={option.severity ?? 'normal'}
               className={cn(
-                'h-auto w-full flex-col items-start justify-start gap-0.5 px-3 py-2 text-left whitespace-normal touch-or-compact:min-h-10',
+                // Multi-line options keep their content height; responsiveTouch would pin them to 44px.
+                'h-auto w-full flex-col items-start justify-start gap-0.5 px-3 py-2 text-left whitespace-normal touch-or-compact:min-h-11',
                 destructive ? '' : 'border-control-border bg-control hover:border-control-border-hover',
               )}
               onClick={() => answer({ kind: 'option', optionId: option.id })}
@@ -129,6 +145,14 @@ export function OptionList({
           );
         })}
       </div>
+      {actions === undefined && trailing === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {actions}
+          {trailing === undefined ? null : (
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">{trailing}</div>
+          )}
+        </div>
+      )}
       {persistenceCaption}
     </div>
   );

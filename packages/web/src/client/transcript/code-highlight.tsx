@@ -52,18 +52,21 @@ export function DiffStats({ added, removed }: { added: number; removed: number }
 }
 
 /** Highlighted unified/edit diff rows with +/- backgrounds, line numbers, and token colors. */
+const DIFF_FILE_HEADER = /^(--- |\+\+\+ |diff --git |index [0-9a-f])/;
+
 export function DiffLinesView({
   lines,
   language,
   maxHeightClass = 'max-h-80',
-  attached = false,
 }: {
   lines: readonly DiffLine[];
   language: string;
   maxHeightClass?: string | undefined;
-  attached?: boolean | undefined;
 }) {
-  const allRows = lines.map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
+  // `---`/`+++` and git's file lines only repeat the name shown above the diff.
+  const allRows = lines
+    .filter((line) => line.kind !== 'meta' || !DIFF_FILE_HEADER.test(line.text))
+    .map((line, seq) => ({ ...line, rowKey: `${line.kind}-${seq + 1}` }));
   const hasLineNumbers = allRows.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
   const rows = allRows.slice(0, MAX_RENDERED_CODE_LINES);
   const hiddenLines = Math.max(0, allRows.length - rows.length);
@@ -74,7 +77,7 @@ export function DiffLinesView({
       className={cn(
         'overflow-auto overscroll-x-contain bg-code',
         'type-code',
-        attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
+        'rounded-md border border-border',
         maxHeightClass,
       )}
     >
@@ -149,12 +152,10 @@ export function CodeWriteView({
   content,
   language,
   maxHeightClass = 'max-h-80',
-  attached = false,
 }: {
   content: string;
   language: string;
   maxHeightClass?: string | undefined;
-  attached?: boolean | undefined;
 }) {
   const lines = splitTextLines(content);
   const hiddenLines = Math.max(0, lines.length - MAX_RENDERED_CODE_LINES);
@@ -168,7 +169,7 @@ export function CodeWriteView({
       className={cn(
         'overflow-auto overscroll-x-contain bg-code',
         'type-code',
-        attached ? 'rounded-b-md border border-t-0 border-border' : 'rounded-md border border-border',
+        'rounded-md border border-border',
         maxHeightClass,
       )}
     >
@@ -213,7 +214,7 @@ export function FileChangeSurface({
       : '');
 
   return (
-    <div className="space-y-1.5" data-file-change={entry.mode}>
+    <figure aria-label={`Changes to ${entry.path}`} className="space-y-1.5" data-file-change={entry.mode}>
       {showHeader ? (
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -231,26 +232,23 @@ export function FileChangeSurface({
         </div>
       ) : null}
 
-      <div>
-        {!showHeader ? (
-          <div className="flex items-center justify-between gap-2 rounded-t-md border border-b-0 border-border bg-muted/25 px-2.5 py-1">
-            <span className="min-w-0 flex-1 truncate type-identifier text-foreground" title={entry.path}>
-              {entry.path}
-            </span>
-            {copyPayload === '' ? null : (
-              <CopyButton
-                text={copyPayload}
-                label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
-              />
-            )}
+      <div className="relative">
+        {showHeader || copyPayload === '' ? null : (
+          // One file: the card already names it, so only the copy button floats over the code.
+          <div className="absolute top-1 right-1 z-10 rounded-md bg-code">
+            <CopyButton
+              text={copyPayload}
+              label={entry.mode === 'write' ? 'Copy file content' : 'Copy diff'}
+              iconOnly
+            />
           </div>
-        ) : null}
+        )}
         {entry.mode === 'write' && entry.content !== undefined ? (
-          <CodeWriteView content={entry.content} language={entry.language} attached={!showHeader} />
+          <CodeWriteView content={entry.content} language={entry.language} />
         ) : entry.diffLines && entry.diffLines.length > 0 ? (
-          <DiffLinesView lines={entry.diffLines} language={entry.language} attached={!showHeader} />
+          <DiffLinesView lines={entry.diffLines} language={entry.language} />
         ) : null}
       </div>
-    </div>
+    </figure>
   );
 }

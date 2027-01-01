@@ -47,7 +47,8 @@ export function useComposerPreflight(
   const [preflightPlugins, setPreflightPlugins] = useState<readonly PluginAgentToolPluginDto[] | undefined>(
     undefined,
   );
-  const targetCount = targetReferences.length;
+  // Spawns need this chat's run and the catalog; handing a task to an existing chat needs neither.
+  const targetCount = targetReferences.filter((ref) => ref.kind === 'agent-profile').length;
   const recipeCount = recipeReferences.length;
   const pluginCount = pluginReferences.length;
   const needsCatalog = targetCount > 0;
@@ -119,7 +120,7 @@ export function useComposerPreflight(
   const { gitContext } = useSessionGitContext(session);
   const preflightIssues = useMemo(() => {
     const coordinationIssues =
-      targetCount > 0
+      targetReferences.length > 0
         ? preflightCoordinationTargets(targetReferences, {
             ...(session !== undefined ? { activeSessionId: session.id } : {}),
             ...(gitContext !== undefined ? { isGitRepo: gitContext.isGitRepo } : {}),
@@ -153,7 +154,6 @@ export function useComposerPreflight(
     preflightRun,
     recipeReferences,
     session,
-    targetCount,
     targetReferences,
   ]);
   const coordinationBlocked = hasBlockingCoordinationIssue(preflightIssues);

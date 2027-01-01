@@ -150,13 +150,20 @@ export function ShellStructuredBody(props: StructuredBodyProps) {
   );
 }
 
+function confirmsChange(text: string, changes: StructuredBodyProps['changes']): boolean {
+  const line = text.trim();
+  if (line.includes('\n') || line.length > 200) return false;
+  return changes.some((change) => line.includes(change.path.slice(change.path.lastIndexOf('/') + 1)));
+}
+
 /** Edit/write/delete/move body: shared file-change surface plus any extra content. */
 export function FileChangeStructuredBody(props: StructuredBodyProps) {
-  const remainingText = props.texts.filter((text) => text !== '');
+  // A one-line "edited <file>" says nothing the diff above doesn't.
+  const remainingText = props.texts.filter((text) => text !== '' && !confirmsChange(text, props.changes));
   const effectiveInput = props.activityInput ?? props.input;
   return (
     <div className="min-w-0 space-y-2.5" data-block="tool-body-edit">
-      <FileChangeBody changes={props.changes} />
+      <FileChangeBody changes={props.changes} namedByCard />
       {props.changes.length === 0 ? (
         <MissingSubjectInput subject={props.subject} input={effectiveInput} />
       ) : null}

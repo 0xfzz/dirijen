@@ -14,6 +14,12 @@ interface AttentionClockValue {
 
 const AttentionClockContext = createContext<AttentionClockValue | null>(null);
 
+/**
+ * True while the frame's countdown badge is on screen. Footer and note text
+ * then stays silent about the deadline, so a card never states it twice.
+ */
+export const AttentionCountdownBadgeContext = createContext(false);
+
 export interface AttentionClockProviderProps {
   readonly expiresAt?: number | undefined;
   readonly now?: number | undefined;

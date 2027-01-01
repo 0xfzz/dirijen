@@ -1,12 +1,13 @@
 import { moveReferenceToken, type PromptReference, segmentPromptText } from '@dirijen/web-sdk';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   type ClipboardEvent,
   type CSSProperties,
   type DragEvent,
-  forwardRef,
   type KeyboardEvent,
+  type Ref,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
@@ -18,11 +19,14 @@ import { createPortal } from 'react-dom';
 import { hasDraggedSessionType } from '../sidebar/session-drag.ts';
 import { hasDraggedReferenceType, readDraggedReferenceId } from './drag-mime.ts';
 import {
+  carryCaret,
   charOffsetFromDomPoint,
   domChildrenMatchSegments,
   domPointForCharOffset,
+  keepChipsApart,
   serializeEditorDom,
   setDomSelectionRange,
+  spliceBesideChips,
 } from './editor/editor-dom.ts';
 import { InlineMentionChip } from './editor/inline-mention-chip.tsx';
 
@@ -49,6 +53,7 @@ interface DropIndicator {
 }
 
 interface PromptEditorProps {
+  readonly ref?: Ref<PromptSurfaceHandle> | undefined;
   readonly text: string;
   readonly references: readonly PromptReference[];
   readonly cwd?: string | undefined;
@@ -56,6 +61,8 @@ interface PromptEditorProps {
   readonly ariaLabel?: string;
   readonly enterKeyHint?: string;
   readonly className?: string;
+  /** `pill` is the empty-draft single row (13px placeholder, centred); `expanded` is the stacked editor. */
+  readonly layout?: 'expanded' | 'pill' | undefined;
   readonly onTextAndReferencesChange: (
     nextText: string,
     nextCaret: number,
@@ -76,30 +83,31 @@ interface PromptEditorProps {
   readonly comboboxActiveDescendant?: string | undefined;
 }
 
-export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(function PromptEditor(
-  {
-    text,
-    references,
-    cwd,
-    placeholder,
-    ariaLabel = 'Prompt',
-    enterKeyHint,
-    className,
-    onTextAndReferencesChange,
-    onCursorChange,
-    onMoveReference,
-    onRemoveReference,
-    onRemoveFromText,
-    onUpdateReference,
-    onDropSession,
-    onPaste,
-    onKeyDown,
-    comboboxExpanded = false,
-    comboboxControls,
-    comboboxActiveDescendant,
-  },
-  forwardedRef,
-) {
+export const PromptEditor = defineSurface('composer.editor', PromptEditorView);
+
+function PromptEditorView({
+  ref: forwardedRef,
+  text,
+  references,
+  cwd,
+  placeholder,
+  ariaLabel = 'Prompt',
+  enterKeyHint,
+  className,
+  layout = 'expanded',
+  onTextAndReferencesChange,
+  onCursorChange,
+  onMoveReference,
+  onRemoveReference,
+  onRemoveFromText,
+  onUpdateReference,
+  onDropSession,
+  onPaste,
+  onKeyDown,
+  comboboxExpanded = false,
+  comboboxControls,
+  comboboxActiveDescendant,
+}: PromptEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const hostMapRef = useRef<Map<string, HTMLSpanElement>>(new Map());
@@ -233,8 +241,13 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       return;
     }
 
-    const activeSelection =
-      pendingSelectionRef.current ?? (doc.activeElement === root ? readSelectionRange() : null);
+    // An edit made outside the editor (removing a chip) moves what follows the caret.
+    let activeSelection = pendingSelectionRef.current;
+    if (activeSelection === null && doc.activeElement === root) {
+      const shown = serializeEditorDom(root).text;
+      const { start, end } = readSelectionRange();
+      activeSelection = { start: carryCaret(shown, text, start), end: carryCaret(shown, text, end) };
+    }
     pendingSelectionRef.current = null;
 
     const nextPortals: PortalChipEntry[] = [];
@@ -298,6 +311,7 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
     pendingSelectionRef.current = null;
     const root = editorRef.current;
     if (!root) return;
+    keepChipsApart(root);
     const { text: nextText, presentIds } = serializeEditorDom(root);
     const { start } = readSelectionRange();
     onTextAndReferencesChange(nextText, start, presentIds);
@@ -309,11 +323,22 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
   };
 
   const insertPlainTextAtSelection = (chunk: string): void => {
+    const next = spliceBesideChips(text, segments, readSelectionRange(), chunk);
+    pendingSelectionRef.current = { start: next.caret, end: next.caret };
+    onTextAndReferencesChange(next.text, next.caret);
+  };
+
+  /**
+   * A chip's DOM shows a label, not its token, so the browser's own copy would drop
+   * the mention. A cut keeps the reference, so pasting it back restores the chip.
+   */
+  const copyWithChips = (event: ClipboardEvent<HTMLDivElement>): boolean => {
     const { start, end } = readSelectionRange();
-    const nextText = `${text.slice(0, start)}${chunk}${text.slice(end)}`;
-    const nextCaret = start + chunk.length;
-    pendingSelectionRef.current = { start: nextCaret, end: nextCaret };
-    onTextAndReferencesChange(nextText, nextCaret);
+    const holdsChip = segments.some((seg) => seg.kind === 'reference' && seg.start < end && seg.end > start);
+    if (!holdsChip) return false;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text.slice(start, end));
+    return true;
   };
 
   const handlePasteEvent = (event: ClipboardEvent<HTMLDivElement>): void => {
@@ -336,24 +361,12 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       !event.altKey
     ) {
       const { start, end } = readSelectionRange();
-      if (start === end) {
-        if (event.key === 'Backspace') {
-          const hit = segments.find((seg) => seg.kind === 'reference' && seg.end === start);
-          if (hit?.kind === 'reference') {
-            event.preventDefault();
-            pendingSelectionRef.current = { start: hit.start, end: hit.start };
-            onRemoveReference(hit.reference.id);
-            return;
-          }
-        } else {
-          const hit = segments.find((seg) => seg.kind === 'reference' && seg.start === start);
-          if (hit?.kind === 'reference') {
-            event.preventDefault();
-            pendingSelectionRef.current = { start: hit.start, end: hit.start };
-            onRemoveReference(hit.reference.id);
-            return;
-          }
-        }
+      const edge = event.key === 'Backspace' ? 'end' : 'start';
+      const hit = segments.find((seg) => seg.kind === 'reference' && seg[edge] === start);
+      if (start === end && hit?.kind === 'reference') {
+        event.preventDefault();
+        onRemoveReference(hit.reference.id);
+        return;
       }
     }
 
@@ -432,12 +445,15 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) focusEditorAtEnd(event);
       }}
-      className="relative cursor-text px-3.5 pt-2.5 pb-1 @[520px]/thread:px-4 @[520px]/thread:pt-3"
+      className={layout === 'pill' ? 'relative min-w-0 flex-1 cursor-text' : 'relative cursor-text px-3 pt-3'}
     >
       {text === '' ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-2.5 left-3.5 select-none text-muted-foreground text-ui-md touch-or-compact:text-ui-xl @[520px]/thread:top-3 @[520px]/thread:left-4"
+          className={cn(
+            'pointer-events-none absolute select-none text-muted-foreground touch-or-compact:text-ui-xl',
+            layout === 'pill' ? 'inset-y-0 left-0 flex items-center text-ui-sm' : 'top-2.5 left-3 text-ui-md',
+          )}
         >
           {placeholder}
         </span>
@@ -473,12 +489,19 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
         onClick={updateCursorFromDom}
         onKeyUp={updateCursorFromDom}
         onPaste={handlePasteEvent}
+        onCopy={copyWithChips}
+        onCut={(event) => {
+          if (copyWithChips(event)) insertPlainTextAtSelection('');
+        }}
         onKeyDown={handleKeyDownEvent}
         onDragOver={handleDragOver}
         onDragLeave={() => setDropIndicator(null)}
         onDrop={handleDrop}
         className={cn(
-          'max-h-48 min-h-6 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none text-ui-md touch-or-compact:text-ui-xl coarse:min-h-11 short-landscape:max-h-24 @[520px]/thread:min-h-8',
+          'max-h-48 w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none touch-or-compact:text-ui-xl short-landscape:max-h-24 [@media(max-height:500px)]:max-h-24',
+          layout === 'pill' ? 'h-4 overflow-hidden text-ui-sm' : 'text-ui-lg',
+          // Empty editor keeps the 20px placeholder row; typed text gets a 36px box with the 22.5px line near its centre.
+          layout !== 'pill' && (text === '' ? 'h-5 overflow-hidden' : 'min-h-9 py-1.5'),
           className,
         )}
       />
@@ -504,4 +527,4 @@ export const PromptEditor = forwardRef<PromptSurfaceHandle, PromptEditorProps>(f
       )}
     </div>
   );
-});
+}

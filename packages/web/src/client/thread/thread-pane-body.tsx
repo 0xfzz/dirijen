@@ -1,17 +1,19 @@
 import { describeError } from '@dirijen/web-sdk/client';
-import { Alert, AlertDescription, Button, ScopeProvider } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button, defineSurface, ScopeProvider } from '@dirijen/web-sdk/ui';
 import type { ComponentType, ReactNode } from 'react';
 import { Composer } from '../composer/composer.tsx';
+import { ComposerTargetStrip } from '../composer/crown/composer-target-strip.tsx';
 import { appendOptimisticUserMessage } from '../hooks/use-thread.ts';
 import { sessionIsBusy } from '../sidebar/session-title.ts';
 import type { PaneLayoutRendererProps } from './pane-grid.tsx';
 import { EmptyPaneSlot, FilledDropCell, type GridSlotEntry } from './pane-slot-cell.tsx';
 import { SessionPane } from './session-pane.tsx';
 import { countPendingForSession, type ThreadPaneModel } from './use-thread-pane-state.ts';
-import { ComposerTargetStrip } from './workspace-pane-bar.tsx';
+
+export const ThreadPaneBody = defineSurface('thread.body', ThreadPaneBodyView);
 
 /** Grid, swipe container, and the shared composer tray for an active thread pane. */
-export function ThreadPaneBody({
+function ThreadPaneBodyView({
   model,
   LayoutRenderer,
 }: {
@@ -125,8 +127,8 @@ export function ThreadPaneBody({
             : keyboardFocusedPane
               ? 'mobile-keyboard'
               : compact && isGridView
-                ? effectiveTemplate === 'rows-2'
-                  ? 'rows-2'
+                ? visibleCells.length > 1
+                  ? 'mobile-2'
                   : 'mobile-1'
                 : effectiveTemplate
         }
@@ -150,6 +152,7 @@ export function ThreadPaneBody({
             cells={visibleCells}
             template={effectiveTemplate}
             compact={compact}
+            occupied={normalizedCells.some((cell) => cell.session !== null)}
             sizes={sizes}
             resetNonce={resetNonce}
             onLayoutUserChange={handleLayoutUserChange}
@@ -232,8 +235,9 @@ export function ThreadPaneBody({
                 );
                 return optimistic === null ? null : () => optimistic.discard();
               }}
-              topTray={
-                paneSummaries.length > 1 && (!compact || keyboardFocusedPane) ? (
+              multiTarget={paneSummaries.length > 1}
+              above={
+                paneSummaries.length > 1 ? (
                   <ComposerTargetStrip
                     panes={paneSummaries}
                     activeId={activeSession.id}

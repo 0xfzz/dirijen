@@ -8,7 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Overridable,
+  defineSurface,
   useToast,
 } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
@@ -65,7 +65,9 @@ export function useSessionExport(client: ExportClient, sessionId: string | undef
   return { pending, format, text, open, setOpen, refusal, load, copy };
 }
 
-export function ExportDialog({
+export const ExportDialog = defineSurface('dialog.export', ExportDialogView);
+
+function ExportDialogView({
   session,
   format,
   text,
@@ -81,42 +83,38 @@ export function ExportDialog({
   onCopy: () => void;
 }) {
   return (
-    <Overridable
-      id="dialog.export"
-      props={{ session, format, text, open, onOpenChange, onCopy }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} size="wide" aria-label="Session export">
-          <DialogHeader>
-            <DialogTitle>{session.title ?? session.id}</DialogTitle>
-            <DialogClose label="Close export" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogBody>
-            <p className="pb-2 text-ui-xs text-muted-foreground">
-              Exported as {format} · {text.length} characters
-            </p>
-            <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 type-code-prose whitespace-pre-wrap break-words">
-              {text}
-            </pre>
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-              Close
-            </Button>
-            <Button type="button" onClick={onCopy} className="gap-1.5">
-              <Copy size={14} aria-hidden="true" />
-              <span>Copy</span>
-            </Button>
-          </DialogFooter>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} size="wide" aria-label="Session export">
+      <DialogHeader>
+        <DialogTitle>{session.title ?? session.id}</DialogTitle>
+        <DialogClose label="Close export" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogBody>
+        <p className="pb-2 text-ui-xs text-muted-foreground">
+          Exported as {format} · {text.length} characters
+        </p>
+        <pre className="max-h-[50vh] overflow-auto rounded-md border border-border bg-muted/40 p-3 type-code-prose whitespace-pre-wrap break-words">
+          {text}
+        </pre>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+          Close
+        </Button>
+        <Button type="button" onClick={onCopy} className="gap-1.5">
+          <Copy size={14} aria-hidden="true" />
+          <span>Copy</span>
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
+
+export const ExportControl = defineSurface('session.export', ExportControlView);
 
 /**
  * The transcript as a file the user can keep.
  */
-export function ExportControl({ client, session }: ControlProps<ExportClient>) {
+function ExportControlView({ client, session }: ControlProps<ExportClient>) {
   const exp = useSessionExport(client, session.id);
 
   return (

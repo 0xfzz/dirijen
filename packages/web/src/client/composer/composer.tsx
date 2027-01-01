@@ -1,9 +1,11 @@
-import { Overridable, Slot } from '@dirijen/web-sdk/ui';
-import { LiveCrewLifecycle } from '../coordination/lifecycle/live-crew-lifecycle.tsx';
+import type { SurfaceProps } from '@dirijen/web-sdk';
+import { defineSurface, Slot } from '@dirijen/web-sdk/ui';
+import type { ComponentProps } from 'react';
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
 import { ComposerPromptSurface } from './composer-prompt-surface.tsx';
 import { ComposerShell } from './composer-shell.tsx';
+import { ComposerSuggestionCrown } from './crown/composer-suggestions.tsx';
 import { DelegateSessionDialog } from './delegate-session-dialog.tsx';
 import { MentionPalette } from './mention-palette.tsx';
 import { SpawnAgentDialog } from './spawn-agent-dialog.tsx';
@@ -15,11 +17,15 @@ import {
 
 export type { ComposerClient, ComposerProps };
 
+const ComposerRootSurface = defineSurface('composer.root', ComposerRoot);
+
+export const Composer = defineSurface('composer.dock', ComposerView);
+
 /**
  * The composer card: prompt textarea + drag/drop/paste attachments + pluggable
  * autocomplete (`/` commands, `@` files) + Model/Mode chips + Send / Queue / Steer / Stop.
  */
-export function Composer(props: ComposerProps) {
+function ComposerView(props: ComposerProps) {
   const controller = useComposerController(props);
   const {
     client,
@@ -36,7 +42,7 @@ export function Composer(props: ComposerProps) {
     pluginPaletteSources,
     customMenu,
     dragOver,
-    sessionDragOver,
+    sessionDrop,
     handleShellDragEnter,
     handleShellDragOver,
     handleShellDragLeave,
@@ -48,18 +54,25 @@ export function Composer(props: ComposerProps) {
     delegateSessionOpen,
     setDelegateSessionOpen,
     addPromptReference,
+    above,
   } = controller;
 
   return (
-    <div className="relative shrink-0 bg-background pb-[env(safe-area-inset-bottom)]">
+    <div className="relative shrink-0 bg-background pb-[env(safe-area-inset-bottom)] touch-or-compact:border-t touch-or-compact:border-border-subtle">
       <Slot
         id="composer.backdrop"
         context={{ sessionId, session, busy }}
         className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
       />
-      <div className="pointer-events-none relative z-10 mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-1 pb-4 max-compact:px-3 max-compact:pb-2 [&>*]:pointer-events-auto">
+      <div className="pointer-events-none relative z-10 mx-auto w-full max-w-(--chat-content-max-width) px-0 pt-1 pb-6 max-compact:px-4 max-compact:pt-2 max-compact:pb-2 [&>*]:pointer-events-auto">
         <RefusalNotice refusal={refusal ?? adapterRefusal} className="mb-2" />
-        <LiveCrewLifecycle placement="composer" sessionId={sessionId} />
+        {/* One context row: where the message goes and which agents are running. */}
+        <div
+          data-ui="composer-context-row"
+          className="flex min-w-0 flex-wrap items-center justify-center gap-2 pb-2 empty:hidden"
+        >
+          {above}
+        </div>
 
         <div ref={overlayAnchorRef} className="relative">
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-popover) [&>*]:pointer-events-auto">
@@ -96,30 +109,26 @@ export function Composer(props: ComposerProps) {
             ) : null}
           </div>
 
+          {busy ? null : <ComposerSuggestionCrown suggestions={session?.suggestions} />}
           <Slot id="composer.above" context={{ sessionId, session, busy }} />
 
-          <Overridable
-            id="composer.root"
-            props={{ sessionId, session, busy }}
-            fallback={() => (
-              <ComposerShell
-                dragOver={dragOver || sessionDragOver}
-                onDragEnter={handleShellDragEnter}
-                onDragOver={handleShellDragOver}
-                onDragLeave={handleShellDragLeave}
-                onDrop={handleShellDrop}
-                tray={topTray}
-                trayContext={{ sessionId, session, busy }}
-              >
-                <ComposerPromptSurface controller={controller} />
-              </ComposerShell>
-            )}
+          <ComposerRootSurface
+            sessionId={sessionId}
+            session={session}
+            busy={busy}
+            controller={controller}
+            dragOver={dragOver || sessionDrop.dragging}
+            error={controller.hasAttachmentErrors}
+            onDragEnter={handleShellDragEnter}
+            onDragOver={handleShellDragOver}
+            onDragLeave={handleShellDragLeave}
+            onDrop={handleShellDrop}
+            tray={topTray}
           />
         </div>
 
         <Slot id="composer.below" context={{ sessionId, session, busy }} />
       </div>
-      <LiveCrewLifecycle placement="float" sessionId={sessionId} />
       <SpawnAgentDialog
         open={spawnAgentOpen}
         onOpenChange={setSpawnAgentOpen}
@@ -136,5 +145,18 @@ export function Composer(props: ComposerProps) {
         onAddReference={addPromptReference}
       />
     </div>
+  );
+}
+
+type ComposerRootProps = SurfaceProps['composer.root'] &
+  Omit<ComponentProps<typeof ComposerShell>, 'children' | 'trayContext'> & {
+    readonly controller: ReturnType<typeof useComposerController>;
+  };
+
+function ComposerRoot({ sessionId, session, busy, controller, ...shell }: ComposerRootProps) {
+  return (
+    <ComposerShell {...shell} trayContext={{ sessionId, session, busy }}>
+      <ComposerPromptSurface controller={controller} />
+    </ComposerShell>
   );
 }

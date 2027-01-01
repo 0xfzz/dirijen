@@ -31,7 +31,8 @@ const TEXT_LINE_PX = 21;
 function estimatedLines(text: string): number {
   if (text.length === 0) return 0;
   let lines = 0;
-  for (const segment of text.split('\n')) {
+  // A trailing newline renders no extra line, so it must not be counted.
+  for (const segment of (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n')) {
     lines += Math.max(1, Math.ceil(segment.length / CHARS_PER_LINE));
   }
   return lines;
@@ -95,7 +96,8 @@ export const BLOCK_METADATA: {
   },
   attention: {
     type: 'attention',
-    activityGroup: (block) => block.outcome !== undefined,
+    // Settled receipts are a standalone transcript row, never folded into the activity group.
+    activityGroup: false,
     estimateHeight: (block) => 88 + Math.min(320, estimatedLines(block.detail ?? '') * TEXT_LINE_PX),
   },
   plan: {

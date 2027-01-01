@@ -53,7 +53,7 @@ export function ThinkingBlockView({
   return (
     <LiveAppear live={live} appearKey={appearKey} className="min-w-0">
       <Collapsible data-block="thinking" className="min-w-0">
-        <CollapsibleTrigger className="group/trig flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground touch-or-compact:min-h-11 focus-visible:ring-inset">
+        <CollapsibleTrigger className="group/trig -ml-1 flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left touch-or-compact:ml-0 touch-or-compact:px-0 text-ui-sm text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground touch-or-compact:min-h-11 focus-visible:ring-inset">
           <Sparkle size={13} className="shrink-0 opacity-75" aria-hidden="true" />
           <span className="min-w-0 flex-1 font-normal">Thinking</span>
           <CaretRight

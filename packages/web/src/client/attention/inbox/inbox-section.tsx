@@ -2,7 +2,7 @@
  * The live inbox. Waiting times tick here so the shell does not re-render with
  * the clock.
  */
-import { Overridable, useToast } from '@dirijen/web-sdk/ui';
+import { defineSurface, useToast } from '@dirijen/web-sdk/ui';
 import { useCoordinationLineage } from '../../coordination/use-coordination-lineage.ts';
 import { useNow } from '../../thread/use-now.ts';
 import { type AttentionInbox, useAttentionInboxContext } from './inbox-context.tsx';
@@ -17,6 +17,8 @@ interface LiveInboxProps {
   readonly inbox: AttentionInbox;
   readonly onNavigated?: (() => void) | undefined;
 }
+
+const AttentionInboxSurface = defineSurface('attention.inbox', AttentionInboxView);
 
 function LiveInbox({ inbox, onNavigated }: LiveInboxProps) {
   const toast = useToast();
@@ -48,7 +50,7 @@ function LiveInbox({ inbox, onNavigated }: LiveInboxProps) {
     onToggleNotifications: toggleNotifications,
   };
 
-  return <Overridable id="attention.inbox" props={view} fallback={() => <AttentionInboxView {...view} />} />;
+  return <AttentionInboxSurface {...view} />;
 }
 
 export function AttentionInboxSection({ onNavigated }: { readonly onNavigated?: (() => void) | undefined }) {

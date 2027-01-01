@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { ThreadHeaderCoordinationPill } from '../coordination/thread-header-pill.tsx';
 import type { EventHubStatus } from '../hooks/event-hub.ts';
 import type { RightPanelId } from '../panels/panel-pins.ts';
+import { usePhoneViewport } from '../shell/use-phone-viewport.ts';
 import { type Refusal, RefusalNotice } from './controls/refusal.tsx';
 import {
   ThreadHeaderActions,
@@ -32,6 +33,8 @@ export interface ThreadHeaderProps {
   readonly onClosePane?: (() => void) | undefined;
   readonly onToggleMaximizePane?: (() => void) | undefined;
   readonly splitCandidates?: readonly SplitCandidate[] | undefined;
+  /** Opens the first request waiting for the user; wired from the pane's attention strip. */
+  readonly onJumpToAttention?: (() => void) | undefined;
 }
 
 /**
@@ -42,6 +45,7 @@ export interface ThreadHeaderProps {
 export interface ThreadHeaderViewProps extends ThreadHeaderProps {
   readonly status?: EventHubStatus | undefined;
   readonly compact?: boolean | undefined;
+  readonly phone?: boolean | undefined;
   readonly sessionsOpen?: boolean | undefined;
   readonly activePanel?: RightPanelId | null | undefined;
   readonly onToggleSessions?: (() => void) | undefined;
@@ -72,8 +76,8 @@ export function ThreadHeaderView({
   onClosePane,
   onToggleMaximizePane,
   splitCandidates,
-  status = { connected: true, error: null, lastSeq: 0 },
   compact = false,
+  phone = false,
   sessionsOpen = false,
   activePanel = null,
   onToggleSessions,
@@ -83,8 +87,8 @@ export function ThreadHeaderView({
   refusal = null,
   onConversationRefusal,
   gitContext,
-  onRefreshGit,
   coordinationPill,
+  onJumpToAttention,
 }: ThreadHeaderViewProps) {
   const isCompact = compact;
   const activeTurn = session?.state === 'working' || session?.state === 'starting';
@@ -101,10 +105,12 @@ export function ThreadHeaderView({
         data-ui="thread-header"
         data-pane-focused={isSplitCell ? (isFocusedPane ? 'true' : 'false') : undefined}
         className={cn(
-          'flex shrink-0 items-center gap-1.5 overflow-hidden border-b bg-background px-2 select-none transition-colors duration-(--duration-fast) @[440px]/thread:px-3',
+          'flex shrink-0 items-center gap-1.5 overflow-hidden bg-background select-none transition-colors duration-(--duration-fast)',
+          // The rule under the header belongs to a chat; the empty New chat canvas has none.
+          session !== undefined && 'border-b',
           isSplitCell
-            ? cn('h-9 border-border', isFocusedPane ? 'bg-background' : 'bg-muted/20')
-            : 'h-10 border-border touch-or-compact:h-11',
+            ? cn('h-8.5 border-border bg-background pr-2 pl-3 touch-or-compact:h-11')
+            : 'h-11.5 border-border px-3 @[440px]/thread:px-4 touch-or-compact:h-auto touch-or-compact:min-h-13 touch-or-compact:gap-2.5 touch-or-compact:py-1.5 touch-or-compact:pr-2 touch-or-compact:pl-4',
         )}
       >
         {showShellControls ? (
@@ -118,9 +124,10 @@ export function ThreadHeaderView({
           isSplitCell={isSplitCell}
           isFocusedPane={isFocusedPane}
           compactSplitCell={compactSplitCell}
+          compact={isCompact && showShellControls}
+          phone={phone && showShellControls}
           onRenameOpenChange={onRenameOpenChange}
           gitContext={gitContext}
-          onRefreshGit={onRefreshGit}
         />
 
         <ThreadHeaderActions
@@ -129,12 +136,12 @@ export function ThreadHeaderView({
           busy={activeTurn}
           waitingCount={waitingCount}
           coordinationPill={coordinationPill}
-          status={status}
           showShellControls={showShellControls}
           isSplitCell={isSplitCell}
           compactSplitCell={compactSplitCell}
           isMaximizedPane={isMaximizedPane}
           compact={isCompact}
+          phone={phone}
           activePanel={activePanel}
           effectiveToggleMaximize={effectiveToggleMaximize}
           effectiveClosePane={effectiveClosePane}
@@ -143,6 +150,7 @@ export function ThreadHeaderView({
           splitCandidates={splitCandidates}
           onConversationRefusal={onConversationRefusal}
           onTogglePanel={onTogglePanel}
+          onJumpToAttention={onJumpToAttention}
         />
       </header>
 
@@ -158,6 +166,7 @@ export function ThreadHeaderView({
 /** Hook-connected production adapter for `ThreadHeaderView`. */
 export function ThreadHeader(props: ThreadHeaderProps) {
   const { status, compact, sessionsOpen, activePanel, onToggleSessions, onTogglePanel } = usePaneActions();
+  const phone = usePhoneViewport();
   const [renameOpen, setRenameOpen] = useState(false);
   // The menu owns its own action/export instances; the header only displays their
   // refusals. Creating duplicate hooks here is what made `refusal` permanently null.
@@ -173,6 +182,7 @@ export function ThreadHeader(props: ThreadHeaderProps) {
       {...props}
       status={status}
       compact={compact}
+      phone={phone}
       sessionsOpen={sessionsOpen}
       activePanel={activePanel}
       onToggleSessions={onToggleSessions}

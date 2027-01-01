@@ -7,8 +7,8 @@
  * registers a reference — it never spawns or attaches.
  */
 
-import { Button, Kbd } from '@dirijen/web-sdk/ui';
-import { At, SpinnerGap } from '@phosphor-icons/react';
+import { Button, defineSurface, Kbd, Spinner } from '@dirijen/web-sdk/ui';
+import { At } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
 import { MentionPaletteGroups } from './mention/mention-palette-groups.tsx';
 import type { MentionPalettePluginSource, MentionPaletteState } from './mention/types.ts';
@@ -22,7 +22,9 @@ export type {
 } from './mention/types.ts';
 export { useMentionPalette } from './mention/use-mention-palette.ts';
 
-export function MentionPalette({
+export const MentionPalette = defineSurface('composer.mentionPalette', MentionPaletteView);
+
+function MentionPaletteView({
   palette,
   pluginSources = [],
   maxHeightPx,
@@ -53,15 +55,15 @@ export function MentionPalette({
       data-query={palette.query}
       data-ui="composer-mention-palette"
       style={maxHeightStyle}
-      className="mb-2 max-h-(--mention-max-h) overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-elev-3"
+      className="mb-2 max-h-(--mention-max-h) w-72 max-w-full overflow-y-auto overscroll-contain rounded-2xl border border-control-border bg-popover p-3 text-popover-foreground shadow-elev-3"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground">
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
           <At size={12} aria-hidden="true" />
           <span>{headerLabel}</span>
         </span>
         {palette.loading ? (
-          <SpinnerGap size={12} className="shrink-0 animate-spin" aria-hidden="true" />
+          <Spinner size={12} className="shrink-0" />
         ) : (
           <span className="flex items-center gap-1 text-ui-xs touch-or-compact:hidden">
             <Kbd>↑↓</Kbd>

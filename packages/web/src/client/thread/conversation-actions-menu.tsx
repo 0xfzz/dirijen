@@ -13,6 +13,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  defineSurface,
+  Spinner,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -29,12 +31,12 @@ import {
   Export,
   GitBranch,
   PencilSimple,
+  SidebarSimple,
   Sparkle,
-  SpinnerGap,
   Trash,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
 import { mentionSessionInActiveComposer } from '../lib/composer-mention.ts';
 import { sessionKnownTitle } from '../sidebar/session-title.ts';
@@ -48,6 +50,7 @@ import type { Refusal } from './controls/refusal.tsx';
 import { RenameDialog } from './controls/rename-dialog.tsx';
 import { usePaneActions } from './pane-actions-context.tsx';
 import { SplitCandidateMenuItems } from './split-candidate-items.tsx';
+import { SplitCandidateSheet } from './split-candidate-sheet.tsx';
 import type { SplitCandidate } from './split-candidates.ts';
 
 interface ConversationActionsMenuProps {
@@ -67,21 +70,25 @@ interface ConversationActionsMenuProps {
    * forwarded to the surface that owns the session (the header bar), never dropped.
    */
   readonly onRefusal?: ((refusal: Refusal | null) => void) | undefined;
+  /** Set when the menu is the only way into the side panel. */
+  readonly onOpenSidePanel?: (() => void) | undefined;
 }
 
 /** Small disabled-aware menu row with a uniform leading icon slot. */
 function MenuItem({
   icon,
   label,
-  reason,
+  reason = null,
   pending = false,
+  dataUi,
   onSelect,
 }: {
   icon?: ReactNode;
   label: string;
-  reason: string | null;
+  reason?: string | null;
   /** The action is in flight: show it working and refuse a second click. */
   pending?: boolean;
+  dataUi?: string | undefined;
   onSelect: () => void;
 }) {
   const disabled = reason !== null || pending;
@@ -89,6 +96,7 @@ function MenuItem({
     <DropdownMenuItem
       disabled={disabled}
       title={reason ?? undefined}
+      data-ui={dataUi}
       onSelect={() => {
         if (!disabled) onSelect();
       }}
@@ -97,19 +105,21 @@ function MenuItem({
         className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
         aria-hidden="true"
       >
-        {pending ? <SpinnerGap size={14} className="animate-spin" /> : (icon ?? null)}
+        {pending ? <Spinner size={13} /> : (icon ?? null)}
       </span>
       <span className="min-w-0 flex-1 truncate">{pending ? `${label}…` : label}</span>
     </DropdownMenuItem>
   );
 }
 
+export const ConversationActionsMenu = defineSurface('thread.actionsMenu', ConversationActionsMenuView);
+
 /**
  * Conversation lifecycle actions shared by the single-session header and the
  * compact split-pane bar, so mobile keeps one top chrome without losing rename,
  * fork, compaction, export, archive, or delete.
  */
-export function ConversationActionsMenu({
+function ConversationActionsMenuView({
   session,
   showShellControls = true,
   includePaneActions = true,
@@ -120,6 +130,7 @@ export function ConversationActionsMenu({
   splitCandidates,
   className,
   onRefusal,
+  onOpenSidePanel,
 }: ConversationActionsMenuProps) {
   const { onCreateNamedPane, onOpenInPane, onDeleteSession } = usePaneActions();
   const compact = useCompactViewport();
@@ -128,6 +139,7 @@ export function ConversationActionsMenu({
   const { upsertSession } = useSessionSync();
   const toast = useToast();
   const { adapter } = useAdapterInfo(adapterApi, session.adapterId);
+  const [splitSheetOpen, setSplitSheetOpen] = useState(false);
   // One instance PER action: sharing one made clicking Fork or Archive spin the
   // "Compact history…" row, because they all read the same `pending`.
   const forkAction = useAction();
@@ -198,7 +210,7 @@ export function ConversationActionsMenu({
                 aria-label="Conversation actions"
                 data-ui="conversation-actions-trigger"
                 className={cn(
-                  'rounded-md px-0 text-muted-foreground/80 hover:text-foreground',
+                  'rounded-lg px-0 text-muted-foreground hover:text-foreground',
                   showShellControls ? 'size-7' : 'size-6',
                   className,
                 )}
@@ -212,31 +224,28 @@ export function ConversationActionsMenu({
         <DropdownMenuPortal>
           <DropdownMenuContent
             align="end"
-            className="w-60 popover-max-w-sm overflow-y-auto overscroll-contain"
+            padding="roomy"
+            className={cn('overflow-y-auto overscroll-contain', compact ? 'w-64' : 'popover-max-w-sm')}
           >
-            <DropdownMenuItem onSelect={() => onRenameOpenChange(true)}>
-              <span
-                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                aria-hidden="true"
-              >
-                <PencilSimple size={14} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Rename…</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              data-ui="conversation-mention-in-active"
-              onSelect={() => {
-                mentionSessionInActiveComposer(session, sessionKnownTitle(session));
-              }}
-            >
-              <span
-                className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                aria-hidden="true"
-              >
-                <At size={14} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Mention in active session</span>
-            </DropdownMenuItem>
+            {onOpenSidePanel === undefined ? null : (
+              <MenuItem
+                icon={<SidebarSimple size={13} className="-scale-x-100" />}
+                label="Side panel"
+                dataUi="conversation-side-panel"
+                onSelect={onOpenSidePanel}
+              />
+            )}
+            <MenuItem
+              icon={<PencilSimple size={13} />}
+              label="Rename…"
+              onSelect={() => onRenameOpenChange(true)}
+            />
+            <MenuItem
+              icon={<At size={13} />}
+              label="Mention in active session"
+              dataUi="conversation-mention-in-active"
+              onSelect={() => mentionSessionInActiveComposer(session, sessionKnownTitle(session))}
+            />
             {effectiveToggleMaximize !== undefined ||
             (showShellControls && effectiveCreateNamedPane !== undefined) ||
             (showShellControls &&
@@ -246,43 +255,32 @@ export function ConversationActionsMenu({
               <>
                 <DropdownMenuSeparator />
                 {effectiveToggleMaximize !== undefined ? (
-                  <DropdownMenuItem data-ui="pane-fullscreen-toggle" onSelect={effectiveToggleMaximize}>
-                    <span
-                      className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      {isMaximizedPane ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
-                    </span>
-                  </DropdownMenuItem>
+                  <MenuItem
+                    icon={isMaximizedPane ? <ArrowsInSimple size={13} /> : <ArrowsOutSimple size={13} />}
+                    label={isMaximizedPane ? 'Restore split panes' : 'Expand pane fullscreen'}
+                    dataUi="pane-fullscreen-toggle"
+                    onSelect={effectiveToggleMaximize}
+                  />
                 ) : null}
                 {showShellControls && effectiveCreateNamedPane !== undefined ? (
-                  <DropdownMenuItem data-ui="new-pane-trigger" onSelect={effectiveCreateNamedPane}>
-                    <span
-                      className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      <Columns size={14} />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">New pane…</span>
-                  </DropdownMenuItem>
+                  <MenuItem
+                    icon={<Columns size={13} />}
+                    label="New pane…"
+                    dataUi="new-pane-trigger"
+                    onSelect={effectiveCreateNamedPane}
+                  />
                 ) : null}
                 {showShellControls &&
                 effectiveSplitWithSession !== undefined &&
                 splitCandidates !== undefined &&
                 splitCandidates.length > 0 ? (
                   compact ? (
-                    <>
-                      <DropdownMenuLabel className="text-ui-xs text-muted-foreground">
-                        Add to pane…
-                      </DropdownMenuLabel>
-                      <SplitCandidateMenuItems
-                        candidates={splitCandidates}
-                        onSelect={effectiveSplitWithSession}
-                      />
-                    </>
+                    <MenuItem
+                      icon={<Columns size={13} />}
+                      label="Add to pane…"
+                      dataUi="split-pane-trigger"
+                      onSelect={() => setSplitSheetOpen(true)}
+                    />
                   ) : (
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger data-ui="split-pane-trigger">
@@ -290,7 +288,7 @@ export function ConversationActionsMenu({
                           className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
                           aria-hidden="true"
                         >
-                          <Columns size={14} />
+                          <Columns size={13} />
                         </span>
                         <span className="min-w-0 flex-1 truncate">Add to pane…</span>
                       </DropdownMenuSubTrigger>
@@ -309,14 +307,14 @@ export function ConversationActionsMenu({
             ) : null}
             <DropdownMenuSeparator />
             <MenuItem
-              icon={<GitBranch size={14} />}
+              icon={<GitBranch size={13} />}
               label="Fork conversation"
               reason={forkReason}
               pending={forkAction.pending}
               onSelect={fork}
             />
             <MenuItem
-              icon={<Sparkle size={14} />}
+              icon={<Sparkle size={13} />}
               label="Compact history"
               reason={compactReason}
               pending={compactAction.pending}
@@ -340,7 +338,7 @@ export function ConversationActionsMenu({
                     className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
                     aria-hidden="true"
                   >
-                    <Export size={14} />
+                    <Export size={13} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">Export…</span>
                 </DropdownMenuSubTrigger>
@@ -356,21 +354,23 @@ export function ConversationActionsMenu({
                 </DropdownMenuPortal>
               </DropdownMenuSub>
             )}
-            <DropdownMenuSeparator />
             <MenuItem
-              icon={<Archive size={14} />}
+              icon={<Archive size={13} />}
               label={archived ? 'Restore to active' : 'Archive'}
               reason={null}
               pending={archiveAction.pending}
               onSelect={archive}
             />
             {onDeleteSession !== undefined ? (
-              <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
-                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-                  <Trash size={14} />
-                </span>
-                <span className="truncate">Delete…</span>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => onDeleteSession(session)}>
+                  <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                    <Trash size={13} />
+                  </span>
+                  <span className="truncate">Delete…</span>
+                </DropdownMenuItem>
+              </>
             ) : null}
             <ActionMenuItems
               location="thread.header.menu"
@@ -398,6 +398,14 @@ export function ConversationActionsMenu({
         onOpenChange={exp.setOpen}
         onCopy={exp.copy}
       />
+      {splitCandidates !== undefined && effectiveSplitWithSession !== undefined ? (
+        <SplitCandidateSheet
+          open={splitSheetOpen}
+          onOpenChange={setSplitSheetOpen}
+          candidates={splitCandidates}
+          onSelect={effectiveSplitWithSession}
+        />
+      ) : null}
     </>
   );
 }

@@ -33,6 +33,7 @@ export interface ComposerToolbarSubmission {
   readonly hasAttachmentErrors: boolean;
   readonly steer: Availability;
   readonly delegationCount?: number | undefined;
+  /** The draft is handed to other chats instead of sent to this one. */
   readonly coordinationBlocked?: boolean | undefined;
   readonly onSend: (onBusy?: BusyBehaviour) => void;
   readonly onStop: () => void;
@@ -40,7 +41,6 @@ export interface ComposerToolbarSubmission {
 
 export interface ComposerToolbarDraftControls {
   readonly draftCount: number;
-  readonly mentionMenuOpen: boolean;
   readonly imagesAvail: Availability;
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
   readonly textareaRef: RefObject<DraftSurfaceTarget | null>;
@@ -57,4 +57,6 @@ export interface ComposerToolbarProps {
   readonly sessionContext: ComposerToolbarSessionContext;
   readonly submission: ComposerToolbarSubmission;
   readonly draftControls: ComposerToolbarDraftControls;
+  /** Empty-draft single-row layout: the toolbar becomes the row's left and right groups around the editor. */
+  readonly pill?: boolean | undefined;
 }

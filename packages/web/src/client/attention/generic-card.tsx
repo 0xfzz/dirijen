@@ -9,7 +9,7 @@
  * When `options` exist, `OptionList` already owns the primary CTA; drawing a
  * second `Approve` beside it would offer two primaries for one decision.
  */
-import { Badge } from '@dirijen/web-sdk/ui';
+import { Badge, defineSurface } from '@dirijen/web-sdk/ui';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionActionFooter,
@@ -21,7 +21,9 @@ import {
   standardDecisions,
 } from './card-shell.tsx';
 
-export function GenericCard({ request, gates, answer, busy }: KindCardProps) {
+export const GenericCard = defineSurface('attention.card.generic', GenericCardView);
+
+function GenericCardView({ request, gates, answer, busy }: KindCardProps) {
   const hasOptions = (request.options ?? []).length > 0;
   const specs: DecisionSpec[] = [];
   if (!hasOptions) {

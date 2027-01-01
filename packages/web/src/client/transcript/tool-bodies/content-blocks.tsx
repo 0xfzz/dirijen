@@ -71,7 +71,7 @@ export function ToolChecklistBlock({
                 className={cn(
                   'wrap-anywhere',
                   item.status === 'done'
-                    ? 'text-muted-foreground line-through'
+                    ? 'text-muted-foreground'
                     : item.status === 'failed'
                       ? 'text-destructive'
                       : 'text-foreground',

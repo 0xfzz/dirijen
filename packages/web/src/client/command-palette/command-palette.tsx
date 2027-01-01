@@ -1,20 +1,24 @@
 import {
   Button,
   Dialog,
+  DialogClose,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   EmptyState,
   Kbd,
+  OptionListItem,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
-import { cn } from '@dirijen/web-sdk/ui/utils';
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export interface CommandPaletteItem {
   readonly id: string;
   readonly label: string;
+  /** Grouping used for search only; rows show the label, not the category. */
   readonly category: string;
+  readonly icon?: ReactNode | undefined;
   readonly description?: string | undefined;
   readonly shortcut?: string | undefined;
   readonly keywords?: readonly string[] | undefined;
@@ -44,19 +48,22 @@ export function filterCommandPaletteItems(
   });
 }
 
+export const CommandPalette = defineSurface('commandPalette.dialog', CommandPaletteView);
+
 /**
  * Keyboard-first command palette (`⌘K` / `Ctrl+K`) built on `@dirijen/web-sdk/ui`
  * `Dialog` and `SearchInput` with `useId()`-scoped combobox/listbox ARIA.
  */
-export function CommandPalette({
+function CommandPaletteView({
   open,
   onOpenChange,
   items,
-  placeholder = 'Type a command or search…',
+  placeholder = 'Search commands',
   emptyTitle = 'No matching commands',
 }: CommandPaletteProps) {
   const listboxId = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -113,20 +120,21 @@ export function CommandPalette({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      size="sm"
-      data-slot="command-palette"
-      className="overflow-hidden"
-    >
-      <DialogHeader className="sr-only">
-        <DialogTitle>Command palette</DialogTitle>
-        <DialogDescription>Search and run commands, open settings, or switch views.</DialogDescription>
+    <Dialog open={open} onOpenChange={onOpenChange} data-slot="command-palette" className="overflow-hidden">
+      {/* FigCraft 06.4 shows a visible title with a close control above the search field. */}
+      <DialogHeader className="border-b-0 pb-3 touch-or-compact:pb-2">
+        <div className="min-w-0 flex-1">
+          <DialogTitle>Command palette</DialogTitle>
+          <DialogDescription className="sr-only">
+            Search and run commands, open settings, or switch views.
+          </DialogDescription>
+        </div>
+        <DialogClose label="Close command palette" onClick={() => onOpenChange(false)} />
       </DialogHeader>
       <div className="flex max-h-96 flex-col">
-        <div className="border-b border-border p-2.5">
+        <div className="px-4 pb-2.5">
           <SearchInput
+            ref={searchInputRef}
             autoFocus
             value={query}
             onValueChange={(next) => {
@@ -149,43 +157,61 @@ export function CommandPalette({
           id={listboxId}
           role="listbox"
           aria-label="Commands"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+          className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-4 pt-0 pb-3.5"
         >
           {filtered.length === 0 ? (
-            <EmptyState variant="list" title={emptyTitle} />
+            <EmptyState
+              variant="list"
+              title={emptyTitle}
+              hint={
+                query.trim() !== ''
+                  ? 'Try a different term or clear the search to see all commands.'
+                  : 'No commands are available right now.'
+              }
+              action={
+                query.trim() !== '' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      setQuery('');
+                      setActiveIndex(0);
+                      searchInputRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             filtered.map((item, idx) => {
               const active = idx === safeActiveIndex;
               return (
-                <Button
+                <OptionListItem
                   key={item.id}
                   id={`${listboxId}-opt-${idx}`}
-                  type="button"
-                  variant="ghost"
                   role="option"
                   tabIndex={-1}
-                  aria-selected={active}
+                  selected={active}
                   data-palette-index={idx}
                   onMouseMove={() => {
                     if (!active) setActiveIndex(idx);
                   }}
                   onClick={() => handleSelect(item)}
-                  className={cn(
-                    'h-auto w-full justify-between gap-3 rounded-lg px-2.5 py-2 text-left font-normal whitespace-normal coarse:min-h-11',
-                    active ? 'bg-accent text-accent-foreground hover:bg-accent' : 'text-foreground',
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-medium type-label">{item.label}</span>
-                      <span className="shrink-0 text-muted-foreground type-caption">{item.category}</span>
-                    </div>
-                    {item.description !== undefined ? (
-                      <div className="truncate text-muted-foreground type-caption">{item.description}</div>
-                    ) : null}
-                  </div>
-                  {item.shortcut !== undefined ? <Kbd size="sm">{item.shortcut}</Kbd> : null}
-                </Button>
+                  label={item.label}
+                  description={item.description}
+                  // `null` reserves the icon column so iconless rows keep their labels aligned.
+                  icon={item.icon ?? null}
+                  trailing={
+                    item.shortcut === undefined ? undefined : (
+                      <Kbd size="sm" className="shrink-0 touch-or-compact:hidden">
+                        {item.shortcut}
+                      </Kbd>
+                    )
+                  }
+                />
               );
             })
           )}

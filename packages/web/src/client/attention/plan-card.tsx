@@ -10,6 +10,7 @@
  * numbered step sheet (escaped text nodes only — the plan is untrusted agent
  * text, never markdown HTML), harmonising with `PlanBlockView`.
  */
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { splitTextLines } from '../lib/text-lines.ts';
 import { canOffer } from './capabilities.ts';
 import {
@@ -67,7 +68,9 @@ function PlanStepList({ steps }: { steps: readonly string[] }) {
   );
 }
 
-export function PlanCard({ request, gates, answer, busy }: KindCardProps) {
+export const PlanCard = defineSurface('attention.card.plan', PlanCardView);
+
+function PlanCardView({ request, gates, answer, busy }: KindCardProps) {
   const specs: DecisionSpec[] = [];
   if (canOffer(gates, 'approved'))
     specs.push({ intent: { kind: 'approved' }, label: 'Approve plan', tone: 'default' });

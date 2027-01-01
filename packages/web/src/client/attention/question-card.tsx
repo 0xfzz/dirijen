@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  defineSurface,
   Label,
   ListFrame,
   RadioGroup,
@@ -48,7 +49,9 @@ function isAnswered(_question: Question, value: QuestionValue | undefined): bool
   return value.trim() !== '';
 }
 
-export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
+export const QuestionCard = defineSurface('attention.card.question', QuestionCardView);
+
+function QuestionCardView({ request, gates, answer, busy }: KindCardProps) {
   const questions = request.questions ?? [];
   const cardId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -277,9 +280,9 @@ export function QuestionCard({ request, gates, answer, busy }: KindCardProps) {
               <Button
                 type="submit"
                 size="sm"
+                responsiveTouch
                 loading={busy}
                 disabled={questions.length === 0}
-                className="touch-or-compact:min-h-10"
               >
                 Send answer
               </Button>

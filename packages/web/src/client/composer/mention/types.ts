@@ -74,6 +74,8 @@ export interface UseMentionPaletteOptions {
   readonly session?: Session | undefined;
   readonly disabled?: boolean;
   readonly pluginSources?: readonly MentionPalettePluginSource[] | undefined;
+  /** The chips already in the draft; their `@` opens no search. */
+  readonly references?: readonly PromptReference[] | undefined;
   readonly onApply: (text: string, caret: number) => void;
   readonly onRegisterReference?: ((reference: PromptReference) => PromptReference) | undefined;
 }

@@ -1,10 +1,12 @@
 import type { AdapterInfo, Message, Session, Usage } from '@dirijen/web-sdk';
-import { Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
+import { defineSurface, Popover, PopoverContent, PopoverTrigger, StatusDot } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { type ReactNode, useState } from 'react';
-import { compactionInFlight, contextDisplay, liveContext } from '../../lib/context-usage.ts';
+import { compactionInFlight, completeReading, contextDisplay, liveContext } from '../../lib/context-usage.ts';
 import { type SessionDetailsClient, SessionDetailsSections } from './session-details-sections.tsx';
 import { useQuotaSnapshot } from './use-quota-snapshot.ts';
+
+export const ContextMeter = defineSurface('session.contextMeter', ContextMeterView);
 
 /**
  * Quiet percentage / token indicator in the composer toolbar with the full
@@ -17,7 +19,7 @@ import { useQuotaSnapshot } from './use-quota-snapshot.ts';
  * popover below the context/status block, while desktop keeps the dedicated
  * gear popover.
  */
-export function ContextMeter({
+function ContextMeterView({
   usage,
   messages,
   busy,
@@ -27,6 +29,7 @@ export function ContextMeter({
   details,
   activeModel,
   windowInvalidated = false,
+  transcriptLoaded = false,
 }: {
   usage?: Usage | null;
   messages: readonly Message[];
@@ -36,6 +39,8 @@ export function ContextMeter({
   /** The live usage cleared its window on a model switch; never backfill it from history. */
   windowInvalidated?: boolean | undefined;
   compact?: boolean | undefined;
+  /** `messages` is the whole transcript, so a missing count may be filled in from it. */
+  transcriptLoaded?: boolean | undefined;
   /** An MCP server needs attention; surface it without opening the popover. */
   hasIssue?: boolean | undefined;
   /** Quiet secondary status hosted inside the same popover, never on the toolbar. */
@@ -51,17 +56,21 @@ export function ContextMeter({
 }) {
   const [open, setOpen] = useState(false);
   const quota = useQuotaSnapshot(details?.client, details?.session.adapterId, open && details !== undefined);
-  const reading = liveContext(messages, busy, usage, {
-    ...(activeModel !== undefined ? { activeModel } : {}),
-    ...(windowInvalidated ? { windowInvalidated: true } : {}),
-  });
+  const reading = completeReading(
+    liveContext(messages, busy, usage, {
+      ...(activeModel !== undefined ? { activeModel } : {}),
+      ...(windowInvalidated ? { windowInvalidated: true } : {}),
+    }),
+    messages,
+    transcriptLoaded,
+  );
   const view = contextDisplay(reading);
   const hasCapacity = view.hasWindow;
   const hasReading = view.hasPercent || view.tokensLabel !== '—' || hasCapacity;
   // A compaction is invisible in the composer otherwise: the session is busy but
   // nothing is streaming, and the divider is wherever the transcript ends.
   const compacting = compactionInFlight(messages);
-  if (!hasReading && !compacting && status === undefined && !hasIssue && details === undefined) {
+  if (!hasReading && !compacting && status === undefined && !hasIssue && !busy && details === undefined) {
     return null;
   }
 

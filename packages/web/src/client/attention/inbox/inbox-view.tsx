@@ -2,9 +2,18 @@
  * The "Needs you" inbox: every agent waiting on the person, longest first.
  * Presentational; `inbox-section.tsx` supplies live data.
  */
-import { Badge, Button, IconButton, Overridable, Slot } from '@dirijen/web-sdk/ui';
+import {
+  Badge,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  defineSurface,
+  IconButton,
+  Slot,
+} from '@dirijen/web-sdk/ui';
 import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
-import { ArrowBendDownRight, Bell, BellRinging, BellSlash } from '@phosphor-icons/react';
+import { ArrowBendDownRight, Bell, BellRinging, BellSlash, CaretRight } from '@phosphor-icons/react';
 import { modKeyLabel } from '../../lib/platform.ts';
 import { AttentionKindIcon, kindLabel } from '../card-shell.tsx';
 import type { InboxRow } from './inbox-rows.ts';
@@ -24,7 +33,6 @@ const NOTIFICATION_ICON: Record<NotificationStatus, typeof Bell> = {
   unsupported: BellSlash,
 };
 
-/** A type alias, so it can be handed to `<Overridable>` as its props record. */
 export type AttentionInboxViewProps = {
   readonly rows: readonly InboxRow[];
   readonly now: number;
@@ -74,6 +82,8 @@ function InboxItem({ row, now, onOpen }: InboxItemProps) {
   );
 }
 
+const InboxItemSurface = defineSurface('attention.inbox.item', InboxItem);
+
 export function AttentionInboxView({
   rows,
   now,
@@ -82,65 +92,64 @@ export function AttentionInboxView({
   notifications,
   onToggleNotifications,
 }: AttentionInboxViewProps) {
+  if (rows.length === 0) return null;
   const NotificationIcon = NOTIFICATION_ICON[notifications];
   const unavailable = notifications === 'blocked' || notifications === 'unsupported';
   return (
     <section
       aria-label="Needs you"
       data-ui="attention-inbox"
-      className="shrink-0 border-b border-sidebar-border px-2 py-1"
+      className="border-b border-sidebar-border px-2 py-1"
     >
-      <div className="flex min-h-8 items-center gap-1.5 px-1">
-        <h2 className="text-ui-xs font-medium">Needs you</h2>
-        {rows.length === 0 ? (
-          <Overridable
-            id="attention.inbox.empty"
-            fallback={() => <span className="text-ui-xs text-muted-foreground">Nothing waiting</span>}
-          />
-        ) : (
-          <Badge variant="warning-subtle" data-ui="attention-inbox-count">
-            {rows.length}
-          </Badge>
-        )}
-        <span className="min-w-0 flex-1" />
-        <Slot id="attention.inbox.header" />
-        {rows.length === 0 ? null : (
+      <Collapsible>
+        <div className="flex min-h-8 items-center gap-1.5 px-1">
+          <CollapsibleTrigger
+            data-ui="attention-inbox-toggle"
+            className="group/inbox flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md text-left touch-or-compact:min-h-11"
+          >
+            <h2 className="text-ui-xs font-medium">Needs you</h2>
+            <Badge variant="warning-subtle" data-ui="attention-inbox-count">
+              {rows.length}
+            </Badge>
+            <CaretRight
+              size={12}
+              className="shrink-0 text-muted-foreground transition-transform duration-(--duration-fast) group-data-[state=open]/inbox:rotate-90"
+              aria-hidden="true"
+            />
+          </CollapsibleTrigger>
+          <Slot id="attention.inbox.header" />
           <IconButton
             label="Jump to next blocked agent"
             shortcut={`${modKeyLabel()}J`}
             size="icon-sm"
             data-ui="attention-inbox-next"
             onClick={onJumpNext}
-            className="text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground touch-or-compact:size-11 hover:text-foreground"
           >
             <ArrowBendDownRight size={14} aria-hidden="true" />
           </IconButton>
-        )}
-        <IconButton
-          label={NOTIFICATION_LABEL[notifications]}
-          {...(unavailable ? { disabledReason: NOTIFICATION_LABEL[notifications] } : {})}
-          aria-pressed={notifications === 'on'}
-          size="icon-sm"
-          data-ui="attention-inbox-notify"
-          onClick={onToggleNotifications}
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <NotificationIcon size={14} aria-hidden="true" />
-        </IconButton>
-      </div>
-      {rows.length === 0 ? null : (
-        <ul className="max-h-48 overflow-y-auto pb-1">
-          {rows.map((row) => (
-            <li key={`${row.ask.sessionId}:${row.ask.id}`}>
-              <Overridable
-                id="attention.inbox.item"
-                props={{ row, now, onOpen }}
-                fallback={() => <InboxItem row={row} now={now} onOpen={onOpen} />}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+          <IconButton
+            label={NOTIFICATION_LABEL[notifications]}
+            {...(unavailable ? { disabledReason: NOTIFICATION_LABEL[notifications] } : {})}
+            aria-pressed={notifications === 'on'}
+            size="icon-sm"
+            data-ui="attention-inbox-notify"
+            onClick={onToggleNotifications}
+            className="text-muted-foreground touch-or-compact:size-11 hover:text-foreground"
+          >
+            <NotificationIcon size={14} aria-hidden="true" />
+          </IconButton>
+        </div>
+        <CollapsibleContent>
+          <ul className="pb-1">
+            {rows.map((row) => (
+              <li key={`${row.ask.sessionId}:${row.ask.id}`}>
+                <InboxItemSurface row={row} now={now} onOpen={onOpen} />
+              </li>
+            ))}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

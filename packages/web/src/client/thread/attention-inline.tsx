@@ -13,9 +13,10 @@
 
 import type { Acceptance, AttentionAnswerBody, Block } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Overridable } from '@dirijen/web-sdk/ui';
+import { defineSurface } from '@dirijen/web-sdk/ui';
+import { formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CheckCircle, CircleNotch, Clock, XCircle } from '@phosphor-icons/react';
+import { CheckCircle, Clock, XCircle } from '@phosphor-icons/react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type AnswerFeedback, describeAcceptance, failureMessage } from '../attention/acceptance.ts';
 import { kindLabel } from '../attention/card-shell.tsx';
@@ -58,57 +59,64 @@ function useAttentionSlot(): AttentionSlot | null {
   return useContext(AttentionSlotContext);
 }
 
+/** The receipt's glyph stays on the neutral ladder: history is quiet, not a verdict. */
 function settledIcon(outcome: AttentionBlock['outcome']): ReactNode {
-  if (outcome === undefined)
-    return <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+  if (outcome === undefined || outcome.type === 'deferred')
+    return <Clock size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
   switch (outcome.type) {
     case 'selected':
     case 'answers':
     case 'submitted':
     case 'approved':
-      return <CheckCircle size={14} className="shrink-0 text-positive" aria-hidden="true" />;
-    case 'deferred':
-      return <Clock size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+      return <CheckCircle size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
     case 'rejected':
     case 'cancelled':
     case 'timed_out':
-      return <XCircle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
+      return <XCircle size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />;
   }
 }
 
+/**
+ * One quiet line: what was decided (bold), the request it was about, and when.
+ * Text is `data-untrusted`; the title is rendered as a text node only.
+ */
 function SettledReceipt({ block }: { block: AttentionBlock }) {
   const summary =
     block.outcome === undefined
       ? ''
       : outcomeSummary(block.outcome, { options: block.options, questions: block.questions });
+  const when = formatRelativeTime(block.at);
   return (
     <div
       data-block="attention"
       data-settled="true"
       data-attention-id={block.requestId}
-      className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui-xs text-muted-foreground"
+      className="flex items-center gap-2 rounded-ui-lg border border-border-subtle bg-surface-subtle px-3 py-1.5 text-ui-xs text-muted-foreground"
     >
       {settledIcon(block.outcome)}
-      <span data-untrusted="text" className="min-w-0 flex-1 truncate">
-        {block.title}
-      </span>
-      {summary === '' ? null : (
-        <span data-untrusted="text" className="shrink-0 font-medium text-foreground/80">
-          {summary}
+      <span className="flex min-w-0 flex-1 items-baseline gap-1">
+        {summary === '' ? null : (
+          <span data-untrusted="text" className="shrink-0 font-semibold text-foreground">
+            {summary}
+          </span>
+        )}
+        <span data-untrusted="text" className="min-w-0 truncate">
+          {summary === '' ? block.title : `· ${block.title}`}
         </span>
-      )}
+      </span>
       {block.kind === 'permission' ? null : (
-        <span className="shrink-0 text-ui-xs text-subtle-foreground">{kindLabel(block.kind)}</span>
+        <span className="shrink-0 text-subtle-foreground">{kindLabel(block.kind)}</span>
       )}
+      {when === '' ? null : <span className="shrink-0 tabular-nums">{when}</span>}
     </div>
   );
 }
 
+const SettledCard = defineSurface('attention.settled', SettledCardView);
+
 /** A settled request: quiet 1-line audit receipt, overridable by plugins. */
-function SettledCard({ block }: { block: AttentionBlock }) {
-  return (
-    <Overridable id="attention.settled" props={{ block }} fallback={() => <SettledReceipt block={block} />} />
-  );
+function SettledCardView({ block }: { block: AttentionBlock }) {
+  return <SettledReceipt block={block} />;
 }
 
 /** A block with no live request behind it: answered elsewhere, or gone. */
@@ -185,19 +193,11 @@ export function AttentionInline({ block, now, clock, scheduler, intervalMs }: At
       data-attention-id={block.requestId}
     >
       {busy ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-1.5 text-ui-xs text-muted-foreground"
-        >
-          <CircleNotch size={12} className="shrink-0 animate-spin text-info" aria-hidden="true" />
+        <div role="status" aria-live="polite" className="sr-only">
           Sending your answer…
         </div>
       ) : null}
-      <div
-        className={cn('transition-opacity', busy ? 'pointer-events-none opacity-70' : '')}
-        aria-busy={busy}
-      >
+      <div className={cn(busy ? 'pointer-events-none' : '')} aria-busy={busy}>
         <AttentionClockProvider
           expiresAt={view.expiresAt}
           {...(now !== undefined ? { now } : {})}

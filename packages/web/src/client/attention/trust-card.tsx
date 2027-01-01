@@ -9,22 +9,22 @@
  *
  * The persistence sentence is rendered exactly once: `OptionList`'s own caption
  * is suppressed (`showPersistenceCaption={false}`) and this card renders it.
- * A path-like `detail` (a single `/…` or `~/…` line) is drawn as a monospace
+ * A path-like `detail` (a single `/…` or `~/…` line) is drawn as a
  * target chip instead of the frame's plain paragraph, so the thing being
  * trusted reads exactly as a path.
  */
 
-import { CopyButton } from '@dirijen/web-sdk/ui';
+import { CopyButton, defineSurface } from '@dirijen/web-sdk/ui';
 import { FolderLock } from '@phosphor-icons/react';
 import { persistenceExplanation } from './capabilities.ts';
 import {
-  AttentionActionFooter,
   AttentionFrame,
   CardLifecycleFooter,
   type KindCardProps,
   OptionList,
   standardDecisions,
 } from './card-shell.tsx';
+import { DecisionButtons } from './shell/decisions.tsx';
 
 function pathLikeDetail(detail: string | undefined): string | null {
   if (detail === undefined) return null;
@@ -33,12 +33,14 @@ function pathLikeDetail(detail: string | undefined): string | null {
   return trimmed.startsWith('/') || trimmed.startsWith('~/') ? trimmed : null;
 }
 
-export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
+export const TrustCard = defineSurface('attention.card.trust', TrustCardView);
+
+function TrustCardView({ request, gates, answer, busy }: KindCardProps) {
   const targetPath = pathLikeDetail(request.detail);
   return (
     <AttentionFrame request={request} hideDetail={targetPath !== null}>
       {targetPath === null ? null : (
-        <div className="flex items-center gap-2 rounded-lg bg-code px-2.5 py-1.5 type-code">
+        <div className="flex items-center gap-2 rounded-lg bg-code px-2.5 py-1.5 type-identifier">
           <FolderLock
             size={15}
             weight="duotone"
@@ -57,18 +59,26 @@ export function TrustCard({ request, gates, answer, busy }: KindCardProps) {
         answer={answer}
         busy={busy}
         showPersistenceCaption={false}
+        actions={
+          <DecisionButtons
+            request={request}
+            gates={gates}
+            answer={answer}
+            busy={busy}
+            specs={[{ intent: { kind: 'rejected' }, label: 'Do not trust', tone: 'outline' }]}
+          />
+        }
+        trailing={
+          <DecisionButtons
+            request={request}
+            gates={gates}
+            answer={answer}
+            busy={busy}
+            specs={standardDecisions(request)}
+          />
+        }
       />
       <p className="text-ui-xs text-muted-foreground">{persistenceExplanation(gates.persistence)}</p>
-      <AttentionActionFooter
-        request={request}
-        gates={gates}
-        answer={answer}
-        busy={busy}
-        specs={[
-          { intent: { kind: 'rejected' }, label: 'Do not trust', tone: 'outline' },
-          ...standardDecisions(request),
-        ]}
-      />
       <CardLifecycleFooter request={request} />
     </AttentionFrame>
   );

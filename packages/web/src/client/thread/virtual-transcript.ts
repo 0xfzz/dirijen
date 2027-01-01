@@ -32,6 +32,12 @@ export const VIRTUAL_TRANSCRIPT_THRESHOLD = 50;
 export const VIRTUAL_TRANSCRIPT_OVERSCAN = 8;
 /** Gap carried by every virtual row wrapper (`mb-6`). */
 export const ROW_GAP_PX = 24;
+/** A user bubble is followed by its reply 16px below (design), not the list gap. */
+export const USER_ROW_GAP_PX = 16;
+
+export function rowGapAfter(message: Message): number {
+  return message.role === 'user' ? USER_ROW_GAP_PX : ROW_GAP_PX;
+}
 
 const MIN_MESSAGE_HEIGHT_PX = 56;
 const MAX_MESSAGE_HEIGHT_PX = 1600;
@@ -126,7 +132,9 @@ export function indexAtOffset(heights: readonly number[], offset: number): numbe
  * once the row mounts (`VirtualTranscriptAdapter.recordMeasured`).
  */
 export function estimateMessageHeight(message: Message): number {
-  let height = message.role === 'user' ? 36 : 16;
+  // A user bubble is 24px padding + text (the block estimate already adds 6px); the
+  // hidden actions row takes no layout space.
+  let height = message.role === 'user' ? 18 : 16;
   height += (message.attachments?.length ?? 0) * 76;
   if (message.role === 'user') {
     for (const block of message.blocks) height += estimateBlockHeight(block);
@@ -176,7 +184,7 @@ export function createVirtualTranscriptAdapter(
         measured !== undefined && Number.isFinite(measured) && measured > 0
           ? measured
           : estimateMessageHeight(message);
-      return content + ROW_GAP_PX;
+      return content + rowGapAfter(message);
     },
     recordMeasured(messageId: string, contentHeightPx: number): boolean {
       if (!Number.isFinite(contentHeightPx) || contentHeightPx <= 0) return false;

@@ -1,99 +1,88 @@
 import type { PaneLayoutNode, PaneLayoutSplitNode, PaneTemplateId } from '@dirijen/web-sdk';
 import { getPaneTemplatesSnapshot, subscribePaneTemplates } from '@dirijen/web-sdk/client';
-import { Fragment, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Group, type Layout, type LayoutChangedMeta, Panel, useGroupRef } from 'react-resizable-panels';
-import { ResizeHandle } from '../components/resize-handle.tsx';
-import type { GridSlotEntry } from './pane-slot-cell.tsx';
+import { defineSurface, IconButton } from '@dirijen/web-sdk/ui';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import {
-  DEFAULT_PANE_MIN_SIZE,
-  defaultTemplateForCount,
-  findPaneTemplate,
-} from './pane-template-registry.ts';
+  Fragment,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { Group, type Layout, type LayoutChangedMeta, Panel, useGroupRef } from 'react-resizable-panels';
+import {
+  buildSplitDefaults,
+  compactPanesSideBySide,
+  narrowPaneCell,
+  resolveGroupLayout,
+  resolveNarrowPaneModel,
+  resolveSplitLayoutNode,
+} from '../components/pane-layout-math.ts';
+import { ResizeHandle } from '../components/resize-handle.tsx';
+import { usePaneActions } from './pane-actions-context.tsx';
+import type { GridSlotEntry } from './pane-slot-cell.tsx';
+import { DEFAULT_PANE_MIN_SIZE } from './pane-template-registry.ts';
+
+const SplitViewEmptyState = lazy(() =>
+  import('../components/split-view-empty-state.tsx').then((module) => ({
+    default: module.SplitViewEmptyState,
+  })),
+);
+
+export { narrowPaneCapacity } from '../components/pane-layout-math.ts';
+
+function NarrowPanePager({
+  page,
+  pageCount,
+  onChange,
+}: {
+  readonly page: number;
+  readonly pageCount: number;
+  readonly onChange: (page: number) => void;
+}) {
+  if (pageCount <= 1) return null;
+  return (
+    <nav
+      aria-label="Narrow split pane pages"
+      data-ui="narrow-pane-pager"
+      className="flex h-11 shrink-0 items-center justify-center gap-2 border-b border-border bg-surface-panel"
+    >
+      <IconButton
+        label="Previous pane group"
+        size="icon"
+        disabled={page === 0}
+        onClick={() => onChange(Math.max(0, page - 1))}
+      >
+        <CaretLeft size={13} aria-hidden="true" />
+      </IconButton>
+      <span className="text-ui-xs text-muted-foreground tabular-nums">{`${page + 1}/${pageCount}`}</span>
+      <IconButton
+        label="Next pane group"
+        size="icon"
+        disabled={page >= pageCount - 1}
+        onClick={() => onChange(Math.min(pageCount - 1, page + 1))}
+      >
+        <CaretRight size={13} aria-hidden="true" />
+      </IconButton>
+    </nav>
+  );
+}
 
 export interface PaneLayoutRendererProps {
   readonly cells: readonly GridSlotEntry[];
   readonly template: PaneTemplateId;
   readonly compact: boolean;
+  /** Some slot holds a chat, on this page or another: empty slots are then shown as slots. */
+  readonly occupied?: boolean | undefined;
   readonly sizes?: Readonly<Record<string, number>> | undefined;
   readonly resetNonce: number;
   readonly onLayoutUserChange: (layout: Record<string, number>) => void;
   readonly onResetSizes?: (() => void) | undefined;
   readonly renderCell: (cell: GridSlotEntry) => ReactNode;
-}
-
-function buildSplitDefaults(children: readonly PaneLayoutNode[]): Record<string, number> {
-  const equal = Math.round((100 / Math.max(1, children.length)) * 100) / 100;
-  const out: Record<string, number> = {};
-  for (const child of children) {
-    out[child.id] = child.defaultSize ?? equal;
-  }
-  return out;
-}
-
-function resolveGroupLayout(
-  saved: Readonly<Record<string, number>> | undefined,
-  defaults: Record<string, number>,
-): Layout {
-  if (!saved) return defaults;
-  const keys = Object.keys(defaults);
-  let sum = 0;
-  const candidate: Record<string, number> = {};
-  for (const key of keys) {
-    const val = saved[key];
-    if (typeof val !== 'number' || !Number.isFinite(val) || val < 10) {
-      return defaults;
-    }
-    candidate[key] = val;
-    sum += val;
-  }
-  if (sum <= 0) return defaults;
-  const out: Record<string, number> = {};
-  let running = 0;
-  for (let i = 0; i < keys.length; i += 1) {
-    const k = keys[i];
-    if (k === undefined) continue;
-    if (i === keys.length - 1) {
-      out[k] = Math.round((100 - running) * 100) / 100;
-    } else {
-      const normalized = Math.round(((candidate[k] ?? 0) / sum) * 10000) / 100;
-      out[k] = normalized;
-      running += normalized;
-    }
-  }
-  return out;
-}
-
-function degradeTemplateForNarrow(
-  template: PaneTemplateId,
-  cellCount: number,
-  containerWidth: number,
-): PaneTemplateId {
-  if (containerWidth <= 0) return template;
-  if (template === 'cols-2' && cellCount <= 2 && containerWidth < 560) return 'rows-2';
-  if (template === 'cols-3' && cellCount <= 3 && containerWidth < 760) return 'top-2-bottom-1';
-  return template;
-}
-
-function resolveSplitLayoutNode(
-  cells: readonly GridSlotEntry[],
-  template: PaneTemplateId,
-  compact: boolean,
-): PaneLayoutNode {
-  if (compact) {
-    // Mobile supports vertical 2-row stacking (`rows-2`); multi-column templates fall back
-    // to a single full-height focused pane per page so narrow screens never get crushed columns.
-    if (template === 'rows-2' && cells.length > 1) {
-      const rows = findPaneTemplate('rows-2');
-      if (rows !== undefined) return rows.layout;
-    }
-    return { type: 'slot', id: 'slot-0', slotIndex: 0 };
-  }
-  const resolved = findPaneTemplate(template);
-  if (resolved !== undefined && resolved.slotCount >= cells.length) {
-    return resolved.layout;
-  }
-  const fallback = findPaneTemplate(defaultTemplateForCount(cells.length));
-  return fallback?.layout ?? { type: 'slot', id: 'slot-0', slotIndex: 0 };
 }
 
 function SplitGroup({
@@ -211,15 +200,18 @@ function SplitGroup({
   );
 }
 
+export const PaneResizableGrid = defineSurface('pane.grid', PaneResizableGridView);
+
 /**
  * Interprets any declarative `PaneLayoutNode` tree (`PaneTemplateSpec['layout']`)
  * onto `react-resizable-panels`. Isolated behind `PaneLayoutRendererProps` so the
  * split-pane engine can be swapped without modifying `ThreadPane`.
  */
-export function PaneResizableGrid({
+function PaneResizableGridView({
   cells,
   template,
   compact,
+  occupied = false,
   sizes,
   resetNonce,
   onLayoutUserChange,
@@ -227,14 +219,20 @@ export function PaneResizableGrid({
   renderCell,
 }: PaneLayoutRendererProps) {
   useSyncExternalStore(subscribePaneTemplates, getPaneTemplatesSnapshot, getPaneTemplatesSnapshot);
+  const { onCreateNamedPane } = usePaneActions();
+  const [slotsRevealed, setSlotsRevealed] = useState(false);
+  const [narrowPage, setNarrowPage] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
 
-  useEffect(() => {
+  // Measured before paint: the first frame must not stack panes it is about to put side by side.
+  useLayoutEffect(() => {
     const element = containerRef.current;
     if (element === null) return;
     const update = (): void => {
-      setContainerWidth((previous) => (previous === element.clientWidth ? previous : element.clientWidth));
+      setContainerWidth(element.clientWidth);
+      setContainerHeight(element.clientHeight);
     };
     update();
     if (typeof ResizeObserver === 'undefined') return;
@@ -243,27 +241,47 @@ export function PaneResizableGrid({
     return () => observer.disconnect();
   }, []);
 
-  const count = cells.length;
-  const first = cells[0];
-  const effectiveTemplate = compact ? template : degradeTemplateForNarrow(template, count, containerWidth);
+  const model = resolveNarrowPaneModel({ cells, compact, containerWidth, narrowPage, template });
+  const { pageCount, pageIndex, cells: pagedCells, effectiveTemplate } = model;
+  const count = pagedCells.length;
+  const first = pagedCells[0];
+  const pager = <NarrowPanePager page={pageIndex} pageCount={pageCount} onChange={setNarrowPage} />;
+
+  useEffect(() => {
+    setNarrowPage((current) => Math.min(current, Math.max(0, pageCount - 1)));
+  }, [pageCount]);
+
+  if (count >= 2 && !occupied && !slotsRevealed && pagedCells.every((cell) => cell.session === null)) {
+    return (
+      <Suspense fallback={null}>
+        <SplitViewEmptyState
+          onCreateSplitView={onCreateNamedPane}
+          onShowSlots={() => setSlotsRevealed(true)}
+        />
+      </Suspense>
+    );
+  }
   if (count <= 1 || first === undefined) {
     return (
       <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {pager}
         {first !== undefined ? renderCell(first) : null}
       </div>
     );
   }
 
-  const topologyKeyPrefix = `${compact ? (template === 'rows-2' ? 'mobile-rows-2' : 'mobile') : effectiveTemplate}:${count}:${effectiveTemplate === template ? 'base' : 'degraded'}`;
-  const rootNode = resolveSplitLayoutNode(cells, effectiveTemplate, compact);
+  const sideBySide = compact && compactPanesSideBySide(template, containerWidth, containerHeight);
+  const compactKey = sideBySide ? 'compact-cols' : 'compact-rows';
+  const topologyKeyPrefix = `${compact ? compactKey : effectiveTemplate}:${count}:${effectiveTemplate === template ? 'base' : 'degraded'}:page-${pageIndex}`;
+  const rootNode = resolveSplitLayoutNode(pagedCells, effectiveTemplate, compact, sideBySide);
 
   const renderSplit = (node: PaneLayoutSplitNode, depthKey: string, root: boolean): ReactNode => {
     const activeChildren = node.children.filter((child) =>
-      child.type === 'slot' ? cells[child.slotIndex] !== undefined : true,
+      child.type === 'slot' ? narrowPaneCell(cells, model, child.slotIndex) !== undefined : true,
     );
 
     if (activeChildren.length === 1 && activeChildren[0]?.type === 'slot') {
-      const onlyCell = cells[activeChildren[0].slotIndex];
+      const onlyCell = narrowPaneCell(cells, model, activeChildren[0].slotIndex);
       return onlyCell ? renderCell(onlyCell) : null;
     }
 
@@ -286,7 +304,7 @@ export function PaneResizableGrid({
         renderChildContent={(child) =>
           child.type === 'slot'
             ? (() => {
-                const cell = cells[child.slotIndex];
+                const cell = narrowPaneCell(cells, model, child.slotIndex);
                 return cell !== undefined ? renderCell(cell) : null;
               })()
             : renderSplit(child, child.id, false)
@@ -296,9 +314,10 @@ export function PaneResizableGrid({
   };
 
   if (rootNode.type === 'slot') {
-    const singleCell = cells[rootNode.slotIndex] ?? first;
+    const singleCell = narrowPaneCell(cells, model, rootNode.slotIndex) ?? first;
     return (
       <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {pager}
         {renderCell(singleCell)}
       </div>
     );
@@ -306,6 +325,7 @@ export function PaneResizableGrid({
 
   return (
     <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {pager}
       {renderSplit(rootNode, 'root', true)}
     </div>
   );

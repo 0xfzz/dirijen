@@ -1,5 +1,12 @@
 import type { PromptReference } from '@dirijen/web-sdk';
-import { Badge, Button, IconButton, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  defineSurface,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowLeft, ArrowRight, At, X } from '@phosphor-icons/react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
@@ -42,7 +49,9 @@ export interface ReferenceChipViewProps {
   readonly onMoveStep?: ((id: string, delta: -1 | 1) => void) | undefined;
 }
 
-export function ReferenceChipView({
+export const ReferenceChipView = defineSurface('composer.referenceChip', ReferenceChipViewView);
+
+function ReferenceChipViewView({
   refItem,
   layout,
   cwd,
@@ -80,7 +89,8 @@ export function ReferenceChipView({
             onMouseDown={stopInInline ? (event) => event.stopPropagation() : undefined}
             onClick={stopInInline ? (event) => event.stopPropagation() : undefined}
             className={cn(
-              'h-auto min-h-0 min-w-0 font-normal hover:bg-transparent',
+              // Button is `shrink-0` by default, which pushed the remove control out of the chip.
+              'h-auto min-h-0 min-w-0 shrink overflow-hidden font-normal hover:bg-transparent',
               layout === 'inline' ? 'gap-1 px-0 py-0' : 'gap-1.5 px-0.5 py-0.5',
             )}
             title={
@@ -91,7 +101,9 @@ export function ReferenceChipView({
             }
           >
             {spec?.renderChipContent !== undefined ? (
-              renderPromptReferenceNode(presentation, spec.renderChipContent(renderContext))
+              <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                {renderPromptReferenceNode(presentation, spec.renderChipContent(renderContext))}
+              </span>
             ) : (
               <>
                 {renderReferenceIcon(presentation, renderContext)}
@@ -99,47 +111,36 @@ export function ReferenceChipView({
                   className={cn(
                     'min-w-0 truncate font-medium text-foreground',
                     layout === 'inline' ? 'max-w-36' : 'max-w-44',
-                    spec?.sans === true ? `type-body` : `type-identifier`,
+                    spec?.sans === true ? 'text-ui-sm' : 'type-identifier',
                   )}
                 >
                   {displayName}
                 </span>
                 {lineCountBadge !== null ? (
-                  layout === 'bar' ? (
-                    <Badge variant="secondary" size="sm" className="shrink-0 text-ui-xs" mono>
-                      {lineCountBadge}
-                    </Badge>
-                  ) : (
-                    <span className="shrink-0 type-identifier text-muted-foreground">{lineCountBadge}</span>
-                  )
+                  <span className="shrink-0 type-identifier text-muted-foreground">{lineCountBadge}</span>
                 ) : null}
                 {refItem.context !== undefined && refItem.context !== '' ? (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    className={cn('shrink-0 text-ui-xs', layout === 'inline' && 'px-1 py-0')}
-                    mono
+                  <span
+                    className="min-w-0 max-w-24 truncate type-identifier text-muted-foreground"
+                    title={refItem.context}
                   >
                     {refItem.context}
-                  </Badge>
+                  </span>
                 ) : null}
                 {layout === 'inline' && spec?.inlineBadge !== undefined ? (
-                  <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs">
+                  <span className="max-w-24 shrink-0 truncate text-ui-xs text-muted-foreground">
                     {spec.inlineBadge}
-                  </Badge>
+                  </span>
                 ) : null}
               </>
             )}
             {layout === 'bar' && inlineInText ? (
-              <Badge
-                variant="outline"
-                size="sm"
-                className="shrink-0 border-primary/35 px-1 text-ui-xs text-primary"
+              <span
+                className="shrink-0 type-identifier text-muted-foreground"
                 title="Placed inline inside the prompt"
-                mono
               >
                 @
-              </Badge>
+              </span>
             ) : null}
           </Button>
         </PopoverTrigger>
@@ -226,7 +227,15 @@ export function ReferenceChipView({
         variant="ghost"
         size="icon-sm"
         label={`Remove ${refItem.name}`}
-        onMouseDown={stopInInline ? (event) => event.stopPropagation() : undefined}
+        onMouseDown={
+          stopInInline
+            ? (event) => {
+                event.stopPropagation();
+                // Keep the caret in the editor, so typing carries on after the removal.
+                event.preventDefault();
+              }
+            : undefined
+        }
         onClick={(event) => {
           if (stopInInline) event.stopPropagation();
           onRemove(refItem.id);

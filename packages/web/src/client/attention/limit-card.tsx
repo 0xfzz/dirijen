@@ -5,6 +5,7 @@
  * the limit?" question, not a choice among harness options. `expiresAt` reads
  * honestly (an expired limit is over, not pending).
  */
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { canOffer } from './capabilities.ts';
 import {
   AttentionActionFooter,
@@ -16,7 +17,9 @@ import {
   standardDecisions,
 } from './card-shell.tsx';
 
-export function LimitCard({ request, gates, answer, busy }: KindCardProps) {
+export const LimitCard = defineSurface('attention.card.limit', LimitCardView);
+
+function LimitCardView({ request, gates, answer, busy }: KindCardProps) {
   const specs: DecisionSpec[] = [];
   if (canOffer(gates, 'approved'))
     specs.push({ intent: { kind: 'approved' }, label: 'Continue anyway', tone: 'default' });

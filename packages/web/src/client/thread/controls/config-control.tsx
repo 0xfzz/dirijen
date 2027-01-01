@@ -1,6 +1,6 @@
 import type { Session } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { Button, Input, Label, Select, SelectItem, Switch } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Input, Label, Select, SelectItem, Switch } from '@dirijen/web-sdk/ui';
 import { useId } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
 import { useAction, useStaged } from './action.ts';
@@ -121,6 +121,8 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
   );
 }
 
+export const ConfigControl = defineSurface('session.config', ConfigControlView);
+
 /**
  * The configuration options the harness advertised (`session.configOptions`).
  *
@@ -129,7 +131,7 @@ function ConfigOptionRow({ client, session, option, blocked, blockReason }: RowP
  * Options arrive with the session's first handshake, so an empty list is
  * explained rather than shown as an empty box.
  */
-export function ConfigControl({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setConfig'>>) {
+function ConfigControlView({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setConfig'>>) {
   const gate = availability(adapter, 'config');
   const idle = idleAvailability(session.state);
   const blockReason = firstReason(gate, idle);

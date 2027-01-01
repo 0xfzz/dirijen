@@ -44,6 +44,7 @@ export function useMentionPalette(options: UseMentionPaletteOptions): MentionPal
     session,
     disabled = false,
     pluginSources = [],
+    references,
     onApply,
     onRegisterReference,
   } = options;
@@ -52,8 +53,8 @@ export function useMentionPalette(options: UseMentionPaletteOptions): MentionPal
 
   const match = useMemo(() => {
     if (disabled) return null;
-    return findMentionPaletteMatch(text, cursorPos);
-  }, [cursorPos, disabled, text]);
+    return findMentionPaletteMatch(text, cursorPos, references);
+  }, [cursorPos, disabled, references, text]);
 
   const search = useMemo(() => createCallSessionSearch(client.call), [client.call]);
 

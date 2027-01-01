@@ -1,6 +1,7 @@
 import type { FsDirsResponse, Workspace } from '@dirijen/web-sdk';
 import {
   Button,
+  defineSurface,
   FolderBrowser,
   IconButton,
   Input,
@@ -15,14 +16,21 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowLeft,
   CaretDown,
+  CaretRight,
   FolderOpen,
   FolderPlus,
-  FolderSimple,
+  Folders,
   GitBranch,
-  Stack,
   X,
 } from '@phosphor-icons/react';
-import { type RefObject, useState } from 'react';
+import { lazy, type RefObject, Suspense, useState } from 'react';
+import { HarnessGlyph } from '../../lib/harness-meta.tsx';
+import type { ApprovalControl, HarnessSummary } from './compact-setup-summary.ts';
+
+// The phone setup sheet loads with its first visit.
+const LazySetupSheet = lazy(() =>
+  import('../../shell/setup-sheet.tsx').then((mod) => ({ default: mod.SetupSheet })),
+);
 
 export interface WorkspaceTargetController {
   readonly list: readonly Workspace[];
@@ -62,8 +70,12 @@ export interface TargetSelectorsProps {
   readonly folder: FolderTargetController;
   /** Branch of a recent session in the selected folder, when one is known. */
   readonly branch?: string | null | undefined;
+  readonly harness?: HarnessSummary | undefined;
+  readonly approval?: ApprovalControl | undefined;
   /** Optional DOM id prefix when multiple selectors coexist (e.g. gallery previews). */
   readonly idPrefix?: string | undefined;
+  /** Drop the chips' outlines when a surrounding surface already frames them. */
+  readonly bare?: boolean | undefined;
 }
 
 function FolderPickerBody({
@@ -219,7 +231,7 @@ function WorkspacePickerBody({
               variant="ghost"
               size="icon-sm"
               onClick={() => workspace.onToggleCreate(false)}
-              className="size-6"
+              className="size-6 touch-or-compact:size-9"
             >
               <X size={12} aria-hidden="true" />
             </IconButton>
@@ -302,15 +314,106 @@ function WorkspacePickerBody({
  * the compact container breakpoint the two pills collapse into one combined
  * context trigger whose popover edits folder, branch visibility, and workspace.
  */
-export function TargetSelectors({
+function folderTooltip(
+  error: string | null,
+  trimmedCwd: string,
+  branch: string | null | undefined,
+  workspaceLabel?: string,
+): string {
+  if (error !== null) return workspaceLabel === undefined ? error : `${error} · ${workspaceLabel}`;
+  if (trimmedCwd === '') {
+    return workspaceLabel === undefined ? 'Choose working folder' : 'Choose working folder and workspace';
+  }
+  const suffix = branch ? ` · ⑂ ${branch}` : '';
+  return workspaceLabel === undefined
+    ? `${trimmedCwd}${suffix}`
+    : `${trimmedCwd} · ${workspaceLabel}${suffix}`;
+}
+
+/** Folder-picker trigger text: the short path, or what is missing. */
+function folderTriggerText(folder: FolderTargetController): string {
+  if (folder.error !== null) return 'Folder required';
+  const trimmed = folder.cwd.trim();
+  // Full-ish path, as the FigCraft context bar shows it (`Folder · /workspace/my-app`).
+  return trimmed === '' ? 'Select folder' : shortPath(trimmed, 2);
+}
+
+/** The phone's single stacked trigger card for folder, workspace and approval. */
+function ContextTriggerCard({
+  folder,
+  workspaceError,
+  workspaceLabel,
+  branch,
+  harness,
+  approval,
+  onOpen,
+}: Pick<TargetSelectorsProps, 'folder' | 'branch' | 'harness' | 'approval'> & {
+  readonly workspaceError: string | null;
+  readonly workspaceLabel: string;
+  readonly onOpen: () => void;
+}) {
+  const trimmedCwd = folder.cwd.trim();
+  const folderTriggerLabel = folderTriggerText(folder);
+  return (
+    <Button
+      type="button"
+      data-ui="new-session-context-trigger"
+      variant="outline"
+      size="sm"
+      aria-label={`Working folder and workspace: ${folderTriggerLabel}, ${workspaceLabel}${harness ? `, ${harness.label}` : ''}`}
+      title={folderTooltip(folder.error, trimmedCwd, branch, workspaceLabel)}
+      onClick={onOpen}
+      className={cn(
+        'flex h-auto min-h-14 w-full min-w-0 items-center justify-between gap-3 rounded-xl bg-card px-3.5 py-2.5 text-left font-normal shadow-none active:bg-accent/50 @[480px]/thread:hidden',
+        folder.error !== null || workspaceError !== null ? 'text-destructive' : '',
+      )}
+    >
+      {harness === undefined ? null : (
+        <HarnessGlyph adapterId={harness.id} size={18} className="shrink-0 text-foreground" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-ui-sm font-medium text-foreground">
+          {`Workspace · ${workspaceLabel}`}
+        </span>
+        {/* Folder, branch and approval. The harness is named once, on the composer. */}
+        <span
+          className={cn(
+            'block truncate text-ui-xs',
+            folder.error !== null ? 'text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          {[
+            branch ? `${folderTriggerLabel} (${branch})` : folderTriggerLabel,
+            approval
+              ? `Approval: ${approval.choices.find((c) => c.id === approval.selectedId)?.name ?? approval.selectedId}`
+              : null,
+          ]
+            .filter((part): part is string => part !== null && part !== '')
+            .join(' · ')}
+        </span>
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-1 text-ui-xs font-medium text-muted-foreground">
+        <span>Setup</span>
+        <CaretRight size={13} aria-hidden="true" />
+      </span>
+    </Button>
+  );
+}
+
+export const TargetSelectors = defineSurface('onboarding.targets', TargetSelectorsView);
+
+function TargetSelectorsView({
   workspace,
   folder,
   branch,
+  harness,
+  approval,
   idPrefix = 'new-session',
+  bare = false,
 }: TargetSelectorsProps) {
   const [combinedOpen, setCombinedOpen] = useState(false);
   const trimmedCwd = folder.cwd.trim();
-  const folderLabel = trimmedCwd === '' ? 'Select folder' : folderName(trimmedCwd);
+  const folderTriggerLabel = folderTriggerText(folder);
   const showNewWorkspaceInput = workspace.list.length === 0 || workspace.creating;
   const workspaceLabel = showNewWorkspaceInput
     ? workspace.newName.trim() || 'New workspace'
@@ -321,69 +424,71 @@ export function TargetSelectors({
     if (workspace.selected !== undefined) workspace.onCreateWorktree?.(workspace.selected);
   };
 
+  // Inside the composer's tab the chips are plain: the tab is their outline.
+  const chipVariant = bare ? 'ghost' : 'outline';
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
-      <Popover
-        open={combinedOpen}
-        onOpenChange={(open) => {
-          setCombinedOpen(open);
-          if (!open) folder.onBrowserOpenChange(false);
-        }}
-      >
+    <div
+      className={cn(
+        'flex w-full min-w-0 flex-nowrap items-center justify-start gap-1.5 @[480px]/thread:w-auto',
+        bare ? '@[480px]/thread:gap-0.5' : '@[480px]/thread:shrink-0',
+      )}
+    >
+      <ContextTriggerCard
+        folder={folder}
+        workspaceError={workspace.error}
+        workspaceLabel={workspaceLabel}
+        branch={branch}
+        harness={harness}
+        approval={approval}
+        onOpen={() => setCombinedOpen(true)}
+      />
+
+      {combinedOpen ? (
+        <Suspense fallback={null}>
+          <LazySetupSheet
+            open
+            onClose={() => setCombinedOpen(false)}
+            workspaceLabel={workspaceLabel}
+            renderWorkspace={(done) => (
+              <WorkspacePickerBody
+                workspace={workspace}
+                showNewWorkspaceInput={showNewWorkspaceInput}
+                onClose={done}
+              />
+            )}
+            folder={folder}
+            approval={approval}
+            onNewWorktree={showNewWorktree ? triggerNewWorktree : undefined}
+          />
+        </Suspense>
+      ) : null}
+
+      <Popover open={workspace.popoverOpen} onOpenChange={workspace.onPopoverOpenChange}>
         <PopoverTrigger
-          data-ui="new-session-context-trigger"
-          variant="ghost"
+          id={`${idPrefix}-workspace-trigger`}
+          variant={chipVariant}
           size="xs"
-          aria-label={`Working folder and workspace: ${folderLabel}, ${workspaceLabel}`}
-          title={
-            trimmedCwd === ''
-              ? 'Choose working folder and workspace'
-              : `${trimmedCwd} · ${workspaceLabel}${branch ? ` · ⑂ ${branch}` : ''}`
-          }
+          aria-label={`Workspace: ${workspaceLabel}`}
           className={cn(
-            'inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[480px]/thread:hidden',
-            folder.error !== null || workspace.error !== null ? 'text-destructive' : '',
+            'hidden h-7.5 max-w-56 shrink-0 gap-1 rounded-lg px-2 text-ui-xs font-normal text-foreground touch-or-compact:h-9 coarse:h-11 hover:text-foreground @[480px]/thread:inline-flex',
+            workspace.error !== null ? 'text-destructive' : '',
           )}
         >
-          <FolderSimple size={14} className="shrink-0 opacity-80" aria-hidden="true" />
-          <span className="min-w-0 truncate text-foreground">{folderLabel}</span>
-          <span aria-hidden="true" className="shrink-0 text-subtle-foreground">
-            ·
-          </span>
-          <span className="min-w-0 truncate">{workspaceLabel}</span>
-          <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />
+          <Folders size={13} className="shrink-0 opacity-80" aria-hidden="true" />
+          <span className="truncate">{workspaceLabel}</span>
+          <CaretDown size={10} className="shrink-0 opacity-65" aria-hidden="true" />
         </PopoverTrigger>
 
         <PopoverContent
           side="bottom"
           align="start"
-          className="max-h-128 popover-max-h w-100 popover-max-w space-y-3 overflow-y-auto overscroll-contain p-3 @[480px]/thread:hidden"
+          className="max-h-112 popover-max-h w-76 popover-max-w space-y-2.5 overflow-y-auto overscroll-contain p-3"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-ui-xs font-semibold text-foreground">Workspace &amp; folder</span>
-            {branch ? (
-              <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground">
-                <GitBranch size={11} className="shrink-0" aria-hidden="true" />
-                <span className="truncate type-identifier">{branch}</span>
-              </span>
-            ) : null}
-          </div>
-          <div className="space-y-2.5">
-            <FolderPickerBody
-              folder={folder}
-              closeOnSelect={false}
-              onClose={() => setCombinedOpen(false)}
-              showNewWorktree={showNewWorktree}
-              onNewWorktree={triggerNewWorktree}
-            />
-          </div>
-          <div className="space-y-2.5 border-t border-border pt-2.5">
-            <WorkspacePickerBody
-              workspace={workspace}
-              showNewWorkspaceInput={showNewWorkspaceInput}
-              onClose={() => setCombinedOpen(false)}
-            />
-          </div>
+          <WorkspacePickerBody
+            workspace={workspace}
+            showNewWorkspaceInput={showNewWorkspaceInput}
+            onClose={() => workspace.onPopoverOpenChange(false)}
+          />
         </PopoverContent>
       </Popover>
 
@@ -396,26 +501,30 @@ export function TargetSelectors({
       >
         <PopoverTrigger
           id={`${idPrefix}-folder-trigger`}
-          variant="ghost"
+          variant={chipVariant}
           size="xs"
-          aria-label={`Working folder: ${folderLabel}`}
-          title={
-            trimmedCwd === '' ? 'Choose working folder' : branch ? `${trimmedCwd} · ⑂ ${branch}` : trimmedCwd
-          }
+          aria-label={`Working folder: ${folderTriggerLabel}`}
+          title={folderTooltip(folder.error, trimmedCwd, branch)}
           className={cn(
-            'hidden h-7 max-w-44 gap-1.5 rounded-md px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[420px]/thread:max-w-56 @[480px]/thread:inline-flex',
+            'hidden h-7.5 max-w-72 shrink-0 gap-1 rounded-lg px-2 text-ui-xs font-normal text-foreground touch-or-compact:h-9 coarse:h-11 hover:text-foreground @[480px]/thread:inline-flex',
             folder.error !== null ? 'text-destructive' : '',
           )}
         >
-          <FolderSimple size={14} className="shrink-0 opacity-80" aria-hidden="true" />
-          <span className="min-w-0 truncate">{folderLabel}</span>
+          <FolderOpen size={13} className="shrink-0 opacity-80" aria-hidden="true" />
+          <span className="truncate">
+            {folder.error !== null ? (
+              'Folder required · Choose'
+            ) : (
+              <span className="type-identifier">{folderTriggerLabel}</span>
+            )}
+          </span>
           {branch ? (
             <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground/75">
               <GitBranch size={11} className="shrink-0" aria-hidden="true" />
-              <span className="max-w-24 truncate type-identifier">{branch}</span>
+              <span className="max-w-20 truncate type-identifier">{branch}</span>
             </span>
           ) : null}
-          <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />
+          <CaretDown size={10} className="shrink-0 opacity-65" aria-hidden="true" />
         </PopoverTrigger>
 
         <PopoverContent
@@ -429,35 +538,6 @@ export function TargetSelectors({
             onClose={() => folder.onPopoverOpenChange(false)}
             showNewWorktree={showNewWorktree}
             onNewWorktree={triggerNewWorktree}
-          />
-        </PopoverContent>
-      </Popover>
-
-      <Popover open={workspace.popoverOpen} onOpenChange={workspace.onPopoverOpenChange}>
-        <PopoverTrigger
-          id={`${idPrefix}-workspace-trigger`}
-          variant="ghost"
-          size="xs"
-          aria-label={`Workspace: ${workspaceLabel}`}
-          className={cn(
-            'hidden h-7 max-w-32 gap-1.5 rounded-md px-2 text-ui-xs font-medium text-muted-foreground touch-or-compact:h-9 hover:text-foreground @[420px]/thread:max-w-48 @[480px]/thread:inline-flex',
-            workspace.error !== null ? 'text-destructive' : '',
-          )}
-        >
-          <Stack size={14} className="shrink-0 opacity-80" aria-hidden="true" />
-          <span className="min-w-0 truncate">{workspaceLabel}</span>
-          <CaretDown size={11} className="shrink-0 opacity-65" aria-hidden="true" />
-        </PopoverTrigger>
-
-        <PopoverContent
-          side="bottom"
-          align="start"
-          className="max-h-112 popover-max-h w-76 popover-max-w space-y-2.5 overflow-y-auto overscroll-contain p-3"
-        >
-          <WorkspacePickerBody
-            workspace={workspace}
-            showNewWorkspaceInput={showNewWorkspaceInput}
-            onClose={() => workspace.onPopoverOpenChange(false)}
           />
         </PopoverContent>
       </Popover>

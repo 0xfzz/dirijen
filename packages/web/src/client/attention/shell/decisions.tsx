@@ -10,15 +10,19 @@ export interface DecisionSpec {
   intent: AnswerIntent;
   label: string;
   /** Visual weight; `dangerous` is drawn destructively with a warning icon. */
-  tone?: 'default' | 'outline' | 'ghost' | 'dangerous';
+  tone?: 'default' | 'outline' | 'ghost' | 'secondary' | 'dangerous';
 }
 
-function decisionVariant(tone: DecisionSpec['tone']): 'default' | 'outline' | 'ghost' | 'destructive' {
+function decisionVariant(
+  tone: DecisionSpec['tone'],
+): 'default' | 'outline' | 'ghost' | 'secondary' | 'destructive' {
   switch (tone) {
     case 'default':
       return 'default';
     case 'ghost':
       return 'ghost';
+    case 'secondary':
+      return 'secondary';
     case 'dangerous':
       return 'destructive';
     default:
@@ -31,8 +35,13 @@ function decisionVariant(tone: DecisionSpec['tone']): 'default' | 'outline' | 'g
  * `request.canDefer`. A control whose outcome the harness does not accept is not
  * drawn, because pressing it would only ever return `not_supported`.
  */
-function isTrailingSpec(spec: DecisionSpec): boolean {
-  return spec.intent.kind === 'deferred' || spec.intent.kind === 'cancelled' || spec.tone === 'ghost';
+export function isTrailingSpec(spec: DecisionSpec): boolean {
+  return (
+    spec.intent.kind === 'deferred' ||
+    spec.intent.kind === 'cancelled' ||
+    spec.tone === 'ghost' ||
+    spec.tone === 'secondary'
+  );
 }
 
 function DecisionButton({
@@ -48,22 +57,61 @@ function DecisionButton({
     <Button
       type="button"
       size="sm"
+      responsiveTouch
       variant={decisionVariant(spec.tone)}
       disabled={busy}
       onClick={() => answer(spec.intent)}
-      className="touch-or-compact:min-h-10"
+      className="touch-or-compact:w-full"
     >
       {spec.label}
     </Button>
   );
 }
 
+/** Keep only the decisions the harness accepts and the request still allows. */
+function offeredSpecs(
+  request: AttentionRequest,
+  gates: KindCardProps['gates'],
+  specs: readonly DecisionSpec[],
+): DecisionSpec[] {
+  return specs.filter((spec) => {
+    const type = intentOutcome(spec.intent);
+    if (type === 'deferred' && !request.canDefer) return false;
+    return canOffer(gates, type);
+  });
+}
+
+/**
+ * The decision buttons without a footer wrapper, for a card that lays them on
+ * the same row as its options (the design keeps Cancel turn beside Allow once).
+ */
+export function DecisionButtons({
+  request,
+  gates,
+  specs,
+  answer,
+  busy,
+}: KindCardProps & { specs: readonly DecisionSpec[] }) {
+  return (
+    <>
+      {offeredSpecs(request, gates, specs).map((spec) => (
+        <DecisionButton
+          key={`${intentOutcome(spec.intent)}:${spec.label}`}
+          spec={spec}
+          answer={answer}
+          busy={busy}
+        />
+      ))}
+    </>
+  );
+}
+
 /**
  * The footer buttons that are not a flat option: approve/reject/cancel/defer.
- * Decision controls sit on the left; escape hatches (defer/cancel, always
- * `ghost`) trail on the right (`ml-auto`), so the primary action is never
- * crowded by the exits. Every button is `size="sm"` on desktop and a 40px
- * touch target on mobile — one height across all eight cards.
+ * Decision controls sit on the left; escape hatches (defer, cancel) trail on
+ * the right (`ml-auto`), so the primary action is never crowded by the exits.
+ * Every button is `size="sm" responsiveTouch`: 32px on desktop, 44px on touch,
+ * one height across all eight cards.
  */
 export function DecisionControls({
   request,
@@ -78,11 +126,7 @@ export function DecisionControls({
   leading?: ReactNode;
   className?: string;
 }) {
-  const offered = specs.filter((spec) => {
-    const type = intentOutcome(spec.intent);
-    if (type === 'deferred' && !request.canDefer) return false;
-    return canOffer(gates, type);
-  });
+  const offered = offeredSpecs(request, gates, specs);
 
   if (offered.length === 0 && leading === undefined) return null;
 
@@ -90,8 +134,14 @@ export function DecisionControls({
   const trailingSpecs = offered.filter((spec) => isTrailingSpec(spec));
 
   return (
-    <div className={cn('flex flex-wrap items-center gap-2 pt-1', className)}>
-      <div className="flex flex-wrap items-center gap-1.5">
+    // Touch: decisions stack full width, primary first, as in the mobile approval sheet.
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-2 pt-1 touch-or-compact:flex-col touch-or-compact:items-stretch',
+        className,
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-1.5 touch-or-compact:flex-col touch-or-compact:items-stretch">
         {leading}
         {leadingSpecs.map((spec) => (
           <DecisionButton
@@ -103,7 +153,7 @@ export function DecisionControls({
         ))}
       </div>
       {trailingSpecs.length === 0 ? null : (
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5 touch-or-compact:ml-0 touch-or-compact:flex-col touch-or-compact:items-stretch">
           {trailingSpecs.map((spec) => (
             <DecisionButton
               key={`${intentOutcome(spec.intent)}:${spec.label}`}
@@ -152,6 +202,6 @@ export function AttentionActionFooter({
 export function standardDecisions(request: AttentionRequest): DecisionSpec[] {
   const specs: DecisionSpec[] = [];
   if (request.canDefer) specs.push({ intent: { kind: 'deferred' }, label: 'Decide later', tone: 'ghost' });
-  specs.push({ intent: { kind: 'cancelled' }, label: 'Cancel turn', tone: 'ghost' });
+  specs.push({ intent: { kind: 'cancelled' }, label: 'Cancel turn', tone: 'secondary' });
   return specs;
 }

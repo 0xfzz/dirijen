@@ -36,14 +36,14 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
       data-block="task"
       data-status={block.status}
       data-task-id={block.taskId}
-      defaultOpen={isFailed}
+      defaultOpen={isFailed || isRunning}
     >
       <CollapsibleTrigger
         disabled={!expandable}
         className={cn(
           'group/trig flex w-full items-center gap-2 text-left transition-colors touch-or-compact:min-h-11 focus-visible:ring-inset',
           showAsCard
-            ? 'px-3 py-2'
+            ? 'px-4 py-3'
             : 'rounded-md px-1 py-1 group-data-[state=open]/root:px-3 group-data-[state=open]/root:py-2',
           expandable ? (showAsCard ? 'hover:bg-accent/50' : 'hover:bg-muted/35') : 'cursor-default',
         )}
@@ -75,12 +75,28 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
         <AnimatedCollapsibleContent>
           <div className="border-t border-border">
             <div className="space-y-2.5 p-3">
-              {command !== undefined ? (
-                <div className="space-y-1">
-                  <div className="type-overline text-muted-foreground">Command</div>
-                  <p className="type-code break-all whitespace-pre-wrap">{command}</p>
-                </div>
+              {command !== undefined || hasOutput ? (
+                <pre
+                  data-no-swipe="true"
+                  className="max-h-64 overflow-auto overscroll-x-contain rounded-ui-md bg-muted/40 px-3 py-2 type-code whitespace-pre-wrap wrap-anywhere"
+                >
+                  {command !== undefined ? (
+                    <>
+                      <span className="text-muted-foreground select-none">$ </span>
+                      {command}
+                    </>
+                  ) : null}
+                  {command !== undefined && hasOutput ? '\n' : null}
+                  {hasOutput ? block.output : null}
+                </pre>
               ) : null}
+              {hasOutput ? null : (
+                <p className="text-ui-xs text-muted-foreground">
+                  {isRunning
+                    ? 'No output reported yet — the harness has not streamed any for this task.'
+                    : 'No output reported for this task.'}
+                </p>
+              )}
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-xs text-muted-foreground">
                 <span>
                   Task ID <span className="type-identifier text-foreground">{block.taskId}</span>
@@ -100,20 +116,6 @@ export function TaskBlockView({ block, startedAt }: { block: TaskBlock; startedA
                   </span>
                 ) : null}
               </div>
-              {hasOutput ? (
-                <pre
-                  data-no-swipe="true"
-                  className="max-h-64 overflow-auto overscroll-x-contain rounded-lg bg-muted/40 p-2.5 type-code whitespace-pre-wrap wrap-anywhere"
-                >
-                  {block.output}
-                </pre>
-              ) : (
-                <p className="text-ui-xs text-muted-foreground">
-                  {isRunning
-                    ? 'No output reported yet — the harness has not streamed any for this task.'
-                    : 'No output reported for this task.'}
-                </p>
-              )}
             </div>
           </div>
         </AnimatedCollapsibleContent>

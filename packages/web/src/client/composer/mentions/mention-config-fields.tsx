@@ -6,7 +6,7 @@ import {
   parseRecipeMentionBlock,
   parseRecipeReferenceData,
 } from '@dirijen/web-sdk';
-import { Badge, Button, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { Badge, Button, defineSurface, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { CookingPot, PuzzlePiece } from '@phosphor-icons/react';
 
 function patchPluginReference(
@@ -38,8 +38,13 @@ function patchPluginReference(
   };
 }
 
+export const PluginMentionConfigFields = defineSurface(
+  'composer.pluginMentionFields',
+  PluginMentionConfigFieldsView,
+);
+
 /** Popover config for plugin mention chips: session pin and read-only toggles. */
-export function PluginMentionConfigFields({
+function PluginMentionConfigFieldsView({
   reference,
   onChange,
   onRemove,
@@ -142,8 +147,13 @@ function isPlaceholderPhases(phases: readonly string[]): boolean {
   );
 }
 
+export const RecipeMentionConfigFields = defineSurface(
+  'composer.recipeMentionFields',
+  RecipeMentionConfigFieldsView,
+);
+
 /** Popover preview for recipe mention chips with source, phases, and pinned digest. */
-export function RecipeMentionConfigFields({
+function RecipeMentionConfigFieldsView({
   reference,
   recipes,
   onRemove,

@@ -19,6 +19,7 @@ interface MentionRequestOptions {
   slashMenu: ResettableMenu;
   mentionPalette: ResettableMenu;
   customMenu: ResettableMenu;
+  references: readonly PromptReference[];
   addPromptReference: (reference: PromptReference) => void;
   updatePromptReference: (id: string, updater: (current: PromptReference) => PromptReference) => void;
 }
@@ -35,13 +36,14 @@ export function useComposerMentionRequests({
   slashMenu,
   mentionPalette,
   customMenu,
+  references,
   addPromptReference,
   updatePromptReference,
 }: MentionRequestOptions) {
   const insertTriggerAtCursor = (trigger: string): void => {
     const surface = textareaRef.current;
     const caret = surface?.getSelectionRange().start ?? draftSync.text.length;
-    if (findMentionPaletteMatch(draftSync.text, caret) !== null) {
+    if (findMentionPaletteMatch(draftSync.text, caret, references) !== null) {
       mentionPalette.reset();
       surface?.focus();
       return;

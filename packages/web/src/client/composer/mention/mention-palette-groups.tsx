@@ -1,11 +1,13 @@
-import { Button, IconButton } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, IconButton } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { CaretRight } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import { MentionRow } from './mention-row.tsx';
 import type { MentionPalettePluginSource, MentionPaletteState } from './types.ts';
 
-export function MentionPaletteGroups({
+export const MentionPaletteGroups = defineSurface('composer.mentionGroups', MentionPaletteGroupsView);
+
+function MentionPaletteGroupsView({
   palette,
   pluginSources,
 }: {
@@ -27,10 +29,15 @@ export function MentionPaletteGroups({
         const groupLabelId = `mention-group-${group.id}`;
         return (
           // biome-ignore lint/a11y/useSemanticElements: role="group" is required inside role="listbox" instead of <fieldset>
-          <div key={group.id} role="group" aria-labelledby={groupLabelId} className="mb-1 min-w-0 last:mb-0">
+          <div
+            key={group.id}
+            role="group"
+            aria-labelledby={groupLabelId}
+            className="mb-1 flex min-w-0 flex-col gap-1 last:mb-0"
+          >
             <div
               id={groupLabelId}
-              className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground"
+              className="flex h-4 items-center justify-between gap-2 px-2 text-ui-xs font-normal text-muted-foreground"
             >
               <span className="truncate">
                 {group.label}
@@ -84,8 +91,8 @@ export function MentionPaletteGroups({
                   data-mention-kind={isDirectoryEntry ? 'directory' : entry.item.kind}
                   data-mention-source={entry.sourceId}
                   className={cn(
-                    'h-auto w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal',
-                    selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+                    'h-auto w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui-xs',
+                    selected ? 'bg-secondary font-medium text-foreground' : 'font-normal hover:bg-accent/60',
                     entry.disabled ? 'opacity-55' : '',
                     isDirectoryEntry ? 'min-w-0 flex-1 bg-transparent hover:bg-transparent' : '',
                   )}
@@ -118,7 +125,7 @@ export function MentionPaletteGroups({
                       event.preventDefault();
                     }}
                     onClick={() => palette.drillIntoDirectory(entry)}
-                    className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/dir:opacity-100 group-focus-within/dir:opacity-100 focus-visible:opacity-100 touch-or-compact:size-9 touch-or-compact:opacity-100 hover:text-foreground"
+                    className="size-6 shrink-0 text-muted-foreground opacity-45 transition-opacity group-hover/dir:opacity-100 group-focus-within/dir:opacity-100 focus-visible:opacity-100 touch-or-compact:size-11 hover:text-foreground"
                   >
                     <CaretRight size={12} aria-hidden="true" />
                   </IconButton>

@@ -7,7 +7,12 @@
  * consume these full descriptors, while pure consumers/formal models import
  * `block-metadata.ts` without pulling UI components.
  */
-import type { Block, MessagePromptReference, MessageSessionMention } from '@dirijen/web-sdk';
+import type {
+  Block,
+  MessageCoordinationTarget,
+  MessagePromptReference,
+  MessageSessionMention,
+} from '@dirijen/web-sdk';
 import type { ComponentType } from 'react';
 import { AttentionBlockView } from './attention-block.tsx';
 import { BLOCK_METADATA, type BlockMetadataFor, type BlockOf } from './block-metadata.ts';
@@ -48,6 +53,7 @@ export interface BlockRendererProps<B extends Block = Block> {
   sessionId?: string | undefined;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   /** Whether this block belongs to a live/newly arriving turn (gates entrance motion). */
   live?: boolean | undefined;
   /** Whether a failed block should auto-expand on initial mount (true for live/latest turn). */

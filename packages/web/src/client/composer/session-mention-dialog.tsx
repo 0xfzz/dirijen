@@ -12,8 +12,8 @@ import {
   DialogClose,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   ListFrame,
-  Overridable,
   SearchInput,
 } from '@dirijen/web-sdk/ui';
 import { formatRelativeTime, shortPath } from '@dirijen/web-sdk/ui/format';
@@ -382,7 +382,9 @@ function SessionMentionPanel({
   );
 }
 
-export function SessionMentionDialog({
+export const SessionMentionDialog = defineSurface('dialog.mentionSession', SessionMentionDialogView);
+
+function SessionMentionDialogView({
   open,
   onOpenChange,
   client,
@@ -390,28 +392,22 @@ export function SessionMentionDialog({
   onSelectSession,
 }: SessionMentionDialogProps) {
   return (
-    <Overridable
-      id="dialog.mentionSession"
-      props={{ open, onOpenChange, client, activeSession, onSelectSession }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Recall session">
-          <DialogHeader>
-            <DialogTitle className="flex-1">Recall session</DialogTitle>
-            <DialogClose label="Close recall session" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <DialogBody>
-            <SessionMentionPanel
-              client={client}
-              activeSession={activeSession}
-              open={open}
-              onSelect={(reference) => {
-                onSelectSession(reference);
-                onOpenChange(false);
-              }}
-            />
-          </DialogBody>
-        </Dialog>
-      )}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange} aria-label="Recall session">
+      <DialogHeader>
+        <DialogTitle className="flex-1">Recall session</DialogTitle>
+        <DialogClose label="Close recall session" onClick={() => onOpenChange(false)} />
+      </DialogHeader>
+      <DialogBody>
+        <SessionMentionPanel
+          client={client}
+          activeSession={activeSession}
+          open={open}
+          onSelect={(reference) => {
+            onSelectSession(reference);
+            onOpenChange(false);
+          }}
+        />
+      </DialogBody>
+    </Dialog>
   );
 }

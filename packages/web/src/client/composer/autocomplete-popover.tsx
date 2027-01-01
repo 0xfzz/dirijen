@@ -1,6 +1,5 @@
-import { Button, Kbd } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Kbd, Spinner } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { SpinnerGap } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import type { CompletionProvider } from './completion-providers.tsx';
 
@@ -16,7 +15,9 @@ interface AutocompletePopoverProps<TItem> {
   readonly onSelect: (item: TItem) => void;
 }
 
-export function AutocompletePopover<TItem>({
+export const AutocompletePopover = defineSurface('composer.autocomplete', AutocompletePopoverView);
+
+function AutocompletePopoverView<TItem>({
   provider,
   items,
   activeIndex,
@@ -61,7 +62,7 @@ export function AutocompletePopover<TItem>({
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-ui-xs font-medium text-muted-foreground">
         <span>{provider.label}</span>
         {loading ? (
-          <SpinnerGap size={12} className="shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+          <Spinner size={12} tone="muted" className="shrink-0" />
         ) : (
           <span className="flex items-center gap-1">
             {provider.shortcutHint

@@ -1,8 +1,7 @@
 /**
- * Declarative starter prompts shared by the onboarding subpanel and the
- * blank-session transcript canvas, so the two surfaces can never drift.
- * Ranked purely from live git state: a dirty tree floats the diff review
- * first, with the real count in its label.
+ * Declarative starter prompts shared by the new-chat home and the blank-session
+ * transcript canvas, so the two surfaces can never drift. Order and copy follow
+ * the FigCraft home frames (01.2, 02.1); the composer receives the prompt as a draft.
  */
 export interface ThreadStarterSpec {
   readonly id: string;
@@ -13,54 +12,30 @@ export interface ThreadStarterSpec {
 
 export const STARTER_PROMPTS: readonly ThreadStarterSpec[] = [
   {
-    id: 'explore',
-    title: 'Map this repository',
-    hint: 'Architecture, entry points, and test commands',
+    id: 'fix',
+    title: 'Fix a bug',
+    hint: 'Diagnose a defect and ship a fix',
     prompt:
-      'Inspect this repository and summarize its architecture, key modules, and how to build and run tests.',
+      'Help me fix a bug. Ask what is broken, reproduce it, find the root cause, and apply a minimal fix with a test.',
   },
   {
-    id: 'diff',
-    title: 'Review local changes',
-    hint: 'Check uncommitted diffs for bugs or edge cases',
+    id: 'explain',
+    title: 'Explain this code',
+    hint: 'Walk through how a file works',
+    prompt:
+      'Explain how the code in this repository works: start from the entry points, then walk through the key modules and how they connect.',
+  },
+  {
+    id: 'guide',
+    title: 'Write a guide',
+    hint: 'Draft docs for a feature',
+    prompt: 'Write a clear guide for this project covering setup, the main workflows, and common pitfalls.',
+  },
+  {
+    id: 'review',
+    title: 'Review my changes',
+    hint: 'Check uncommitted diffs for bugs',
     prompt:
       'Review the current uncommitted git changes and highlight any bugs, regressions, or missing tests.',
   },
-  {
-    id: 'tests',
-    title: 'Diagnose failing checks',
-    hint: 'Run tests or typechecks and trace root causes',
-    prompt: 'Run the relevant test and check suite, diagnose any failures, and propose or apply a clean fix.',
-  },
-  {
-    id: 'recent',
-    title: 'Catch up on recent commits',
-    hint: 'Summarize recent history and open work',
-    prompt:
-      'Inspect recent git commits and summarize what changed recently along with any pending follow-ups.',
-  },
 ];
-
-export interface ThreadStarterRankInput {
-  readonly dirtyCount?: number | undefined;
-}
-
-/** Orders starters for the current tree state and localizes the diff title. */
-export function rankThreadStarters(
-  input: ThreadStarterRankInput = {},
-  limit = STARTER_PROMPTS.length,
-): readonly ThreadStarterSpec[] {
-  const dirtyCount = input.dirtyCount ?? 0;
-  const localized = STARTER_PROMPTS.map((starter) =>
-    starter.id === 'diff' && dirtyCount > 0
-      ? {
-          ...starter,
-          title: `Review ${dirtyCount} uncommitted change${dirtyCount === 1 ? '' : 's'}`,
-        }
-      : starter,
-  );
-  if (dirtyCount <= 0) return localized.slice(0, limit);
-  const diffFirst = localized.filter((starter) => starter.id === 'diff');
-  const rest = localized.filter((starter) => starter.id !== 'diff');
-  return [...diffFirst, ...rest].slice(0, limit);
-}

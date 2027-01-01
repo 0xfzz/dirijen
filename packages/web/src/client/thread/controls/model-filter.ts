@@ -93,9 +93,3 @@ export function filterModels(models: readonly Model[], query: string): Model[] {
   scored.sort((a, b) => b.score - a.score || a.index - b.index);
   return scored.map((entry) => entry.model);
 }
-
-/** Display label for a model id when the catalogue may supply a friendlier name. */
-export function modelDisplayName(models: readonly Model[], id: string): string {
-  const match = models.find((model) => model.id === id);
-  return match?.name ?? id;
-}

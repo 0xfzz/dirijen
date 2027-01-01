@@ -15,6 +15,7 @@ import { type ComposerDraft, runComposerInterceptors, type SessionApi } from '@d
 import { useToast } from '@dirijen/web-sdk/ui';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
 import { useCallback, useRef, useState } from 'react';
+import { markHandOvers, planDelegationSend } from '../delegation/delegation-send.ts';
 import { useSessionSync } from '../hooks/app-context.tsx';
 import { extractCoordinationTargets } from '../lib/preflight.ts';
 import { rememberSessionTitle } from '../sidebar/session-title.ts';
@@ -144,6 +145,7 @@ export function useComposerSubmit({
   onRestoreDraft,
   onRestoreText,
   createRequestId,
+  handOverRefused = null,
 }: {
   client: ComposerSubmitClient;
   sessionId: string;
@@ -157,6 +159,8 @@ export function useComposerSubmit({
   onClearAfterSubmit: (trimmedText: string) => void;
   onClearReferences: () => void;
   onConsumeSubmittedDrafts: (keys: ReadonlySet<string>) => void;
+  /** Why this chat cannot delegate, when it cannot. */
+  handOverRefused?: string | null | undefined;
   /** Injectable request-id port for deterministic optimistic reconciliation. */
   createRequestId?: (() => string) | undefined;
   /**
@@ -254,7 +258,10 @@ export function useComposerSubmit({
         const rawNextReferences = Array.isArray(finalDraft.references)
           ? (finalDraft.references as readonly PromptReference[])
           : opts.references;
-        const nextReferences = withInlineMentionReferences(nextText, rawNextReferences);
+        const nextReferences = markHandOvers(withInlineMentionReferences(nextText, rawNextReferences));
+        // Decided on the intercepted draft, so a plugin's rewrite applies to delegations too.
+        const plan = planDelegationSend(nextText, nextReferences, handOverRefused);
+        if (plan.kind === 'blocked') throw new Error(plan.message);
         // `references` rides alongside the composed text: the server resolves
         // session-kind references into a digest prepended as structured
         // context, so no digest text is injected into the visible prompt here.
@@ -318,6 +325,7 @@ export function useComposerSubmit({
       onRestoreText,
       onResetMenus,
       createRequestId,
+      handOverRefused,
       session,
       sessionId,
       toast,

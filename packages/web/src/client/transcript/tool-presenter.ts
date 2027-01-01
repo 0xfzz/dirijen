@@ -60,6 +60,7 @@ import {
   type ToolOperationDescriptor,
   toolOperationDescriptor,
 } from './tool-descriptors.ts';
+import { toolInputFileChanges, withCanonicalHints } from './tool-input-changes.ts';
 
 export type { ToolCallBlock } from './tool-descriptors.ts';
 
@@ -184,7 +185,7 @@ function collectMedia(content: readonly ToolContent[] | undefined): ToolMediaRef
     }));
 }
 
-function collectChanges(activity: ToolActivity): ToolFileChange[] {
+function collectChanges(activity: ToolActivity, block: ToolCallBlock): ToolFileChange[] {
   const changes = [...(activity.changes ?? [])];
   for (const item of activity.content ?? []) {
     if (item.type !== 'diff') continue;
@@ -192,7 +193,8 @@ function collectChanges(activity: ToolActivity): ToolFileChange[] {
       changes.push(item.change);
     }
   }
-  return changes;
+  // Harnesses that send only the raw tool input still show their edit as a diff card.
+  return changes.length > 0 ? changes : toolInputFileChanges(block);
 }
 
 function mergeStreamText(output: string | undefined, texts: readonly string[]): string | undefined {
@@ -281,10 +283,10 @@ export function dedupeToolError(
 }
 
 export function resolveCanonicalToolModel(block: ToolCallBlock, sessionId?: string): CanonicalToolModel {
-  const activity = finalizeToolBlockActivity(block);
+  const activity = finalizeToolBlockActivity(withCanonicalHints(block));
   const operation: ToolOperation = activity.operation;
   const presenter = resolveToolOperationPresenter(operation);
-  const changes = collectChanges(activity);
+  const changes = collectChanges(activity, block);
   const facts = activity.facts ?? [];
   const rawTexts = (activity.content ?? [])
     .filter((item): item is Extract<ToolContent, { type: 'text' }> => item.type === 'text')

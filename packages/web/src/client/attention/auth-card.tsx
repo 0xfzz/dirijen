@@ -12,7 +12,7 @@
  * as link text.
  */
 import type { AttentionRequest } from '@dirijen/web-sdk';
-import { Button, CopyButton } from '@dirijen/web-sdk/ui';
+import { Button, CopyButton, defineSurface } from '@dirijen/web-sdk/ui';
 import { ArrowSquareOut, Globe } from '@phosphor-icons/react';
 import { canOffer } from './capabilities.ts';
 import {
@@ -71,7 +71,7 @@ function SignInLink({ request }: { request: AttentionRequest }) {
           </div>
         </div>
       </div>
-      <Button asChild variant="secondary" size="sm" className="shrink-0 touch-or-compact:min-h-10">
+      <Button asChild variant="secondary" size="sm" responsiveTouch className="shrink-0">
         <a href={parsed.safe} target="_blank" rel="noopener noreferrer nofollow">
           Open sign-in
           <ArrowSquareOut size={13} aria-hidden="true" />
@@ -81,7 +81,9 @@ function SignInLink({ request }: { request: AttentionRequest }) {
   );
 }
 
-export function AuthCard({ request, gates, answer, busy }: KindCardProps) {
+export const AuthCard = defineSurface('attention.card.auth', AuthCardView);
+
+function AuthCardView({ request, gates, answer, busy }: KindCardProps) {
   const specs: DecisionSpec[] = [];
   if (canOffer(gates, 'approved'))
     specs.push({ intent: { kind: 'approved' }, label: "I've signed in", tone: 'default' });

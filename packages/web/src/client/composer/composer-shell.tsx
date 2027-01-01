@@ -21,6 +21,7 @@ export function ComposerShell({
   tray,
   trayContext,
   dragOver = false,
+  error = false,
   onDragEnter,
   onDragOver,
   onDragLeave,
@@ -32,6 +33,7 @@ export function ComposerShell({
   readonly tray?: ReactNode | undefined;
   readonly trayContext?: unknown;
   readonly dragOver?: boolean | undefined;
+  readonly error?: boolean | undefined;
   readonly onDragEnter?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   readonly onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   readonly onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
@@ -47,8 +49,17 @@ export function ComposerShell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        'relative overflow-hidden rounded-2xl border shadow-elev-2 transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard) hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/15',
-        dragOver ? 'border-ring' : 'border-control-border',
+        'relative overflow-hidden border shadow-elev-composer transition-[border-color,box-shadow] duration-(--duration-fast) ease-(--ease-standard)',
+        tray === undefined || tray === null
+          ? 'rounded-3xl has-[[data-layout=pill]]:rounded-full'
+          : 'rounded-2xl',
+        // A filled tray makes the card two rows tall; a full pill would look stretched.
+        'has-[[data-ui=composer-tray]:not(:empty)]:rounded-2xl!',
+        dragOver
+          ? 'border-ring focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/15'
+          : error
+            ? 'border-destructive-border focus-within:border-destructive-border focus-within:ring-3 focus-within:ring-destructive/15'
+            : 'border-control-border hover:border-control-border-hover focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/15',
         className,
       )}
     >
@@ -66,7 +77,7 @@ export function ComposerShell({
       <div className="relative">
         <div
           data-ui="composer-tray"
-          className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border-subtle bg-(--composer-tray-surface,color-mix(in_oklab,var(--muted)_35%,transparent)) px-3 py-1.5 empty:hidden"
+          className="flex flex-wrap items-center gap-1.5 rounded-t-2xl border-b border-border-subtle bg-(--composer-tray-surface,color-mix(in_oklab,var(--muted)_35%,transparent)) px-3 py-1.5 empty:hidden [@media(max-height:500px)]:hidden"
         >
           {tray}
           <Slot

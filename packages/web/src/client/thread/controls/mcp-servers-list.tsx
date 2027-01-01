@@ -5,6 +5,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  defineSurface,
   EmptyState,
   IconButton,
   ListFrame,
@@ -252,7 +253,7 @@ function McpServerRow({
               <div className="break-all type-identifier text-muted-foreground">{server.target}</div>
             ) : null}
             {server.error ? (
-              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 type-code text-destructive wrap-anywhere">
+              <p className="whitespace-pre-wrap rounded bg-destructive-soft px-2 py-1 type-caption text-destructive wrap-anywhere">
                 {server.error}
               </p>
             ) : null}
@@ -278,20 +279,37 @@ function McpServerRow({
   );
 }
 
+function McpHeading({ count, hidden }: { readonly count: number; readonly hidden: boolean }) {
+  if (hidden) return null;
+  return (
+    <>
+      <span className="text-ui-xs font-medium text-muted-foreground">MCP servers</span>
+      <Badge variant="secondary" size="sm" mono>
+        {count}
+      </Badge>
+    </>
+  );
+}
+
+export const McpServersList = defineSurface('session.mcpServers', McpServersListView);
+
 /**
  * Parameterized MCP server list shared by the right-hand Details inspector (`panel`)
  * and composer toolbar popover (`popover`).
  */
-export function McpServersList({
+function McpServersListView({
   client,
   session,
   adapter,
   variant = 'panel',
+  bare = false,
 }: {
   client: McpClient;
   session: Session;
   adapter: AdapterInfo | undefined;
   variant?: 'panel' | 'popover';
+  /** The surrounding row already names the list. */
+  bare?: boolean;
 }) {
   const { servers, loading, refreshing, refusal, refresh } = useSessionMcp(client, session);
   const [filter, setFilter] = useState('');
@@ -346,12 +364,7 @@ export function McpServersList({
                 </Badge>
               </CollapsibleTrigger>
             ) : (
-              <>
-                <span className="text-ui-xs font-medium text-muted-foreground">MCP servers</span>
-                <Badge variant="secondary" size="sm" mono>
-                  {servers.length}
-                </Badge>
-              </>
+              <McpHeading count={servers.length} hidden={bare} />
             )}
           </div>
           {showsUnsupportedHint ? null : (
@@ -386,16 +399,13 @@ export function McpServersList({
           ) : null}
 
           {loading && servers.length === 0 ? (
-            <EmptyState variant="list" title="Discovering MCP servers…" />
+            <p className="text-ui-xs text-muted-foreground">Discovering MCP servers…</p>
           ) : servers.length === 0 ? (
-            <EmptyState
-              variant="list"
-              title={
-                showsUnsupportedHint
-                  ? 'This harness does not advertise runtime MCP support.'
-                  : 'No MCP servers configured or reported.'
-              }
-            />
+            <p className="text-ui-xs text-muted-foreground">
+              {showsUnsupportedHint
+                ? 'This harness does not advertise runtime MCP support.'
+                : 'No MCP servers configured or reported.'}
+            </p>
           ) : visible.length === 0 ? (
             <EmptyState variant="list" title="No matching MCP servers." />
           ) : (

@@ -1,11 +1,11 @@
 import type { Model } from '@dirijen/web-sdk';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, OptionListItem, SearchInput } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { filterModels, matchesModelQuery } from './model-filter.ts';
 
-export { filterModels, matchesModelQuery, modelDisplayName } from './model-filter.ts';
+export { filterModels, matchesModelQuery } from './model-filter.ts';
 
 export interface ModelSearchListProps {
   models: readonly Model[];
@@ -20,9 +20,15 @@ export interface ModelSearchListProps {
   allowDirectCustom?: boolean;
   autoFocusSearch?: boolean;
   maxListClassName?: string;
+  /** Extra control beside the search field, such as a refresh button. */
+  searchAction?: ReactNode;
+  /** Fill the parent's height: the search stays put and only the list scrolls. */
+  fill?: boolean;
 }
 
-export function ModelSearchList({
+export const ModelSearchList = defineSurface('session.modelSearch', ModelSearchListView);
+
+function ModelSearchListView({
   models,
   value,
   query,
@@ -33,6 +39,8 @@ export function ModelSearchList({
   allowDirectCustom = false,
   autoFocusSearch = false,
   maxListClassName = 'max-h-56',
+  searchAction,
+  fill = false,
 }: ModelSearchListProps) {
   const touchOrCompact = useTouchOrCompact();
   const filtered = useMemo(() => filterModels(models, query), [models, query]);
@@ -47,6 +55,15 @@ export function ModelSearchList({
   const [activeIndex, setActiveIndex] = useState<number>(-1);
   const listRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
+  // Touch rows are one line: the id appears only where two models share a name.
+  const sharedNames = useMemo(() => {
+    const names = models.map((model) => model.name ?? model.id);
+    return new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  }, [models]);
+  const describe = (model: Model): string | undefined => {
+    if (model.name === undefined || model.name === model.id) return undefined;
+    return touchOrCompact && !sharedNames.has(model.name) ? undefined : model.id;
+  };
 
   useEffect(() => {
     void query;
@@ -102,33 +119,43 @@ export function ModelSearchList({
   };
 
   return (
-    <div className="space-y-1.5">
-      <SearchInput
-        aria-label="Search models"
-        role="combobox"
-        aria-expanded={true}
-        aria-controls={listboxId}
-        aria-autocomplete="list"
-        aria-activedescendant={
-          activeIndex >= 0 && activeIndex < navIds.length ? `${listboxId}-opt-${activeIndex}` : undefined
-        }
-        value={query}
-        onValueChange={onQueryChange}
-        onKeyDown={handleKeyDown}
-        placeholder="Search models…"
-        clearLabel="Clear model search"
-        autoFocus={autoFocusSearch && !touchOrCompact}
-        disabled={disabled}
-        spellCheck={false}
-        autoComplete="off"
-      />
+    <div className={fill ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'space-y-1.5'}>
+      <div className="flex shrink-0 items-center gap-1">
+        <SearchInput
+          wrapperClassName="min-w-0 flex-1"
+          aria-label="Search models"
+          role="combobox"
+          aria-expanded={true}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            activeIndex >= 0 && activeIndex < navIds.length ? `${listboxId}-opt-${activeIndex}` : undefined
+          }
+          value={query}
+          onValueChange={onQueryChange}
+          onKeyDown={handleKeyDown}
+          placeholder="Search models…"
+          clearLabel="Clear model search"
+          autoFocus={autoFocusSearch && !touchOrCompact}
+          disabled={disabled}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {searchAction}
+      </div>
 
       <div
         ref={listRef}
         id={listboxId}
         role="listbox"
         aria-label="Models"
-        className={cn('flex flex-col gap-0.5 overflow-y-auto overscroll-contain', maxListClassName)}
+        // In a touch sheet the sheet body is the one scroller; a nested one clips the fields below it.
+        className={cn(
+          'flex flex-col gap-0.5 overflow-y-auto overscroll-contain',
+          maxListClassName,
+          touchOrCompact && 'max-h-none overflow-visible',
+          fill && 'min-h-0 flex-1 overflow-x-hidden overflow-y-auto',
+        )}
       >
         {showDefault ? (
           <OptionListItem
@@ -154,7 +181,7 @@ export function ModelSearchList({
               tabIndex={-1}
               data-model-nav-idx={navIdx}
               label={model.name ?? model.id}
-              description={model.name !== undefined && model.name !== model.id ? model.id : undefined}
+              description={describe(model)}
               descriptionMono
               selected={value === model.id}
               disabled={disabled}
@@ -175,7 +202,7 @@ export function ModelSearchList({
             size="xs"
             disabled={disabled}
             onClick={() => onSelect(trimmed)}
-            className="h-auto w-full justify-start truncate px-2 py-1.5 text-left type-identifier text-foreground"
+            className="h-auto w-full justify-start truncate px-2.5 py-1.5 text-left type-identifier text-foreground"
           >
             Use &ldquo;{trimmed}&rdquo;
           </Button>
@@ -187,7 +214,7 @@ export function ModelSearchList({
             variant="ghost"
             size="xs"
             onClick={onCustomId}
-            className="mt-1 h-auto w-full justify-start px-2 py-1.5 text-left text-ui-xs font-normal text-muted-foreground hover:text-foreground"
+            className="mt-1 h-auto w-full justify-start px-2.5 py-1.5 text-left text-ui-xs font-normal text-muted-foreground hover:text-foreground"
           >
             Enter another model id...
           </Button>

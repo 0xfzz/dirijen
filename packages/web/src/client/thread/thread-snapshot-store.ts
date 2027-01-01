@@ -24,6 +24,8 @@ interface ThreadSnapshotRecord {
 }
 
 const records = new Map<string, ThreadSnapshotRecord>();
+/** Sessions whose transcript has arrived; an empty one before that means "loading". */
+const loadedSessions = new Set<string>();
 const listenersBySession = new Map<string, Set<() => void>>();
 
 function evictOverflowSnapshots(): void {
@@ -32,6 +34,7 @@ function evictOverflowSnapshots(): void {
     for (const sessionId of records.keys()) {
       if ((listenersBySession.get(sessionId)?.size ?? 0) > 0) continue;
       records.delete(sessionId);
+      loadedSessions.delete(sessionId);
       evicted = true;
       break;
     }
@@ -64,6 +67,20 @@ function writeTranscript(sessionId: string, core: readonly Message[], older: rea
 export interface ThreadTranscriptUpdate {
   readonly core: readonly Message[];
   readonly older?: readonly Message[] | undefined;
+}
+
+/** Call before publishing, so the publish carries the new state to subscribers. */
+export function setThreadLoaded(sessionId: string, loaded: boolean): void {
+  if (loaded) loadedSessions.add(sessionId);
+  else loadedSessions.delete(sessionId);
+}
+
+export function useThreadLoaded(sessionId: string | undefined): boolean {
+  return useSyncExternalStore(
+    (listener) => subscribeSession(sessionId, listener),
+    () => sessionId !== undefined && loadedSessions.has(sessionId),
+    () => false,
+  );
 }
 
 /** Publish the core + retained-older transcript for a session in one update. */

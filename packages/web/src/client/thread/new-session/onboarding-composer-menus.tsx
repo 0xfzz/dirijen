@@ -15,6 +15,7 @@ import {
   DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  defineSurface,
   Input,
   Label,
   ListFrame,
@@ -44,7 +45,6 @@ export interface OnboardingConversationMenuProps {
   readonly previewMcpCount: number;
   readonly currentModeLabel: string;
   readonly currentEffortLabel: string;
-  readonly supportsEffort: boolean;
   readonly titleInputRef: RefObject<HTMLInputElement | null>;
   readonly promptRef: RefObject<HTMLTextAreaElement | null>;
   readonly focusTitleOnMenuCloseRef: RefObject<boolean>;
@@ -58,7 +58,12 @@ export interface OnboardingConversationMenuProps {
   readonly onSelectSlashCommands: () => void;
 }
 
-export function OnboardingConversationMenu({
+export const OnboardingConversationMenu = defineSurface(
+  'onboarding.conversationMenu',
+  OnboardingConversationMenuView,
+);
+
+function OnboardingConversationMenuView({
   target,
   showTitleInput,
   submitting,
@@ -66,7 +71,6 @@ export function OnboardingConversationMenu({
   previewMcpCount,
   currentModeLabel,
   currentEffortLabel,
-  supportsEffort,
   titleInputRef,
   promptRef,
   focusTitleOnMenuCloseRef,
@@ -98,7 +102,7 @@ export function OnboardingConversationMenu({
         <DropdownMenuContent
           side="top"
           align="start"
-          className="w-56"
+          className="w-72"
           onCloseAutoFocus={(event) => {
             if (focusTitleOnMenuCloseRef.current) {
               focusTitleOnMenuCloseRef.current = false;
@@ -113,7 +117,8 @@ export function OnboardingConversationMenu({
             }
           }}
         >
-          <DropdownMenuLabel>Conversation setup</DropdownMenuLabel>
+          <DropdownMenuLabel>Conversation options</DropdownMenuLabel>
+          <DropdownMenuLabel className="pt-1 type-overline text-subtle-foreground">Session</DropdownMenuLabel>
           <DropdownMenuItem
             data-ui="new-session-title-option"
             onSelect={() => {
@@ -123,7 +128,7 @@ export function OnboardingConversationMenu({
             }}
           >
             <PencilSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Set custom title…</span>
+            <span className="flex-1">Set custom title…</span>
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
@@ -132,37 +137,7 @@ export function OnboardingConversationMenu({
             }}
           >
             <FolderOpen size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Browse working folder…</span>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            data-ui="new-session-mode-option"
-            disabled={submitting}
-            onSelect={onOpenModeDialog}
-          >
-            <ShieldCheck size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex-1">Approval mode</span>
-            <span className="max-w-24 truncate type-identifier text-muted-foreground">
-              {currentModeLabel}
-            </span>
-          </DropdownMenuItem>
-          {supportsEffort ? (
-            <DropdownMenuItem
-              data-ui="new-session-effort-option"
-              disabled={submitting}
-              onSelect={onOpenEffortDialog}
-            >
-              <Brain size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex-1">Thinking level</span>
-              <span className="max-w-24 truncate type-identifier text-muted-foreground">
-                {currentEffortLabel}
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem data-ui="new-session-mcp-option" onSelect={onOpenMcpDialog}>
-            <PlugsConnected size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex-1">MCP servers</span>
-            <span className="type-identifier text-muted-foreground">{previewMcpCount}</span>
+            <span className="flex-1">Browse working folder…</span>
           </DropdownMenuItem>
           <DropdownMenuItem
             data-ui="new-session-start-blank-option"
@@ -172,14 +147,44 @@ export function OnboardingConversationMenu({
             <Plus size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="flex-1">Start blank</span>
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => onToggleSubpanel('resume')}>
             <ClockCounterClockwise size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Resume past conversation…</span>
+            <span className="flex-1">Resume past conversation…</span>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onToggleSubpanel('starters')}>
             <ListBullets size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>Starter prompts…</span>
+            <span className="flex-1">Starter prompts…</span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="pt-1 type-overline text-subtle-foreground">
+            Settings
+          </DropdownMenuLabel>
+          <DropdownMenuItem
+            data-ui="new-session-mode-option"
+            disabled={submitting}
+            onSelect={onOpenModeDialog}
+          >
+            <ShieldCheck size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="flex-1">Approval mode</span>
+            <span className="max-w-36 truncate text-ui-xs text-muted-foreground">{currentModeLabel}</span>
+          </DropdownMenuItem>
+          {target.adapter === undefined ? null : (
+            <DropdownMenuItem
+              data-ui="new-session-effort-option"
+              disabled={submitting}
+              onSelect={onOpenEffortDialog}
+            >
+              <Brain size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1">Thinking level</span>
+              <span className="max-w-36 truncate text-ui-xs text-muted-foreground">
+                {target.supportsEffort ? currentEffortLabel : 'Not adjustable'}
+              </span>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem data-ui="new-session-mcp-option" onSelect={onOpenMcpDialog}>
+            <PlugsConnected size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="flex-1">MCP servers</span>
+            <span className="text-ui-xs text-muted-foreground">{previewMcpCount}</span>
           </DropdownMenuItem>
           {previewCommands.length > 0 ? (
             <DropdownMenuItem
@@ -195,7 +200,7 @@ export function OnboardingConversationMenu({
                 /
               </span>
               <span className="flex-1">Slash commands</span>
-              <span className="type-identifier text-muted-foreground">{previewCommands.length}</span>
+              <span className="text-ui-xs text-muted-foreground">{previewCommands.length}</span>
             </DropdownMenuItem>
           ) : null}
           <ActionMenuItems location="onboarding.addMenu" scope={{ surface: 'onboarding' }} />
@@ -216,7 +221,12 @@ export interface OnboardingCompactDialogsProps {
   readonly onMcpDialogOpenChange: (open: boolean) => void;
 }
 
-export function OnboardingCompactDialogs({
+export const OnboardingCompactDialogs = defineSurface(
+  'onboarding.compactDialogs',
+  OnboardingCompactDialogsView,
+);
+
+function OnboardingCompactDialogsView({
   target,
   previewMcp,
   modeDialogOpen,
@@ -286,25 +296,35 @@ export function OnboardingCompactDialogs({
         </DialogBody>
       </Dialog>
 
-      {target.supportsEffort ? (
+      {target.adapter === undefined ? null : (
         <Dialog open={effortDialogOpen} onOpenChange={onEffortDialogOpenChange} aria-label="Thinking level">
           <DialogHeader>
             <DialogTitle className="flex-1">Thinking level</DialogTitle>
             <DialogClose label="Close thinking level" onClick={() => onEffortDialogOpenChange(false)} />
           </DialogHeader>
           <DialogBody className="space-y-2.5">
-            <EffortPickerFields
-              idPrefix="new-session-compact-effort"
-              effort={target.effort}
-              freeEffort={target.freeEffort}
-              levels={target.effortLevels}
-              onEffortChange={target.setEffort}
-              onFreeEffortChange={target.setFreeEffort}
-              onApplied={() => onEffortDialogOpenChange(false)}
-            />
+            {target.waitingForModels ? (
+              <p role="status" className="text-ui-xs text-muted-foreground">
+                Reading model capabilities…
+              </p>
+            ) : target.supportsEffort ? (
+              <EffortPickerFields
+                idPrefix="new-session-compact-effort"
+                effort={target.effort}
+                freeEffort={target.freeEffort}
+                levels={target.effortLevels}
+                onEffortChange={target.setEffort}
+                onFreeEffortChange={target.setFreeEffort}
+                onApplied={() => onEffortDialogOpenChange(false)}
+              />
+            ) : (
+              <p className="rounded-lg border border-border-subtle bg-muted/30 px-3 py-2.5 text-ui-xs text-muted-foreground">
+                {`${target.adapter.name} reports no thinking-level control. Thinking level is not adjustable here.`}
+              </p>
+            )}
           </DialogBody>
         </Dialog>
-      ) : null}
+      )}
 
       <Dialog open={mcpDialogOpen} onOpenChange={onMcpDialogOpenChange} aria-label="MCP servers">
         <DialogHeader>

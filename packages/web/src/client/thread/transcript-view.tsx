@@ -1,11 +1,20 @@
-// biome-ignore-all lint/a11y/noNoninteractiveTabindex: transcript scroller is keyboard focusable
-// biome-ignore-all lint/a11y/useSemanticElements: transcript scroller uses an explicit region role
+// biome-ignore-all lint/a11y/noNoninteractiveTabindex: keyboard users need a focusable transcript scroll region
 
 import type { Message } from '@dirijen/web-sdk';
-import { Button } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowDown } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { mergeDelegationRows } from '../delegation/delegation-selectors.ts';
+import { useDelegations } from '../delegation/use-delegations.ts';
 import type { RunningBackgroundTask } from './running-tasks.ts';
+import {
+  TranscriptBusyIndicator,
+  TranscriptEarlierControls,
+  TranscriptEmptyPlaceholder,
+  TranscriptLoadingPlaceholder,
+  TranscriptVirtualBody,
+} from './transcript/view-parts.tsx';
 import { MessageRow } from './transcript-message-row.tsx';
 /**
  * What a caller outside the transcript may ask of it.
@@ -22,13 +31,6 @@ import {
   shouldLoadOlderAtScroll,
   shouldShowEarlierAtScroll,
 } from './transcript-scroll-policy.ts';
-import {
-  TranscriptBusyIndicator,
-  TranscriptEarlierControls,
-  TranscriptEmptyPlaceholder,
-  TranscriptLoadingPlaceholder,
-  TranscriptVirtualBody,
-} from './transcript-view-parts.tsx';
 
 /**
  * Visually coalesce consecutive top-level assistant messages (no intervening
@@ -201,7 +203,9 @@ function applyScrollHistoryExpansion(args: {
   }
 }
 
-export function TranscriptView({
+export const TranscriptView = defineSurface('transcript.view', TranscriptViewView);
+
+function TranscriptViewView({
   messages: rawMessages,
   loading,
   busy = false,
@@ -216,8 +220,13 @@ export function TranscriptView({
   emptyDirtyCount = 0,
   onSelectStarter,
   viewportPorts,
-}: TranscriptViewProps) {
-  const messages = useMemo(() => coalesceAssistantTurns(rawMessages), [rawMessages]);
+  error = null,
+}: TranscriptViewProps & { readonly error?: string | null | undefined }) {
+  const { delegations } = useDelegations();
+  const messages = useMemo(
+    () => mergeDelegationRows(coalesceAssistantTurns(rawMessages), delegations, session?.id, hasOlder),
+    [rawMessages, delegations, session?.id, hasOlder],
+  );
   // Only DOM handles live in refs; all viewport/scroll geometry state is owned
   // by the single TranscriptViewportStore below.
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -578,7 +587,7 @@ export function TranscriptView({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div
+      <section
         ref={scrollerRef}
         onScroll={onScroll}
         onPointerDownCapture={captureBeforeDisclosure}
@@ -587,17 +596,17 @@ export function TranscriptView({
           if (event.key === 'Enter' || event.key === ' ') captureBeforeDisclosure();
         }}
         data-slot="transcript"
-        role="region"
         aria-label="Conversation transcript"
         tabIndex={0}
-        className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+        className="h-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
         style={{ overflowAnchor: 'none' }}
       >
         <div
           ref={innerRef}
-          className={`mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-6 pb-16 max-compact:px-3 ${
-            messages.length === 0 && !loading ? 'flex min-h-full flex-col' : isVirtual ? '' : 'space-y-6'
-          }`}
+          className={cn(
+            'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-6 pb-16 max-compact:px-4 max-compact:pt-4',
+            messages.length === 0 && !loading ? 'flex min-h-full flex-col' : isVirtual ? '' : 'space-y-6',
+          )}
         >
           <TranscriptEarlierControls
             visible={messages.length > 0}
@@ -608,9 +617,8 @@ export function TranscriptView({
             onLoadOlder={onLoadOlder === undefined ? undefined : handleLoadOlderClick}
             loadingOlder={loadingOlder}
           />
-          {loading && messages.length === 0 ? (
-            <TranscriptLoadingPlaceholder loading={loading} />
-          ) : messages.length === 0 ? (
+          {loading && messages.length === 0 ? <TranscriptLoadingPlaceholder loading={loading} /> : null}
+          {!loading && messages.length === 0 && error === null ? (
             <TranscriptEmptyPlaceholder
               busy={busy}
               session={session}
@@ -618,7 +626,8 @@ export function TranscriptView({
               emptyDirtyCount={emptyDirtyCount}
               onSelectStarter={onSelectStarter}
             />
-          ) : isVirtual && virtualWindow !== null ? (
+          ) : null}
+          {messages.length > 0 && isVirtual && virtualWindow !== null ? (
             <TranscriptVirtualBody
               virtualBodyRef={virtualBodyRef}
               messages={messages}
@@ -626,23 +635,24 @@ export function TranscriptView({
               resolveAttachmentUrl={resolveAttachmentUrl}
               busy={busy}
             />
-          ) : (
-            visibleMessages.map((message, offset) => {
-              const isLatest = offset === visibleMessages.length - 1;
-              return (
-                <MessageRow
-                  key={message.id}
-                  message={message}
-                  resolveAttachmentUrl={resolveAttachmentUrl}
-                  live={busy && isLatest}
-                  autoOpenFailed={isLatest}
-                />
-              );
-            })
-          )}
+          ) : null}
+          {messages.length > 0 && (!isVirtual || virtualWindow === null)
+            ? visibleMessages.map((message, offset) => {
+                const isLatest = offset === visibleMessages.length - 1;
+                return (
+                  <MessageRow
+                    key={message.id}
+                    message={message}
+                    resolveAttachmentUrl={resolveAttachmentUrl}
+                    live={busy && isLatest}
+                    autoOpenFailed={isLatest}
+                  />
+                );
+              })
+            : null}
           {busy ? <TranscriptBusyIndicator /> : null}
         </div>
-      </div>
+      </section>
       {/* The only floating overlay: a transient scroll affordance, small enough
           to sit over the transcript tail without covering content. Persistent
           notices (running background tasks included) live in flow in
@@ -652,7 +662,7 @@ export function TranscriptView({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="default"
             shape="pill"
             onMouseDown={(event) => {
               // Keep composer focus intact so tapping Jump to latest doesn't trigger keyboard-dismiss churn.
@@ -662,7 +672,7 @@ export function TranscriptView({
               event.preventDefault();
             }}
             onClick={jumpToLatest}
-            className="pointer-events-auto h-8 gap-1.5 bg-card px-3 text-ui-xs shadow-elev-2 touch-manipulation"
+            className="pointer-events-auto h-7 gap-1.5 px-3 text-ui-xs font-normal shadow-elev-1 touch-manipulation touch-or-compact:h-auto touch-or-compact:min-h-10"
           >
             <ArrowDown size={13} aria-hidden="true" />
             <span>Jump to latest</span>

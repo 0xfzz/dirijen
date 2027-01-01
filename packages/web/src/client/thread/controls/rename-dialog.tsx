@@ -9,9 +9,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   Field,
   Input,
-  Overridable,
 } from '@dirijen/web-sdk/ui';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
@@ -20,13 +20,15 @@ import { rememberSessionTitle } from '../../sidebar/session-title.ts';
 import { useAction, useStaged } from './action.ts';
 import { RefusalNotice } from './refusal.tsx';
 
+export const RenameDialog = defineSurface('dialog.renameSession', RenameDialogView);
+
 /**
  * Name this conversation (`sessions.rename`).
  *
  * A caller's title is marked `titleSource: 'user'` and is never overwritten by
  * a name the harness suggests later, so this is a durable decision.
  */
-export function RenameDialog({
+function RenameDialogView({
   client,
   session,
   open,
@@ -55,7 +57,7 @@ export function RenameDialog({
   }, [open]);
 
   const trimmed = title.trim();
-  const rawTitleError = validateRequiredText(title, 'Title');
+  const rawTitleError = validateRequiredText(title, 'Conversation name');
   const titleError = shouldShowFieldError(touched, attempted, rawTitleError);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -78,56 +80,67 @@ export function RenameDialog({
   };
 
   return (
-    <Overridable
-      id="dialog.renameSession"
-      props={{ client, session, open, onOpenChange, onRenamed }}
-      fallback={() => (
-        <Dialog open={open} onOpenChange={onOpenChange} aria-label="Rename conversation">
-          <DialogHeader>
-            <div className="min-w-0 flex-1">
-              <DialogTitle>Rename conversation</DialogTitle>
-              <DialogDescription>
-                Custom names stay pinned and are never overwritten by automatic suggestions.
-              </DialogDescription>
-            </div>
-            <DialogClose label="Close rename" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-          <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-            <DialogBody>
-              <div className="space-y-2">
-                <Field label="Title" htmlFor={titleFieldId} required error={titleError}>
-                  <Input
-                    ref={titleInputRef}
-                    id={titleFieldId}
-                    value={title}
-                    required
-                    onChange={(event) => setTitle(event.target.value)}
-                    onBlur={() => setTouched(true)}
-                    placeholder={session.title ?? 'A name you will recognise'}
-                    enterKeyHint="done"
-                    disabled={action.pending}
-                    autoFocus
-                  />
-                </Field>
-                <RefusalNotice refusal={action.refusal} />
-              </div>
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => onOpenChange(false)}
+    <Dialog
+      open={open}
+      dismissOnBackdrop={!action.pending}
+      onOpenChange={(next) => {
+        if (!next && action.pending) return;
+        onOpenChange(next);
+      }}
+      aria-label="Rename conversation"
+      size="card"
+    >
+      <DialogHeader className="border-b-0 pb-3 touch-or-compact:pb-2">
+        <div className="min-w-0 flex-1">
+          <DialogTitle>Rename conversation</DialogTitle>
+          <DialogDescription className="sr-only">
+            Custom names stay pinned and are never overwritten by automatic suggestions.
+          </DialogDescription>
+        </div>
+        <DialogClose
+          label="Close rename conversation dialog"
+          disabled={action.pending}
+          onClick={() => {
+            if (!action.pending) onOpenChange(false);
+          }}
+        />
+      </DialogHeader>
+      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <DialogBody className="pt-0 pb-3 touch-or-compact:pt-0 touch-or-compact:pb-3">
+          <div className="space-y-2">
+            <Field label="Conversation name" htmlFor={titleFieldId} error={titleError}>
+              <Input
+                ref={titleInputRef}
+                id={titleFieldId}
+                value={title}
+                required
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={() => setTouched(true)}
+                placeholder={session.title ?? 'A name you will recognise'}
+                enterKeyHint="done"
                 disabled={action.pending}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" loading={action.pending}>
-                Save
-              </Button>
-            </DialogFooter>
-          </form>
-        </Dialog>
-      )}
-    />
+                autoFocus
+              />
+            </Field>
+            <RefusalNotice refusal={action.refusal} />
+          </div>
+        </DialogBody>
+        <DialogFooter borderless>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            responsiveTouch
+            onClick={() => onOpenChange(false)}
+            disabled={action.pending}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" responsiveTouch loading={action.pending}>
+            Confirm
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
   );
 }

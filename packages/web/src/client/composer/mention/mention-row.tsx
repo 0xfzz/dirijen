@@ -1,10 +1,24 @@
-import { Badge, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { Badge, defineSurface, renderFileGlyph } from '@dirijen/web-sdk/ui';
 import { folderName, formatRelativeTime } from '@dirijen/web-sdk/ui/format';
 import { ChatCircle, FolderSimple } from '@phosphor-icons/react';
 import { HarnessGlyph } from '../../lib/harness-meta.tsx';
 import type { MentionPaletteEntry } from './types.ts';
 
-export function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']);
+const DOC_EXTENSIONS = new Set(['md', 'mdx', 'txt', 'rst', 'pdf', 'doc', 'docx']);
+
+/** Right-hand kind label for a file row, derived from the file name only. */
+function fileKindLabel(name: string, isDirectory: boolean): string {
+  if (isDirectory) return 'Folder';
+  const extension = name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : '';
+  if (IMAGE_EXTENSIONS.has(extension)) return 'Image';
+  if (DOC_EXTENSIONS.has(extension)) return 'Doc';
+  return 'File';
+}
+
+export const MentionRow = defineSurface('composer.mentionRow', MentionRowView);
+
+function MentionRowView({ entry }: { readonly entry: MentionPaletteEntry }) {
   const item = entry.item;
   if (item.kind === 'agent-profile') {
     const profile = item.profile;
@@ -93,21 +107,26 @@ export function MentionRow({ entry }: { readonly entry: MentionPaletteEntry }) {
     const parent = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
     const name = isDirectory ? `${item.file.name.replace(/[\\/]+$/, '')}/` : item.file.name;
     return (
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-muted/60 text-muted-foreground">
-          {isDirectory ? (
-            <FolderSimple size={14} className="text-primary/80" aria-hidden="true" />
-          ) : (
-            renderFileGlyph({ name: item.file.name }, 14)
-          )}
+      <>
+        <span className="flex min-w-0 items-center gap-2" title={relPath}>
+          <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+            {isDirectory ? (
+              <FolderSimple size={14} className="text-primary/80" aria-hidden="true" />
+            ) : (
+              renderFileGlyph({ name: item.file.name }, 14)
+            )}
+          </span>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="shrink-0 text-ui-xs text-foreground">{name}</span>
+            {parent !== '' ? (
+              <span className="min-w-0 truncate type-identifier text-muted-foreground">{parent}</span>
+            ) : null}
+          </span>
         </span>
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="shrink-0 text-ui-xs font-medium text-foreground">{name}</span>
-          {parent !== '' ? (
-            <span className="min-w-0 truncate type-identifier text-muted-foreground">{parent}</span>
-          ) : null}
+        <span className="shrink-0 text-ui-xs text-muted-foreground">
+          {fileKindLabel(item.file.name, isDirectory)}
         </span>
-      </span>
+      </>
     );
   }
   if (item.kind === 'recall-session') {

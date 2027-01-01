@@ -1,34 +1,47 @@
 import {
   type Block,
+  type MessageCoordinationTarget,
   type MessagePromptReference,
   type MessageSessionMention,
   type PromptReference,
   segmentPromptText,
 } from '@dirijen/web-sdk';
-import { Badge, Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
-import { ChatCircle, UserSwitch } from '@phosphor-icons/react';
+import { Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import { ChatCircle } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   findSessionMentionTokens,
   type SessionMentionToken,
   sessionMentionToken,
 } from '../composer/completion-logic.ts';
-import { referenceChipVariants } from '../composer/reference-chip.ts';
+import { MENTION_ICON_CLASS } from '../composer/reference-chip.ts';
 import {
   GenericPromptReferencePreview,
   promptReferenceFromMessageReference,
-  referenceDisplayText,
+  referenceChipLabel,
   renderPromptReferenceNode,
   renderReferenceIcon,
   usePromptReferencePresentations,
 } from '../composer/reference-presentations.tsx';
 import { createCallSessionSearch, type SessionSearchFetcher } from '../composer/session-mention-provider.tsx';
-import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
+import { AgentIcon } from '../coordination/agent-icon.tsx';
+import { CoordinationTargetChip } from '../coordination/message-target-chips.tsx';
+import { findCoordinationTargetSpans } from '../coordination/target-mentions.ts';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { navigate } from '../router/use-route.ts';
 import { Markdown } from './markdown.tsx';
 
 type TextBlock = Extract<Block, { type: 'text' }>;
+
+/** What the carrying prompt knows about its mentions, so prose can draw them as chips. */
+interface MentionContext {
+  readonly search: SessionSearchFetcher | undefined;
+  readonly sessionMentions?: readonly MessageSessionMention[] | undefined;
+  readonly promptReferences?: readonly MessagePromptReference[] | undefined;
+  readonly coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
+  /** Session owning the delegation targets. */
+  readonly sessionId?: string | undefined;
+}
 
 const AGENT_MENTION_RE = /(^|[\s([{'"`,])@(spawn|agent):([\w.-]+)/g;
 
@@ -146,21 +159,22 @@ function InlineTranscriptReferencePill({
   const resolveUrl = app?.client.attachmentUrl;
   if (matchedRef === undefined) {
     return (
-      <span
-        data-file-mention={path}
-        title={path}
-        className={`${referenceChipVariants({ tone: 'neutral', layout: 'inline' })} mx-0.5 max-w-full min-w-0 type-identifier`}
-      >
-        {renderFileGlyph({ name: fileLeaf(path) }, 12, 'shrink-0 text-muted-foreground')}
-        <span className="truncate">@{path}</span>
-      </span>
+      <Button asChild variant="mention" size="mention">
+        <span data-file-mention={path} title={path}>
+          <span className={MENTION_ICON_CLASS}>
+            {renderFileGlyph({ name: fileLeaf(path) }, 14, 'shrink-0 text-muted-foreground')}
+          </span>
+          <span className="min-w-0 wrap-anywhere">{path}</span>
+        </span>
+      </Button>
     );
   }
 
   const reference = promptReferenceFromMessageReference(matchedRef);
   const presentation = presentations.get(reference.kind);
   const spec = presentation?.spec;
-  const displayPath = referenceDisplayText(spec, reference);
+  // The design chip names the file ("login-page.tsx"); the full path stays in the title.
+  const displayName = referenceChipLabel(spec, reference);
   const snippetLines =
     reference.snippet !== undefined && reference.snippet !== '' ? reference.snippet.split('\n').length : 0;
   const renderContext = { reference, layout: 'inline' as const, resolveUrl };
@@ -173,18 +187,15 @@ function InlineTranscriptReferencePill({
     <Popover>
       <PopoverTrigger
         type="button"
-        variant="ghost"
-        size="xs"
+        variant="mention"
+        size="mention"
         data-file-mention={path}
         title={reference.detail}
-        className="mx-0.5 inline-flex h-auto min-h-0 max-w-64 min-w-0 items-center gap-1 rounded-md border border-border bg-secondary/75 px-1.5 py-0.5 align-baseline type-identifier text-foreground transition-colors hover:bg-secondary"
       >
-        {renderReferenceIcon(presentation, renderContext)}
-        <span className="truncate">{displayPath}</span>
+        <span className={MENTION_ICON_CLASS}>{renderReferenceIcon(presentation, renderContext)}</span>
+        <span className="min-w-0 wrap-anywhere">{displayName}</span>
         {reference.context !== undefined && reference.context !== '' ? (
-          <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
-            {reference.context}
-          </Badge>
+          <span className="shrink-0 type-identifier text-muted-foreground">{reference.context}</span>
         ) : snippetLines > 1 ? (
           <span className="shrink-0 type-identifier text-muted-foreground">{snippetLines}L</span>
         ) : null}
@@ -214,23 +225,29 @@ function toPromptReferenceAdapter(ref: MessagePromptReference): PromptReference 
   };
 }
 
-function renderPlainSegment(
-  segmentText: string,
-  offsetKey: number,
-  search: SessionSearchFetcher | undefined,
-  sessionMentions?: readonly MessageSessionMention[] | undefined,
-  promptReferences?: readonly MessagePromptReference[] | undefined,
-): ReactNode {
+function renderPlainSegment(segmentText: string, offsetKey: number, context: MentionContext): ReactNode {
+  const { search, sessionMentions, promptReferences, sessionId } = context;
+  const targetSpans = findCoordinationTargetSpans(segmentText, context.coordinationTargets ?? []);
   const sessionTokens = findSessionMentionTokens(segmentText);
   const fileSpans = findFileMentionSpans(segmentText);
   const agentSpans = findAgentMentionSpans(segmentText);
-  if (sessionTokens.length === 0 && fileSpans.length === 0 && agentSpans.length === 0) return segmentText;
+  if (
+    targetSpans.length === 0 &&
+    sessionTokens.length === 0 &&
+    fileSpans.length === 0 &&
+    agentSpans.length === 0
+  ) {
+    return segmentText;
+  }
 
   type Span =
     | { kind: 'session'; start: number; end: number; token: SessionMentionToken }
     | { kind: 'file'; start: number; end: number; path: string; rawToken: string }
-    | { kind: 'agent'; start: number; end: number; mode: 'spawn' | 'agent'; label: string };
+    | { kind: 'agent'; start: number; end: number; mode: 'spawn' | 'agent'; label: string }
+    | { kind: 'target'; start: number; end: number; target: MessageCoordinationTarget };
+  // The sort is stable, so a known target beats the generic agent pill for the same token.
   const spans: Span[] = [
+    ...targetSpans.map((span): Span => ({ kind: 'target', ...span })),
     ...sessionTokens.map((token): Span => ({ kind: 'session', start: token.start, end: token.end, token })),
     ...fileSpans.map((span): Span => ({ kind: 'file', ...span })),
     ...agentSpans.map((span): Span => ({ kind: 'agent', ...span })),
@@ -241,30 +258,40 @@ function renderPlainSegment(
   for (const span of spans) {
     if (span.start < cursor) continue;
     if (span.start > cursor) nodes.push(segmentText.slice(cursor, span.start));
-    if (span.kind === 'agent') {
+    if (span.kind === 'target') {
       nodes.push(
-        <span
-          key={`am-${offsetKey}-${span.start}-${span.label}`}
-          data-agent-mention={span.mode}
-          className={referenceChipVariants({ tone: 'agent', layout: 'inline' })}
-        >
-          {span.mode === 'spawn' ? (
-            <ConnectedAgentAvatar id={span.label} size={22} animation="none" />
-          ) : (
-            <UserSwitch size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-          )}
-          <span className="truncate font-medium">{span.label}</span>
-        </span>,
-      );
-    } else if (span.kind === 'file') {
-      const matchedRef = matchPromptReferenceForToken(span.rawToken, span.path, promptReferences);
-      nodes.push(
-        <InlineTranscriptReferencePill
-          key={`fm-${offsetKey}-${span.start}-${span.path}`}
-          path={span.path}
-          matchedRef={matchedRef}
+        <CoordinationTargetChip
+          key={`ct-${offsetKey}-${span.start}-${span.target.referenceId}`}
+          sessionId={sessionId}
+          target={span.target}
+          layout="inline"
         />,
       );
+    } else if (span.kind === 'agent') {
+      nodes.push(
+        <Button key={`am-${offsetKey}-${span.start}-${span.label}`} asChild variant="mention" size="mention">
+          <span data-agent-mention={span.mode}>
+            <span className={MENTION_ICON_CLASS}>
+              <AgentIcon size={14} />
+            </span>
+            <span className="min-w-0 wrap-anywhere">{span.label}</span>
+          </span>
+        </Button>,
+      );
+    } else if (span.kind === 'file') {
+      // Only a real prompt reference earns a chip; a bare "@path" typed in prose stays text.
+      const matchedRef = matchPromptReferenceForToken(span.rawToken, span.path, promptReferences);
+      if (matchedRef === undefined) {
+        nodes.push(segmentText.slice(span.start, span.end));
+      } else {
+        nodes.push(
+          <InlineTranscriptReferencePill
+            key={`fm-${offsetKey}-${span.start}-${span.path}`}
+            path={span.path}
+            matchedRef={matchedRef}
+          />,
+        );
+      }
     } else {
       const { token } = span;
       const matchedSession = matchSessionMentionForToken(token, sessionMentions);
@@ -278,21 +305,21 @@ function renderPlainSegment(
         <Button
           key={`sm-${offsetKey}-${span.start}-${token.raw}`}
           type="button"
-          variant="ghost"
-          size="xs"
+          variant="mention"
+          size="mention"
           data-session-mention={token.raw}
           data-session-id={targetSessionId}
           title={`Open session ${displayLabel}`}
           onClick={() => openSessionMention(token, search, matchedSession?.sessionId)}
-          className="inline-flex items-center rounded-md border border-info-border bg-info-soft text-foreground hover:bg-info-soft/80 transition-colors max-w-64 gap-1 px-1.5 py-0.5 align-baseline type-caption mx-0.5 h-auto min-h-0 max-w-full min-w-0 touch-or-compact:min-h-9"
         >
-          <ChatCircle size={12} className="shrink-0 text-info" aria-hidden="true" />
-          <span className="truncate">{displayLabel}</span>
-          {matchedSession?.adapterId ? (
-            <Badge variant="outline" size="sm" className="shrink-0 text-ui-xs" mono>
-              {matchedSession.adapterId}
-            </Badge>
-          ) : null}
+          <span className={MENTION_ICON_CLASS}>
+            {matchedSession?.adapterId ? (
+              <AgentIcon adapterId={matchedSession.adapterId} size={14} />
+            ) : (
+              <ChatCircle size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            )}
+          </span>
+          <span className="min-w-0 wrap-anywhere">{displayLabel}</span>
         </Button>,
       );
     }
@@ -302,12 +329,8 @@ function renderPlainSegment(
   return nodes;
 }
 
-function renderPlainWithMentions(
-  text: string,
-  search: SessionSearchFetcher | undefined,
-  sessionMentions?: readonly MessageSessionMention[] | undefined,
-  promptReferences?: readonly MessagePromptReference[] | undefined,
-): ReactNode {
+function renderPlainWithMentions(text: string, context: MentionContext): ReactNode {
+  const { promptReferences } = context;
   const adaptedRefs = (promptReferences ?? [])
     .map((ref) => ({ raw: ref, adapted: toPromptReferenceAdapter(ref) }))
     .filter(
@@ -315,7 +338,7 @@ function renderPlainWithMentions(
     );
 
   if (adaptedRefs.length === 0) {
-    return renderPlainSegment(text, 0, search, sessionMentions, promptReferences);
+    return renderPlainSegment(text, 0, context);
   }
 
   const byId = new Map<string, MessagePromptReference>(adaptedRefs.map((e) => [e.raw.id, e.raw]));
@@ -324,12 +347,12 @@ function renderPlainWithMentions(
     adaptedRefs.map((e) => e.adapted),
   );
   if (segments.length === 1 && segments[0]?.kind === 'text') {
-    return renderPlainSegment(text, 0, search, sessionMentions, promptReferences);
+    return renderPlainSegment(text, 0, context);
   }
 
   return segments.map((seg) => {
     if (seg.kind === 'text') {
-      return renderPlainSegment(seg.text, seg.start, search, sessionMentions, promptReferences);
+      return renderPlainSegment(seg.text, seg.start, context);
     }
     const rawRef = byId.get(seg.reference.id);
     const mentionAttr = rawRef?.relPath ?? rawRef?.path ?? seg.reference.name;
@@ -353,12 +376,16 @@ export function TextBlockView({
   plain = false,
   sessionMentions,
   promptReferences,
+  coordinationTargets,
+  sessionId,
   search: searchOverride,
 }: {
   block: TextBlock;
   plain?: boolean;
   sessionMentions?: readonly MessageSessionMention[] | undefined;
   promptReferences?: readonly MessagePromptReference[] | undefined;
+  coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
+  sessionId?: string | undefined;
   /** Injectable session search port; defaults to the app client's transport call. */
   search?: SessionSearchFetcher | undefined;
 }) {
@@ -370,7 +397,13 @@ export function TextBlockView({
         data-block="text"
         className="min-w-0 max-w-full type-body whitespace-pre-wrap touch-or-compact:text-ui-lg wrap-anywhere"
       >
-        {renderPlainWithMentions(block.text, search, sessionMentions, promptReferences)}
+        {renderPlainWithMentions(block.text, {
+          search,
+          sessionMentions,
+          promptReferences,
+          coordinationTargets,
+          sessionId,
+        })}
       </div>
     );
   }

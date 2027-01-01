@@ -1,6 +1,7 @@
 import type { Session, SessionGitContext } from '@dirijen/web-sdk';
 import {
   Button,
+  defineSurface,
   FactList,
   IconButton,
   Popover,
@@ -29,12 +30,14 @@ export interface SessionCwdContextBarViewProps {
   readonly onRefresh?: (() => void) | undefined;
 }
 
+export const SessionCwdContextBarView = defineSurface('thread.cwdBar', SessionCwdContextBarViewView);
+
 /**
  * Pure presentation layer for the directory/git context bar. The hook-connected
  * `SessionCwdContextBar` below delegates here so gallery, plugins and tests can
  * render the exact production UI with deterministic fixtures.
  */
-export function SessionCwdContextBarView({
+function SessionCwdContextBarViewView({
   cwd,
   gitContext,
   compact = false,
@@ -97,10 +100,10 @@ export function SessionCwdContextBarView({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                className="min-w-0 max-w-11/20 shrink justify-start gap-1 overflow-hidden bg-muted/45 px-1.5 type-identifier text-foreground/90 hover:bg-muted/80 hover:text-foreground"
+                className="min-w-0 max-w-11/20 shrink justify-start gap-1 overflow-hidden px-1 type-identifier text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
-                <GitBranch size={11} className="shrink-0 text-brand" aria-hidden="true" />
-                <span className="min-w-8 max-w-full shrink truncate font-medium">{branchLabel}</span>
+                <GitBranch size={11} className="shrink-0 opacity-75" aria-hidden="true" />
+                <span className="min-w-8 max-w-full shrink truncate">{branchLabel}</span>
                 {compact ? null : (
                   <>
                     {priorityTokens.length > 0 ? (
@@ -167,7 +170,8 @@ export function SessionCwdContextBarView({
                   {
                     label: 'HEAD commit',
                     value: gitContext?.headShortSha ?? (gitContext?.unborn ? 'Initial (no commits)' : '—'),
-                    mono: true,
+                    // Only the short SHA is an identifier; the fallbacks are prose.
+                    mono: gitContext?.headShortSha !== undefined,
                   },
                   {
                     label: 'Working tree',

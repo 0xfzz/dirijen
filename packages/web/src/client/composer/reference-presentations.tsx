@@ -26,7 +26,6 @@ import {
   FolderSimple,
   GitDiff,
   PuzzlePiece,
-  UserSwitch,
 } from '@phosphor-icons/react';
 import { PluginMentionConfigFields, RecipeMentionConfigFields } from './mentions/mention-config-fields.tsx';
 
@@ -37,7 +36,7 @@ export {
 
 import type { ReactNode } from 'react';
 import { lazy, Suspense } from 'react';
-import { ConnectedAgentAvatar } from '../coordination/connected-agent-avatar.tsx';
+import { AgentIcon } from '../coordination/agent-icon.tsx';
 import { ReviewReferencePreview } from '../git/review/review-reference-preview.tsx';
 import { splitRawLines } from '../lib/text-lines.ts';
 
@@ -87,7 +86,7 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     renderIcon: ({ layout }) => (
       <FolderSimple
         size={layout === 'inline' ? 12 : 13}
-        className="shrink-0 text-primary/80"
+        className="shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
     ),
@@ -101,19 +100,27 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     placeable: true,
     previewHint: 'Referenced code selection is attached as structured context on send.',
     renderIcon: ({ layout }) => (
-      <Code size={layout === 'inline' ? 12 : 13} className="shrink-0 text-primary" aria-hidden="true" />
+      <Code
+        size={layout === 'inline' ? 12 : 13}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     ),
   },
   {
     kind: 'git-diff',
     label: 'Git diff',
     order: 13,
-    tone: 'warning',
+    tone: 'neutral',
     draggable: true,
     placeable: true,
     previewHint: 'Referenced git diff is attached as structured context on send.',
     renderIcon: ({ layout }) => (
-      <GitDiff size={layout === 'inline' ? 12 : 13} className="shrink-0 text-warning" aria-hidden="true" />
+      <GitDiff
+        size={layout === 'inline' ? 12 : 13}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     ),
   },
   {
@@ -126,7 +133,11 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     placeable: true,
     displayText: (reference) => reference.detail,
     renderIcon: ({ layout }) => (
-      <ChatText size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+      <ChatText
+        size={layout === 'inline' ? 12 : 13}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     ),
     renderPreview: ({ reference }) => <ReviewReferencePreview reference={reference} />,
   },
@@ -140,31 +151,30 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     placeable: true,
     displayText: (reference) => reference.detail,
     previewHint: 'Session context is attached cleanly on send without cluttering your message bubble.',
-    renderIcon: ({ layout }) => (
-      <ChatCircle size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
-    ),
+    renderIcon: ({ reference, layout }) =>
+      reference.adapterId === undefined ? (
+        <ChatCircle
+          size={layout === 'inline' ? 13 : 14}
+          className="shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      ) : (
+        <AgentIcon adapterId={reference.adapterId} size={layout === 'inline' ? 13 : 14} />
+      ),
   },
   {
     kind: 'agent-session',
-    label: 'Attach agent',
+    label: 'Delegate',
     order: 30,
     tone: 'agent',
     sans: true,
     draggable: true,
     placeable: true,
-    inlineBadge: 'Attach',
+    inlineBadge: 'Delegate',
     displayText: (reference) => reference.detail,
-    renderIcon: ({ layout }) => (
-      <UserSwitch size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
-    ),
-    renderPreview: ({ reference, onRemove, onUpdate }) => (
-      <Suspense fallback={null}>
-        <LazyTargetConfigFields
-          reference={reference}
-          onChange={(next) => onUpdate?.(next)}
-          onRemove={onRemove}
-        />
-      </Suspense>
+    previewHint: 'Sending hands the task to this chat. This chat’s agent is not involved.',
+    renderIcon: ({ reference, layout }) => (
+      <AgentIcon adapterId={reference.adapterId} size={layout === 'inline' ? 13 : 14} />
     ),
   },
   {
@@ -178,11 +188,7 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     inlineBadge: 'Spawn',
     displayText: (reference) => reference.detail,
     renderIcon: ({ reference, layout }) => (
-      <ConnectedAgentAvatar
-        id={reference.profileId ?? reference.name}
-        size={layout === 'inline' ? 18 : 24}
-        animation="none"
-      />
+      <AgentIcon adapterId={reference.adapterId} size={layout === 'inline' ? 13 : 14} />
     ),
     renderPreview: ({ reference, onRemove, onUpdate }) => (
       <Suspense fallback={null}>
@@ -206,7 +212,11 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     displayText: (reference) => reference.detail,
     previewHint: 'Explicitly grants the selected plugin tools for this turn or session.',
     renderIcon: ({ layout }) => (
-      <PuzzlePiece size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+      <PuzzlePiece
+        size={layout === 'inline' ? 12 : 13}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     ),
     renderPreview: ({ reference, onRemove, onUpdate }) => (
       <PluginMentionConfigFields
@@ -228,7 +238,11 @@ const BUILTIN_PRESENTATIONS: readonly PromptReferencePresentationSpec[] = [
     displayText: (reference) => reference.detail,
     previewHint: 'Binds this session to the selected coordination recipe run.',
     renderIcon: ({ layout }) => (
-      <CookingPot size={layout === 'inline' ? 12 : 13} className="shrink-0 text-info" aria-hidden="true" />
+      <CookingPot
+        size={layout === 'inline' ? 12 : 13}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     ),
     renderPreview: ({ reference, onRemove }) => (
       <RecipeMentionConfigFields reference={reference} onRemove={onRemove} />

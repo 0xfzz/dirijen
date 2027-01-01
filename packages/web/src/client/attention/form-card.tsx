@@ -22,6 +22,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
+  defineSurface,
   Field,
   Input,
   Kbd,
@@ -54,6 +55,7 @@ import {
   type SchemaField,
   toSubmittedValues,
 } from '../display/form-field-descriptors.ts';
+import { FormValuesSchema, parseJsonWith } from '../lib/boundary-schemas.ts';
 import { shouldShowFieldError, validateJsonInput } from '../lib/form-validation.ts';
 import { modKeyLabel } from '../lib/platform.ts';
 import { useFieldFocus } from '../lib/use-field-focus.ts';
@@ -74,7 +76,6 @@ export type {
   FieldKindSpec,
   FieldRenderProps,
   FieldSubmit,
-  FieldValue,
   ParsedForm,
   SchemaField,
 } from '../display/form-field-descriptors.ts';
@@ -436,9 +437,9 @@ function RawJsonControl({
           <Button
             type="button"
             variant="ghost"
-            size="xs"
+            size="sm"
+            responsiveTouch
             disabled={busy || !canSubmit || rawJsonError !== null}
-            className="touch-or-compact:min-h-10"
             onClick={() => {
               try {
                 onRawChange(JSON.stringify(JSON.parse(raw), null, 2));
@@ -475,7 +476,9 @@ function RawJsonControl({
   );
 }
 
-export function FormCard({
+export const FormCard = defineSurface('attention.card.form', FormCardView);
+
+function FormCardView({
   request,
   gates,
   answer,
@@ -521,8 +524,8 @@ export function FormCard({
         focusField(`${formId}-json`);
         return;
       }
-      const parsedJson = JSON.parse(raw) as Record<string, unknown>;
-      answer({ kind: 'submitted', values: parsedJson });
+      const parsedJson = parseJsonWith(raw, FormValuesSchema);
+      if (parsedJson !== null) answer({ kind: 'submitted', values: parsedJson });
       return;
     }
 
@@ -632,7 +635,7 @@ export function FormCard({
           specs={standardDecisions(request)}
           leading={
             canSubmit ? (
-              <Button type="submit" size="sm" disabled={busy} className="touch-or-compact:min-h-10">
+              <Button type="submit" size="sm" responsiveTouch disabled={busy}>
                 Submit form
               </Button>
             ) : (

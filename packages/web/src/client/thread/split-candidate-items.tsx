@@ -1,5 +1,11 @@
 import { APP_NAME } from '@dirijen/web-sdk';
-import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, SearchInput } from '@dirijen/web-sdk/ui';
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  defineSurface,
+  SearchInput,
+} from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
 import { HarnessLabel } from '../lib/harness-meta.tsx';
 import type { SplitCandidate } from './thread-header.tsx';
@@ -10,12 +16,14 @@ interface SplitCandidateMenuItemsProps {
   readonly onSelect: (sessionId: string) => void;
 }
 
+export const SplitCandidateMenuItems = defineSurface('pane.candidateItems', SplitCandidateMenuItemsView);
+
 /**
  * Renders unassigned split-pane candidates inside a `DropdownMenuContent` /
  * `DropdownMenuSubContent`, grouping Dirijen-created sessions above imported
  * harness history whenever both origins exist.
  */
-export function SplitCandidateMenuItems({ candidates, itemDataUi, onSelect }: SplitCandidateMenuItemsProps) {
+function SplitCandidateMenuItemsView({ candidates, itemDataUi, onSelect }: SplitCandidateMenuItemsProps) {
   const [query, setQuery] = useState('');
   const showSearch = candidates.length > 6;
   const trimmed = query.trim().toLowerCase();
