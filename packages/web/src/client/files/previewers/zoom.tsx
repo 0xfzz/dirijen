@@ -5,6 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  defineSurface,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
@@ -196,8 +197,10 @@ interface ZoomToolbarControlsProps {
   readonly className?: string;
 }
 
+export const ZoomToolbarControls = defineSurface('files.zoomControls', ZoomToolbarControlsView);
+
 /** Compact zoom dropdown shared across previewers, combining out/reset/in and presets. */
-export function ZoomToolbarControls({ zoom, className }: ZoomToolbarControlsProps) {
+function ZoomToolbarControlsView({ zoom, className }: ZoomToolbarControlsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -205,6 +208,7 @@ export function ZoomToolbarControls({ zoom, className }: ZoomToolbarControlsProp
           type="button"
           variant={zoom.canReset ? 'secondary' : 'outline'}
           size="xs"
+          responsiveTouch
           aria-label={`Zoom (${zoom.label})`}
           title="Zoom level"
           data-ui="file-preview-zoom"

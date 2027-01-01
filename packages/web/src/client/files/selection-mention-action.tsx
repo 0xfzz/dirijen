@@ -5,6 +5,7 @@ import {
   MENTION_OWN_ATTRIBUTE,
 } from '@dirijen/web-sdk';
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -153,6 +154,8 @@ function selectionTarget(range: Range | null): SelectionTarget | null {
   };
 }
 
+export const SelectionMentionAction = defineSurface('selection.mentionAction', SelectionMentionActionView);
+
 /**
  * Floating "Mention" pill that appears whenever the user highlights text inside
  * any preview element marked with `data-mention-label`.
@@ -161,7 +164,7 @@ function selectionTarget(range: Range | null): SelectionTarget | null {
  * inside a mobile sheet) or `document.body` so the pill stays visible and interactive
  * above modal top layers.
  */
-export function SelectionMentionAction() {
+function SelectionMentionActionView() {
   const isTouchOrCompact = useTouchOrCompact();
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const dismissed = useRef<SelectionMark | null>(null);

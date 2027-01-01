@@ -4,9 +4,9 @@ import {
   type SessionFilesTextData,
 } from '@dirijen/web-sdk';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import { Button } from '@dirijen/web-sdk/ui';
+import { Button, LoadingState } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
-import { ArrowSquareOut, SpinnerGap, Warning } from '@phosphor-icons/react';
+import { ArrowSquareOut, Warning } from '@phosphor-icons/react';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
 import { DisplayTarget } from '@/display/target.tsx';
 import { useFilesApi } from '@/hooks/app-context.tsx';
@@ -190,15 +190,7 @@ export function UniversalPreview({
   }
 
   if (probe.mode === 'loading') {
-    return (
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
-        data-ui="universal-preview-loading"
-      >
-        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-        <span>Preparing preview…</span>
-      </div>
-    );
+    return <LoadingState label="Preparing preview…" data-ui="universal-preview-loading" />;
   }
 
   if (probe.mode === 'code') {

@@ -58,6 +58,57 @@ export const REUSABLE_KEYWORDS = [
   'status badge dot empty state fact list inspector section',
 ].join(' ');
 
+function SearchSurfaceExamples({
+  value,
+  onValueChange,
+}: {
+  readonly value: string;
+  readonly onValueChange: (next: string) => void;
+}) {
+  return (
+    <>
+      <SearchInput
+        value={value}
+        onValueChange={onValueChange}
+        aria-label="Subtle surface search"
+        placeholder="surface=subtle (default)"
+        size="default"
+      />
+      <div className="rounded-lg bg-sidebar p-2">
+        <SearchInput
+          value={value}
+          onValueChange={onValueChange}
+          aria-label="Control surface search"
+          placeholder="surface=control, size=xs"
+          surface="control"
+          size="xs"
+        />
+      </div>
+    </>
+  );
+}
+
+function TouchDensityChips({
+  selectedId,
+  onSelect,
+}: {
+  readonly selectedId: string;
+  readonly onSelect: (id: string) => void;
+}) {
+  return (
+    <ChoiceChipGroup
+      density="touch"
+      aria-label="Touch density chips"
+      selectedId={selectedId}
+      onSelect={onSelect}
+      items={[
+        { id: 'alpha', label: 'Touch Alpha' },
+        { id: 'beta', label: 'Touch Beta' },
+      ]}
+    />
+  );
+}
+
 export function ReusableComponentsShowcase({
   matches,
   query = '',
@@ -115,6 +166,7 @@ export function ReusableComponentsShowcase({
                 placeholder="Search items…"
                 trailingHint={<Kbd className="touch-or-compact:hidden">⌘K</Kbd>}
               />
+              <SearchSurfaceExamples value={search} onValueChange={setSearch} />
             </div>
 
             <div className="space-y-3">
@@ -171,6 +223,7 @@ export function ReusableComponentsShowcase({
                   { id: 'repo', label: 'repo', icon: <FolderSimple size={11} aria-hidden="true" /> },
                 ]}
               />
+              <TouchDensityChips selectedId={chip} onSelect={setChip} />
               <ChoiceChipGroup
                 tone="outline"
                 aria-label="Outline chips"
@@ -299,6 +352,10 @@ export function ReusableComponentsShowcase({
             <StatusDot tone="info" pulse />
             <StatusDot tone="success" size="xs" />
             <StatusDot tone="warning" size="sm" />
+            <span className="inline-flex items-center gap-1.5 text-ui-xs text-foreground">
+              <StatusDot tone="success" size="label" />
+              Label size 7px
+            </span>
           </div>
 
           <div className="max-w-xl">

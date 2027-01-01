@@ -1,7 +1,14 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Badge, SearchInput } from '@dirijen/web-sdk/ui';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  LoadingState,
+  PanelHeaderBar,
+  SearchInput,
+} from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
-import { FileArchive, File as FileIcon, Folder, SpinnerGap } from '@phosphor-icons/react';
+import { FileArchive, File as FileIcon, Folder } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import { MAX_ARCHIVE_FETCH_BYTES, type ParsedArchive, readArchiveEntries } from './archive-reader.ts';
 
@@ -64,15 +71,7 @@ export function ArchivePreview({
   }
 
   if (archive === null) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
-        data-ui="archive-preview-loading"
-      >
-        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-        <span>Inspecting archive contents…</span>
-      </div>
-    );
+    return <LoadingState label="Inspecting archive contents…" data-ui="archive-preview-loading" />;
   }
 
   return (
@@ -81,7 +80,7 @@ export function ArchivePreview({
       data-ui="archive-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar wrap>
         <FileArchive size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <Badge variant="secondary" size="xs" mono className="type-overline">
           {archive.format}
@@ -99,7 +98,7 @@ export function ArchivePreview({
           className="h-7 w-40 max-w-full text-ui-xs touch-or-compact:h-9 touch-or-compact:text-ui-xl @[28rem]/inspector:w-52"
         />
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
-      </div>
+      </PanelHeaderBar>
 
       {archive.truncated ? (
         <Alert variant="warning" size="strip">

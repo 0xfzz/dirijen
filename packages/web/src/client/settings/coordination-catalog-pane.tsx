@@ -8,6 +8,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   EmptyState,
   Field,
   IconButton,
@@ -23,7 +24,7 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, CaretDown, CaretRight, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AgentAvatarCustomizer } from '../coordination/agent-avatar-customizer.tsx';
+import { AgentIcon } from '../coordination/agent-icon.tsx';
 import { useApp } from '../hooks/app-context.tsx';
 import { requestComposerMention } from '../lib/composer-mention.ts';
 import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
@@ -58,7 +59,12 @@ function inferCapabilities(goodFor: string): string[] {
   return [...new Set(words.slice(0, 5))];
 }
 
-export function CoordinationCatalogPane() {
+export const CoordinationCatalogPane = defineSurface(
+  'settingsPane.coordinationCatalog',
+  CoordinationCatalogPaneView,
+);
+
+function CoordinationCatalogPaneView() {
   const { client } = useApp();
   const { sessionId, onClose } = useSettingsHost();
 
@@ -87,6 +93,7 @@ export function CoordinationCatalogPane() {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const focusField = useFieldFocus(formRef);
@@ -145,6 +152,7 @@ export function CoordinationCatalogPane() {
     setCapabilities('');
     setEffort('');
     setEditingId(null);
+    setFormOpen(false);
     setAttempted(false);
   }, []);
 
@@ -208,8 +216,15 @@ export function CoordinationCatalogPane() {
     }
   };
 
+  const openForm = () => {
+    resetForm();
+    setFormOpen(true);
+    scheduleFrame(() => formRef.current?.scrollIntoView({ block: 'nearest' }));
+  };
+
   const startEdit = (entry: CatalogProfileDto) => {
     setEditingId(entry.id);
+    setFormOpen(true);
     setAttempted(false);
     setConfirmRemoveId(null);
     setCustomId(entry.id);
@@ -232,210 +247,52 @@ export function CoordinationCatalogPane() {
       slot="coordination-catalog"
       className="space-y-4"
       title="Agent Catalog"
-      description="Pick a harness, model, and cost tier so spawned agents never use the wrong model."
+      description="Model-bound agent profiles, readiness, and cost tiers."
       action={
-        <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
-          <ArrowsClockwise size={13} aria-hidden="true" />
-          <span>Refresh</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            label="Refresh catalog"
+            title="Refresh catalog"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <ArrowsClockwise size={13} aria-hidden="true" />
+          </IconButton>
+          <Button
+            type="button"
+            variant="default"
+            size="xs"
+            data-ui="catalog-new-profile"
+            onClick={openForm}
+            disabled={saving}
+          >
+            <Plus size={13} aria-hidden="true" />
+            <span>New profile</span>
+          </Button>
+        </div>
       }
     >
       {error ? (
         <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 flex-1">{error}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={loading}
+              onClick={() => void refresh()}
+              className="shrink-0 gap-1"
+            >
+              <ArrowsClockwise size={12} aria-hidden="true" />
+              <span>Retry</span>
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
-
-      <form
-        ref={formRef}
-        onSubmit={(e) => void handleSave(e)}
-        aria-label={editing ? `Edit profile ${editingId}` : 'Add catalog profile'}
-        className="space-y-3 rounded-lg border border-border bg-surface-panel p-4"
-      >
-        <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
-          <div className="space-y-1">
-            <span className="block text-ui-xs font-medium text-muted-foreground">Harness</span>
-            <Select
-              id="catalog-harness-select"
-              aria-label="Harness"
-              searchable
-              searchPlaceholder="Search harnesses…"
-              aria-invalid={adapterError !== null ? true : undefined}
-              aria-describedby={adapterError === null ? undefined : 'catalog-harness-error'}
-              value={adapterId}
-              onValueChange={(next) => {
-                setAdapterId(next);
-                const found = adapters.find((a) => a.adapterId === next);
-                setModel(found?.models[0]?.id ?? '');
-              }}
-              placeholder={adapters.length === 0 ? 'No harnesses discovered' : 'Select harness'}
-              disabled={adapters.length === 0 || saving}
-            >
-              {adapters.map((a) => (
-                <SelectItem key={a.adapterId} value={a.adapterId} label={a.adapterName}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <HarnessGlyph adapterId={a.adapterId} size={14} />
-                    <span className="truncate">{a.adapterName}</span>
-                  </span>
-                </SelectItem>
-              ))}
-            </Select>
-            {adapterError === null ? null : (
-              <p id="catalog-harness-error" role="alert" className="text-ui-xs text-destructive">
-                {adapterError}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <span className="block text-ui-xs font-medium text-muted-foreground">Model</span>
-            {selectedAdapter && selectedAdapter.models.length > 0 ? (
-              <Select
-                aria-label="Model"
-                searchable
-                searchPlaceholder="Search models…"
-                value={model}
-                onValueChange={setModel}
-                placeholder="Select model"
-                disabled={saving}
-              >
-                {selectedAdapter.models.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.name ?? m.id}
-                  </SelectItem>
-                ))}
-              </Select>
-            ) : (
-              <Input
-                id="catalog-model-input"
-                type="text"
-                aria-label="Model"
-                placeholder={selectedAdapter?.selectable === false ? 'Fixed by harness' : 'Model id'}
-                disabled={selectedAdapter?.selectable === false || saving}
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="h-8 w-full text-ui-xs"
-              />
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <span className="block text-ui-xs font-medium text-muted-foreground">Cost tier</span>
-          <SegmentedControl
-            aria-label="Cost tier"
-            value={costTier}
-            onValueChange={setCostTier}
-            options={COST_OPTIONS}
-            fullWidth
-          />
-        </div>
-
-        <div className="block space-y-1">
-          <Label htmlFor="catalog-good-for" className="block text-ui-xs font-medium text-muted-foreground">
-            What is it good for?
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              ref={goodForRef}
-              id="catalog-good-for"
-              type="text"
-              aria-invalid={goodForError !== null ? true : undefined}
-              aria-describedby={goodForError === null ? undefined : 'catalog-good-for-error'}
-              placeholder="e.g. Fast codebase search, docs, and quick fixes"
-              value={goodFor}
-              onChange={(e) => setGoodFor(e.target.value)}
-              disabled={saving}
-              className="h-8 flex-1 text-ui-xs"
-            />
-            <Button type="submit" size="xs" loading={saving}>
-              <Plus size={13} aria-hidden="true" />
-              <span>{editing ? 'Save changes' : 'Add'}</span>
-            </Button>
-            {editing ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={saving}
-                onClick={resetForm}
-                className="shrink-0 touch-or-compact:min-h-11"
-              >
-                Cancel
-              </Button>
-            ) : null}
-          </div>
-          {goodForError === null ? null : (
-            <p id="catalog-good-for-error" role="alert" className="text-ui-xs text-destructive">
-              {goodForError}
-            </p>
-          )}
-          {editing ? (
-            <p className="text-ui-xs text-muted-foreground">{`Editing profile “${editingId}”.`}</p>
-          ) : null}
-        </div>
-
-        <div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() => setShowMore((prev) => !prev)}
-            className="h-auto min-h-7 gap-1 px-1 text-ui-xs text-muted-foreground touch-or-compact:min-h-11 hover:text-foreground"
-          >
-            {showMore ? (
-              <CaretDown size={11} aria-hidden="true" />
-            ) : (
-              <CaretRight size={11} aria-hidden="true" />
-            )}
-            <span>More options (custom id, tags, effort)</span>
-          </Button>
-          {showMore ? (
-            <div className="mt-2 grid grid-cols-1 gap-2.5 compact:grid-cols-2">
-              <Field label="Profile id" htmlFor="catalog-custom-id">
-                <Input
-                  id="catalog-custom-id"
-                  type="text"
-                  placeholder="Auto-generated if empty"
-                  value={customId}
-                  onChange={(e) => setCustomId(e.target.value)}
-                  className="h-8 text-ui-xs"
-                />
-              </Field>
-              <Field label="Tags" htmlFor="catalog-capabilities">
-                <Input
-                  id="catalog-capabilities"
-                  type="text"
-                  placeholder="e.g. explore, tests"
-                  value={capabilities}
-                  onChange={(e) => setCapabilities(e.target.value)}
-                  className="h-8 text-ui-xs"
-                />
-              </Field>
-              <Field label="Avoid for" htmlFor="catalog-avoid-for">
-                <Input
-                  id="catalog-avoid-for"
-                  type="text"
-                  placeholder="Optional"
-                  value={avoidFor}
-                  onChange={(e) => setAvoidFor(e.target.value)}
-                  className="h-8 text-ui-xs"
-                />
-              </Field>
-              <Field label="Effort" htmlFor="catalog-effort">
-                <Input
-                  id="catalog-effort"
-                  type="text"
-                  placeholder="e.g. low, high"
-                  value={effort}
-                  onChange={(e) => setEffort(e.target.value)}
-                  className="h-8 text-ui-xs"
-                />
-              </Field>
-            </div>
-          ) : null}
-        </div>
-      </form>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -444,11 +301,13 @@ export function CoordinationCatalogPane() {
             placeholder="Search profiles, models, capabilities…"
             value={search}
             onValueChange={setSearch}
-            wrapperClassName="max-w-64 flex-1"
-            className="h-8 text-ui-xs"
+            surface="subtle"
+            size="sm"
+            wrapperClassName="w-full"
           />
           <SegmentedControl
             aria-label="Readiness filter"
+            size="xs"
             value={readinessFilter}
             onValueChange={setReadinessFilter}
             options={[
@@ -499,53 +358,50 @@ export function CoordinationCatalogPane() {
                 <div
                   key={entry.id}
                   data-ui="catalog-profile-row"
-                  className="flex items-start justify-between gap-2 px-3 py-2.5"
+                  className="flex flex-wrap items-start justify-between gap-3 px-3 py-3"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <AgentAvatarCustomizer id={entry.id} title={entry.title || entry.id} size={32} />
-                      <HarnessGlyph adapterId={entry.adapterId} size={14} />
-                      <span className="text-ui-xs font-semibold text-foreground">{entry.id}</span>
-                      <span className="type-identifier text-muted-foreground">
-                        {entry.adapterId}:{entry.model ?? 'fixed'}
-                      </span>
-                      <Badge variant="outline" size="sm">
-                        {entry.costTier}
-                      </Badge>
-                      <StatusBadge tone={entry.ready ? 'success' : 'danger'} size="sm">
-                        {entry.ready ? 'Ready' : 'Needs setup'}
-                      </StatusBadge>
-                      <Badge variant="outline" size="sm">
-                        {entry.source}
-                      </Badge>
-                    </div>
-                    <p className="text-ui-xs text-muted-foreground">{entry.goodFor}</p>
-                    {!entry.ready && entry.unavailableReason !== undefined ? (
-                      <p className="text-ui-xs text-destructive">{entry.unavailableReason}</p>
-                    ) : null}
-                    {entry.avoidFor !== undefined ? (
-                      <p className="text-ui-xs text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
-                    ) : null}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        disabled={!entry.ready || saving}
-                        data-ui="catalog-mention-in-composer"
-                        onClick={() => {
-                          requestComposerMention('agent-profile', {
-                            profileId: entry.id,
-                            label: entry.id,
-                          });
-                          onClose();
-                        }}
-                      >
-                        <span>Mention in composer</span>
-                      </Button>
+                  <div className="flex min-w-56 flex-1 items-start gap-3">
+                    <AgentIcon adapterId={entry.adapterId} size={24} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-ui-sm font-medium text-foreground">{entry.id}</span>
+                        <StatusBadge tone={entry.ready ? 'success' : 'warning'} size="sm">
+                          {entry.ready ? 'Ready' : 'Needs setup'}
+                        </StatusBadge>
+                        <Badge variant="outline" size="sm">
+                          {entry.costTier}
+                        </Badge>
+                      </div>
+                      <p className="text-ui-xs text-muted-foreground">
+                        {`${entry.adapterId} · ${entry.model ?? 'fixed'} · ${entry.goodFor}`}
+                      </p>
+                      {!entry.ready && entry.unavailableReason !== undefined ? (
+                        <p className="text-ui-xs text-destructive">{entry.unavailableReason}</p>
+                      ) : null}
+                      {entry.avoidFor !== undefined ? (
+                        <p className="text-ui-xs text-muted-foreground">{`Avoid: ${entry.avoidFor}`}</p>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={!entry.ready || saving}
+                          data-ui="catalog-mention-in-composer"
+                          onClick={() => {
+                            requestComposerMention('agent-profile', {
+                              profileId: entry.id,
+                              label: entry.id,
+                            });
+                            onClose();
+                          }}
+                        >
+                          <span>Mention in composer</span>
+                        </Button>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5">
                     <IconButton
                       type="button"
                       variant="ghost"
@@ -600,6 +456,191 @@ export function CoordinationCatalogPane() {
           );
         })()}
       </div>
+
+      {formOpen ? (
+        <form
+          ref={formRef}
+          onSubmit={(e) => void handleSave(e)}
+          aria-label={editing ? `Edit profile ${editingId}` : 'Add catalog profile'}
+          className="space-y-3 rounded-lg border border-border bg-surface-panel p-4"
+        >
+          <p className="text-ui-sm font-medium text-foreground">
+            {editing ? `Edit profile · ${editingId}` : 'New profile'}
+          </p>
+          <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
+            <div className="space-y-1">
+              <span className="block text-ui-xs font-medium text-muted-foreground">Harness</span>
+              <Select
+                id="catalog-harness-select"
+                aria-label="Harness"
+                searchable
+                searchPlaceholder="Search harnesses…"
+                aria-invalid={adapterError !== null ? true : undefined}
+                aria-describedby={adapterError === null ? undefined : 'catalog-harness-error'}
+                value={adapterId}
+                onValueChange={(next) => {
+                  setAdapterId(next);
+                  const found = adapters.find((a) => a.adapterId === next);
+                  setModel(found?.models[0]?.id ?? '');
+                }}
+                placeholder={adapters.length === 0 ? 'No harnesses discovered' : 'Select harness'}
+                disabled={adapters.length === 0 || saving}
+              >
+                {adapters.map((a) => (
+                  <SelectItem key={a.adapterId} value={a.adapterId} label={a.adapterName}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <HarnessGlyph adapterId={a.adapterId} size={14} />
+                      <span className="truncate">{a.adapterName}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </Select>
+              {adapterError === null ? null : (
+                <p id="catalog-harness-error" role="alert" className="text-ui-xs text-destructive">
+                  {adapterError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <span className="block text-ui-xs font-medium text-muted-foreground">Model</span>
+              {selectedAdapter && selectedAdapter.models.length > 0 ? (
+                <Select
+                  aria-label="Model"
+                  searchable
+                  searchPlaceholder="Search models…"
+                  value={model}
+                  onValueChange={setModel}
+                  placeholder="Select model"
+                  disabled={saving}
+                >
+                  {selectedAdapter.models.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name ?? m.id}
+                    </SelectItem>
+                  ))}
+                </Select>
+              ) : (
+                <Input
+                  id="catalog-model-input"
+                  type="text"
+                  aria-label="Model"
+                  placeholder={selectedAdapter?.selectable === false ? 'Fixed by harness' : 'Model id'}
+                  disabled={selectedAdapter?.selectable === false || saving}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="h-8 w-full text-ui-xs"
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="block text-ui-xs font-medium text-muted-foreground">Cost tier</span>
+            <SegmentedControl
+              aria-label="Cost tier"
+              value={costTier}
+              onValueChange={setCostTier}
+              options={COST_OPTIONS}
+              fullWidth
+            />
+          </div>
+
+          <div className="block space-y-1">
+            <Label htmlFor="catalog-good-for" className="block text-ui-xs font-medium text-muted-foreground">
+              What is it good for?
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                ref={goodForRef}
+                id="catalog-good-for"
+                type="text"
+                aria-invalid={goodForError !== null ? true : undefined}
+                aria-describedby={goodForError === null ? undefined : 'catalog-good-for-error'}
+                placeholder="e.g. Fast codebase search, docs, and quick fixes"
+                value={goodFor}
+                onChange={(e) => setGoodFor(e.target.value)}
+                disabled={saving}
+                className="h-8 flex-1 text-ui-xs"
+              />
+            </div>
+            {goodForError === null ? null : (
+              <p id="catalog-good-for-error" role="alert" className="text-ui-xs text-destructive">
+                {goodForError}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => setShowMore((prev) => !prev)}
+              className="h-auto min-h-7 gap-1 px-1 text-ui-xs text-muted-foreground touch-or-compact:min-h-11 hover:text-foreground"
+            >
+              {showMore ? (
+                <CaretDown size={11} aria-hidden="true" />
+              ) : (
+                <CaretRight size={11} aria-hidden="true" />
+              )}
+              <span>More options (custom id, tags, effort)</span>
+            </Button>
+            {showMore ? (
+              <div className="mt-2 grid grid-cols-1 gap-2.5 compact:grid-cols-2">
+                <Field label="Profile id" htmlFor="catalog-custom-id">
+                  <Input
+                    id="catalog-custom-id"
+                    type="text"
+                    placeholder="Auto-generated if empty"
+                    value={customId}
+                    onChange={(e) => setCustomId(e.target.value)}
+                    className="h-8 text-ui-xs"
+                  />
+                </Field>
+                <Field label="Tags" htmlFor="catalog-capabilities">
+                  <Input
+                    id="catalog-capabilities"
+                    type="text"
+                    placeholder="e.g. explore, tests"
+                    value={capabilities}
+                    onChange={(e) => setCapabilities(e.target.value)}
+                    className="h-8 text-ui-xs"
+                  />
+                </Field>
+                <Field label="Avoid for" htmlFor="catalog-avoid-for">
+                  <Input
+                    id="catalog-avoid-for"
+                    type="text"
+                    placeholder="Optional"
+                    value={avoidFor}
+                    onChange={(e) => setAvoidFor(e.target.value)}
+                    className="h-8 text-ui-xs"
+                  />
+                </Field>
+                <Field label="Effort" htmlFor="catalog-effort">
+                  <Input
+                    id="catalog-effort"
+                    type="text"
+                    placeholder="e.g. low, high"
+                    value={effort}
+                    onChange={(e) => setEffort(e.target.value)}
+                    className="h-8 text-ui-xs"
+                  />
+                </Field>
+              </div>
+            ) : null}
+          </div>
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={resetForm}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" loading={saving}>
+              <span>{editing ? 'Save changes' : 'Save profile'}</span>
+            </Button>
+          </div>
+        </form>
+      ) : null}
     </SettingsPaneTemplate>
   );
 }

@@ -1,4 +1,5 @@
 import type { AdapterInstallPreview } from '@dirijen/web-sdk/contracts';
+import { defineSurface } from '@dirijen/web-sdk/ui';
 import { LocalInstallPanel } from '../settings/local-install-panel.tsx';
 
 function previewTags(preview: AdapterInstallPreview): string[] {
@@ -26,6 +27,8 @@ export interface HarnessInstallCardProps {
   readonly onClose?: (() => void) | undefined;
 }
 
+export const HarnessInstallCard = defineSurface('harnesses.installCard', HarnessInstallCardView);
+
 /**
  * Install a harness from a directory, a single module file, or a package name.
  *
@@ -33,7 +36,7 @@ export interface HarnessInstallCardProps {
  * manifest, loads the module, and probes the binary BEFORE anything is written, so
  * a broken harness cannot be installed by accident.
  */
-export function HarnessInstallCard({
+function HarnessInstallCardView({
   installPath,
   installError,
   overwriteInstall,

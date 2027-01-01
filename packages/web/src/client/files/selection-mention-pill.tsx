@@ -1,6 +1,6 @@
 import type { PromptReference } from '@dirijen/web-sdk';
-import { Button, IconButton, useToast } from '@dirijen/web-sdk/ui';
-import { resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
+import { Button, defineSurface, IconButton, useToast } from '@dirijen/web-sdk/ui';
+import { cn, resolvePortalContainer } from '@dirijen/web-sdk/ui/utils';
 import { At, ChatText, X } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -20,11 +20,13 @@ interface SelectionMentionPillProps {
   labelMaxWidthClass?: string;
 }
 
+export const SelectionMentionPill = defineSurface('selection.mentionPill', SelectionMentionPillView);
+
 /**
  * Shared floating action pill shown for text highlights, code line selections,
  * and diff row selections.
  */
-export function SelectionMentionPill({
+function SelectionMentionPillView({
   reference,
   anchor,
   portalTarget,
@@ -51,7 +53,7 @@ export function SelectionMentionPill({
       data-ui={containerDataUi}
     >
       <span
-        className={`truncate text-muted-foreground type-identifier ${labelMaxWidthClass}`}
+        className={cn('truncate text-muted-foreground type-identifier', labelMaxWidthClass)}
         title={reference.detail}
       >
         {reference.name}

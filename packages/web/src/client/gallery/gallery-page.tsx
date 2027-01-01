@@ -1,20 +1,12 @@
 import { APP_NAME } from '@dirijen/web-sdk';
-import { Badge, Kbd, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
-import { Check } from '@phosphor-icons/react';
+import { Kbd, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger } from '@dirijen/web-sdk/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { browserPageDom, type PageDomPort } from '../lib/page-dom.ts';
 import { modKeyLabel } from '../lib/platform.ts';
 import { StandalonePageTemplate } from '../templates/index.ts';
 import { ThemeControl } from '../theme/theme-control.tsx';
 import { createKeyboardPort, type KeyboardPort } from '../thread/keyboard-port.ts';
-import {
-  GALLERY_COMPONENT_FILES,
-  GALLERY_PRIMITIVE_FILES,
-  GALLERY_SECTIONS,
-  GALLERY_WORKSPACE_SECTIONS,
-  type GallerySectionId,
-  gallerySectionTabLabel,
-} from './gallery-sections.tsx';
+import { GALLERY_SECTIONS, type GallerySectionId } from './gallery-sections.tsx';
 
 export {
   GALLERY_COMPONENT_FILES,
@@ -37,6 +29,14 @@ export function GalleryPage({
   // A ref, not `document.getElementById`: the gallery owns this input, so it should
   // never depend on a global lookup that silently returns null when it re-renders.
   const filterRef = useRef<HTMLInputElement | null>(null);
+  // The catalogue is the scroll container, not the window, so reset that element.
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  // Child effects run before this one, so a sample that scrolls itself into view on
+  // mount (the inspector's tab strip) cannot leave the gallery opened mid-page.
+  useEffect(() => {
+    if (scrollerRef.current !== null) scrollerRef.current.scrollTop = 0;
+  }, []);
 
   useEffect(() => {
     dom.setDocumentTitle(`UI Component Gallery · ${APP_NAME}`);
@@ -90,19 +90,10 @@ export function GalleryPage({
       onBack={onBack}
       backLabel="Back to workspace"
       backShortLabel="Back"
-      stickyHeader
+      layout="workbench"
       maxWidth="5xl"
       mainId="gallery-main"
       skipLabel="Skip to gallery content"
-      meta={
-        <Badge variant="success-subtle" size="status" className="hidden gap-1 wide:inline-flex">
-          <Check size={12} aria-hidden="true" />
-          <span>
-            {GALLERY_PRIMITIVE_FILES.length} primitives · {GALLERY_COMPONENT_FILES.length} shared ·{' '}
-            {GALLERY_WORKSPACE_SECTIONS.length} workspace
-          </span>
-        </Badge>
-      }
       actions={
         <>
           <SearchInput
@@ -113,29 +104,37 @@ export function GalleryPage({
             onValueChange={setFilter}
             placeholder="Filter components…"
             clearLabel="Clear gallery filter"
+            surface="control"
+            size="sm"
             wrapperClassName="min-w-0 flex-1 compact:w-52 compact:flex-none"
-            className="h-7.5 compact:text-ui-xs touch-or-compact:h-9"
             trailingHint={<Kbd className="touch-or-compact:hidden">{`${modKeyLabel()}K`}</Kbd>}
           />
-          <ThemeControl labelClassName="hidden wide:inline" />
+          <ThemeControl labelClassName="type-control-compact" triggerClassName="h-11 min-w-11 px-2" />
         </>
       }
     >
-      <Tabs value={tab} onValueChange={(next) => setTab(next as GallerySectionId)}>
-        <TabsList className="w-full flex-nowrap justify-start overflow-x-auto scrollbar-none scroll-fade-r compact:w-auto">
-          {GALLERY_SECTIONS.map((section) => (
-            <TabsTrigger key={section.id} value={section.id}>
-              {gallerySectionTabLabel(section)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+      {/* The catalogue scrolls inside the page frame, not as one very tall document. */}
+      <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto">
+        <Tabs
+          value={tab}
+          onValueChange={(next) => setTab(next as GallerySectionId)}
+          className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-4 sm:py-6"
+        >
+          <TabsList className="w-full flex-nowrap justify-start overflow-x-auto scrollbar-none scroll-fade-r compact:w-auto">
+            {GALLERY_SECTIONS.map((section) => (
+              <TabsTrigger key={section.id} value={section.id}>
+                {section.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        {GALLERY_SECTIONS.map((section) => (
-          <TabsContent key={section.id} value={section.id} className={section.contentClassName}>
-            {section.render({ matches, query: filter, onClearFilter: clearFilter })}
-          </TabsContent>
-        ))}
-      </Tabs>
+          {GALLERY_SECTIONS.map((section) => (
+            <TabsContent key={section.id} value={section.id} className={section.contentClassName}>
+              {section.render({ matches, query: filter, onClearFilter: clearFilter })}
+            </TabsContent>
+          ))}
+        </Tabs>
+      </div>
     </StandalonePageTemplate>
   );
 }

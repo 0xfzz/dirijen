@@ -1,4 +1,4 @@
-import { SpinnerGap } from '@phosphor-icons/react';
+import { LoadingState } from '@dirijen/web-sdk/ui';
 import { lazy, Suspense } from 'react';
 
 const CsvPreviewLazy = lazy(() => import('./csv-preview-lazy.tsx'));
@@ -16,14 +16,12 @@ export function CsvPreview(props: CsvPreviewProps) {
   return (
     <Suspense
       fallback={
-        <div
-          className="flex min-h-0 flex-1 items-center justify-center gap-2 overflow-auto overscroll-x-contain p-6 text-ui-sm text-muted-foreground"
+        <LoadingState
+          label="Loading CSV viewer…"
+          className="overflow-auto overscroll-x-contain"
           data-no-swipe="true"
           data-ui="csv-preview-loading"
-        >
-          <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-          <span>Loading CSV viewer…</span>
-        </div>
+        />
       }
     >
       <CsvPreviewLazy {...props} />

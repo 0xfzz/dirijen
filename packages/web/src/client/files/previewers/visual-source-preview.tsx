@@ -1,8 +1,9 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { SegmentedControl } from '@dirijen/web-sdk/ui';
+import { PanelHeaderBar, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { UnifiedDiffTable } from '@/git/diff-tables.tsx';
 import { parseGitPatches } from '@/git/patch-parser.ts';
+import { type NotebookOutput, NotebookSchema, parseJsonWith } from '@/lib/boundary-schemas.ts';
 import { splitTextLines } from '@/lib/text-lines.ts';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import { Markdown } from '@/transcript/markdown.tsx';
@@ -55,9 +56,9 @@ function HtmlSandboxPreview({
       data-ui="html-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-end min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="end" gap="none">
         <ZoomToolbarControls zoom={zoom} />
-      </div>
+      </PanelHeaderBar>
       <div
         ref={zoom.attachContainer}
         data-no-swipe="true"
@@ -88,10 +89,10 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
       data-ui="patch-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="between">
         <span className="text-ui-xs text-muted-foreground">{files.length} changed file(s)</span>
         <ZoomToolbarControls zoom={zoom} />
-      </div>
+      </PanelHeaderBar>
       <div
         ref={zoom.attachContainer}
         data-no-swipe="true"
@@ -133,18 +134,7 @@ function PatchRenderedPreview({ text, mentionLabel }: { text: string; mentionLab
   );
 }
 
-interface NotebookOutput {
-  readonly text?: string | readonly string[] | undefined;
-  readonly data?: Readonly<Record<string, string | readonly string[]>> | undefined;
-}
-
-interface NotebookCell {
-  readonly cell_type?: string | undefined;
-  readonly source?: string | readonly string[] | undefined;
-  readonly outputs?: readonly NotebookOutput[] | undefined;
-}
-
-function joinNotebookField(value: string | readonly string[] | undefined): string {
+function joinNotebookField(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.join('');
   return '';
@@ -155,17 +145,13 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
   const zoom = useZoomScale({ containerRef });
 
   const parsed = useMemo(() => {
-    try {
-      const json = JSON.parse(text) as { cells?: readonly NotebookCell[] };
-      if (!Array.isArray(json.cells)) return null;
-      return json.cells.map((cell, idx) => ({
-        cell,
-        key: `cell-${idx + 1}-${cell.cell_type ?? 'code'}`,
-        labelNumber: idx + 1,
-      }));
-    } catch {
-      return null;
-    }
+    const notebook = parseJsonWith(text, NotebookSchema);
+    if (notebook === null) return null;
+    return notebook.cells.map((cell, idx) => ({
+      cell,
+      key: `cell-${idx + 1}-${cell.cell_type ?? 'code'}`,
+      labelNumber: idx + 1,
+    }));
   }, [text]);
 
   if (parsed === null) {
@@ -182,10 +168,10 @@ function NotebookPreview({ text, mentionLabel }: { text: string; mentionLabel: s
       data-ui="notebook-rendered-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="between">
         <span className="text-ui-xs text-muted-foreground">{parsed.length} cell(s)</span>
         <ZoomToolbarControls zoom={zoom} />
-      </div>
+      </PanelHeaderBar>
       <div
         ref={zoom.attachContainer}
         data-no-swipe="true"
@@ -308,7 +294,7 @@ export function VisualOrSourcePreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-ui="visual-source-preview">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="between" wrap>
         {hasRenderedView ? (
           <SegmentedControl
             size="xs"
@@ -323,7 +309,7 @@ export function VisualOrSourcePreview({
         ) : (
           <span className="text-ui-xs text-muted-foreground">Source view</span>
         )}
-      </div>
+      </PanelHeaderBar>
       {mode === 'rendered' && visualRenderer ? (
         visualRenderer({ file, url, downloadUrl, mentionLabel, text })
       ) : (

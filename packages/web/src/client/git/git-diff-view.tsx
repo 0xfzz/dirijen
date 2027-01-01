@@ -17,23 +17,16 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   IconButton,
+  LoadingState,
   Sheet,
   SheetBody,
   SheetHeader,
   SheetTitle,
   useToast,
 } from '@dirijen/web-sdk/ui';
-import {
-  ArrowDown,
-  ArrowUp,
-  At,
-  CaretLeft,
-  CaretRight,
-  CaretUp,
-  SpinnerGap,
-  TextAlignLeft,
-} from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, At, CaretLeft, CaretRight, CaretUp, TextAlignLeft } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import { SelectionMentionBar } from '@/files/selection-mention-bar.tsx';
 import { SelectionMentionPill } from '@/files/selection-mention-pill.tsx';
@@ -69,7 +62,9 @@ interface GitDiffViewProps {
   readonly onPrev: () => void;
 }
 
-export function GitDiffView({
+export const GitDiffView = defineSurface('git.diffView', GitDiffViewView);
+
+function GitDiffViewView({
   file,
   patch,
   fragment,
@@ -99,6 +94,7 @@ export function GitDiffView({
   const [viewMode, setViewMode] = useState<GitPanelViewMode>('unified');
   const [wrap, setWrap] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [hintDismissed, setHintDismissed] = useState(false);
 
   const effectiveView: GitPanelViewMode = canSplitDiff ? viewMode : 'unified';
   const language = useMemo(() => languageFromPath(file.path), [file.path]);
@@ -220,6 +216,9 @@ export function GitDiffView({
         onPrev={onPrev}
         onNext={onNext}
         onMentionWholeFile={mentionWholeFile}
+        // The compact bottom bar carries Mention and Prev/Next file nav within thumb reach.
+        showMention={!compact}
+        showHeaderNav={!compact}
         onOpenFullFile={() => openFileSignal.request({ sessionId: scope.sessionId, path: file.path })}
         onToggleWrap={() => setWrap((prev) => !prev)}
         onChangeViewMode={setViewMode}
@@ -228,7 +227,11 @@ export function GitDiffView({
       <div
         ref={scrollRef}
         data-no-swipe="true"
-        className="min-h-0 flex-1 overflow-auto overscroll-x-contain bg-code px-3 py-3"
+        className={
+          compact
+            ? 'min-h-0 flex-1 overflow-auto overscroll-x-contain bg-code px-2.5 py-2'
+            : 'min-h-0 flex-1 overflow-auto overscroll-x-contain bg-code px-3 py-3'
+        }
         data-ui="git-diff-scroll"
       >
         {note !== '' ? (
@@ -241,24 +244,37 @@ export function GitDiffView({
 
         {patch === undefined || patch.hunks.length === 0 ? (
           patchLoading ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-ui-xs text-muted-foreground">
-              <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
-              <span>Loading diff…</span>
-            </div>
+            <LoadingState label="Loading diff…" size="list-tall" />
           ) : note === '' ? (
             <div className="py-10 text-center text-ui-sm text-muted-foreground">
               No diff hunks available for this file.
             </div>
           ) : null
         ) : (
-          <div className="space-y-3">
-            <div className="text-ui-xs text-subtle-foreground">
-              {compact
-                ? 'Tap line numbers to select lines, or swipe text to read and copy.'
-                : 'Click or drag line numbers to mention a range in your prompt.'}
-            </div>
+          <div className={compact ? 'space-y-2' : 'space-y-3'}>
+            {hintDismissed ? null : (
+              <div className="flex items-center justify-between gap-2 text-ui-xs text-subtle-foreground">
+                <span className={compact ? 'min-w-0 truncate' : ''}>
+                  {compact
+                    ? 'Tap line numbers to select, swipe to copy.'
+                    : 'Click or drag line numbers to mention a range in your prompt.'}
+                </span>
+                {compact ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label="Dismiss diff hint"
+                    onClick={() => setHintDismissed(true)}
+                    className="h-6 shrink-0 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Hide
+                  </Button>
+                ) : null}
+              </div>
+            )}
 
-            <section className="overflow-hidden rounded-lg border border-border bg-background shadow-elev-1">
+            <section className="overflow-hidden rounded-lg border border-border bg-background">
               {sections.map(
                 ({
                   hunk,
@@ -369,7 +385,7 @@ export function GitDiffView({
                         variant="ghost"
                         size="xs"
                         onClick={() => mentionHunk(hunk)}
-                        className="h-5 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-8"
+                        className="h-6 shrink-0 gap-1 px-1.5 text-ui-xs text-muted-foreground hover:text-foreground touch-or-compact:h-11"
                         title="Mention this hunk in prompt"
                       >
                         <At size={11} aria-hidden="true" />
@@ -479,7 +495,7 @@ export function GitDiffView({
               disabled={!hasPrev}
               label="Previous changed file"
               onClick={onPrev}
-              className="size-10"
+              className="size-11"
             >
               <CaretLeft size={16} aria-hidden="true" />
             </IconButton>
@@ -489,7 +505,7 @@ export function GitDiffView({
                 variant="outline"
                 size="xs"
                 onClick={() => setPickerOpen(true)}
-                className="h-10 gap-1 px-2.5 text-ui-xs tabular-nums"
+                className="h-11 gap-1 px-2.5 text-ui-xs tabular-nums"
               >
                 <span>
                   {selectedIndex + 1} / {files.length}
@@ -504,7 +520,7 @@ export function GitDiffView({
               disabled={!hasNext}
               label="Next changed file"
               onClick={onNext}
-              className="size-10"
+              className="size-11"
             >
               <CaretRight size={16} aria-hidden="true" />
             </IconButton>
@@ -516,7 +532,7 @@ export function GitDiffView({
               size="xs"
               aria-label={wrap ? 'Disable line wrap' : 'Wrap long lines'}
               onClick={() => setWrap((prev) => !prev)}
-              className="h-10 gap-1 px-2.5"
+              className="h-11 min-w-11 gap-1 px-2.5"
               aria-pressed={wrap}
             >
               <TextAlignLeft size={14} aria-hidden="true" />
@@ -528,7 +544,7 @@ export function GitDiffView({
               size="xs"
               aria-label={`Mention ${gitFileName(file.path)}`}
               onClick={mentionWholeFile}
-              className="h-10 gap-1 px-2.5"
+              className="h-11 min-w-11 gap-1 px-2.5"
             >
               <At size={14} aria-hidden="true" />
               <span className="hidden @[24rem]/inspector:inline">Mention</span>

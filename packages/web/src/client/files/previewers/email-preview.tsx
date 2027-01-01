@@ -1,7 +1,7 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Badge, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { Badge, LoadingState, PanelHeaderBar, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
-import { EnvelopeSimple, Paperclip, SpinnerGap } from '@phosphor-icons/react';
+import { EnvelopeSimple, Paperclip } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_EMAIL_FETCH_BYTES, type ParsedEmail, parseEml } from './eml-parser.ts';
 
@@ -62,15 +62,7 @@ export function EmailPreview({
   }
 
   if (email === null) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
-        data-ui="email-preview-loading"
-      >
-        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-        <span>Loading email…</span>
-      </div>
-    );
+    return <LoadingState label="Loading email…" data-ui="email-preview-loading" />;
   }
 
   const hasPlain = email.textBody !== null && email.textBody !== '';
@@ -78,7 +70,7 @@ export function EmailPreview({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background" data-ui="email-preview">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar wrap>
         <EnvelopeSimple size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 truncate text-ui-xs font-medium text-foreground">{email.subject}</span>
         {hasPlain && hasHtml ? (
@@ -94,7 +86,7 @@ export function EmailPreview({
           />
         ) : null}
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
-      </div>
+      </PanelHeaderBar>
 
       <div
         ref={zoom.attachContainer}

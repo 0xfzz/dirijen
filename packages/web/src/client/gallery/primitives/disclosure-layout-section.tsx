@@ -5,10 +5,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   LiveAppear,
+  LoadingState,
+  PanelHeaderBar,
   ScrollArea,
   ScrollBar,
   Separator,
   Skeleton,
+  Spinner,
   Tabs,
   TabsContent,
   TabsList,
@@ -23,22 +26,37 @@ export function DisclosureLayoutSection() {
   return (
     <GallerySection
       id="disclosure-layout"
-      title="Tabs, Collapsible, Separator, ScrollArea & Skeleton"
-      description="tabs.tsx, collapsible.tsx (default & subtle), separator.tsx (horizontal & vertical), scroll-area.tsx, and skeleton.tsx."
+      title="Tabs, Collapsible, Separator, ScrollArea & loading states"
+      description="tabs.tsx, collapsible.tsx (default & subtle), separator.tsx (horizontal & vertical), scroll-area.tsx, skeleton.tsx, spinner.tsx, loading-state.tsx, and panel-header-bar.tsx."
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <TabsList variant="solid" aria-label="Solid tabs preview">
-          <TabsTrigger value="solid-a">Solid</TabsTrigger>
-          <TabsTrigger value="solid-b" count={2}>
-            Count
-          </TabsTrigger>
-        </TabsList>
-        <TabsList variant="plain" size="sm" aria-label="Plain tabs preview">
-          <TabsTrigger value="plain-a">Plain</TabsTrigger>
-          <TabsTrigger value="plain-b" count={4}>
-            Badge
-          </TabsTrigger>
-        </TabsList>
+      <div className="flex flex-wrap items-start gap-3">
+        <Tabs defaultValue="solid-a">
+          <TabsList variant="solid" aria-label="Solid tabs preview">
+            <TabsTrigger value="solid-a">Solid</TabsTrigger>
+            <TabsTrigger value="solid-b" count={2}>
+              Count
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Tabs defaultValue="plain-a">
+          <TabsList variant="plain" size="sm" aria-label="Plain tabs preview">
+            <TabsTrigger value="plain-a">Plain</TabsTrigger>
+            <TabsTrigger value="plain-b" count={4}>
+              Badge
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="w-40 rounded-lg bg-sidebar p-1">
+          <Tabs defaultValue="rail-a">
+            <TabsList variant="rail" aria-label="Rail tabs preview" className="max-h-28">
+              <TabsTrigger value="rail-a">Inbox</TabsTrigger>
+              <TabsTrigger value="rail-b" count={3}>
+                Threads
+              </TabsTrigger>
+              <TabsTrigger value="rail-c">Plugins</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
       </div>
       <Tabs value={tabVal} onValueChange={setTabVal}>
         <TabsList variant="line">
@@ -86,6 +104,21 @@ export function DisclosureLayoutSection() {
                 </div>
               </AnimatedCollapsibleContent>
             </Collapsible>
+            <Collapsible>
+              <CollapsibleTrigger variant="row">
+                <CaretRight size={12} aria-hidden="true" />
+                <span>Row variant trigger</span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="pt-1.5 pl-6 text-ui-xs text-muted-foreground">
+                Full-width disclosure row for list-like headers.
+              </CollapsibleContent>
+            </Collapsible>
+            <div className="space-y-2 text-ui-xs text-muted-foreground">
+              <p>Separator tones: default, subtle, sidebar</p>
+              <Separator />
+              <Separator tone="subtle" />
+              <Separator tone="sidebar" />
+            </div>
             <LiveAppear live appearKey="gallery-live-appear">
               <div className="text-ui-xs text-muted-foreground">
                 Live arrivals fade in once; history and virtual remounts stay static.
@@ -122,6 +155,14 @@ export function DisclosureLayoutSection() {
               <Separator orientation="vertical" />
               <span>Right item</span>
             </div>
+          </div>
+          <div className="mt-3 overflow-hidden rounded-lg border border-border">
+            <PanelHeaderBar justify="between">
+              <span className="type-caption text-muted-foreground">PanelHeaderBar</span>
+              <Spinner size={14} tone="muted" label="Refreshing" />
+            </PanelHeaderBar>
+            <LoadingState label="Loading pane…" />
+            <LoadingState label="Loading list…" size="list" />
           </div>
         </TabsContent>
       </Tabs>

@@ -76,6 +76,18 @@ export function BadgeAlertCardSection() {
             <AlertDescription>{`Alert variant=${variant}`}</AlertDescription>
           </Alert>
         ))}
+        <Alert variant="destructive" size="feedback">
+          <AlertDescription>{'Alert size=feedback (FigCraft Feedback / Error Card)'}</AlertDescription>
+        </Alert>
+        <Alert variant="info" size="feedback">
+          <AlertDescription>{'Alert size=feedback variant=info'}</AlertDescription>
+        </Alert>
+        <Alert variant="success" size="feedback">
+          <AlertDescription>{'Alert size=feedback variant=success'}</AlertDescription>
+        </Alert>
+        <Alert variant="warning" size="feedback">
+          <AlertDescription>{'Alert size=feedback variant=warning'}</AlertDescription>
+        </Alert>
         <Alert
           variant="warning"
           size="strip"
@@ -109,6 +121,18 @@ export function BadgeAlertCardSection() {
             Footer action
           </Button>
         </CardFooter>
+      </Card>
+
+      <Card variant="responsive-outlined">
+        <CardHeader>
+          <CardTitle>Responsive outlined card</CardTitle>
+          <CardDescription>
+            variant=responsive-outlined: outlined from md up, borderless below.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="text-ui-sm text-muted-foreground">
+          Sheets and mobile stacks drop the frame so it does not nest inside another border.
+        </CardContent>
       </Card>
 
       <Card variant="outlined" surface="inset" radius="lg" padding="compact" interactive>

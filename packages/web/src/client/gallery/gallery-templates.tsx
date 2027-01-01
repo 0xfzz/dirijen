@@ -25,7 +25,9 @@ function ShellTemplatePreview() {
     <div className="h-56 overflow-hidden rounded-lg border border-border">
       <WorkspaceShellTemplate
         className="relative inset-auto h-full"
-        compact={false}
+        sidebarOverlay={false}
+        inspectorOverlay={false}
+        inspectorSide="right"
         sessionsOpen={false}
         detailOpen={false}
         detailMaximized={false}

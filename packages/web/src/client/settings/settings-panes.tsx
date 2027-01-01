@@ -15,30 +15,25 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   Kbd,
   ListFrame,
-  Overridable,
-  PaneHeading,
-  SegmentedControl,
   Select,
   SelectItem,
+  Skeleton,
   Slot,
   Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from '@dirijen/web-sdk/ui';
-import { ArrowSquareOut, SignOut, UserCircle } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
-import {
-  CrewMascotDialog,
-  CrewPreferencesForm,
-  CrewResetDefaultsButton,
-  DEFAULT_ROLE_MASCOT_TARGETS,
-} from '../coordination/lifecycle/crew-customizer.tsx';
-import { useCrewPreferences } from '../coordination/lifecycle/preferences.ts';
+import { ArrowSquareOut, ArrowsClockwise, SignOut } from '@phosphor-icons/react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useOptionalApp } from '../hooks/app-context.tsx';
 import { formatChordForPlatform } from '../lib/keyboard-chord.ts';
 import { IS_APPLE_PLATFORM, modKeyLabel } from '../lib/platform.ts';
 import { settingsSectionFrameMode } from '../lib/settings-sections.ts';
-import { PolicyPanel } from '../panels/policy-panel.tsx';
 import { SettingsPaneTemplate } from '../templates/index.ts';
 import { setAnimationsEnabled, useAnimationsEnabled } from '../theme/animations.ts';
 import { useThemeController } from '../theme/theme-controller.ts';
@@ -48,6 +43,8 @@ import {
   type PaneSwipeMode,
   savePaneSwipeMode,
 } from '../thread/pane-swipe-intent.ts';
+import { PolicyExplainCard } from './policy/policy-explain-card.tsx';
+import { PolicyAddRulesForm, PolicyLoadFileForm } from './policy/policy-rule-forms.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export function SettingRow({
@@ -66,13 +63,13 @@ export function SettingRow({
     <fieldset
       aria-labelledby={labelId}
       aria-describedby={descId}
-      className="m-0 flex flex-col justify-between gap-3 border-0 p-0 py-3.5 first:pt-0 last:pb-0 compact:flex-row compact:items-center"
+      className="m-0 flex flex-col justify-between gap-3 p-0 py-3 compact:flex-row compact:items-center"
     >
       <div className="min-w-0 flex-1">
         <div id={labelId} className="text-ui-sm font-medium text-foreground">
           {title}
         </div>
-        <div id={descId} className="mt-0.5 text-ui-xs text-muted-foreground">
+        <div id={descId} className="mt-1 text-ui-xs text-muted-foreground">
           {description}
         </div>
       </div>
@@ -81,7 +78,9 @@ export function SettingRow({
   );
 }
 
-export function GeneralSettingsPane() {
+export const GeneralSettingsPane = defineSurface('settingsPane.general', GeneralSettingsPaneView);
+
+function GeneralSettingsPaneView() {
   const { onLogout, onClose } = useSettingsHost();
   const [swipeMode, setSwipeMode] = useState<PaneSwipeMode>(() => loadPaneSwipeMode());
 
@@ -97,7 +96,19 @@ export function GeneralSettingsPane() {
       title="General"
       description="Workspace navigation, touch gestures, and session account."
     >
-      <ListFrame variant="bare">
+      <ListFrame variant="bare" className="bg-card pt-3">
+        <SettingRow
+          title="Composer submit"
+          description={`Desktop sends on Enter (Shift+Enter inserts a newline); touch keyboards send with ${modKeyLabel()}⏎.`}
+          control={
+            <Badge variant="secondary" size="xs">
+              Automatic
+            </Badge>
+          }
+        />
+        <h3 className="mt-1 mb-0 pt-3 text-left text-ui-xs font-semibold text-foreground">
+          Mobile &amp; Touch
+        </h3>
         <SettingRow
           title="Touch page swipe"
           description="Control how horizontal swipes switch between open mobile panes."
@@ -107,7 +118,7 @@ export function GeneralSettingsPane() {
               value={swipeMode}
               onValueChange={handleSwipeChange}
               align="end"
-              className="w-full compact:w-48"
+              className="w-full compact:w-42.5"
             >
               {PANE_SWIPE_MODE_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value} title={opt.description}>
@@ -115,15 +126,6 @@ export function GeneralSettingsPane() {
                 </SelectItem>
               ))}
             </Select>
-          }
-        />
-        <SettingRow
-          title="Composer submit"
-          description={`Desktop sends on Enter (Shift+Enter inserts a newline); touch keyboards send with ${modKeyLabel()}⏎.`}
-          control={
-            <Badge variant="secondary" size="xs" mono>
-              Automatic
-            </Badge>
           }
         />
         {onLogout !== undefined ? (
@@ -153,51 +155,55 @@ export function GeneralSettingsPane() {
   );
 }
 
-export function RecallSettingsPane() {
+export const RecallSettingsPane = defineSurface('settingsPane.recall', RecallSettingsPaneView);
+
+function RecallSettingsPaneView() {
   const app = useOptionalApp();
   const [maxTokens, setMaxTokens] = useState(String(RECALL_DEFAULT_MAX_TOKENS));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
     if (app === null) {
       setLoading(false);
       return;
     }
-    let cancelled = false;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     void app.client
       .recallConfig()
       .then((config) => {
-        if (cancelled) return;
+        if (requestSeqRef.current !== seq) return;
         setMaxTokens(String(config.maxTokens ?? RECALL_DEFAULT_MAX_TOKENS));
       })
       .catch((caught: unknown) => {
-        if (!cancelled) {
+        if (requestSeqRef.current === seq) {
           setError(describeError(caught, 'Could not load recall settings.'));
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (requestSeqRef.current === seq) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [app]);
+
+  useEffect(() => {
+    loadConfig();
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, [loadConfig]);
 
   const saveMaxTokens = (value: number): void => {
     if (app === null || saving) return;
     const previous = maxTokens;
     setMaxTokens(String(value));
     setSaving(true);
-    setSaved(null);
     setError(null);
     void app.client
       .updateRecallConfig({ maxTokens: value })
-      .then(() => setSaved('Saved'))
       .catch((caught: unknown) => {
         setMaxTokens(previous);
         setError(describeError(caught, 'Could not save recall settings.'));
@@ -214,15 +220,19 @@ export function RecallSettingsPane() {
       title="Recall"
       description="Sessions are recalled only when you mention or drag them into the composer."
     >
-      <ListFrame variant="bare">
+      <ListFrame variant="bare" className="bg-card pt-3">
         <SettingRow
           title="Context token budget"
           description="Total token budget for context attached to a mentioned session."
           control={
             loading ? (
-              <span role="status" className="text-ui-xs text-muted-foreground">
-                Loading…
-              </span>
+              <div
+                role="status"
+                aria-label="Loading recall settings"
+                className="flex flex-col gap-1.5 compact:items-end"
+              >
+                <Skeleton className="h-8 w-full rounded-md compact:w-32" />
+              </div>
             ) : (
               <Select
                 aria-label="Recall token budget"
@@ -234,34 +244,51 @@ export function RecallSettingsPane() {
               >
                 {budgetOptions.map((value) => (
                   <SelectItem key={value} value={value}>
-                    {value}
+                    {Number(value).toLocaleString('en-US')}
                   </SelectItem>
                 ))}
               </Select>
             )
           }
         />
+        {loading ? null : (
+          <SettingRow
+            title="Saved budget"
+            description="Budget is applied to new recalled sessions started in this workspace."
+            control={
+              <Badge variant={saving ? 'secondary' : 'success-subtle'} size="xs" role="status">
+                {saving ? 'Saving…' : 'Saved'}
+              </Badge>
+            }
+          />
+        )}
       </ListFrame>
-      {saving ? <div className="text-ui-xs text-muted-foreground">Saving…</div> : null}
-      {saved !== null ? (
-        <div role="status" className="text-ui-xs text-muted-foreground">
-          {saved}
-        </div>
-      ) : null}
       {error !== null ? (
         <Alert variant="destructive" className="py-2">
-          <AlertDescription className="text-ui-xs text-destructive">{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-destructive">
+            <span className="min-w-0 flex-1">{error}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={loading}
+              onClick={loadConfig}
+              className="shrink-0 gap-1"
+            >
+              <ArrowsClockwise size={12} aria-hidden="true" />
+              <span>Retry</span>
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
     </SettingsPaneTemplate>
   );
 }
 
-export function AppearanceSettingsPane() {
+export const AppearanceSettingsPane = defineSurface('settingsPane.appearance', AppearanceSettingsPaneView);
+
+function AppearanceSettingsPaneView() {
   const { onOpenGallery, onClose } = useSettingsHost();
-  const crewPrefs = useCrewPreferences();
-  const crewVisible = crewPrefs.mode !== 'off';
-  const [mascotsOpen, setMascotsOpen] = useState(false);
   const animationsEnabled = useAnimationsEnabled();
   const theme = useThemeController();
   const { preference, registeredThemeId, registeredThemes, options: themeOptions } = theme;
@@ -281,17 +308,24 @@ export function AppearanceSettingsPane() {
       title="Appearance"
       description="Adjust light/dark surfaces, motion, and installed extension themes."
     >
-      <ListFrame variant="bare">
+      <ListFrame variant="bare" className="bg-card pt-3">
         <SettingRow
           title="Color mode"
           description={`Match your operating system or lock ${APP_NAME} to light or dark surfaces.`}
           control={
-            <SegmentedControl
+            <Select
               aria-label="Color mode"
               value={preference}
               onValueChange={choosePreference}
-              options={themeOptions.map((option) => ({ value: option.value, label: option.label }))}
-            />
+              align="end"
+              className="w-full compact:w-42.5"
+            >
+              {themeOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </Select>
           }
         />
         <SettingRow
@@ -340,7 +374,7 @@ export function AppearanceSettingsPane() {
                 value={registeredThemeId ?? '__default__'}
                 onValueChange={choosePluginTheme}
                 align="end"
-                className="w-full compact:w-48"
+                className="w-full compact:w-42.5"
               >
                 <SelectItem value="__default__">{`${APP_NAME} Default`}</SelectItem>
                 {registeredThemes.map((theme) => (
@@ -353,44 +387,38 @@ export function AppearanceSettingsPane() {
           />
         ) : null}
       </ListFrame>
-      <div className="space-y-3 border-t border-border pt-4">
-        <PaneHeading
-          title="Agents"
-          description="Control the agent strip, its scene and motion, and inline chat updates."
-          action={<CrewResetDefaultsButton />}
-        />
-        <CrewPreferencesForm />
-        {crewVisible ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-ui="settings-crew-mascots"
-            onClick={() => setMascotsOpen(true)}
-            className="h-8 gap-1.5"
-          >
-            <UserCircle size={13} aria-hidden="true" />
-            <span>Customize agent avatars →</span>
-          </Button>
-        ) : null}
-        <CrewMascotDialog
-          open={mascotsOpen}
-          onOpenChange={setMascotsOpen}
-          targets={DEFAULT_ROLE_MASCOT_TARGETS}
-        />
-      </div>
     </SettingsPaneTemplate>
   );
 }
 
-export function PolicySettingsPane() {
+export const PolicySettingsPane = defineSurface('settingsPane.policy', PolicySettingsPaneView);
+
+function PolicySettingsPaneView() {
   const { sessionId } = useSettingsHost();
   return (
     <SettingsPaneTemplate
       title="Policy & Rules"
-      description="Inspect approval decisions or add automated rules for AI assistants."
+      description="Explain approval decisions and manage structured policy rules for AI assistants."
     >
-      <PolicyPanel sessionId={sessionId} />
+      <Tabs defaultValue="explain" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="explain">Explain</TabsTrigger>
+          <TabsTrigger value="add">Add rules</TabsTrigger>
+          <TabsTrigger value="load">Load file</TabsTrigger>
+        </TabsList>
+        <TabsContent value="explain">
+          <PolicyExplainCard sessionId={sessionId} />
+        </TabsContent>
+        <TabsContent value="add">
+          <PolicyAddRulesForm />
+        </TabsContent>
+        <TabsContent value="load">
+          <PolicyLoadFileForm />
+        </TabsContent>
+      </Tabs>
+      <p className="text-ui-xs text-muted-foreground">
+        Session approval is changed per chat in Session. It is not a global policy default.
+      </p>
     </SettingsPaneTemplate>
   );
 }
@@ -411,6 +439,25 @@ interface ShortcutRow {
  * Live keybindings, not a hardcoded list: every built-in and plugin binding that
  * names a registered command shows up, including chords contributed at runtime.
  */
+/**
+ * Plain-language subtitles for the built-in bindings. Client-side copy: the
+ * command registry only carries titles and categories, so the subtitle lives
+ * here and falls back to the registry text for anything unlisted (plugins).
+ */
+const SHORTCUT_SUBTITLES: Readonly<Record<string, string>> = {
+  'settings.open': 'Open the settings sheet',
+  'palette.open': 'Open the command palette',
+  'details.toggle': 'Show or hide the right panel',
+  'sidebar.toggle': 'Show or hide the sidebar',
+  'theme.toggle': 'Switch between light and dark',
+  'attention.jumpNext': 'Move to the next agent that needs you',
+};
+
+function shortcutSubtitle(commandId: string, command: CommandDefinition, args: unknown): string {
+  if (commandId === 'pane.focusSlot' && typeof args === 'number') return `Move focus to pane ${args + 1}`;
+  return SHORTCUT_SUBTITLES[commandId] ?? command.description ?? command.category ?? '';
+}
+
 function useShortcutRows(): readonly ShortcutRow[] {
   const bindings = useExtensionContributions(keybindingExtensionPoint);
   const commands = useExtensionContributions<CommandDefinition>(commandExtensionPoint);
@@ -425,21 +472,23 @@ function useShortcutRows(): readonly ShortcutRow[] {
       {
         id: entry.id,
         title: `${command.title}${suffix}`,
-        description: command.description ?? command.category ?? '',
+        description: shortcutSubtitle(spec.commandId, command, spec.args),
         shortcut: formatChord(spec.key),
       },
     ];
   });
 }
 
-export function ShortcutsSettingsPane() {
+export const ShortcutsSettingsPane = defineSurface('settingsPane.shortcuts', ShortcutsSettingsPaneView);
+
+function ShortcutsSettingsPaneView() {
   const rows = useShortcutRows();
   return (
     <SettingsPaneTemplate
       title="Shortcuts"
       description="Global navigation and pane focus keyboard bindings, read live from the registries."
     >
-      <ListFrame variant="bare">
+      <ListFrame variant="bare" className="bg-card pt-3">
         {rows.map((item) => (
           <SettingRow
             key={item.id}
@@ -452,6 +501,12 @@ export function ShortcutsSettingsPane() {
     </SettingsPaneTemplate>
   );
 }
+
+const SettingsSectionSurface = defineSurface(
+  (props: { readonly sectionId: string; readonly children: ReactNode }): `settings.${string}` =>
+    `settings.${props.sectionId}`,
+  ({ children }: { readonly sectionId: string; readonly children: ReactNode }) => children,
+);
 
 /** Wraps a built-in pane in the plugin override surface plus a slot below it. */
 export function SettingsSectionFrame({
@@ -468,5 +523,5 @@ export function SettingsSectionFrame({
     </div>
   );
   if (settingsSectionFrameMode(id) === 'self') return content;
-  return <Overridable id={`settings.${id}`} props={{ sectionId: id }} fallback={() => content} />;
+  return <SettingsSectionSurface sectionId={id}>{content}</SettingsSectionSurface>;
 }

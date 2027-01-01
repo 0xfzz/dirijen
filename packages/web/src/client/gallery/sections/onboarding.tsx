@@ -1,8 +1,9 @@
 import { Button } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
+import { NoAssistantsEmptyState } from '../../shell/no-assistants-empty-state.tsx';
 import { AssistantModelPopover } from '../../thread/new-session/assistant-model-popover.tsx';
+import { GlobeHorizonBackdrop } from '../../thread/new-session/globe-horizon-backdrop.tsx';
 import { ModePill } from '../../thread/new-session/mode-pill.tsx';
-import { NoAssistantsEmptyState } from '../../thread/new-session/onboarding-subpanel.tsx';
 import { TargetSelectors } from '../../thread/new-session/target-selectors.tsx';
 import { OnboardingState } from '../../thread/onboarding-state.tsx';
 import {
@@ -77,15 +78,20 @@ export function OnboardingSection() {
               onBlur: noAnswer,
             }}
           />
-          <OnboardingState
-            adapters={[...GALLERY_ADAPTERS]}
-            sessions={[...GALLERY_SESSIONS]}
-            workspaces={[...GALLERY_WORKSPACES]}
-            serverCwd="/workspace"
-            recentFolders={[GALLERY_CWD]}
-            refreshing={false}
-            onRefresh={noAnswer}
-          />
+          <div className="relative overflow-hidden rounded-xl border border-border bg-background px-4 py-6">
+            <GlobeHorizonBackdrop />
+            <div className="relative z-10">
+              <OnboardingState
+                adapters={[...GALLERY_ADAPTERS]}
+                sessions={[...GALLERY_SESSIONS]}
+                workspaces={[...GALLERY_WORKSPACES]}
+                serverCwd="/workspace"
+                recentFolders={[GALLERY_CWD]}
+                refreshing={false}
+                onRefresh={noAnswer}
+              />
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setAssistantOpen(true)}>
               Assistant & model

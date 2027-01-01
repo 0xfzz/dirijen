@@ -64,8 +64,11 @@ const SAMPLE_DISPLAY_UNIT: DisplayUnit = {
     {
       type: 'media',
       kind: 'image',
-      name: 'pixel.png',
-      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      name: 'swatch.svg',
+      // A 1x1 pixel sample rendered as a stray dot; a real-size swatch keeps the node legible.
+      url: `data:image/svg+xml,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48" viewBox="0 0 96 48"><rect width="96" height="48" rx="8" fill="#9ca3af"/></svg>',
+      )}`,
     },
     { type: 'custom', render: () => <Badge variant="outline">custom node (plugin React)</Badge> },
   ],

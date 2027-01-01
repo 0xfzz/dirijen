@@ -1,4 +1,5 @@
 import { Badge, Separator } from '@dirijen/web-sdk/ui';
+import { cn } from '@dirijen/web-sdk/ui/utils';
 import { GallerySection } from './shared.tsx';
 
 const TOKEN_SWATCHES = [
@@ -89,7 +90,7 @@ const TYPOGRAPHY_ROLE_SPECIMENS = [
   { role: 'code-prose', className: 'type-code-prose', label: 'Code prose', sample: 'bun run verify' },
   { role: 'code-inline', className: 'type-code-inline', label: 'Code inline', sample: 'rounded-ui-md' },
   { role: 'identifier', className: 'type-identifier', label: 'Identifier', sample: '/workspace/dirijen' },
-  { role: 'kbd', className: 'type-kbd', label: 'Keyboard key (11px exception)', sample: '⌘K' },
+  { role: 'kbd', className: 'type-kbd', label: 'Keyboard key', sample: '⌘K' },
   {
     role: 'dense-table',
     className: 'type-dense-table',
@@ -107,7 +108,7 @@ export function FoundationsSection() {
     >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {TOKEN_SWATCHES.map((swatch) => (
-          <div key={swatch.name} className={`rounded-lg border px-3 py-2.5 ${swatch.className}`}>
+          <div key={swatch.name} className={cn('rounded-lg border px-3 py-2.5', swatch.className)}>
             <div className="type-identifier">{swatch.name}</div>
           </div>
         ))}
@@ -121,10 +122,10 @@ export function FoundationsSection() {
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {INTENT_SWATCHES.map((intent) => (
-            <div key={intent.name} className={`space-y-1.5 rounded-lg p-2.5 ${intent.soft}`}>
+            <div key={intent.name} className={cn('space-y-1.5 rounded-lg p-2.5', intent.soft)}>
               <div className="type-identifier">{intent.name}</div>
-              <div className={`text-ui-sm font-medium ${intent.fg}`}>{intent.label}</div>
-              <div className={`h-1.5 w-full rounded-full ${intent.solid}`} />
+              <div className={cn('text-ui-sm font-medium', intent.fg)}>{intent.label}</div>
+              <div className={cn('h-1.5 w-full rounded-full', intent.solid)} />
             </div>
           ))}
         </div>
@@ -140,7 +141,7 @@ export function FoundationsSection() {
               <div className="type-caption text-muted-foreground">{specimen.label}</div>
               <div
                 data-typography-role={specimen.role}
-                className={`min-w-0 break-words text-foreground ${specimen.className}`}
+                className={cn('min-w-0 break-words text-foreground', specimen.className)}
               >
                 {specimen.sample}
               </div>
@@ -154,9 +155,7 @@ export function FoundationsSection() {
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
           <div className="type-label text-muted-foreground">Typography scale</div>
-          <div className="type-kbd text-muted-foreground">
-            ui-2xs (11px) · Kbd &amp; dense table cells only
-          </div>
+          <div className="type-dense-table text-muted-foreground">ui-2xs (11px) · Dense table cells only</div>
           <div className="type-caption text-muted-foreground">ui-xs (12px) · Captions &amp; metadata</div>
           <div className="type-body-secondary text-muted-foreground">
             ui-sm (13px) · Secondary body &amp; controls
@@ -169,11 +168,10 @@ export function FoundationsSection() {
           <div className="type-label text-muted-foreground">Monospace &amp; Radius</div>
           <div className="type-code-prose text-foreground">Monospace stack · /api/sessions · 128k</div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Badge variant="outline">rounded-ui-sm (4px)</Badge>
-            <Badge variant="outline">rounded-md (6px)</Badge>
-            <Badge variant="outline">rounded-ui-md / lg (8px)</Badge>
-            <Badge variant="outline">rounded-ui-lg (12px)</Badge>
-            <Badge variant="outline">rounded-2xl (16px)</Badge>
+            <Badge variant="outline">rounded-ui-sm (6px)</Badge>
+            <Badge variant="outline">rounded-ui-md (8px)</Badge>
+            <Badge variant="outline">rounded-ui-lg (10px)</Badge>
+            <Badge variant="outline">rounded-ui-xl (16px)</Badge>
           </div>
           <p className="type-caption text-muted-foreground">
             Prefer semantic <span className="type-code-inline">rounded-ui-md</span> (8px) — Tailwind{' '}
@@ -190,7 +188,7 @@ export function FoundationsSection() {
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
           {ELEVATION.map((step) => (
-            <div key={step.token} className={`rounded-lg bg-popover p-3 ${step.className}`}>
+            <div key={step.token} className={cn('rounded-lg bg-popover p-3', step.className)}>
               <div className="type-identifier">{step.token}</div>
               <div className="type-caption text-muted-foreground">{step.use}</div>
             </div>

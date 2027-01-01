@@ -1,26 +1,15 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
-import { Button } from '@dirijen/web-sdk/ui';
-import { ArrowSquareOut, FilePdf, SpinnerGap } from '@phosphor-icons/react';
-import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import * as pdfjsLib from 'pdfjs-dist';
+import { Button, LoadingState, PanelHeaderBar } from '@dirijen/web-sdk/ui';
+import { ArrowSquareOut, FilePdf } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openPdfDocument, type PdfDocument, type PdfRenderJob, type PdfTextSpan } from '@/lib/engines/pdf.ts';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
 import { useZoomScale, ZoomToolbarControls } from './zoom.tsx';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/chunks/pdf.worker.mjs';
-
-interface TextSpanItem {
-  readonly id: string;
-  readonly str: string;
-  readonly left: number;
-  readonly top: number;
-  readonly fontSize: number;
-}
-
 interface PdfPageCanvasProps {
-  readonly doc: PDFDocumentProxy;
+  readonly doc: PdfDocument;
   readonly pageNumber: number;
   readonly scale: number;
   readonly scrollRoot: HTMLDivElement | null;
@@ -34,7 +23,7 @@ function PdfPageCanvas({ doc, pageNumber, scale, scrollRoot }: PdfPageCanvasProp
     width: 612 * scale,
     height: 792 * scale,
   });
-  const [textSpans, setTextSpans] = useState<readonly TextSpanItem[]>([]);
+  const [textSpans, setTextSpans] = useState<readonly PdfTextSpan[]>([]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -57,44 +46,24 @@ function PdfPageCanvas({ doc, pageNumber, scale, scrollRoot }: PdfPageCanvasProp
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
-    let renderTask: ReturnType<PDFPageProxy['render']> | null = null;
+    let renderTask: PdfRenderJob | null = null;
 
     void doc
       .getPage(pageNumber)
       .then(async (page) => {
         if (cancelled) return;
         const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-        const cssViewport = page.getViewport({ scale });
-        const renderViewport = page.getViewport({ scale: scale * dpr });
-
-        setDimensions({ width: cssViewport.width, height: cssViewport.height });
+        setDimensions(page.size(scale));
 
         const canvas = canvasRef.current;
         if (!canvas) return;
-        canvas.width = Math.max(1, Math.floor(renderViewport.width));
-        canvas.height = Math.max(1, Math.floor(renderViewport.height));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        renderTask = page.render({ canvasContext: ctx, viewport: renderViewport, canvas });
+        renderTask = page.render(canvas, scale, dpr);
+        if (!renderTask) return;
         await renderTask.promise;
         if (cancelled) return;
 
-        const textContent = await page.getTextContent();
+        const spans = await page.textSpans(scale);
         if (cancelled) return;
-        const spans: TextSpanItem[] = [];
-        for (const item of textContent.items) {
-          if (!('str' in item) || item.str === '') continue;
-          const tx = pdfjsLib.Util.transform(cssViewport.transform, item.transform);
-          const fontHeight = Math.hypot(tx[2] ?? 0, tx[3] ?? 0) || 12 * scale;
-          spans.push({
-            id: `${pageNumber}-${spans.length}-${Math.round(tx[4] ?? 0)}-${Math.round(tx[5] ?? 0)}`,
-            str: item.str,
-            left: tx[4] ?? 0,
-            top: (tx[5] ?? 0) - fontHeight,
-            fontSize: fontHeight,
-          });
-        }
         setTextSpans(spans);
       })
       .catch(() => {
@@ -147,7 +116,7 @@ export interface PdfPreviewLazyProps {
  * Lazy-loaded `pdfjs-dist` canvas + selectable text-layer PDF viewer.
  */
 export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }: PdfPreviewLazyProps) {
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  const [doc, setDoc] = useState<PdfDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +129,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
     },
     [attachContainer],
   );
-  const fittedDocRef = useRef<PDFDocumentProxy | null>(null);
+  const fittedDocRef = useRef<PdfDocument | null>(null);
 
   // Fit the first page to the available width on narrow phones/panels so the
   // initial view never forces horizontal panning line by line.
@@ -169,7 +138,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
     let cancelled = false;
     void doc.getPage(1).then((page) => {
       if (cancelled) return;
-      const pageWidth = page.getViewport({ scale: 1 }).width;
+      const pageWidth = page.size(1).width;
       const available = Math.max(160, scrollRoot.clientWidth - 24);
       fittedDocRef.current = doc;
       if (pageWidth > 0 && available < pageWidth) {
@@ -186,10 +155,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
     setDoc(null);
     setError(null);
 
-    const loadingTask = pdfjsLib.getDocument({
-      url,
-      withCredentials: true,
-    });
+    const loadingTask = openPdfDocument(url);
 
     void loadingTask.promise
       .then((loadedDoc) => {
@@ -217,15 +183,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
   }
 
   if (doc === null) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
-        data-ui="pdf-preview-loading"
-      >
-        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-        <span>Loading PDF…</span>
-      </div>
-    );
+    return <LoadingState label="Loading PDF…" data-ui="pdf-preview-loading" />;
   }
 
   const pageNumbers = Array.from({ length: doc.numPages }, (_, i) => i + 1);
@@ -236,7 +194,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
       data-ui="pdf-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar wrap>
         <FilePdf size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="text-ui-xs font-medium text-muted-foreground">
           {doc.numPages} {doc.numPages === 1 ? 'page' : 'pages'}
@@ -248,7 +206,7 @@ export default function PdfPreviewLazy({ file, url, downloadUrl, mentionLabel }:
           </a>
         </Button>
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
-      </div>
+      </PanelHeaderBar>
 
       <div
         ref={attachScrollRoot}

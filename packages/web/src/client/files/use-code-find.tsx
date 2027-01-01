@@ -1,5 +1,5 @@
 import { matchesKeybinding } from '@dirijen/web-sdk/client';
-import { IconButton, Input } from '@dirijen/web-sdk/ui';
+import { defineSurface, IconButton, Input } from '@dirijen/web-sdk/ui';
 import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react';
 import { type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleFrame } from '../thread/frame-port.ts';
@@ -137,7 +137,9 @@ export function useCodeFind({
   };
 }
 
-export function CodeFindBar({
+export const CodeFindBar = defineSurface('files.findBar', CodeFindBarView);
+
+function CodeFindBarView({
   inputRef,
   query,
   matchCount,

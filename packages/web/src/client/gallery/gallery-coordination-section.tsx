@@ -3,7 +3,7 @@ import {
   buildRecipeMentionReference,
   type PromptReference,
 } from '@dirijen/web-sdk';
-import { AgentAvatar, Button } from '@dirijen/web-sdk/ui';
+import { Button } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
 import {
   PluginMentionConfigFields,
@@ -12,21 +12,17 @@ import {
 import { PluginMentionDialog } from '../composer/mentions/plugin-mention-dialog.tsx';
 import { RecipeMentionDialog } from '../composer/mentions/recipe-mention-dialog.tsx';
 import { ReferenceChipView } from '../composer/reference-chip-view.tsx';
-import { AgentAvatarCustomizer } from '../coordination/agent-avatar-customizer.tsx';
 import { DelegationBar } from '../coordination/delegation-bar.tsx';
 import { DetachedRunsNotice } from '../coordination/detached/detached-runs-notice.tsx';
-import { CrewDock } from '../coordination/lifecycle/crew-dock.tsx';
-import { CrewGlanceCard } from '../coordination/lifecycle/crew-glance-card.tsx';
-import { CrewStoryStripView } from '../coordination/lifecycle/crew-story-strip.tsx';
-import { CrewWorld } from '../coordination/lifecycle/crew-world.tsx';
-import { buildCrewModel, buildCrewStory } from '../coordination/lifecycle/model.ts';
-import { DEFAULT_CREW_PREFERENCES } from '../coordination/lifecycle/preferences.ts';
+import { InboxView } from '../coordination/inbox-view.tsx';
 import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
 import { RunView } from '../coordination/run-view.tsx';
+import { StateView } from '../coordination/state-view.tsx';
 import { ThreadHeaderCoordinationPillView } from '../coordination/thread-header-pill.tsx';
 import type { CoordinationRunHook } from '../coordination/use-coordination-run.ts';
 import { CoordinationRecipesPane } from '../settings/coordination-recipes-pane.tsx';
 import { SettingsHostProvider } from '../settings/settings-host.tsx';
+import { DelegationShowcase } from './components/delegation-showcase.tsx';
 import {
   GALLERY_COORDINATION_CATALOG,
   GALLERY_COORDINATION_EVENTS,
@@ -37,6 +33,8 @@ import {
 } from './gallery-fixtures.ts';
 import { GallerySection } from './gallery-primitives.tsx';
 import { client, GalleryViewportFrame, noAnswer } from './gallery-workspace-shared.tsx';
+
+const noAnswerAsync = async (): Promise<void> => noAnswer();
 
 const GALLERY_PLUGIN_MENTION_REFERENCE = buildPluginMentionReference({
   id: 'example-home-camera',
@@ -121,42 +119,11 @@ export function CoordinationSection() {
       ...GALLERY_COORDINATION_MESSAGES.map((message) => message.createdAt),
       GALLERY_COORDINATION_PARTICIPANTS[0]?.createdAt ?? 0,
     ) + 2_400;
-  const crewModel = buildCrewModel({
-    participants: GALLERY_COORDINATION_PARTICIPANTS,
-    messages: GALLERY_COORDINATION_MESSAGES,
-    events: GALLERY_COORDINATION_EVENTS,
-    selfParticipant: GALLERY_COORDINATION_PARTICIPANTS[0] ?? null,
-    now: galleryNow,
-  });
-  const crewStory = buildCrewStory({
-    participants: GALLERY_COORDINATION_PARTICIPANTS,
-    messages: GALLERY_COORDINATION_MESSAGES,
-    events: GALLERY_COORDINATION_EVENTS,
-    selfParticipant: GALLERY_COORDINATION_PARTICIPANTS[0] ?? null,
-    now: galleryNow,
-  });
-  const crewInteractions = {
-    onSelect: noAnswer,
-    onOpenDetails: noAnswer,
-    onOpenChat: noAnswer,
-    onReply: async () => {},
-    onResponded: noAnswer,
-  };
-  const crewTargets = crewModel.views.map((view) => ({
-    id: view.id,
-    avatarId: view.avatarId,
-    label: view.name,
-    roleLabel: view.roleLabel,
-  }));
-  const crewVisible = crewModel.views.slice(0, 3);
-  const crewOverflow = crewModel.views.slice(3);
-  const needsView = crewModel.views.find((view) => view.state === 'needs-you') ?? crewModel.views[0];
-
   return (
     <GallerySection
       id="composed-coordination"
       title="Multi-Agent Coordination"
-      description="Header pill, composer delegation bar with frontier approval, transcript chips, responsive Agents inspector, and the agent strip lifecycle surfaces."
+      description="Header pill, composer delegation bar with frontier approval, transcript chips, and the responsive Agents inspector."
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -183,18 +150,7 @@ export function CoordinationSection() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {['architect', 'reviewer', 'builder', 'helper', 'greeter'].map((agentId) => (
-            <div
-              key={agentId}
-              className="flex items-center gap-1.5 rounded-lg border border-border bg-card/60 px-2 py-1"
-            >
-              <AgentAvatar id={agentId} size={18} animation="idle" />
-              <AgentAvatarCustomizer id={agentId} title={agentId} size={20} />
-              <span className="type-identifier text-muted-foreground">{agentId}</span>
-            </div>
-          ))}
-        </div>
+        <DelegationShowcase />
 
         <div className="overflow-hidden rounded-xl border border-border">
           <DelegationBar
@@ -310,80 +266,82 @@ export function CoordinationSection() {
           </div>
         </GalleryViewportFrame>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <InboxView
+              messages={[]}
+              participants={GALLERY_COORDINATION_PARTICIPANTS}
+              onReply={noAnswerAsync}
+              onSendChannel={noAnswerAsync}
+            />
+          </div>
+          <div className="flex h-96 flex-col overflow-hidden rounded-xl border border-border bg-sidebar">
+            <StateView
+              rootId="part_coord"
+              entries={[]}
+              participants={GALLERY_COORDINATION_PARTICIPANTS}
+              onRefresh={async () => []}
+              onPut={noAnswerAsync}
+              onDelete={async () => true}
+            />
+          </div>
+        </div>
+
         <div className="space-y-3 rounded-xl border border-border bg-background p-3">
           <div className="text-ui-xs font-semibold text-foreground">Agents · Detached run (adopt)</div>
           <DetachedRunsNotice
             runs={[
-              { rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 2 },
-              { rootId: 'run_gallery_2', title: 'Docs sweep', runningChildren: 1 },
+              {
+                rootId: 'run_gallery_1',
+                title: 'Release audit',
+                runningChildren: 2,
+                cwd: '/workspace/release',
+                participants: ['coordinator', 'reviewer', 'tests'],
+                updatedAt: galleryNow - 3 * 86_400_000,
+              },
+              {
+                rootId: 'run_gallery_2',
+                title: 'Docs sweep',
+                runningChildren: 1,
+                cwd: '/workspace/docs',
+                participants: ['coordinator', 'editor'],
+                updatedAt: galleryNow - 7_200_000,
+              },
             ]}
             onAdopt={noAnswer}
+            onClose={noAnswer}
           />
           <DetachedRunsNotice
-            runs={[{ rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 0 }]}
+            runs={[
+              {
+                rootId: 'run_gallery_1',
+                title: 'Release audit',
+                runningChildren: 0,
+                cwd: '/workspace/release',
+                participants: ['coordinator', 'reviewer'],
+                updatedAt: galleryNow - 3 * 86_400_000,
+              },
+            ]}
             busyRootId="run_gallery_1"
+            busyAction="adopt"
             onAdopt={noAnswer}
+            onClose={noAnswer}
           />
           <DetachedRunsNotice
-            runs={[{ rootId: 'run_gallery_1', title: 'Release audit', runningChildren: 1 }]}
+            runs={[
+              {
+                rootId: 'run_gallery_1',
+                title: 'Release audit',
+                runningChildren: 1,
+                cwd: '/workspace/release',
+                participants: ['coordinator', 'reviewer'],
+                updatedAt: galleryNow - 3 * 86_400_000,
+              },
+            ]}
             error="session 'ses_other' is already part of run 'run_other'"
             onAdopt={noAnswer}
+            onClose={noAnswer}
           />
-        </div>
-
-        <div className="space-y-3 rounded-xl border border-border bg-background p-3">
-          <div className="text-ui-xs font-semibold text-foreground">Agents · Dock</div>
-          <CrewDock
-            model={crewModel}
-            visible={crewVisible}
-            overflow={crewOverflow}
-            compact={false}
-            prefs={DEFAULT_CREW_PREFERENCES}
-            motion="lively"
-            now={galleryNow}
-            connected
-            thanksId={null}
-            selectedId={null}
-            interactions={crewInteractions}
-            onExpand={noAnswer}
-            mascotTargets={crewTargets}
-          />
-          <div className="pt-2 text-ui-xs font-semibold text-foreground">Agents · Stage</div>
-          <CrewWorld
-            model={crewModel}
-            visible={crewVisible}
-            overflow={crewOverflow}
-            prefs={{ ...DEFAULT_CREW_PREFERENCES, world: 'orbit' }}
-            motion="lively"
-            now={galleryNow}
-            connected
-            thanksId={null}
-            selectedId={null}
-            interactions={crewInteractions}
-            onMinimize={noAnswer}
-            mascotTargets={crewTargets}
-          />
-          {crewStory !== null ? (
-            <CrewStoryStripView
-              model={crewStory}
-              mode="rich"
-              messageId="gallery_story"
-              onOpenDetails={noAnswer}
-              onOpenChat={noAnswer}
-            />
-          ) : null}
-          {needsView !== undefined ? (
-            <div className="max-w-sm">
-              <CrewGlanceCard
-                view={needsView}
-                motion="lively"
-                onReply={async () => {}}
-                onResponded={noAnswer}
-                onOpenChat={noAnswer}
-                onOpenDetails={noAnswer}
-              />
-            </div>
-          ) : null}
         </div>
       </div>
     </GallerySection>

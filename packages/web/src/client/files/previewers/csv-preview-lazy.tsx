@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, PanelHeaderBar, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { useMemo, useRef, useState } from 'react';
 import { parseCsvRows } from '@/lib/engines/csv.ts';
 import { CodePreview } from '../code-preview.tsx';
@@ -43,7 +43,7 @@ export default function CsvPreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="between" wrap>
         <SegmentedControl
           size="xs"
           aria-label="CSV view mode"
@@ -55,12 +55,12 @@ export default function CsvPreview({
           ]}
         />
         <div className="flex items-center gap-2">
-          <span className="type-code text-muted-foreground tabular-nums">
+          <span className="type-caption text-muted-foreground tabular-nums">
             {table.dataRows.length} rows · {table.headerCols.length} cols
           </span>
           {mode === 'table' ? <ZoomToolbarControls zoom={zoom} /> : null}
         </div>
-      </div>
+      </PanelHeaderBar>
       {mode === 'source' ? (
         <CodePreview key={filename} text={text} filename={filename} mentionLabel={mentionLabel} />
       ) : (

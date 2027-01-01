@@ -6,6 +6,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   EmptyState,
   IconButton,
   Input,
@@ -17,16 +18,7 @@ import {
   SelectItem,
   Skeleton,
 } from '@dirijen/web-sdk/ui';
-import {
-  ArrowDown,
-  ArrowsClockwise,
-  ArrowUp,
-  CookingPot,
-  Copy,
-  PencilSimple,
-  Plus,
-  Trash,
-} from '@phosphor-icons/react';
+import { ArrowsClockwise, CookingPot, Copy, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../hooks/app-context.tsx';
 import { SettingsPaneTemplate } from '../templates/index.ts';
@@ -43,6 +35,7 @@ import {
   sourceScope,
   validateRecipeDraft,
 } from './recipes/recipe-draft.ts';
+import { RecipePhaseEditor } from './recipes/recipe-phase-editor.tsx';
 import { useSettingsHost } from './settings-host.tsx';
 
 export {
@@ -51,7 +44,22 @@ export {
   recipeDraftFromDto,
   validateRecipeDraft,
 } from './recipes/recipe-draft.ts';
-export function CoordinationRecipesPane() {
+
+const TIER_LABELS: Readonly<Record<'all' | RecipeSource, string>> = {
+  all: 'All',
+  builtin: 'Builtin',
+  plugin: 'Plugin',
+  user: 'User',
+  workspace: 'Workspace',
+};
+
+function tierLabel(tier: 'all' | RecipeSource): string {
+  return TIER_LABELS[tier];
+}
+
+export const CoordinationRecipesPane = defineSurface('settingsPane.recipes', CoordinationRecipesPaneView);
+
+function CoordinationRecipesPaneView() {
   const app = useApp();
   const { sessionId } = useSettingsHost();
   const client = app.client;
@@ -61,6 +69,7 @@ export function CoordinationRecipesPane() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tier, setTier] = useState<'all' | RecipeSource>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [editingRecipe, setEditingRecipe] = useState<CoordinationRecipeDto | null>(null);
   const [editingOriginalId, setEditingOriginalId] = useState<string | null>(null);
@@ -104,6 +113,7 @@ export function CoordinationRecipesPane() {
     void refresh();
   }, [refresh]);
   const displayed = useMemo(() => filterRecipes(recipes, tier, query), [recipes, tier, query]);
+  const filtersActive = tier !== 'all' || query.trim() !== '';
   const validation = useMemo(() => (draft === null ? null : validateRecipeDraft(draft)), [draft]);
   const preview = useMemo(
     () => (draft === null ? undefined : recipeBlockPreview(draft, editingRecipe)),
@@ -222,38 +232,11 @@ export function CoordinationRecipesPane() {
     setFormError(null);
   };
 
-  const movePhase = (index: number, delta: -1 | 1): void => {
-    if (draft === null) return;
-    const target = index + delta;
-    if (target < 0 || target >= draft.phases.length) return;
-    const next = [...draft.phases];
-    const [moved] = next.splice(index, 1);
-    if (moved === undefined) return;
-    next.splice(target, 0, moved);
-    patchDraft({ phases: next });
-  };
-
-  const removePhase = (index: number): void => {
-    if (draft === null) return;
-    const next = draft.phases.filter((_, idx) => idx !== index);
-    patchDraft({
-      phases: next,
-      initialPhase: next.includes(draft.initialPhase) ? draft.initialPhase : (next[0] ?? 'closed'),
-    });
-  };
-
-  const addPhase = (): void => {
-    if (draft === null) return;
-    const existing = new Set(draft.phases);
-    let candidate = `phase-${draft.phases.length + 1}`;
-    let counter = draft.phases.length + 1;
-    while (existing.has(candidate)) {
-      counter += 1;
-      candidate = `phase-${counter}`;
-    }
-    patchDraft({ phases: [...draft.phases, candidate] });
-  };
-
+  const retryAction = (
+    <Button type="button" variant="outline" size="xs" disabled={loading} onClick={() => void refresh()}>
+      Retry
+    </Button>
+  );
   const editableExisting =
     editingRecipe !== null && (editingRecipe.source === 'user' || editingRecipe.source === 'workspace');
 
@@ -262,13 +245,30 @@ export function CoordinationRecipesPane() {
       slot="coordination-recipes"
       className="space-y-4"
       title="Recipes"
-      description="Author, clone, and manage coordination recipes across built-in, plugin, user, and workspace tiers."
+      description="Create, edit, clone, or load structured coordination recipes and phases."
       action={
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={() => void refresh()} disabled={loading}>
-            <ArrowsClockwise size={13} aria-hidden="true" />
-            <span>Refresh</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            aria-expanded={filtersOpen}
+            data-ui="recipe-filters-toggle"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <span>{filtersActive ? `Filtered · ${tierLabel(tier)}` : 'Filter'}</span>
           </Button>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            label="Reload recipes"
+            title="Reload recipes"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <ArrowsClockwise size={13} aria-hidden="true" />
+          </IconButton>
           <Button type="button" variant="default" size="xs" data-ui="recipe-new" onClick={startNew}>
             <Plus size={13} aria-hidden="true" />
             <span>New recipe</span>
@@ -277,7 +277,7 @@ export function CoordinationRecipesPane() {
       }
     >
       {error !== null ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" action={retryAction}>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
@@ -320,7 +320,7 @@ export function CoordinationRecipesPane() {
 
           <div className="grid grid-cols-1 gap-3 compact:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="recipe-id" className="text-ui-xs font-medium text-muted-foreground">
+              <Label htmlFor="recipe-id" size="sm" tone="muted" className="font-medium">
                 Recipe ID
               </Label>
               <Input
@@ -330,11 +330,11 @@ export function CoordinationRecipesPane() {
                 disabled={editableExisting}
                 onChange={(event) => patchDraft({ id: event.target.value.trim().toLowerCase() })}
                 placeholder="security-audit"
-                className="h-8 type-identifier"
+                size="sm"
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="recipe-name" className="text-ui-xs font-medium text-muted-foreground">
+              <Label htmlFor="recipe-name" size="sm" tone="muted" className="font-medium">
                 Display name
               </Label>
               <Input
@@ -343,11 +343,11 @@ export function CoordinationRecipesPane() {
                 value={draft.name}
                 onChange={(event) => patchDraft({ name: event.target.value })}
                 placeholder="Security Audit"
-                className="h-8"
+                size="sm"
               />
             </div>
             <div className="space-y-1 compact:col-span-2">
-              <Label htmlFor="recipe-description" className="text-ui-xs font-medium text-muted-foreground">
+              <Label htmlFor="recipe-description" size="sm" tone="muted" className="font-medium">
                 Description
               </Label>
               <Input
@@ -356,7 +356,7 @@ export function CoordinationRecipesPane() {
                 value={draft.description}
                 onChange={(event) => patchDraft({ description: event.target.value })}
                 placeholder="What this recipe is for"
-                className="h-8"
+                size="sm"
               />
             </div>
             <div className="space-y-1">
@@ -378,7 +378,7 @@ export function CoordinationRecipesPane() {
               </Select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="recipe-version" className="text-ui-xs font-medium text-muted-foreground">
+              <Label htmlFor="recipe-version" size="sm" tone="muted" className="font-medium">
                 Version
               </Label>
               <Input
@@ -387,11 +387,11 @@ export function CoordinationRecipesPane() {
                 value={draft.version}
                 onChange={(event) => patchDraft({ version: event.target.value })}
                 placeholder="1"
-                className="h-8 type-identifier"
+                size="sm"
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="recipe-viewer" className="text-ui-xs font-medium text-muted-foreground">
+              <Label htmlFor="recipe-viewer" size="sm" tone="muted" className="font-medium">
                 Viewer kind
               </Label>
               <Input
@@ -399,7 +399,7 @@ export function CoordinationRecipesPane() {
                 value={draft.viewerKind}
                 onChange={(event) => patchDraft({ viewerKind: event.target.value })}
                 placeholder="default"
-                className="h-8 type-identifier"
+                size="sm"
               />
             </div>
             <div className="space-y-1">
@@ -427,88 +427,7 @@ export function CoordinationRecipesPane() {
             </div>
           </div>
 
-          <div className="space-y-2" data-ui="recipe-phase-editor">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-ui-xs font-medium text-muted-foreground">
-                Phases ({draft.phases.length}/12) — must include closed
-              </span>
-              <Button type="button" variant="outline" size="xs" data-ui="recipe-phase-add" onClick={addPhase}>
-                <Plus size={12} aria-hidden="true" />
-                <span>Add phase</span>
-              </Button>
-            </div>
-            <ListFrame variant="bare" className="space-y-1 rounded-md border border-border-subtle p-2">
-              {draft.phases.map((phase, index) => (
-                <div key={phase} className="flex items-center gap-1.5">
-                  <Input
-                    data-ui="recipe-phase-input"
-                    aria-label={`Phase ${index + 1}`}
-                    value={phase}
-                    onChange={(event) => {
-                      const next = [...draft.phases];
-                      next[index] = event.target.value.trim().toLowerCase();
-                      patchDraft({ phases: next });
-                    }}
-                    className="h-8 flex-1 type-identifier"
-                  />
-                  {phase === draft.initialPhase ? (
-                    <Badge variant="secondary" size="sm" className="text-ui-xs">
-                      Initial
-                    </Badge>
-                  ) : null}
-                  <IconButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    label={`Move phase ${index + 1} up`}
-                    disabled={index === 0}
-                    onClick={() => movePhase(index, -1)}
-                    className="size-7"
-                  >
-                    <ArrowUp size={12} aria-hidden="true" />
-                  </IconButton>
-                  <IconButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    label={`Move phase ${index + 1} down`}
-                    disabled={index === draft.phases.length - 1}
-                    onClick={() => movePhase(index, 1)}
-                    className="size-7"
-                  >
-                    <ArrowDown size={12} aria-hidden="true" />
-                  </IconButton>
-                  <IconButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    label={`Remove phase ${index + 1}`}
-                    disabled={draft.phases.length <= 2}
-                    onClick={() => removePhase(index)}
-                    className="size-7 text-destructive"
-                  >
-                    <Trash size={12} aria-hidden="true" />
-                  </IconButton>
-                </div>
-              ))}
-            </ListFrame>
-            <div className="space-y-1">
-              <span className="block text-ui-xs font-medium text-muted-foreground">Initial phase</span>
-              <Select
-                aria-label="Initial phase"
-                value={draft.initialPhase}
-                onValueChange={(value) => patchDraft({ initialPhase: value })}
-                align="start"
-                className="w-full compact:w-48"
-              >
-                {draft.phases.map((phase) => (
-                  <SelectItem key={phase} value={phase} label={phase}>
-                    <span className="type-identifier">{phase}</span>
-                  </SelectItem>
-                ))}
-              </Select>
-            </div>
-          </div>
+          <RecipePhaseEditor draft={draft} onChange={patchDraft} />
 
           <RecipeBodyEditorHost recipe={editingRecipe} draft={draft} onChange={patchDraft} />
           {draft.references.length > 0 ? (
@@ -559,28 +478,31 @@ export function CoordinationRecipesPane() {
         </form>
       ) : null}
 
-      <div className="space-y-2.5">
-        <SegmentedControl
-          aria-label="Recipe tier filter"
-          value={tier}
-          onValueChange={(value) => setTier(value as 'all' | RecipeSource)}
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'builtin', label: 'Builtin' },
-            { value: 'plugin', label: 'Plugin' },
-            { value: 'user', label: 'User' },
-            { value: 'workspace', label: 'Workspace' },
-          ]}
-        />
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder="Search recipes, phases, descriptions…"
-          aria-label="Search recipes"
-          clearLabel="Clear recipe search"
-          className="h-8 text-ui-xs"
-        />
-      </div>
+      {filtersOpen ? (
+        <div className="space-y-2.5">
+          <SegmentedControl
+            aria-label="Recipe tier filter"
+            value={tier}
+            onValueChange={(value) => setTier(value as 'all' | RecipeSource)}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'builtin', label: 'Builtin' },
+              { value: 'plugin', label: 'Plugin' },
+              { value: 'user', label: 'User' },
+              { value: 'workspace', label: 'Workspace' },
+            ]}
+          />
+          <SearchInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder="Search recipes, phases, descriptions…"
+            aria-label="Search recipes"
+            clearLabel="Clear recipe search"
+            surface="subtle"
+            size="sm"
+          />
+        </div>
+      ) : null}
 
       {loading && recipes.length === 0 ? (
         <div className="space-y-2" role="status" aria-label="Loading recipes">
@@ -616,7 +538,8 @@ export function CoordinationRecipesPane() {
                 data-recipe-source={recipe.source}
                 className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5"
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                {/* The floor makes the actions wrap below instead of squeezing the text. */}
+                <div className="min-w-56 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <CookingPot size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate text-ui-sm font-medium text-foreground">{recipe.name}</span>
@@ -639,44 +562,43 @@ export function CoordinationRecipesPane() {
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1">
-                  <Button
+                  <IconButton
                     type="button"
-                    variant="outline"
-                    size="xs"
+                    variant="ghost"
+                    size="icon-sm"
+                    label={`Clone ${recipe.name}`}
+                    title="Clone recipe"
                     data-ui="recipe-clone"
                     disabled={loadingRecipeId !== null || saving}
                     onClick={() => void loadRecipeForDraft(recipe, 'clone')}
                   >
-                    <Copy size={12} aria-hidden="true" />
-                    <span>Clone</span>
-                  </Button>
-                  {editable ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        data-ui="recipe-edit"
-                        disabled={loadingRecipeId !== null || saving}
-                        onClick={() => void loadRecipeForDraft(recipe, 'edit')}
-                      >
-                        <PencilSimple size={12} aria-hidden="true" />
-                        <span>Edit</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        data-ui="recipe-delete"
-                        disabled={removingId !== null || saving}
-                        onClick={() => void deleteRecipe(recipe)}
-                        className="text-destructive hover:bg-destructive-soft hover:text-destructive"
-                      >
-                        <Trash size={12} aria-hidden="true" />
-                        <span>{removingId === recipe.id ? 'Deleting…' : 'Delete'}</span>
-                      </Button>
-                    </>
-                  ) : null}
+                    <Copy size={13} aria-hidden="true" />
+                  </IconButton>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    label={`Edit ${recipe.name}`}
+                    title={editable ? 'Edit recipe' : 'Built-in and plugin recipes are read-only'}
+                    data-ui="recipe-edit"
+                    disabled={!editable || loadingRecipeId !== null || saving}
+                    onClick={() => void loadRecipeForDraft(recipe, 'edit')}
+                  >
+                    <PencilSimple size={13} aria-hidden="true" />
+                  </IconButton>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    label={`Delete ${recipe.name}`}
+                    title={editable ? 'Delete recipe' : 'Built-in and plugin recipes cannot be deleted'}
+                    data-ui="recipe-delete"
+                    disabled={!editable || removingId !== null || saving}
+                    onClick={() => void deleteRecipe(recipe)}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash size={13} aria-hidden="true" />
+                  </IconButton>
                 </div>
               </div>
             );

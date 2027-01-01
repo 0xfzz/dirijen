@@ -1,13 +1,13 @@
 import { settingsSectionExtensionPoint } from '@dirijen/web-sdk/client';
 import {
-  ChatCircle,
+  ClockCounterClockwise,
   CookingPot,
   Keyboard,
   Palette,
   PuzzlePiece,
   ShieldCheck,
   SlidersHorizontal,
-  SquaresFour,
+  Terminal,
   UsersThree,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
@@ -17,7 +17,7 @@ import {
   type BuiltinSettingsSectionId,
   SETTINGS_SECTION_IDS,
 } from '../lib/settings-sections.ts';
-import { PluginsManagerContent } from '../plugins/manager-page.tsx';
+import { PluginsSettingsPane } from '../plugins/settings-plugins-pane.tsx';
 import { CoordinationCatalogPane } from './coordination-catalog-pane.tsx';
 import { CoordinationRecipesPane } from './coordination-recipes-pane.tsx';
 import {
@@ -46,39 +46,39 @@ interface SettingsSectionContent {
 
 const SECTION_CONTENT: Readonly<Record<BuiltinSettingsSectionId, SettingsSectionContent>> = {
   [SETTINGS_SECTION_IDS.general]: {
-    icon: <SlidersHorizontal size={15} aria-hidden="true" />,
+    icon: <SlidersHorizontal size={17} aria-hidden="true" />,
     render: () => <GeneralSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.appearance]: {
-    icon: <Palette size={15} aria-hidden="true" />,
+    icon: <Palette size={17} aria-hidden="true" />,
     render: () => <AppearanceSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.harnesses]: {
-    icon: <SquaresFour size={15} aria-hidden="true" />,
+    icon: <Terminal size={17} aria-hidden="true" />,
     render: () => <HarnessesManagerContent embedded />,
   },
   [SETTINGS_SECTION_IDS.coordinationCatalog]: {
-    icon: <UsersThree size={15} aria-hidden="true" />,
+    icon: <UsersThree size={17} aria-hidden="true" />,
     render: () => <CoordinationCatalogPane />,
   },
   [SETTINGS_SECTION_IDS.coordinationRecipes]: {
-    icon: <CookingPot size={15} aria-hidden="true" />,
+    icon: <CookingPot size={17} aria-hidden="true" />,
     render: () => <CoordinationRecipesPane />,
   },
   [SETTINGS_SECTION_IDS.policy]: {
-    icon: <ShieldCheck size={15} aria-hidden="true" />,
+    icon: <ShieldCheck size={17} aria-hidden="true" />,
     render: () => <PolicySettingsPane />,
   },
   [SETTINGS_SECTION_IDS.recall]: {
-    icon: <ChatCircle size={15} aria-hidden="true" />,
+    icon: <ClockCounterClockwise size={17} aria-hidden="true" />,
     render: () => <RecallSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.plugins]: {
-    icon: <PuzzlePiece size={15} aria-hidden="true" />,
-    render: () => <PluginsManagerContent embedded />,
+    icon: <PuzzlePiece size={17} aria-hidden="true" />,
+    render: () => <PluginsSettingsPane />,
   },
   [SETTINGS_SECTION_IDS.shortcuts]: {
-    icon: <Keyboard size={15} aria-hidden="true" />,
+    icon: <Keyboard size={17} aria-hidden="true" />,
     render: () => <ShortcutsSettingsPane />,
   },
 };

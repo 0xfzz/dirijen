@@ -1,7 +1,10 @@
 import { formatReviewLines, type PromptReference, parseReviewBatch } from '@dirijen/web-sdk';
+import { defineSurface } from '@dirijen/web-sdk/ui';
+
+export const ReviewReferencePreview = defineSurface('git.reviewReference', ReviewReferencePreviewView);
 
 /** Read-only listing of a sent batch, for composer and transcript chips. */
-export function ReviewReferencePreview({ reference }: { readonly reference: PromptReference }) {
+function ReviewReferencePreviewView({ reference }: { readonly reference: PromptReference }) {
   const { comments } = parseReviewBatch(reference.data);
   return (
     <div className="max-h-72 space-y-2 overflow-auto">

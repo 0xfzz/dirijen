@@ -1,5 +1,5 @@
 import type { PromptReference } from '@dirijen/web-sdk';
-import { Button, IconButton, useToast } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, IconButton, useToast } from '@dirijen/web-sdk/ui';
 import { ArrowsOutLineVertical, At, ChatText, Check, Copy, X } from '@phosphor-icons/react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
 import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
@@ -17,12 +17,14 @@ interface SelectionMentionBarProps {
   readonly floating?: boolean | undefined;
 }
 
+export const SelectionMentionBar = defineSurface('selection.mentionBar', SelectionMentionBarView);
+
 /**
  * Shared compact selection bar used for text highlights, code lines, and diff
  * rows. On touch/compact viewports it replaces floating popovers; native text
  * selections render it as a floating bottom bar.
  */
-export function SelectionMentionBar({
+function SelectionMentionBarView({
   reference,
   selectedText,
   rangeExtending = false,

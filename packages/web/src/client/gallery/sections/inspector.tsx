@@ -1,10 +1,10 @@
-import { ListFrame } from '@dirijen/web-sdk/ui';
+import { InspectorPresentationProvider, ListFrame } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
 import { FileBrowser } from '../../files/file-browser.tsx';
 import type { FileRef } from '../../files/file-preview.tsx';
 import { GitDiffView } from '../../git/git-diff-view.tsx';
 import { GitFileList } from '../../git/git-file-list.tsx';
-import { groupGitPanelFiles } from '../../git/git-panel-view.ts';
+import { gitPanelSummary, groupGitPanelFiles } from '../../git/git-panel-view.ts';
 import { CommentCard } from '../../git/review/comment-card.tsx';
 import { CommentEditor } from '../../git/review/comment-editor.tsx';
 import { HarnessCard } from '../../harnesses/harness-card.tsx';
@@ -58,6 +58,18 @@ export function InspectorSectionPreview() {
             tab="overview"
             onSelectTab={noAnswer}
           />
+          <InspectorPresentationProvider value={{ presentation: 'sheet', overlay: true }}>
+            <DetailPanel
+              session={GALLERY_SESSION}
+              workspace={GALLERY_WORKSPACE}
+              messages={[...GALLERY_MESSAGES]}
+              pending={[...GALLERY_ATTENTION_REQUESTS]}
+              tab="overview"
+              overlay
+              onSelectTab={noAnswer}
+              onClose={noAnswer}
+            />
+          </InspectorPresentationProvider>
           <div className="rounded-lg border border-border bg-card/40">
             <OverviewPanel session={undefined} workspace={undefined} waiting={[]} />
           </div>
@@ -75,7 +87,6 @@ export function InspectorSectionPreview() {
           <GitFileList
             mode="uncommitted"
             activeCommit={undefined}
-            commitCount={1}
             snapshot={{
               files: GIT_FILES,
               patches: GIT_PATCH_TEXT,
@@ -83,7 +94,7 @@ export function InspectorSectionPreview() {
               loading: false,
               message: null,
             }}
-            summary={{ files: 1, additions: 4, deletions: 2 }}
+            summary={gitPanelSummary(GIT_FILES)}
             fileFilter=""
             onFileFilterChange={noAnswer}
             filteredFiles={GIT_FILES}
@@ -93,7 +104,6 @@ export function InspectorSectionPreview() {
             onSelectFile={noAnswer}
             onMentionFile={noAnswer}
             onRefresh={noAnswer}
-            onSwitchToCommits={noAnswer}
           />
           {GIT_REVIEW_COMMENTS.map((placed) => (
             <CommentCard

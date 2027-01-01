@@ -2,48 +2,15 @@ import type { SessionFilesTextData } from '@dirijen/web-sdk';
 import { buildPromptReference, referencePath } from '@dirijen/web-sdk';
 import { describeError } from '@dirijen/web-sdk/client';
 import { useCompactViewport } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  IconButton,
-  Overridable,
-  Slot,
-  useToast,
-} from '@dirijen/web-sdk/ui';
-import { formatFileSize } from '@dirijen/web-sdk/ui/format';
-import {
-  ArrowLeft,
-  ArrowSquareOut,
-  At,
-  CaretDown,
-  Check,
-  Clock,
-  Copy,
-  GitDiff,
-  SidebarSimple,
-  SpinnerGap,
-} from '@phosphor-icons/react';
+import { Alert, AlertDescription, Button, defineSurface, LoadingState, useToast } from '@dirijen/web-sdk/ui';
 import { useEffect, useState } from 'react';
 import { mentionInComposer } from '@/lib/composer-mention.ts';
-import { formatMiddlePath } from '@/lib/path-format.ts';
 import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { useFilesApi } from '../hooks/app-context.tsx';
+import { FilePreviewHeaderSurface } from './file-preview-header.tsx';
 import { useFilePreviewRegistry } from './previewers/registry.tsx';
-import {
-  type FilePreviewRegistry,
-  type FileRef,
-  fileKindIcon,
-  formatMtime,
-  kindLabel,
-} from './previewers/types.tsx';
+import type { FilePreviewRegistry, FileRef } from './previewers/types.tsx';
 
 export { type FileRef, fileKindIcon } from './previewers/types.tsx';
 
@@ -61,7 +28,9 @@ interface FilePreviewProps {
   onBack: () => void;
 }
 
-export function FilePreview({
+export const FilePreview = defineSurface('files.preview', FilePreviewView);
+
+function FilePreviewView({
   sessionId,
   root,
   file,
@@ -135,143 +104,30 @@ export function FilePreview({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background" data-ui="files-preview">
-      <Overridable
-        id="file.preview.header"
-        props={{ sessionId, file, inlineUrl, downloadUrl, mentionLabel, showBack, onBack }}
-        fallback={() => (
-          <div className="flex shrink-0 items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-            {showBack ? (
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                label="Back to files"
-                onClick={onBack}
-                className="shrink-0 touch-or-compact:size-10"
-              >
-                <ArrowLeft size={15} aria-hidden="true" />
-              </IconButton>
-            ) : showRailToggle && onToggleRail ? (
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                label={railCollapsed ? 'Show file browser' : 'Hide file browser'}
-                onClick={onToggleRail}
-                className="shrink-0 text-muted-foreground hover:text-foreground"
-              >
-                <SidebarSimple size={15} weight={railCollapsed ? 'regular' : 'fill'} aria-hidden="true" />
-              </IconButton>
-            ) : null}
-            <span className="hidden size-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-muted-foreground @[400px]/inspector:flex">
-              {fileKindIcon(file.fileKind, 14)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-ui-sm font-semibold text-foreground" title={file.path}>
-                  {file.name}
-                </span>
-                <Badge
-                  variant="secondary"
-                  size="sm"
-                  className="hidden shrink-0 @[400px]/inspector:inline-flex"
-                >
-                  {kindLabel(file.fileKind)}
-                </Badge>
-              </div>
-              <div className="flex items-center gap-2 type-identifier text-muted-foreground">
-                {file.path !== file.name ? (
-                  <span className="truncate" title={file.path}>
-                    {formatMiddlePath(file.path)}
-                  </span>
-                ) : null}
-                <span className="shrink-0 tabular-nums">
-                  {formatFileSize(size, { empty: '—', preciseKb: true }) ?? '—'}
-                </span>
-                {mtime ? (
-                  <span className="hidden wide:inline-flex shrink-0 items-center gap-1">
-                    <Clock size={10} aria-hidden="true" />
-                    {formatMtime(mtime)}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Slot
-                id="file.preview.actions"
-                context={{ sessionId, file, inlineUrl, downloadUrl, mentionLabel }}
-                className="flex shrink-0 items-center gap-1"
-              />
-              {onViewGitDiff !== undefined ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  data-ui="file-preview-view-diff"
-                  onClick={onViewGitDiff}
-                  className="shrink-0 gap-1 touch-or-compact:h-9"
-                  title="View uncommitted git diff"
-                >
-                  <GitDiff size={13} aria-hidden="true" />
-                  <span className="hidden compact:inline">Diff</span>
-                  {dirtyStatus !== undefined ? (
-                    <Badge variant="warning-subtle" size="xs" mono>
-                      {dirtyStatus}
-                    </Badge>
-                  ) : null}
-                </Button>
-              ) : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    aria-label="File actions"
-                    data-ui="file-preview-actions"
-                    className="shrink-0 gap-1 touch-or-compact:h-9"
-                  >
-                    <span>Actions</span>
-                    <CaretDown size={11} aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem data-ui="file-preview-mention" onSelect={mentionWholeFile}>
-                    <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>Mention in prompt</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={copyPath}>
-                    {copiedPath ? (
-                      <Check size={14} className="shrink-0 text-positive" aria-hidden="true" />
-                    ) : (
-                      <Copy size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    )}
-                    <span>{copiedPath ? 'Path copied' : 'Copy path'}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <a href={downloadUrl} download={file.name} aria-label={`Download ${file.name}`}>
-                      <ArrowSquareOut
-                        size={14}
-                        className="shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span>Download file</span>
-                    </a>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        )}
+      <FilePreviewHeaderSurface
+        sessionId={sessionId}
+        file={file}
+        inlineUrl={inlineUrl}
+        downloadUrl={downloadUrl}
+        mentionLabel={mentionLabel}
+        showBack={showBack}
+        onBack={onBack}
+        showRailToggle={showRailToggle}
+        railCollapsed={railCollapsed}
+        onToggleRail={onToggleRail}
+        size={size}
+        mtime={mtime}
+        compact={compact}
+        dirtyStatus={dirtyStatus}
+        onViewGitDiff={onViewGitDiff}
+        copiedPath={copiedPath}
+        onCopyPath={copyPath}
+        onMention={mentionWholeFile}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {wantsText && textData === null && textError === null ? (
-          <div className="flex flex-1 items-center justify-center gap-2 text-ui-sm text-muted-foreground">
-            <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-            <span>Loading file…</span>
-          </div>
+          <LoadingState label="Loading file…" size="bare" />
         ) : wantsText && textError !== null ? (
           <div className="p-4">
             <Alert variant="destructive">

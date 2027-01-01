@@ -11,6 +11,17 @@ export type PluginsManagerApi = Pick<
   'list' | 'enable' | 'disable' | 'reorder' | 'saveSettings' | 'previewInstall' | 'install' | 'uninstall'
 >;
 
+/** What the install dialog shows once a directory was installed successfully. */
+export interface PluginInstalledResult {
+  readonly id: string;
+  readonly displayName: string;
+  readonly version: string;
+  readonly capabilities: PluginInstallPreview['capabilities'];
+  readonly requires: PluginInstallPreview['requires'];
+  readonly path: string;
+  readonly restartRequired: boolean;
+}
+
 /**
  * Coordinates plugin list loading, enable/disable, priority reordering,
  * uninstall, JSON-schema settings drafts/validation, and local plugin install.
@@ -18,6 +29,7 @@ export type PluginsManagerApi = Pick<
 export function usePluginsManager(pluginsApi: PluginsManagerApi) {
   const [serverSafeMode, setServerSafeMode] = useState(false);
   const [restartRequired, setRestartRequired] = useState(false);
+  const [installed, setInstalled] = useState<PluginInstalledResult | null>(null);
   const browserSafeMode = isBrowserSafeMode();
 
   const load = useCallback(async () => {
@@ -46,11 +58,38 @@ export function usePluginsManager(pluginsApi: PluginsManagerApi) {
       onInstall: async (source, overwrite) => {
         const body = await pluginsApi.install({ path: source, overwrite });
         if (body.restartRequired) setRestartRequired(true);
+        const { id, displayName, version, capabilities, requires } = body.plugin;
+        setInstalled({
+          id,
+          displayName,
+          version,
+          capabilities,
+          requires,
+          path: source,
+          restartRequired: body.restartRequired,
+        });
         return `Installed plugin from ${source}.`;
       },
     },
   });
   const { refresh, rows: plugins, runEntityAction } = manager;
+
+  // Only a fresh path or a closed dialog discards the success state.
+  const updateInstallPath = useCallback(
+    (value: string): void => {
+      setInstalled(null);
+      manager.updateInstallPath(value);
+    },
+    [manager.updateInstallPath],
+  );
+  const resetInstall = useCallback((): void => {
+    setInstalled(null);
+    manager.resetInstall();
+  }, [manager.resetInstall]);
+
+  // Version of the installed plugin that the previewed directory would replace, if any.
+  const existingVersion =
+    manager.preview === null ? null : (plugins.find((p) => p.id === manager.preview?.id)?.version ?? null);
 
   const toggle = useCallback(
     async (plugin: PluginSnapshot, enabled: boolean): Promise<void> => {
@@ -115,12 +154,15 @@ export function usePluginsManager(pluginsApi: PluginsManagerApi) {
     toggle,
     movePlugin,
     uninstall,
+    refresh,
     saveSettings: manager.saveSettings,
     runInstall: manager.runInstall,
-    resetInstall: manager.resetInstall,
+    resetInstall,
+    installed,
+    existingVersion,
     setSettingValue: manager.setSettingValue,
     markSettingTouched: manager.markSettingTouched,
-    updateInstallPath: manager.updateInstallPath,
+    updateInstallPath,
     setInstallTouched: manager.setInstallTouched,
     setOverwriteInstall: manager.setOverwriteInstall,
     toggleBrowserSafeMode,

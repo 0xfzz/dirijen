@@ -1,17 +1,8 @@
 import { settingsSectionExtensionPoint } from '@dirijen/web-sdk/client';
+import { useMediaQuery } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogHeader,
-  DialogTitle,
-  Overridable,
-  PluginErrorBoundary,
-  ScrollArea,
-} from '@dirijen/web-sdk/ui';
+import { Dialog, defineSurface, PluginErrorBoundary, ScrollArea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { PuzzlePiece } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS_SECTION_ID,
@@ -20,6 +11,8 @@ import {
 } from '../lib/settings-sections.ts';
 import { ensureBuiltinSettingsSections } from './sections.tsx';
 import { SettingsHostProvider } from './settings-host.tsx';
+import { SettingsNav, SettingsSearch } from './settings-nav.tsx';
+import { SettingsTitleBar } from './settings-title-bar.tsx';
 
 export type { SettingsSectionId } from '../lib/settings-sections.ts';
 export type { BuiltinSettingsSectionId } from './sections.tsx';
@@ -34,8 +27,13 @@ interface SettingsDialogProps {
   readonly onOpenGallery?: (() => void) | undefined;
 }
 
+/** Below the tablet width the dialog is a two-level list, not tabs beside a body. */
+const PHONE_SETTINGS_QUERY = '(max-width: 767px)';
+
 // Registered once per process, before the first dialog render.
 ensureBuiltinSettingsSections();
+
+export const SettingsDialog = defineSurface('dialog.settings', SettingsDialogView);
 
 /**
  * Unified 2-column native Settings modal (`⌘,`).
@@ -45,7 +43,7 @@ ensureBuiltinSettingsSections();
  * can wrap, reorder, or replace a built-in by contributing the same id at a higher
  * layer, without the dialog knowing any category by name.
  */
-export function SettingsDialog({
+function SettingsDialogView({
   open,
   onOpenChange,
   activeSection,
@@ -56,13 +54,31 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const sections = useExtensionContributions(settingsSectionExtensionPoint);
   const [uncontrolled, setUncontrolled] = useState<SettingsSectionId>(DEFAULT_SETTINGS_SECTION_ID);
+  const [query, setQuery] = useState('');
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredSections =
+    normalizedQuery === ''
+      ? sections
+      : sections.filter((entry) => entry.spec.title.toLowerCase().includes(normalizedQuery));
 
   const resolved = settingsSectionSelected(sections, activeSection);
   const resolvedId: SettingsSectionId = resolved?.id ?? uncontrolled;
 
+  // Phones push: a section list, then one section with a way back. A deep link
+  // to a specific section opens straight on it.
+  const phone = useMediaQuery(PHONE_SETTINGS_QUERY);
+  const [pushed, setPushed] = useState(false);
+  useEffect(() => {
+    if (open) setPushed(activeSection !== DEFAULT_SETTINGS_SECTION_ID);
+  }, [activeSection, open]);
+  const showList = !phone || !pushed;
+  const drilledIn = phone && pushed;
+  const showBody = !phone || pushed;
+
   const choose = (id: string): void => {
     setUncontrolled(id);
     onSectionChange(id);
+    setPushed(true);
   };
   const bodyScrollRef = useRef<HTMLDivElement>(null);
   const navButtonsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -75,124 +91,71 @@ export function SettingsDialog({
   }, [resolvedId]);
 
   return (
-    <Overridable
-      id="dialog.settings"
-      props={{
-        open,
-        onOpenChange,
-        activeSection: resolvedId,
-        onSectionChange,
-        sessionId,
-        onOpenGallery,
-      }}
-      fallback={() => (
-        <Dialog
-          open={open}
-          onOpenChange={onOpenChange}
-          size="wide"
-          aria-label="Settings"
-          data-slot="settings-dialog"
-          className="h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] max-compact:h-[calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top)))] max-compact:max-h-[calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top)))]"
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="wide"
+      aria-label="Settings"
+      data-slot="settings-dialog"
+      className="w-238 max-w-full h-[min(600px,calc(var(--app-viewport-height,100dvh)-32px))] max-h-[min(600px,calc(var(--app-viewport-height,100dvh)-32px))] max-compact:h-[calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top)))] max-compact:max-h-[calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top)))]"
+    >
+      <SettingsTitleBar
+        title={drilledIn ? (resolved?.spec.title ?? 'Settings') : 'Settings'}
+        phone={phone}
+        onBack={drilledIn ? () => setPushed(false) : undefined}
+        onClose={() => onOpenChange(false)}
+      />
+
+      <div
+        hidden={!showList}
+        className={cn(
+          'shrink-0 p-2.5 compact:hidden',
+          phone ? 'px-3 pt-0 pb-2' : 'border-b border-border bg-sidebar',
+        )}
+      >
+        <SettingsSearch query={query} onQueryChange={setQuery} />
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden compact:flex-row">
+        <SettingsNav
+          sections={filteredSections}
+          activeId={resolvedId}
+          phone={phone}
+          visible={showList}
+          query={query}
+          onQueryChange={setQuery}
+          navButtonsRef={navButtonsRef}
+          onChoose={choose}
+        />
+
+        <ScrollArea
+          viewportRef={bodyScrollRef}
+          data-settings-drilldown={drilledIn ? '' : undefined}
+          className={cn(
+            'min-h-0 min-w-0 flex-1 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]',
+            !showBody && 'hidden',
+          )}
         >
-          <DialogHeader className="h-11 py-0">
-            <DialogTitle className="text-ui-xl compact:text-ui-md font-semibold">Settings</DialogTitle>
-            <DialogClose label="Close settings" onClick={() => onOpenChange(false)} />
-          </DialogHeader>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden compact:flex-row">
-            <nav
-              aria-label="Settings categories"
-              data-ui="settings-nav"
-              onKeyDown={(event) => {
-                if (
-                  event.key !== 'ArrowDown' &&
-                  event.key !== 'ArrowUp' &&
-                  event.key !== 'ArrowRight' &&
-                  event.key !== 'ArrowLeft' &&
-                  event.key !== 'Home' &&
-                  event.key !== 'End'
-                ) {
-                  return;
-                }
-                const buttons = sections
-                  .map((entry) => navButtonsRef.current.get(entry.id))
-                  .filter((button): button is HTMLButtonElement => button !== undefined && !button.disabled);
-                if (buttons.length === 0) return;
-                event.preventDefault();
-                const currentIndex = buttons.indexOf(event.target as HTMLButtonElement);
-                let nextIndex = 0;
-                if (event.key === 'Home') nextIndex = 0;
-                else if (event.key === 'End') nextIndex = buttons.length - 1;
-                else if (event.key === 'ArrowDown' || event.key === 'ArrowRight')
-                  nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % buttons.length;
-                else nextIndex = currentIndex <= 0 ? buttons.length - 1 : currentIndex - 1;
-                const next = buttons[nextIndex];
-                if (next !== undefined) {
-                  next.focus();
-                  next.click();
-                }
+          {resolved === undefined || !showBody ? null : (
+            <SettingsHostProvider
+              value={{
+                sessionId,
+                onClose: () => onOpenChange(false),
+                openSettings: choose,
+                ...(onLogout === undefined ? {} : { onLogout }),
+                ...(onOpenGallery === undefined ? {} : { onOpenGallery }),
               }}
-              className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border bg-sidebar/60 p-2 scrollbar-none [&::-webkit-scrollbar]:hidden max-compact:overflow-y-hidden max-compact:touch-pan-x max-compact:scroll-fade-r compact:w-48 compact:flex-col compact:overflow-x-hidden compact:overflow-y-auto compact:border-r compact:border-b-0"
             >
-              {sections.map((entry) => {
-                const active = resolvedId === entry.id;
-                return (
-                  <Button
-                    key={entry.id}
-                    ref={(node) => {
-                      if (node === null) navButtonsRef.current.delete(entry.id);
-                      else navButtonsRef.current.set(entry.id, node);
-                    }}
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-ui={`settings-nav-${entry.id}`}
-                    data-layer={entry.layer}
-                    aria-current={active ? 'page' : undefined}
-                    tabIndex={active ? 0 : -1}
-                    onClick={() => choose(entry.id)}
-                    className={cn(
-                      'h-8 shrink-0 justify-start gap-2 rounded-md px-2.5 text-ui-sm font-normal max-compact:h-9',
-                      active
-                        ? 'bg-sidebar-accent font-medium text-foreground hover:bg-sidebar-accent'
-                        : 'text-muted-foreground hover:bg-sidebar-accent/55 hover:text-foreground',
-                    )}
-                  >
-                    <span className="shrink-0">
-                      {entry.spec.icon ?? <PuzzlePiece size={15} aria-hidden="true" />}
-                    </span>
-                    <span className="truncate">{entry.spec.title}</span>
-                  </Button>
-                );
-              })}
-            </nav>
-
-            <ScrollArea
-              viewportRef={bodyScrollRef}
-              className="min-h-0 min-w-0 flex-1 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] touch-or-compact:p-4 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]"
-            >
-              {resolved === undefined ? null : (
-                <SettingsHostProvider
-                  value={{
-                    sessionId,
-                    onClose: () => onOpenChange(false),
-                    openSettings: choose,
-                    ...(onLogout === undefined ? {} : { onLogout }),
-                    ...(onOpenGallery === undefined ? {} : { onOpenGallery }),
-                  }}
-                >
-                  <PluginErrorBoundary
-                    pluginId={resolved.pluginId}
-                    resetKey={`${resolved.pluginId}:${resolved.id}`}
-                  >
-                    {renderWithPluginSdk(resolved.sdk, resolved.spec.render({ sessionId }))}
-                  </PluginErrorBoundary>
-                </SettingsHostProvider>
-              )}
-            </ScrollArea>
-          </div>
-        </Dialog>
-      )}
-    />
+              <PluginErrorBoundary
+                pluginId={resolved.pluginId}
+                resetKey={`${resolved.pluginId}:${resolved.id}`}
+              >
+                {renderWithPluginSdk(resolved.sdk, resolved.spec.render({ sessionId }))}
+              </PluginErrorBoundary>
+            </SettingsHostProvider>
+          )}
+        </ScrollArea>
+      </div>
+    </Dialog>
   );
 }

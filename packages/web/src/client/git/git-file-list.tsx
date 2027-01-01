@@ -4,28 +4,37 @@ import {
   AlertDescription,
   Badge,
   Button,
+  defineSurface,
   EmptyState,
   IconButton,
+  LoadingState,
+  PanelHeaderBar,
   ScrollArea,
   SearchInput,
+  Spinner,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import {
   ArrowCounterClockwise,
   ArrowLeft,
-  ArrowRight,
   At,
   CaretDown,
   CaretRight,
-  CheckCircle,
   FolderSimple,
   GitCommit,
-  SpinnerGap,
+  WarningCircle,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '@/lib/roving-focus.ts';
 import { DiffStats } from '@/transcript/code-highlight.tsx';
-import { type GitPanelFileGroup, gitCommitMeta, gitFileName, gitPanelFileBadge } from './git-panel-view.ts';
+import {
+  type GitPanelFileGroup,
+  type GitPanelSummary,
+  gitCommitMeta,
+  gitFileName,
+  gitPanelFileBadge,
+  gitToneBadgeVariant,
+} from './git-panel-view.ts';
 import type { HistoryState, SnapshotState } from './use-git-panel-data.ts';
 
 interface GitCommitChooserProps {
@@ -35,10 +44,12 @@ interface GitCommitChooserProps {
   onSelectCommit: (sha: string) => void;
 }
 
-export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit }: GitCommitChooserProps) {
+export const GitCommitChooser = defineSurface('git.commitChooser', GitCommitChooserView);
+
+function GitCommitChooserView({ history, activeCommit, onBack, onSelectCommit }: GitCommitChooserProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar/40" data-ui="git-commits-list">
-      <div className="flex shrink-0 items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar>
         <IconButton
           type="button"
           variant="ghost"
@@ -50,13 +61,10 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
           <ArrowLeft size={14} aria-hidden="true" />
         </IconButton>
         <span className="text-ui-sm font-semibold text-foreground">Select commit</span>
-      </div>
+      </PanelHeaderBar>
       <ScrollArea className="min-h-0 flex-1 p-2">
         {history.loading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-ui-xs text-muted-foreground">
-            <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
-            <span>Loading commit history…</span>
-          </div>
+          <LoadingState label="Loading commit history…" size="list-roomy" />
         ) : history.commits.length === 0 ? (
           <EmptyState variant="list" title="No commits yet" hint="Unborn branch — no commits recorded yet." />
         ) : (
@@ -94,39 +102,35 @@ export function GitCommitChooser({ history, activeCommit, onBack, onSelectCommit
 interface GitFileListProps {
   mode: GitPanelMode;
   activeCommit: GitPanelCommit | undefined;
-  commitCount: number;
   snapshot: SnapshotState;
-  summary: { files: number; additions: number; deletions: number };
+  summary: GitPanelSummary;
   fileFilter: string;
   onFileFilterChange: (value: string) => void;
   filteredFiles: readonly GitPanelFileRow[];
   groupedFiles: readonly GitPanelFileGroup[];
-  latestCommit?: GitPanelCommit | undefined;
   selectedPath: string | null;
   onOpenCommitChooser: () => void;
   onSelectFile: (path: string) => void;
   onMentionFile: (file: GitPanelFileRow) => void;
   onRefresh: () => void;
-  onSwitchToCommits: () => void;
 }
 
-export function GitFileList({
+export const GitFileList = defineSurface('git.fileList', GitFileListView);
+
+function GitFileListView({
   mode,
   activeCommit,
-  commitCount,
   snapshot,
   summary,
   fileFilter,
   onFileFilterChange,
   filteredFiles,
   groupedFiles,
-  latestCommit,
   selectedPath,
   onOpenCommitChooser,
   onSelectFile,
   onMentionFile,
   onRefresh,
-  onSwitchToCommits,
 }: GitFileListProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'M' | 'A' | 'D'>('all');
   const [collapsedDirs, setCollapsedDirs] = useState<ReadonlySet<string>>(() => new Set());
@@ -184,7 +188,7 @@ export function GitFileList({
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar/40" data-ui="git-files-rail">
       {mode === 'commit' ? (
-        <div className="shrink-0 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+        <PanelHeaderBar className="block">
           <Button
             type="button"
             variant="outline"
@@ -214,78 +218,83 @@ export function GitFileList({
             </span>
             <CaretRight size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
           </Button>
-        </div>
+        </PanelHeaderBar>
       ) : null}
 
-      <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      {/* One header row: the count on the left, the status filter on the right (was two stacked rows). */}
+      <PanelHeaderBar justify="between" wrap gap="stacked">
         <div className="flex min-w-0 items-center gap-2 text-ui-xs">
           <span className="font-medium text-foreground">
-            {snapshot.loading && snapshot.files.length === 0
-              ? 'Scanning changes…'
-              : `${summary.files} ${summary.files === 1 ? 'file' : 'files'}`}
+            {snapshot.loading && snapshot.files.length === 0 ? 'Scanning changes…' : 'Changed files'}
           </span>
-          {snapshot.files.length > 0 && (summary.additions > 0 || summary.deletions > 0) ? (
-            <DiffStats added={summary.additions} removed={summary.deletions} />
-          ) : null}
+          <span className="tabular-nums text-muted-foreground">{summary.files}</span>
         </div>
-      </div>
+        {snapshot.files.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                { id: 'all', label: 'All', title: 'All changed files' },
+                { id: 'M', label: 'M', title: 'Modified' },
+                { id: 'A', label: 'A', title: 'Added' },
+                { id: 'D', label: 'D', title: 'Deleted' },
+              ] as const
+            ).map((chip) => {
+              if (chip.id !== 'all' && statusCounts[chip.id] === 0) return null;
+              const active = statusFilter === chip.id;
+              return (
+                <Button
+                  key={chip.id}
+                  type="button"
+                  variant={active ? 'secondary' : 'ghost'}
+                  size="xs"
+                  responsiveTouch
+                  title={chip.title}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(chip.id)}
+                  className="touch-or-compact:min-w-11"
+                >
+                  {chip.label} {statusCounts[chip.id]}
+                </Button>
+              );
+            })}
+          </div>
+        ) : null}
+      </PanelHeaderBar>
 
       {snapshot.files.length > 6 ? (
-        <div className="shrink-0 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+        <PanelHeaderBar className="block">
           <SearchInput
             value={fileFilter}
             onValueChange={onFileFilterChange}
             placeholder="Filter changed files…"
             aria-label="Filter changed files"
             clearLabel="Clear changed file filter"
-            className="h-7.5 text-ui-xs touch-or-compact:h-8 touch-or-compact:text-ui-xl"
+            size="xs"
           />
-        </div>
+        </PanelHeaderBar>
       ) : null}
 
-      {snapshot.files.length > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
-          {(
-            [
-              { id: 'all', label: `All ${statusCounts.all}` },
-              { id: 'M', label: `Modified ${statusCounts.M}` },
-              { id: 'A', label: `Added ${statusCounts.A}` },
-              { id: 'D', label: `Deleted ${statusCounts.D}` },
-            ] as const
-          ).map((chip) => {
-            if (chip.id !== 'all' && statusCounts[chip.id] === 0) return null;
-            const active = statusFilter === chip.id;
-            return (
-              <Button
-                key={chip.id}
-                type="button"
-                variant={active ? 'secondary' : 'ghost'}
-                size="xs"
-                onClick={() => setStatusFilter(chip.id)}
-                className="h-6 px-2 text-ui-xs touch-or-compact:h-8"
-              >
-                {chip.label}
-              </Button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <ScrollArea className="min-h-0 flex-1 px-2 py-2">
+      <ScrollArea className="min-h-0 flex-1 px-2 py-2 touch-or-compact:pb-4">
         {snapshot.loading && snapshot.files.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-ui-xs text-muted-foreground">
-            <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
-            <span>Reading git changes…</span>
+          <div role="status" className="px-1">
+            <EmptyState variant="sheet" icon={<Spinner />} title="Reading git changes…" />
           </div>
         ) : snapshot.message !== null && snapshot.files.length === 0 ? (
-          <div className="space-y-3 p-1">
-            <Alert variant="destructive">
-              <AlertDescription className="text-ui-xs">{snapshot.message}</AlertDescription>
+          <div className="px-1">
+            <Alert variant="destructive" className="border-0 bg-transparent p-0">
+              <EmptyState
+                variant="sheet"
+                icon={<WarningCircle aria-hidden="true" />}
+                title="Could not read changes"
+                hint={snapshot.message}
+                action={
+                  <Button type="button" variant="outline" size="xs" onClick={onRefresh} className="gap-1">
+                    <ArrowCounterClockwise size={12} aria-hidden="true" />
+                    <span>Retry</span>
+                  </Button>
+                }
+              />
             </Alert>
-            <Button type="button" variant="outline" size="xs" onClick={onRefresh} className="gap-1">
-              <ArrowCounterClockwise size={12} aria-hidden="true" />
-              <span>Retry</span>
-            </Button>
           </div>
         ) : filteredFiles.length === 0 ? (
           fileFilter.trim() !== '' ? (
@@ -304,33 +313,6 @@ export function GitFileList({
                 </Button>
               }
             />
-          ) : mode === 'uncommitted' ? (
-            <div data-ui="git-clean-state" className="px-2.5 py-4">
-              <div className="flex items-center gap-2">
-                <CheckCircle size={15} className="shrink-0 text-positive/80" aria-hidden="true" />
-                <span className="text-ui-xs font-medium text-foreground/90">Working tree clean</span>
-              </div>
-              {latestCommit === undefined ? null : (
-                <p
-                  className="mt-1.5 truncate type-identifier text-muted-foreground"
-                  title={`${latestCommit.shortSha} · ${latestCommit.subject}`}
-                >
-                  {latestCommit.shortSha} · {latestCommit.subject}
-                </p>
-              )}
-              {commitCount === 0 ? null : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={onSwitchToCommits}
-                  className="mt-1.5 min-h-8 gap-1 px-0 text-muted-foreground touch-or-compact:min-h-10"
-                >
-                  <span>Browse recent commits</span>
-                  <ArrowRight size={12} aria-hidden="true" />
-                </Button>
-              )}
-            </div>
           ) : (
             <EmptyState variant="list" title="No changes in this commit" />
           )
@@ -347,11 +329,6 @@ export function GitFileList({
         ) : (
           // biome-ignore lint/a11y/noStaticElementInteractions: roving tabindex container handles arrow-key navigation across child buttons
           <div data-roving-list onKeyDown={handleRovingListKeyDown} className="space-y-3">
-            {snapshot.message !== null ? (
-              <Alert variant="warning">
-                <AlertDescription className="text-ui-xs">{snapshot.message}</AlertDescription>
-              </Alert>
-            ) : null}
             {visibleGroups.map((group) => {
               const isCollapsed = group.directory !== '' && collapsedDirs.has(group.directory);
               return (
@@ -366,7 +343,7 @@ export function GitFileList({
                       onFocus={handleRovingItemFocus}
                       onClick={() => toggleDir(group.directory)}
                       aria-expanded={!isCollapsed}
-                      className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left type-identifier text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-9"
+                      className="h-auto min-h-0 w-full justify-start gap-1 rounded px-1.5 py-1 text-left type-identifier text-muted-foreground hover:bg-accent/40 hover:text-foreground touch-or-compact:min-h-11"
                     >
                       {isCollapsed ? (
                         <CaretRight size={11} className="shrink-0" aria-hidden="true" />
@@ -408,7 +385,7 @@ export function GitFileList({
                             >
                               <span className="flex min-w-0 items-center gap-2">
                                 <Badge
-                                  variant="warning-subtle"
+                                  variant={gitToneBadgeVariant(badge.tone)}
                                   size="xs"
                                   mono
                                   className="size-5 shrink-0 justify-center px-0"
@@ -434,7 +411,7 @@ export function GitFileList({
                               size="icon-sm"
                               label={`Mention ${gitFileName(file.path)}`}
                               onClick={() => onMentionFile(file)}
-                              className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity touch-or-compact:size-10 touch-or-compact:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                              className="size-6 shrink-0 text-muted-foreground opacity-45 transition-opacity touch-or-compact:size-11 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                             >
                               <At size={12} aria-hidden="true" />
                             </IconButton>
@@ -444,6 +421,20 @@ export function GitFileList({
                 </div>
               );
             })}
+            {summary.binary + summary.hidden > 0 ? (
+              <p className="px-1.5 text-ui-xs text-muted-foreground">
+                Skipped files ({summary.binary} binary, {summary.hidden} hidden)
+              </p>
+            ) : null}
+            <p className="px-1.5 text-ui-xs text-muted-foreground">
+              Total: {summary.files} {summary.files === 1 ? 'file' : 'files'} · +{summary.additions} −
+              {summary.deletions}
+            </p>
+            {snapshot.message !== null ? (
+              <Alert variant="warning">
+                <AlertDescription className="text-ui-xs">{snapshot.message}</AlertDescription>
+              </Alert>
+            ) : null}
           </div>
         )}
       </ScrollArea>

@@ -1,5 +1,5 @@
 import { formatReviewLines, normalizeReviewBody } from '@dirijen/web-sdk';
-import { Badge, IconButton } from '@dirijen/web-sdk/ui';
+import { Badge, defineSurface, IconButton } from '@dirijen/web-sdk/ui';
 import { PencilSimple, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import type { AnchorState, PlacedComment } from './anchor.ts';
@@ -14,8 +14,10 @@ const STATE_BADGES: Readonly<
   unchecked: { label: 'Not checked', variant: 'secondary' },
 };
 
+export const CommentCard = defineSurface('git.reviewComment', CommentCardView);
+
 /** One draft comment: its target, where it stands, and edit/remove controls. */
-export function CommentCard({
+function CommentCardView({
   placed,
   showPath = false,
   onSave,

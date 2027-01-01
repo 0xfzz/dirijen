@@ -14,8 +14,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  defineSurface,
   Field,
-  Overridable,
   Textarea,
   useToast,
 } from '@dirijen/web-sdk/ui';
@@ -180,12 +180,8 @@ function ReviewBarContent({ sessionId }: { readonly sessionId: string }) {
   );
 }
 
-export function ReviewBar({ sessionId }: { readonly sessionId: string }) {
-  return (
-    <Overridable
-      id="git.review.bar"
-      props={{ sessionId }}
-      fallback={() => <ReviewBarContent key={sessionId} sessionId={sessionId} />}
-    />
-  );
+export const ReviewBar = defineSurface('git.review.bar', ReviewBarView);
+
+function ReviewBarView({ sessionId }: { readonly sessionId: string }) {
+  return <ReviewBarContent key={sessionId} sessionId={sessionId} />;
 }

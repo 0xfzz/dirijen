@@ -3,13 +3,13 @@ import {
   Alert,
   AlertDescription,
   Badge,
+  defineSurface,
   EmptyState,
-  Overridable,
   PaneHeading,
   SegmentedControl,
   Skeleton,
 } from '@dirijen/web-sdk/ui';
-import { Robot, WarningCircle } from '@phosphor-icons/react';
+import { UsersThree, WarningCircle } from '@phosphor-icons/react';
 import { type AgentAccessApi, type AgentAccessState, useAgentAccess } from './use-agent-access.ts';
 
 const MODE_OPTIONS = [
@@ -66,7 +66,7 @@ function PluginAccessRow({
       {canBeAuto && plugin.agent !== undefined ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {plugin.agent.claims.map((claim) => (
-            <Badge key={claim} variant="secondary" title="The job this plugin does for an agent">
+            <Badge key={claim} variant="secondary" mono title="The job this plugin does for an agent">
               {claim}
             </Badge>
           ))}
@@ -104,7 +104,7 @@ export function AgentAccessView({ state, onModeChange }: AgentAccessViewProps) {
       {!state.loading && state.plugins.length === 0 && state.error === null ? (
         <EmptyState
           variant="sheet"
-          icon={<Robot size={20} aria-hidden="true" />}
+          icon={<UsersThree size={20} aria-hidden="true" />}
           title="No plugins offer tools to agents"
           hint="A plugin that registers agent tools appears here."
         />
@@ -125,17 +125,16 @@ export function AgentAccessView({ state, onModeChange }: AgentAccessViewProps) {
   );
 }
 
+const AgentAccessSurface = defineSurface(
+  'settings.plugins.agent-access',
+  ({ state }: { readonly state: ReturnType<typeof useAgentAccess> }) => (
+    <AgentAccessView state={state} onModeChange={(id, mode) => void state.setMode(id, mode)} />
+  ),
+);
+
 /** Settings → Plugins → Agent access. Renders nothing on a host without Auto mode. */
 export function PluginAgentAccess({ api }: { readonly api: AgentAccessApi }) {
   const state = useAgentAccess(api);
   if (api.agentToolsPlugins === undefined || api.setAgentMode === undefined) return null;
-  return (
-    <Overridable
-      id="settings.plugins.agent-access"
-      props={{ state }}
-      fallback={() => (
-        <AgentAccessView state={state} onModeChange={(id, mode) => void state.setMode(id, mode)} />
-      )}
-    />
-  );
+  return <AgentAccessSurface state={state} />;
 }

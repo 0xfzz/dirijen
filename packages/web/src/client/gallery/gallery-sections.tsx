@@ -1,7 +1,7 @@
 /**
  * Declarative gallery section registry.
  *
- * Tabs, counts, filter keywords, and the combined All view all derive from
+ * Tabs, filter keywords, and the combined All view all derive from
  * `GALLERY_SECTIONS`, so adding or reordering a section is one entry here.
  * Every section's `keywords` (including the harness brand marks) participates
  * in the All-tab matcher.
@@ -216,10 +216,6 @@ export function gallerySectionById(id: string): GallerySectionSpec | undefined {
 }
 
 /** Tab label including its registered count, when the section declares one. */
-export function gallerySectionTabLabel(section: GallerySectionSpec): string {
-  return section.count === undefined ? section.label : `${section.label} (${section.count})`;
-}
-
 export function gallerySectionMatchesKeywords(section: GallerySectionSpec, query: string): boolean {
   const needle = query.trim().toLowerCase();
   return needle === '' || section.keywords.toLowerCase().includes(needle);

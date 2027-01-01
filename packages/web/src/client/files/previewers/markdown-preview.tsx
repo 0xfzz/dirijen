@@ -1,5 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Button, SegmentedControl } from '@dirijen/web-sdk/ui';
+import { Button, PanelHeaderBar, SegmentedControl } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
 import { Warning } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
@@ -33,7 +33,7 @@ export function MarkdownPreview({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar justify="between" wrap>
         <SegmentedControl
           size="xs"
           aria-label="Markdown view mode"
@@ -45,14 +45,14 @@ export function MarkdownPreview({
           ]}
         />
         <div className="flex items-center gap-2">
-          <span className="hidden compact:inline text-ui-xs text-muted-foreground">
+          <span className="hidden @[480px]/inspector:inline text-ui-xs text-muted-foreground">
             {mode === 'rendered'
               ? 'Highlight text to mention'
               : 'Select lines or drag line numbers to mention'}
           </span>
           {mode === 'rendered' ? <ZoomToolbarControls zoom={zoom} /> : null}
         </div>
-      </div>
+      </PanelHeaderBar>
       {mode === 'rendered' ? (
         isLargeMarkdown && !confirmLargeRender ? (
           <div

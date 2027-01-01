@@ -7,7 +7,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  defineSurface,
   IconButton,
+  PanelHeaderBar,
   Separator,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
@@ -20,6 +22,7 @@ import {
   Check,
   Columns,
   SidebarSimple,
+  SlidersHorizontal,
   TextAlignLeft,
 } from '@phosphor-icons/react';
 import {
@@ -164,7 +167,9 @@ interface UnifiedDiffTableProps extends DiffLineHandlers {
   readonly wrap: boolean;
 }
 
-export function UnifiedDiffTable({
+export const UnifiedDiffTable = defineSurface('git.unifiedDiff', UnifiedDiffTableView);
+
+function UnifiedDiffTableView({
   rows,
   selectedRows,
   wordHighlightByKey,
@@ -210,7 +215,9 @@ interface SplitDiffTableProps extends DiffLineHandlers {
   readonly wrap: boolean;
 }
 
-export function SplitDiffTable({
+export const SplitDiffTable = defineSurface('git.splitDiff', SplitDiffTableView);
+
+function SplitDiffTableView({
   pairs,
   selectedRows,
   language,
@@ -246,8 +253,10 @@ export function SplitDiffTable({
     window.addEventListener('pointerup', onUp, { once: true });
   };
 
+  // The handle centres on the split line; deriving it here keeps the handle free of inline `left`.
   const gridStyle = {
     ['--diff-split-ratio' as string]: `${splitRatio}%`,
+    ['--diff-split-handle-left' as string]: `calc(var(--diff-split-ratio, 50%) - 6px)`,
   };
 
   return (
@@ -283,8 +292,7 @@ export function SplitDiffTable({
               setSplitRatio(50);
             }
           }}
-          style={{ left: `calc(var(--diff-split-ratio, 50%) - 6px)` }}
-          className="absolute inset-y-0 z-10 m-0 flex h-full w-3 cursor-col-resize items-center justify-center border-0 bg-transparent hover:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 after:h-3.5 after:w-0.5 after:rounded-full after:bg-border after:content-['']"
+          className="absolute left-(--diff-split-handle-left) inset-y-0 z-10 m-0 flex h-full w-3 cursor-col-resize items-center justify-center border-0 bg-transparent hover:bg-brand/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 after:h-3.5 after:w-0.5 after:rounded-full after:bg-border after:content-['']"
         />
       </div>
       {pairs.map((pair) => {
@@ -354,12 +362,130 @@ interface GitDiffHeaderProps {
   readonly onPrev: () => void;
   readonly onNext: () => void;
   readonly onMentionWholeFile: () => void;
+  /** `false` when another bar already offers Mention for this file. */
+  readonly showMention?: boolean | undefined;
+  /** `false` on compact where the bottom bar carries Prev/Next file navigation. */
+  readonly showHeaderNav?: boolean | undefined;
   readonly onOpenFullFile?: (() => void) | undefined;
   readonly onToggleWrap: () => void;
   readonly onChangeViewMode: (mode: GitPanelViewMode) => void;
 }
 
-export function GitDiffHeader({
+function GitDiffHeaderNav({
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+}: {
+  readonly hasPrev: boolean;
+  readonly hasNext: boolean;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+}) {
+  return (
+    <div className="hidden items-center gap-0.5 border-l border-border pl-1.5 @[24rem]/inspector:flex">
+      <IconButton
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={!hasPrev}
+        label="Previous changed file"
+        className="touch-or-compact:size-11"
+        onClick={onPrev}
+      >
+        <CaretUp size={13} aria-hidden="true" />
+      </IconButton>
+      <IconButton
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={!hasNext}
+        label="Next changed file"
+        className="touch-or-compact:size-11"
+        onClick={onNext}
+      >
+        <CaretDown size={13} aria-hidden="true" />
+      </IconButton>
+    </div>
+  );
+}
+
+function GitDiffOptionsMenu({
+  file,
+  wide,
+  wrap,
+  viewMode,
+  onMentionWholeFile,
+  onOpenFullFile,
+  onToggleWrap,
+  onChangeViewMode,
+}: {
+  readonly file: GitPanelFileRow;
+  readonly wide: boolean;
+  readonly wrap: boolean;
+  readonly viewMode: GitPanelViewMode;
+  readonly onMentionWholeFile: () => void;
+  readonly onOpenFullFile?: (() => void) | undefined;
+  readonly onToggleWrap: () => void;
+  readonly onChangeViewMode: (mode: GitPanelViewMode) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label="Diff options"
+          data-ui="git-diff-options"
+          className="h-7 gap-1 px-2 touch-or-compact:h-11"
+        >
+          <SlidersHorizontal size={12} aria-hidden="true" />
+          <span className="hidden @[24rem]/inspector:inline">Options</span>
+          <CaretDown size={10} aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem onSelect={onMentionWholeFile}>
+          <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>Mention file in prompt</span>
+        </DropdownMenuItem>
+        {onOpenFullFile !== undefined && file.status !== 'D' ? (
+          <DropdownMenuItem data-ui="git-diff-open-file" onSelect={onOpenFullFile}>
+            <ArrowSquareOut size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>Open full file</span>
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onSelect={onToggleWrap}>
+          <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="flex-1">Wrap lines</span>
+          {wrap ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
+        </DropdownMenuItem>
+        {wide ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onChangeViewMode('unified')}>
+              <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1">Unified diff</span>
+              {viewMode === 'unified' ? (
+                <Check size={13} className="text-primary" aria-hidden="true" />
+              ) : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChangeViewMode('split')}>
+              <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1">Split diff</span>
+              {viewMode === 'split' ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export const GitDiffHeader = defineSurface('git.diffHeader', GitDiffHeaderView);
+
+function GitDiffHeaderView({
   file,
   showBack,
   showRailToggle = false,
@@ -374,13 +500,15 @@ export function GitDiffHeader({
   onPrev,
   onNext,
   onMentionWholeFile,
+  showMention = true,
+  showHeaderNav = true,
   onOpenFullFile,
   onToggleWrap,
   onChangeViewMode,
 }: GitDiffHeaderProps) {
   const badge = gitPanelFileBadge(file);
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+    <PanelHeaderBar justify="between">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 compact:gap-2">
         {showBack ? (
           <IconButton
@@ -388,7 +516,7 @@ export function GitDiffHeader({
             variant="ghost"
             size="icon-sm"
             label="Back to changed files"
-            className="shrink-0 touch-or-compact:size-10"
+            className="shrink-0 touch-or-compact:size-11"
             onClick={onBack}
           >
             <ArrowLeft size={15} aria-hidden="true" />
@@ -406,7 +534,8 @@ export function GitDiffHeader({
           </IconButton>
         ) : null}
         <Badge variant={gitToneBadgeVariant(badge.tone)} size="sm" className="inline-flex shrink-0">
-          {badge.label}
+          <span className="@[420px]/inspector:hidden">{badge.mark}</span>
+          <span className="hidden @[420px]/inspector:inline">{badge.label}</span>
         </Badge>
         <div className="min-w-0 flex-1">
           <div className="truncate text-ui-sm font-semibold text-foreground" title={file.path}>
@@ -423,83 +552,36 @@ export function GitDiffHeader({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              aria-label="Diff options"
-              data-ui="git-diff-options"
-              className="gap-1 touch-or-compact:h-9"
-            >
-              <span>Options</span>
-              <CaretDown size={10} aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem onSelect={onMentionWholeFile}>
-              <At size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span>Mention file in prompt</span>
-            </DropdownMenuItem>
-            {onOpenFullFile !== undefined && file.status !== 'D' ? (
-              <DropdownMenuItem data-ui="git-diff-open-file" onSelect={onOpenFullFile}>
-                <ArrowSquareOut size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>Open full file</span>
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onSelect={onToggleWrap}>
-              <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex-1">Wrap lines</span>
-              {wrap ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
-            </DropdownMenuItem>
-            {wide ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => onChangeViewMode('unified')}>
-                  <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="flex-1">Unified diff</span>
-                  {viewMode === 'unified' ? (
-                    <Check size={13} className="text-primary" aria-hidden="true" />
-                  ) : null}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onChangeViewMode('split')}>
-                  <Columns size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="flex-1">Split diff</span>
-                  {viewMode === 'split' ? (
-                    <Check size={13} className="text-primary" aria-hidden="true" />
-                  ) : null}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <div className="hidden items-center gap-0.5 border-l border-border pl-1.5 compact:flex">
-          <IconButton
+      <div className="flex shrink-0 items-center gap-1">
+        {showMention ? (
+          <Button
             type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={!hasPrev}
-            label="Previous changed file"
-            className="touch-or-compact:size-10"
-            onClick={onPrev}
+            variant="default"
+            size="xs"
+            data-ui="git-diff-mention"
+            aria-label={`Mention ${gitFileName(file.path)} in prompt`}
+            title="Mention file in prompt"
+            onClick={onMentionWholeFile}
+            className="h-7 shrink-0 gap-1 px-2 touch-or-compact:h-9 coarse:h-11"
           >
-            <CaretUp size={13} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={!hasNext}
-            label="Next changed file"
-            className="touch-or-compact:size-10"
-            onClick={onNext}
-          >
-            <CaretDown size={13} aria-hidden="true" />
-          </IconButton>
-        </div>
+            <At size={12} aria-hidden="true" />
+            <span className="hidden @[420px]/inspector:inline">Mention</span>
+          </Button>
+        ) : null}
+        <GitDiffOptionsMenu
+          file={file}
+          wide={wide}
+          wrap={wrap}
+          viewMode={viewMode}
+          onMentionWholeFile={onMentionWholeFile}
+          onOpenFullFile={onOpenFullFile}
+          onToggleWrap={onToggleWrap}
+          onChangeViewMode={onChangeViewMode}
+        />
+        {showHeaderNav ? (
+          <GitDiffHeaderNav hasPrev={hasPrev} hasNext={hasNext} onPrev={onPrev} onNext={onNext} />
+        ) : null}
       </div>
-    </div>
+    </PanelHeaderBar>
   );
 }

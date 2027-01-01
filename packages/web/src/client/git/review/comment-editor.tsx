@@ -1,7 +1,9 @@
 import { REVIEW_LIMITS } from '@dirijen/web-sdk';
-import { Button, Textarea } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, Textarea } from '@dirijen/web-sdk/ui';
 
-export function CommentEditor({
+export const CommentEditor = defineSurface('git.reviewEditor', CommentEditorView);
+
+function CommentEditorView({
   label,
   value,
   submitLabel,

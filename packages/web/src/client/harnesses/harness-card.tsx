@@ -1,11 +1,12 @@
 import type { ManagedAdapterSnapshot } from '@dirijen/web-sdk/contracts';
-import { Badge, Button, IconButton, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
-import { ArrowsClockwise, MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { Badge, Button, defineSurface, SchemaSettingsForm, Switch } from '@dirijen/web-sdk/ui';
+import { ArrowsClockwise, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { DisplayTarget } from '../display/adapter.tsx';
 import { HarnessGlyph } from '../lib/harness-meta.tsx';
-import { ExtensionRow, type ExtensionStatusTone } from '../settings/extension-row.tsx';
+import type { ExtensionStatusTone } from '../settings/extension-row.tsx';
 import { schemaEntriesFrom } from '../settings/schema-settings.ts';
+import { HarnessRow } from './harness-row.tsx';
 
 function formatAuthSummary(
   auth: Extract<NonNullable<ManagedAdapterSnapshot['probe']>, { installed: true }>['auth'],
@@ -56,6 +57,8 @@ export interface HarnessCardProps {
   readonly onSettingTouch: (harnessId: string, key: string) => void;
 }
 
+export const HarnessCard = defineSurface('harnesses.card', HarnessCardView);
+
 /**
  * One managed harness row: its own mark, a live status, the settings its manifest
  * declares, and the lifecycle actions (reload, probe, disable, uninstall).
@@ -63,7 +66,7 @@ export interface HarnessCardProps {
  * Nothing here is harness-specific — the schema drives the form and the icons come
  * from the harness itself, so a brand-new BYO harness renders identically.
  */
-export function HarnessCard({
+function HarnessCardView({
   harness,
   currentSettings,
   touchedSettings = {},
@@ -83,8 +86,6 @@ export function HarnessCard({
   const requiredKeys = harness.settingsSchema?.required ?? [];
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
   const probe = harness.probe;
-  const capabilityCount = harness.adapterInfo ? Object.values(harness.adapterInfo.capabilities) : [];
-  const enabledCapabilities = capabilityCount.filter((value) => value === true).length;
 
   return (
     <DisplayTarget
@@ -97,86 +98,77 @@ export function HarnessCard({
         context: { compact: false },
       }}
       fallback={
-        <ExtensionRow
-          dataHarnessId={harness.id}
+        <HarnessRow
+          harnessId={harness.id}
           icon={<HarnessGlyph adapterId={harness.id} size={16} />}
           title={harness.displayName}
-          subtitle={`${harness.id} · v${harness.version} · contract ${harness.contractVersion}`}
+          description={
+            harness.status === 'error' && harness.error
+              ? harness.error
+              : (harness.description ?? `${harness.id} · v${harness.version}`)
+          }
           statusLabel={harness.status}
           statusTone={statusTone(harness.status)}
           settingsLabel="Configure"
-          infoLabel={enabledCapabilities > 0 ? `${enabledCapabilities} capabilities` : 'Details'}
-          error={harness.error ?? null}
-          actions={
-            <>
-              <IconButton
+          primaryAction={
+            harness.status === 'error' ? (
+              <Button
                 type="button"
-                variant="ghost"
-                size="icon-sm"
-                label={`Probe ${harness.displayName}`}
-                title="Re-probe the binary and credentials"
+                variant="outline"
+                size="sm"
                 disabled={busy}
                 onClick={() => void onProbe(harness)}
-              >
-                <MagnifyingGlass size={14} aria-hidden="true" />
-              </IconButton>
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                label={`Reload ${harness.displayName}`}
-                title="Re-load the harness from disk (no restart)"
-                loading={busy}
-                onClick={() => void onReload(harness)}
+                className="gap-1.5"
               >
                 <ArrowsClockwise size={14} aria-hidden="true" />
-              </IconButton>
-              {confirmingUninstall ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmingUninstall(false);
-                      void onUninstall(harness);
-                    }}
-                  >
-                    Confirm uninstall
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => setConfirmingUninstall(false)}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  label={`Uninstall ${harness.displayName}`}
-                  title="Remove this harness from the host"
-                  className="text-muted-foreground hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => setConfirmingUninstall(true)}
-                >
-                  <Trash size={14} aria-hidden="true" />
-                </IconButton>
-              )}
-              <Switch
-                checked={harness.enabled}
-                aria-label={`Toggle ${harness.displayName}`}
-                className="ml-1"
+                <span>Retry probe</span>
+              </Button>
+            ) : harness.enabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 disabled={busy}
-                onCheckedChange={(value) => void onToggle(harness, value)}
-              />
-            </>
+                title="Re-probe the binary and credentials"
+                onClick={() => void onProbe(harness)}
+              >
+                Probe
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void onToggle(harness, true)}
+              >
+                Enable
+              </Button>
+            )
+          }
+          secondaryActions={
+            harness.enabled ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                title="Re-load the harness from disk (no restart)"
+                onClick={() => void onReload(harness)}
+                className="gap-1.5"
+              >
+                <ArrowsClockwise size={14} aria-hidden="true" />
+                <span>Reload</span>
+              </Button>
+            ) : null
+          }
+          toggle={
+            <Switch
+              checked={harness.enabled}
+              aria-label={`Toggle ${harness.displayName}`}
+              disabled={busy}
+              onCheckedChange={(value) => void onToggle(harness, value)}
+            />
           }
           settingsContent={
             schemaProps.length > 0 ? (
@@ -244,6 +236,47 @@ export function HarnessCard({
                     ))}
                 </div>
               ) : null}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {confirmingUninstall ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmingUninstall(false);
+                        void onUninstall(harness);
+                      }}
+                    >
+                      Confirm uninstall
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => setConfirmingUninstall(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={busy}
+                    aria-label={`Uninstall ${harness.displayName}`}
+                    title="Remove this harness from the host"
+                    className="gap-1.5 text-muted-foreground hover:text-destructive"
+                    onClick={() => setConfirmingUninstall(true)}
+                  >
+                    <Trash size={12} aria-hidden="true" />
+                    <span>Uninstall</span>
+                  </Button>
+                )}
+              </div>
             </div>
           }
         />

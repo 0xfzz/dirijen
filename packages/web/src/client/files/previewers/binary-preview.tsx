@@ -1,7 +1,7 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Alert, AlertDescription, Button } from '@dirijen/web-sdk/ui';
+import { Alert, AlertDescription, Button, LoadingState, PanelHeaderBar } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
-import { ArrowSquareOut, Binary, SpinnerGap } from '@phosphor-icons/react';
+import { ArrowSquareOut, Binary } from '@phosphor-icons/react';
 import { useMemo, useRef } from 'react';
 import { LINE_HEIGHT_PX, VIRTUALIZE_LINE_THRESHOLD } from '../code-preview-perf.ts';
 import { useVirtualCodeWindow } from '../use-virtual-code-window.ts';
@@ -113,15 +113,7 @@ export function BinaryHexPreview({
   }
 
   if (bytes === null) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-ui-sm text-muted-foreground"
-        data-ui="binary-preview-loading"
-      >
-        <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
-        <span>Reading binary header…</span>
-      </div>
-    );
+    return <LoadingState label="Reading binary header…" data-ui="binary-preview-loading" />;
   }
 
   const visibleRows = virtualWindow ? rows.slice(virtualWindow.startIndex, virtualWindow.endIndex) : rows;
@@ -132,7 +124,7 @@ export function BinaryHexPreview({
       data-ui="binary-preview"
       {...{ [MENTION_LABEL_ATTRIBUTE]: mentionLabel }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar wrap>
         <Binary size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="text-ui-xs font-medium text-muted-foreground">
           Hex · {formatFileSize(bytes.byteLength, { empty: '—', preciseKb: true }) ?? '—'}
@@ -147,7 +139,7 @@ export function BinaryHexPreview({
           </a>
         </Button>
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
-      </div>
+      </PanelHeaderBar>
 
       {truncated ? (
         <Alert variant="warning" size="strip">

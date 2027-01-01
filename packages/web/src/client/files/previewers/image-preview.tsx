@@ -1,6 +1,5 @@
 import { MENTION_LABEL_ATTRIBUTE } from '@dirijen/web-sdk';
-import { Button } from '@dirijen/web-sdk/ui';
-import { SpinnerGap } from '@phosphor-icons/react';
+import { Button, PanelHeaderBar, Spinner } from '@dirijen/web-sdk/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { FileRef } from './types.tsx';
 import { QuickLookPedestal } from './unsupported-preview.tsx';
@@ -55,7 +54,7 @@ export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: Ima
       data-ui="image-preview"
       {...(mentionLabel ? { [MENTION_LABEL_ATTRIBUTE]: mentionLabel } : {})}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 min-h-9 border-b border-border bg-background/95 px-3 py-1.5">
+      <PanelHeaderBar wrap>
         <span className="min-w-0 truncate text-ui-xs text-muted-foreground">{name}</span>
         <Button
           type="button"
@@ -69,7 +68,7 @@ export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: Ima
           {fitToFrame ? 'Fit' : '1:1'}
         </Button>
         <ZoomToolbarControls zoom={zoom} className="ml-auto" />
-      </div>
+      </PanelHeaderBar>
 
       <div
         ref={zoom.attachContainer}
@@ -78,7 +77,7 @@ export function ImagePreview({ url, name, file, downloadUrl, mentionLabel }: Ima
       >
         {loading ? (
           <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-            <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
+            <Spinner size={14} />
             <span>Loading image…</span>
           </div>
         ) : null}

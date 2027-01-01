@@ -101,7 +101,7 @@ export function OverlaysSection() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
-            <DropdownMenuContent className="w-48">
+            <DropdownMenuContent>
               <DropdownMenuLabel>Actions</DropdownMenuLabel>
               <DropdownMenuGroup>
                 <DropdownMenuItem onSelect={() => toast.push('Selected Rename', 'info')}>
@@ -138,7 +138,7 @@ export function OverlaysSection() {
           </DropdownMenuPortal>
         </DropdownMenu>
 
-        <TooltipProvider>
+        <TooltipProvider delayDuration={350}>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button type="button" variant="ghost" size="sm">

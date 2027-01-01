@@ -75,6 +75,10 @@ export function useSchemaEntityManager<TRow extends SchemaEntityRow, TPreview>(
   }, [refresh]);
 
   const clearError = useCallback((): void => setError(null), []);
+  // Install failures belong to the install dialog, not the page banner, so they
+  // are kept apart from list/entity errors.
+  const [installFailure, setInstallFailure] = useState<string | null>(null);
+  const clearInstallFailure = useCallback((): void => setInstallFailure(null), []);
 
   const runEntityAction = useCallback(
     async (entityId: string, action: () => Promise<void>): Promise<void> => {
@@ -131,8 +135,11 @@ export function useSchemaEntityManager<TRow extends SchemaEntityRow, TPreview>(
   const installConfig = config.install;
   const installer = useLocalInstallController<TPreview>({
     pathLabel: installConfig.pathLabel,
-    onClearError: clearError,
-    onError: setError,
+    onClearError: () => {
+      clearError();
+      clearInstallFailure();
+    },
+    onError: setInstallFailure,
     onPreview: installConfig.onPreview,
     onInstall: async (source, overwrite) => {
       const message = await installConfig.onInstall(source, overwrite);
@@ -160,7 +167,7 @@ export function useSchemaEntityManager<TRow extends SchemaEntityRow, TPreview>(
     saveSettings,
     installPath: installer.installPath,
     installTouched: installer.installTouched,
-    installError: installer.installError,
+    installError: installer.installError ?? installFailure,
     overwriteInstall: installer.overwriteInstall,
     preview: installer.preview,
     previewing: installer.previewing,

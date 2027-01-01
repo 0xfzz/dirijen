@@ -249,6 +249,13 @@ export function createGalleryMockClient(): WireClient {
       throw new Error('Not supported in gallery');
     },
     coordinationStateDelete: async () => ({ deleted: false }),
+    createDelegation: async () => {
+      throw new Error('Not supported in gallery');
+    },
+    delegations: async () => ({ delegations: [] }),
+    cancelDelegation: async () => {
+      throw new Error('Not supported in gallery');
+    },
     coordinationParticipants: async () => ({ participants: [] }),
     coordinationParticipant: async (id: string) => {
       throw new Error(`Not supported in gallery: ${id}`);

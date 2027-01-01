@@ -20,7 +20,7 @@ import {
   SlidersHorizontal,
   TextAlignLeft,
 } from '@phosphor-icons/react';
-import { useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import { useCopyFeedback } from '@/lib/use-copy-feedback.ts';
 import { tokenizeCodeLine } from '@/transcript/code-highlight.tsx';
 import {
@@ -145,83 +145,143 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
     [lines, visibleEnd, visibleStart],
   );
   const showPerformanceNotice = stats.isLargeText || stats.hasLongLines || jsonFormattedText !== null;
+  // Zoom metrics and virtual-window spacers travel as custom properties, so rows need no inline style.
+  // `--ui-leading-code` is the token `type-code` reads for line-height, so zoom rebinds it for the subtree.
+  const zoomed = zoom.scale !== 1;
+  const codeMetricVars = {
+    '--code-pad-top': `${(virtualWindow?.topSpacerPx ?? 0) + 6}px`,
+    '--code-pad-bottom': `${(virtualWindow?.bottomSpacerPx ?? 0) + 6}px`,
+    ...(zoomed
+      ? {
+          '--code-font-size': `${codeFontSizePx}px`,
+          '--code-line-height': `${lineHeightPx}px`,
+          '--ui-leading-code': `${lineHeightPx}px`,
+        }
+      : {}),
+  } as CSSProperties;
+  const rowHeightClass = wrap ? null : zoomed ? 'h-(--code-line-height)' : 'h-5';
 
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-code"
       {...{ [MENTION_OWN_ATTRIBUTE]: '' }}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
-        <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-          <Badge variant="outline" size="sm" mono>
-            {language}
-          </Badge>
-          <span className="tabular-nums">{lines.length.toLocaleString()} lines</span>
-          <span className="hidden compact:inline text-subtle-foreground">
-            {jsonFormattedText !== null
-              ? '· Formatted JSON view'
-              : '· Select lines or drag line numbers to mention'}
-          </span>
+      {compact ? (
+        <div
+          data-ui="code-mobile-toolbar"
+          className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-2 py-1.5"
+        >
+          <Button
+            type="button"
+            variant={wrap ? 'secondary' : 'outline'}
+            size="xs"
+            aria-pressed={wrap}
+            onClick={() => setWrap((prev) => !prev)}
+            className="h-8 gap-1.5 px-2.5"
+          >
+            <TextAlignLeft size={13} aria-hidden="true" />
+            <span>Wrap</span>
+          </Button>
+          <Button
+            type="button"
+            variant={find.findOpen ? 'secondary' : 'outline'}
+            size="xs"
+            aria-pressed={find.findOpen}
+            data-ui="code-find-toggle"
+            onClick={find.toggleFind}
+            className="h-8 gap-1.5 px-2.5"
+          >
+            <MagnifyingGlass size={13} aria-hidden="true" />
+            <span>Find</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={copyFile}
+            className="ml-auto h-8 gap-1.5 px-2.5"
+          >
+            {copiedFile ? (
+              <Check size={13} className="text-positive" aria-hidden="true" />
+            ) : (
+              <Copy size={13} aria-hidden="true" />
+            )}
+            <span>{copiedFile ? 'Copied' : 'Copy'}</span>
+          </Button>
         </div>
+      ) : (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
+          <div className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+            <Badge variant="outline" size="sm" mono>
+              {language}
+            </Badge>
+            <span className="tabular-nums">{lines.length.toLocaleString()} lines</span>
+            <span className="hidden compact:inline text-subtle-foreground">
+              {jsonFormattedText !== null
+                ? '· Formatted JSON view'
+                : '· Select lines or drag line numbers to mention'}
+            </span>
+          </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <ZoomToolbarControls zoom={zoom} />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant={find.findOpen || wrap || jsonFormattedText !== null ? 'secondary' : 'ghost'}
-                size="xs"
-                aria-label="Code options"
-                data-ui="code-preview-options"
-                className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
-              >
-                <SlidersHorizontal size={12} aria-hidden="true" />
-                <span>Options</span>
-                <CaretDown size={10} aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-48"
-              onCloseAutoFocus={find.handleMenuCloseAutoFocus}
-            >
-              <DropdownMenuItem data-ui="code-find-toggle" onSelect={find.toggleFind}>
-                <MagnifyingGlass size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1">Find in file</span>
-                {find.findOpen ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setWrap((prev) => !prev)}>
-                <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1">Wrap long lines</span>
-                {wrap ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
-              </DropdownMenuItem>
-              {canOfferJsonFormat ? (
-                <DropdownMenuItem
-                  data-ui="code-json-format-toggle"
-                  disabled={truncated && jsonFormattedText === null}
-                  onSelect={toggleFormatJson}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ZoomToolbarControls zoom={zoom} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant={find.findOpen || wrap || jsonFormattedText !== null ? 'secondary' : 'ghost'}
+                  size="xs"
+                  aria-label="Code options"
+                  data-ui="code-preview-options"
+                  className="shrink-0 gap-1 text-muted-foreground hover:text-foreground"
                 >
-                  <BracketsCurly size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="flex-1">Format JSON</span>
-                  {jsonFormattedText !== null ? (
-                    <Check size={13} className="text-primary" aria-hidden="true" />
-                  ) : null}
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  <span>Options</span>
+                  <CaretDown size={10} aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-48"
+                onCloseAutoFocus={find.handleMenuCloseAutoFocus}
+              >
+                <DropdownMenuItem data-ui="code-find-toggle" onSelect={find.toggleFind}>
+                  <MagnifyingGlass size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex-1">Find in file</span>
+                  {find.findOpen ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
                 </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={copyFile}>
-                {copiedFile ? (
-                  <Check size={14} className="shrink-0 text-positive" aria-hidden="true" />
-                ) : (
-                  <Copy size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                )}
-                <span>{copiedFile ? 'Copied file' : 'Copy contents'}</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuItem onSelect={() => setWrap((prev) => !prev)}>
+                  <TextAlignLeft size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex-1">Wrap long lines</span>
+                  {wrap ? <Check size={13} className="text-primary" aria-hidden="true" /> : null}
+                </DropdownMenuItem>
+                {canOfferJsonFormat ? (
+                  <DropdownMenuItem
+                    data-ui="code-json-format-toggle"
+                    disabled={truncated && jsonFormattedText === null}
+                    onSelect={toggleFormatJson}
+                  >
+                    <BracketsCurly size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="flex-1">Format JSON</span>
+                    {jsonFormattedText !== null ? (
+                      <Check size={13} className="text-primary" aria-hidden="true" />
+                    ) : null}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={copyFile}>
+                  {copiedFile ? (
+                    <Check size={14} className="shrink-0 text-positive" aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  <span>{copiedFile ? 'Copied file' : 'Copy contents'}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
+      )}
 
       {showPerformanceNotice || jsonFormatError !== null ? (
         <div
@@ -295,23 +355,14 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
         ref={zoom.attachContainer}
         onScroll={handleScroll}
         data-no-swipe="true"
-        className="min-h-0 flex-1 overflow-auto overscroll-x-contain type-code"
-        style={
-          zoom.scale !== 1 ? { fontSize: `${codeFontSizePx}px`, lineHeight: `${lineHeightPx}px` } : undefined
-        }
+        className={cn(
+          'min-h-0 flex-1 overflow-auto overscroll-x-contain type-code',
+          zoomed && 'text-(length:--code-font-size)',
+        )}
+        style={codeMetricVars}
         data-ui="code-preview-scroll"
       >
-        <div
-          className={cn('py-1.5', wrap ? 'w-full' : 'min-w-max')}
-          style={
-            virtualWindow !== null
-              ? {
-                  paddingTop: virtualWindow.topSpacerPx + 6,
-                  paddingBottom: virtualWindow.bottomSpacerPx + 6,
-                }
-              : undefined
-          }
-        >
+        <div className={cn('pt-(--code-pad-top) pb-(--code-pad-bottom)', wrap ? 'w-full' : 'min-w-max')}>
           {visibleLines.map((line, relIdx) => {
             const lineNum = visibleStart + relIdx + 1;
             const selected =
@@ -327,10 +378,9 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
                 key={lineNum}
                 data-line-number={lineNum}
                 data-selected={selected ? 'true' : undefined}
-                style={!wrap && zoom.scale !== 1 ? { height: `${lineHeightPx}px` } : undefined}
                 className={cn(
                   'group/line flex items-stretch px-2 transition-colors',
-                  !wrap && zoom.scale === 1 ? 'h-5' : null,
+                  rowHeightClass,
                   selected
                     ? 'bg-info-soft'
                     : isCurrentMatch
@@ -427,51 +477,6 @@ export function CodePreview({ text, filename, mentionLabel, truncated = false }:
           clearAriaLabel="Clear line selection"
         />
       )}
-
-      {compact ? (
-        <div
-          data-ui="code-mobile-bottom-bar"
-          className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-        >
-          <Button
-            type="button"
-            variant={find.findOpen ? 'secondary' : 'ghost'}
-            size="xs"
-            onClick={find.toggleFind}
-            className="h-10 gap-1.5 px-3"
-          >
-            <MagnifyingGlass size={14} aria-hidden="true" />
-            <span>Find</span>
-          </Button>
-          <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant={wrap ? 'secondary' : 'ghost'}
-              size="xs"
-              onClick={() => setWrap((prev) => !prev)}
-              className="h-10 gap-1.5 px-3"
-              aria-pressed={wrap}
-            >
-              <TextAlignLeft size={14} aria-hidden="true" />
-              <span>Wrap</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => copyText(activeText)}
-              className="h-10 gap-1.5 px-3"
-            >
-              {copiedFile ? (
-                <Check size={14} className="text-positive" aria-hidden="true" />
-              ) : (
-                <Copy size={14} aria-hidden="true" />
-              )}
-              <span>{copiedFile ? 'Copied' : 'Copy'}</span>
-            </Button>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

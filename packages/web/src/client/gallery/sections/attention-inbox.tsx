@@ -16,13 +16,16 @@ const ROWS: readonly InboxRow[] = [
   { ask: { ...requestOf('plan'), createdAt: NOW }, agent: 'Untitled conversation', origin: undefined },
 ];
 
-const STATES: readonly { readonly rows: readonly InboxRow[]; readonly notifications: NotificationStatus }[] =
-  [
-    { rows: ROWS, notifications: 'off' },
-    { rows: [], notifications: 'on' },
-    { rows: [], notifications: 'blocked' },
-    { rows: [], notifications: 'unsupported' },
-  ];
+const STATES: readonly {
+  readonly caption: string;
+  readonly rows: readonly InboxRow[];
+  readonly notifications: NotificationStatus;
+}[] = [
+  { caption: 'Three waiting asks · notifications off', rows: ROWS, notifications: 'off' },
+  { caption: 'Empty inbox · notifications on', rows: [], notifications: 'on' },
+  { caption: 'Empty inbox · notifications blocked by the browser', rows: [], notifications: 'blocked' },
+  { caption: 'Empty inbox · notifications unsupported', rows: [], notifications: 'unsupported' },
+];
 
 export function AttentionInboxGallerySection() {
   return (
@@ -33,18 +36,18 @@ export function AttentionInboxGallerySection() {
     >
       <div className="grid gap-3 lg:grid-cols-2">
         {STATES.map((state) => (
-          <div
-            key={`${state.notifications}:${state.rows.length}`}
-            className="rounded-lg border border-border bg-sidebar text-sidebar-foreground"
-          >
-            <AttentionInboxView
-              rows={state.rows}
-              now={NOW}
-              onOpen={noAnswer}
-              onJumpNext={noAnswer}
-              notifications={state.notifications}
-              onToggleNotifications={noAnswer}
-            />
+          <div key={`${state.notifications}:${state.rows.length}`} className="space-y-1.5">
+            <p className="type-caption text-muted-foreground">{state.caption}</p>
+            <div className="rounded-lg border border-border bg-sidebar text-sidebar-foreground">
+              <AttentionInboxView
+                rows={state.rows}
+                now={NOW}
+                onOpen={noAnswer}
+                onJumpNext={noAnswer}
+                notifications={state.notifications}
+                onToggleNotifications={noAnswer}
+              />
+            </div>
           </div>
         ))}
       </div>
