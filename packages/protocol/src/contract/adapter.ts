@@ -369,6 +369,27 @@ export interface NativeHistoryPage {
   nextCursor?: string;
 }
 
+/**
+ * How a harness's usage reports add up. Harnesses report usage differently, so
+ * spend accounting needs these facts per adapter. An adapter that omits this
+ * field is treated as unverified: its spend still counts, and budgets report
+ * partial enforcement.
+ */
+export interface UsageProfile {
+  /** `false`: nobody has checked what this harness reports. */
+  readonly verified: boolean;
+  /** `true`: its token reports are known to leave some spend out. */
+  readonly missesTokens: boolean;
+  /** `false`: this harness reports no cost, so a cost budget cannot see its spend. */
+  readonly reportsCost: boolean;
+  /** `per-turn`: cost reports add up. `session-total`: each one is the session's running total. */
+  readonly costReport: 'per-turn' | 'session-total';
+  /** `true`: `inputTokens` already contains cached and cache-write tokens. */
+  readonly cacheInInput: boolean;
+  /** `true`: `reasoningTokens` are not part of `outputTokens`. */
+  readonly reasoningSeparate: boolean;
+}
+
 export interface AgentAdapter {
   /** Unknown major => refuse with a clear error, never guess (ch. 8 §8.11). */
   contract: ContractVersion;
@@ -379,6 +400,8 @@ export interface AgentAdapter {
   capabilities: Capabilities;
   auth: AuthProfile;
   attention: AttentionCapabilities;
+  /** How this harness's token and cost reports add up, for spend budgets. */
+  usageProfile?: UsageProfile;
   /** Which tier this adapter is, for diagnostics. */
   tier: 'T0' | 'T1' | 'T2';
   /** Optional neutral one-line summary of the wrapper/harness, for a manage UI. */
@@ -511,6 +534,8 @@ export interface AdapterInfo {
   capabilities: Capabilities;
   auth: AuthProfile;
   attention: AttentionCapabilities;
+  /** How this harness's token and cost reports add up, when declared by the adapter. */
+  usageProfile?: UsageProfile;
   /** What the adapter declares for an unanswered request; required when it cannot ask. */
   onNoAnswer?: OnNoAnswer;
   probe: ProbeResult | null;

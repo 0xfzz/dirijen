@@ -46,6 +46,7 @@ export function assembleAdapter(spec: BaseSpec, opts: AssembleAdapterOptions): A
     capabilities,
     auth: spec.auth,
     attention: attentionFor(spec.attention),
+    ...(spec.usageProfile !== undefined ? { usageProfile: spec.usageProfile } : {}),
     ...(spec.attention?.onNoAnswer !== undefined ? { onNoAnswer: spec.attention.onNoAnswer } : {}),
     permissionModes: () => permissionModesFrom(spec.permissions?.modes),
     effortLevels: () => spec.effortLevels ?? [],

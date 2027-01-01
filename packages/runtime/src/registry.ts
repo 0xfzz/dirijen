@@ -79,6 +79,7 @@ export function toAdapterInfo(
     capabilities: adapter.capabilities,
     auth: adapter.auth,
     attention: adapter.attention,
+    ...(adapter.usageProfile !== undefined ? { usageProfile: adapter.usageProfile } : {}),
     ...(adapter.onNoAnswer !== undefined ? { onNoAnswer: adapter.onNoAnswer } : {}),
     probe,
     source,

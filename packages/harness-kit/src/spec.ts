@@ -18,6 +18,7 @@ import type {
   NativeHistoryPage,
   NativeHistoryRequest,
   NativeSessionInfo,
+  UsageProfile,
 } from '@dirijen/protocol/adapter';
 import type { ToolNormalizerSpec } from './tools/mappers.ts';
 
@@ -190,6 +191,8 @@ export interface BaseSpec {
   capabilities?: Partial<Capabilities>;
   auth: AuthSpec;
   attention?: AttentionSpec;
+  /** How this harness's token and cost reports add up, for spend budgets. */
+  usageProfile?: UsageProfile;
   probe: ProbeSpec;
   permissions?: PermissionsSpec;
   /**

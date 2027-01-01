@@ -34,6 +34,7 @@ export type {
   ProbeResult,
   RunOptions,
   SessionLaunch,
+  UsageProfile,
 } from './contract/adapter.ts';
 
 // The consumer-facing types. Deliberately re-exported so a consumer never needs
