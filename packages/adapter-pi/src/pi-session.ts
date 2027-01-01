@@ -9,6 +9,7 @@
 import {
   classifyFailureMessage,
   classifyResumeError,
+  compactCommandInput,
   isRecord,
   normalizeToolEvent,
   num,
@@ -372,11 +373,11 @@ export async function openPiSession(
           yield cancelledCompletion();
           return;
         }
-        const compactMatch = /^\/compact(?:\s+([\s\S]+))?$/i.exec(turn.prompt.trim());
-        if (compactMatch) {
+        const compactInput = compactCommandInput(turn.prompt);
+        if (compactInput !== undefined) {
           yield { type: 'turn.started' };
           let compactFailed = false;
-          for await (const ev of runCompact(compactMatch[1]?.trim() || undefined)) {
+          for await (const ev of runCompact(compactInput || undefined)) {
             if (ev.type === 'compaction' && ev.status === 'failed') compactFailed = true;
             yield ev;
           }

@@ -2,7 +2,7 @@
  * Long-lived Codex app-server session lifecycle (`connect` + `openThread`).
  */
 
-import { classifyResumeError, createEventQueue, obj, str } from '@dirijen/harness-kit';
+import { classifyResumeError, compactCommandInput, createEventQueue, obj, str } from '@dirijen/harness-kit';
 import { errorMessage } from '@dirijen/protocol';
 import {
   type AdapterCtx,
@@ -19,6 +19,7 @@ import {
   approvalDraft,
   backgroundTerminalEvents,
   backgroundTerminalsFromList,
+  createCompactionDedupe,
   decisionFor,
   eventsFromNotification,
   SILENT_NOTIFICATIONS,
@@ -29,6 +30,14 @@ import { applyMcpStartupUpdate, mcpStatusesFromListResponse } from './codex-mcp.
 import { normalizeCodexEvent } from './codex-normalize.ts';
 import { CODEX_THREAD_POLICY_BY_MODE, codexDescriptor } from './descriptor.ts';
 import { type RpcClient, startRpc } from './rpc.ts';
+
+type CompactionResult = 'completed' | 'failed' | undefined;
+type CompactionStop = 'end_turn' | 'cancelled' | 'error';
+
+function compactionStop(outcome: CompactionResult, turnStop?: string): CompactionStop {
+  if (turnStop === 'cancelled') return 'cancelled';
+  return outcome === 'completed' ? 'end_turn' : 'error';
+}
 
 export interface ConnectOptions {
   /** Bound each request made during connection establishment. */
@@ -147,6 +156,8 @@ export async function openThread(
   let activeTurnOwner: object | undefined;
   let turnErrorSeen = false;
   let announced = false;
+  let compacting = false;
+  const isRepeatedCompaction = createCompactionDedupe();
   let currentMcp: McpServerStatus[] = [];
   let knownTerminals = new Set<string>();
   const childThreads = new Set<string>();
@@ -192,8 +203,11 @@ export async function openThread(
 
   rpc.onNotification(({ method, params }) => {
     noteChildThreads(params);
+    if (isRepeatedCompaction(method, params)) return;
     const turn = obj(obj(params)?.['turn']);
     const reportedTurn = str(turn?.['id']);
+    // `thread/compact/start` answers with no id; the turn it opens is announced here.
+    if (compacting && method === 'turn/started' && threadOf(params) === threadId) activeTurn = reportedTurn;
     if (
       method === 'turn/completed' &&
       activeTurn !== undefined &&
@@ -278,6 +292,52 @@ export async function openThread(
     queue.fail(new DirijenError('INVALID_STATE', `codex app-server exited with ${code}`));
   });
 
+  /**
+   * Compaction is a turn of its own on the app server, and its `turn/completed` must
+   * be consumed here: left queued, it would end the next prompt before any reply.
+   */
+  async function* runCompaction(): AsyncGenerator<AgentEvent, CompactionStop> {
+    yield { type: 'compaction', status: 'started' };
+    compacting = true;
+    turnErrorSeen = false;
+    let outcome: CompactionResult;
+    let turnStop: string | undefined;
+    try {
+      await rpc.request('thread/compact/start', { threadId });
+      // A server that never announced a turn will not end one either.
+      while (turnStop === undefined && (outcome === undefined || activeTurn !== undefined)) {
+        const event = await next();
+        if (event.type === 'turn.completed') {
+          turnStop = event.stopReason;
+          continue;
+        }
+        // Ours is already open; the server's own start would be a second one.
+        const status = event.type === 'compaction' ? event.status : undefined;
+        if (status === 'started') continue;
+        outcome = status ?? outcome;
+        yield event;
+      }
+    } finally {
+      compacting = false;
+      activeTurn = undefined;
+    }
+    if (outcome === undefined) yield { type: 'compaction', status: 'failed' };
+    return compactionStop(outcome, turnStop);
+  }
+
+  /** `/compact` typed as a prompt. The app server would hand it to the model as text. */
+  async function* compactCommandTurn(instructions: string): AsyncIterable<AgentEvent> {
+    if (instructions !== '') {
+      yield {
+        type: 'notice',
+        level: 'info',
+        message: 'Codex compacts without instructions; the text after /compact was not used.',
+      };
+    }
+    const stopReason = yield* runCompaction();
+    yield { type: 'turn.completed', stopReason };
+  }
+
   return {
     nativeId: threadId,
 
@@ -303,6 +363,11 @@ export async function openThread(
     async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
       if (activeTurnOwner !== undefined) {
         throw new DirijenError('INVALID_STATE', 'another turn is already running on this session');
+      }
+      const compactInput = turn.attachments?.length ? undefined : compactCommandInput(turn.prompt);
+      if (compactInput !== undefined) {
+        yield* compactCommandTurn(compactInput);
+        return;
       }
       const owner = {};
       activeTurnOwner = owner;
@@ -382,15 +447,7 @@ export async function openThread(
     async setModel() {},
 
     async *compact(): AsyncIterable<AgentEvent> {
-      yield { type: 'compaction', status: 'started' };
-      await rpc.request('thread/compact/start', { threadId });
-      for (;;) {
-        const event = await next();
-        if (event.type === 'compaction' && event.status !== 'started') {
-          yield event;
-          return;
-        }
-      }
+      yield* runCompaction();
     },
 
     async rollback(target) {

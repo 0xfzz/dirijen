@@ -12,6 +12,8 @@
  * @dirijen/adapter-codex` silently loaded the DEGRADED one-shot wrapper. The BYOH
  * contract fixes that: `default` is always the full-featured adapter.
  */
+import { withModelWindows } from '@dirijen/harness-kit';
+import { createCtx } from '@dirijen/platform';
 import {
   type AdapterLaunchOptions,
   type AgentAdapter,
@@ -19,6 +21,7 @@ import {
   withLaunchEnv,
 } from '@dirijen/protocol/adapter';
 import { createCodexAppServer } from './app-server.ts';
+import { readCodexModelWindows } from './codex-model-windows.ts';
 import { codexDescriptor } from './descriptor.ts';
 
 export {
@@ -40,10 +43,10 @@ export interface CodexAdapterOptions extends AdapterLaunchOptions {
 export function createAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
   const binary = options.binary ?? codexDescriptor.binary;
   const argv = [binary, ...codexDescriptor.appServerArgs, ...(options.extraArgs ?? [])];
-  const adapter = createCodexAppServer({
-    argv,
-    ...(options.ctx ? { ctx: options.ctx } : {}),
-  });
+  const ctx = options.ctx ?? createCtx({ quiet: true });
+  const adapter = withModelWindows(createCodexAppServer({ argv, ctx }), (env) =>
+    readCodexModelWindows(ctx, env),
+  );
   const baseEnv = normalizeLaunchEnv(options.env);
   const codexHome = options.codexHome?.trim();
   const env = codexHome ? { ...baseEnv, [codexDescriptor.configDir.envVar]: codexHome } : baseEnv;

@@ -76,6 +76,12 @@ import { AGY_AUTH, agyDescriptor } from './descriptor.ts';
 
 export { agyCompactFromTurn, backgroundFromUpdate, parseAgyLoginStatus, questionFromUpdate };
 
+/**
+ * `agy models` prints no sizes. This is what turns on its Gemini models report,
+ * and a turn's own report overrides it. Its other models are left unsized.
+ */
+const GEMINI_CONTEXT_WINDOW = 1_048_576;
+
 export const agySpec: AcpAdapterSpec = {
   id: agyDescriptor.id,
   name: agyDescriptor.name,
@@ -179,7 +185,14 @@ export const agySpec: AcpAdapterSpec = {
           .split(/\r?\n/)
           .map((line) => /^(\S+)\t+(.+)$/.exec(line))
           .filter((match): match is RegExpExecArray => match !== null)
-          .map((match) => ({ id: (match[1] as string).trim(), name: (match[2] as string).trim() })),
+          .map((match) => {
+            const id = (match[1] as string).trim();
+            return {
+              id,
+              name: (match[2] as string).trim(),
+              ...(id.startsWith('gemini-') ? { contextWindow: GEMINI_CONTEXT_WINDOW } : {}),
+            };
+          }),
     },
     // session/new|load -> models.availableModels[{modelId,name}], currentModelId.
     session: {

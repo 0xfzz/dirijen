@@ -12,6 +12,7 @@
  * @dirijen/adapter-opencode` silently loaded the DEGRADED one-shot wrapper.
  */
 import { type AcpAdapterSpec, defineAcpAdapter } from '@dirijen/acp';
+import { withModelWindows } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterLaunchOptions,
@@ -23,6 +24,7 @@ import { opencodeDescriptor } from './descriptor.ts';
 import { opencodeProbeAuth } from './opencode.ts';
 import { bindOpencodeAcpSpec, opencodeAcpSpec } from './opencode-acp.ts';
 import { readOpencodeHistory } from './opencode-history.ts';
+import { readOpencodeModelWindows } from './opencode-model-windows.ts';
 import { withOpencodeNormalization } from './opencode-normalize.ts';
 import { listOpencodeSessions } from './opencode-sessions.ts';
 
@@ -63,7 +65,9 @@ export function createAdapter(options: OpencodeAdapterOptions = {}): AgentAdapte
   const ctx = options.ctx ?? createCtx({ quiet: true });
   const binary = options.binary ?? opencodeDescriptor.binary;
   const spec = bindOpencodeAcpSpec(opencodeAcpSpecFor(options, binary), ctx, { binary });
-  const adapter = withOpencodeNormalization(defineAcpAdapter(spec, { ctx }));
+  const adapter = withModelWindows(withOpencodeNormalization(defineAcpAdapter(spec, { ctx })), (env) =>
+    readOpencodeModelWindows(ctx, binary, env),
+  );
   const baseEnv = normalizeLaunchEnv(options.env);
   const env: Record<string, string> = { ...baseEnv };
   if (options.configDir?.trim()) {

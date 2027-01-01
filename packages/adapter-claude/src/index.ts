@@ -7,6 +7,7 @@
  */
 
 import { defineExecAdapter, type ExecAdapterSpec } from '@dirijen/exec';
+import { withModelWindows } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import {
   type AdapterCtx,
@@ -18,6 +19,7 @@ import {
 import { claudeSpec, listClaudeCommands } from './claude.ts';
 import { readClaudeHistory } from './claude-history.ts';
 import { createClaudeIntegrationMethods, listClaudeMcpServers } from './claude-mcp.ts';
+import { readClaudeModelWindows } from './claude-model-windows.ts';
 import { withClaudeNormalization } from './claude-normalize.ts';
 import { type ClaudeQuotaOptions, fetchClaudeQuota } from './claude-quota.ts';
 import { listClaudeSessions } from './claude-sessions.ts';
@@ -91,24 +93,23 @@ function withQuota(adapter: AgentAdapter, ctx: AdapterCtx, opts: ClaudeQuotaOpti
   return { ...adapter, quota: (env) => fetchClaudeQuota(env, ctx, opts) };
 }
 
+/** The spec-built adapter plus what a spec cannot express: model windows and quota. */
+function withClaudeExtras(spec: typeof claudeSpec, ctx: AdapterCtx, quota: ClaudeQuotaOptions): AgentAdapter {
+  const adapter = withClaudeNormalization(defineExecAdapter(bindClaudeSpec(spec, ctx), { ctx }));
+  const sized = withModelWindows(adapter, (env) => readClaudeModelWindows(ctx, env));
+  return withQuota(sized, ctx, quota);
+}
+
 /** Build the Claude Code `AgentAdapter`. */
 export const createClaudeAdapter = (deps: ClaudeAdapterDeps = {}): AgentAdapter => {
   const ctx = deps.ctx ?? createCtx({ quiet: true });
-  return withQuota(
-    withClaudeNormalization(defineExecAdapter(bindClaudeSpec(claudeSpec, ctx), { ctx })),
-    ctx,
-    quotaOptionsFrom(deps),
-  );
+  return withClaudeExtras(claudeSpec, ctx, quotaOptionsFrom(deps));
 };
 
 /** BYOH factory: one adapter, configured by the host's launch settings. */
 export function createAdapter(options: ClaudeAdapterOptions = {}): AgentAdapter {
   const ctx = options.ctx ?? createCtx({ quiet: true });
-  const adapter = withQuota(
-    withClaudeNormalization(defineExecAdapter(bindClaudeSpec(claudeSpecFor(options), ctx), { ctx })),
-    ctx,
-    quotaOptionsFrom(options),
-  );
+  const adapter = withClaudeExtras(claudeSpecFor(options), ctx, quotaOptionsFrom(options));
   const baseEnv = normalizeLaunchEnv(options.env);
   const configDir = options.configDir?.trim();
   const env = configDir ? { ...baseEnv, [claudeDescriptor.configDir.envVar]: configDir } : baseEnv;

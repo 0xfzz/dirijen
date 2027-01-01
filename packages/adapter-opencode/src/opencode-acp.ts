@@ -34,9 +34,10 @@ import {
   type SubagentFrame,
   textsFromAcpUpdate,
 } from '@dirijen/acp';
-import { get, obj, str } from '@dirijen/harness-kit';
+import { get, obj, str, withModelWindows } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AdapterCtx, AgentAdapter, AgentEvent, AttentionRequestDraft } from '@dirijen/protocol/adapter';
+import { readOpencodeModelWindows } from './opencode-model-windows.ts';
 
 /**
  * Default process-liveness probe for callers using the static spec directly.
@@ -420,5 +421,8 @@ export function bindOpencodeAcpSpec(
 
 export const createOpencodeAdapter = (deps: { ctx?: AdapterCtx } = {}): AgentAdapter => {
   const ctx = deps.ctx ?? createCtx({ quiet: true });
-  return withOpencodeNormalization(defineAcpAdapter(bindOpencodeAcpSpec(opencodeAcpSpec, ctx), { ctx }));
+  const adapter = withOpencodeNormalization(
+    defineAcpAdapter(bindOpencodeAcpSpec(opencodeAcpSpec, ctx), { ctx }),
+  );
+  return withModelWindows(adapter, (env) => readOpencodeModelWindows(ctx, opencodeDescriptor.binary, env));
 };

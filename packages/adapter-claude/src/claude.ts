@@ -69,9 +69,10 @@ const promptTokensFrom = (usage: Record<string, unknown> | undefined): number | 
     num(usage['cache_creation_input_tokens']),
     num(usage['cache_read_input_tokens']),
   ];
-  // No field at all is "unknown", not zero: a zero would read as an empty window.
-  if (parts.every((part) => part === undefined)) return undefined;
-  return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+  // Nothing sent is "unknown", not zero: a zero would read as an empty window, and
+  // the `result` of a command the CLI ran itself (`/compact`) reports all zeroes.
+  const total = parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
+  return total > 0 ? total : undefined;
 };
 
 /**
@@ -323,7 +324,7 @@ export const claudeSpec: ExecAdapterSpec = {
 
   // Only the descriptive flags: mcp/fork/structuredOutput/commands are DERIVED
   // from the spec fields below, so they cannot claim more than the CLI accepts.
-  capabilities: { streaming: true, resume: true, tasks: true },
+  capabilities: { streaming: true, resume: true, tasks: true, compact: true },
 
   // `--effort` takes a fixed documented set (`claude --help`): low, medium,
   // high, xhigh, max. Stated here so a client can offer the levels before a
@@ -421,6 +422,33 @@ export const claudeSpec: ExecAdapterSpec = {
         sessionId: (l) => str(l['session_id']),
         cwd: (l) => str(l['cwd']),
         model: (l) => str(l['model']),
+      },
+    },
+
+    // --- compaction --------------------------------------------------------
+    // `status: compacting` opens it; a success closes with `compact_boundary`, which
+    // carries both sizes, and a failure says so on the closing status line.
+    {
+      event: 'compaction',
+      when: (l) => l['type'] === 'system' && l['subtype'] === 'status' && l['status'] === 'compacting',
+      set: { status: () => 'started' },
+    },
+    {
+      event: 'compaction',
+      when: (l) => l['type'] === 'system' && l['subtype'] === 'status' && l['compact_result'] === 'failed',
+      set: { status: () => 'failed' },
+    },
+    {
+      event: 'drop',
+      when: (l) => l['type'] === 'system' && l['subtype'] === 'status' && l['compact_result'] === 'success',
+    },
+    {
+      event: 'compaction',
+      when: (l) => l['type'] === 'system' && l['subtype'] === 'compact_boundary',
+      set: {
+        status: () => 'completed',
+        tokensBefore: (l) => num(get(l, 'compact_metadata', 'pre_tokens')),
+        tokensAfter: (l) => num(get(l, 'compact_metadata', 'post_tokens')),
       },
     },
 
@@ -629,6 +657,7 @@ export const claudeSpec: ExecAdapterSpec = {
    */
   session: {
     turnFrame: claudePromptFrame,
+    compactPrompt: '/compact',
     interruptFrame: (requestId) => ({
       type: 'control_request',
       request_id: requestId,

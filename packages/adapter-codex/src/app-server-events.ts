@@ -120,6 +120,7 @@ function commandText(raw: unknown): string {
 type ItemHandler = (item: Record<string, unknown>, id: string) => AgentEvent[];
 
 const ITEM_START_HANDLERS: Readonly<Record<string, ItemHandler>> = {
+  contextCompaction: () => [{ type: 'compaction', status: 'started' }],
   commandExecution: (item, id) => {
     const command = commandText(item['command']);
     return [{ type: 'tool.call', id, name: 'shell', input: { command }, title: command, kind: 'execute' }];
@@ -187,6 +188,7 @@ const closeExternalToolCall: ItemHandler = (item, id) => {
 };
 
 const ITEM_COMPLETE_HANDLERS: Readonly<Record<string, ItemHandler>> = {
+  contextCompaction: () => [{ type: 'compaction', status: 'completed' }],
   commandExecution: (item, id) => {
     const exitCode = num(item['exitCode']);
     const status =
@@ -424,6 +426,18 @@ export function eventsFromNotification(method: string, params: unknown): AgentEv
   const handler = Object.hasOwn(NOTIFICATION_HANDLERS, method) ? NOTIFICATION_HANDLERS[method] : undefined;
   const events = handler ? handler(obj(params) ?? {}) : [];
   return events.map((event) => normalizeToolEvent(event, codexTools));
+}
+
+/**
+ * Newer app servers report compaction as a `contextCompaction` item and deprecate
+ * `thread/compacted`. One that sends both must still report it once.
+ */
+export function createCompactionDedupe(): (method: string, params: unknown) => boolean {
+  let sendsItems = false;
+  return (method, params) => {
+    if (str(obj(obj(params)?.['item'])?.['type']) === 'contextCompaction') sendsItems = true;
+    return sendsItems && method === 'thread/compacted';
+  };
 }
 
 /** Thread-scoped notifications this session cares about (everything else is another thread's). */

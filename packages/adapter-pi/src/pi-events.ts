@@ -279,12 +279,12 @@ const PI_RECORD_MAPPERS: Readonly<Record<string, PiRecordMapper>> = {
     const errMsg = str(message['errorMessage']);
     if (errMsg) state.lastErrorMessage = errMsg;
 
-    // An aborted assistant message carries pi's default/zero usage, not a
-    // measurement of the conversation. Emitting it would reset the meter to 0%
-    // mid-abort; the live frames before the abort already reported real use.
+    // An aborted or failed request carries pi's default/zero usage, not a
+    // measurement of the conversation. Emitting it would reset the meter to 0%;
+    // the reading before it still describes the context.
     if (stopReason !== 'aborted') {
       const usage = usageFromPi(message['usage'], state.contextWindow);
-      if (usage) {
+      if (usage && usage.contextTokens !== 0) {
         state.lastUsage = usage;
         return [{ type: 'usage', ...usage }];
       }

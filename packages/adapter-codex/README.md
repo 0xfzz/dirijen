@@ -39,7 +39,7 @@ native-history reader accepting a narrower `requestTimeoutMs` for synthetic/test
 | MCP servers | per-session `config.mcp_servers` override on `thread/start`/`thread/resume`/`thread/fork`; merged over Codex config without editing `config.toml` (`capabilities.mcp: true`) |
 | turn | `turn/start`; events until the matching native turn's `turn/completed`; overlapping consumers are refused and unfinished early returns request native interruption |
 | steer / interrupt | `turn/steer` (to the active turn) / `turn/interrupt` |
-| compact / rollback | `thread/compact/start` / `thread/revert` |
+| compact / rollback | `thread/compact/start`, a turn of its own carrying a `contextCompaction` item (also run for a typed `/compact`) / `thread/revert` |
 | import | `thread/list` |
 | models | `model/list` |
 | approvals | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` |

@@ -58,6 +58,8 @@ Also implemented in this wrapper:
   `tool.progress`) plus background shell/monitor/workflow tasks
   (`task.started`/`updated`/`finished`). `stopTask` uses the CLI's `stop_task`
   control request (`capabilities.tasks`).
+- **Compaction:** the CLI runs `/compact` itself. Its `status` and `compact_boundary` lines map
+  to `compaction` events, and `compact()` sends the same command between turns.
 - **Fork, MCP & options:** supports `--fork-session`, `--mcp-config`, `--effort`, and `--add-dir`,
   plus MCP discovery/redaction in `src/claude-mcp.ts` (`extractClaudeMcpServers`,
   `listClaudeMcpServers` from `~/.claude.json` and `<cwd>/.mcp.json`).

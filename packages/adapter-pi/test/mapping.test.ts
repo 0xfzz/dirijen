@@ -461,3 +461,15 @@ test('thinking_level_changed before levels are fetched records silently, never a
     { type: 'config', options: [] },
   ]);
 });
+
+test('a failed request reporting zero tokens leaves the context reading alone', () => {
+  const state = createPiEventState({ contextWindow: 200_000 });
+  const usage = (input: number) => ({ input, output: 0, cacheRead: 0, cacheWrite: 0 });
+  const end = (stopReason: string, input: number) =>
+    eventsFromPiRecord(
+      { type: 'message_end', message: { role: 'assistant', stopReason, usage: usage(input) } },
+      state,
+    );
+  assert.deepEqual(end('error', 0), []);
+  assert.equal(end('error', 500)[0]?.type, 'usage');
+});
