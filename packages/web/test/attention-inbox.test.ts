@@ -463,6 +463,10 @@ test('the sidebar section lists waiting agents, and jumping or clicking opens th
 
   await mounted(h(InboxHarness, { options, probe }), async (container) => {
     const { runtime } = probe;
+    assert.equal(container.querySelector('[data-ui="attention-inbox-item"]'), null, 'starts as one line');
+    await act(async () =>
+      container.querySelector<HTMLElement>('[data-ui="attention-inbox-toggle"]')?.click(),
+    );
     const rows = [...container.querySelectorAll<HTMLElement>('[data-ui="attention-inbox-item"]')];
     assert.deepEqual(
       rows.map((row) => row.getAttribute('data-inbox-request')),

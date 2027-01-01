@@ -20,13 +20,9 @@ import {
   PARTICIPANT_STATE_META as CORE_STATE_META,
 } from '../src/client/coordination/registry-core.ts';
 import {
-  GALLERY_COMPONENT_FILES,
-  GALLERY_PRIMITIVE_FILES,
   GALLERY_SECTIONS,
-  GALLERY_WORKSPACE_SECTIONS,
   gallerySectionById,
   gallerySectionMatchesKeywords,
-  gallerySectionTabLabel,
 } from '../src/client/gallery/gallery-sections.tsx';
 import { HARNESS_MARKS_KEYWORDS, WORKSPACE_KEYWORDS } from '../src/client/gallery/gallery-workspace.tsx';
 import {
@@ -101,16 +97,14 @@ test('gallery registry drives tabs, counts, keywords, and All-tab harness search
   assert.equal(gallerySectionMatchesKeywords(all, ''), true);
   assert.equal(gallerySectionMatchesKeywords(all, 'not-a-gallery-keyword'), false);
 
-  const labels = Object.fromEntries(
-    GALLERY_SECTIONS.map((section) => [section.id, gallerySectionTabLabel(section)]),
-  );
+  const labels = Object.fromEntries(GALLERY_SECTIONS.map((section) => [section.id, section.label]));
   assert.equal(labels['all'], 'All');
   assert.equal(labels['foundations'], 'Foundations');
-  assert.equal(labels['primitives'], `Primitives (${GALLERY_PRIMITIVE_FILES.length})`);
-  assert.equal(labels['components'], `Reusable (${GALLERY_COMPONENT_FILES.length})`);
+  assert.equal(labels['primitives'], 'Primitives');
+  assert.equal(labels['components'], 'Reusable');
   assert.equal(labels['composed'], 'Composed');
   assert.equal(labels['templates'], 'Templates');
-  assert.equal(labels['workspace'], `Workspace (${GALLERY_WORKSPACE_SECTIONS.length})`);
+  assert.equal(labels['workspace'], 'Workspace');
   assert.equal(gallerySectionById('workspace')?.keywords, WORKSPACE_KEYWORDS);
 });
 

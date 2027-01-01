@@ -1,50 +1,29 @@
 /**
  * DIRECT — exercises `packages/web/src/client/coordination/message-text.ts`,
- * `participant-avatar-id.ts`, `coordination-target-errors.ts` and
- * `lifecycle/{chime,crew-shared}.ts` (`summarizeMessageBody`, `classifyAnswer`,
- * `participantAvatarId`, `coordinationErrorCopy`,
- * `playCrewChime`).
+ * `coordination-target-errors.ts` (`summarizeMessageBody`, `classifyAnswer`,
+ * `coordinationErrorCopy`).
  *
- * State: `lastCase` selects one of 7 misc-coordination scenarios; `caseHolds`
+ * State: `lastCase` selects one of 4 misc-coordination scenarios; `caseHolds`
  * records the evaluated result.
  * Actions: `checkCoordinationMiscCase`.
  * Bounds: literal message bodies/answers/timestamps/participant fixtures, all
- * 16 known error codes, both chime kinds in the no-`window` runtime.
+ * 16 known error codes.
  * Properties: `coordinationMiscCasesHold` — bodies collapse blank lines,
  * adjacent duplicates and whitespace, return undefined for empty bodies, and
  * join the remaining lines with `·` (or the later tail when it starts with the
  * first); answer classification returns approved for affirmative tokens,
  * denied for negative tokens and answered otherwise after trim/lowercasing;
- * avatar ids select profileId, role, name then id with trimming; every
- * known coordination error code maps to a non-empty title/message and only the
+ * every known coordination error code maps to a non-empty title/message and only the
  * documented fixes, while unknown codes/plain errors fall back to the
- * `Coordination error` title with the original message text; chime playback
- * stays silent and never throws without a window/AudioContext.
- * Exclusions: React lifecycle components/story views, WebAudio oscillator
- * generation when an AudioContext exists, error-code server emitters, local
+ * `Coordination error` title with the original message text.
+ * Exclusions: React components, error-code server emitters, local
  * timezone rendering of clock strings (`formatClockTime` reads `Date` local
  * time, which TLA-ts rejects).
  */
-import type { CoordParticipantDto } from '@dirijen/web-sdk/client';
-import { playCrewChime } from '../src/client/coordination/lifecycle/chime.ts';
-import type {
-  CrewInteractions,
-  CrewMotion,
-  CrewReplyPayload,
-  CrewSurfaceCommonProps,
-} from '../src/client/coordination/lifecycle/crew-shared.ts';
 import { classifyAnswer, summarizeMessageBody } from '../src/client/coordination/message-text.ts';
-import { participantAvatarId } from '../src/client/coordination/participant-avatar-id.ts';
 import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 
-type CaseId =
-  | 'summarize_body'
-  | 'classify_answer'
-  | 'avatar_id'
-  | 'error_copy_known'
-  | 'error_copy_unknown'
-  | 'chime_no_window'
-  | 'crew_shared_types';
+type CaseId = 'summarize_body' | 'classify_answer' | 'error_copy_known' | 'error_copy_unknown';
 
 let lastCase: CaseId | 'none' = 'none';
 let caseHolds = true;
@@ -101,20 +80,6 @@ const evaluate = (id: CaseId): boolean => {
       classifyAnswer('') === 'answered'
     );
   }
-  if (id === 'avatar_id') {
-    const participant = (
-      overrides: Partial<Record<'id' | 'name' | 'profileId' | 'role', string | undefined>>,
-    ): Pick<CoordParticipantDto, 'id' | 'name' | 'profileId' | 'role'> =>
-      ({ id: 'p1', name: 'Name', profileId: 'prof', role: 'role', ...overrides }) as never;
-    return (
-      participantAvatarId(participant({})) === 'prof' &&
-      participantAvatarId(participant({ profileId: '  trimmed  ' })) === 'trimmed' &&
-      participantAvatarId(participant({ profileId: '   ' })) === 'role' &&
-      participantAvatarId(participant({ profileId: undefined })) === 'role' &&
-      participantAvatarId(participant({ profileId: undefined, role: '  ' })) === 'Name' &&
-      participantAvatarId(participant({ profileId: undefined, role: undefined, name: undefined })) === 'p1'
-    );
-  }
   if (id === 'error_copy_known') {
     const fixes = new Set(['open-catalog', 'retry']);
     for (const code of knownCodes) {
@@ -149,51 +114,6 @@ const evaluate = (id: CaseId): boolean => {
       missing.message === 'Unknown error' &&
       nonStringCode.title === 'Coordination error' &&
       nonStringCode.fix === undefined
-    );
-  }
-  if (id === 'chime_no_window') {
-    return (
-      playCrewChime('needs-you') === undefined &&
-      playCrewChime('settled') === undefined &&
-      playCrewChime('needs-you') === undefined
-    );
-  }
-  if (id === 'crew_shared_types') {
-    const reply: CrewReplyPayload = { answer: 'yes', option: 'a', detail: 'd' };
-    const motion: CrewMotion = 'calm';
-    const interactions: CrewInteractions = {
-      onSelect: () => undefined,
-      onOpenDetails: () => undefined,
-      onOpenChat: () => undefined,
-      onReply: async () => undefined,
-      onResponded: () => undefined,
-    };
-    const props: CrewSurfaceCommonProps = {
-      prefs: {
-        mode: 'dock',
-        lastVisibleMode: 'dock',
-        position: 'composer',
-        floatCorner: 'bottom-right',
-        world: 'studio',
-        motion: 'lively',
-        labels: 'hover',
-        settled: 'dim',
-        storyStrip: 'rich',
-        roleFlair: false,
-        sound: false,
-      },
-      motion,
-      now: 0,
-      connected: true,
-      thanksId: null,
-      selectedId: null,
-      interactions,
-    };
-    return (
-      reply.answer === 'yes' &&
-      props.motion === 'calm' &&
-      props.interactions.onReply !== undefined &&
-      props.connected
     );
   }
   return false;

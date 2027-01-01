@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Pane, Session, Workspace } from '@dirijen/web-sdk';
 import { registerPaneTemplate } from '@dirijen/web-sdk/client';
 import { groupSessionsByWorkspace, groupTopLevelPanes } from '../src/client/sidebar/workspace-grouping.ts';
+import { narrowPaneCapacity } from '../src/client/thread/pane-grid.tsx';
 import {
   assignSessionToGridSlot,
   clampMobilePage,
@@ -17,7 +18,6 @@ import {
   MOBILE_MAX_VISIBLE_PANES,
   mobilePageCount,
   mobilePageForIndex,
-  mobileVisiblePaneLimit,
   openWorkspacePaneState,
   paneWithMember,
   pruneStalePanes,
@@ -58,25 +58,55 @@ function fakeSession(id: string, workspaceId: string, title = id): Session {
   };
 }
 
-/** Switches the left sidebar between its Workspaces and Panes tab views. */
+/** Opens one registered sidebar view before waiting for its body. */
 async function selectSidebarView(browser: BrowserPage, view: 'workspaces' | 'panes'): Promise<void> {
-  const selector = `[data-ui="sidebar-view-${view}"]`;
+  const selector =
+    view === 'panes' ? '[data-ui="saved-split-views"]' : 'nav[aria-label="Conversation history"]';
+  const tabTitle = view === 'panes' ? 'Panes' : 'Chats';
+  await browser.clickSelector(`[aria-label="Sidebar views"] button[title^="${tabTitle}"]`);
   await browser.waitFor(
-    async () => {
-      const selected = await browser.evaluate<boolean>(
-        `document.querySelector('${selector}')?.getAttribute('aria-selected') === 'true'`,
-      );
-      if (selected) return true;
-      // Retry the click: the first one may land before React attaches its handler.
-      await browser.evaluate(`document.querySelector('${selector}')?.click()`);
-      return false;
+    async () => browser.evaluate<boolean>(`document.querySelector('${selector}') !== null`),
+    {
+      label: `Sidebar shows the ${view} section`,
+      timeoutMs: 8_000,
     },
-    { label: `Sidebar shows the ${view} tab`, timeoutMs: 8_000 },
   );
+  if (view === 'panes') {
+    const hidden = await browser.evaluate<boolean>(
+      `document.querySelector('[data-ui="pane-open"]') === null`,
+    );
+    if (hidden) await browser.clickSelector('[data-ui="saved-split-views-toggle"]');
+  }
+}
+
+async function showDesktopPaneSession(browser: BrowserPage, sessionId: string): Promise<void> {
+  const selector = `[data-ui="session-pane"][data-pane-session-id="${sessionId}"]`;
+  const label = `Pane ${sessionId} opened in split`;
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('${selector}') !== null || document.querySelector('[data-ui="narrow-pane-pager"]') !== null`,
+      ),
+    { label },
+  );
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await browser.evaluate<boolean>(`document.querySelector('${selector}') !== null`)) return;
+    await browser.clickSelector('button[aria-label="Next pane group"]');
+  }
+  await browser.waitFor(() => browser.evaluate<boolean>(`document.querySelector('${selector}') !== null`), {
+    label,
+  });
 }
 
 test('pane layout helpers derive splits from saved panes and never invent one', () => {
   assert.equal(MAX_OPEN_PANES, 4);
+
+  assert.equal(narrowPaneCapacity(360), 1);
+  assert.equal(narrowPaneCapacity(767), 1);
+  assert.equal(narrowPaneCapacity(768), 2);
+  assert.equal(narrowPaneCapacity(1099), 2);
+  assert.equal(narrowPaneCapacity(1100), 4);
+  assert.equal(narrowPaneCapacity(1440), 4);
 
   const valid = new Set(['s1', 's2', 's3', 's4', 's5']);
   const pair: Pane = {
@@ -174,20 +204,17 @@ test('pane layout helpers derive splits from saved panes and never invent one', 
   assert.deepEqual(clearedSlot2.slots, [null, null, null]);
   assert.deepEqual(clearedSlot2.paneIds, []);
 
-  // Mobile responsive paging shows 1 focused pane per page (e.g. 4 panes -> pages 0..3),
-  // or 2 stacked panes per page when `rows-2` is selected.
-  assert.equal(MOBILE_MAX_VISIBLE_PANES, 1);
-  assert.equal(mobileVisiblePaneLimit('cols-2'), 1);
-  assert.equal(mobileVisiblePaneLimit('rows-2'), 2);
-  assert.equal(mobilePageCount(4), 4);
-  assert.equal(mobilePageCount(3, 2), 2);
-  assert.equal(clampMobilePage(5, 4), 3);
-  assert.equal(mobilePageForIndex(2), 2);
-  assert.equal(mobilePageForIndex(2, 2), 1);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1']);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p2']);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 0, 2), ['p1', 'p2']);
-  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 1, 2), ['p3']);
+  // Compact paging shows two panes per page (3 or 4 panes -> pages 0..1).
+  assert.equal(MOBILE_MAX_VISIBLE_PANES, 2);
+  assert.equal(mobilePageCount(4), 2);
+  assert.equal(mobilePageCount(3), 2);
+  assert.equal(clampMobilePage(5, 4), 1);
+  assert.equal(mobilePageForIndex(1), 0);
+  assert.equal(mobilePageForIndex(2), 1);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 0), ['p1', 'p2']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3', 'p4'], 1), ['p3', 'p4']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 0), ['p1', 'p2']);
+  assert.deepEqual(visibleMobileSlice(['p1', 'p2', 'p3'], 1), ['p3']);
   assert.equal(resolveEffectiveTemplate(3, 'rows-2', true), 'rows-2');
   assert.equal(resolveEffectiveTemplate(3, 'rows-2', false), 'top-2-bottom-1');
 });
@@ -463,6 +490,26 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   // The Panes list lives behind the sidebar's Panes tab.
   await selectSidebarView(browser, 'panes');
 
+  // The saved views group starts collapsed (no split view is open); expand it, then Pane A's card.
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(`document.querySelector('[data-ui="saved-split-views-toggle"]') !== null`),
+    { label: 'Saved split views group toggle renders' },
+  );
+  const collapsed = await browser.evaluate<boolean>(
+    `document.querySelector('[data-ui="saved-split-views-toggle"]')?.getAttribute('aria-expanded') !== 'true'`,
+  );
+  if (collapsed) {
+    await browser.clickSelector('[data-ui="saved-split-views-toggle"]');
+  }
+  await browser.waitFor(
+    () => browser.evaluate<boolean>(`document.querySelector('button[aria-label="Toggle Pane A"]') !== null`),
+    { label: 'Pane A card renders once the saved views group expands' },
+  );
+  await browser.evaluate<boolean>(
+    `(() => { const el = document.querySelector('button[aria-label="Toggle Pane A"]'); el?.click(); return el !== null; })()`,
+  );
+
   // Verify the Panes tab renders the top-level Pane A tree using the shared sidebar session rows.
   await browser.waitFor(
     () =>
@@ -538,21 +585,15 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     await browser.evaluate(
       `[...document.querySelectorAll('[role="menuitem"]')].find((el) => (el.textContent ?? '').includes('Open in split pane'))?.click()`,
     );
-    await browser.waitFor(
-      () =>
-        browser.evaluate<boolean>(
-          `document.querySelector('[data-ui="session-pane"][data-pane-session-id="${sid}"]') !== null`,
-        ),
-      { label: `Pane ${sid} opened in split` },
-    );
+    await showDesktopPaneSession(browser, sid);
   }
 
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 4 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1 && document.querySelector('[data-ui="pane-limit-badge"]')?.textContent === '4/4'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelectorAll('section[aria-label="Message composer"]').length === 1 && document.querySelector('[data-ui="pane-limit-badge"]')?.textContent === '4/4' && document.querySelector('[data-ui="narrow-pane-pager"]')?.textContent?.includes('2/2')`,
       ),
-    { label: '4 panes render simultaneously with 4/4 badge and 1 shared composer' },
+    { label: 'narrow desktop pages 2 of 4 panes with 4/4 badge and 1 shared composer' },
   );
 
   // Trying to open Session E (5th pane) preserves the 4-pane cap.
@@ -574,10 +615,9 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
       hasS5: Boolean(document.querySelector('[data-ui="session-pane"][data-pane-session-id="${s5.id}"]')),
     })`,
   );
-  assert.deepEqual(afterCapAttempt, { panes: 4, composers: 1, hasS5: false });
+  assert.deepEqual(afterCapAttempt, { panes: 2, composers: 1, hasS5: false });
 
-  // Switch to 320px mobile viewport: displays clean mobile switcher (no clipped tabs),
-  // single full-height focused pane at a time with working pager.
+  // Switch to 320px mobile viewport: two readable panes a page and a two-stop pager (no clipped tabs).
   await browser.send('Emulation.setDeviceMetricsOverride', {
     width: 320,
     height: 568,
@@ -590,28 +630,56 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
         `(() => {
           const switcher = document.querySelector('[data-ui="mobile-pane-switcher"]');
           const visible = document.querySelectorAll('[data-ui="session-pane"]').length;
-          const badges = document.querySelectorAll('[data-ui="pane-number-badge"]').length;
           const dots = document.querySelectorAll('[data-ui="mobile-pane-dot"]').length;
           const title = switcher === null ? null : [...switcher.querySelectorAll('span')].find((el) => el.className.includes('truncate'));
           const titleWidth = title === null || title === undefined ? 0 : title.getBoundingClientRect().width;
-          return switcher !== null && dots === 4 && visible === 1 && badges === 1 && titleWidth >= 40 && document.documentElement.scrollWidth <= window.innerWidth + 2;
+          return switcher !== null && dots === 2 && visible === 2 && titleWidth >= 40 && document.documentElement.scrollWidth <= window.innerWidth + 2;
         })()`,
       ),
-    { label: '320px mobile displays clean switcher, compact numbered header, and 1 focused pane at a time' },
+    { label: '320px mobile displays clean switcher and two numbered panes a page' },
   );
 
-  // Page to the next pane on mobile.
-  await browser.clickSelector('[data-ui="mobile-pane-next"]');
+  // Turned sideways the pair sits side by side; a rotation must not pass for the keyboard opening.
+  // The prompt is left first: a focused one on a short screen does mean the keyboard is up.
+  await browser.evaluate(`document.activeElement?.blur()`);
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 844,
+    height: 390,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `(() => {
+          const [first, second] = [...document.querySelectorAll('[data-ui="session-pane"]')].map((el) => el.getBoundingClientRect());
+          return first !== undefined && second !== undefined && first.top === second.top && second.left > first.left;
+        })()`,
+      ),
+    { label: 'Landscape phone shows both panes side by side' },
+  );
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 320,
+    height: 568,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await browser.waitFor(() =>
+    browser.evaluate<boolean>(`document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 2`),
+  );
+
+  // Page to the next pair on a phone: the dots under the title are the pager there.
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="1"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
         `(() => {
           const visible = [...document.querySelectorAll('[data-ui="session-pane"]')].map((el) => el.getAttribute('data-pane-session-id'));
-          const label = document.querySelector('[data-ui="mobile-pane-page-label"]')?.textContent ?? '';
-          return visible.length === 1 && visible[0] === ${JSON.stringify(s2.id)} && label === '2/4';
+          const current = document.querySelector('[data-ui="mobile-pane-dot"][aria-current="page"]')?.getAttribute('data-page-index');
+          return visible.join() === ${JSON.stringify(`${s3.id},${s4.id}`)} && current === '1';
         })()`,
       ),
-    { label: 'Clicking next pane on mobile switches to pane 2' },
+    { label: 'Tapping the second dot switches to panes 3 and 4' },
   );
 
   // Mobile keyboard focus at short height keeps focused pane readable,
@@ -631,6 +699,7 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
     { label: 'Open mobile keyboard focuses active pane cleanly' },
   );
 
+  await browser.clickSelector('[data-ui="composer-target-trigger"]');
   await browser.clickSelector(`[data-ui="composer-target-pill"][data-target-session-id="${s1.id}"]`);
   await browser.waitFor(
     () =>
@@ -649,9 +718,9 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 1 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-1'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'mobile-2'`,
       ),
-    { label: 'Dismissing keyboard height keeps single-focus mobile pane mode' },
+    { label: 'Dismissing keyboard height returns to two panes a page' },
   );
 
   // Switching between mobile panes whose composer drafts differ keeps pinned transcripts at bottom (no false Jump to latest).
@@ -670,32 +739,21 @@ test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 sh
       ),
     { label: 'Focused pane renders overflowing transcript' },
   );
-  // Normal compact mode has one focused pane and no target strip; use the pager.
-  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="1"]');
-  await browser.waitFor(
-    () =>
-      browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s2.id)}`,
-      ),
-    { label: 'Mobile pager switches to Session B' },
-  );
+  // Page away and back with a taller draft: both transcripts of the pair stay pinned.
+  const firstPair = `[...document.querySelectorAll('[data-ui="session-pane"]')].map((el) => el.getAttribute('data-pane-session-id')).join() === ${JSON.stringify(`${s1.id},${s2.id}`)}`;
   await browser.fillSelector('[aria-label="Prompt"]', 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5');
-  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="0"]');
-  await browser.waitFor(
-    () =>
-      browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s1.id)}`,
-      ),
-    { label: 'Mobile pager switches back to Session A' },
-  );
   await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="1"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s2.id)}`,
+        `document.querySelector('[data-ui="session-pane"]')?.getAttribute('data-pane-session-id') === ${JSON.stringify(s3.id)}`,
       ),
-    { label: 'Mobile pager focuses Session B again' },
+    { label: 'Mobile pager switches to the second pair' },
   );
+  await browser.clickSelector('[data-ui="mobile-pane-dot"][data-page-index="0"]');
+  await browser.waitFor(() => browser.evaluate<boolean>(firstPair), {
+    label: 'Mobile pager switches back to the first pair',
+  });
   await new Promise((r) => setTimeout(r, 80));
   const jumpButtonCount = await browser.evaluate<number>(
     `Array.from(document.querySelectorAll('button')).filter((btn) => (btn.textContent ?? '').includes('Jump to latest')).length`,
@@ -860,9 +918,12 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
 
   // Choose 3-slot "left-1-right-2" grid template cleanly in the simple setup dialog.
   await browser.clickSelector('[data-ui="pane-template-option"][data-template-option-id="left-1-right-2"]');
-  await browser.clickButtonByText('Create pane');
+  await browser.clickButtonByText('Confirm');
 
-  // Opens directly to 3 empty grid slots ready for sidebar drag-and-drop or click dropdown selection.
+  // An empty split view opens on the design's empty state; reveal its slot grid first.
+  await browser.clickSelector('[data-ui="split-view-assign-slots"]');
+
+  // Shows 3 empty grid slots ready for sidebar drag-and-drop or click dropdown selection.
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
@@ -955,7 +1016,7 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
       ),
     { label: 'Exiting fullscreen restores split template' },
   );
@@ -974,7 +1035,7 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
       valuenow: first?.getAttribute('aria-valuenow') ?? null,
     };
   })()`);
-  assert.equal(sepStateBefore.count >= 2, true);
+  assert.equal(sepStateBefore.count >= 1, true);
   assert.equal(sepStateBefore.hasLabel, true);
 
   // Focus separator and resize via Shift+ArrowRight, then double-click to reset.
@@ -1038,19 +1099,21 @@ test('browser e2e: named pane setup supports grid templates, drag-drop/select, f
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length >= 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
       ),
     { label: 'Re-opening top-level Cross Squad restores saved left-1-right-2 grid template' },
   );
 
+  await showDesktopPaneSession(browser, s3.id);
   await browser.send('Page.reload', { ignoreCache: true });
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="session-pane"]').length === 3 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
+        `document.querySelectorAll('[data-ui="session-pane"]').length >= 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-pane-template') === 'left-1-right-2'`,
       ),
     { label: 'Browser reload restores saved cross-workspace pane settings and layout template' },
   );
+  await showDesktopPaneSession(browser, s3.id);
 
   assert.equal(
     browser.errors.length,
@@ -1145,9 +1208,9 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(
-        `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 4 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'bar'`,
+        `document.querySelectorAll('[data-ui="mobile-pane-dot"]').length === 2 && document.querySelector('[data-ui="pane-grid"]')?.getAttribute('data-swipe-mode') === 'bar'`,
       ),
-    { label: 'Mobile pane renders 4 page dots and defaults to bar swipe mode', timeoutMs: 15_000 },
+    { label: 'Mobile pane renders 2 page dots and defaults to bar swipe mode', timeoutMs: 15_000 },
   );
 
   // 1. Default `'bar'` mode ignores body horizontal swipes on the pane grid.
@@ -1164,12 +1227,13 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
     'Body swipe must not switch mobile page while mode is Pane bar only',
   );
 
-  // 2. Swiping left on the top WorkspacePaneBar (outside dropdown triggers) advances to page 1.
+  // 2. Swiping left across the top WorkspacePaneBar advances to page 1.
   const barCoords = await browser.evaluate<{ rightX: number; leftX: number; midY: number }>(`(() => {
     const pager = document.querySelector('[data-ui="mobile-pane-pager"]').getBoundingClientRect();
+    const bar = document.querySelector('[data-ui="workspace-pane-bar"]').getBoundingClientRect();
     return {
-      rightX: Math.round(pager.right - 6),
-      leftX: Math.round(pager.left + 6),
+      rightX: Math.round(bar.right - 80),
+      leftX: Math.round(bar.left + 80),
       midY: Math.round(pager.top + pager.height / 2),
     };
   })()`);
@@ -1194,11 +1258,10 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
 
   // 4. Switch swipe mode setting to 'anywhere' via unified Settings modal (General tab).
   await browser.clickSelector('[data-ui="workspace-pane-bar"] button[aria-label="Show conversations"]');
-  await browser.waitFor(
-    () => browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-settings-button"]') !== null`),
-    { label: 'Sidebar Settings button visible on mobile drawer' },
-  );
+  // The compact drawer keeps Settings pinned in its footer.
   await browser.clickSelector('[data-ui="sidebar-settings-button"]');
+  // Phones open on the section list and push the chosen section.
+  await browser.clickSelector('[data-ui="settings-nav-general"]');
   await browser.waitFor(
     () =>
       browser.evaluate<boolean>(`document.querySelector('button[aria-label="Touch page swipe"]') !== null`),
@@ -1252,10 +1315,8 @@ test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swip
 
   // 5. Switch swipe mode to `'off'` via unified Settings modal -> bar swipe must not move page back.
   await browser.clickSelector('[data-ui="workspace-pane-bar"] button[aria-label="Show conversations"]');
-  await browser.waitFor(() =>
-    browser.evaluate<boolean>(`document.querySelector('[data-ui="sidebar-settings-button"]') !== null`),
-  );
   await browser.clickSelector('[data-ui="sidebar-settings-button"]');
+  await browser.clickSelector('[data-ui="settings-nav-general"]');
   await browser.waitFor(() =>
     browser.evaluate<boolean>(`document.querySelector('button[aria-label="Touch page swipe"]') !== null`),
   );

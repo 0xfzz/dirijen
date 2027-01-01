@@ -13,7 +13,11 @@ import { act, createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildSessionRowMenuModel } from '../src/client/sidebar/session-row-menu-model.ts';
-import { buildSessionRowViewModel, sessionDragPayload } from '../src/client/sidebar/session-row-model.ts';
+import {
+  buildSessionRowViewModel,
+  delegationRowLabels,
+  sessionDragPayload,
+} from '../src/client/sidebar/session-row-model.ts';
 import { SidebarActionsProvider } from '../src/client/sidebar/sidebar-context.tsx';
 import {
   SidebarRowFocusProvider,
@@ -179,6 +183,7 @@ test('session row view-model derives title, time, subtitle, menu capabilities, a
     sessionId: 's1',
     sourceWorkspaceId: 'w1',
     adapterId: 'demo',
+    cwd: session.cwd,
     title: 'Fix login',
   });
 });
@@ -221,7 +226,6 @@ test('WorkspaceGroupSection consumes its workspace tone tokens', () => {
   assert.match(html, /--workspace-tone-bg:\s*var\(--ws-2-bg\)/);
   assert.match(html, /--workspace-tone-border:\s*var\(--ws-2-border\)/);
   assert.match(html, /--workspace-tone-active:\s*var\(--ws-2-active\)/);
-  assert.match(html, /bg-\(--workspace-tone-accent\)/);
 });
 
 function RegisteredRowButton({ id, label }: { readonly id: string; readonly label: string }) {
@@ -338,4 +342,56 @@ test('sidebar view avoids direct document scraping and hoists the always-true me
   // Compact and desktop branches both delegate to the shared item components.
   assert.equal(menu.match(/<MoveToWorkspaceItems/g)?.length, 2);
   assert.equal(menu.match(/<AddToPaneItems/g)?.length, 2);
+});
+
+test('spawned chats hang from their parent by elbows, and the rail stops at the last one', () => {
+  const workspace = makeWorkspace('w1', 'Main');
+  const sessions = [
+    makeSession('parent', 'w1', { updatedAt: 3 }),
+    makeSession('first', 'w1', { parentSessionId: 'parent', updatedAt: 2 }),
+    makeSession('last', 'w1', { parentSessionId: 'parent', updatedAt: 1 }),
+  ];
+  const group = groupSessionsByWorkspace(sessions, [workspace], '', true)[0];
+  assert.ok(group !== undefined);
+  const html = renderToStaticMarkup(
+    h(
+      ClientRuntimeProvider,
+      { runtime: createClientRuntime() },
+      h(
+        SidebarActionsProvider,
+        {
+          value: {
+            onSelect: () => {},
+            onRefresh: () => {},
+            workspaces: [workspace],
+            panes: [],
+            draggingSession: null,
+            onSessionDragStart: () => {},
+            onSessionDragEnd: () => {},
+          },
+        },
+        h(WorkspaceGroupSection, {
+          group,
+          view: 'active',
+          selectedId: null,
+          attentionBySession: new Map(),
+          forceExpanded: true,
+        }),
+      ),
+    ),
+  );
+  assert.equal(html.match(/data-ui="session-tree-elbow"/g)?.length, 2);
+  assert.equal(html.match(/data-ui="session-tree-rail"/g)?.length, 1);
+  for (const line of html.match(/<span[^>]*data-ui="session-tree-[a-z]+"[^>]*>/g) ?? []) {
+    assert.match(line, /aria-hidden="true"/);
+  }
+});
+
+test('a row names its pending delegations in words', () => {
+  assert.deepEqual(delegationRowLabels(1, null), { sent: '1 delegated', from: null });
+  assert.deepEqual(delegationRowLabels(0, 'Optimization plan'), {
+    sent: null,
+    from: 'from Optimization plan',
+  });
+  assert.deepEqual(delegationRowLabels(0, null), { sent: null, from: null });
 });

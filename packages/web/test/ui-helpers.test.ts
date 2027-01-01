@@ -13,6 +13,7 @@ import {
   validateRequiredText,
   validateSchemaValue,
 } from '../src/client/lib/form-validation.ts';
+import { modelLabel } from '../src/client/lib/live-values.ts';
 import {
   cachedSessionTitle,
   forgetSessionTitle,
@@ -22,11 +23,7 @@ import {
 } from '../src/client/sidebar/session-title.ts';
 import { groupSessionsByWorkspace } from '../src/client/sidebar/workspace-grouping.ts';
 import { effortLevelsOf } from '../src/client/thread/controls/effort-control.tsx';
-import {
-  filterModels,
-  matchesModelQuery,
-  modelDisplayName,
-} from '../src/client/thread/controls/model-filter.ts';
+import { filterModels, matchesModelQuery } from '../src/client/thread/controls/model-filter.ts';
 import {
   effortSelectionLabel,
   onboardingEffortSupport,
@@ -145,8 +142,12 @@ test('filterModels searches both id and display name case-insensitively', () => 
     filterModels(catalogue, 'codex').map((m) => m.id),
     ['gpt-5-codex'],
   );
-  assert.equal(modelDisplayName(catalogue, 'claude-sonnet-4-6'), 'Sonnet 4.6');
-  assert.equal(modelDisplayName(catalogue, 'custom-id'), 'custom-id');
+  assert.equal(modelLabel(catalogue, 'claude-sonnet-4-6'), 'Sonnet 4.6');
+  assert.equal(modelLabel(catalogue, 'custom-id'), 'custom-id');
+  // A declared name is shown exactly as sent, slashes included.
+  assert.equal(modelLabel([{ id: 'a/b', name: 'Vendor/Model B' }], 'a/b'), 'Vendor/Model B');
+  assert.equal(modelLabel(undefined, 'vendor/model-b'), 'model-b');
+  assert.equal(modelLabel([{ id: 'a/model-c', name: 'a/model-c' }], 'a/model-c'), 'model-c');
 });
 
 test('filterModels indexes multi-word queries across id segments', () => {

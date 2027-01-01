@@ -39,6 +39,7 @@
  */
 import type { AdapterInfo, Block, Message, Model, Session } from '@dirijen/web-sdk';
 import type { KeyValueStorage } from '@dirijen/web-sdk/client';
+import { modelLabel } from '../src/client/lib/live-values.ts';
 import { toggleSessionArchive } from '../src/client/thread/controls/archive.ts';
 import {
   availability,
@@ -49,11 +50,7 @@ import {
 } from '../src/client/thread/controls/capability.ts';
 import { compactionNote } from '../src/client/thread/controls/compaction-note.ts';
 import type { ControlProps } from '../src/client/thread/controls/control-props.ts';
-import {
-  filterModels,
-  matchesModelQuery,
-  modelDisplayName,
-} from '../src/client/thread/controls/model-filter.ts';
+import { filterModels, matchesModelQuery } from '../src/client/thread/controls/model-filter.ts';
 import { readLastTarget, saveLastTarget } from '../src/client/thread/new-session/last-target.ts';
 import {
   DEFAULT_PANE_SWIPE_MODE,
@@ -66,7 +63,7 @@ import {
 } from '../src/client/thread/pane-swipe-intent.ts';
 import { formatElapsed, runningBackgroundTasks } from '../src/client/thread/running-tasks.ts';
 import { buildSplitCandidates } from '../src/client/thread/split-candidates.ts';
-import { rankThreadStarters, STARTER_PROMPTS } from '../src/client/thread/thread-starters.ts';
+import { STARTER_PROMPTS } from '../src/client/thread/thread-starters.ts';
 
 type CaseId =
   | 'running_tasks'
@@ -187,25 +184,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     );
   }
   if (id === 'starters_ranking') {
-    const clean = rankThreadStarters({ dirtyCount: 0 });
-    const one = rankThreadStarters({ dirtyCount: 1 });
-    const many = rankThreadStarters({ dirtyCount: 3 });
-    const limited = rankThreadStarters({ dirtyCount: 2 }, 2);
     return (
       STARTER_PROMPTS.length === 4 &&
-      clean.length === 4 &&
-      clean[0]?.id === 'explore' &&
-      clean[1]?.title === 'Review local changes' &&
-      one.length === 4 &&
-      one[0]?.id === 'diff' &&
-      one[0]?.title === 'Review 1 uncommitted change' &&
-      many[0]?.id === 'diff' &&
-      many[0]?.title === 'Review 3 uncommitted changes' &&
-      limited.length === 2 &&
-      limited[0]?.id === 'diff' &&
-      limited[1]?.id === 'explore' &&
-      rankThreadStarters().length === 4 &&
-      rankThreadStarters({ dirtyCount: -1 })[0]?.id === 'explore'
+      STARTER_PROMPTS.map((starter) => starter.title).join('|') ===
+        'Fix a bug|Explain this code|Write a guide|Review my changes'
     );
   }
   if (id === 'split_candidates') {
@@ -716,10 +698,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   if (id === 'model_display') {
     const models = [{ id: 'vendor/model-x', name: 'Model X' }, { id: 'other/foo' }] as unknown as Model[];
     return (
-      modelDisplayName(models, 'vendor/model-x') === 'Model X' &&
-      modelDisplayName(models, 'other/foo') === 'other/foo' &&
-      modelDisplayName(models, 'missing') === 'missing' &&
-      modelDisplayName([], 'missing') === 'missing'
+      modelLabel(models, 'vendor/model-x') === 'Model X' &&
+      modelLabel(models, 'other/foo') === 'foo' &&
+      modelLabel(models, 'missing') === 'missing' &&
+      modelLabel([], 'missing') === 'missing'
     );
   }
   if (id === 'last_target_storage') {

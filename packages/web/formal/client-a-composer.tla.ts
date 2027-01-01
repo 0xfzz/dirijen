@@ -315,7 +315,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     const warning = referenceChipVariants({ tone: 'warning', layout: 'bar' });
     return (
       base.includes('inline-flex') &&
-      base.includes('rounded-md') &&
+      base.includes('rounded-full') &&
       base.includes('hover:bg-secondary') &&
       base.includes('max-w-full') &&
       agent.includes('hover:border-ring/40') &&

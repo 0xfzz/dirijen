@@ -127,7 +127,7 @@ test('theme option table and generated prepaint script stay in parity with the c
     ['light', 'dark', 'system'],
   );
   assert.equal(themeOptionLabel('system', 'settings'), 'System');
-  assert.equal(themeOptionLabel('system', 'menu'), 'Auto');
+  assert.equal(themeOptionLabel('system', 'menu'), 'System');
   assert.equal(themeOptionLabel('light'), 'Light');
   assert.equal(themeOptionLabel('dark'), 'Dark');
 

@@ -208,7 +208,7 @@ test('plugin bootstrap styles and safe mode use the injected DOM port', async (t
 
 test('viewport helpers are SSR-safe and delegate to responsive breakpoint thresholds', (t) => {
   assert.equal(WIDE_VIEWPORT_WIDTH, 900);
-  assert.equal(SIDEBAR_WIDE_INSPECTOR_MIN_WIDTH, 1040);
+  assert.equal(SIDEBAR_WIDE_INSPECTOR_MIN_WIDTH, 1200);
 
   assert.equal(isWideViewport(), false);
   assert.equal(canShowSidebarAndWideInspector(), false);
@@ -228,12 +228,21 @@ test('viewport helpers are SSR-safe and delegate to responsive breakpoint thresh
   assert.equal(isWideViewport(), false);
   assert.equal(canShowSidebarAndWideInspector(), false);
 
-  (globalThis as { window: unknown }).window = { innerWidth: 900 };
-  assert.equal(isDesktopViewportWidth(), true);
+  (globalThis as { window: unknown }).window = { innerWidth: 1023 };
+  assert.equal(isDesktopViewportWidth(), false);
   assert.equal(isWideViewport(), true);
   assert.equal(canShowSidebarAndWideInspector(), false);
 
-  (globalThis as { window: unknown }).window = { innerWidth: 1040 };
+  (globalThis as { window: unknown }).window = { innerWidth: 900 };
+  assert.equal(isDesktopViewportWidth(), false);
+  assert.equal(isWideViewport(), true);
+  assert.equal(canShowSidebarAndWideInspector(), false);
+
+  (globalThis as { window: unknown }).window = { innerWidth: 1199 };
+  assert.equal(canShowSidebarAndWideInspector(), false);
+
+  (globalThis as { window: unknown }).window = { innerWidth: 1200 };
+  assert.equal(isDesktopViewportWidth(), true);
   assert.equal(canShowSidebarAndWideInspector(), true);
 });
 

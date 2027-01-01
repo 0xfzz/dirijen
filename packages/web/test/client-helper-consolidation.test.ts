@@ -185,8 +185,6 @@ test('client config constants remain centralized and compatibility values stable
   assert.equal(STORAGE_KEYS.filesSplit, 'dirijen-web:files-split:v1');
   assert.equal(STORAGE_KEYS.gitSplit, 'dirijen-web:git-split:v1');
   assert.equal(STORAGE_KEYS.promptDrafts, 'dirijen:session-drafts');
-  assert.equal(STORAGE_KEYS.agentAvatars, 'dirijen.agent-avatars.v1');
-  assert.equal(STORAGE_KEYS.crewPreferences, 'dirijen.crew.lifecycle.v1');
   assert.equal(STORAGE_KEYS.pinnedPanels, 'dirijen.pinnedPanels.v1');
   assert.equal(STORAGE_KEYS.lastTarget, 'dirijen:last-target');
   assert.equal(STORAGE_KEYS.paneSwipeMode, 'dirijen.paneSwipeMode.v1');

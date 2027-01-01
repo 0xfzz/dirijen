@@ -4,7 +4,7 @@
   "description": "Synthetic probe board plugin for Auto mode tests.",
   "apiVersion": "*",
   "version": "1.0.0",
-  "server": "./dist/server.mjs",
+  "server": "./server.mjs",
   "capabilities": ["agent:tools"],
   "agent": {
     "claims": ["tasks.board"],

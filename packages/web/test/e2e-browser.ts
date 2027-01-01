@@ -450,6 +450,64 @@ export class BrowserPage {
     );
   }
 
+  /** A finger tap: touch events, unlike `clickSelector`'s mouse. */
+  async tapSelector(selector: string): Promise<void> {
+    const point = await this.evaluate<{ x: number; y: number }>(
+      `(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()`,
+    );
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  /** Opens the side panel the way the layout offers it: a header button, or ⋯ on a phone. */
+  async openSidePanel(): Promise<void> {
+    const button = 'button[aria-label="Show inspector"]';
+    await this.waitFor(
+      () =>
+        this.evaluate<boolean>(
+          `document.querySelector('${button}, [data-ui="conversation-actions-trigger"]') !== null`,
+        ),
+      { label: 'A side panel control becomes available' },
+    );
+    if (await this.evaluate<boolean>(`document.querySelector('${button}') !== null`)) {
+      await this.clickSelector(button);
+      return;
+    }
+    await this.clickSelector('[data-ui="conversation-actions-trigger"]');
+    await this.clickSelector('[data-ui="conversation-side-panel"]');
+  }
+
+  async ensureInspectorOpen(): Promise<void> {
+    await this.waitFor(
+      () =>
+        this.evaluate<boolean>(
+          `document.querySelector('button[aria-label="Show inspector"], [data-ui="conversation-actions-trigger"]') !== null ||
+           document.querySelector('[aria-label="Inspector"]') !== null`,
+        ),
+      { label: 'Inspector trigger or panel becomes available' },
+    );
+    const needsOpen = await this.evaluate<boolean>(
+      `document.querySelector('[aria-label="Inspector"]') === null`,
+    );
+    if (needsOpen) await this.openSidePanel();
+    // A sheet can expose its tab DOM before its entrance transition has
+    // finished moving. Only tap its controls after the root is stable.
+    await this.waitFor(
+      () =>
+        this.evaluate<boolean>(
+          `(() => {
+             const sheet = document.querySelector('dialog[data-slot="sheet"][open]:has([aria-label="Inspector"])');
+             return sheet === null || sheet.getAnimations().every((animation) => animation.playState === 'finished');
+           })()`,
+        ),
+      { label: 'Inspector sheet entrance animation finishes' },
+    );
+  }
+
   async fillSelector(selector: string, value: string, timeoutMs = 20_000): Promise<void> {
     await this.clickSelector(selector, timeoutMs);
     await this.evaluate(`(() => {

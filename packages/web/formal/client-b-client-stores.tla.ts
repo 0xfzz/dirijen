@@ -5,8 +5,7 @@
  * `src/client/lib/participant-hover-state.ts` (seam behind
  * `participant-hover-store.ts`), `src/client/lib/typed-signal.ts` +
  * `shell-signal-state.ts` (seams behind `shell-signals.ts`),
- * `src/client/lib/adapter-meta-registry.ts` (seam behind `harness-meta.tsx`),
- * and `src/client/lib/agent-avatar-store.ts` (direct).
+ * and `src/client/lib/adapter-meta-registry.ts` (seam behind `harness-meta.tsx`).
  *
  * Blocking reason / source mapping: `harness-meta.tsx` is a React/JSX wrapper
  * importing the heavy `@dirijen/web-sdk/ui` dependency graph, which tla-ts
@@ -21,11 +20,11 @@
  * State: `lastCase` + `caseHolds` fixture check; participant hover state
  * (`hoverPresent`, `hoverId`, `hoverSource`, `selectionId`, `lastAction`,
  * `lastChanged`); pending file target (`pendingFileSession`, `pendingFilePath`,
- * `lastMatched`, `lastMatchedPath`, `lastAction`, crew handler); mention queue
+ * `lastMatched`, `lastMatchedPath`, `lastAction`); mention queue
  * (`mentionItems`, `requestItems`, `nextRequestId`, `lastDrainedIds`,
  * `lastDrainedCount`, `lastAllocatedId`).
  * Actions: `checkStoreCase`, hover set/clear/selection actions, file request /
- * consume / crew handler actions, mention append/drain request actions.
+ * consume actions, mention append/drain request actions.
  * Bounds: 2 sessions / 2 file paths / 3 mention ids / request ids 1..3,
  * queue lengths capped at 3 via guards, updatedAt 5..200 fixtures.
  * Properties: draft cache drops malformed/empty entries, trims newest-first and
@@ -33,12 +32,10 @@
  * queue preserves order and drains everything, request ids increase by one;
  * hover/selection transitions are no-ops for identical state and clear only
  * matching ids; pending file target is consumed only by the addressed session
- * (mismatch preserves it) and crew glance requires a handler; typed signals
+ * (mismatch preserves it); typed signals
  * notify only active subscribers in snapshot order and stop after unsubscribe;
  * adapter registry normalize-on-read/write, sorted ids, monotonic versions,
- * listener notification, hydrate replacement, and fallback labels/icons;
- * agent avatar storage validates maps, trims keys, persists set/reset, handles
- * invalid JSON/entries and throwing storage without throwing.
+ * listener notification, hydrate replacement, and fallback labels/icons.
  * Exclusions: React `useSyncExternalStore`, browser storage proxy, `Date.now`,
  * completion-logic session reference building, map iteration order beyond
  * insertion/sorted fixtures, component rendering.
@@ -54,23 +51,15 @@
  * @covers packages/web/src/client/lib/shell-signals.ts
  * @covers packages/web/src/client/lib/adapter-meta-registry.ts
  * @covers packages/web/src/client/lib/harness-meta.tsx
- * @covers packages/web/src/client/lib/agent-avatar-store.ts
  */
 
 import type { PromptReference } from '@dirijen/web-sdk';
-import type { KeyValueStorage } from '@dirijen/web-sdk/client';
 import {
   AdapterMetaRegistry,
   FALLBACK_HARNESS_ICON,
   metaOf,
   normalizeAdapterId,
 } from '../src/client/lib/adapter-meta-registry.ts';
-import {
-  getAgentAvatarCustomization,
-  resetAgentAvatarCustomization,
-  resolveAgentAvatarCustomization,
-  setAgentAvatarCustomization,
-} from '../src/client/lib/agent-avatar-store.ts';
 import {
   allocateMentionRequestId,
   appendMentionItem,
@@ -92,9 +81,7 @@ import {
   type CrossPanelFileTarget,
   consumePendingParticipant,
   consumePendingTarget,
-  crewGlanceAccepted,
   pendingTargetAfterRequest,
-  unregisterCrewGlanceHandler,
 } from '../src/client/lib/shell-signal-state.ts';
 import { createTypedSignal } from '../src/client/lib/typed-signal.ts';
 
@@ -108,15 +95,10 @@ type StoreCase =
   | 'typed_signal_snapshot'
   | 'typed_signal_dedupe'
   | 'shell_signal_target_helpers'
-  | 'crew_handler_register'
   | 'adapter_registry_hydrate'
   | 'adapter_registry_upsert_remove'
   | 'adapter_registry_normalize_and_fallback'
   | 'adapter_registry_listeners'
-  | 'avatar_read_validation'
-  | 'avatar_set_reset'
-  | 'avatar_resolve_keys'
-  | 'avatar_storage_errors'
   | 'hover_transition_cases'
   | 'mention_queue_cases'
   | 'shell_signal_state_cases';
@@ -134,34 +116,6 @@ const draftRef = (text: string, id: string): PromptReference =>
     token: `@${id}`,
     serialized: text,
   }) as unknown as PromptReference;
-
-const fakeStorage = (
-  initial?: string,
-): {
-  storage: KeyValueStorage;
-  read: () => string | null;
-  failSet: { value: boolean };
-  failGet: { value: boolean };
-} => {
-  const map = new Map<string, string>();
-  if (initial !== undefined) map.set('dirijen.agent-avatars.v1', initial);
-  const failSet = { value: false };
-  const failGet = { value: false };
-  const storage: KeyValueStorage = {
-    getItem: (key) => {
-      if (failGet.value) throw new Error('get failed');
-      return map.get(key) ?? null;
-    },
-    setItem: (key, value) => {
-      if (failSet.value) throw new Error('set failed');
-      map.set(key, value);
-    },
-    removeItem: (key) => {
-      map.delete(key);
-    },
-  };
-  return { storage, read: () => map.get('dirijen.agent-avatars.v1') ?? null, failSet, failGet };
-};
 
 const evaluate = (id: StoreCase): boolean => {
   if (id === 'draft_decode_filters') {
@@ -307,19 +261,6 @@ const evaluate = (id: StoreCase): boolean => {
       participant.next === null
     );
   }
-  if (id === 'crew_handler_register') {
-    const h1 = { accept: true };
-    const h2 = { accept: false };
-    const current = unregisterCrewGlanceHandler(h1, h2);
-    const cleared = unregisterCrewGlanceHandler(h1, h1);
-    return (
-      current === h1 &&
-      cleared === null &&
-      crewGlanceAccepted(true) === true &&
-      crewGlanceAccepted(false) === false &&
-      crewGlanceAccepted(undefined) === false
-    );
-  }
   if (id === 'adapter_registry_hydrate') {
     const registry = new AdapterMetaRegistry();
     let calls = 0;
@@ -400,66 +341,6 @@ const evaluate = (id: StoreCase): boolean => {
     registry.remove('missing');
     return a === 1 && b === 2 && registry.getVersion() === 2;
   }
-  if (id === 'avatar_read_validation') {
-    const good = fakeStorage(JSON.stringify({ worker: { body: 'bot', eye: 'dot', extra: 'drop' } }));
-    const invalidEntry = fakeStorage(JSON.stringify({ worker: { body: 5 } }));
-    const malformed = fakeStorage('{bad');
-    const arrayMap = fakeStorage(JSON.stringify([]));
-    const valid = getAgentAvatarCustomization(' worker ', good.storage);
-    return (
-      valid?.body === 'bot' &&
-      valid.eye === 'dot' &&
-      // Extra fields are stripped by the validator.
-      Object.keys(valid).length === 2 &&
-      getAgentAvatarCustomization('worker', invalidEntry.storage) === undefined &&
-      getAgentAvatarCustomization('worker', malformed.storage) === undefined &&
-      getAgentAvatarCustomization('worker', arrayMap.storage) === undefined &&
-      getAgentAvatarCustomization('   ', good.storage) === undefined
-    );
-  }
-  if (id === 'avatar_set_reset') {
-    const store = fakeStorage('{}');
-    setAgentAvatarCustomization('  worker ', { body: 'bot', palette: 'blue' }, store.storage);
-    const written = JSON.parse(store.read() ?? '{}') as Record<string, Record<string, string>>;
-    const fetched = getAgentAvatarCustomization('worker', store.storage);
-    resetAgentAvatarCustomization('worker', store.storage);
-    const afterReset = JSON.parse(store.read() ?? '{}') as Record<string, unknown>;
-    setAgentAvatarCustomization('   ', { body: 'ignored' }, store.storage);
-    const afterBlank = JSON.parse(store.read() ?? '{}') as Record<string, unknown>;
-    return (
-      written['worker']?.['body'] === 'bot' &&
-      written['worker']?.['palette'] === 'blue' &&
-      fetched?.body === 'bot' &&
-      afterReset['worker'] === undefined &&
-      Object.keys(afterBlank).length === 0
-    );
-  }
-  if (id === 'avatar_resolve_keys') {
-    const store = fakeStorage(
-      JSON.stringify({
-        worker: { body: 'exact' },
-        'role:tester': { body: 'role' },
-      }),
-    );
-    const exact = resolveAgentAvatarCustomization(['  ', ' worker ', 'role:tester'], store.storage);
-    const role = resolveAgentAvatarCustomization(['missing', 'role:tester'], store.storage);
-    const none = resolveAgentAvatarCustomization(['  ', 'missing'], store.storage);
-    return exact?.body === 'exact' && role?.body === 'role' && none === undefined;
-  }
-  if (id === 'avatar_storage_errors') {
-    const store = fakeStorage(JSON.stringify({ worker: { body: 'bot' } }));
-    store.failSet.value = true;
-    let threw = false;
-    try {
-      setAgentAvatarCustomization('worker', { body: 'next' }, store.storage);
-    } catch {
-      threw = true;
-    }
-    const unchanged = getAgentAvatarCustomization('worker', store.storage);
-    store.failGet.value = true;
-    const readFailed = getAgentAvatarCustomization('worker', store.storage);
-    return !threw && unchanged?.body === 'bot' && readFailed === undefined;
-  }
   if (id === 'hover_transition_cases') {
     const same = hoverAfterSet({ id: 's1', source: 'sidebar' }, 's1', 'sidebar');
     const changed = hoverAfterSet({ id: 's1', source: 'sidebar' }, 's1', 'stage');
@@ -513,18 +394,13 @@ const evaluate = (id: StoreCase): boolean => {
     const mismatch = consumePendingTarget(pending, 's2');
     const matched = consumePendingTarget(mismatch.next, 's1');
     const participant = consumePendingParticipant('p1');
-    const handler = { accept: true };
     return (
       mismatch.matched === null &&
       mismatch.next === target &&
       matched.matched === target &&
       matched.next === null &&
       participant.matched === 'p1' &&
-      participant.next === null &&
-      unregisterCrewGlanceHandler(handler, handler) === null &&
-      unregisterCrewGlanceHandler(handler, { accept: false }) === handler &&
-      crewGlanceAccepted(true) === true &&
-      crewGlanceAccepted(undefined) === false
+      participant.next === null
     );
   }
   return false;

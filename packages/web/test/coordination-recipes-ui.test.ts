@@ -317,6 +317,14 @@ test('CoordinationRecipesPane filters tiers, clones, edits, validates placeholde
       });
 
       assert.equal(host.querySelectorAll('[data-ui="recipe-row"]').length, 4);
+      // Tier filter and search are tucked behind the Filter toggle.
+      const filterToggle = host.querySelector('[data-ui="recipe-filters-toggle"]') as unknown as {
+        click(): void;
+      };
+      assert.ok(filterToggle);
+      await act(async () => {
+        filterToggle.click();
+      });
       const tierButtons = Array.from(host.querySelectorAll('button[role="radio"]')) as unknown as Array<{
         textContent: string | null;
         click(): void;

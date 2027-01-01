@@ -69,9 +69,12 @@ test('kind registry gives every kind its own glyph and label, with a safe unknow
   assert.ok(!/accentClass: 'text-(warning|info)'/.test(shell), 'kind glyphs stay on the neutral ladder');
   assert.ok(shell.includes("dangerousPermission ? 'text-destructive' : 'text-muted-foreground'"));
   assert.ok(shell.includes('weight="duotone"'), 'kind glyphs render duotone (attention cards only)');
-  assert.ok(shell.includes('overflow-hidden rounded-xl border bg-card'));
+  assert.ok(shell.includes('overflow-hidden rounded-ui-xl border bg-card'));
   assert.ok(!shell.includes('shadow-elev-1'), 'inline attention cards do not float');
-  assert.ok(shell.includes('border-destructive-border'));
+  assert.ok(
+    shell.includes("'destructive-subtle'"),
+    'a danger state is tagged in destructive ink, the card border stays neutral',
+  );
   assert.ok(shell.includes('data-attention-id={request.id}'));
   assert.ok(!shell.includes('Resumes in place'), 'repetitive lifecycle boilerplate is retired');
 });
@@ -107,7 +110,8 @@ test('permission card: a dangerous Deny is the safe path, not a red destructive 
       busy: false,
     }),
   );
-  assert.ok(dangerHtml.includes('border-destructive-border'), 'a dangerous affirmative tones the border');
+  assert.ok(dangerHtml.includes('Dangerous'), 'a dangerous affirmative is tagged as dangerous');
+  assert.ok(dangerHtml.includes('text-destructive'), 'the danger tag and glyph carry the destructive ink');
   const titleClass = /<h3[^>]*class="([^"]*)"/.exec(dangerHtml)?.[1] ?? '';
   assert.ok(!titleClass.includes('text-destructive'), 'the title stays foreground; only state colour shouts');
 });
@@ -210,7 +214,7 @@ test('auth card leads with the provider host and a real button, never the brand 
   assert.ok(html.includes('rel="noopener noreferrer nofollow"'));
 });
 
-test('question card keeps step numbers without headers and a 40px mobile submit', () => {
+test('question card keeps step numbers without headers and a 44px mobile submit', () => {
   const html = renderToStaticMarkup(
     h(QuestionCard, {
       request: request({
@@ -229,7 +233,7 @@ test('question card keeps step numbers without headers and a 40px mobile submit'
   assert.ok(html.includes('1.'), 'first step number shows without a header');
   assert.ok(html.includes('2.'), 'second step number shows without a header');
   assert.ok(html.includes('Send answer'));
-  assert.ok(html.includes('touch-or-compact:min-h-10'), 'submit meets the mobile touch target');
+  assert.ok(html.includes('touch-or-compact:h-11'), 'submit meets the mobile touch target');
   assert.ok(html.includes('items-center'), 'a detail-less choice row centres its control on the text line');
   assert.ok(!html.includes('mt-0.5'), 'no margin half-shifts the control inside its fixed-size wrapper');
 
@@ -360,7 +364,7 @@ test('structured form card renders boolean Switch rows and one unified footer', 
   assert.ok(html.includes('Include diffs'));
   assert.ok(html.includes('role="switch"'), 'boolean fields use a Switch, not a bare Checkbox');
   assert.ok(html.includes('Submit form'));
-  assert.ok(html.includes('touch-or-compact:min-h-10'));
+  assert.ok(html.includes('touch-or-compact:h-11'));
 
   const multiHtml = renderToStaticMarkup(
     h(FormCard, {
@@ -510,7 +514,7 @@ test('gallery generic card previews an unknown kind and both feedback states', (
   assert.ok(sections.includes("describeAcceptance('stale_generation')"));
 });
 
-test('segmentBlocks collapses settled attention receipts into activity_group while keeping unsettled requests standalone', () => {
+test('segmentBlocks keeps settled attention receipts and unsettled requests as standalone rows', () => {
   const settled = (id: string) => ({
     type: 'attention' as const,
     requestId: id,
@@ -528,17 +532,16 @@ test('segmentBlocks collapses settled attention receipts into activity_group whi
     at: 1_700_000_000_000,
   };
 
+  // Settled receipts render as their own transcript rows, outside any activity group.
   const segments = segmentBlocks([settled('1'), settled('2'), settled('3'), live]);
-  assert.equal(segments.length, 2);
-  assert.equal(segments[0]?.kind, 'activity_group');
-  if (segments[0]?.kind === 'activity_group') {
-    assert.equal(segments[0].blocks.length, 3);
-  }
-  assert.equal(segments[1]?.kind, 'single');
-  if (segments[1]?.kind === 'single') {
-    assert.equal(segments[1].block.type, 'attention');
-    if (segments[1].block.type === 'attention') {
-      assert.equal(segments[1].block.requestId, 'att_live');
+  assert.equal(segments.length, 4);
+  assert.ok(segments.every((segment) => segment.kind === 'single'));
+  const last = segments[3];
+  assert.equal(last?.kind, 'single');
+  if (last?.kind === 'single') {
+    assert.equal(last.block.type, 'attention');
+    if (last.block.type === 'attention') {
+      assert.equal(last.block.requestId, 'att_live');
     }
   }
 });
@@ -565,4 +568,13 @@ test('summarizeActivityGroup includes tool kind breakdown and natural thought/ap
   assert.equal(summary.toolCount, 4);
   assert.equal(summary.thinkingCount, 2);
   assert.equal(summary.approvalCount, 1);
+});
+
+test('segmentBlocks drops token telemetry but keeps the calls it separated apart', () => {
+  const call = (id: string) => ({ type: 'tool_call', id, name: 'execute', status: 'ok' }) as const;
+  const usage = { type: 'usage', inputTokens: 1 } as const;
+  assert.deepEqual(
+    segmentBlocks([call('a'), usage, call('b'), usage]).map((segment) => segment.kind),
+    ['single', 'single'],
+  );
 });

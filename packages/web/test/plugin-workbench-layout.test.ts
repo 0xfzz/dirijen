@@ -211,6 +211,7 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
         emptyStateWidth: number | null;
         deviceListWidth: number | null;
         duplicateHeader: number;
+        stoppedStateCard: boolean;
       }>(`(() => {
         const root = document.querySelector('aside[aria-label="Inspector"] [data-slot="${slot}"]');
         const aside = document.querySelector('aside[aria-label="Inspector"]');
@@ -219,7 +220,8 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
         const addr = root.querySelector('input[aria-label="Address"]');
         const sel = root.querySelector('[data-slot="select"]');
         const toolbar = root.querySelector('[data-slot="workbench-toolbar"]');
-        const empty = root.querySelector('[data-slot="empty-state"]');
+        // The stopped panels show FigCraft state cards (browser) or the phone placeholder (android), not a toolbar row.
+        const empty = root.querySelector('[data-slot="empty-state"], [data-slot="android-phone"]');
         const list = root.querySelector('[data-slot="list-frame"]');
         return {
           rootBottom: rr.bottom,
@@ -235,6 +237,8 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
           emptyStateWidth: empty ? Math.round(empty.getBoundingClientRect().width) : null,
           deviceListWidth: list ? Math.round(list.getBoundingClientRect().width) : null,
           duplicateHeader: root.querySelectorAll('h1').length,
+          stoppedStateCard:
+            root.querySelector('[data-slot="browser-panel-state"], [data-slot="android-panel-state"]') !== null,
         };
       })()`);
       assert.ok(
@@ -251,22 +255,24 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
       );
       assert.equal(panel.duplicateHeader, 0, `${slot} panel should not add a second page header`);
       assert.ok(
-        panel.toolbarHeight > 0 && panel.toolbarHeight <= 96,
-        `${slot} narrow stopped panel toolbar should stay within two rows (got ${panel.toolbarHeight}px)`,
+        panel.toolbarHeight <= 96,
+        `${slot} narrow stopped panel toolbar should stay within two rows when shown (got ${panel.toolbarHeight}px)`,
       );
       assert.ok(
         panel.emptyStateWidth !== null && panel.emptyStateWidth > 0,
-        `${slot} stopped panel should render a centered empty state`,
+        `${slot} stopped panel should render a centered empty state or phone placeholder`,
       );
       if (slot === 'virtual-browser') {
+        // A stopped browser panel shows the FigCraft state card with quick picks; the address field is live-only.
         assert.ok(
-          panel.inputWidth !== null && panel.inputWidth >= 192,
-          `browser panel address input should stay usable (got ${String(panel.inputWidth)}px)`,
+          panel.inputWidth === null ? panel.stoppedStateCard : panel.inputWidth >= 192,
+          `browser panel address input should stay usable when shown (got ${String(panel.inputWidth)}px)`,
         );
       } else {
+        // With no device the android panel shows its state card instead of the device picker.
         assert.ok(
-          panel.selectWidth !== null && panel.selectWidth >= 192,
-          `android panel device selector should stay usable (got ${String(panel.selectWidth)}px)`,
+          panel.selectWidth === null ? panel.stoppedStateCard : panel.selectWidth >= 192,
+          `android panel device selector should stay usable when shown (got ${String(panel.selectWidth)}px)`,
         );
       }
     }
@@ -315,8 +321,8 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
         };
       })()`);
       assert.ok(
-        panel.toolbarHeight > 0 && panel.toolbarHeight <= 56,
-        `${slot} wide panel toolbar should stay one row at ${panel.panelWidth}px (got ${panel.toolbarHeight}px)`,
+        panel.toolbarHeight <= 56,
+        `${slot} wide panel toolbar should stay one row at ${panel.panelWidth}px when shown (got ${panel.toolbarHeight}px)`,
       );
       if (slot === 'virtual-android' && panel.deviceListWidth !== null) {
         assert.ok(

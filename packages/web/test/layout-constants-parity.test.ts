@@ -54,8 +54,14 @@ test('shell split bounds have one source and the template imports every bound', 
   });
 
   const template = await readFile(new URL('templates/workspace-shell-template.tsx', CLIENT), 'utf8');
-  for (const bound of ['SESSIONS_MIN', 'SESSIONS_MAX', 'DETAIL_MIN', 'DETAIL_MAX', 'MAIN_MIN']) {
+  for (const bound of ['SESSIONS_MAX', 'DETAIL_MAX', 'SHELL_MIN_SIZES_PX']) {
     assert.ok(template.includes(bound), `workspace shell template must use ${bound}`);
+  }
+  for (const panel of ['sessions', 'detail', 'main']) {
+    assert.ok(
+      template.includes(`minSize={SHELL_MIN_SIZES_PX.${panel}}`),
+      `workspace shell must enforce the ${panel} hard pixel minimum`,
+    );
   }
   assert.doesNotMatch(template, /minSize=\{220\}/);
   assert.doesNotMatch(template, /minSize="22"/);
@@ -69,7 +75,7 @@ test('inspector split views share one 640px breakpoint', async () => {
   assert.equal(INSPECTOR_SPLIT_MIN_WIDTH, SDK_INSPECTOR_SPLIT_MIN_WIDTH);
 
   const runView = await readFile(new URL('coordination/run-view.tsx', CLIENT), 'utf8');
-  assert.ok(runView.includes('useContainerSplit(INSPECTOR_SPLIT_MIN_WIDTH)'));
+  assert.ok(runView.includes('useContainerSplit(COORDINATION_TABLE_MIN_WIDTH)'));
   assert.doesNotMatch(runView, /INSPECTOR_SPLIT_MIN_WIDTH\s*=\s*520/);
 });
 

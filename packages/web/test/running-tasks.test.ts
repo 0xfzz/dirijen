@@ -150,7 +150,7 @@ test('the strip renders the stale treatment and withholds it while a turn is run
 
 test('the task expansion explains itself: command, ids, age, and the no-output case', () => {
   const source = readFileSync(new URL('../src/client/transcript/task-block.tsx', import.meta.url), 'utf8');
-  assert.match(source, /Command/, 'the command/title gets its own labelled section');
+  assert.match(source, /\$ <\/span>/, 'the command is shown as a shell prompt line in the output box');
   assert.match(source, /Task ID/, 'the task id is shown explicitly');
   assert.match(source, /running for/, 'a running task shows its live age');
   assert.match(source, /No output reported yet/, 'silence is stated, not left as a blank expansion');

@@ -441,7 +441,7 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
@@ -667,7 +667,7 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
@@ -802,7 +802,7 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
@@ -920,7 +920,7 @@ test('browser e2e: file preview and git diff viewers scroll inside the panel ins
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
@@ -1041,7 +1041,7 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');
@@ -1113,20 +1113,15 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
     });
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="git-panel"]') !== null || document.querySelector('button[aria-label="Show inspector"]') !== null`,
+        `document.querySelector('[data-ui="git-panel"], [data-ui="conversation-actions-trigger"], button[aria-label="Show inspector"]') !== null`,
       ),
     );
     if (
       await browser.evaluate<boolean>(
-        `document.querySelector('[data-ui="inspector-switcher"]') === null && document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]') === null`,
+        `document.querySelector('dialog[open][data-slot="sheet"]') === null && document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]') === null`,
       )
     ) {
-      await browser.clickSelector('button[aria-label="Show inspector"]');
-    }
-    if (
-      await browser.evaluate<boolean>(`document.querySelector('[data-ui="inspector-switcher"]') !== null`)
-    ) {
-      await browser.clickSelector('[data-ui="inspector-switcher"]');
+      await browser.openSidePanel();
     }
     await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
     await browser.waitFor(() =>
@@ -1183,7 +1178,7 @@ test('browser e2e: markdown highlights and source selections share the same ment
 
   try {
     await browser.goto(booted.server.url);
-    await browser.clickSelector('button[aria-label="New conversation"]');
+    await browser.clickSelector('button[aria-label="New chat"]');
     await browser.clickSelector('#new-session-folder-trigger');
     await browser.fillSelector('#new-session-cwd', repoDir);
     await browser.pressKey('Escape');

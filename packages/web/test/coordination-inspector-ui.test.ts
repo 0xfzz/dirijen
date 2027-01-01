@@ -22,7 +22,6 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActivityView } from '../src/client/coordination/activity-view.tsx';
 import { InboxView } from '../src/client/coordination/inbox-view.tsx';
-import { derivePhaseLabel, deriveRunLabel } from '../src/client/coordination/lifecycle/model-core.ts';
 import { CoordMessageCard } from '../src/client/coordination/message-card.tsx';
 import { ParticipantDetail } from '../src/client/coordination/participant-detail.tsx';
 import { ParticipantTree } from '../src/client/coordination/participant-tree.tsx';
@@ -45,6 +44,7 @@ import type { CoordinationRunHook } from '../src/client/coordination/use-coordin
 import {
   CoordinationWakeupNotice,
   parseCoordinationWakeup,
+  wakeupHeadline,
 } from '../src/client/coordination/wakeup-notice.tsx';
 import { WorkspaceSection } from '../src/client/coordination/workspace-section.tsx';
 import { AppProvider } from '../src/client/hooks/app-context.tsx';
@@ -282,9 +282,11 @@ test('roster tree, message card, inbox, activity, and workspace section render h
   );
   assert.match(treeHtml, /role="tree"/);
   assert.match(treeHtml, /role="treeitem"/);
-  assert.match(treeHtml, /aria-level="2"/);
+  // The viewer's own root is not a roster row; its children sit at the top level.
+  assert.doesNotMatch(treeHtml, /aria-level="2"/);
+  assert.match(treeHtml, /aria-level="1"/);
   assert.match(treeHtml, /Queued #1/);
-  assert.match(treeHtml, /1 ask/);
+  assert.match(treeHtml, /Needs your answer/);
   assert.match(treeHtml, /standard/);
   assert.match(treeHtml, /Isolated worktree/);
 
@@ -309,9 +311,8 @@ test('roster tree, message card, inbox, activity, and workspace section render h
       onReply: async () => {},
     }),
   );
-  assert.match(inboxHtml, /Waiting for you/);
-  assert.match(inboxHtml, /1 pending/);
-  assert.match(inboxHtml, /Replies unblock agents live/);
+  assert.match(inboxHtml, /Agent asks/);
+  assert.match(inboxHtml, /Reply to agent/);
   assert.match(inboxHtml, /Which database should I target\?/);
 
   const activityHtml = renderWithProviders(
@@ -464,8 +465,8 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
       const text = host.textContent ?? '';
       assert.ok(host.querySelector('[data-ui="recipe-run-view-slot"]'));
       assert.match(host.innerHTML, /data-ui="custom-recipe-run-view"/);
-      assert.ok(host.querySelector('[aria-label="Run (2)"]'), 'Run tab exposes participant count');
-      assert.ok(host.querySelector('[aria-label="Inbox (1)"]'), 'Inbox tab exposes pending count');
+      assert.match(text, /Run 1/, 'Run tab exposes roster count without the viewer');
+      assert.match(text, /Inbox 1/, 'Inbox tab exposes pending count');
       assert.match(text, /Run/);
       assert.match(text, /Inbox/);
       assert.match(text, /State/);
@@ -473,9 +474,8 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
       assert.ok(host.querySelector('[data-ui="agents-add-menu"]'));
       assert.equal(
         host.querySelector('[data-ui="agents-add-menu"]')?.getAttribute('aria-label'),
-        'Mention agent or session',
+        'Agents panel actions',
       );
-      assert.match(text, /AGENTS · 2/);
       assert.match(host.innerHTML, /data-ui="coordination-participant-tree"/);
 
       const findTab = (prefix: string) =>
@@ -496,7 +496,14 @@ test('Agents panel shows run summary, tabs, inbox pending card, and mention laun
       await act(async () => {
         activityTab.click();
       });
+      // Session facts lead the tab; the run timeline is open by default below them and can be collapsed.
+      const timelineToggle = findTab('Timeline');
+      assert.ok(timelineToggle);
       assert.match(host.textContent ?? '', /Agent spawned/);
+      await act(async () => {
+        timelineToggle.click();
+      });
+      assert.doesNotMatch(host.textContent ?? '', /Agent spawned/);
     } finally {
       disposeRunView();
       act(() => rootReact.unmount());
@@ -533,6 +540,18 @@ test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup>
   assert.equal(parsedLegacy.events[0]?.text, 'worker-2 (worker) completed: Hello! How can I help you today?');
 
   assert.equal(parseCoordinationWakeup('worker say hello'), null);
+  assert.deepEqual(wakeupHeadline(parsedLegacy.events[0]?.text ?? ''), {
+    who: 'worker-2',
+    verb: 'finished',
+    tone: 'done',
+    detail: 'Hello! How can I help you today?',
+  });
+  assert.deepEqual(wakeupHeadline('note: nothing to split'), {
+    who: null,
+    verb: '',
+    tone: 'update',
+    detail: 'note: nothing to split',
+  });
 
   const html = renderWithProviders(
     React.createElement(CoordinationWakeupNotice, {
@@ -542,12 +561,13 @@ test('coordination wakeup parser and notice handle <dirijen_coordination_wakeup>
     }),
   );
   assert.match(html, /data-ui="coordination-wakeup-notice"/);
-  assert.match(html, /Coordination ask/);
+  assert.match(html, />worker-2</);
+  assert.match(html, />asks</);
   assert.match(html, /Which port\?/);
 });
 
-test('user MessageRow renders coordination target chips inside the message bubble', () => {
-  const html = renderWithProviders(
+function renderTargetedPrompt(text: string): string {
+  return renderWithProviders(
     React.createElement(
       TooltipProvider,
       null,
@@ -558,7 +578,7 @@ test('user MessageRow renders coordination target chips inside the message bubbl
           seq: 1,
           role: 'user',
           at: Date.now(),
-          blocks: [{ type: 'text', text: 'worker say hello' }],
+          blocks: [{ type: 'text', text }],
           coordinationTargets: [
             {
               referenceId: 'ref-worker',
@@ -573,10 +593,23 @@ test('user MessageRow renders coordination target chips inside the message bubbl
       }),
     ),
   );
-  const bubbleStart = html.indexOf('bg-secondary');
+}
+
+test('user MessageRow draws a delegation target once, inline where the prompt names it', () => {
+  for (const text of ['worker say hello', '@spawn:worker say hello']) {
+    const html = renderTargetedPrompt(text);
+    assert.equal(html.split('data-ui="message-coordination-target"').length - 1, 1, text);
+    assert.match(html, /data-layout="inline"/);
+    assert.doesNotMatch(html, /data-ui="message-context-strip"|@spawn:|data-agent-mention/);
+  }
+});
+
+test('user MessageRow keeps an unnamed delegation target in the bubble context strip', () => {
+  const html = renderTargetedPrompt('please say hello');
+  const bubbleStart = html.indexOf('bg-bubble-user');
   const stripStart = html.indexOf('data-ui="message-context-strip"');
   const targetStart = html.indexOf('data-ui="message-coordination-target"');
-  const bodyStart = html.indexOf('worker say hello');
+  const bodyStart = html.indexOf('please say hello');
   assert.ok(bubbleStart >= 0);
   assert.ok(stripStart > bubbleStart, 'context strip should render inside the user bubble');
   assert.ok(targetStart > stripStart, 'coordination target chip should render inside context strip');
@@ -818,10 +851,9 @@ test('RunView renders compact run metadata and keeps loaded roster on refresh er
       onOpenInbox: () => {},
     }),
   );
-  assert.match(html, /data-ui="coordination-run-summary"/);
-  assert.match(html, /Ship auth refactor/);
-  assert.match(html, /Turns 4\/20/);
-  assert.match(html, /Due/);
+  // The Run tab opens straight on the roster; the run title and turn totals live in the chat header.
+  assert.doesNotMatch(html, /data-ui="coordination-run-summary"/);
+  assert.match(html, /data-ui="coordination-participant-tree"/);
   assert.doesNotMatch(html, /Run: p_root/);
   assert.doesNotMatch(html, /Folder: \/workspace/);
 
@@ -893,18 +925,18 @@ test('StateView reloadLatestForEdit picks up fresh version and value after a CAS
       });
       const saveButton = () =>
         Array.from(win.document.querySelectorAll('button')).find(
-          (button) => (button.textContent ?? '').trim() === 'Save entry',
+          (button) => (button.textContent ?? '').trim() === 'Save council.ballot',
         );
-      assert.ok(saveButton(), 'edit dialog should open');
+      assert.ok(saveButton(), 'inline editor should open');
       await act(async () => {
         saveButton()?.click();
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
       assert.equal(putCalls.length, 1);
-      const reloadButton = Array.from(win.document.querySelectorAll('button')).find((button) =>
-        (button.textContent ?? '').includes('Reload latest'),
+      const reloadButton = Array.from(win.document.querySelectorAll('button')).find(
+        (button) => (button.textContent ?? '').trim() === 'Reload',
       );
-      assert.ok(reloadButton, 'conflict should offer Reload latest');
+      assert.ok(reloadButton, 'conflict should offer Reload');
       await act(async () => {
         reloadButton.click();
         await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1000,46 +1032,7 @@ test('ActivityView follows newest events on mount and resolves state updater nam
   });
 });
 
-test('generic Crew recipe labels handle custom recipe ids and phases', () => {
-  const events = [
-    {
-      seq: 1,
-      type: 'recipe.security-audit.step',
-      rootId: 'p_root',
-      data: { phase: 'checks' },
-      ts: 1,
-    },
-  ];
-  assert.equal(derivePhaseLabel(events as never), 'checks');
-  const run = {
-    id: 'p_root',
-    originSessionId: 'ses_origin',
-    cwd: '/workspace/repo',
-    kind: 'security-audit',
-    title: null,
-    state: 'active',
-    deadlineAt: null,
-    createdAt: 1,
-    updatedAt: 1,
-    meta: { recipe: 'security-audit', recipePhases: ['scoping', 'checks', 'closed'] },
-  };
-  assert.equal(deriveRunLabel(run as never), 'Security audit');
-  assert.equal(deriveRunLabel({ ...run, kind: 'swarm' } as never), 'Agent swarm');
-  assert.equal(deriveRunLabel({ ...run, kind: 'custom_kind' } as never), 'Custom_kind');
-  assert.equal(deriveRunLabel({ ...run, kind: ' PAIR-REVIEW ' } as never), 'Pair Review');
-  assert.equal(deriveRunLabel(null), null);
-  const recipeEvent = (seq: number, type: string, data: Record<string, unknown> = {}) =>
-    ({ seq, type, rootId: 'p_root', data, ts: seq }) as never;
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.workflow.step', { phase: '  build  ' })]), 'build');
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.workflow.step', { wave: 4 })]), 'Wave 4');
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-step.done')]), 'Custom step done');
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.vote')]), 'Deliberating');
-  assert.equal(
-    derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.pass', { round: 2 })]),
-    'Custom plan pass 2',
-  );
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'recipe.custom-plan.started')]), 'Custom plan started');
-  assert.equal(derivePhaseLabel([recipeEvent(1, 'other.event')]), null);
+test('generic recipe formatter handles custom recipe ids', () => {
   const formatter = coordinationEventFormatterFor('recipe.security-audit.step');
   assert.equal(
     formatter.title({ type: 'recipe.security-audit.step', data: { phase: 'checks' } }),

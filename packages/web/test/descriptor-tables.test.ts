@@ -111,7 +111,8 @@ test('block descriptors drive rendering, activity grouping, active state, and he
     outcome: { type: 'approved' },
   };
   assert.equal(isActivityBlock(openAttention), false);
-  assert.equal(isActivityBlock(settledAttention), true);
+  // A settled approval is its own receipt row, never folded into the activity summary.
+  assert.equal(isActivityBlock(settledAttention), false);
   assert.equal(isActivityBlock({ type: 'tool_call', id: 't1', name: 'read', status: 'ok' }), true);
   assert.equal(isActivityBlock({ type: 'text', text: 'hi' }), false);
   assert.equal(isActiveOrFailedBlock({ type: 'tool_call', id: 't1', name: 'x', status: 'pending' }), true);

@@ -28,6 +28,16 @@ import {
   findMentionPaletteMatch,
   recallReferenceForSessionItem,
 } from '../src/client/composer/mention-sources.ts';
+import {
+  handOverRefusal,
+  markHandOvers,
+  planDelegationSend,
+} from '../src/client/delegation/delegation-send.ts';
+import {
+  BUILTIN_SESSION_DROP_ACTIONS,
+  sessionChoiceOf,
+  switchSessionChoice,
+} from '../src/client/delegation/session-drop-actions.ts';
 import { coordinationErrorCopy } from '../src/client/lib/coordination-target-errors.ts';
 import {
   extractCoordinationTargets,
@@ -205,7 +215,7 @@ test('coordination mention template wraps, escapes, and omits unset attributes',
   );
 });
 
-test('preflight catches readiness, frontier, caps, session ownership, and duplicate names', () => {
+test('preflight catches readiness, frontier, caps, the current chat, and duplicate names', () => {
   const profile = buildAgentProfileReference(PROFILE);
   const session = buildSessionAttachReference(SESSION);
   assert.ok(profile && session);
@@ -233,7 +243,8 @@ test('preflight catches readiness, frontier, caps, session ownership, and duplic
     ],
   });
   const codes = issues.map((issue) => issue.code).sort();
-  assert.deepEqual(codes, ['PROFILE_NOT_READY', 'TARGET_IN_OTHER_RUN']);
+  // A chat in another run can still be delegated to.
+  assert.deepEqual(codes, ['PROFILE_NOT_READY']);
   assert.equal(hasBlockingCoordinationIssue(issues), true);
 
   assert.deepEqual(
@@ -378,4 +389,59 @@ test('coordination error copy maps typed codes and skill docs match the template
     serialized: '/workspace/repo/a.ts',
   };
   assert.equal(composePromptTitle('check @a.ts', [ref]), 'check a.ts');
+});
+
+test('a delegate chip sends to this agent, marked to be handed over', () => {
+  const chip = buildSessionAttachReference({ ...SESSION, cwd: '/workspace/api' });
+  const profile = buildAgentProfileReference(PROFILE);
+  assert.ok(chip && profile);
+  const text = `${chip.token} Make a PRD, then hand it over`;
+
+  assert.deepEqual(planDelegationSend('plain prompt', [profile]), { kind: 'none' });
+  // Other mentions travel in the same message: this agent reads all of it.
+  assert.deepEqual(planDelegationSend(text, [chip, profile]), { kind: 'delegate' });
+  const blocked = (plan: ReturnType<typeof planDelegationSend>): string =>
+    plan.kind === 'blocked' ? plan.message : plan.kind;
+  assert.equal(blocked(planDelegationSend(chip.token, [chip])), 'Write what to do');
+
+  const marked = markHandOvers([chip, profile]);
+  assert.equal(marked[0]?.data?.['handOver'], true);
+  assert.equal(marked[0]?.data?.['includeContext'], true);
+  assert.equal(marked[1], profile);
+
+  const harness = (mcp: boolean) => ({ capabilities: { mcp } });
+  assert.equal(handOverRefusal(harness(true)), null);
+  assert.equal(handOverRefusal(undefined), null, 'not known yet is not a refusal');
+  assert.equal(
+    blocked(planDelegationSend(text, [chip], handOverRefusal(harness(false)))),
+    'This agent has no Dirijen tools, so it cannot delegate',
+  );
+});
+
+test('dropping a chat offers delegate and recall, and a chip switches between them', () => {
+  const [delegate, recall] = BUILTIN_SESSION_DROP_ACTIONS;
+  assert.ok(delegate && recall);
+  const source = {
+    sessionId: 'ses_abc',
+    adapterId: 'adapter-b',
+    title: 'Auth review',
+    cwd: '/workspace/api',
+    current: false,
+    archived: false,
+  };
+  assert.equal(delegate.label(source), 'Delegate to “Auth review”');
+  assert.equal(delegate.refusal?.(source), null);
+  assert.equal(delegate.refusal?.({ ...source, current: true }), 'This is the current chat');
+  assert.equal(delegate.refusal?.({ ...source, archived: true }), 'This chat is archived');
+  assert.equal(recall.refusal, undefined, 'recall always takes the chat');
+
+  const delegated = delegate.toReference(source);
+  assert.ok(delegated);
+  assert.equal(sessionChoiceOf(delegated), 'delegate');
+  const recalled = switchSessionChoice(delegated, 'recall');
+  assert.ok(recalled);
+  assert.equal(sessionChoiceOf(recalled), 'recall');
+  const back = switchSessionChoice(recalled, 'delegate');
+  assert.equal(back?.sessionId, 'ses_abc');
+  assert.equal(back?.data?.['cwd'], '/workspace/api');
 });

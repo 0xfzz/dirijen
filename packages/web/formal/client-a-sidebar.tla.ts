@@ -431,11 +431,11 @@ const evaluate = (id: CaseId): boolean => {
       SIDEBAR_TABS[0]?.id === 'workspaces' &&
       SIDEBAR_TABS[1]?.id === 'panes' &&
       SIDEBAR_TABS[0]?.dataUi === 'sidebar-view-workspaces' &&
-      SIDEBAR_TABS[0]?.label({ workspaces: 3, panes: 1 }) === 'Workspaces (3)' &&
-      SIDEBAR_TABS[1]?.label({ workspaces: 3, panes: 2 }) === 'Panes (2)' &&
+      SIDEBAR_TABS[0]?.label({ workspaces: 3, panes: 1, sessions: 7 }) === 'Chats (7)' &&
+      SIDEBAR_TABS[1]?.label({ workspaces: 3, panes: 2, sessions: 7 }) === 'Panes (2)' &&
       sameList(ids, ['workspaces', 'panes']) &&
       specs[0]?.dataUi === 'sidebar-view-workspaces' &&
-      specs[0]?.label({ workspaces: 2, panes: 0, sessions: 0 }) === 'Workspaces (2)' &&
+      specs[0]?.label({ workspaces: 2, panes: 0, sessions: 0 }) === 'Chats (0)' &&
       specs[1]?.label({ workspaces: 0, panes: 4, sessions: 0 }) === 'Panes (4)' &&
       contributions.every((entry) => entry.layer === 'builtin' && entry.pluginId === 'host')
     );

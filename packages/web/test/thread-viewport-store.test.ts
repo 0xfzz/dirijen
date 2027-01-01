@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Message } from '@dirijen/web-sdk';
 import { TranscriptViewportStore } from '../src/client/thread/transcript-viewport-store.ts';
-import { ROW_GAP_PX } from '../src/client/thread/virtual-transcript.ts';
+import { USER_ROW_GAP_PX } from '../src/client/thread/virtual-transcript.ts';
 
 const message = (id: string, text = id): Message =>
   ({
@@ -71,7 +71,7 @@ test('virtual measurements update effective heights and stale updates cannot lea
   assert.ok(estimated > 0);
   assert.equal(store.recordMeasured('m50', 500), true);
   store.updateMeasuredVersion((value) => value + 1);
-  assert.equal(store.getSnapshot().effectiveHeights[50], 500 + ROW_GAP_PX);
+  assert.equal(store.getSnapshot().effectiveHeights[50], 500 + USER_ROW_GAP_PX);
   assert.notEqual(store.getSnapshot().effectiveHeights[50], estimated);
 
   // Rapid observer callbacks use a functional updater so neither bump is lost.

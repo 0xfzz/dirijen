@@ -4,6 +4,6 @@
   "description": "Synthetic probe with agent tools but no agent block, so it can never be Auto.",
   "apiVersion": "*",
   "version": "1.0.0",
-  "server": "./dist/server.mjs",
+  "server": "./server.mjs",
   "capabilities": ["agent:tools"]
 }

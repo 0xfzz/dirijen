@@ -70,6 +70,7 @@ const PLUGIN_CONTROL_ROUTES = new Set<string>([
   'GET /api/plugins/agent-tools',
   'GET /api/plugins/bootstrap',
   'POST /api/plugins/install',
+  'PUT /api/plugins/:id/agent-mode',
   'POST /api/plugins/reorder',
   'POST /api/plugins/:id/enable',
   'POST /api/plugins/:id/disable',
@@ -107,13 +108,19 @@ interface ParsedRoute {
   body: string;
 }
 
+function readModulePaths(directory: string, relativeDir = ''): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const name = relativeDir === '' ? entry.name : `${relativeDir}/${entry.name}`;
+    if (entry.isDirectory()) return readModulePaths(join(directory, entry.name), name);
+    return name.endsWith('.ts') ? [name] : [];
+  });
+}
+
 function readRouteModules(): {
   files: Array<{ name: string; path: string; source: string }>;
   routes: ParsedRoute[];
 } {
-  const entries = readdirSync(ROUTES_DIR)
-    .filter((name) => name.endsWith('.ts'))
-    .sort();
+  const entries = readModulePaths(ROUTES_DIR).sort();
 
   const files = entries.map((name) => {
     const path = join(ROUTES_DIR, name);
@@ -145,20 +152,23 @@ function readRouteModules(): {
 
 test('the route table declares the expected number of routes', () => {
   const { routes } = readRouteModules();
-  // 85 built-in interface-C routes (incl. session search/recall/view,
-  // preview, pointer, recall settings/rebuild, tool-media reads, and the
-  // single-request boot snapshot `GET /api/bootstrap`) + 14 platform
-  // plugin-control routes (`routes/plugins.ts`, incl. `GET /api/plugins/agent-tools`)
-  // + 19 adapter routes (`routes/adapters.ts`, including built-in integration
-  // status/install) + 26 coordination routes (`routes/coordination.ts`) = 144.
+  // Include shared modules registered by the top-level composition roots: the
+  // plugin Auto controller, coordination recipes, run budgets, and delegations.
   assert.equal(
     routes.length,
-    144,
-    `expected 144 interface C routes across routes/*.ts, found ${routes.length}: ${routes
+    154,
+    `expected 154 interface C routes across recursively registered route modules, found ${routes.length}: ${routes
       .map((r) => r.key)
       .join(', ')}`,
   );
 });
+
+const COORDINATION_SERVICE_FILES = new Set([
+  'coordination.ts',
+  'coordination-budget-routes.ts',
+  'coordination-delegation-routes.ts',
+  'mentions/coordination-recipes-routes.ts',
+]);
 
 test('every route has a core call behind it (the mechanical-map rule)', () => {
   const { routes } = readRouteModules();
@@ -179,8 +189,8 @@ test('every route has a core call behind it (the mechanical-map rule)', () => {
       PLUGIN_CONTROL_ROUTES.has(route.key)
     )
       continue;
-    if (route.file === 'coordination.ts') {
-      if (!/\bservice\.(?:[a-z]+\s*\.\s*[a-zA-Z]+|integrateWorkspace)\(/.test(route.body)) {
+    if (COORDINATION_SERVICE_FILES.has(route.file)) {
+      if (!/\bservice\.[a-zA-Z]+\s*(?:\.\s*[a-zA-Z]+)?\(/.test(route.body)) {
         missing.push(`${route.key} (${route.file})`);
       }
       continue;

@@ -98,7 +98,8 @@ interface ChromeProps {
 
 function ChromeHarness(props: ChromeProps) {
   const chrome = useShellChrome({
-    compact: props.compact,
+    sidebarOverlay: props.compact,
+    inspectorOverlay: props.compact,
     layout: null,
     remember: rememberNoop,
     initialSettingsTab: props.initialSettingsTab,
@@ -186,6 +187,10 @@ test('useShellChrome owns compact drawer dismissal, dialog dismissal, focus rest
         capture.current?.setSettingsDialog({ open: false, tab: DEFAULT_SETTINGS_SECTION_ID });
       });
       assert.equal(capture.current?.dialogsEverOpened, true);
+
+      await render({ compact: false });
+      assert.equal(capture.current?.sessionsOpen, true, 'the docked sidebar preference survives compact');
+      assert.equal(capture.current?.detailOpen, true, 'the docked inspector preference survives compact');
     } finally {
       await act(async () => {
         root.unmount();
@@ -203,7 +208,8 @@ function CapabilityHarness({
   readonly dom: ShellDomAdapter;
 }) {
   const chrome = useShellChrome({
-    compact: true,
+    sidebarOverlay: true,
+    inspectorOverlay: true,
     layout: null,
     remember: rememberNoop,
     initialSettingsTab: undefined,

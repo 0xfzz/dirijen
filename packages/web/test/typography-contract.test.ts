@@ -21,7 +21,7 @@ test('host and plugin contracts wire both font tokens and the code leading token
 
   assert.match(
     globals,
-    /--ui-font-sans:\s*system-ui,\s*-apple-system,\s*"Segoe UI",\s*Roboto,\s*"Helvetica Neue",\s*sans-serif;/,
+    /--ui-font-sans:\s*"Inter",\s*system-ui,\s*-apple-system,\s*"Segoe UI",\s*Roboto,\s*"Helvetica Neue",\s*sans-serif;/,
   );
   assert.match(globals, /--ui-font-mono:\s*ui-monospace,\s*"SF Mono",\s*Menlo,\s*Consolas,\s*monospace;/);
   assert.match(globals, /--ui-leading-code:\s*1\.6;/);
@@ -41,5 +41,19 @@ test('every semantic typography role is declared in the host and plugin styleshe
       new RegExp(`@utility ${className}\\s*\\{`),
       `plugin-tokens.css is missing @utility ${className}`,
     );
+  }
+});
+
+test('monospace is reserved for the code roles, in the host and plugin stylesheets', async () => {
+  const sheets = [
+    [await readFile(GLOBALS_CSS, 'utf8'), /\.(type-[\w-]+)\s*\{([^}]*)\}/g],
+    [await readFile(PLUGIN_TOKENS_CSS, 'utf8'), /@utility (type-[\w-]+)\s*\{([^}]*)\}/g],
+  ] as const;
+
+  for (const [css, rule] of sheets) {
+    const mono = [...css.matchAll(rule)]
+      .filter(([, , body]) => body?.includes('--ui-font-mono'))
+      .map(([, name]) => name);
+    assert.deepEqual([...new Set(mono)].sort(), ['type-code', 'type-code-inline', 'type-code-prose']);
   }
 });

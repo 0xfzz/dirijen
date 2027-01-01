@@ -1067,14 +1067,9 @@ test('browser e2e: View on a running background task opens its folded activity g
       { label: 'activity group collapsed and task block unmounted' },
     );
 
-    await browser.evaluate(`(() => {
-      const view = [...document.querySelectorAll('[data-ui="running-background-strip"] button')].find(
-        (button) => (button.textContent ?? '').trim() === 'View',
-      );
-      view?.click();
-    })()`);
-    await browser.waitFor(
-      () =>
+    await browser.clickSelector('[data-ui="view-background-task"]');
+    await browser
+      .waitFor(() =>
         browser.evaluate<boolean>(`(() => {
           const group = document.querySelector('[data-block="activity_group"]');
           const task = document.querySelector('[data-block="task"]');
@@ -1082,8 +1077,23 @@ test('browser e2e: View on a running background task opens its folded activity g
           const rect = task.getBoundingClientRect();
           return rect.bottom > 0 && rect.top < window.innerHeight;
         })()`),
-      { label: 'View opens the folded group and scrolls the task block into view' },
-    );
+      )
+      .catch(async (error) => {
+        const state = await browser.evaluate<unknown>(
+          `(() => {
+           const group = document.querySelector('[data-block="activity_group"]');
+           return {
+             group: group ? {
+               state: group.getAttribute('data-state'), tasks: group.getAttribute('data-task-ids'), text: group.textContent,
+               rect: group.getBoundingClientRect().toJSON(),
+             } : null,
+             task: document.querySelector('[data-block="task"]')?.getBoundingClientRect().toJSON(),
+             strip: document.querySelector('[data-ui="running-background-strip"]')?.textContent,
+           };
+         })()`,
+        );
+        throw new Error(`${error instanceof Error ? error.message : String(error)} ${JSON.stringify(state)}`);
+      });
     assert.deepEqual(browser.errors, []);
   } finally {
     await browser.close();

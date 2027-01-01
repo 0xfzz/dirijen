@@ -91,8 +91,7 @@ name and the run that spawned it.
   announced.
 - **Limits:** notifications need the page to be open (there is no Web Push) and
   a secure context (HTTPS or localhost).
-- **Seams:** `<Overridable>` `attention.inbox`, `attention.inbox.item` and
-  `attention.inbox.empty`, and `<Slot>` `attention.inbox.header`. Delivery sits
+- **Seams:** surfaces `attention.inbox` and `attention.inbox.item`, and `<Slot>` `attention.inbox.header`. Delivery sits
   behind the `AttentionNotifier` port in
   [`notification-port.ts`](../src/client/attention/inbox/notification-port.ts).
 
@@ -126,7 +125,7 @@ Plugins extend the recipe system without core edits:
   `supports(recipe)`; `coordination.recipeRunView` (`RecipeRunViewSpec`) renders
   a live run visualizer in the Crew / Agents panel for a given `viewerKind`.
   Both are capability-gated (`ui:contribute`) extension points and sit behind
-  `<Overridable>` / `<Slot>` boundaries so core panes stay pluggable.
+  surface / `<Slot>` boundaries so core panes stay pluggable.
 - **Persistence:** `recipe.json` carries a schema-versioned graph/document
   payload alongside `SKILL.md` so future Workflow Canvas or Council Graph
   builders can persist state without changing core routes.

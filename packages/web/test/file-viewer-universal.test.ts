@@ -192,7 +192,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   const browser = await BrowserPage.launch(bin);
   t.after(() => browser.close());
   await browser.goto(b.server.url);
-  await browser.clickSelector('button[aria-label="New conversation"]');
+  await browser.clickSelector('button[aria-label="New chat"]');
   await browser.clickSelector('#new-session-folder-trigger');
   await browser.fillSelector('#new-session-cwd', workDir);
   await browser.pressKey('Escape');
@@ -454,7 +454,7 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     `Boolean(document.querySelector('dialog[data-slot="sheet"][open]'))`,
   );
   if (!sheetAlreadyOpen) {
-    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
+    await browser.openSidePanel();
   }
   await browser.waitFor(
     () => browser.evaluate<boolean>(`Boolean(document.querySelector('dialog[data-slot="sheet"][open]'))`),
@@ -464,12 +464,6 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
     `document.querySelector('aside[aria-label="Inspector"]')?.getAttribute('data-panel-active') === 'files'`,
   );
   if (!onFilesTab) {
-    await browser.clickSelector('dialog[data-slot="sheet"][open] [data-ui="inspector-switcher"]');
-    await browser.waitFor(() =>
-      browser.evaluate<boolean>(
-        `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]'))`,
-      ),
-    );
     await browser.clickSelector(
       'dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]',
     );

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CatalogProfileDto, CoordParticipantDto, PromptReference, Session } from '@dirijen/web-sdk';
+import type { CatalogProfileDto, PromptReference, Session } from '@dirijen/web-sdk';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   buildDelegateSessionCandidates,
   DelegateSessionDialog,
   filterDelegateSessionCandidates,
 } from '../src/client/composer/delegate-session-dialog.tsx';
 import { filterCatalogProfileEntries, SpawnAgentDialog } from '../src/client/composer/spawn-agent-dialog.tsx';
+import { SplitCandidateSheet } from '../src/client/thread/split-candidate-sheet.tsx';
 
 const GLOBAL_KEYS = [
   'window',
@@ -109,24 +111,6 @@ function session(
   } as unknown as Session;
 }
 
-function participant(sessionId: string, rootId: string): CoordParticipantDto {
-  return {
-    id: `p_${sessionId}`,
-    address: `agent:p_${sessionId}`,
-    rootId,
-    parentId: null,
-    depth: 1,
-    role: 'peer',
-    sessionId,
-    adapterId: 'alpha',
-    model: null,
-    state: 'running',
-    turnCount: 0,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-}
-
 test('spawn picker filters catalog profiles by id, title, model, capabilities, and goodFor', () => {
   const entries = [
     profile({}),
@@ -149,46 +133,26 @@ test('spawn picker filters catalog profiles by id, title, model, capabilities, a
   assert.deepEqual(filterCatalogProfileEntries(entries, 'missing'), []);
 });
 
-test('delegate picker derives attached, current, and other-run disabled states', () => {
+test('delegate picker offers every chat except the current one, whatever run it is in', () => {
   const sessions = [
     session('ses_self', 'Current chat', 400),
     session('ses_attached', 'Attached peer', 300),
     session('ses_other', 'Other run session', 200),
     session('ses_free', 'Free session', 100),
   ];
-  const participants = [
-    participant('ses_self', 'root_here'),
-    participant('ses_attached', 'root_here'),
-    participant('ses_other', 'root_elsewhere'),
-  ];
-  const candidates = buildDelegateSessionCandidates({
-    sessions,
-    participants,
-    activeSessionId: 'ses_self',
-  });
+  const candidates = buildDelegateSessionCandidates({ sessions, activeSessionId: 'ses_self' });
   assert.deepEqual(
-    candidates.map((candidate) => [
-      candidate.session.id,
-      candidate.current,
-      candidate.attached,
-      candidate.otherRun,
-      candidate.disabled,
-      candidate.reason,
-    ]),
+    candidates.map((candidate) => [candidate.session.id, candidate.disabled, candidate.reason]),
     [
-      ['ses_self', true, false, false, true, 'Current chat'],
-      ['ses_attached', false, true, false, false, undefined],
-      ['ses_other', false, false, true, true, 'Already part of another run'],
-      ['ses_free', false, false, false, false, undefined],
+      ['ses_self', true, 'Current chat'],
+      ['ses_attached', false, undefined],
+      ['ses_other', false, undefined],
+      ['ses_free', false, undefined],
     ],
   );
   assert.deepEqual(
     filterDelegateSessionCandidates(candidates, 'free').map((candidate) => candidate.session.id),
     ['ses_free'],
-  );
-  assert.deepEqual(
-    filterDelegateSessionCandidates(candidates, 'other run').map((candidate) => candidate.session.id),
-    ['ses_other'],
   );
   assert.deepEqual(filterDelegateSessionCandidates(candidates, 'nope'), []);
 });
@@ -241,8 +205,18 @@ test('SpawnAgentDialog emits a direct agent-profile PromptReference and disables
       assert.match(readyOption.textContent ?? '', /standard/);
       assert.match(readyOption.textContent ?? '', /Production TypeScript implementation/);
 
+      // Picking a row selects it; the footer's Spawn button commits the reference.
       await act(async () => {
         readyOption.click();
+      });
+      assert.equal(refs.length, 0);
+      const spawnButton = [...win.document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Spawn',
+      );
+      assert.ok(spawnButton);
+      assert.equal(spawnButton.disabled, false);
+      await act(async () => {
+        spawnButton.click();
       });
       assert.equal(refs.length, 1);
       assert.equal(refs[0]?.kind, 'agent-profile');
@@ -255,7 +229,7 @@ test('SpawnAgentDialog emits a direct agent-profile PromptReference and disables
   });
 });
 
-test('DelegateSessionDialog disables current/other-run sessions and emits an agent-session reference', async () => {
+test('DelegateSessionDialog disables only the current chat and emits an agent-session reference', async () => {
   await withDom(async (win) => {
     const current = session('ses_self', 'Current chat', 400);
     const attached = session('ses_attached', 'Attached peer', 300);
@@ -273,13 +247,6 @@ test('DelegateSessionDialog disables current/other-run sessions and emits an age
             onOpenChange: () => {},
             client: {
               sessions: async () => [current, attached, other, free],
-              coordinationParticipants: async () => ({
-                participants: [
-                  participant('ses_self', 'root_here'),
-                  participant('ses_attached', 'root_here'),
-                  participant('ses_other', 'root_elsewhere'),
-                ],
-              }),
             },
             activeSession: current,
             onAddReference: (reference) => refs.push(reference),
@@ -298,14 +265,7 @@ test('DelegateSessionDialog disables current/other-run sessions and emits an age
       const currentOption = options.find((option) => option.textContent?.includes('Current chat'));
       assert.ok(currentOption);
       assert.equal(currentOption.disabled, true);
-      const otherOption = options.find((option) => option.textContent?.includes('Other run session'));
-      assert.ok(otherOption);
-      assert.equal(otherOption.disabled, true);
-      assert.match(otherOption.textContent ?? '', /Other run/);
-      const attachedOption = options.find((option) => option.textContent?.includes('Attached peer'));
-      assert.ok(attachedOption);
-      assert.equal(attachedOption.disabled, false);
-      assert.match(attachedOption.textContent ?? '', /Attached/);
+      assert.equal(options.filter((option) => option.disabled).length, 1);
 
       const freeOption = options.find((option) => option.textContent?.includes('Free session'));
       assert.ok(freeOption);
@@ -320,4 +280,24 @@ test('DelegateSessionDialog disables current/other-run sessions and emits an age
       act(() => root.unmount());
     }
   });
+});
+
+test('SplitCandidateSheet is a searchable dialog, not inline conversation-menu content', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SplitCandidateSheet, {
+      open: true,
+      onOpenChange: () => {},
+      onSelect: () => {},
+      candidates: [
+        { id: 'ses_named', title: 'Named chat', state: 'idle', adapterId: 'demo' },
+        { id: 'native_old', title: 'Old native chat', state: 'done', adapterId: 'demo', origin: 'native' },
+      ],
+    }),
+  );
+  assert.match(html, /data-ui="add-to-pane-sheet"/);
+  assert.match(html, /aria-label="Filter conversations to add"/);
+  assert.match(html, /Imported from harness history/);
+  assert.match(html, /Named chat/);
+  assert.match(html, /Old native chat/);
+  assert.doesNotMatch(html, /data-slot="dropdown-menu-content"/);
 });

@@ -16,12 +16,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Block, Message } from '@dirijen/web-sdk';
+import * as fc from 'fast-check';
 import {
   clampPercent,
   compactionInFlight,
+  completeReading,
   contextDisplay,
   contextLevel,
   estimateTokens,
+  estimateTranscript,
   formatTokens,
   formatUsageSummary,
   inFlightTokens,
@@ -363,4 +366,49 @@ test('a failed compaction does not mask the last reading', () => {
     msg('assistant', [{ type: 'compaction', status: 'failed' }], 2),
   ];
   assert.deepEqual(measuredContext(messages), { tokens: 64_000, contextWindow: 200_000 });
+});
+
+const percentOf = (reading: Parameters<typeof completeReading>[0], messages: Message[], loaded = true) =>
+  contextDisplay(completeReading(reading, messages, loaded)).percentLabel;
+
+test('an empty conversation is 0%, with or without a known window', () => {
+  assert.equal(percentOf(null, []), '0%');
+  assert.equal(percentOf({ contextWindow: 200_000 }, []), '0%');
+  assert.equal(percentOf({ contextWindow: 200_000 }, [], false), '—', 'still loading');
+});
+
+test('history with no reported count is estimated from the transcript and marked', () => {
+  const history = [msg('user', [{ type: 'text', text: 'a'.repeat(4_000) }])];
+  assert.equal(percentOf({ contextWindow: 10_000 }, history), '~10%');
+  assert.equal(percentOf(null, history), '—', 'no window, nothing to divide by');
+  assert.equal(percentOf({ tokens: 5_000, contextWindow: 10_000 }, history), '50%');
+});
+
+test('the estimate counts tool results and stops at the last compaction', () => {
+  const call = { type: 'tool_call', id: 't', name: 'read', status: 'ok', result: 'r'.repeat(400) } as Block;
+  const compacted = { type: 'compaction', status: 'completed' } as Block;
+  const before = msg('user', [{ type: 'text', text: 'x'.repeat(9_000) }]);
+  assert.ok(estimateTranscript([msg('assistant', [call])]) >= 100);
+  assert.equal(estimateTranscript([before, msg('assistant', [compacted])]), 0);
+});
+
+test('property: a completed reading is always a percentage between 0 and 100', () => {
+  fc.assert(
+    fc.property(
+      fc.option(fc.nat(), { nil: undefined }),
+      fc.option(fc.integer({ min: 1 }), { nil: undefined }),
+      fc.array(fc.string(), { maxLength: 5 }),
+      (tokens, contextWindow, texts) => {
+        const reading = {
+          ...(tokens === undefined ? {} : { tokens }),
+          ...(contextWindow === undefined ? {} : { contextWindow }),
+        };
+        const messages = texts.map((text) => msg('user', [{ type: 'text', text }]));
+        const view = contextDisplay(completeReading(reading, messages, true));
+        assert.ok(view.fillPercent >= 0 && view.fillPercent <= 100);
+        assert.match(view.percentLabel, /^(~?(100|\d{1,2})%|—)$/);
+        if (contextWindow !== undefined) assert.ok(view.hasPercent);
+      },
+    ),
+  );
 });

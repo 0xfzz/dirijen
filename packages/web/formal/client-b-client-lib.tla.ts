@@ -384,7 +384,8 @@ const evaluate = (id: LibCase): boolean => {
         participants: [{ sessionId: 's1', rootId: 'r1' }] as never,
       },
     );
-    return issues.length === 1 && issues[0]?.code === 'TARGET_IN_OTHER_RUN';
+    // A delegation is sent directly, so a chat that sits in another run is no obstacle.
+    return issues.length === 0;
   }
   if (id === 'preflight_worktree') {
     const issues = preflightCoordinationTargets(

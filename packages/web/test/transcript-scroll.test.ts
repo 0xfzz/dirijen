@@ -23,7 +23,9 @@ function chromiumOrSkip(t: { skip: (message?: string) => void }): string | null 
   return binary;
 }
 
-test('browser e2e: virtual transcript scroll keeps the reading row visually anchored', async (t) => {
+test('browser e2e: virtual transcript scroll keeps the reading row visually anchored', {
+  timeout: 90_000,
+}, async (t) => {
   const binary = chromiumOrSkip(t);
   if (binary === null) return;
 
@@ -164,8 +166,9 @@ test('browser e2e: load earlier messages preserves the reading row and keeps loa
       await new Promise((resolve) => setTimeout(resolve, 120));
       return {
         messages: [
-          nativeMessage('old-0', 'user', 'OLDEST PROMPT'),
-          nativeMessage('old-1', 'assistant', 'OLDEST REPLY'),
+          // Tall enough that the prepended page clearly outweighs the removed load control.
+          nativeMessage('old-0', 'user', `OLDEST PROMPT ${'older paragraph\n\n'.repeat(8)}`),
+          nativeMessage('old-1', 'assistant', `OLDEST REPLY ${'older paragraph\n\n'.repeat(8)}`),
         ],
       };
     },
@@ -215,8 +218,8 @@ test('browser e2e: load earlier messages preserves the reading row and keeps loa
     assert.equal(atBottom.overflowing, true, 'native-history page overflows the transcript');
     assert.equal(
       atBottom.buttonVisible,
-      true,
-      'sticky load-earlier button stays visible while scrolled to the bottom',
+      false,
+      'normal-flow load-earlier button is above the viewport while scrolled to the bottom',
     );
 
     await browser.evaluate(

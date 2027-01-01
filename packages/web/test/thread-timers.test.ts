@@ -225,7 +225,9 @@ test('a rendered attention card runs exactly one interval and cleans up on unmou
     );
     await mounted.render();
     assert.equal(time.scheduler.activeCount(), 1, 'two cards without one deadline share one provider clock');
-    assert.match(mounted.host.textContent ?? '', /Expires in 9s/);
+    // The badge states the deadline; footer and note text must not repeat it.
+    assert.match(mounted.host.innerHTML, /aria-label="Expires in 9s"/);
+    assert.doesNotMatch(mounted.host.textContent ?? '', /Expires in 9s/);
     await mounted.unmount();
     assert.equal(time.scheduler.activeCount(), 0);
   });
@@ -249,14 +251,16 @@ test('BuiltInAttentionView swaps to the expired card and clears the interval at 
     );
     await mounted.render();
     assert.equal(time.scheduler.activeCount(), 1);
-    assert.match(mounted.host.textContent ?? '', /Expires in 9s/);
+    // The badge states the deadline; footer and note text must not repeat it.
+    assert.match(mounted.host.innerHTML, /aria-label="Expires in 9s"/);
+    assert.doesNotMatch(mounted.host.textContent ?? '', /Expires in 9s/);
 
     await act(async () => {
       time.tickTo(10_000);
     });
     assert.equal(time.scheduler.activeCount(), 0);
-    assert.match(mounted.host.textContent ?? '', /expired/);
-    assert.match(mounted.host.textContent ?? '', /can no longer be answered/);
+    assert.match(mounted.host.textContent ?? '', /denied by default/);
+    assert.match(mounted.host.textContent ?? '', /Expired/);
     await mounted.unmount();
   });
 });
@@ -292,7 +296,9 @@ test('AttentionInline respects its injected clock/now and cleans up when the req
     );
     await mounted.render();
     assert.equal(time.scheduler.activeCount(), 1);
-    assert.match(mounted.host.textContent ?? '', /Expires in 9s/);
+    // The badge states the deadline; footer and note text must not repeat it.
+    assert.match(mounted.host.innerHTML, /aria-label="Expires in 9s"/);
+    assert.doesNotMatch(mounted.host.textContent ?? '', /Expires in 9s/);
 
     present = false;
     await mounted.render();
@@ -314,10 +320,14 @@ test('AttentionInline respects its injected clock/now and cleans up when the req
     );
     await staticMount.render();
     assert.equal(time.scheduler.activeCount(), 0, 'host-supplied now renders without a timer');
-    assert.match(staticMount.host.textContent ?? '', /Expires in 6s/);
+    // The badge states the deadline; footer and note text must not repeat it.
+    assert.match(staticMount.host.innerHTML, /aria-label="Expires in 6s"/);
+    assert.doesNotMatch(staticMount.host.textContent ?? '', /Expires in 6s/);
     staticNow = 5_000;
     await staticMount.render();
-    assert.match(staticMount.host.textContent ?? '', /Expires in 5s/);
+    // The badge states the deadline; footer and note text must not repeat it.
+    assert.match(staticMount.host.innerHTML, /aria-label="Expires in 5s"/);
+    assert.doesNotMatch(staticMount.host.textContent ?? '', /Expires in 5s/);
     await staticMount.unmount();
   });
 });

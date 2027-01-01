@@ -141,13 +141,11 @@ test('plugin-contributed sidebar views render through the uniform shell and rece
   );
 
   const html = renderSidebarBody(runtime, sidebarProps({ loading: true, error: 'offline' }));
-  assert.ok(html.includes('Custom (2/1/3)'), 'plugin view label receives workspace/pane/session counts');
-  assert.ok(html.includes('data-ui="sidebar-view-custom"'), 'plugin view tab metadata is rendered');
   assert.ok(
     html.includes('data-ui="custom-view-body"') && html.includes('filter=;loading=true;error=offline'),
     'plugin view render receives the shared filter/loading/error lifecycle context',
   );
-  assert.ok(html.includes('Workspaces (2)') && html.includes('Panes (1)'));
+  assert.ok(html.includes('Panes (1)'), 'the pane entry stays visible in the top-level view switcher');
 });
 
 test('built-in sidebar views render their panels from contribution specs', () => {
@@ -162,12 +160,11 @@ test('built-in sidebar views render their panels from contribution specs', () =>
       archivedSessions: [makeSession('s_archived', 'w1')],
     }),
   );
-  assert.ok(html.includes('Workspaces (2)'));
   assert.ok(html.includes('Panes (0)'));
   assert.ok(html.includes('aria-label="Conversation history"'));
   assert.ok(html.includes('No conversations yet'));
+  // Active/Archived live in the filter menu beside search, so only its trigger is in the markup.
   assert.ok(html.includes('aria-label="Conversation status filter"'));
-  assert.ok(html.includes('Active (0)') && html.includes('Archived (1)'));
 });
 
 test('built-in sidebar views can be replaced by id and plugins can reorder around them', () => {
@@ -238,7 +235,7 @@ test('built-in sidebar views can be replaced by id and plugins can reorder aroun
     },
   });
   const html = renderSidebarBody(pluginOnlyRuntime, sidebarProps());
-  assert.ok(html.includes('Plugin workspaces'));
+  assert.ok(html.includes('plugin workspace body'));
   assert.ok(html.includes('data-ui="plugin-workspaces-body"'));
   assert.ok(!html.includes('aria-label="Conversation history"'));
   // The built-in workspaces toolbar must not leak onto a replacing plugin view.
@@ -250,6 +247,6 @@ test('SIDEBAR_TABS keeps the public built-in tab metadata', () => {
     SIDEBAR_TABS.map((tab) => tab.id),
     ['workspaces', 'panes'],
   );
-  assert.equal(SIDEBAR_TABS[0]?.label({ workspaces: 3, panes: 1 }), 'Workspaces (3)');
-  assert.equal(SIDEBAR_TABS[1]?.label({ workspaces: 3, panes: 2 }), 'Panes (2)');
+  assert.equal(SIDEBAR_TABS[0]?.label({ workspaces: 3, panes: 1, sessions: 7 }), 'Chats (7)');
+  assert.equal(SIDEBAR_TABS[1]?.label({ workspaces: 3, panes: 2, sessions: 7 }), 'Panes (2)');
 });

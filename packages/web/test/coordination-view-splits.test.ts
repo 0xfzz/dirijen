@@ -258,7 +258,7 @@ test('ParticipantDetail renders extracted header, dependency bar, report, tabs, 
   });
 });
 
-test('AgentsPanelHeader renders tab counts, connection status, and refresh error banner', async () => {
+test('AgentsPanelHeader renders design tab labels with inline counts', async () => {
   await withDom(() => {
     const session = {
       id: 'ses_origin',
@@ -289,29 +289,18 @@ test('AgentsPanelHeader renders tab counts, connection status, and refresh error
         React.createElement(AgentsPanelHeader, {
           session,
           run,
-          connected: false,
           tab: 'inbox',
           onTabChange: () => {},
           needsYouCount: 2,
-          childSessionIds: ['ses_child'],
-          canOpenAllPanes: true,
-          onOpenAllPanes: () => {},
-          onOpenSettings: () => {},
-          onSpawnAgent: () => {},
-          onDelegateSession: () => {},
-          activeDescendantCount: 1,
-          onRequestCancelAll: () => {},
-          onRequestCloseRun: () => {},
-          showRefreshBanner: true,
+          rosterCount: 2,
         }),
       ),
     );
-    assert.match(html, /Run \(2\)/);
-    assert.match(html, /Inbox \(2\)/);
-    assert.match(html, /State \(1\)/);
-    assert.match(html, /Activity/);
-    assert.match(html, /Reconnecting/);
-    assert.match(html, /refresh failed/);
+    assert.match(html, />Run 2</);
+    assert.match(html, />Inbox 2</);
+    assert.match(html, />State 1</);
+    assert.match(html, />Activity</);
+    assert.doesNotMatch(html, /Run \(2\)/);
   });
 });
 

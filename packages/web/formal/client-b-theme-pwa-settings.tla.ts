@@ -111,9 +111,9 @@ const evaluate = (id: CaseId): boolean => {
       THEME_OPTIONS[1]?.label === 'Dark' &&
       THEME_OPTIONS[2]?.value === 'system' &&
       THEME_OPTIONS[2]?.label === 'System' &&
-      THEME_OPTIONS[2]?.menuLabel === 'Auto' &&
+      THEME_OPTIONS[2]?.menuLabel === 'System' &&
       themeOptionLabel('system', 'settings') === 'System' &&
-      themeOptionLabel('system', 'menu') === 'Auto' &&
+      themeOptionLabel('system', 'menu') === 'System' &&
       PREPAINT_CONTRACT.themeStorageKey === 'dirijen-web:theme' &&
       PREPAINT_CONTRACT.animationsStorageKey === 'dirijen-web:animations' &&
       PREPAINT_CONTRACT.lightQuery === '(prefers-color-scheme: light)' &&

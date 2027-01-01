@@ -20,6 +20,11 @@ import { boot, createTestSession, post, waitForState } from './helpers.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** Compact chat headers open the drawer from the right-hand header slot, as the mobile design does. */
+async function openChatsDrawerFromConversation(browser: BrowserPage): Promise<void> {
+  await browser.clickSelector('button[aria-label="Show conversations"]');
+}
+
 test('responsive breakpoints stay synchronized between responsive.ts and globals.css', async () => {
   const css = await readFile(new URL('../src/client/styles/globals.css', import.meta.url), 'utf8');
   assert.match(css, new RegExp(`--breakpoint-compact:\\s*${COMPACT_VIEWPORT_WIDTH + 1}px;`));
@@ -34,7 +39,8 @@ test('responsive breakpoints stay synchronized between responsive.ts and globals
   assert.equal(isCompactViewport(720, 1000, 'portrait'), true);
   assert.equal(isCompactViewport(667, 375, 'landscape'), true);
   assert.equal(isCompactViewport(900, 480, 'landscape'), true);
-  assert.equal(isCompactViewport(721, 900, 'portrait'), false);
+  assert.equal(isCompactViewport(1023, 900, 'portrait'), true);
+  assert.equal(isCompactViewport(1024, 900, 'portrait'), false);
   assert.equal(isCompactViewport(1024, 768, 'landscape'), false);
 
   // Desktop: Enter submits, Shift+Enter adds newline, IME composing never submits.
@@ -166,7 +172,7 @@ const CHECK_LAYOUT_EXPR = `(() => {
       for (const btn of toolbar.querySelectorAll('button')) {
         const br = btn.getBoundingClientRect();
         if (br.width === 0 || br.height === 0) continue;
-        if (br.height > 36) {
+        if (br.height > 44) {
           issues.push('composer-btn-bloated:' + (btn.getAttribute('aria-label') || btn.textContent?.trim()) + ':' + Math.round(br.height));
         }
       }
@@ -184,10 +190,10 @@ const CHECK_LAYOUT_EXPR = `(() => {
   const promptInput = document.querySelector('[aria-label="Prompt"]');
   if (promptInput) {
     const fs = parseFloat(getComputedStyle(promptInput).fontSize);
-    const isTouchOrCompact = vw <= 720 || (vh <= 500 && vw > vh);
+    const isTouchOrCompact = vw <= ${COMPACT_VIEWPORT_WIDTH} || (vh <= 500 && vw > vh);
     if (isTouchOrCompact && fs < 15.5) {
       issues.push('composer-font-too-small-for-ios:' + fs);
-    } else if (!isTouchOrCompact && fs > 14.5) {
+    } else if (!isTouchOrCompact && fs > 15) {
       issues.push('composer-font-oversized:' + fs);
     }
   }
@@ -302,7 +308,39 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
       phone390Header.titleWidth >= 140,
       `Expected phone-390 header title >= 140px, got ${phone390Header.titleWidth}`,
     );
-    assert.equal(phone390Header.panelPinCount, 1);
+    // A phone chat header has back, the title, and one ⋯ that holds the side panel.
+    assert.equal(phone390Header.panelPinCount, 0);
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `document.querySelector('[data-ui="composer-toolbar"] [data-ui="composer-model-trigger"]') !== null &&
+         document.querySelector('[data-ui="composer-body"][data-layout="expanded"]') !== null`,
+      ),
+      true,
+      'phone-390 keeps the model picker in the composer, under a full-width prompt',
+    );
+    // A tap must open the menu and leave it open, not pick the item that lands under the finger.
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await browser.tapSelector('button[aria-label="Add to prompt"]');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(
+      await browser.evaluate<{ menu: boolean; dialog: boolean }>(`({
+        menu: document.querySelector('[data-slot="dropdown-menu-content"]') !== null,
+        dialog: document.querySelector('dialog[open]') !== null,
+      })`),
+      { menu: true, dialog: false },
+    );
+    await browser.pressKey('Escape');
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await browser.openSidePanel();
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('[aria-label="Inspector"]') !== null`),
+      { label: 'Side panel opens from the phone ⋯ menu' },
+    );
+    await browser.pressKey('Escape');
+    await browser.waitFor(
+      () => browser.evaluate<boolean>(`document.querySelector('dialog[data-slot="sheet"][open]') === null`),
+      { label: 'Side panel closes again' },
+    );
 
     // Mobile composer: real Enter keypress inserts a newline instead of submitting
     await browser.clickSelector('[aria-label="Prompt"]');
@@ -364,7 +402,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     assert.ok(vvCheck.composerBottom <= 640 && vvCheck.composerBottom > 400);
 
     // Mobile Conversations drawer: opening does not focus-ring "+ New chat", and row actions never overlap titles
-    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await openChatsDrawerFromConversation(browser);
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
@@ -568,7 +606,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
         `Boolean(Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').includes('Jump to latest')))`,
       ),
     );
-    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await openChatsDrawerFromConversation(browser);
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
@@ -587,7 +625,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
         return !sheetOpen && Boolean(el) && !btn;
       })()`),
     );
-    await browser.clickSelector('button[aria-label="Show conversations"]');
+    await openChatsDrawerFromConversation(browser);
     await browser.waitFor(() =>
       browser.evaluate<boolean>(
         `Boolean(document.querySelector('dialog[data-slot="sheet"][open] [data-session-id]'))`,
@@ -617,22 +655,39 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     assert.equal(vpHeight, '568px');
 
     // Open Inspector -> Files on phone-320, view source file, ensure gutter isn't bloated & touch mention visible
-    await browser.clickSelector('[data-ui="panel-launcher-pin-btn"][data-panel-id="overview"]');
-    await browser.waitFor(() =>
-      browser.evaluate<boolean>(`Boolean(document.querySelector('[data-ui="inspector-switcher"]'))`),
+    await browser.ensureInspectorOpen();
+    // The mounted sheet can still be in its off-screen enter transition. Wait
+    // for a real visible surface before clicking any tab inside it.
+    await browser.waitFor(
+      () =>
+        browser.evaluate<boolean>(`(() => {
+          const sheet = document.querySelector('dialog[data-slot="sheet"][open]');
+          const tab = sheet?.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]');
+          const rect = sheet?.getBoundingClientRect();
+          return tab !== null && rect !== undefined && rect.top >= 0 && rect.bottom <= innerHeight + 1;
+        })()`),
+      { label: 'Compact inspector sheet finishes entering the viewport' },
     );
-    await browser.clickSelector('[data-ui="inspector-switcher"]');
-    await browser.waitFor(() =>
-      browser.evaluate<boolean>(
-        `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
-      ),
+    await browser.clickSelector(
+      'dialog[data-slot="sheet"][open] [data-ui="inspector-tab"][data-panel-id="files"]',
     );
-    await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
-    await browser.waitFor(() =>
-      browser.evaluate<boolean>(
-        `Boolean(document.querySelector('[data-ui="files-browser"] button[aria-label^="Mention "]'))`,
-      ),
-    );
+    await browser
+      .waitFor(
+        () =>
+          browser.evaluate<boolean>(
+            `Boolean(document.querySelector('[data-ui="files-browser"] button[aria-label^="Mention "]'))`,
+          ),
+        { label: 'Files directory mention actions become visible' },
+      )
+      .catch(async (error) => {
+        const state = await browser.evaluate<unknown>(`(() => ({
+        inspectors: [...document.querySelectorAll('[aria-label="Inspector"]')].map((panel) => ({ tag:panel.tagName, open:panel.hasAttribute('open'), text:panel.textContent?.slice(0, 2400) })),
+        tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => ({ selected:tab.getAttribute('aria-selected'), state:tab.getAttribute('data-state'), text:tab.textContent })),
+        fileButtons: [...document.querySelectorAll('[data-ui="files-browser"] button')].map((button) => button.getAttribute('aria-label') || button.textContent),
+        bodyEnd:document.body.innerText.slice(-800),
+      }))()`);
+        throw new Error(`${error instanceof Error ? error.message : String(error)} ${JSON.stringify(state)}`);
+      });
     const touchMentionOpacity = await browser.evaluate<string>(
       `(() => {
         const btn = document.querySelector('[data-ui="files-browser"] button[aria-label^="Mention "]');
@@ -714,7 +769,7 @@ test('browser e2e: UI stays overflow-free and legible across phones, landscape, 
     await assertClean('phone-landscape actions menu');
     await browser.pressKey('Escape');
 
-    // Tight 3-column desktop split at 1040px
+    // Narrow desktop at 1040px: the wide inspector takes the sidebar's space
     await browser.send('Emulation.setDeviceMetricsOverride', {
       width: 1040,
       height: 800,

@@ -6,7 +6,7 @@
  * `openWorkspacePaneState`, `openSessionInPane`, `focusPane`,
  * `toggleMaximizePane`, `setPaneTemplate`, `setPaneSizes`, `closePane`,
  * `collapseToActivePane`, `pruneStalePanes`, `extractWorkspacePaneSettings`,
- * `mobileVisiblePaneLimit`, `mobilePageCount`, `clampMobilePage`,
+ * `MOBILE_MAX_VISIBLE_PANES`, `mobilePageCount`, `clampMobilePage`,
  * `mobilePageForIndex`, `visibleMobileSlice`, `resolveEffectiveTemplate`,
  * `defaultTemplateForCount`, `templateOptionsForCount`, `setupTemplateOptions`,
  * `sidebarPaneBlueprints`, `paneBlueprintLabel`, `allPaneTemplates`,
@@ -59,9 +59,9 @@ import {
   extractWorkspacePaneSettings,
   focusPane,
   MAX_OPEN_PANES,
+  MOBILE_MAX_VISIBLE_PANES,
   mobilePageCount,
   mobilePageForIndex,
-  mobileVisiblePaneLimit,
   normalizePaneState,
   openSessionInPane,
   openWorkspacePaneState,
@@ -703,25 +703,23 @@ const evaluate = (id: CaseId): boolean => {
   }
   if (id === 'mobile_helpers') {
     return (
-      mobileVisiblePaneLimit('rows-2') === 2 &&
-      mobileVisiblePaneLimit('cols-2') === 1 &&
-      mobileVisiblePaneLimit('single') === 1 &&
-      mobileVisiblePaneLimit(undefined) === 1 &&
+      MOBILE_MAX_VISIBLE_PANES === 2 &&
       mobilePageCount(0) === 1 &&
       mobilePageCount(-2) === 1 &&
       mobilePageCount(1) === 1 &&
-      mobilePageCount(2) === 2 &&
-      mobilePageCount(3) === 3 &&
+      mobilePageCount(2) === 1 &&
+      mobilePageCount(3) === 2 &&
       mobilePageCount(4, 2) === 2 &&
       mobilePageCount(5, 2) === 3 &&
       mobilePageCount(3, 0) === 3 &&
       clampMobilePage(-1, 4) === 0 &&
-      clampMobilePage(9, 4) === 3 &&
+      clampMobilePage(9, 4) === 1 &&
       clampMobilePage(2, 4, 2) === 1 &&
       clampMobilePage(1, 0) === 0 &&
       mobilePageForIndex(-1) === 0 &&
       mobilePageForIndex(0) === 0 &&
-      mobilePageForIndex(1) === 1 &&
+      mobilePageForIndex(1) === 0 &&
+      mobilePageForIndex(2) === 1 &&
       mobilePageForIndex(4, 2) === 2 &&
       mobilePageForIndex(4, 0) === 4
     );
@@ -730,10 +728,10 @@ const evaluate = (id: CaseId): boolean => {
     const items = ['a', 'b', 'c', 'd'];
     const short = ['x'];
     return (
-      visibleMobileSlice(items, 0).join(',') === 'a' &&
-      visibleMobileSlice(items, 1).join(',') === 'b' &&
-      visibleMobileSlice(items, 9).join(',') === 'd' &&
-      visibleMobileSlice(items, -2).join(',') === 'a' &&
+      visibleMobileSlice(items, 0).join(',') === 'a,b' &&
+      visibleMobileSlice(items, 1).join(',') === 'c,d' &&
+      visibleMobileSlice(items, 9).join(',') === 'c,d' &&
+      visibleMobileSlice(items, -2).join(',') === 'a,b' &&
       visibleMobileSlice(items, 0, 2).join(',') === 'a,b' &&
       visibleMobileSlice(items, 1, 2).join(',') === 'c,d' &&
       visibleMobileSlice(items, 2, 2).join(',') === 'c,d' &&
