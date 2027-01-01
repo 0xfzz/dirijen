@@ -1,275 +1,157 @@
 /**
- * Design sidebar for the annotation editor: selection inspector, style
- * pickers, layer list, and the overall canvas note.
+ * Closed-by-default summary drawer for the annotation studio: shows numbered
+ * pins and feedback marks in one list plus the single optional general note.
+ * Per-mark note editing lives inline on the canvas (single source of truth).
  */
-
-import { Badge, Button, IconButton, Input, ScrollArea, Textarea } from '@dirijen/web-sdk/ui';
+import { Button, IconButton, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Cursor, Note, NotePencil, Stack, Trash } from '@phosphor-icons/react';
-import { COLOR_SPECS, colorClass, markTypeLabel, STROKE_WIDTHS } from './editor-helpers.ts';
-import { markText } from './mark-kinds.ts';
-import { type AnnotationColor, type AnnotationMark, describeAnnotationMark } from './types.ts';
+import { Trash, X } from '@phosphor-icons/react';
+import { colorClass, markTypeLabel, pinNumberMap } from './editor-helpers.ts';
+import { type AnnotationMark, describeAnnotationMark } from './types.ts';
 
-export interface AnnotationDesignPanelModel {
+export interface AnnotationNotesPanelProps {
   readonly marks: readonly AnnotationMark[];
   readonly selectedMark: AnnotationMark | null;
-  readonly selectedColor: AnnotationColor;
-  readonly selectedStroke: number;
   readonly generalNote: string;
-}
-
-export interface AnnotationDesignPanelActions {
   readonly onGeneralNoteChange: (note: string) => void;
-  readonly onUpdateTextMark: (markId: string, text: string) => void;
-  readonly onUpdateMarkNote: (markId: string, note: string) => void;
-  readonly onUpdateSelectedColor: (color: AnnotationColor) => void;
-  readonly onUpdateSelectedStroke: (width: number) => void;
-  readonly onDeleteSelected: () => void;
-  readonly onOpenNoteEditor: (markId: string) => void;
-  readonly onClearMarks: () => void;
   readonly onSelectMark: (markId: string) => void;
   readonly onDeleteMark: (markId: string) => void;
+  readonly onClearMarks: () => void;
+  readonly onClose: () => void;
 }
 
-export interface AnnotationDesignPanelProps {
-  readonly panel: AnnotationDesignPanelModel;
-  readonly actions: AnnotationDesignPanelActions;
-}
+export function AnnotationNotesPanel({
+  marks,
+  selectedMark,
+  generalNote,
+  onGeneralNoteChange,
+  onSelectMark,
+  onDeleteMark,
+  onClearMarks,
+  onClose,
+}: AnnotationNotesPanelProps) {
+  const pinNumbers = pinNumberMap(marks);
 
-export function AnnotationDesignPanel({ panel, actions }: AnnotationDesignPanelProps) {
-  const { marks, selectedMark, selectedColor, selectedStroke, generalNote } = panel;
-  const {
-    onGeneralNoteChange,
-    onUpdateTextMark,
-    onUpdateMarkNote,
-    onUpdateSelectedColor,
-    onUpdateSelectedStroke,
-    onDeleteSelected,
-    onOpenNoteEditor,
-    onClearMarks,
-    onSelectMark,
-    onDeleteMark,
-  } = actions;
-  const selectedText = selectedMark === null ? undefined : markText(selectedMark);
   return (
-    <aside className="flex max-h-64 shrink-0 flex-col border-t border-border bg-card sm:max-h-none sm:w-72 sm:border-t-0 sm:border-l">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <span className="flex items-center gap-1.5 text-ui-xs font-semibold text-foreground">
-          <Stack size={14} aria-hidden="true" />
-          Design
+    <aside
+      aria-label="Annotation notes"
+      data-slot="annotation-notes-drawer"
+      className={cn(
+        'absolute inset-y-0 right-0 z-30 flex w-72 max-w-full shrink-0 flex-col border-l border-border-subtle bg-card shadow-elev-2',
+        'sm:static sm:z-auto sm:shadow-none',
+      )}
+    >
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4">
+        <span className="type-label text-foreground">
+          {marks.length === 0 ? 'Notes' : `Notes (${marks.length})`}
         </span>
-        <Badge variant="secondary" size="sm">
-          {marks.length} {marks.length === 1 ? 'layer' : 'layers'}
-        </Badge>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="divide-y divide-border">
-          <section className="space-y-2 p-3" aria-label="Selection">
-            <div className="type-overline text-muted-foreground">Selection</div>
-            {selectedMark === null ? (
-              <p className="m-0 flex items-start gap-2 rounded-lg border border-dashed border-border bg-muted/30 p-2 text-ui-xs text-muted-foreground">
-                <Cursor size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                Pick a shape on the canvas to edit its note, style, or delete it.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex items-start gap-2 rounded-lg border border-border bg-background/60 p-2">
-                  <span
-                    className={cn(
-                      'mt-1 size-2.5 shrink-0 rounded-full border border-border',
-                      colorClass(selectedMark.color),
-                    )}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="text-ui-xs font-medium text-foreground">
-                      {markTypeLabel(selectedMark.type)}
-                    </div>
-                    <div className="break-words text-ui-xs text-muted-foreground">
-                      {describeAnnotationMark(selectedMark)}
-                    </div>
-                  </div>
-                </div>
-                {selectedMark !== null && selectedText !== undefined ? (
-                  <div className="space-y-1">
-                    <div className="text-ui-xs font-medium text-muted-foreground">Text</div>
-                    <Input
-                      value={selectedText}
-                      aria-label="Annotation text"
-                      placeholder="Annotation text"
-                      size="xs"
-                      onChange={(event) => onUpdateTextMark(selectedMark.id, event.target.value)}
-                    />
-                  </div>
-                ) : null}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ui-xs font-medium text-muted-foreground">Shape note</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="2xs"
-                      className="h-5 px-1.5"
-                      onClick={() => onOpenNoteEditor(selectedMark.id)}
-                    >
-                      <NotePencil size={12} aria-hidden="true" />
-                      {selectedMark.note?.trim() ? 'Edit' : 'Add note'}
-                    </Button>
-                  </div>
-                  <Textarea
-                    value={selectedMark.note ?? ''}
-                    aria-label="Selected mark note"
-                    placeholder="Add a note to this shape…"
-                    variant="default"
-                    className="min-h-14 resize-none text-ui-xs"
-                    rows={3}
-                    onChange={(event) => onUpdateMarkNote(selectedMark.id, event.target.value)}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  className="w-full justify-center text-destructive hover:bg-destructive-soft"
-                  onClick={onDeleteSelected}
-                >
-                  <Trash size={13} aria-hidden="true" />
-                  Remove shape
-                </Button>
-              </div>
-            )}
-          </section>
-
-          <section className="space-y-2 p-3" aria-label="Style">
-            <div className="flex items-center justify-between gap-2">
-              <span className="type-overline text-muted-foreground">Style</span>
-              <span className="text-ui-xs text-muted-foreground">
-                {selectedMark === null ? 'New shapes' : 'Selected shape'}
-              </span>
-            </div>
-            <fieldset className="m-0 space-y-1 border-0 p-0">
-              <legend className="mb-1 p-0 text-ui-xs text-muted-foreground">Color</legend>
-              <div className="flex flex-wrap gap-1">
-                {COLOR_SPECS.map((spec) => (
-                  <Button
-                    key={spec.id}
-                    type="button"
-                    variant={selectedColor === spec.id ? 'outline' : 'ghost'}
-                    size="icon-xs"
-                    shape="pill"
-                    aria-label={`${spec.label} color`}
-                    title={`${spec.label} color`}
-                    aria-pressed={selectedColor === spec.id}
-                    onClick={() => onUpdateSelectedColor(spec.id)}
-                  >
-                    <span
-                      className={cn('size-3 rounded-full border border-border', spec.className)}
-                      aria-hidden="true"
-                    />
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset className="m-0 space-y-1 border-0 p-0">
-              <legend className="mb-1 p-0 text-ui-xs text-muted-foreground">Stroke</legend>
-              <div className="flex flex-wrap gap-1">
-                {STROKE_WIDTHS.map((width) => (
-                  <Button
-                    key={width}
-                    type="button"
-                    variant={selectedStroke === width ? 'default' : 'outline'}
-                    size="2xs"
-                    aria-label={`Stroke width ${width}`}
-                    aria-pressed={selectedStroke === width}
-                    onClick={() => onUpdateSelectedStroke(width)}
-                  >
-                    {width}px
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-          </section>
-
-          <section className="space-y-2 p-3" aria-label="Layers">
-            <div className="flex items-center justify-between gap-2">
-              <span className="type-overline text-muted-foreground">Layers</span>
-              {marks.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="2xs"
-                  className="h-5 px-1.5 text-muted-foreground"
-                  onClick={onClearMarks}
-                >
-                  Clear all
-                </Button>
-              ) : null}
-            </div>
-            {marks.length === 0 ? (
-              <p className="m-0 rounded-lg border border-dashed border-border bg-muted/30 p-2 text-ui-xs text-muted-foreground">
-                No shapes yet. Choose a tool and draw on the screenshot.
-              </p>
-            ) : (
-              <ul className="m-0 flex list-none flex-col gap-0.5">
-                {[...marks].reverse().map((mark) => {
-                  const active = mark.id === selectedMark?.id;
-                  return (
-                    <li
-                      key={mark.id}
-                      className={cn(
-                        'flex items-center gap-0.5 rounded-md border border-transparent pr-0.5',
-                        active && 'border-border bg-muted/60',
-                      )}
-                    >
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 text-left"
-                        aria-pressed={active}
-                        onClick={() => onSelectMark(mark.id)}
-                      >
-                        <span
-                          className={cn(
-                            'size-2 shrink-0 rounded-full border border-border',
-                            colorClass(mark.color),
-                          )}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{describeAnnotationMark(mark)}</span>
-                        {(mark.note?.trim() ?? '') !== '' ? (
-                          <Note size={11} className="ml-auto shrink-0 text-primary" aria-hidden="true" />
-                        ) : null}
-                      </Button>
-                      <IconButton
-                        label={`Remove ${markTypeLabel(mark.type)} layer`}
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => onDeleteMark(mark.id)}
-                      >
-                        <Trash size={12} aria-hidden="true" />
-                      </IconButton>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section className="space-y-1.5 p-3" aria-label="Canvas note">
-            <div className="type-overline text-muted-foreground">Canvas note</div>
-            <Textarea
-              value={generalNote}
-              aria-label="Overall annotation note"
-              placeholder="Describe what needs fixing in this screenshot…"
-              variant="default"
-              className="min-h-16 resize-none text-ui-xs"
-              rows={3}
-              onChange={(event) => onGeneralNoteChange(event.target.value)}
-            />
-          </section>
+        <div className="flex items-center gap-1">
+          {marks.length > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="2xs"
+              className="text-muted-foreground"
+              onClick={onClearMarks}
+            >
+              Clear all
+            </Button>
+          ) : null}
+          <IconButton label="Close notes" variant="ghost" size="icon-xs" onClick={onClose}>
+            <X size={13} aria-hidden="true" />
+          </IconButton>
         </div>
-      </ScrollArea>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+        {marks.length === 0 ? (
+          <p className="m-0 py-6 text-center type-caption text-muted-foreground">
+            Click anywhere on the screenshot to drop a numbered pin and add a note.
+          </p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {marks.map((mark) => {
+              const pinIndex = pinNumbers.get(mark.id);
+              const active = mark.id === selectedMark?.id;
+              const noteText = mark.note?.trim() ?? '';
+              const label = noteText !== '' ? noteText : describeAnnotationMark(mark);
+              return (
+                <li
+                  key={mark.id}
+                  className={cn(
+                    'flex items-start gap-1 rounded-lg border border-transparent p-1 transition-colors',
+                    active && 'border-border-subtle bg-surface-subtle',
+                  )}
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto min-w-0 flex-1 items-start justify-start gap-2.5 px-2 py-1.5 text-left"
+                    aria-pressed={active}
+                    onClick={() => onSelectMark(mark.id)}
+                  >
+                    {pinIndex !== undefined ? (
+                      <span
+                        className={cn(
+                          'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full type-caption font-semibold tabular-nums text-primary-foreground',
+                          colorClass(mark.color),
+                        )}
+                        aria-hidden="true"
+                      >
+                        {pinIndex}
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          'mt-1.5 size-2.5 shrink-0 rounded-full border border-border',
+                          colorClass(mark.color),
+                        )}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span
+                        className={cn(
+                          'line-clamp-2 break-words whitespace-normal type-caption',
+                          noteText !== '' ? 'text-foreground' : 'text-muted-foreground',
+                        )}
+                      >
+                        {label}
+                      </span>
+                      {pinIndex === undefined ? (
+                        <span className="type-caption text-muted-foreground">{markTypeLabel(mark.type)}</span>
+                      ) : null}
+                    </span>
+                  </Button>
+                  <IconButton
+                    label={`Remove ${pinIndex !== undefined ? `pin ${pinIndex}` : markTypeLabel(mark.type)}`}
+                    variant="ghost"
+                    size="icon-xs"
+                    className="mt-1 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => onDeleteMark(mark.id)}
+                  >
+                    <Trash size={12} aria-hidden="true" />
+                  </IconButton>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="shrink-0 space-y-1.5 border-t border-border-subtle p-3">
+        <span className="block type-caption font-medium text-muted-foreground">General note</span>
+        <Textarea
+          value={generalNote}
+          aria-label="Overall annotation note"
+          placeholder="Optional note for the whole screenshot…"
+          variant="default"
+          className="min-h-16 resize-none type-caption"
+          rows={2}
+          onChange={(event) => onGeneralNoteChange(event.target.value)}
+        />
+      </div>
     </aside>
   );
 }

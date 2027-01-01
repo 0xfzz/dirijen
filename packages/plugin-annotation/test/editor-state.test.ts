@@ -46,7 +46,7 @@ const arrow: AnnotationArrowMark = {
 
 test('annotation editor reducer keeps history, selection, notes, preview, and styles in sync', () => {
   let state = createAnnotationEditorState([rect]);
-  assert.equal(state.tool, 'arrow');
+  assert.equal(state.tool, 'pin');
   assert.equal(state.color, 'red');
   assert.equal(state.strokeWidth, 4);
   assert.equal(state.selectedId, null);
@@ -160,7 +160,7 @@ test('annotation editor reducer keeps history, selection, notes, preview, and st
   assert.equal(state.history.past.length, 0);
   assert.equal(state.selectedId, null);
   assert.equal(state.noteEditorId, null);
-  assert.equal(state.tool, 'arrow');
+  assert.equal(state.tool, 'pin');
   assert.equal(state.color, 'red');
   assert.equal(state.strokeWidth, 4);
   assert.equal(state.generalNote, '');

@@ -1,18 +1,11 @@
 /** Tool/color/stroke specs and shared editor helpers for the annotation canvas. */
-import {
-  ArrowUpRight,
-  Circle,
-  Cursor,
-  type Icon,
-  PencilSimple,
-  Rectangle,
-  TextT,
-} from '@phosphor-icons/react';
+import { ArrowUpRight, Cursor, type Icon, MapPin, PencilSimple, Rectangle } from '@phosphor-icons/react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { mapDisplayPointToSource } from './geometry.ts';
 import {
   drawArrowHead as drawArrowHeadShape,
   drawMarkKind,
+  drawPinBadge,
   markLabel,
   markMeaningful,
 } from './mark-kinds.ts';
@@ -24,23 +17,25 @@ import type {
   LoadedAnnotationImage,
   MeasurableCanvas,
 } from './ports.ts';
-import type {
-  AnnotationColor,
-  AnnotationMark,
-  AnnotationPoint,
-  AnnotationSize,
-  AnnotationSnapshot,
+import {
+  type AnnotationColor,
+  type AnnotationMark,
+  type AnnotationPoint,
+  type AnnotationSize,
+  type AnnotationSnapshot,
+  pinNumberMap,
 } from './types.ts';
 
 export type MarkToolId = AnnotationMark['type'];
 export type ToolId = 'select' | MarkToolId;
 
-export const DEFAULT_ANNOTATION_TOOL: ToolId = 'arrow';
+export const DEFAULT_ANNOTATION_TOOL: ToolId = 'pin';
 export const DEFAULT_ANNOTATION_COLOR: AnnotationColor = 'red';
 export const DEFAULT_ANNOTATION_STROKE_WIDTH = 4;
 /** Shared class applied to every annotation editor canvas. */
 export const ANNOTATION_CANVAS_CLASS = 'dirijen-annotation-canvas';
 export { DEFAULT_TEXT_MARK_LABEL } from './mark-kinds.ts';
+export { pinNumberMap };
 
 export interface ToolSpec {
   readonly id: ToolId;
@@ -49,13 +44,16 @@ export interface ToolSpec {
   readonly shortcut: string;
 }
 
+/**
+ * Primary 5-tool floating pill (`DEC-02: A`). Legacy `ellipse` and `text` marks
+ * stay supported in `MARK_KIND_SPECS` for rendering, moving, and exporting.
+ */
 export const TOOL_SPECS: readonly ToolSpec[] = [
-  { id: 'select', label: 'Select / move', icon: Cursor, shortcut: 'V' },
+  { id: 'pin', label: 'Pin note', icon: MapPin, shortcut: 'C' },
   { id: 'arrow', label: 'Arrow', icon: ArrowUpRight, shortcut: 'A' },
-  { id: 'rect', label: 'Rectangle', icon: Rectangle, shortcut: 'R' },
-  { id: 'ellipse', label: 'Ellipse', icon: Circle, shortcut: 'O' },
-  { id: 'freehand', label: 'Freehand', icon: PencilSimple, shortcut: 'P' },
-  { id: 'text', label: 'Text', icon: TextT, shortcut: 'T' },
+  { id: 'rect', label: 'Box', icon: Rectangle, shortcut: 'R' },
+  { id: 'freehand', label: 'Draw', icon: PencilSimple, shortcut: 'P' },
+  { id: 'select', label: 'Select', icon: Cursor, shortcut: 'V' },
 ];
 
 export const TOOL_BY_SHORTCUT = new Map<string, ToolId>(
@@ -164,7 +162,15 @@ export function renderCanvas(
   if (ctx === null) return;
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(image as CanvasImageSource, 0, 0, width, height);
-  for (const mark of marks) drawMark(ctx, canvas, mark, mark.id === selectedId, colors);
+  const pinNumbers = pinNumberMap(marks);
+  for (const mark of marks) {
+    if (mark.type === 'pin') {
+      const color = resolveAnnotationColor(colors, mark.color, canvas);
+      drawPinBadge(ctx, mark, pinNumbers.get(mark.id) ?? 1, color, mark.id === selectedId);
+    } else {
+      drawMark(ctx, canvas, mark, mark.id === selectedId, colors);
+    }
+  }
 }
 
 export function markIsMeaningful(mark: AnnotationMark): boolean {
@@ -207,6 +213,17 @@ export interface AnnotationApplyInput<TTarget, TSurface extends string = string>
   readonly snapshot: AnnotationSnapshot<TTarget, TSurface>;
 }
 
+export type AnnotationAttachDestination =
+  | { readonly kind: 'session'; readonly sessionId: string; readonly label: string }
+  | { readonly kind: 'new-chat' }
+  | { readonly kind: 'later' };
+
+export interface AnnotationAttachTargetsConfig {
+  readonly sessions: readonly Extract<AnnotationAttachDestination, { kind: 'session' }>[];
+  readonly selected: AnnotationAttachDestination;
+  readonly onSelect: (destination: AnnotationAttachDestination) => void;
+}
+
 export interface AnnotationEditorProps<TTarget, TSurface extends string = string> {
   readonly open: boolean;
   readonly imageSrc: string;
@@ -220,6 +237,8 @@ export interface AnnotationEditorProps<TTarget, TSurface extends string = string
   readonly initialMarks?: readonly AnnotationMark[] | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
+  /** Optional destination picker for full-page surfaces (omitted in docked panels). */
+  readonly attachTargets?: AnnotationAttachTargetsConfig | undefined;
   /** Inject browser/ID/canvas ports; defaults to the DOM adapter. */
   readonly ports?: Partial<AnnotationEditorPorts> | undefined;
   readonly onCancel: () => void;

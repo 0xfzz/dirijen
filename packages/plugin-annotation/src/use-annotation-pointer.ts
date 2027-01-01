@@ -75,6 +75,55 @@ export function useAnnotationPointer({
     dragRef.current = { open, resetKey, drag };
   };
 
+  const handlePinDown = (
+    state: AnnotationEditorState,
+    point: { readonly x: number; readonly y: number },
+  ): void => {
+    const present = state.history.present;
+    const hit = hitTestAnnotationMarks(present, point, DEFAULT_HIT_TOLERANCE);
+    if (hit !== null) {
+      dispatch({ type: 'open-note', markId: hit.id });
+      if (hit.type === 'pin') writeDrag({ kind: 'move', id: hit.id, start: point, original: hit });
+      return;
+    }
+    const mark = normalizeAnnotationMark(
+      createAnnotationMark('pin', {
+        id: createAnnotationMarkId(ids, 'pin'),
+        point,
+        color: state.color,
+        strokeWidth: state.strokeWidth,
+      }),
+      imageSize,
+    );
+    dispatch({
+      type: 'commit-marks',
+      marks: [...present, mark],
+      selectedId: mark.id,
+      tool: 'pin',
+      noteEditorId: mark.id,
+    });
+  };
+
+  const handleTextDown = (
+    state: AnnotationEditorState,
+    point: { readonly x: number; readonly y: number },
+  ): void => {
+    const mark = createAnnotationMark('text', {
+      id: createAnnotationMarkId(ids, 'text'),
+      point,
+      color: state.color,
+      strokeWidth: state.strokeWidth,
+      text: DEFAULT_TEXT_MARK_LABEL,
+    });
+    dispatch({
+      type: 'commit-marks',
+      marks: [...state.history.present, normalizeAnnotationMark(mark, imageSize)],
+      selectedId: mark.id,
+      tool: 'select',
+      noteEditorId: mark.id,
+    });
+  };
+
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     if (busy || exporting || loadedImage === null) return;
     const point = sourcePointFromPointer(event, imageSize);
@@ -86,33 +135,22 @@ export function useAnnotationPointer({
       // Pointer capture is best-effort.
     }
     const state = stateRef.current;
-    const present = state.history.present;
     if (state.tool === 'select') {
-      const hit = hitTestAnnotationMarks(present, point, DEFAULT_HIT_TOLERANCE);
+      const hit = hitTestAnnotationMarks(state.history.present, point, DEFAULT_HIT_TOLERANCE);
       dispatch({ type: 'select-hit', markId: hit?.id ?? null });
-      if (hit === null) return;
-      writeDrag({ kind: 'move', id: hit.id, start: point, original: hit });
+      if (hit !== null) writeDrag({ kind: 'move', id: hit.id, start: point, original: hit });
+      return;
+    }
+    if (state.tool === 'pin') {
+      handlePinDown(state, point);
       return;
     }
     if (state.tool === 'text') {
-      const mark = createAnnotationMark('text', {
-        id: createAnnotationMarkId(ids, 'text'),
-        point,
-        color: state.color,
-        strokeWidth: state.strokeWidth,
-        text: DEFAULT_TEXT_MARK_LABEL,
-      });
-      dispatch({
-        type: 'commit-marks',
-        marks: [...present, normalizeAnnotationMark(mark, imageSize)],
-        selectedId: mark.id,
-        tool: 'select',
-        noteEditorId: null,
-      });
+      handleTextDown(state, point);
       return;
     }
     dispatch({ type: 'close-note' });
-    const tool: Exclude<ToolId, 'select' | 'text'> = state.tool;
+    const tool: Exclude<ToolId, 'select' | 'text' | 'pin'> = state.tool;
     const id = createAnnotationMarkId(ids, tool);
     const mark = createAnnotationMark(tool, {
       id,

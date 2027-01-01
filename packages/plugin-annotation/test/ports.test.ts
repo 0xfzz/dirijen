@@ -32,6 +32,7 @@ import {
   annotationFileStamp,
   renderAnnotationContext,
 } from '../src/types.ts';
+import { fitContainSize } from '../src/use-canvas-measurement.ts';
 
 const rectMark: AnnotationMark = {
   id: 'm1',
@@ -271,4 +272,23 @@ test('annotation serialization accepts a timestamp formatter port', () => {
   };
   const rendered = renderAnnotationContext(snapshot, attachment, adapter, formatter);
   assert.ok(rendered.includes('captured-at="iso:1700000000000"'));
+});
+
+test('fitContainSize scales portrait and landscape images inside the stage without clipping', () => {
+  // Tall portrait phone screenshot inside wide desktop stage
+  assert.deepEqual(fitContainSize({ width: 1392, height: 692 }, { width: 720, height: 1600 }), {
+    width: 311,
+    height: 692,
+  });
+  // Landscape desktop screenshot inside wide desktop stage
+  assert.deepEqual(fitContainSize({ width: 1392, height: 692 }, { width: 1280, height: 800 }), {
+    width: 1107,
+    height: 692,
+  });
+  // Landscape screenshot inside narrow phone stage
+  assert.deepEqual(fitContainSize({ width: 366, height: 680 }, { width: 1280, height: 800 }), {
+    width: 366,
+    height: 228,
+  });
+  assert.equal(fitContainSize({ width: 0, height: 680 }, { width: 720, height: 1600 }), null);
 });

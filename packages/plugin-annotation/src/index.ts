@@ -3,6 +3,8 @@ export * from './dom-ports.ts';
 export * from './editor.tsx';
 export type {
   AnnotationApplyInput,
+  AnnotationAttachDestination,
+  AnnotationAttachTargetsConfig,
   AnnotationEditorHeader,
   AnnotationEditorProps,
 } from './editor-helpers.ts';
@@ -31,6 +33,7 @@ export {
   registerAnnotationMarkKind,
   resizeAnnotationMark,
 } from './mark-kinds.ts';
+export * from './pending-descriptor.ts';
 export * from './plugin-api.ts';
 export * from './plugin-runtime.ts';
 export type {

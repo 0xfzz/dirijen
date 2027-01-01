@@ -16,6 +16,7 @@ import type {
   AnnotationFreehandMark,
   AnnotationMark,
   AnnotationMarkBase,
+  AnnotationPinMark,
   AnnotationPoint,
   AnnotationRectMark,
   AnnotationSize,
@@ -26,6 +27,11 @@ export const DEFAULT_TEXT_MARK_LABEL = 'Label';
 
 const TEXT_FONT_FAMILY = 'ui-sans-serif, system-ui, sans-serif';
 
+/** Radius in source pixels for a numbered comment pin badge. */
+export function pinRadiusForStroke(strokeWidth: number): number {
+  return Math.max(12, Math.round(strokeWidth * 3.5));
+}
+
 /** Minimal canvas surface consumed by mark draw specs; DOM canvas contexts are assignable. */
 export interface AnnotationDrawContext {
   strokeStyle: unknown;
@@ -35,12 +41,14 @@ export interface AnnotationDrawContext {
   lineJoin: string;
   font: string;
   textBaseline: string;
+  textAlign?: string;
   save(): void;
   restore(): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   stroke(): void;
+  fill?(): void;
   strokeRect(x: number, y: number, width: number, height: number): void;
   ellipse(
     x: number,
@@ -475,12 +483,94 @@ const textMarkKindSpec: AnnotationMarkKindSpec<AnnotationTextMark> = {
   },
 };
 
+const pinMarkKindSpec: AnnotationMarkKindSpec<AnnotationPinMark> = {
+  type: 'pin',
+  label: 'Pin',
+  normalize(mark, image) {
+    return {
+      ...mark,
+      x: clamp(mark.x, 0, image.width),
+      y: clamp(mark.y, 0, image.height),
+    };
+  },
+  bounds(mark) {
+    const r = pinRadiusForStroke(mark.strokeWidth);
+    return { x: mark.x - r, y: mark.y - r, width: r * 2, height: r * 2 };
+  },
+  hitTest(mark, point, slack) {
+    return Math.hypot(point.x - mark.x, point.y - mark.y) <= pinRadiusForStroke(mark.strokeWidth) + slack;
+  },
+  translate(mark, dx, dy) {
+    return { ...mark, x: mark.x + dx, y: mark.y + dy };
+  },
+  attrs(mark) {
+    return {
+      x: formatNumber(mark.x),
+      y: formatNumber(mark.y),
+    };
+  },
+  describe(mark) {
+    return mark.note?.trim() ? mark.note.trim() : `Pin at ${formatPoint({ x: mark.x, y: mark.y })}`;
+  },
+  draw(ctx, mark) {
+    const r = pinRadiusForStroke(mark.strokeWidth);
+    ctx.beginPath();
+    ctx.ellipse(mark.x, mark.y, r, r, 0, 0, Math.PI * 2);
+    ctx.fill?.();
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = Math.max(2, Math.round(r * 0.16));
+    ctx.stroke();
+  },
+  meaningful() {
+    return true;
+  },
+  create(input) {
+    return {
+      id: input.id,
+      type: 'pin',
+      x: input.point.x,
+      y: input.point.y,
+      color: input.color,
+      strokeWidth: input.strokeWidth,
+    };
+  },
+  resize(mark, input) {
+    return { ...mark, x: input.point.x, y: input.point.y };
+  },
+};
+
+/** Draw a numbered pin badge (white border + filled circle + centered ordinal). */
+export function drawPinBadge(
+  ctx: AnnotationDrawContext,
+  mark: AnnotationPinMark,
+  pinNumber: number,
+  color: string,
+  selected: boolean,
+): void {
+  const r = pinRadiusForStroke(mark.strokeWidth) + (selected ? 2 : 0);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(mark.x, mark.y, r, r, 0, 0, Math.PI * 2);
+  ctx.fill?.();
+  ctx.strokeStyle = 'white';
+  ctx.lineWidth = Math.max(2, Math.round(r * 0.16));
+  ctx.stroke();
+  ctx.fillStyle = 'white';
+  ctx.font = `600 ${Math.round(r * 1.1)}px ${TEXT_FONT_FAMILY}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(pinNumber), mark.x, mark.y + 1);
+  ctx.restore();
+}
+
 const BUILTIN_MARK_KIND_SPECS = {
   arrow: arrowMarkKindSpec,
   rect: rectMarkKindSpec,
   ellipse: ellipseMarkKindSpec,
   freehand: freehandMarkKindSpec,
   text: textMarkKindSpec,
+  pin: pinMarkKindSpec,
 } satisfies Record<AnnotationMark['type'], AnnotationMarkKindSpec>;
 
 /**

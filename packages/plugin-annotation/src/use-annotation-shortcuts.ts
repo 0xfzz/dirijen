@@ -30,6 +30,7 @@ export function useAnnotationShortcuts({
     return bindEditorShortcuts(keyboard, () => ({ noteEditorOpen, busy, exporting, hasSelection }), {
       closeNote: () => handlersRef.current.closeNote(),
       cancel: () => handlersRef.current.cancel(),
+      attach: () => handlersRef.current.attach?.(),
       undo: () => handlersRef.current.undo(),
       redo: () => handlersRef.current.redo(),
       deleteSelected: () => handlersRef.current.deleteSelected(),

@@ -84,6 +84,7 @@ export function measureAnnotationCanvas(
 export type EditorShortcutAction =
   | { readonly kind: 'close-note' }
   | { readonly kind: 'cancel' }
+  | { readonly kind: 'attach' }
   | { readonly kind: 'undo' }
   | { readonly kind: 'redo' }
   | { readonly kind: 'delete' }
@@ -101,35 +102,49 @@ export interface ResolvedEditorShortcut {
   readonly action: EditorShortcutAction | null;
 }
 
+function resolveEscapeShortcut(state: EditorShortcutState): ResolvedEditorShortcut {
+  if (state.noteEditorOpen) return { preventDefault: true, action: { kind: 'close-note' } };
+  if (!state.busy && !state.exporting) return { preventDefault: true, action: { kind: 'cancel' } };
+  return { preventDefault: true, action: null };
+}
+
+function resolveToolShortcut(
+  event: EditorKeyboardEvent,
+  state: EditorShortcutState,
+): ResolvedEditorShortcut | null {
+  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  const nextTool = TOOL_BY_SHORTCUT.get(event.key.toLowerCase());
+  if (nextTool === undefined || state.busy || state.exporting) return null;
+  return { preventDefault: true, action: { kind: 'select-tool', tool: nextTool } };
+}
+
 export function resolveEditorShortcut(
   event: EditorKeyboardEvent,
   state: EditorShortcutState,
   keyboard: Pick<KeyboardPort, 'isEditableTarget'>,
 ): ResolvedEditorShortcut | null {
-  if (event.key === 'Escape') {
-    if (state.noteEditorOpen) return { preventDefault: true, action: { kind: 'close-note' } };
-    if (!state.busy && !state.exporting) return { preventDefault: true, action: { kind: 'cancel' } };
-    return { preventDefault: true, action: null };
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && event.key === 'Enter') {
+    return {
+      preventDefault: true,
+      action: state.busy || state.exporting ? null : { kind: 'attach' },
+    };
   }
+  if (event.key === 'Escape') return resolveEscapeShortcut(state);
   if (keyboard.isEditableTarget(event.target)) return null;
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+  if (mod && event.key.toLowerCase() === 'z') {
     return { preventDefault: true, action: { kind: event.shiftKey ? 'redo' : 'undo' } };
   }
   if ((event.key === 'Delete' || event.key === 'Backspace') && state.hasSelection) {
     return { preventDefault: true, action: { kind: 'delete' } };
   }
-  if (!event.metaKey && !event.ctrlKey && !event.altKey) {
-    const nextTool = TOOL_BY_SHORTCUT.get(event.key.toLowerCase());
-    if (nextTool !== undefined && !state.busy && !state.exporting) {
-      return { preventDefault: true, action: { kind: 'select-tool', tool: nextTool } };
-    }
-  }
-  return null;
+  return resolveToolShortcut(event, state);
 }
 
 export interface EditorShortcutHandlers {
   closeNote(): void;
   cancel(): void;
+  attach?(): void;
   undo(): void;
   redo(): void;
   deleteSelected(): void;
@@ -153,6 +168,9 @@ export function bindEditorShortcuts(
         break;
       case 'cancel':
         handlers.cancel();
+        break;
+      case 'attach':
+        handlers.attach?.();
         break;
       case 'undo':
         handlers.undo();

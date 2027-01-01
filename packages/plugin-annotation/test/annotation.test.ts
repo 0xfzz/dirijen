@@ -7,13 +7,16 @@ import {
   type AnnotationSurfaceAdapter,
   annotationFileStamp,
   annotationMarkBounds,
+  annotationReferenceInfoOf,
   assertAnnotationAttachmentPath,
+  buildAnnotationMention,
   commitAnnotationHistory,
   createAnnotationHistory,
   describeAnnotationMark,
   hitTestAnnotationMarks,
   mapDisplayPointToSource,
   normalizeAnnotationMark,
+  pinNumberMap,
   rectangleFromPoints,
   redoAnnotationHistory,
   renderAnnotationContext,
@@ -193,4 +196,70 @@ test('annotation attachment paths and filename helpers stay contained', () => {
   );
   assert.equal(safeAnnotationFilePart(' Pixel 8 / test ', 'device', 48), 'Pixel-8-test');
   assert.equal(annotationFileStamp(Date.parse('2026-01-15T10:30:00.000Z')), '2026-01-15T10-30-00-000Z');
+});
+
+test('pin marks number dynamically, renumber after deletion, and serialize index + numbered mention notes', () => {
+  const pin1: AnnotationMark = {
+    id: 'p1',
+    type: 'pin',
+    x: 100,
+    y: 120,
+    color: 'red',
+    strokeWidth: 4,
+    note: 'Make button smaller',
+  };
+  const arrowMark: AnnotationMark = {
+    id: 'a1',
+    type: 'arrow',
+    from: { x: 10, y: 10 },
+    to: { x: 50, y: 50 },
+    color: 'blue',
+    strokeWidth: 3,
+  };
+  const pin2: AnnotationMark = {
+    id: 'p2',
+    type: 'pin',
+    x: 240,
+    y: 300,
+    color: 'amber',
+    strokeWidth: 4,
+    note: 'Fix contrast',
+  };
+  assert.deepEqual(
+    [...pinNumberMap([pin1, arrowMark, pin2]).entries()],
+    [
+      ['p1', 1],
+      ['p2', 2],
+    ],
+  );
+  assert.deepEqual([...pinNumberMap([arrowMark, pin2]).entries()], [['p2', 1]]);
+  assert.equal(hitTestAnnotationMarks([pin1], { x: 108, y: 125 })?.id, 'p1');
+  assert.equal(hitTestAnnotationMarks([pin1], { x: 200, y: 200 }), null);
+
+  const snapshot: AnnotationSnapshot<{ readonly url: string; readonly capturedAt: number }, 'demo'> = {
+    surface: 'demo',
+    target: { url: 'http://example.com', capturedAt: Date.parse('2026-01-15T10:30:00.000Z') },
+    image: { width: 1280, height: 800 },
+    marks: [pin1, arrowMark, pin2],
+    generalNote: 'Overall summary',
+  };
+  const adapter: AnnotationSurfaceAdapter<{ readonly url: string; readonly capturedAt: number }> = {
+    label: 'Demo',
+    capturedAt: (target) => target.capturedAt,
+    promptAttributes: (target) => ({ url: target.url }),
+  };
+  const rendered = renderAnnotationContext(snapshot, attachment, adapter);
+  assert.ok(rendered.includes('type="pin"'));
+  assert.ok(rendered.includes('index="1"'));
+  assert.ok(rendered.includes('index="2"'));
+  const mention = buildAnnotationMention(snapshot, attachment, {
+    label: 'Demo annotation',
+    serialized: rendered,
+  });
+  assert.ok(mention !== null);
+  assert.deepEqual(annotationReferenceInfoOf(mention)?.notes, [
+    '1. Make button smaller',
+    '2. Fix contrast',
+    'Overall summary',
+  ]);
 });

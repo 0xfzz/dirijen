@@ -70,12 +70,32 @@ export interface AnnotationTextMark extends AnnotationMarkBase {
   readonly text: string;
 }
 
+export interface AnnotationPinMark extends AnnotationMarkBase {
+  readonly type: 'pin';
+  readonly x: number;
+  readonly y: number;
+}
+
 export type AnnotationMark =
   | AnnotationArrowMark
   | AnnotationRectMark
   | AnnotationEllipseMark
   | AnnotationFreehandMark
-  | AnnotationTextMark;
+  | AnnotationTextMark
+  | AnnotationPinMark;
+
+/** Map each pin mark id to its 1-based display ordinal (`1, 2, 3…`). */
+export function pinNumberMap(marks: readonly AnnotationMark[]): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  let next = 1;
+  for (const mark of marks) {
+    if (mark.type === 'pin') {
+      map.set(mark.id, next);
+      next += 1;
+    }
+  }
+  return map;
+}
 
 export interface AnnotationSnapshot<TTarget, TSurface extends string = string> {
   readonly surface: TSurface;
@@ -138,6 +158,7 @@ export function renderAnnotationContext<TTarget, TSurface extends string>(
   for (const [key, value] of Object.entries(adapter.promptAttributes(snapshot.target))) {
     if (value !== undefined && value !== '') attributes[key] = value;
   }
+  const pinNumbers = pinNumberMap(snapshot.marks);
   const block = buildAnnotationBlock({
     surface: snapshot.surface,
     imageName: name,
@@ -149,7 +170,11 @@ export function renderAnnotationContext<TTarget, TSurface extends string>(
       attachmentId,
       mediaType: attachment.mediaType.trim() || 'image/png',
     },
-    marks: snapshot.marks.map((mark) => markAttrs(mark)),
+    marks: snapshot.marks.map((mark) => {
+      const attrs = markAttrs(mark);
+      const pinIndex = pinNumbers.get(mark.id);
+      return pinIndex === undefined ? attrs : { ...attrs, index: pinIndex };
+    }),
     note: snapshot.generalNote?.trim(),
   });
   return block.render();
@@ -185,9 +210,12 @@ export function buildAnnotationMention<TTarget, TSurface extends string>(
 ): PromptReference | null {
   const path = assertAnnotationAttachmentPath(attachment.path, options.label);
   const notes: string[] = [];
+  const pinNumbers = pinNumberMap(snapshot.marks);
   for (const mark of snapshot.marks) {
     const note = mark.note?.trim();
-    if (note !== undefined && note !== '') notes.push(note);
+    if (note === undefined || note === '') continue;
+    const pinIndex = pinNumbers.get(mark.id);
+    notes.push(pinIndex === undefined ? note : `${pinIndex}. ${note}`);
   }
   const generalNote = snapshot.generalNote?.trim();
   if (generalNote !== undefined && generalNote !== '') notes.push(generalNote);

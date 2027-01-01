@@ -16,7 +16,7 @@ import {
 
 test('shared annotation defaults and canvas class have one exported source', () => {
   assert.equal(DEFAULT_HIT_TOLERANCE, 8);
-  assert.equal(DEFAULT_ANNOTATION_TOOL, 'arrow');
+  assert.equal(DEFAULT_ANNOTATION_TOOL, 'pin');
   assert.equal(DEFAULT_ANNOTATION_COLOR, 'red');
   assert.equal(DEFAULT_ANNOTATION_STROKE_WIDTH, 4);
   assert.equal(ANNOTATION_CANVAS_CLASS, 'dirijen-annotation-canvas');

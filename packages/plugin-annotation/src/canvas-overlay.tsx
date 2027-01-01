@@ -1,13 +1,17 @@
 /**
- * Figma-style canvas chrome for the shared annotation editor: selection frame,
- * shape actions, note pins, and the note bubble anchored directly to a shape.
+ * Clean canvas overlay for the annotation studio: crisp selection outline
+ * (no fake resize handles), accessible pin/note triggers, and one unified
+ * inline note popover anchored to the active mark (or a compact bottom bar on
+ * narrow phone viewports).
  */
 import { clamp } from '@dirijen/web-sdk';
-import { Button, IconButton, Textarea } from '@dirijen/web-sdk/ui';
+import { Button, IconButton, Input, Textarea } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Note, NotePencil, Trash, X } from '@phosphor-icons/react';
 import type { CSSProperties } from 'react';
+import { colorClass, markTypeLabel, pinNumberMap } from './editor-helpers.ts';
 import { annotationMarkBounds } from './geometry.ts';
+import { markText } from './mark-kinds.ts';
 import { type AnnotationMark, type AnnotationSize, describeAnnotationMark } from './types.ts';
 
 export interface AnnotationDisplaySize {
@@ -23,8 +27,10 @@ export interface AnnotationCanvasOverlayProps {
   readonly noteEditorId: string | null;
   readonly onOpenNote: (markId: string) => void;
   readonly onCloseNote: () => void;
+  readonly onAttach?: (() => void) | undefined;
   readonly onDeleteMark: (markId: string) => void;
   readonly onUpdateNote: (markId: string, note: string) => void;
+  readonly onUpdateTextMark?: ((markId: string, text: string) => void) | undefined;
 }
 
 interface DisplayRect {
@@ -33,17 +39,6 @@ interface DisplayRect {
   readonly width: number;
   readonly height: number;
 }
-
-const SELECTION_HANDLES = [
-  'left-0 top-0 -translate-x-1/2 -translate-y-1/2',
-  'left-1/2 top-0 -translate-x-1/2 -translate-y-1/2',
-  'left-full top-0 -translate-x-1/2 -translate-y-1/2',
-  'left-full top-1/2 -translate-x-1/2 -translate-y-1/2',
-  'left-full top-full -translate-x-1/2 -translate-y-1/2',
-  'left-1/2 top-full -translate-x-1/2 -translate-y-1/2',
-  'left-0 top-full -translate-x-1/2 -translate-y-1/2',
-  'left-0 top-1/2 -translate-x-1/2 -translate-y-1/2',
-] as const;
 
 function markDisplayRect(
   mark: AnnotationMark,
@@ -87,18 +82,140 @@ function actionPillStyle(frame: DisplayRect, display: AnnotationDisplaySize): CS
   return { left, top };
 }
 
-function noteBubbleStyle(rect: DisplayRect, display: AnnotationDisplaySize): CSSProperties {
-  const width = Math.max(140, Math.min(280, display.width - 16));
-  const left = clamp(rect.left, 8, Math.max(8, display.width - width - 8));
-  const below = rect.top + rect.height + 8;
-  const above = rect.top - 196;
-  const top = below + 180 <= display.height ? below : clamp(above, 8, Math.max(8, display.height - 196));
-  return {
-    left,
-    top,
-    width,
-    maxHeight: Math.max(120, display.height - 16),
-  };
+function notePopoverStyle(rect: DisplayRect, display: AnnotationDisplaySize): CSSProperties {
+  const width = Math.max(220, Math.min(280, display.width - 16));
+  const estimatedHeight = 160;
+  const preferRight = rect.left + rect.width + 12 + width <= display.width - 8;
+  const left = preferRight
+    ? rect.left + rect.width + 12
+    : clamp(rect.left - width - 12, 8, Math.max(8, display.width - width - 8));
+  const below = rect.top + rect.height + 10;
+  const above = rect.top - estimatedHeight - 10;
+  const top = preferRight
+    ? clamp(rect.top - 8, 8, Math.max(8, display.height - estimatedHeight - 8))
+    : below + estimatedHeight <= display.height - 8
+      ? below
+      : clamp(above, 8, Math.max(8, display.height - estimatedHeight - 8));
+  return { left, top, width };
+}
+
+function InlineNoteCard({
+  mark,
+  pinNumber,
+  className,
+  style,
+  onClose,
+  onAttach,
+  onDelete,
+  onUpdateNote,
+  onUpdateTextMark,
+}: {
+  readonly mark: AnnotationMark;
+  readonly pinNumber?: number | undefined;
+  readonly className?: string | undefined;
+  readonly style?: CSSProperties | undefined;
+  readonly onClose: () => void;
+  readonly onAttach?: (() => void) | undefined;
+  readonly onDelete: () => void;
+  readonly onUpdateNote: (note: string) => void;
+  readonly onUpdateTextMark?: ((text: string) => void) | undefined;
+}) {
+  const textValue = markText(mark);
+  const title = pinNumber !== undefined ? `Pin ${pinNumber}` : markTypeLabel(mark.type);
+  return (
+    <div
+      className={cn(
+        'pointer-events-auto flex flex-col gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-elev-3',
+        className,
+      )}
+      style={style}
+      data-slot="annotation-note-bubble"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {pinNumber !== undefined ? (
+            <span
+              className={cn(
+                'flex size-5 shrink-0 items-center justify-center rounded-full type-caption font-semibold tabular-nums text-primary-foreground',
+                colorClass(mark.color),
+              )}
+              aria-hidden="true"
+            >
+              {pinNumber}
+            </span>
+          ) : (
+            <span
+              className={cn('size-2.5 shrink-0 rounded-full border border-border', colorClass(mark.color))}
+              aria-hidden="true"
+            />
+          )}
+          <span className="truncate type-label text-foreground">{title}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton
+            label="Remove mark"
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground hover:text-destructive"
+            onClick={onDelete}
+          >
+            <Trash size={13} aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Close note" variant="ghost" size="icon-xs" onClick={onClose}>
+            <X size={13} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+
+      {textValue !== undefined && onUpdateTextMark !== undefined ? (
+        <Input
+          value={textValue}
+          aria-label="Text label"
+          placeholder="Label text…"
+          size="xs"
+          onChange={(event) => onUpdateTextMark(event.target.value)}
+        />
+      ) : null}
+
+      <Textarea
+        key={mark.id}
+        autoFocus
+        value={mark.note ?? ''}
+        aria-label={pinNumber !== undefined ? `Note for pin ${pinNumber}` : 'Mark note'}
+        placeholder="What should change here?"
+        variant="default"
+        className="min-h-14 resize-none type-body"
+        rows={2}
+        onChange={(event) => onUpdateNote(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+            return;
+          }
+          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            onAttach?.();
+            return;
+          }
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+      />
+
+      <div className="flex items-center justify-between gap-2">
+        <span className="type-caption text-muted-foreground">Enter saves · Ctrl+Enter attaches</span>
+        <Button type="button" size="2xs" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function AnnotationCanvasOverlay({
@@ -109,18 +226,44 @@ export function AnnotationCanvasOverlay({
   noteEditorId,
   onOpenNote,
   onCloseNote,
+  onAttach,
   onDeleteMark,
   onUpdateNote,
+  onUpdateTextMark,
 }: AnnotationCanvasOverlayProps) {
   if (display.width <= 0 || display.height <= 0) return null;
 
+  const pinNumbers = pinNumberMap(marks);
   const selectedRect = selectedMark === null ? null : markDisplayRect(selectedMark, imageSize, display);
-  const selection = selectedRect === null ? null : expandSelection(selectedRect, display);
+  const selection =
+    selectedRect === null || selectedMark?.type === 'pin' ? null : expandSelection(selectedRect, display);
   const noteOpen = selectedMark !== null && noteEditorId === selectedMark.id && selectedRect !== null;
+  const selectedPinNumber = selectedMark === null ? undefined : pinNumbers.get(selectedMark.id);
+  const narrowCanvas = display.width < 460;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10" aria-hidden={false}>
       {marks.map((mark) => {
+        if (mark.type === 'pin') {
+          const pinIndex = pinNumbers.get(mark.id) ?? 1;
+          const rect = markDisplayRect(mark, imageSize, display);
+          return (
+            <button
+              key={`pin-hit-${mark.id}`}
+              type="button"
+              className="pointer-events-auto absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{
+                left: rect.left + rect.width / 2,
+                top: rect.top + rect.height / 2,
+                width: Math.max(24, rect.width + 6),
+                height: Math.max(24, rect.height + 6),
+              }}
+              aria-label={`Pin ${pinIndex}${mark.note?.trim() ? `: ${mark.note.trim()}` : ' — add note'}`}
+              title={mark.note?.trim() || `Pin ${pinIndex}`}
+              onClick={() => onOpenNote(mark.id)}
+            />
+          );
+        }
         const note = mark.note?.trim() ?? '';
         if (note === '') return null;
         const rect = markDisplayRect(mark, imageSize, display);
@@ -154,28 +297,17 @@ export function AnnotationCanvasOverlay({
             height: selection.height,
           }}
           data-slot="annotation-selection"
-        >
-          {SELECTION_HANDLES.map((position) => (
-            <span
-              key={position}
-              className={cn(
-                'absolute size-2 rounded-[2px] border border-primary bg-background shadow-elev-1',
-                position,
-              )}
-              aria-hidden="true"
-            />
-          ))}
-        </div>
+        />
       ) : null}
 
-      {selectedMark !== null && selection !== null ? (
+      {selectedMark !== null && selection !== null && !noteOpen ? (
         <div
           className="pointer-events-auto absolute z-20 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-elev-2"
           style={actionPillStyle(selection, display)}
           data-slot="annotation-selection-actions"
         >
           <IconButton
-            label={selectedMark.note?.trim() ? 'Edit shape note' : 'Add note to shape'}
+            label={selectedMark.note?.trim() ? 'Edit note' : 'Add note'}
             variant="ghost"
             size="icon-xs"
             onClick={() => onOpenNote(selectedMark.id)}
@@ -183,10 +315,10 @@ export function AnnotationCanvasOverlay({
             <NotePencil size={13} aria-hidden="true" />
           </IconButton>
           <IconButton
-            label="Remove shape"
+            label="Remove mark"
             variant="ghost"
             size="icon-xs"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-destructive hover:bg-destructive-soft hover:text-destructive"
             onClick={() => onDeleteMark(selectedMark.id)}
           >
             <Trash size={13} aria-hidden="true" />
@@ -194,45 +326,35 @@ export function AnnotationCanvasOverlay({
         </div>
       ) : null}
 
-      {noteOpen && selectedMark !== null && selectedRect !== null ? (
-        <div
-          className="pointer-events-auto absolute z-30 flex flex-col gap-1.5 overflow-auto rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-elev-3"
-          style={noteBubbleStyle(selectedRect, display)}
-          data-slot="annotation-note-bubble"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-ui-xs font-medium text-foreground">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                <NotePencil size={12} aria-hidden="true" />
-              </span>
-              <span className="truncate">Shape note</span>
-            </div>
-            <IconButton label="Close note editor" variant="ghost" size="icon-xs" onClick={onCloseNote}>
-              <X size={12} aria-hidden="true" />
-            </IconButton>
-          </div>
-          <Textarea
-            key={selectedMark.id}
-            autoFocus
-            value={selectedMark.note ?? ''}
-            aria-label="Shape note"
-            placeholder="Add a note directly on this shape…"
-            variant="default"
-            className="min-h-16 resize-none text-ui-xs"
-            rows={3}
-            onChange={(event) => onUpdateNote(selectedMark.id, event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              event.stopPropagation();
-              onCloseNote();
-            }}
-          />
-          <div className="flex items-center justify-between gap-2 text-ui-xs text-muted-foreground">
-            <span>Saved with this shape</span>
-            <span>{selectedMark.note?.trim() ? 'Note attached' : 'Optional'}</span>
-          </div>
-        </div>
+      {noteOpen && selectedMark !== null && selectedRect !== null && !narrowCanvas ? (
+        <InlineNoteCard
+          mark={selectedMark}
+          pinNumber={selectedPinNumber}
+          className="absolute z-30"
+          style={notePopoverStyle(selectedRect, display)}
+          onClose={onCloseNote}
+          onAttach={onAttach}
+          onDelete={() => onDeleteMark(selectedMark.id)}
+          onUpdateNote={(note) => onUpdateNote(selectedMark.id, note)}
+          onUpdateTextMark={
+            onUpdateTextMark === undefined ? undefined : (text) => onUpdateTextMark(selectedMark.id, text)
+          }
+        />
+      ) : null}
+
+      {noteOpen && selectedMark !== null && narrowCanvas ? (
+        <InlineNoteCard
+          mark={selectedMark}
+          pinNumber={selectedPinNumber}
+          className="fixed inset-x-3 bottom-20 z-30"
+          onClose={onCloseNote}
+          onAttach={onAttach}
+          onDelete={() => onDeleteMark(selectedMark.id)}
+          onUpdateNote={(note) => onUpdateNote(selectedMark.id, note)}
+          onUpdateTextMark={
+            onUpdateTextMark === undefined ? undefined : (text) => onUpdateTextMark(selectedMark.id, text)
+          }
+        />
       ) : null}
     </div>
   );

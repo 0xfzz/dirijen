@@ -1,7 +1,8 @@
 /**
- * Generic annotation editor for plugins. It renders a captured screenshot plus
- * marks on a source-pixel canvas, exports a PNG, and hands the snapshot back to
- * the plugin for host attachment + prompt context injection.
+ * Native full-viewport quick-markup studio for plugins. Renders a captured
+ * screenshot with numbered comment pins and minimal chrome: one 48 px top bar,
+ * one floating bottom pill, an inline note popover on the active mark, and an
+ * optional closed-by-default Notes drawer.
  */
 import {
   Alert,
@@ -9,37 +10,38 @@ import {
   Button,
   Dialog,
   DialogBody,
-  DialogClose,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   IconButton,
+  Spinner,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
+import { ArrowClockwise, ArrowCounterClockwise, WarningCircle } from '@phosphor-icons/react';
 import {
-  ArrowClockwise,
-  ArrowCounterClockwise,
-  Check,
-  FrameCorners,
-  SpinnerGap,
-  WarningCircle,
-} from '@phosphor-icons/react';
-import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef } from 'react';
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AttachActionControl } from './attach-action-control.tsx';
 import { AnnotationCanvasOverlay } from './canvas-overlay.tsx';
 import { resolveAnnotationEditorPorts } from './dom-ports.ts';
 import {
   ANNOTATION_CANVAS_CLASS,
+  type AnnotationAttachDestination,
   type AnnotationEditorProps,
-  TOOL_SPECS,
   type ToolId,
 } from './editor-helpers.ts';
-import { AnnotationDesignPanel } from './editor-panel.tsx';
+import { AnnotationNotesPanel } from './editor-panel.tsx';
+import { AnnotationToolbar } from './editor-toolbar.tsx';
 import type { AnnotationColor } from './types.ts';
 import { useAnnotationEditorState } from './use-annotation-editor-state.ts';
 import { useAnnotationImage } from './use-annotation-image.ts';
 import { useAnnotationPointer } from './use-annotation-pointer.ts';
 import { useAnnotationShortcuts } from './use-annotation-shortcuts.ts';
-import { useCanvasMeasurement } from './use-canvas-measurement.ts';
+import { useCanvasMeasurement, useFittedBox } from './use-canvas-measurement.ts';
 import { useCanvasRenderer } from './use-canvas-renderer.ts';
 import { usePngExport } from './use-png-export.ts';
 
@@ -56,6 +58,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
   initialMarks,
   busy = false,
   error,
+  attachTargets,
   ports,
   onCancel,
   onApply,
@@ -64,9 +67,12 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
   const { state, stateRef, previewRef, effectiveMarks, selectedMark, showPreview, dispatch } =
     useAnnotationEditorState(open, initialMarks);
   const marks = state.history.present;
+  const [notesOpen, setNotesOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const image = useAnnotationImage({ open, imageSrc, loader: editorPorts.images });
   const { loadedImage, loadingImage } = image;
+  const fittedBox = useFittedBox(open, stageRef, imageSize);
   const canvasDisplay = useCanvasMeasurement({
     open,
     loadedImage,
@@ -131,8 +137,8 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
   const closeNoteEditor = (): void => {
     dispatch({ type: 'close-note' });
   };
-  const selectMark = (markId: string): void => {
-    dispatch({ type: 'select-mark', markId });
+  const selectMarkAndEdit = (markId: string): void => {
+    dispatch({ type: 'open-note', markId });
   };
   const chooseTool = (nextTool: ToolId): void => {
     dispatch({ type: 'choose-tool', tool: nextTool });
@@ -152,6 +158,11 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
   const updateSelectedStroke = (nextWidth: number): void => {
     dispatch({ type: 'update-selected-stroke', width: nextWidth });
   };
+  const attach = (destination?: AnnotationAttachDestination): void => {
+    if (busy || exporting || loadedImage === null) return;
+    if (destination !== undefined) attachTargets?.onSelect(destination);
+    void pngExport.apply();
+  };
 
   useAnnotationShortcuts({
     open,
@@ -163,6 +174,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
     handlers: {
       closeNote: closeNoteEditor,
       cancel: onCancel,
+      attach,
       undo,
       redo,
       deleteSelected,
@@ -174,14 +186,14 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
     if (!open) return;
     image.clearError();
     pngExport.clearError();
+    setNotesOpen(false);
   }, [image.clearError, open, pngExport.clearError]);
 
   const shownError = pngExport.error ?? image.error ?? error ?? null;
   const headerInfo = header(target);
-  const noteCount = marks.filter((mark) => (mark.note?.trim() ?? '') !== '').length;
-  const dimensions = `${Math.round(imageSize.width)} × ${Math.round(imageSize.height)} px`;
   const selectedColor = selectedMark?.color ?? state.color;
   const selectedStroke = selectedMark?.strokeWidth ?? state.strokeWidth;
+  const notesCount = marks.length + (state.generalNote.trim() !== '' ? 1 : 0);
 
   return (
     <Dialog
@@ -190,23 +202,21 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
         if (!nextOpen && !busy && !exporting) onCancel();
       }}
       size="wide"
-      className="h-[min(800px,calc(var(--app-viewport-height,100dvh)-32px))] w-[min(1180px,calc(100vw-32px))] max-h-none max-w-none rounded-2xl touch-or-compact:h-auto touch-or-compact:max-h-[min(92dvh,calc(var(--app-viewport-height,100dvh)-24px))]"
+      className="inset-0 m-0 h-dvh max-h-none w-screen max-w-none rounded-none border-0 bg-background shadow-none touch-or-compact:mt-0 touch-or-compact:h-dvh touch-or-compact:max-h-none touch-or-compact:w-screen touch-or-compact:rounded-none touch-or-compact:shadow-none"
     >
-      <DialogHeader className="gap-3 px-4 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span className="hidden size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/60 text-foreground sm:flex">
-            <FrameCorners size={16} aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <DialogTitle className="text-ui-lg">{headerInfo.heading}</DialogTitle>
-            <p className="m-0 truncate text-ui-xs text-muted-foreground" title={headerInfo.metaTitle}>
-              {headerInfo.metaText}
-            </p>
-          </div>
+      <DialogHeader className="h-12 shrink-0 gap-3 border-b border-border-subtle bg-background px-3 py-0 pt-[env(safe-area-inset-top)] sm:px-4">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
+          <DialogTitle className="shrink-0 type-label text-foreground">{headerInfo.heading}</DialogTitle>
+          <p
+            className="m-0 hidden min-w-0 truncate type-caption text-muted-foreground sm:block"
+            title={headerInfo.metaTitle}
+          >
+            {headerInfo.metaText}
+          </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <IconButton
-            label="Undo"
+            label="Undo (Ctrl+Z)"
             variant="ghost"
             size="icon-sm"
             disabled={state.history.past.length === 0}
@@ -215,7 +225,7 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
             <ArrowCounterClockwise size={15} aria-hidden="true" />
           </IconButton>
           <IconButton
-            label="Redo"
+            label="Redo (Ctrl+Shift+Z)"
             variant="ghost"
             size="icon-sm"
             disabled={state.history.future.length === 0}
@@ -223,18 +233,22 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
           >
             <ArrowClockwise size={15} aria-hidden="true" />
           </IconButton>
-          <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-          <DialogClose
-            label="Close annotation editor"
-            onClick={() => {
-              if (!busy && !exporting) onCancel();
-            }}
+          <span className="mx-0.5 hidden h-5 w-px bg-border-subtle sm:block" aria-hidden="true" />
+          <Button type="button" variant="ghost" size="sm" disabled={busy || exporting} onClick={onCancel}>
+            Cancel
+          </Button>
+          <AttachActionControl
+            busy={exporting || busy}
+            disabled={busy || exporting || loadedImage === null}
+            attachTargets={attachTargets}
+            onAttach={attach}
           />
         </div>
       </DialogHeader>
-      <DialogBody className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto overscroll-contain p-0 sm:overflow-hidden">
+
+      <DialogBody className="relative flex min-h-0 flex-1 flex-col gap-0 overflow-hidden bg-surface-subtle/40 p-0">
         {shownError !== null ? (
-          <div className="shrink-0 px-3 pt-3">
+          <div className="shrink-0 px-3 pt-3 sm:px-4">
             <Alert variant="destructive" size="compact">
               <WarningCircle size={16} aria-hidden="true" />
               <AlertDescription className="break-words">{shownError}</AlertDescription>
@@ -242,134 +256,98 @@ export function AnnotationEditor<TTarget, TSurface extends string = string>({
           </div>
         ) : null}
 
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <div
-            className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-card/95 p-1.5 sm:w-14 sm:flex-col sm:overflow-visible sm:border-b-0 sm:border-r sm:p-2"
-            role="toolbar"
-            aria-label="Annotation tools"
-          >
-            {TOOL_SPECS.map((spec) => {
-              const ToolIcon = spec.icon;
-              return (
-                <IconButton
-                  key={spec.id}
-                  label={spec.label}
-                  variant={state.tool === spec.id ? 'default' : 'ghost'}
-                  size="icon-sm"
-                  aria-pressed={state.tool === spec.id}
-                  onClick={() => {
-                    chooseTool(spec.id);
-                  }}
-                >
-                  <ToolIcon size={16} aria-hidden="true" />
-                </IconButton>
-              );
-            })}
-          </div>
-
-          <div className="relative flex min-h-[260px] min-w-0 flex-1 flex-col bg-muted/35">
-            <div
-              className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 sm:p-6"
-              style={{
-                backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
-                backgroundSize: '18px 18px',
-              }}
-            >
-              {loadingImage ? (
-                <SpinnerGap size={24} className="animate-spin text-muted-foreground" aria-hidden="true" />
-              ) : (
-                <div className="relative inline-block max-w-full">
-                  <canvas
-                    ref={canvasRef}
-                    tabIndex={0}
-                    data-slot={canvasDataSlot}
-                    aria-label={canvasAriaLabel}
-                    className={cn(
-                      ANNOTATION_CANVAS_CLASS,
-                      'block max-h-[min(64vh,640px)] max-w-full touch-none rounded-lg shadow-elev-2 select-none',
-                      canvasClassName,
-                    )}
-                    onPointerDown={pointer.onPointerDown}
-                    onPointerMove={pointer.onPointerMove}
-                    onPointerUp={pointer.finishPointer}
-                    onPointerCancel={pointer.finishPointer}
-                    onDoubleClick={pointer.onDoubleClick}
-                    onKeyDown={(event: ReactKeyboardEvent<HTMLCanvasElement>) => {
-                      if (event.key === 'Enter' && selectedMark !== null) {
-                        event.preventDefault();
-                        openNoteEditor(selectedMark.id);
-                      }
-                    }}
-                  />
-                  {loadedImage !== null ? (
-                    <AnnotationCanvasOverlay
-                      imageSize={imageSize}
-                      display={canvasDisplay}
-                      marks={effectiveMarks}
-                      selectedMark={selectedMark}
-                      noteEditorId={state.noteEditorId}
-                      onOpenNote={openNoteEditor}
-                      onCloseNote={closeNoteEditor}
-                      onDeleteMark={deleteMark}
-                      onUpdateNote={updateMarkNote}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden p-3 sm:p-6">
+              <div
+                ref={stageRef}
+                className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+              >
+                {loadingImage ? (
+                  <Spinner size={24} label="Loading screenshot" />
+                ) : (
+                  <div
+                    className="relative shrink-0"
+                    style={
+                      fittedBox !== null ? { width: fittedBox.width, height: fittedBox.height } : undefined
+                    }
+                  >
+                    <canvas
+                      ref={canvasRef}
+                      tabIndex={0}
+                      data-slot={canvasDataSlot}
+                      aria-label={canvasAriaLabel}
+                      className={cn(
+                        ANNOTATION_CANVAS_CLASS,
+                        'block size-full touch-none rounded-lg shadow-elev-2 select-none',
+                        canvasClassName,
+                      )}
+                      onPointerDown={pointer.onPointerDown}
+                      onPointerMove={pointer.onPointerMove}
+                      onPointerUp={pointer.finishPointer}
+                      onPointerCancel={pointer.finishPointer}
+                      onDoubleClick={pointer.onDoubleClick}
+                      onKeyDown={(event: ReactKeyboardEvent<HTMLCanvasElement>) => {
+                        if (event.key === 'Enter' && selectedMark !== null) {
+                          event.preventDefault();
+                          openNoteEditor(selectedMark.id);
+                        }
+                      }}
                     />
-                  ) : null}
+                    {loadedImage !== null ? (
+                      <AnnotationCanvasOverlay
+                        imageSize={imageSize}
+                        display={canvasDisplay}
+                        marks={effectiveMarks}
+                        selectedMark={selectedMark}
+                        noteEditorId={state.noteEditorId}
+                        onOpenNote={openNoteEditor}
+                        onCloseNote={closeNoteEditor}
+                        onAttach={attach}
+                        onDeleteMark={deleteMark}
+                        onUpdateNote={updateMarkNote}
+                        onUpdateTextMark={updateTextMark}
+                      />
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="relative z-20 flex shrink-0 flex-col items-center gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4">
+              {marks.length === 0 && !loadingImage && state.tool === 'pin' ? (
+                <div className="pointer-events-none rounded-full border border-border-subtle bg-card px-3 py-1 type-caption text-muted-foreground shadow-elev-1">
+                  Click anywhere to drop a pin
                 </div>
-              )}
+              ) : null}
+              <AnnotationToolbar
+                tool={state.tool}
+                selectedColor={selectedColor}
+                selectedStroke={selectedStroke}
+                notesCount={notesCount}
+                notesOpen={notesOpen}
+                onSelectTool={chooseTool}
+                onSelectColor={updateSelectedColor}
+                onSelectStroke={updateSelectedStroke}
+                onToggleNotes={() => setNotesOpen((prev) => !prev)}
+              />
             </div>
           </div>
 
-          <AnnotationDesignPanel
-            panel={{
-              marks,
-              selectedMark,
-              selectedColor,
-              selectedStroke,
-              generalNote: state.generalNote,
-            }}
-            actions={{
-              onGeneralNoteChange: setGeneralNote,
-              onUpdateTextMark: updateTextMark,
-              onUpdateMarkNote: updateMarkNote,
-              onUpdateSelectedColor: updateSelectedColor,
-              onUpdateSelectedStroke: updateSelectedStroke,
-              onDeleteSelected: deleteSelected,
-              onOpenNoteEditor: openNoteEditor,
-              onClearMarks: clearMarks,
-              onSelectMark: selectMark,
-              onDeleteMark: deleteMark,
-            }}
-          />
+          {notesOpen ? (
+            <AnnotationNotesPanel
+              marks={marks}
+              selectedMark={selectedMark}
+              generalNote={state.generalNote}
+              onGeneralNoteChange={setGeneralNote}
+              onSelectMark={selectMarkAndEdit}
+              onDeleteMark={deleteMark}
+              onClearMarks={clearMarks}
+              onClose={() => setNotesOpen(false)}
+            />
+          ) : null}
         </div>
       </DialogBody>
-      <DialogFooter className="justify-between gap-3 px-4 py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-ui-xs text-muted-foreground">
-          <span>
-            {marks.length === 0
-              ? 'Choose a tool and draw on the screenshot.'
-              : `${marks.length} shape${marks.length === 1 ? '' : 's'} · ${noteCount} note${noteCount === 1 ? '' : 's'}`}
-          </span>
-          <span className="hidden sm:inline">{dimensions}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="xs" disabled={busy || exporting} onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            disabled={busy || exporting || loadedImage === null}
-            onClick={() => void pngExport.apply()}
-          >
-            {exporting || busy ? (
-              <SpinnerGap size={14} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Check size={14} aria-hidden="true" />
-            )}
-            Attach to chat
-          </Button>
-        </div>
-      </DialogFooter>
     </Dialog>
   );
 }
