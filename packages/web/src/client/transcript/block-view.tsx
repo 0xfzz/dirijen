@@ -41,7 +41,9 @@ export function BuiltInBlockView({
   promptReferences,
   coordinationTargets,
   live,
+  activeStreaming,
   autoOpenFailed,
+  appearKey,
 }: {
   block: Block;
   plain?: boolean;
@@ -52,7 +54,9 @@ export function BuiltInBlockView({
   promptReferences?: readonly MessagePromptReference[] | undefined;
   coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
+  activeStreaming?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
+  appearKey?: string | undefined;
 }) {
   const descriptor = blockDescriptorForBlock(block);
   if (descriptor === undefined) {
@@ -70,7 +74,9 @@ export function BuiltInBlockView({
       promptReferences={promptReferences}
       coordinationTargets={coordinationTargets}
       live={live}
+      activeStreaming={activeStreaming}
       autoOpenFailed={autoOpenFailed}
+      appearKey={appearKey}
     />
   );
 }
@@ -90,7 +96,9 @@ export const BlockView = memo(function BlockView({
   promptReferences,
   coordinationTargets,
   live,
+  activeStreaming,
   autoOpenFailed,
+  appearKey,
 }: {
   block: Block;
   plain?: boolean;
@@ -101,7 +109,9 @@ export const BlockView = memo(function BlockView({
   promptReferences?: readonly MessagePromptReference[] | undefined;
   coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
+  activeStreaming?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
+  appearKey?: string | undefined;
 }) {
   // A block arrives off the wire, and the wire is not a type system: a malformed
   // payload (`null`, a bare string) must not take the whole thread down.
@@ -119,7 +129,9 @@ export const BlockView = memo(function BlockView({
       promptReferences={promptReferences}
       coordinationTargets={coordinationTargets}
       live={live}
+      activeStreaming={activeStreaming}
       autoOpenFailed={autoOpenFailed}
+      appearKey={appearKey}
     />
   );
 });
@@ -134,7 +146,9 @@ function TranslatedBlockView({
   promptReferences,
   coordinationTargets,
   live,
+  activeStreaming,
   autoOpenFailed,
+  appearKey,
 }: {
   block: Block;
   plain: boolean;
@@ -145,7 +159,9 @@ function TranslatedBlockView({
   promptReferences?: readonly MessagePromptReference[] | undefined;
   coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   live?: boolean | undefined;
+  activeStreaming?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
+  appearKey?: string | undefined;
 }) {
   const input = useMemo<DisplayInput>(
     () => ({
@@ -164,10 +180,14 @@ function TranslatedBlockView({
         ...(coordinationTargets !== undefined ? { coordinationTargets } : {}),
         ...(linkedDiffs !== undefined ? { linkedDiffs } : {}),
         ...(live !== undefined ? { live } : {}),
+        ...(activeStreaming !== undefined ? { activeStreaming } : {}),
         ...(autoOpenFailed !== undefined ? { autoOpenFailed } : {}),
+        ...(appearKey !== undefined ? { appearKey } : {}),
       },
     }),
     [
+      activeStreaming,
+      appearKey,
       autoOpenFailed,
       block,
       linkedDiffs,
@@ -194,7 +214,9 @@ function TranslatedBlockView({
           promptReferences={promptReferences}
           coordinationTargets={coordinationTargets}
           live={live}
+          activeStreaming={activeStreaming}
           autoOpenFailed={autoOpenFailed}
+          appearKey={appearKey}
         />
       }
     />

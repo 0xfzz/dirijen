@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { mergeDelegationRows } from '../delegation/delegation-selectors.ts';
 import { useDelegations } from '../delegation/use-delegations.ts';
 import type { RunningBackgroundTask } from './running-tasks.ts';
+import { useLiveMessageIds } from './transcript/live-messages.ts';
 import {
   TranscriptBusyIndicator,
   TranscriptEarlierControls,
@@ -227,6 +228,7 @@ function TranscriptViewView({
     () => mergeDelegationRows(coalesceAssistantTurns(rawMessages), delegations, session?.id, hasOlder),
     [rawMessages, delegations, session?.id, hasOlder],
   );
+  const liveMessageIds = useLiveMessageIds(session?.id, loading, messages);
   // Only DOM handles live in refs; all viewport/scroll geometry state is owned
   // by the single TranscriptViewportStore below.
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -634,17 +636,23 @@ function TranscriptViewView({
               virtualWindow={virtualWindow}
               resolveAttachmentUrl={resolveAttachmentUrl}
               busy={busy}
+              liveMessageIds={liveMessageIds}
             />
           ) : null}
           {messages.length > 0 && (!isVirtual || virtualWindow === null)
             ? visibleMessages.map((message, offset) => {
                 const isLatest = offset === visibleMessages.length - 1;
+                const isLive =
+                  message.role === 'user'
+                    ? liveMessageIds.has(message.id)
+                    : liveMessageIds.has(message.id) || (busy && isLatest);
                 return (
                   <MessageRow
                     key={message.id}
                     message={message}
                     resolveAttachmentUrl={resolveAttachmentUrl}
-                    live={busy && isLatest}
+                    live={isLive}
+                    streaming={busy && isLatest}
                     autoOpenFailed={isLatest}
                   />
                 );

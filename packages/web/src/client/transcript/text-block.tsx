@@ -6,7 +6,14 @@ import {
   type PromptReference,
   segmentPromptText,
 } from '@dirijen/web-sdk';
-import { Button, Popover, PopoverContent, PopoverTrigger, renderFileGlyph } from '@dirijen/web-sdk/ui';
+import {
+  Button,
+  LiveAppear,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  renderFileGlyph,
+} from '@dirijen/web-sdk/ui';
 import { ChatCircle } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
@@ -378,6 +385,8 @@ export function TextBlockView({
   promptReferences,
   coordinationTargets,
   sessionId,
+  live = false,
+  appearKey,
   search: searchOverride,
 }: {
   block: TextBlock;
@@ -386,6 +395,8 @@ export function TextBlockView({
   promptReferences?: readonly MessagePromptReference[] | undefined;
   coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   sessionId?: string | undefined;
+  live?: boolean | undefined;
+  appearKey?: string | undefined;
   /** Injectable session search port; defaults to the app client's transport call. */
   search?: SessionSearchFetcher | undefined;
 }) {
@@ -407,5 +418,9 @@ export function TextBlockView({
       </div>
     );
   }
-  return <Markdown text={block.text} />;
+  return (
+    <LiveAppear live={live && appearKey !== undefined} appearKey={appearKey} className="min-w-0">
+      <Markdown text={block.text} live={live} sessionId={sessionId} appearKeyPrefix={appearKey} />
+    </LiveAppear>
+  );
 }

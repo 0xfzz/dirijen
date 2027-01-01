@@ -11,7 +11,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DisplaySessionProvider } from '../src/client/display/target.tsx';
 import { MessageRow } from '../src/client/thread/transcript-message-row.tsx';
 import { summarizeActivityGroup } from '../src/client/thread/transcript-segments.ts';
+import { TaskBlockView } from '../src/client/transcript/task-block.tsx';
 import { ToolMediaGallery } from '../src/client/transcript/tool-bodies/media-gallery.tsx';
+import { ToolText } from '../src/client/transcript/tool-bodies/parts.tsx';
 import { ToolCallBlockView } from '../src/client/transcript/tool-call-block.tsx';
 import { resolveCanonicalToolModel } from '../src/client/transcript/tool-presenter.ts';
 
@@ -455,4 +457,112 @@ test('plugin registerToolRenderer customizes body/card scoped by adapterId with 
   } finally {
     runtime.dispose();
   }
+});
+
+test('ToolText uses rolling tail window while streaming and first-N window when settled', () => {
+  const lines = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join('\n');
+  const liveHtml = renderToStaticMarkup(
+    h(ToolText, {
+      text: lines,
+      bare: true,
+      maxLines: 30,
+      autoFollowTail: true,
+      streaming: true,
+    }),
+  );
+  assert.match(liveHtml, /line 71/);
+  assert.match(liveHtml, /line 100/);
+  assert.equal(liveHtml.includes('line 1\n'), false, 'streaming tail omits earliest lines');
+  assert.match(liveHtml, /70 earlier lines/);
+  assert.match(liveHtml, /data-slot="tool-text-live-footer"/);
+  assert.match(liveHtml, /Live/);
+  assert.equal(liveHtml.includes('Show more'), false);
+
+  const settledHtml = renderToStaticMarkup(
+    h(ToolText, {
+      text: lines,
+      bare: true,
+      maxLines: 30,
+      autoFollowTail: true,
+      streaming: false,
+    }),
+  );
+  assert.match(settledHtml, /line 1\n/);
+  assert.match(settledHtml, /line 30/);
+  assert.equal(settledHtml.includes('line 100'), false, 'settled preview starts from line 1');
+  assert.equal(settledHtml.includes('data-slot="tool-text-live-footer"'), false);
+  assert.match(settledHtml, /Show more \(70 more lines\)/);
+});
+
+test('running tool call uses present-tense shimmer and a single calm dot without header sheen', () => {
+  const running = toolBlock({
+    id: 'tc_calm_running_1',
+    name: 'Bash',
+    status: 'in_progress',
+    title: 'bun test',
+    input: { command: 'bun test' },
+    output: 'line 1\nline 2\n',
+  });
+  const html = renderToStaticMarkup(h(ToolCallBlockView, { block: running, live: true }));
+  assert.equal(html.includes('ui-progress-sheen'), false, 'header sweep sheen is removed');
+  assert.match(html, /ui-text-shimmer/, 'running label uses calm text shimmer');
+  assert.ok(html.includes('Running command'), 'running shell call uses present tense');
+  const haloMatches = html.match(/pi-halo/g) ?? [];
+  assert.equal(haloMatches.length, 1, 'only one pulsing halo renders on a running tool call');
+
+  const settled = toolBlock({
+    id: 'tc_calm_settled_1',
+    name: 'Bash',
+    status: 'ok',
+    title: 'bun test',
+    input: { command: 'bun test' },
+    output: 'done\n',
+  });
+  const settledHtml = renderToStaticMarkup(h(ToolCallBlockView, { block: settled, live: false }));
+  assert.equal(settledHtml.includes('ui-text-shimmer'), false, 'settled tool omits shimmer');
+  assert.ok(settledHtml.includes('Ran command'), 'settled shell call uses past tense');
+
+  const editing = toolBlock({
+    id: 'tc_calm_edit_1',
+    name: 'Edit',
+    status: 'in_progress',
+    activity: {
+      operation: 'edit',
+      changes: [{ path: 'src/app.ts', change: 'edit', unified: '@@ -1 +1 @@\n-a\n+b' }],
+    },
+  });
+  const editingHtml = renderToStaticMarkup(h(ToolCallBlockView, { block: editing, live: true }));
+  assert.ok(editingHtml.includes('Editing'));
+  assert.match(editingHtml, /ui-text-shimmer/);
+
+  const runningGroupHtml = renderToStaticMarkup(
+    h(MessageRow, {
+      message: message([running, editing]) as never,
+      live: true,
+    }),
+  );
+  assert.ok(runningGroupHtml.includes('Running steps'));
+  assert.match(runningGroupHtml, /ui-text-shimmer/);
+});
+
+test('TaskBlockView renders live rolling tail output for running background shells', () => {
+  const output = Array.from({ length: 45 }, (_, i) => `bg ${i + 1}`).join('\n');
+  const html = renderToStaticMarkup(
+    h(TaskBlockView, {
+      block: {
+        type: 'task',
+        taskId: 'bg_shell_1',
+        kind: 'shell',
+        title: 'bun run dev',
+        status: 'running',
+        output,
+      },
+      live: true,
+    }),
+  );
+  assert.match(html, /bg 45/);
+  assert.equal(html.includes('bg 1\n'), false);
+  assert.match(html, /15 earlier lines/);
+  assert.match(html, /data-slot="tool-text-live-footer"/);
+  assert.match(html, /data-live="true"/);
 });

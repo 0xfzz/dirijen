@@ -158,10 +158,12 @@
   --duration-fast: var(--duration-fast);
   --duration-normal: var(--duration-normal);
   --duration-slow: var(--duration-slow);
+  --duration-enter: var(--duration-enter);
   --duration-spinner: var(--duration-spinner);
   --duration-ambient: var(--duration-ambient);
   --ease-standard: var(--ease-standard);
   --ease-enter: var(--ease-enter);
+  --ease-decel: var(--ease-decel);
   --ease-exit: var(--ease-exit);
   --z-base: var(--z-base);
   --z-sticky: var(--z-sticky);
@@ -436,22 +438,52 @@
   @keyframes ui-live-enter {
     from {
       opacity: 0;
-      transform: translateY(3px);
+      transform: translate3d(0, 8px, 0) scale(0.992);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes ui-stream-enter {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 4px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes ui-text-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+
+  @keyframes ui-thinking-breathe {
+    0%,
+    100% {
+      opacity: 0.52;
+      transform: scale(0.94);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.06);
     }
   }
 
   @keyframes ui-status-swap {
     0% {
-      opacity: 0.35;
-      transform: scale(0.82);
+      opacity: 0.4;
     }
     100% {
       opacity: 1;
-      transform: scale(1);
     }
   }
 
@@ -470,12 +502,15 @@
   grid-template-rows: 1fr;
   opacity: 1;
   transition:
-    grid-template-rows var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard);
+    grid-template-rows 240ms var(--ease-decel),
+    opacity 240ms var(--ease-decel);
   &[data-state="closed"] {
     grid-template-rows: 0fr;
     opacity: 0;
     pointer-events: none;
+    transition:
+      grid-template-rows var(--duration-normal) var(--ease-standard),
+      opacity var(--duration-normal) var(--ease-standard);
   }
   @media (prefers-reduced-motion: reduce) {
     &,
@@ -492,7 +527,7 @@
 }
 
 @utility ui-live-enter {
-  animation: ui-live-enter var(--duration-normal) var(--ease-enter) both;
+  animation: ui-live-enter var(--duration-enter) var(--ease-decel) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
     transition: none;
@@ -501,6 +536,61 @@
     animation: none;
     transition: none;
   }
+}
+
+@utility ui-stream-enter {
+  animation: ui-stream-enter 220ms var(--ease-decel) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    transition: none;
+  }
+  html[data-animations="off"] & {
+    animation: none;
+    transition: none;
+  }
+}
+
+@utility ui-text-shimmer {
+  color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 35%,
+    color-mix(in oklab, var(--foreground) 88%, var(--muted-foreground)) 50%,
+    var(--muted-foreground) 65%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: ui-text-shimmer 2.1s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    background-image: none;
+    color: var(--muted-foreground);
+  }
+  html[data-animations="off"] & {
+    animation: none;
+    background-image: none;
+    color: var(--muted-foreground);
+  }
+}
+
+@utility ui-thinking-breathe {
+  animation: ui-thinking-breathe 2.2s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    transition: none;
+  }
+  html[data-animations="off"] & {
+    animation: none;
+    transition: none;
+  }
+}
+
+@utility ui-thinking-preview-mask {
+  mask-image: linear-gradient(to bottom, black 45%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 45%, transparent 100%);
 }
 
 @utility ui-status-swap {

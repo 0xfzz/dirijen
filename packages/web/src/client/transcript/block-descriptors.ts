@@ -56,8 +56,12 @@ export interface BlockRendererProps<B extends Block = Block> {
   coordinationTargets?: readonly MessageCoordinationTarget[] | undefined;
   /** Whether this block belongs to a live/newly arriving turn (gates entrance motion). */
   live?: boolean | undefined;
+  /** Whether this specific block is the active trailing streaming block (e.g. live thinking preview). */
+  activeStreaming?: boolean | undefined;
   /** Whether a failed block should auto-expand on initial mount (true for live/latest turn). */
   autoOpenFailed?: boolean | undefined;
+  /** Stable arrival identity so remounts and streamed updates never replay motion. */
+  appearKey?: string | undefined;
 }
 
 export interface BlockDescriptorFor<K extends Block['type']> extends BlockMetadataFor<K> {

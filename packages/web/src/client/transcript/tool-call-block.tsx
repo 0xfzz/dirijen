@@ -40,13 +40,26 @@ type DiffBlock = Extract<Block, { type: 'diff' }>;
 /** Phone step rows load on demand, so desktop never pays for their code. */
 const ToolStepView = lazy(() => import('./tool-step-view.tsx'));
 
-/** Card headers read as what happened: "Edited login-page.tsx", "Ran command". */
+/** Settled card headers read as what happened: "Edited login-page.tsx", "Ran command". */
 const CARD_ACTION_BY_OPERATION: Partial<Record<ToolOperation, string>> = {
   edit: 'Edited',
   write: 'Wrote',
   delete: 'Deleted',
   move: 'Moved',
   shell: 'Ran command',
+};
+
+/** Active card headers read in present tense while running: "Editing login-page.tsx", "Running command". */
+const RUNNING_CARD_ACTION_BY_OPERATION: Partial<Record<ToolOperation, string>> = {
+  edit: 'Editing',
+  write: 'Writing',
+  delete: 'Deleting',
+  move: 'Moving',
+  shell: 'Running command',
+  read: 'Reading',
+  search: 'Searching',
+  fetch: 'Fetching',
+  agent: 'Running agent',
 };
 
 function lastPathSegment(path: string): string {
@@ -129,9 +142,6 @@ function ToolCardTrigger({
         hasBody ? (showAsCard ? 'hover:bg-accent/40' : 'hover:bg-muted/35') : 'cursor-default',
       )}
     >
-      {isRunning ? (
-        <span aria-hidden="true" className="ui-progress-sheen pointer-events-none absolute inset-0" />
-      ) : null}
       <span
         key={block.status}
         className={cn(
@@ -148,7 +158,13 @@ function ToolCardTrigger({
         />
       </span>
       {icon}
-      <ToolCardActionLabel action={action} showAsCard={showAsCard} hasTarget={target !== undefined} />
+      <ToolCardActionLabel
+        action={action}
+        showAsCard={showAsCard}
+        hasTarget={target !== undefined}
+        isRunning={isRunning}
+        statusChanged={statusChanged}
+      />
       {target === undefined ? null : (
         <ToolCardTargetLabel
           target={target}
@@ -159,13 +175,7 @@ function ToolCardTrigger({
       )}
       {metrics}
       {showStatusBadge(block.status, isFailed && hasNonZeroExit) ? (
-        <StatusBadge
-          tone={status.tone}
-          size="sm"
-          pulse={isRunning}
-          showGlyph={false}
-          className="shrink-0 border-transparent"
-        >
+        <StatusBadge tone={status.tone} size="sm" showGlyph={false} className="shrink-0 border-transparent">
           {status.label}
         </StatusBadge>
       ) : null}
@@ -178,10 +188,14 @@ function ToolCardActionLabel({
   action,
   showAsCard,
   hasTarget,
+  isRunning,
+  statusChanged,
 }: {
   readonly action: string;
   readonly showAsCard: boolean;
   readonly hasTarget: boolean;
+  readonly isRunning: boolean;
+  readonly statusChanged: boolean;
 }) {
   return (
     <span
@@ -190,6 +204,7 @@ function ToolCardActionLabel({
           ? 'type-caption text-foreground'
           : 'type-control-compact text-foreground group-hover/trig:text-foreground',
         hasTarget ? 'shrink-0' : 'min-w-0 flex-1 truncate',
+        isRunning ? 'ui-text-shimmer' : statusChanged ? 'ui-status-swap' : undefined,
       )}
     >
       {action}
@@ -402,10 +417,13 @@ interface CanonicalToolFrame {
 
 function deriveCardHeader(model: CanonicalToolModel, block: ToolCallBlock): CanonicalCardHeader {
   const firstChangePath = model.changes[0]?.path;
+  const isRunning = block.status === 'in_progress';
   return {
     startsOpen: model.hasChanges || block.status === 'failed' || model.operation === 'shell',
     hasNonZeroExit: model.exitCode !== undefined && model.exitCode !== '0',
-    cardAction: CARD_ACTION_BY_OPERATION[model.operation] ?? model.action,
+    cardAction: isRunning
+      ? (RUNNING_CARD_ACTION_BY_OPERATION[model.operation] ?? model.action)
+      : (CARD_ACTION_BY_OPERATION[model.operation] ?? model.action),
     cardTarget:
       model.hasChanges && model.changes.length === 1 && firstChangePath !== undefined
         ? lastPathSegment(firstChangePath)

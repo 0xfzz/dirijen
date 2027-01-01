@@ -1,6 +1,6 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: scrollable code blocks are keyboard reachable
 
-import { Button, CopyButton, Separator, useToast } from '@dirijen/web-sdk/ui';
+import { Button, CopyButton, LiveAppear, Separator, useToast } from '@dirijen/web-sdk/ui';
 import { copyToClipboard } from '@dirijen/web-sdk/ui/format';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Fragment, memo, type ReactNode } from 'react';
@@ -167,7 +167,11 @@ function renderListItemTokens(tokens: readonly MarkdownToken[], keyPrefix: strin
   });
 }
 
-function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
+function renderBlockToken(
+  token: MarkdownToken,
+  key: string,
+  opts?: { readonly isStreaming?: boolean | undefined; readonly sessionId?: string | undefined },
+): ReactNode {
   switch (token.type) {
     case 'space':
     case 'def':
@@ -178,6 +182,8 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
           key={key}
           language={token.lang}
           code={token.text}
+          isStreaming={opts?.isStreaming}
+          sessionId={opts?.sessionId}
           fallback={<CodeBlock language={token.lang} code={token.text} />}
         />
       );
@@ -313,14 +319,37 @@ function renderBlockToken(token: MarkdownToken, key: string): ReactNode {
 const MemoBlockToken = memo(function MemoBlockToken({
   token,
   blockKey,
+  isStreaming,
+  sessionId,
+  appearKey,
 }: {
   token: MarkdownToken;
   blockKey: string;
+  isStreaming?: boolean | undefined;
+  sessionId?: string | undefined;
+  appearKey?: string | undefined;
 }) {
-  return renderBlockToken(token, blockKey);
+  if (token.type === 'space' || token.type === 'def') return null;
+  const rendered = renderBlockToken(token, blockKey, { isStreaming, sessionId });
+  if (rendered === null) return null;
+  return (
+    <LiveAppear live={isStreaming === true} appearKey={appearKey} variant="stream" className="min-w-0">
+      {rendered}
+    </LiveAppear>
+  );
 });
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  live,
+  sessionId,
+  appearKeyPrefix,
+}: {
+  text: string;
+  live?: boolean | undefined;
+  sessionId?: string | undefined;
+  appearKeyPrefix?: string | undefined;
+}) {
   // Shared module-level LRU (see markdown-cache.ts): survives unmount/remount
   // and switching panes, unlike the old per-component `useRef` token cache.
   const tokens = lexMarkdownIncremental(text);
@@ -330,7 +359,17 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       {tokens.map((token) => {
         const blockKey = `b-${offset}-${token.type}`;
         offset += token.raw.length;
-        return <MemoBlockToken key={blockKey} token={token} blockKey={blockKey} />;
+        const tokenAppearKey = appearKeyPrefix !== undefined ? `${appearKeyPrefix}:${blockKey}` : undefined;
+        return (
+          <MemoBlockToken
+            key={blockKey}
+            token={token}
+            blockKey={blockKey}
+            isStreaming={live}
+            sessionId={sessionId}
+            appearKey={tokenAppearKey}
+          />
+        );
       })}
     </div>
   );

@@ -117,6 +117,14 @@ export interface DisplayContext {
   readonly coordinationTargets?: readonly MessageCoordinationTarget[];
   /** Diff blocks linked to a tool call inside the same message. */
   readonly linkedDiffs?: readonly DisplayLinkedDiff[];
+  /** Whether this block belongs to a live/newly arriving turn (gates entrance motion). */
+  readonly live?: boolean;
+  /** Whether this specific block is the active trailing streaming block (e.g. live thinking preview). */
+  readonly activeStreaming?: boolean;
+  /** Whether a failed block should auto-expand on initial mount (true for live/latest turn). */
+  readonly autoOpenFailed?: boolean;
+  /** Stable arrival key so virtualized remounts and updates never replay entrance motion. */
+  readonly appearKey?: string;
 }
 
 /**

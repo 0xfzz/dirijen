@@ -45,6 +45,7 @@
     "templates/workspace-shell-template.tsx#WorkspaceShellTemplate",
     "thread/thread-header.tsx#ThreadHeader",
     "thread/thread-header.tsx#ThreadHeaderView",
+    "thread/transcript/message-context-strip.tsx#MessageContextStrip",
     "transcript/header-folder-branch.tsx#HeaderFolderBranchView"
   ],
   "gate or data container whose visible output is a surface": [

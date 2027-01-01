@@ -17,6 +17,7 @@ function ToolStepGroup({
   sessionId,
   live,
   autoOpenFailed,
+  appearKeyPrefix,
 }: {
   readonly blocks: readonly Block[];
   readonly diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
@@ -24,6 +25,7 @@ function ToolStepGroup({
   readonly sessionId: string | undefined;
   readonly live: boolean | undefined;
   readonly autoOpenFailed: boolean | undefined;
+  readonly appearKeyPrefix?: string | undefined;
 }) {
   return (
     <div className="min-w-0" data-block="activity_group_steps">
@@ -37,6 +39,7 @@ function ToolStepGroup({
           sessionId={sessionId}
           live={live}
           autoOpenFailed={autoOpenFailed}
+          appearKey={appearKeyPrefix !== undefined ? `${appearKeyPrefix}:blk:${index}` : undefined}
         />
       ))}
     </div>

@@ -571,6 +571,26 @@ test('client runtime: SSR renders with separate providers are isolated and motio
     );
     assert.doesNotMatch(replayA, /ui-live-enter/);
 
+    const streamA = renderTree(
+      a,
+      h(
+        LiveAppear,
+        { live: true, variant: 'stream', appearKey: 'ssr-stream-key' },
+        h('span', null, 'stream-A'),
+      ),
+    );
+    assert.match(streamA, /ui-stream-enter/);
+    assert.match(streamA, /data-appear-variant="stream"/);
+    const streamReplayA = renderTree(
+      a,
+      h(
+        LiveAppear,
+        { live: true, variant: 'stream', appearKey: 'ssr-stream-key' },
+        h('span', null, 'stream-replay-A'),
+      ),
+    );
+    assert.doesNotMatch(streamReplayA, /ui-stream-enter/);
+
     // Rendering without a provider uses the default runtime, but a fresh
     // provider runtime remains independent.
     const legacyKey = `ssr-legacy-${Date.now()}`;

@@ -15,6 +15,14 @@ type BlockRendererPropsWithDisplayDiffs = Omit<BlockRendererProps, 'linkedDiffs'
   readonly linkedDiffs?: readonly DisplayLinkedDiff[] | undefined;
 };
 
+function pickDefined<T extends Record<string, unknown>>(entries: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const key of Object.keys(entries) as Array<keyof T>) {
+    if (entries[key] !== undefined) out[key] = entries[key];
+  }
+  return out;
+}
+
 export const transcriptBlockTranslator: DisplayTranslator = {
   id: 'builtin:transcript-block',
   pluginId: 'builtin',
@@ -29,30 +37,25 @@ export const transcriptBlockTranslator: DisplayTranslator = {
     const Renderer = descriptor.render as ComponentType<BlockRendererPropsWithDisplayDiffs>;
 
     const { context } = input;
-    const plain = context.plain;
-    const startedAt = typeof context.startedAt === 'number' ? context.startedAt : undefined;
-    const sessionId = typeof context.sessionId === 'string' ? context.sessionId : undefined;
+    const extraProps = pickDefined({
+      plain: context.plain,
+      startedAt: typeof context.startedAt === 'number' ? context.startedAt : undefined,
+      sessionId: typeof context.sessionId === 'string' ? context.sessionId : undefined,
+      sessionMentions: context.sessionMentions,
+      promptReferences: context.promptReferences,
+      coordinationTargets: context.coordinationTargets,
+      linkedDiffs: context.linkedDiffs,
+      live: context.live,
+      activeStreaming: context.activeStreaming,
+      autoOpenFailed: context.autoOpenFailed,
+      appearKey: context.appearKey,
+    });
     return {
       id: input.id,
       sourcePluginId: 'builtin',
       body: {
         type: 'custom',
-        render: () => (
-          <Renderer
-            block={block}
-            {...(plain !== undefined ? { plain } : {})}
-            {...(startedAt !== undefined ? { startedAt } : {})}
-            {...(sessionId !== undefined ? { sessionId } : {})}
-            {...(context.sessionMentions !== undefined ? { sessionMentions: context.sessionMentions } : {})}
-            {...(context.promptReferences !== undefined
-              ? { promptReferences: context.promptReferences }
-              : {})}
-            {...(context.coordinationTargets !== undefined
-              ? { coordinationTargets: context.coordinationTargets }
-              : {})}
-            {...(context.linkedDiffs !== undefined ? { linkedDiffs: context.linkedDiffs } : {})}
-          />
-        ),
+        render: () => <Renderer block={block} {...extraProps} />,
       },
     };
   },

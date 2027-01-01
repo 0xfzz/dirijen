@@ -13,6 +13,7 @@ import {
   CopyButton,
   defineSurface,
   IconButton,
+  LiveAppear,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -27,7 +28,6 @@ import { ArrowBendUpLeft, CaretRight, DotsThree, Info } from '@phosphor-icons/re
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { findSessionMentionTokens, sessionMentionToken } from '../composer/completion-logic.ts';
 import { AgentMessageHeader, splitAgentMessage } from '../coordination/agent-message.tsx';
-import { CoordinationTargetChips } from '../coordination/message-target-chips.tsx';
 import { coordinationTargetsNotInText } from '../coordination/target-mentions.ts';
 import { CoordinationWakeupNotice, parseCoordinationWakeup } from '../coordination/wakeup-notice.tsx';
 import { DelegatedFromHeader, DelegationTranscriptRow } from '../delegation/delegation-card.tsx';
@@ -38,8 +38,8 @@ import { useModelName } from '../hooks/use-model-catalogue.ts';
 import { formatUsageSummary } from '../lib/context-usage.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
-import { PromptReferencesStrip, SessionMentionsStrip } from '../transcript/message-references.tsx';
 import { registerActivityGroupReveal } from './activity-group-reveal.ts';
+import { MessageContextStrip } from './transcript/message-context-strip.tsx';
 import { useTapToReveal } from './transcript/use-tap-reveal.ts';
 import {
   type DiffBlock,
@@ -70,7 +70,9 @@ function ActivityGroup({
   startedAt,
   sessionId,
   live = true,
+  lastBlockStreaming = false,
   autoOpenFailed = true,
+  appearKey,
 }: {
   blocks: readonly Block[];
   diffsByToolId: ReadonlyMap<string, readonly DiffBlock[]>;
@@ -78,7 +80,9 @@ function ActivityGroup({
   startedAt?: number | undefined;
   sessionId?: string | undefined;
   live?: boolean | undefined;
+  lastBlockStreaming?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
+  appearKey?: string | undefined;
 }) {
   const summary = summarizeActivityGroup(blocks);
   const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
@@ -139,115 +143,121 @@ function ActivityGroup({
           sessionId={sessionId}
           live={live}
           autoOpenFailed={autoOpenFailed}
+          appearKeyPrefix={appearKey}
         />
       </Suspense>
     );
   }
 
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      data-block="activity_group"
-      data-task-ids={taskIds.length > 0 ? taskIds.join(' ') : undefined}
-      data-status={running ? 'running' : failed > 0 ? 'failed' : unsettled ? 'unsettled' : 'settled'}
-      className={cn(
-        'overflow-hidden transition-colors',
-        inFlight ? 'rounded-xl border border-border bg-card' : 'min-w-0',
-      )}
-    >
-      <CollapsibleTrigger
+    <LiveAppear live={live} appearKey={appearKey} className="min-w-0">
+      <Collapsible
+        open={open}
+        onOpenChange={setOpen}
+        data-block="activity_group"
+        data-task-ids={taskIds.length > 0 ? taskIds.join(' ') : undefined}
+        data-status={running ? 'running' : failed > 0 ? 'failed' : unsettled ? 'unsettled' : 'settled'}
         className={cn(
-          'group/trig flex w-full items-center gap-2 text-left transition-colors',
-          inFlight
-            ? 'px-3 py-2 hover:bg-accent/40'
-            : 'rounded-md px-1 py-1 text-muted-foreground hover:bg-muted/35 hover:text-foreground',
+          'overflow-hidden transition-colors',
+          inFlight ? 'rounded-xl border border-border bg-card' : 'min-w-0',
         )}
       >
-        {inFlight ? activityChevron : null}
-        <span
+        <CollapsibleTrigger
           className={cn(
-            'min-w-0 truncate text-ui-sm',
-            inFlight ? 'flex-1 font-medium text-foreground' : 'font-normal',
-          )}
-        >
-          {summary.label}
-        </span>
-        {/* Settled summaries read "label ›": the chevron trails the text, as in the design. */}
-        {inFlight ? null : activityChevron}
-        {failed > 0 ? (
-          <Badge variant="destructive-subtle" size="sm">
-            {failed} failed
-          </Badge>
-        ) : null}
-      </CollapsibleTrigger>
-      <AnimatedCollapsibleContent>
-        <div
-          className={cn(
+            'group/trig flex w-full items-center gap-2 text-left transition-colors',
             inFlight
-              ? 'space-y-1.5 border-t border-border-subtle p-2'
-              : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
+              ? 'px-3 py-2 hover:bg-accent/40'
+              : 'rounded-md px-1 py-1 text-muted-foreground hover:bg-muted/35 hover:text-foreground',
           )}
         >
-          {canFilterThoughts ? (
-            <div className="flex items-center justify-between pb-1 text-ui-xs text-subtle-foreground">
-              <span>
-                {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => setShowThoughts((prev) => !prev)}
-                className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              >
-                {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
-              </Button>
-            </div>
+          {inFlight ? activityChevron : null}
+          <span
+            className={cn(
+              'min-w-0 truncate text-ui-sm',
+              inFlight ? 'flex-1 font-medium text-foreground' : 'font-normal',
+              running && 'ui-text-shimmer',
+            )}
+          >
+            {summary.label}
+          </span>
+          {/* Settled summaries read "label ›": the chevron trails the text, as in the design. */}
+          {inFlight ? null : activityChevron}
+          {failed > 0 ? (
+            <Badge variant="destructive-subtle" size="sm">
+              {failed} failed
+            </Badge>
           ) : null}
-          {renderedBlocks.map((block, offset) => (
-            <BlockView
-              // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
-              key={offset}
-              block={block}
-              linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
-              startedAt={startedAt}
-              sessionId={sessionId}
-              live={live}
-              autoOpenFailed={autoOpenFailed}
-            />
-          ))}
-          {remainingCount > 0 ? (
-            <div className="flex items-center gap-2 pt-1 text-ui-xs">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() =>
-                  setVisibleLimit((prev) =>
-                    Math.max(prev + ACTIVITY_WINDOW_SIZE, effectiveLimit + ACTIVITY_WINDOW_SIZE),
-                  )
-                }
-                className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              >
-                Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
-              </Button>
-              {remainingCount > ACTIVITY_WINDOW_SIZE ? (
+        </CollapsibleTrigger>
+        <AnimatedCollapsibleContent>
+          <div
+            className={cn(
+              inFlight
+                ? 'space-y-1.5 border-t border-border-subtle p-2'
+                : 'mt-1 ml-2 space-y-1 border-l border-border py-0.5 pl-3',
+            )}
+          >
+            {canFilterThoughts ? (
+              <div className="flex items-center justify-between pb-1 text-ui-xs text-subtle-foreground">
+                <span>
+                  {showThoughts ? `Showing ${thinkingCount} thoughts` : `${thinkingCount} thoughts hidden`}
+                </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
-                  onClick={() => setVisibleLimit(filteredBlocks.length)}
-                  className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                  onClick={() => setShowThoughts((prev) => !prev)}
+                  className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 >
-                  Show all
+                  {showThoughts ? 'Hide thoughts' : 'Show thoughts'}
                 </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </AnimatedCollapsibleContent>
-    </Collapsible>
+              </div>
+            ) : null}
+            {renderedBlocks.map((block, offset) => (
+              <BlockView
+                // biome-ignore lint/suspicious/noArrayIndexKey: positional block identity
+                key={offset}
+                block={block}
+                linkedDiffs={block.type === 'tool_call' ? diffsByToolId.get(block.id) : undefined}
+                startedAt={startedAt}
+                sessionId={sessionId}
+                live={live}
+                activeStreaming={lastBlockStreaming && block === blocks.at(-1)}
+                autoOpenFailed={autoOpenFailed}
+                appearKey={appearKey !== undefined ? `${appearKey}:blk:${offset}` : undefined}
+              />
+            ))}
+            {remainingCount > 0 ? (
+              <div className="flex items-center gap-2 pt-1 text-ui-xs">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() =>
+                    setVisibleLimit((prev) =>
+                      Math.max(prev + ACTIVITY_WINDOW_SIZE, effectiveLimit + ACTIVITY_WINDOW_SIZE),
+                    )
+                  }
+                  className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                >
+                  Show {Math.min(remainingCount, ACTIVITY_WINDOW_SIZE)} more ({remainingCount} remaining)
+                </Button>
+                {remainingCount > ACTIVITY_WINDOW_SIZE ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setVisibleLimit(filteredBlocks.length)}
+                    className="h-6 rounded px-1.5 py-0.5 text-ui-xs text-subtle-foreground hover:bg-muted/50 hover:text-foreground"
+                  >
+                    Show all
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </AnimatedCollapsibleContent>
+      </Collapsible>
+    </LiveAppear>
   );
 }
 
@@ -274,11 +284,13 @@ function MessageRowView({
   message: stored,
   resolveAttachmentUrl,
   live = true,
+  streaming = false,
   autoOpenFailed = true,
 }: {
   message: Message;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
   live?: boolean | undefined;
+  streaming?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
   const agentMessage = splitAgentMessage(stored);
@@ -347,6 +359,7 @@ function MessageRowView({
     ? { blocks: rawDisplayBlocks, diffsByToolId: EMPTY_DIFFS_MAP }
     : foldLinkedDiffs(rawDisplayBlocks);
   const segments = isUser ? null : segmentBlocks(displayBlocks);
+  const lastDisplayBlockIndex = displayBlocks.length - 1;
   const usageSummary = trailingUsage === null ? '' : formatUsageSummary(trailingUsage);
   const usageText = usageSummary === '' ? null : usageSummary;
   const timeText = message.at > 0 ? formatRelativeTime(message.at) : '';
@@ -421,54 +434,43 @@ function MessageRowView({
                 />
               ) : null}
 
-              {hideSyntheticBody && !showStripMentions ? null : (
-                <div
-                  className={
-                    isUser
-                      ? 'min-w-0 max-w-full space-y-2 rounded-2xl touch-or-compact:rounded-br-lg bg-bubble-user px-4 py-3 text-secondary-foreground shadow-elev-1'
-                      : 'min-w-0 max-w-full space-y-2.5'
-                  }
-                >
-                  {showStripMentions ? (
-                    <div
-                      data-ui="message-context-strip"
-                      className="flex max-w-full flex-wrap items-center justify-start gap-1.5"
-                    >
-                      {nonInlineSessionMentions.length > 0 ? (
-                        <SessionMentionsStrip mentions={nonInlineSessionMentions} />
-                      ) : null}
-                      {nonInlinePromptReferences.length > 0 ? (
-                        <PromptReferencesStrip
-                          references={nonInlinePromptReferences}
-                          resolveUrl={resolveAttachmentUrl}
-                        />
-                      ) : null}
-                      {nonInlineCoordinationTargets.length > 0 ? (
-                        <CoordinationTargetChips
-                          sessionId={message.sessionId}
-                          targets={nonInlineCoordinationTargets}
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {hideSyntheticBody ? null : message.blocks.length === 0 ? (
-                    <div className="text-ui-sm text-muted-foreground">(empty message)</div>
-                  ) : isUser || segments === null ? (
-                    message.blocks.map((block, index) => (
-                      <BlockView
-                        // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
-                        key={index}
-                        block={block}
-                        plain
-                        startedAt={message.at}
+              {hideSyntheticBody && !showStripMentions ? null : isUser ? (
+                <LiveAppear live={live} appearKey={`msg:${message.id}`} className="min-w-0 max-w-full">
+                  <div className="min-w-0 max-w-full space-y-2 rounded-2xl touch-or-compact:rounded-br-lg bg-bubble-user px-4 py-3 text-secondary-foreground shadow-elev-1">
+                    {showStripMentions ? (
+                      <MessageContextStrip
                         sessionId={message.sessionId}
-                        sessionMentions={message.sessionMentions}
-                        promptReferences={message.promptReferences}
-                        coordinationTargets={message.coordinationTargets}
+                        sessionMentions={nonInlineSessionMentions}
+                        promptReferences={nonInlinePromptReferences}
+                        coordinationTargets={nonInlineCoordinationTargets}
+                        resolveAttachmentUrl={resolveAttachmentUrl}
                       />
-                    ))
+                    ) : null}
+                    {hideSyntheticBody ? null : message.blocks.length === 0 ? (
+                      <div className="type-body-secondary text-muted-foreground">(empty message)</div>
+                    ) : (
+                      message.blocks.map((block, index) => (
+                        <BlockView
+                          // biome-ignore lint/suspicious/noArrayIndexKey: block position inside message is identity
+                          key={index}
+                          block={block}
+                          plain
+                          startedAt={message.at}
+                          sessionId={message.sessionId}
+                          sessionMentions={message.sessionMentions}
+                          promptReferences={message.promptReferences}
+                          coordinationTargets={message.coordinationTargets}
+                        />
+                      ))
+                    )}
+                  </div>
+                </LiveAppear>
+              ) : (
+                <div className="min-w-0 max-w-full space-y-2.5">
+                  {message.blocks.length === 0 ? (
+                    <div className="type-body-secondary text-muted-foreground">(empty message)</div>
                   ) : (
-                    segments.map((seg) =>
+                    (segments ?? []).map((seg) =>
                       seg.kind === 'activity_group' ? (
                         <ActivityGroup
                           key={`grp-${seg.startIndex}`}
@@ -477,7 +479,11 @@ function MessageRowView({
                           startedAt={message.at}
                           sessionId={message.sessionId}
                           live={live}
+                          lastBlockStreaming={
+                            streaming && seg.startIndex + seg.blocks.length - 1 === lastDisplayBlockIndex
+                          }
                           autoOpenFailed={autoOpenFailed}
+                          appearKey={`${message.id}:grp:${seg.startIndex}`}
                         />
                       ) : (
                         <BlockView
@@ -489,7 +495,9 @@ function MessageRowView({
                           startedAt={message.at}
                           sessionId={message.sessionId}
                           live={live}
+                          activeStreaming={streaming && seg.startIndex === lastDisplayBlockIndex}
                           autoOpenFailed={autoOpenFailed}
+                          appearKey={`${message.id}:blk:${seg.startIndex}`}
                         />
                       ),
                     )

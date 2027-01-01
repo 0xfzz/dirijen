@@ -4,6 +4,7 @@ import {
   ActionMenuItems,
   Button,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -40,6 +41,7 @@ import { useEffect, useState } from 'react';
 import { useAdapterApi, useSessionApi, useSessionSync } from '../hooks/app-context.tsx';
 import { mentionSessionInActiveComposer } from '../lib/composer-mention.ts';
 import { sessionKnownTitle } from '../sidebar/session-title.ts';
+import { setAnimationsEnabled, useAnimationsEnabled } from '../theme/animations.ts';
 import { useAction } from './controls/action.ts';
 import { useAdapterInfo } from './controls/adapter-info.ts';
 import { toggleSessionArchive } from './controls/archive.ts';
@@ -139,6 +141,7 @@ function ConversationActionsMenuView({
   const { upsertSession } = useSessionSync();
   const toast = useToast();
   const { adapter } = useAdapterInfo(adapterApi, session.adapterId);
+  const animationsEnabled = useAnimationsEnabled();
   const [splitSheetOpen, setSplitSheetOpen] = useState(false);
   // One instance PER action: sharing one made clicking Fork or Archive spin the
   // "Compact history…" row, because they all read the same `pending`.
@@ -320,6 +323,15 @@ function ConversationActionsMenuView({
               pending={compactAction.pending}
               onSelect={compactHistory}
             />
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              data-ui="menu-animations-toggle"
+              checked={animationsEnabled}
+              onCheckedChange={setAnimationsEnabled}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Animations
+            </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             {compact ? (
               <>

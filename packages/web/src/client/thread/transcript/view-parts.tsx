@@ -1,5 +1,5 @@
 import type { Message, Session } from '@dirijen/web-sdk';
-import { Button, defineSurface, Skeleton, Spinner } from '@dirijen/web-sdk/ui';
+import { Button, defineSurface, LiveAppear, Skeleton, Spinner } from '@dirijen/web-sdk/ui';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 import type { RefObject } from 'react';
 import { ThreadEmptyCanvas } from '../thread-empty-canvas.tsx';
@@ -163,12 +163,14 @@ export function TranscriptVirtualBody({
   virtualWindow,
   resolveAttachmentUrl,
   busy = false,
+  liveMessageIds,
 }: {
   virtualBodyRef: RefObject<HTMLDivElement | null>;
   messages: readonly Message[];
   virtualWindow: VirtualWindow;
   resolveAttachmentUrl?: ((url: string) => string) | undefined;
   busy?: boolean | undefined;
+  liveMessageIds?: ReadonlySet<string> | undefined;
 }) {
   const lastIndex = messages.length - 1;
   return (
@@ -184,6 +186,8 @@ export function TranscriptVirtualBody({
       {messages.slice(virtualWindow.startIndex, virtualWindow.endIndex).map((message, offset) => {
         const index = virtualWindow.startIndex + offset;
         const isLatest = index === lastIndex;
+        const arrivedLive = liveMessageIds?.has(message.id) ?? false;
+        const isLive = message.role === 'user' ? arrivedLive : arrivedLive || (busy && isLatest);
         return (
           <div
             key={message.id}
@@ -193,7 +197,8 @@ export function TranscriptVirtualBody({
             <MessageRow
               message={message}
               resolveAttachmentUrl={resolveAttachmentUrl}
-              live={busy && isLatest}
+              live={isLive}
+              streaming={busy && isLatest}
               autoOpenFailed={isLatest}
             />
           </div>
@@ -214,9 +219,11 @@ export const TranscriptBusyIndicator = defineSurface('transcript.busy', Transcri
 
 function TranscriptBusyIndicatorView() {
   return (
-    <div role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
-      <Spinner size={13} tone="info" className="shrink-0" />
-      <span>Working…</span>
-    </div>
+    <LiveAppear live className="min-w-0">
+      <div role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+        <Spinner size={13} tone="info" className="shrink-0" />
+        <span className="ui-text-shimmer">Working…</span>
+      </div>
+    </LiveAppear>
   );
 }

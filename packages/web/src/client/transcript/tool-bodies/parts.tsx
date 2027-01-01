@@ -7,7 +7,7 @@ import {
   StatusDot,
 } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { CaretRight } from '@phosphor-icons/react';
+import { ArrowDown, CaretRight } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { stringifySafe } from '../../lib/redaction.ts';
 
@@ -60,9 +60,205 @@ export interface ToolTextProps {
   readonly bare?: boolean | undefined;
 }
 
+const MAX_PREVIEW_CHARS = 24_000;
+
+interface ToolTextSlice {
+  readonly shown: string;
+  readonly hiddenBefore: number;
+  readonly hiddenAfter: number;
+  readonly truncatedChars: boolean;
+}
+
+function computeToolTextSlice(
+  normalized: string,
+  lines: readonly string[],
+  maxLines: number,
+  expanded: boolean,
+  streaming: boolean,
+): ToolTextSlice {
+  if (expanded) {
+    return { shown: normalized, hiddenBefore: 0, hiddenAfter: 0, truncatedChars: false };
+  }
+  if (streaming) {
+    if (lines.length > maxLines) {
+      const tail = lines.slice(lines.length - maxLines).join('\n');
+      const truncatedChars = tail.length > MAX_PREVIEW_CHARS;
+      return {
+        shown: truncatedChars ? tail.slice(tail.length - MAX_PREVIEW_CHARS) : tail,
+        hiddenBefore: lines.length - maxLines,
+        hiddenAfter: 0,
+        truncatedChars,
+      };
+    }
+    if (normalized.length > MAX_PREVIEW_CHARS) {
+      return {
+        shown: normalized.slice(normalized.length - MAX_PREVIEW_CHARS),
+        hiddenBefore: 0,
+        hiddenAfter: 0,
+        truncatedChars: true,
+      };
+    }
+    return { shown: normalized, hiddenBefore: 0, hiddenAfter: 0, truncatedChars: false };
+  }
+  if (normalized.length > MAX_PREVIEW_CHARS) {
+    return {
+      shown: normalized.slice(0, MAX_PREVIEW_CHARS),
+      hiddenBefore: 0,
+      hiddenAfter: Math.max(0, lines.length - maxLines),
+      truncatedChars: true,
+    };
+  }
+  if (lines.length > maxLines) {
+    return {
+      shown: lines.slice(0, maxLines).join('\n'),
+      hiddenBefore: 0,
+      hiddenAfter: lines.length - maxLines,
+      truncatedChars: false,
+    };
+  }
+  return { shown: normalized, hiddenBefore: 0, hiddenAfter: 0, truncatedChars: false };
+}
+
+function JumpToTailButton({ onClick }: { readonly onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="2xs"
+      data-ui="tool-text-jump-tail"
+      onClick={onClick}
+      className="gap-1 text-foreground"
+    >
+      <ArrowDown size={11} aria-hidden="true" />
+      <span>Jump to tail</span>
+    </Button>
+  );
+}
+
+function ToolTextHeader({
+  label,
+  normalized,
+  streaming,
+}: {
+  readonly label: string;
+  readonly normalized: string;
+  readonly streaming: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="type-overline text-muted-foreground">{label}</span>
+      <div className="flex items-center gap-1">
+        {streaming ? (
+          <span className="inline-flex items-center gap-1 type-caption text-info">
+            <StatusDot tone="info" pulse size="xs" />
+            Live
+          </span>
+        ) : null}
+        <CopyButton text={normalized} label={label} />
+      </div>
+    </div>
+  );
+}
+
+function ToolTextEarlierCue({
+  hiddenBefore,
+  streaming,
+  truncatedChars,
+  bare,
+}: {
+  readonly hiddenBefore: number;
+  readonly streaming: boolean;
+  readonly truncatedChars: boolean;
+  readonly bare: boolean;
+}) {
+  if (hiddenBefore === 0 && !(streaming && truncatedChars)) return null;
+  return (
+    <div
+      data-slot="tool-text-earlier"
+      className={cn('px-2.5 pt-1.5 type-caption text-muted-foreground', !bare && 'px-0 pt-0')}
+    >
+      {hiddenBefore > 0
+        ? `… ${hiddenBefore} earlier ${hiddenBefore === 1 ? 'line' : 'lines'}`
+        : '… earlier output omitted'}
+    </div>
+  );
+}
+
+function ToolTextLiveFooter({
+  pinnedToTail,
+  onJumpToTail,
+}: {
+  readonly pinnedToTail: boolean;
+  readonly onJumpToTail: () => void;
+}) {
+  return (
+    <div
+      data-slot="tool-text-live-footer"
+      className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-0.5 pb-1.5 type-caption text-muted-foreground"
+    >
+      <span className="inline-flex items-center gap-1.5 text-info">
+        <StatusDot tone="info" pulse size="xs" />
+        <span>Live</span>
+      </span>
+      {pinnedToTail ? null : <JumpToTailButton onClick={onJumpToTail} />}
+    </div>
+  );
+}
+
+function ToolTextFooter({
+  bare,
+  streaming,
+  autoFollowTail,
+  pinnedToTail,
+  long,
+  expanded,
+  hiddenAfter,
+  onJumpToTail,
+  onToggleExpanded,
+}: {
+  readonly bare: boolean;
+  readonly streaming: boolean;
+  readonly autoFollowTail: boolean;
+  readonly pinnedToTail: boolean;
+  readonly long: boolean;
+  readonly expanded: boolean;
+  readonly hiddenAfter: number;
+  readonly onJumpToTail: () => void;
+  readonly onToggleExpanded: () => void;
+}) {
+  if (bare && streaming && autoFollowTail) {
+    return <ToolTextLiveFooter pinnedToTail={pinnedToTail} onJumpToTail={onJumpToTail} />;
+  }
+  if (!streaming && long) {
+    const moreLabel =
+      hiddenAfter > 0 ? `${hiddenAfter} more ${hiddenAfter === 1 ? 'line' : 'lines'}` : 'full output';
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="2xs"
+        onClick={onToggleExpanded}
+        className="text-muted-foreground"
+        aria-expanded={expanded}
+      >
+        {expanded ? 'Show less' : `Show more (${moreLabel})`}
+      </Button>
+    );
+  }
+  if (!bare && streaming && autoFollowTail && !pinnedToTail) {
+    return (
+      <div className="flex justify-end">
+        <JumpToTailButton onClick={onJumpToTail} />
+      </div>
+    );
+  }
+  return null;
+}
+
 /**
- * Bounded monospace text surface with copy + show-more, optional tail-follow
- * for streaming shell output (follows only while the user stays at the bottom).
+ * Bounded monospace text surface with copy + show-more, optional rolling
+ * tail-window and tail-follow for streaming shell output (follows only while
+ * the user stays at the bottom).
  */
 export function ToolText({
   text,
@@ -76,13 +272,16 @@ export function ToolText({
 }: ToolTextProps) {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
-  const long = lines.length > maxLines || normalized.length > 24_000;
+  const long = lines.length > maxLines || normalized.length > MAX_PREVIEW_CHARS;
   const [expanded, setExpanded] = useState(false);
-  const shown = expanded
-    ? normalized
-    : normalized.length > 24_000
-      ? normalized.slice(0, 24_000)
-      : lines.slice(0, maxLines).join('\n');
+  const [pinnedToTail, setPinnedToTail] = useState(true);
+  const { shown, hiddenBefore, hiddenAfter, truncatedChars } = computeToolTextSlice(
+    normalized,
+    lines,
+    maxLines,
+    expanded,
+    streaming,
+  );
   const preRef = useRef<HTMLPreElement | null>(null);
   const stickRef = useRef(true);
 
@@ -94,30 +293,32 @@ export function ToolText({
     if (node !== null) node.scrollTop = node.scrollHeight;
   }, [autoFollowTail, shown]);
 
+  const jumpToTail = (): void => {
+    stickRef.current = true;
+    setPinnedToTail(true);
+    const node = preRef.current;
+    if (node !== null) node.scrollTop = node.scrollHeight;
+  };
+
   if (normalized === '') return null;
   return (
     <div className={cn('min-w-0', !bare && 'space-y-1.5', className)}>
-      {bare ? null : (
-        <div className="flex items-center justify-between gap-2">
-          <span className="type-overline text-muted-foreground">{label}</span>
-          <div className="flex items-center gap-1">
-            {streaming ? (
-              <span className="inline-flex items-center gap-1 text-ui-xs text-info">
-                <StatusDot tone="info" pulse size="xs" />
-                streaming
-              </span>
-            ) : null}
-            <CopyButton text={normalized} label={label} />
-          </div>
-        </div>
-      )}
+      {bare ? null : <ToolTextHeader label={label} normalized={normalized} streaming={streaming} />}
+      <ToolTextEarlierCue
+        hiddenBefore={hiddenBefore}
+        streaming={streaming}
+        truncatedChars={truncatedChars}
+        bare={bare}
+      />
       <pre
         ref={preRef}
         data-no-swipe="true"
         onScroll={(event) => {
           if (!autoFollowTail) return;
           const node = event.currentTarget;
-          stickRef.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 24;
+          const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight <= 24;
+          stickRef.current = atBottom;
+          if (atBottom !== pinnedToTail) setPinnedToTail(atBottom);
         }}
         className={cn(
           'overflow-auto overscroll-x-contain p-2.5 type-code whitespace-pre-wrap wrap-anywhere',
@@ -127,20 +328,17 @@ export function ToolText({
       >
         {shown}
       </pre>
-      {long ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="2xs"
-          onClick={() => setExpanded((prev) => !prev)}
-          className="text-muted-foreground"
-          aria-expanded={expanded}
-        >
-          {expanded
-            ? 'Show less'
-            : `Show more (${lines.length > maxLines ? `${lines.length - maxLines} more lines` : 'full output'})`}
-        </Button>
-      ) : null}
+      <ToolTextFooter
+        bare={bare}
+        streaming={streaming}
+        autoFollowTail={autoFollowTail}
+        pinnedToTail={pinnedToTail}
+        long={long}
+        expanded={expanded}
+        hiddenAfter={hiddenAfter}
+        onJumpToTail={jumpToTail}
+        onToggleExpanded={() => setExpanded((prev) => !prev)}
+      />
     </div>
   );
 }
