@@ -6,16 +6,21 @@ import {
   useTouchOrCompact,
 } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useProvideScopedCapability } from '@dirijen/web-sdk/client/plugins/react';
-import { DirijenMark, IconButton, Input, Textarea } from '@dirijen/web-sdk/ui';
+import { DirijenMark, IconButton, Input, Textarea, useToast } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
 import { ArrowUp, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PendingArtifactsBar } from '../components/pending-artifacts-bar.tsx';
+import {
+  launchFirstTurnWithPending,
+  useOnboardingPendingArtifacts,
+} from '../components/use-pending-artifacts.ts';
 import { AutocompletePopover } from '../composer/autocomplete-popover.tsx';
 import { createSlashCommandProvider } from '../composer/completion-providers.tsx';
 import { ComposerShell } from '../composer/composer-shell.tsx';
 import { useComposerInputEngine } from '../composer/use-composer-input-engine.ts';
 import { composerUsesPill } from '../composer/use-composer-layout.ts';
-import { useAdapterApi, useSessionApi } from '../hooks/app-context.tsx';
+import { useAdapterApi, useAttachmentsApi, useSessionApi } from '../hooks/app-context.tsx';
 import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-context.ts';
 import { useHorizontalOverflow } from '../hooks/use-horizontal-overflow.ts';
 import { NoAssistantsEmptyState } from '../shell/no-assistants-empty-state.tsx';
@@ -95,7 +100,10 @@ export function OnboardingState({
   onManageHarnesses,
 }: OnboardingProps) {
   const adapterApi = useAdapterApi();
+  const attachmentsApi = useAttachmentsApi();
   const sessionApi = useSessionApi();
+  const toast = useToast();
+  const pending = useOnboardingPendingArtifacts();
   const touchOrCompact = useTouchOrCompact();
   const phone = usePhoneViewport();
   // Wide screens raise the context controls out of the composer as a tab.
@@ -243,12 +251,19 @@ export function OnboardingState({
       if (trimmedTitle === '' && derivedTitle !== null) {
         rememberSessionTitle(created.id, derivedTitle);
       }
-      const opened =
-        trimmedPrompt === '' ? created : await sendFirstPrompt(sessionApi, created, trimmedPrompt);
+      const opened = await launchFirstTurnWithPending({
+        created,
+        promptText: trimmedPrompt,
+        staged: options?.blank ? [] : pending.stagedItems,
+        attachmentsApi,
+        onError: (message) => toast.push(message, 'destructive'),
+        sendPrompt: (sess, text, extra) => sendFirstPrompt(sessionApi, sess, text, extra),
+      });
 
       promptInput.setText('', 0, { notify: false });
       setTitle('');
       setShowTitleInput(false);
+      pending.clearStaged();
       target.resetValidationAndDraftName();
       onSessionCreated?.(opened);
     } catch (caught) {
@@ -267,13 +282,14 @@ export function OnboardingState({
 
   const refusal = submitRefusal ?? target.loadRefusal;
   const hasPromptText = prompt.trim() !== '';
+  const hasLaunchContent = hasPromptText || pending.hasStaged;
   const hasTitleRow = showTitleInput || title.trim() !== '';
   const pill =
     !hasTitleRow &&
     refusal === null &&
     composerUsesPill({
       touchOrCompact,
-      hasContent: hasPromptText,
+      hasContent: hasLaunchContent,
       draftCount: 0,
     });
   const currentModeLabel = target.usesFreeMode
@@ -305,6 +321,14 @@ export function OnboardingState({
     />
   );
 
+  const effortFieldProps = {
+    idPrefix: 'new-session',
+    effort: target.effort,
+    freeEffort: target.freeEffort,
+    levels: target.effortLevels,
+    onEffortChange: target.setEffort,
+    onFreeEffortChange: target.setFreeEffort,
+  };
   const assistantModelProps = {
     open: target.assistantPopoverOpen,
     onOpenChange: target.setAssistantPopoverOpen,
@@ -329,27 +353,8 @@ export function OnboardingState({
       supportsEffort: target.supportsEffort,
       label: target.chosenEffort === '' ? undefined : currentEffortLabel,
       loading: target.waitingForModels,
-      picker: (
-        <EffortPickerFields
-          idPrefix="new-session"
-          effort={target.effort}
-          freeEffort={target.freeEffort}
-          levels={target.effortLevels}
-          onEffortChange={target.setEffort}
-          onFreeEffortChange={target.setFreeEffort}
-        />
-      ),
-      pagedPicker: (
-        <EffortPickerFields
-          bare
-          idPrefix="new-session"
-          effort={target.effort}
-          freeEffort={target.freeEffort}
-          levels={target.effortLevels}
-          onEffortChange={target.setEffort}
-          onFreeEffortChange={target.setFreeEffort}
-        />
-      ),
+      picker: <EffortPickerFields {...effortFieldProps} />,
+      pagedPicker: <EffortPickerFields bare {...effortFieldProps} />,
     },
   };
 
@@ -402,6 +407,8 @@ export function OnboardingState({
               Choose an existing working folder before sending.
             </p>
           )}
+
+          <PendingArtifactsBar {...pending.barProps} sessions={sessions} />
 
           <div
             data-ui="new-session-context-bar"
@@ -550,7 +557,7 @@ export function OnboardingState({
                         return;
                       }
                       if (
-                        hasPromptText &&
+                        hasLaunchContent &&
                         shouldSubmitPromptOnEnter(
                           {
                             key: event.key,
@@ -614,13 +621,13 @@ export function OnboardingState({
 
                     <IconButton
                       type="submit"
-                      variant={hasPromptText || touchOrCompact ? 'default' : 'secondary'}
+                      variant={hasLaunchContent || touchOrCompact ? 'default' : 'secondary'}
                       size="icon-sm"
                       shape="pill"
                       loading={submitting}
                       disabled={target.adapterId === ''}
-                      label={hasPromptText ? 'Send and start conversation' : 'Create conversation'}
-                      shortcut={hasPromptText ? '⏎' : undefined}
+                      label={hasLaunchContent ? 'Send and start conversation' : 'Create conversation'}
+                      shortcut={hasLaunchContent ? '⏎' : undefined}
                       className="size-8 shrink-0 touch-or-compact:size-11"
                     >
                       <ArrowUp size={15} aria-hidden="true" />

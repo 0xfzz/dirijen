@@ -1,6 +1,8 @@
 import type { Message } from '@dirijen/web-sdk';
+import type { PendingComposerArtifact } from '@dirijen/web-sdk/client';
 import { Badge, Button } from '@dirijen/web-sdk/ui';
 import { useState } from 'react';
+import { PendingArtifactsBar } from '../../components/pending-artifacts-bar.tsx';
 import { AutocompletePopover } from '../../composer/autocomplete-popover.tsx';
 import { createSlashCommandProvider } from '../../composer/completion-providers.tsx';
 import { Composer } from '../../composer/composer.tsx';
@@ -37,6 +39,28 @@ const STREAMING_MESSAGE: Message = {
   blocks: [{ type: 'text', text: 'Streaming the next reply…' }],
 };
 
+const GALLERY_PENDING_ARTIFACTS: readonly PendingComposerArtifact[] = [
+  {
+    id: 'gallery-pending-1',
+    createdAt: 1,
+    blob: new Blob([], { type: 'image/png' }),
+    fileName: 'browser-annotation-example.png',
+    mediaType: 'image/png',
+    label: 'Browser annotation (2 notes)',
+    detail: 'example.com',
+  },
+  {
+    id: 'gallery-pending-2',
+    createdAt: 2,
+    blob: new Blob([], { type: 'image/png' }),
+    fileName: 'android-annotation-pixel8.png',
+    mediaType: 'image/png',
+    label: 'Android annotation (1 note)',
+    detail: 'Pixel 8 · Android 14',
+    targetSessionId: GALLERY_SESSION_ID,
+  },
+];
+
 export function ComposerSection() {
   const [busy, setBusy] = useState(false);
   const [pastPromptsOpen, setPastPromptsOpen] = useState(false);
@@ -65,6 +89,21 @@ export function ComposerSection() {
             busy={busy}
             adapter={GALLERY_ADAPTER_INFO}
             topTray={<Badge variant="info-subtle">Quick prompt: /review</Badge>}
+          />
+          <PendingArtifactsBar
+            items={GALLERY_PENDING_ARTIFACTS.slice(0, 1)}
+            onAttachOne={noAnswer}
+            onDiscardOne={noAnswer}
+          />
+          <PendingArtifactsBar
+            items={GALLERY_PENDING_ARTIFACTS}
+            sessions={[GALLERY_SESSION]}
+            stagedIds={new Set(['gallery-pending-1'])}
+            onAttachOne={noAnswer}
+            onAttachAll={noAnswer}
+            onUnstageOne={noAnswer}
+            onDiscardOne={noAnswer}
+            onDiscardAll={noAnswer}
           />
           <ComposerReferencesBar references={REFERENCES} onRemove={noAnswer} />
           <div className="flex flex-wrap items-center gap-3">

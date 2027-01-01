@@ -1,6 +1,7 @@
 import type { SurfaceProps } from '@dirijen/web-sdk';
 import { defineSurface, Slot } from '@dirijen/web-sdk/ui';
 import type { ComponentProps } from 'react';
+import { PendingArtifactsBar } from '../components/pending-artifacts-bar.tsx';
 import { RefusalNotice } from '../thread/controls/refusal.tsx';
 import { AutocompletePopover } from './autocomplete-popover.tsx';
 import { ComposerPromptSurface } from './composer-prompt-surface.tsx';
@@ -54,6 +55,7 @@ function ComposerView(props: ComposerProps) {
     delegateSessionOpen,
     setDelegateSessionOpen,
     addPromptReference,
+    pendingArtifacts,
     above,
   } = controller;
 
@@ -110,6 +112,15 @@ function ComposerView(props: ComposerProps) {
           </div>
 
           {busy ? null : <ComposerSuggestionCrown suggestions={session?.suggestions} />}
+          <PendingArtifactsBar
+            items={pendingArtifacts.items}
+            currentSessionId={sessionId}
+            busyIds={pendingArtifacts.busyIds}
+            onAttachOne={(id) => void pendingArtifacts.attachOne(id)}
+            onAttachAll={pendingArtifacts.attachAll}
+            onDiscardOne={pendingArtifacts.discardOne}
+            onDiscardAll={pendingArtifacts.discardAll}
+          />
           <Slot id="composer.above" context={{ sessionId, session, busy }} />
 
           <ComposerRootSurface

@@ -1,5 +1,6 @@
 import type { ExtensionContributionInput, ExtensionPoint, OverlayPageSpec } from '@dirijen/web-sdk/client';
 import { lazy, type ReactNode, Suspense } from 'react';
+import { BootLoadingScreen } from './boot-screen.tsx';
 import { BUILTIN_PAGE_ROUTES, type PageRouteSpec } from './route.ts';
 
 type OverlayRender = (ctx: { readonly pageId: string; readonly onBack: () => void }) => ReactNode;
@@ -14,12 +15,12 @@ const LazyPluginsManagerPage = lazy(() =>
 /** Lazy renderers keyed by built-in page id; route metadata comes from `BUILTIN_PAGE_ROUTES`. */
 export const BUILTIN_OVERLAY_RENDERERS: Readonly<Record<string, OverlayRender | undefined>> = {
   gallery: ({ onBack }) => (
-    <Suspense fallback={null}>
+    <Suspense fallback={<BootLoadingScreen />}>
       <LazyGalleryPage onBack={onBack} />
     </Suspense>
   ),
   plugins: ({ onBack }) => (
-    <Suspense fallback={null}>
+    <Suspense fallback={<BootLoadingScreen />}>
       <LazyPluginsManagerPage onBack={onBack} />
     </Suspense>
   ),

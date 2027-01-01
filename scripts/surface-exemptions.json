@@ -33,6 +33,9 @@
   "part of the protected login screen (surface app.login)": [
     "auth/login-screen.tsx#LoginScreen"
   ],
+  "boot loading screen rendered before plugins finish registering": [
+    "router/boot-screen.tsx#BootLoadingScreen"
+  ],
   "rendered by a surface declared at its call site": [
     "composer/composer-shell.tsx#ComposerShell",
     "coordination/participant-detail.tsx#ParticipantDetail",

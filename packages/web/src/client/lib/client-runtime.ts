@@ -9,6 +9,7 @@
 import {
   type ClientRuntime,
   createClientRuntime,
+  createIndexedDbArtifactStore,
   getDefaultClientRuntime,
   hasDefaultClientRuntime,
   installDefaultClientRuntime,
@@ -19,10 +20,12 @@ import { hostDisplayRenderEnhancers } from '../display/renderer.tsx';
 export const hostClientRuntime: ClientRuntime = hasDefaultClientRuntime()
   ? getDefaultClientRuntime()
   : createClientRuntime({
+      artifactStore: createIndexedDbArtifactStore(),
       displayAdapter: defaultDisplayAdapter,
       displayEnhancers: hostDisplayRenderEnhancers,
     });
 
 hostClientRuntime.display.setAdapter(defaultDisplayAdapter);
 hostClientRuntime.display.setEnhancers(hostDisplayRenderEnhancers);
+hostClientRuntime.composer.setArtifactStore(createIndexedDbArtifactStore());
 installDefaultClientRuntime(hostClientRuntime);

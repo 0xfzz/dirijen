@@ -171,6 +171,56 @@ function WorkbenchToolbarPreview() {
   );
 }
 
+const previewNoop = (): undefined => undefined;
+
+function InlineWorkbenchPreview() {
+  const [sideOpen, setSideOpen] = useState(true);
+  return (
+    <div className="h-72 overflow-hidden rounded-lg border border-border">
+      <StandalonePageTemplate
+        layout="workbench"
+        headerMode="inline"
+        className="h-full min-h-0"
+        slot="gallery-inline-workbench"
+        title="Inline workbench page"
+        onBack={previewNoop}
+        backLabel="Back"
+        mainId="gallery-inline-workbench-main"
+        headerContent={
+          <div className="flex h-8 min-w-0 flex-1 items-center rounded-lg border border-border-subtle bg-surface-subtle px-2.5 type-caption text-muted-foreground">
+            <span className="truncate">http://localhost:5173</span>
+          </div>
+        }
+        actions={
+          <Button type="button" size="sm" className="h-8 shrink-0">
+            Action
+          </Button>
+        }
+        alert={<WorkbenchAlert message={null} />}
+        sidePanelTitle="Details & logs"
+        sidePanelLabel="Workbench details"
+        sidePanelOpen={sideOpen}
+        onSidePanelOpenChange={setSideOpen}
+        sidePanel={
+          <div className="flex flex-col gap-3 p-4">
+            <div className="type-caption text-muted-foreground">
+              Collapsible drawer managed by StandalonePageTemplate. Overlays cleanly on containers below 640
+              px.
+            </div>
+            <PlaceholderSlot label="Side panel content slot" />
+          </div>
+        }
+      >
+        <MediaStage hint="Inline 52 px header + collapsible side panel">
+          <MediaFrame>
+            <div className="h-24 w-40 bg-muted" />
+          </MediaFrame>
+        </MediaStage>
+      </StandalonePageTemplate>
+    </div>
+  );
+}
+
 export function TemplatesShowcase({
   matches,
   query = '',
@@ -220,6 +270,13 @@ export function TemplatesShowcase({
       <div className="space-y-2">
         <div className="text-ui-xs font-medium text-muted-foreground">Plugin Workbench</div>
         <WorkbenchToolbarPreview />
+      </div>
+
+      <div className="space-y-2">
+        <div className="type-caption font-medium text-muted-foreground">
+          Plugin Workbench — Inline studio header &amp; side panel
+        </div>
+        <InlineWorkbenchPreview />
       </div>
 
       <div className="space-y-2">

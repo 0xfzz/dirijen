@@ -11,12 +11,10 @@ import {
   type ComposerAttachmentCapability,
   ComposerAttachmentCapabilityToken,
   type CoordinationApi,
-  drainPendingComposerArtifacts,
   type PluginsApi,
   type SessionApi,
   type SystemApi,
   shouldSubmitPromptOnEnter,
-  subscribeComposerArtifacts,
   subscribeComposerPromptDispatch,
   TextBufferCapabilityToken,
   type WireClient,
@@ -24,6 +22,7 @@ import {
 import { useTouchOrCompact } from '@dirijen/web-sdk/client/hooks/use-compact-viewport';
 import { useProvideScopedCapability, useToast } from '@dirijen/web-sdk/ui';
 import { type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useComposerPendingArtifacts } from '../components/use-pending-artifacts.ts';
 import { handOverRefusal, planDelegationSend } from '../delegation/delegation-send.ts';
 import { useSessionDropActions } from '../delegation/use-session-drop-actions.ts';
 import { subscribeComposerPrefill } from '../lib/openui-config.ts';
@@ -446,14 +445,8 @@ export function useComposerController({
     targetId: `composer:${sessionId}`,
   });
 
-  // Consume artifacts queued by full-page plugins while no composer was mounted.
-  useEffect(() => {
-    const consume = (): void => {
-      void drainPendingComposerArtifacts(attachmentCapability);
-    };
-    consume();
-    return subscribeComposerArtifacts(consume);
-  }, [attachmentCapability]);
+  const toast = useToast();
+  const pendingArtifacts = useComposerPendingArtifacts(attachmentCapability, toast);
 
   // Legacy fallback for headless tests that call `dispatchComposerPrompt` directly.
   useEffect(() => {
@@ -491,7 +484,6 @@ export function useComposerController({
     updatePromptReference,
   });
 
-  const toast = useToast();
   const refuseDrop = useCallback((reason: string) => toast.push(reason, 'info'), [toast]);
   const sessionDrop = useSessionDropActions({
     sessionId,
@@ -661,6 +653,7 @@ export function useComposerController({
     uploadingAny,
     hasAttachmentErrors,
     orphanReferences,
+    pendingArtifacts,
     openCatalog,
     placeholder,
     dropSessionPayloadAt,

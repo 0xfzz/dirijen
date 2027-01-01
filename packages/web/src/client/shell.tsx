@@ -39,6 +39,7 @@ import { useInspectorPanelRegistry } from './panels/registry.tsx';
  * from the header and resizable with persisted widths. Narrower shell modes turn
  * the inspector, then the sidebar, into overlay sheets (`SHELL_MODE_SPECS`).
  */
+import { BootLoadingScreen, shouldHoldBootScreen } from './router/boot-screen.tsx';
 import { openSettings } from './settings/settings-navigation.ts';
 import { LazyShellDialogs, type ShellProps } from './shell/shell-contracts.ts';
 import {
@@ -91,6 +92,14 @@ export function Shell({
   const { layout, remember } = usePersistedShellLayout();
 
   const sessionsState = useSessions(client, events);
+  // Latch once the very first workspace load settles so later SSE reconnects or
+  // manual refreshes never yank live views back to the full-screen boot loader.
+  const [initialBootDone, setInitialBootDone] = useState(() => !sessionsState.loading);
+  useEffect(() => {
+    if (!sessionsState.loading && !initialBootDone) {
+      setInitialBootDone(true);
+    }
+  }, [initialBootDone, sessionsState.loading]);
   // The list is what gets clicked next: fetch the conversation view right after it.
   useEffect(() => {
     if (!sessionsState.loading) preloadInBackground(ChatBody.preload);
@@ -532,6 +541,18 @@ export function Shell({
       onOpenPolicy={() => openSettings(SETTINGS_SECTION_IDS.policy)}
     />
   );
+
+  if (
+    shouldHoldBootScreen({
+      authPhase: 'ready',
+      hasEvents: true,
+      pluginsSettled: true,
+      sessionsLoading: sessionsState.loading,
+      initialBootDone,
+    })
+  ) {
+    return <BootLoadingScreen />;
+  }
 
   return (
     <SessionSyncProvider sync={sessionSync}>

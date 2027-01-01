@@ -4,6 +4,7 @@ import { renderWithPluginSdk } from '@dirijen/web-sdk/client/plugins/react';
 import { defineSurface, PluginErrorBoundary, Slot } from '@dirijen/web-sdk/ui';
 import { type ComponentProps, lazy, Suspense } from 'react';
 import { hostClientRuntime as runtime } from './lib/client-runtime.ts';
+import { BootLoadingScreen } from './router/boot-screen.tsx';
 import type { Route } from './router/route.ts';
 import { Shell } from './shell.tsx';
 
@@ -12,7 +13,7 @@ const LazyLoginScreen = lazy(() =>
 );
 
 export const LoginSurface = defineSurface('app.login', (props: ComponentProps<typeof LazyLoginScreen>) => (
-  <Suspense fallback={null}>
+  <Suspense fallback={<BootLoadingScreen />}>
     <LazyLoginScreen {...props} />
   </Suspense>
 ));

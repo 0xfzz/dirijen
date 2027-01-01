@@ -10,7 +10,7 @@ import { createClient, createClientPluginSdk, type WireClient } from '@dirijen/w
 import { useVisualViewportSync } from '@dirijen/web-sdk/client/hooks/use-visual-viewport';
 import { ClientRuntimeProvider, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import type { PluginBootstrapEntry } from '@dirijen/web-sdk/contracts';
-import { Spinner, ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
+import { ToastProvider, TooltipProvider } from '@dirijen/web-sdk/ui';
 import { IconContext } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -32,8 +32,9 @@ import {
 import { hydrateOpenUiConfig } from './lib/openui-config.ts';
 import { bootstrapPlugins, startPluginLifecycleSync } from './plugins/bootstrap.ts';
 import { registerServiceWorker } from './pwa/register.ts';
+import { type AuthBootPhase, BootLoadingScreen, shouldHoldBootScreen } from './router/boot-screen.tsx';
 import { ensureBuiltinOverlayPages } from './router/builtin-overlay-pages.tsx';
-import { isOverlayPageRoute, pageIdOfRoute, parseRoute } from './router/route.ts';
+import { isOverlayPageRoute, pageIdOfRoute, parseRoute, routeHref } from './router/route.ts';
 import { canonicalizeLocation, navigate, navigateHref, useRoute } from './router/use-route.ts';
 import { lazyBuiltinSidebarViewRenderers } from './sidebar/builtin-view-renderers-lazy.tsx';
 import { ensureBuiltinSidebarViews } from './sidebar/builtin-views.ts';
@@ -42,13 +43,14 @@ import { initTheme } from './theme/index.ts';
 
 const ICON_CONTEXT_VALUE = { weight: 'regular' } as const;
 
-type AuthPhase = 'checking' | 'login' | 'ready';
-
 ensureBuiltinOverlayPages(runtime.extensions.points.overlayPage);
 ensureBuiltinSidebarViews(lazyBuiltinSidebarViewRenderers);
 
 /** Idle time after sign-in before fetching the views nothing has asked for yet. */
 const PRELOAD_DELAY_MS = 2_000;
+
+/** Cap on waiting for plugin bootstrap so a hung plugin script never traps boot. */
+const PLUGIN_BOOT_TIMEOUT_MS = 6_000;
 
 // A link straight into a conversation: fetch its view alongside the data.
 const bootRoute = parseRoute(window.location.pathname, window.location.search).kind;
@@ -100,10 +102,11 @@ function App() {
     [],
   );
 
-  const [authPhase, setAuthPhase] = useState<AuthPhase>('checking');
+  const [authPhase, setAuthPhase] = useState<AuthBootPhase>('checking');
   const [authEnabled, setAuthEnabled] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [events, setEvents] = useState<EventHub | null>(null);
+  const [pluginsSettled, setPluginsSettled] = useState(false);
 
   const overlayPageContributions = useExtensionContributions(runtime.extensions.points.overlayPage);
   void overlayPageContributions;
@@ -119,8 +122,10 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // Use the parsed route href so a deep-linked plugin page that temporarily
+    // parses as `home` before plugin bootstrap never poisons Back with `/android`.
     if (!isOverlayPageRoute(route)) {
-      lastMainHrefRef.current = `${window.location.pathname}${window.location.search}`;
+      lastMainHrefRef.current = routeHref(route);
     }
   }, [route]);
 
@@ -186,6 +191,7 @@ function App() {
   useEffect(() => {
     if (authPhase !== 'ready') {
       setEvents(null);
+      setPluginsSettled(false);
       return;
     }
     let hub = createEventHub(client);
@@ -215,6 +221,7 @@ function App() {
 
   useEffect(() => {
     if (authPhase !== 'ready' || events === null) return;
+    let active = true;
     const sdkFactory = (pluginId: string, entry?: PluginBootstrapEntry) =>
       createClientPluginSdk({
         runtime,
@@ -223,15 +230,27 @@ function App() {
       });
     const stopSync = startPluginLifecycleSync({ client, events, sdkFactory, runtime });
     const stopOpenUiSync = hydrateOpenUiConfig(client, events);
-    // Plugins bootstrap concurrently with the shell's own boot data fetch
-    // (not gated in front of first paint): plugin contributions appear as
-    // soon as they register, saving a serial boot RTT.
-    void bootstrapPlugins({
-      client,
-      sdkFactory,
-      runtime,
-    }).catch(() => {});
+    // Gate initial route paint until plugins settle (bounded by timeout) so
+    // hard-refreshing any route never flashes Home or pops in plugin UI late.
+    const timeoutId = window.setTimeout(() => {
+      if (active) setPluginsSettled(true);
+    }, PLUGIN_BOOT_TIMEOUT_MS);
+    void Promise.all([
+      bootstrapPlugins({
+        client,
+        sdkFactory,
+        runtime,
+      }),
+      runtime.composer.hydrate(),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        if (active) setPluginsSettled(true);
+      });
     return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
       stopOpenUiSync();
       stopSync();
     };
@@ -266,7 +285,9 @@ function App() {
   // overlay entry with the pane or conversation it was opened from, so the user
   // never lands on an empty home screen with their work gone.
   const closeOverlay = useCallback(() => {
-    navigateHref(lastMainHrefRef.current, { replace: true });
+    const current = `${window.location.pathname}${window.location.search}`;
+    const target = lastMainHrefRef.current;
+    navigateHref(target === current ? '/' : target, { replace: true });
   }, []);
 
   // The theme module owns `.dark`; prepaint script already applied it before CSS.
@@ -286,6 +307,11 @@ function App() {
   }, [authPhase]);
 
   const activePageId = pageIdOfRoute(route);
+  const holdBootScreen = shouldHoldBootScreen({
+    authPhase,
+    hasEvents: events !== null,
+    pluginsSettled,
+  });
 
   return (
     <ClientRuntimeProvider runtime={runtime}>
@@ -298,14 +324,8 @@ function App() {
                 sessionExpired={sessionExpired}
                 onAuthenticated={handleAuthenticated}
               />
-            ) : authPhase === 'checking' || events === null ? (
-              <div
-                data-slot="auth-booting"
-                className="flex min-h-dvh items-center justify-center gap-2 bg-background pt-[env(safe-area-inset-top)] text-ui-sm text-muted-foreground"
-              >
-                <Spinner size={16} />
-                <span>Checking session…</span>
-              </div>
+            ) : holdBootScreen || events === null ? (
+              <BootLoadingScreen />
             ) : (
               <AppProvider services={{ client, events }}>
                 <AppRootSurface

@@ -1,4 +1,4 @@
-import type { Session } from '@dirijen/web-sdk';
+import type { PromptAttachmentInput, PromptReference, Session } from '@dirijen/web-sdk';
 import { deriveTitleFromText } from '@dirijen/web-sdk/ui/format';
 import type { useSessionApi } from '../../hooks/app-context.tsx';
 import type { useOnboardingTarget } from './use-onboarding-target.ts';
@@ -36,8 +36,20 @@ export async function sendFirstPrompt(
   sessionApi: SessionApiModel,
   created: Session,
   text: string,
+  extra?: {
+    readonly attachments?: PromptAttachmentInput[] | undefined;
+    readonly references?: PromptReference[] | undefined;
+  },
 ): Promise<Session> {
-  const accepted = await sessionApi.prompt(created.id, { text });
+  const accepted = await sessionApi.prompt(created.id, {
+    ...(text !== '' ? { text } : {}),
+    ...(extra?.attachments !== undefined && extra.attachments.length > 0
+      ? { attachments: extra.attachments }
+      : {}),
+    ...(extra?.references !== undefined && extra.references.length > 0
+      ? { references: extra.references }
+      : {}),
+  });
   const fresh = await sessionApi.session(created.id).catch(() => undefined);
   return fresh ?? { ...created, state: accepted.state };
 }

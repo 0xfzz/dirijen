@@ -180,6 +180,16 @@ export function preservedSearch(search: string): string {
 }
 
 /**
+ * Returns `true` when `pathname` is a single unrecognized path segment that
+ * may still belong to a plugin overlay page registering asynchronously after
+ * boot. Legacy query links that already resolve to a session/pane are not
+ * unresolved plugin routes.
+ */
+export function isUnresolvedPluginRoute(pathname: string, route: Route): boolean {
+  return route.kind === 'home' && pathSegments(pathname).length === 1;
+}
+
+/**
  * Returns the URL a legacy or untidy location should be rewritten to, or `null`
  * when the location is already canonical. Call once on boot and on `popstate`
  * so an old `?session=` link becomes `/session/<id>` without a reload.
@@ -192,7 +202,7 @@ export function canonicalHref(pathname: string, search: string, hash = ''): stri
   // gets a chance to claim it, so leave such paths untouched: they render
   // as home until (unless) a plugin registers the segment. Deeper unknown
   // paths can never be pages and still collapse home.
-  if (route.kind === 'home' && pathSegments(pathname).length === 1) return null;
+  if (isUnresolvedPluginRoute(pathname, route)) return null;
   const next = `${routeHref(route)}${preservedSearch(search)}${hash}`;
   const current = `${pathname}${search}${hash}`;
   return next === current ? null : next;
