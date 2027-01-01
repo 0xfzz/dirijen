@@ -5,7 +5,12 @@
  */
 
 import type { PromptReference } from '@dirijen/web-sdk';
-import { createBrowserStorage, readJsonStorage, writeJsonStorage } from '@dirijen/web-sdk/client';
+import {
+  createBrowserStorage,
+  type KeyValueStorage,
+  readJsonStorage,
+  writeJsonStorage,
+} from '@dirijen/web-sdk/client';
 import {
   applyPromptDraftWrite,
   type CachedDraft,
@@ -20,21 +25,19 @@ export type { CachedDraft } from './prompt-draft-cache.ts';
 const STORAGE_KEY = PROMPT_DRAFT_STORAGE_KEY;
 
 let memoryCache = new Map<string, CachedDraft>();
-let storageHydrated = false;
+let hydratedStorage: KeyValueStorage | null = null;
 
-function hydrateFromStorage(): void {
-  if (storageHydrated) return;
-  storageHydrated = true;
-  const raw = readJsonStorage(createBrowserStorage(), STORAGE_KEY);
+function hydrateFromStorage(): KeyValueStorage {
+  const storage = createBrowserStorage();
+  if (hydratedStorage === storage) return storage;
+  hydratedStorage = storage;
+  const raw = readJsonStorage(storage, STORAGE_KEY);
   memoryCache = decodePromptDraftCache(raw);
+  return storage;
 }
 
-function flushToStorage(): void {
-  writeJsonStorage(
-    createBrowserStorage(),
-    STORAGE_KEY,
-    encodePromptDraftCache(memoryCache, MAX_CACHED_DRAFTS),
-  );
+function flushToStorage(storage: KeyValueStorage): void {
+  writeJsonStorage(storage, STORAGE_KEY, encodePromptDraftCache(memoryCache, MAX_CACHED_DRAFTS));
 }
 
 export function readCachedDraft(sessionId: string): CachedDraft {
@@ -48,17 +51,17 @@ export function writeCachedDraft(
   references: readonly PromptReference[],
   updatedAt = Date.now(),
 ): void {
-  hydrateFromStorage();
+  const storage = hydrateFromStorage();
   memoryCache = applyPromptDraftWrite(memoryCache, sessionId, text, references, updatedAt);
-  flushToStorage();
+  flushToStorage(storage);
 }
 
 export function clearCachedDraft(sessionId: string): void {
-  hydrateFromStorage();
+  const storage = hydrateFromStorage();
   if (memoryCache.has(sessionId)) {
     memoryCache = new Map(memoryCache);
     memoryCache.delete(sessionId);
-    flushToStorage();
+    flushToStorage(storage);
   }
 }
 

@@ -196,8 +196,15 @@ function tailwindCli() {
 /** Tailwind v4 compiles from CSS alone; the CLI is the whole pipeline. */
 export function buildCss(publicDir) {
   execFileSync(
-    tailwindCli(),
-    ['-i', join(SRC, 'styles', 'globals.css'), '-o', join(publicDir, 'globals.css'), '--minify'],
+    process.execPath,
+    [
+      tailwindCli(),
+      '-i',
+      join(SRC, 'styles', 'globals.css'),
+      '-o',
+      join(publicDir, 'globals.css'),
+      '--minify',
+    ],
     { stdio: 'inherit', cwd: ROOT },
   );
 }

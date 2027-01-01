@@ -44,22 +44,27 @@ test('mention chips stay whole and survive editing', async (t) => {
   const browser = await BrowserPage.launch(binary);
   try {
     const { body } = await createTestSession(booted);
-    const id = encodeURIComponent(body.id as string);
-    const url = `${booted.server.url}/session/${id}`;
+    const url = `${booted.server.url}/session/${encodeURIComponent(body.id as string)}`;
     await browser.goto(url);
 
-    /** Open the composer on a saved draft, with the caret at its end. */
+    /** Open the composer on a fresh session's saved draft, with the caret at its end. */
     const load = async (text: string, references: readonly object[] = [AGENT]) => {
-      // A newer local copy would win over the saved draft, and a page still open could save
-      // its own over it.
+      // A newer local copy or an older page's debounced save could otherwise overwrite the
+      // fixture draft, so each scenario starts on its own clean session.
       await browser.evaluate('localStorage.clear()');
       await browser.send('Page.navigate', { url: 'about:blank' });
-      const saved = await booted.call(`/api/sessions/${id}/draft`, {
+      await browser.waitFor(() => browser.evaluate<boolean>(`location.href === 'about:blank'`), {
+        label: 'blank page',
+      });
+      const { body: nextSession } = await createTestSession(booted);
+      const nextId = encodeURIComponent(nextSession.id as string);
+      const nextUrl = `${booted.server.url}/session/${nextId}`;
+      const saved = await booted.call(`/api/sessions/${nextId}/draft`, {
         method: 'PUT',
         body: JSON.stringify({ text, references }),
       });
       assert.equal(saved.status, 200);
-      await browser.goto(url);
+      await browser.goto(nextUrl);
       await browser.waitFor(
         () => browser.evaluate<boolean>(`!!${EDITOR}?.querySelector('[data-mention-id] button')`),
         { label: 'the chip' },
