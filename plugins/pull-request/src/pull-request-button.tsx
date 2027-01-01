@@ -9,6 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  LoadingState,
 } from '@dirijen/web-sdk/ui';
 import { GitPullRequest } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -41,7 +42,7 @@ function Step({ flow }: { readonly flow: PullRequestFlow }) {
   if (view.step === 'loading') {
     return (
       <DialogBody>
-        <p className="m-0 text-ui-sm text-muted-foreground">Asking git and gh…</p>
+        <LoadingState size="list" role="status" label="Asking git and gh…" />
       </DialogBody>
     );
   }

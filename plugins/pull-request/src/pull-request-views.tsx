@@ -175,7 +175,9 @@ export function CreatedView({
   return (
     <>
       <DialogBody>
-        <p className="m-0 break-all text-ui-sm text-foreground">The pull request was created. {url}</p>
+        <p className="m-0 break-all type-body-secondary text-foreground">
+          The pull request was created. {url}
+        </p>
       </DialogBody>
       <DialogFooter>
         <OpenOnGitHub url={url} />
@@ -203,12 +205,15 @@ export function StatusView({
           <Badge variant="secondary" size="sm">
             {pullRequest.draft ? 'draft' : pullRequest.state}
           </Badge>
-          <span className="min-w-0 flex-1 truncate text-ui-sm text-foreground" title={pullRequest.title}>
+          <span
+            className="min-w-0 flex-1 truncate type-body-secondary text-foreground"
+            title={pullRequest.title}
+          >
             #{pullRequest.number} {pullRequest.title}
           </span>
         </div>
         {pullRequest.checks.length === 0 ? (
-          <p className="m-0 text-ui-sm text-muted-foreground">No checks reported.</p>
+          <p className="m-0 type-body-secondary text-muted-foreground">No checks reported.</p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Checks">
             {pullRequest.checks.map((check) => (

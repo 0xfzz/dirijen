@@ -7,7 +7,7 @@
 
   .kanban-board-scroll {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-border) transparent;
+    scrollbar-color: var(--border) transparent;
     overscroll-behavior-x: contain;
   }
 
@@ -46,7 +46,7 @@
   .kanban-lane-scroll {
     scrollbar-gutter: stable;
     scrollbar-width: thin;
-    scrollbar-color: var(--color-border) transparent;
+    scrollbar-color: var(--border) transparent;
   }
 
   .kanban-lane-header-actions {

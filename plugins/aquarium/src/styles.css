@@ -19,14 +19,12 @@
   :has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
     --composer-surface: color-mix(in oklab, var(--card) 72%, transparent);
     --composer-tray-surface: color-mix(in oklab, var(--muted) 58%, transparent);
-    --composer-backdrop-filter: blur(5px);
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     :has(> [data-slot-target="composer.backdrop"] .aquarium-tank) [data-ui="composer-shell"] {
       --composer-surface: var(--card);
       --composer-tray-surface: var(--muted);
-      --composer-backdrop-filter: none;
     }
   }
 }

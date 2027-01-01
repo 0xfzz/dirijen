@@ -208,7 +208,7 @@ export function QuickPromptDialog({
         <Card variant="outlined" padding="compact">
           <CardContent className="space-y-2 pt-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-xs font-semibold text-foreground">
+              <span className="type-label text-foreground">
                 {form.editingId !== null ? 'Edit quick prompt' : 'Add quick prompt'}
               </span>
               {form.editingId !== null ? (
@@ -225,7 +225,7 @@ export function QuickPromptDialog({
                 onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
                 placeholder="e.g. Run tests"
                 maxLength={MAX_LABEL_LENGTH}
-                className="h-8 text-ui-sm touch-or-compact:text-ui-xl"
+                size="sm"
               />
             </Field>
 
@@ -237,13 +237,13 @@ export function QuickPromptDialog({
                 placeholder="Prompt filled or sent when clicked…"
                 rows={3}
                 maxLength={MAX_PROMPT_LENGTH}
-                className="min-h-16 text-ui-sm touch-or-compact:text-ui-xl"
+                className="min-h-16"
               />
             </Field>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex items-center gap-2">
-                <span className="text-ui-xs text-muted-foreground">Click action</span>
+                <span className="type-caption text-muted-foreground">Click action</span>
                 <SegmentedControl
                   aria-label="Quick prompt click action"
                   value={form.action}
@@ -262,7 +262,7 @@ export function QuickPromptDialog({
                     checked={form.workspaceOnly}
                     onCheckedChange={(checked) => setForm((prev) => ({ ...prev, workspaceOnly: checked }))}
                   />
-                  <Label htmlFor={scopeFieldId} className="cursor-pointer text-ui-xs">
+                  <Label htmlFor={scopeFieldId} size="sm" className="cursor-pointer">
                     This workspace only
                   </Label>
                 </div>
@@ -285,7 +285,7 @@ export function QuickPromptDialog({
         </Card>
 
         <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 type-caption text-muted-foreground">
             <span>Saved prompts ({items.length})</span>
             <span className="touch-or-compact:hidden">Shift+click any chip to send right away</span>
           </div>
@@ -303,7 +303,7 @@ export function QuickPromptDialog({
                   <div key={item.id} className="flex items-start gap-2 px-2.5 py-2">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-ui-sm font-medium text-foreground">{item.label}</span>
+                        <span className="truncate type-label text-foreground">{item.label}</span>
                         {item.action === 'send' ? (
                           <Badge variant="secondary" size="sm" className="gap-1">
                             <PaperPlaneTilt size={10} aria-hidden="true" />
@@ -316,7 +316,7 @@ export function QuickPromptDialog({
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="line-clamp-2 text-ui-xs text-muted-foreground">{item.prompt}</p>
+                      <p className="line-clamp-2 type-caption text-muted-foreground">{item.prompt}</p>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-0.5">

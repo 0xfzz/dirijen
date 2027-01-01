@@ -166,7 +166,7 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
               size="xs"
               onClick={(event) => applyPrompt(item, event)}
               className={cn(
-                'h-6 shrink-0 gap-1 rounded-md px-2 text-ui-xs font-normal text-muted-foreground shadow-none touch-or-compact:h-9 coarse:h-11',
+                'h-6 shrink-0 gap-1 rounded-md px-2 font-normal text-muted-foreground shadow-none touch-or-compact:h-9 coarse:h-11',
                 'hover:bg-background/80 hover:text-foreground',
               )}
             >
@@ -177,8 +177,8 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-72 space-y-1">
-            <p className="line-clamp-3 text-ui-xs">{item.prompt}</p>
-            <p className="text-ui-xs text-muted-foreground">
+            <p className="line-clamp-3 type-caption">{item.prompt}</p>
+            <p className="type-caption text-muted-foreground">
               {item.action === 'send'
                 ? 'Click to send · Alt+click to append'
                 : 'Click to insert · Shift+click to send · Alt+click to append'}
@@ -197,11 +197,11 @@ export function QuickPromptBar({ context }: { readonly context: ComposerSlotCont
             onClick={() => setManageOpen(true)}
             className={cn(
               'h-6 shrink-0 rounded-md text-muted-foreground/70 touch-or-compact:h-9 coarse:h-11 hover:bg-background/80 hover:text-foreground',
-              visibleItems.length === 0 ? 'gap-1 px-2' : 'w-6 px-0 touch-or-compact:w-8',
+              visibleItems.length === 0 ? 'gap-1 px-2' : 'w-6 px-0 touch-or-compact:w-8 coarse:w-11',
             )}
           >
             <Plus size={12} aria-hidden="true" />
-            {visibleItems.length === 0 ? <span className="text-ui-xs">Quick prompt</span> : null}
+            {visibleItems.length === 0 ? <span>Quick prompt</span> : null}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top">Manage quick prompts</TooltipContent>
