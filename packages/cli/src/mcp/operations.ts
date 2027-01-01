@@ -157,6 +157,11 @@ export const BROKER_METHOD_BINDINGS: readonly BrokerMethodBinding[] = [
     cli: [cli('report', ['outcome', 'summary', 'artifact', 'json'])],
   },
   {
+    method: 'delegations.handover',
+    tool: 'agent_delegate',
+    cli: [cli('delegate', ['to', 'task', 'task-stdin', 'json'])],
+  },
+  {
     method: 'coord.status',
     tool: 'agent_status',
     cli: [cli('status', ['root', 'role', 'state', 'json'])],

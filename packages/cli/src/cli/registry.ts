@@ -356,6 +356,11 @@ export const AGENT_COMMAND_SPECS = [
     SUMMARY_OPTION,
     ARTIFACT_OPTION,
   ]),
+  agentCommand('delegate', 'agent delegate --to <sessionId>', 'hand a task to a chat the person named', [
+    TO_OPTION,
+    TASK_OPTION,
+    TASK_STDIN_OPTION,
+  ]),
   agentCommand('event', 'agent event emit <recipe.name>', 'append a coordination event', [
     DATA_OPTION,
     ROOT_OPTION,

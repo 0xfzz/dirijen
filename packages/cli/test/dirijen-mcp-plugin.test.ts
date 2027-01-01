@@ -243,7 +243,7 @@ test('tools/list keeps plugin_guide and plugin_execute descriptions permanently 
   assert.ok(listed);
   assert.equal(fetchCalls, 0, 'tools/list never queries active plugins over the bridge');
   const tools = (listed['result'] as { tools: Array<{ name: string; description: string }> }).tools;
-  assert.equal(tools.length, 28);
+  assert.equal(tools.length, 29);
   const guideTool = tools.find((tool) => tool.name === 'plugin_guide');
   const executeTool = tools.find((tool) => tool.name === 'plugin_execute');
   assert.ok(guideTool);

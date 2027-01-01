@@ -283,6 +283,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       'cancel',
       'progress',
       'report',
+      'delegate',
       'event',
       'events',
       'wait',

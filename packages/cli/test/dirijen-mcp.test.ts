@@ -202,7 +202,7 @@ test('initialize advertises tools/resources/skills extension and echoes protocol
     }
   ).tools;
   const names = tools.map((tool) => tool.name);
-  assert.equal(tools.length, 28);
+  assert.equal(tools.length, 29);
   for (const expected of [
     'agent_guide',
     'agent_catalog',
@@ -213,6 +213,7 @@ test('initialize advertises tools/resources/skills extension and echoes protocol
     'agent_cancel',
     'agent_progress',
     'agent_report',
+    'agent_delegate',
     'agent_status',
     'agent_send',
     'agent_ask',

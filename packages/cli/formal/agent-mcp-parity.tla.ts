@@ -10,7 +10,7 @@
  * network, environment, or process reads.
  * No constraints or symmetry reductions.
  * Properties: broker methods are unique and each has one MCP tool/action
- * binding plus internal ping/port handshake; all 28 expected MCP tools exist with explicit
+ * binding plus internal ping/port handshake; all 29 expected MCP tools exist with explicit
  * action unions for catalog/run/state/channel/ask; every tool/action route
  * references real catalog params/methods; CLI bindings reference real
  * `dirijen agent` commands/options and cover every command except daemon;
@@ -61,6 +61,7 @@ const EXPECTED_TOOLS = [
   'agent_cancel',
   'agent_progress',
   'agent_report',
+  'agent_delegate',
   'agent_status',
   'agent_send',
   'agent_ask',

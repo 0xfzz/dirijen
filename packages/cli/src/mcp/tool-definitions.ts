@@ -252,6 +252,18 @@ const agentReport: McpToolSpec = {
   required: ['outcome', 'summary'],
 };
 
+const agentDelegate: McpToolSpec = {
+  name: 'agent_delegate',
+  family: 'agent',
+  description:
+    'Hand a task to an existing chat the person named in their message. Call it once your own part is done; this never spawns an agent.',
+  params: [
+    p('to', 'string', 'Session id of the named chat.'),
+    p('brief', 'string', 'The full task. The other chat sees only this, so make it self-contained.'),
+  ],
+  required: ['to', 'brief'],
+};
+
 const agentStatus: McpToolSpec = {
   name: 'agent_status',
   family: 'agent',
@@ -634,6 +646,7 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
   agentCancel,
   agentProgress,
   agentReport,
+  agentDelegate,
   agentStatus,
   agentSend,
   agentAsk,

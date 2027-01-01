@@ -21,6 +21,7 @@ export const BROKER_METHODS = [
   'participants.cancel',
   'participants.progress',
   'participants.report',
+  'delegations.handover',
   'coord.status',
   'messages.send',
   'messages.reply',

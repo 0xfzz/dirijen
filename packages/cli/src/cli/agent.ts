@@ -9,6 +9,7 @@
 import { CoordError } from '@dirijen/coordination';
 import { catalog } from './agent/commands/catalog.ts';
 import { daemon } from './agent/commands/daemon.ts';
+import { delegate } from './agent/commands/delegate.ts';
 import { event, events, wait } from './agent/commands/events.ts';
 import { guide } from './agent/commands/guide.ts';
 import { ask, channel, inbox, reply, send } from './agent/commands/messages.ts';
@@ -43,6 +44,7 @@ const AGENT_HANDLERS: Readonly<Record<AgentCommandName, AgentCommand>> = {
   cancel,
   progress,
   report,
+  delegate,
   event,
   events,
   wait,
