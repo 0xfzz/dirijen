@@ -162,6 +162,8 @@ export interface ControlSpec {
 export interface ExecSessionSpec {
   /** One stdin frame that starts a turn with this prompt. */
   turnFrame(prompt: string): unknown;
+  /** The prompt that makes the harness compact. Omit: no compaction between turns. */
+  compactPrompt?: string;
   /** The frame that asks the harness to stop its running turn. Omit: interrupt is not possible. */
   interruptFrame?(requestId: string): unknown;
   /** The frame that changes the model for future turns. Omit: a model change reopens the session. */

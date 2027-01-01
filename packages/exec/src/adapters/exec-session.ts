@@ -176,46 +176,50 @@ export async function openExecSession(
     throw Cause.squash(exit.cause);
   };
 
+  const send = async function* (turn: RunOptions): AsyncIterable<AgentEvent> {
+    const resume = turn.resume ?? nativeId ?? undefined;
+    const mapLine = compileRulesForSpec(spec, {
+      attention: turn.attention,
+      cwd: turn.cwd,
+      ...(resume !== undefined ? { resume } : {}),
+    });
+    process.write(JSON.stringify(frames.turnFrame(turn.prompt)));
+
+    while (true) {
+      const line = await nextLine();
+      if (line === null) {
+        yield {
+          type: 'error',
+          message: `${spec.name} ended during a turn`,
+          code: 'EXIT_NONZERO',
+          fatal: true,
+        };
+        yield { type: 'turn.completed', stopReason: 'error' };
+        return;
+      }
+      if (!line.trim()) continue;
+
+      const events = await safeMapLine(mapLine, line, reply);
+      for (const event of events) {
+        if (event.type === 'session.started') nativeId = event.sessionId;
+        yield event;
+        if (event.type === 'turn.completed') return;
+        if (event.type === 'error' && event.fatal) {
+          yield { type: 'turn.completed', stopReason: 'error' };
+          return;
+        }
+      }
+    }
+  };
+
   return {
     get nativeId() {
       return nativeId;
     },
 
-    async *send(turn: RunOptions): AsyncIterable<AgentEvent> {
-      const resume = turn.resume ?? nativeId ?? undefined;
-      const mapLine = compileRulesForSpec(spec, {
-        attention: turn.attention,
-        cwd: turn.cwd,
-        ...(resume !== undefined ? { resume } : {}),
-      });
-      process.write(JSON.stringify(frames.turnFrame(turn.prompt)));
+    send,
 
-      while (true) {
-        const line = await nextLine();
-        if (line === null) {
-          yield {
-            type: 'error',
-            message: `${spec.name} ended during a turn`,
-            code: 'EXIT_NONZERO',
-            fatal: true,
-          };
-          yield { type: 'turn.completed', stopReason: 'error' };
-          return;
-        }
-        if (!line.trim()) continue;
-
-        const events = await safeMapLine(mapLine, line, reply);
-        for (const event of events) {
-          if (event.type === 'session.started') nativeId = event.sessionId;
-          yield event;
-          if (event.type === 'turn.completed') return;
-          if (event.type === 'error' && event.fatal) {
-            yield { type: 'turn.completed', stopReason: 'error' };
-            return;
-          }
-        }
-      }
-    },
+    ...compactionFor(frames.compactPrompt, launch, send),
 
     async interrupt() {
       if (frames.interruptFrame) process.write(JSON.stringify(frames.interruptFrame(nextRequestId())));
@@ -251,6 +255,31 @@ export async function openExecSession(
 
     async close() {
       await closeScope();
+    },
+  };
+}
+
+/**
+ * Compaction is the harness's own command, run between turns. The turn it takes is
+ * not the caller's, so only what happened inside it is passed on.
+ */
+function compactionFor(
+  prompt: string | undefined,
+  launch: SessionLaunch,
+  send: AgentSession['send'],
+): Pick<AgentSession, 'compact'> {
+  if (prompt === undefined) return {};
+  // Nothing is asked while a harness compacts; a request anyway is refused.
+  const attention = { canAsk: false, interactive: false, onNoAnswer: 'deny' as const };
+  return {
+    async *compact() {
+      let reported = false;
+      for await (const event of send({ ...launch, prompt, attention })) {
+        if (event.type === 'turn.completed') continue;
+        reported ||= event.type === 'compaction' && event.status !== 'started';
+        yield event;
+      }
+      if (!reported) yield { type: 'compaction', status: 'failed' };
     },
   };
 }

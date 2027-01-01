@@ -22,6 +22,7 @@ export {
   parseCommandMarkdownSummary,
 } from './data/commands.ts';
 export { discoverCommandsWithFs } from './data/commands-pure.ts';
+export { compactCommandInput } from './data/compact-command.ts';
 export { get, isRecord, num, obj, str } from './data/get.ts';
 export {
   classifyFailureMessage,
@@ -67,7 +68,9 @@ export {
   sanitizeMcpTarget,
   stripJsonc,
 } from './data/mcp.ts';
+export { applyModelWindows, withModelWindows } from './data/model-windows.ts';
 export { uniqueModels } from './data/models-spec.ts';
+export { joinPath } from './data/path.ts';
 export { permissionModesFrom } from './data/permissions.ts';
 export {
   isPureMarkupText,

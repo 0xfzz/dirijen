@@ -306,7 +306,7 @@ export interface AgentSession {
    * per-model fact) and a `usage` carrying the new model's context window —
    * so core can fold and publish them now instead of waiting for a turn.
    */
-  setModel?(model: string): Promise<AgentEvent[] | void>;
+  setModel?(model: string): Promise<AgentEvent[] | undefined>;
   setMode?(mode: string): Promise<void>;
   /**
    * Optional guard for mode switches that require restarting the live process
