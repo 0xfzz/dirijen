@@ -19,7 +19,8 @@ export interface ChoiceChipGroupProps {
   'aria-label': string;
   disabled?: boolean | undefined;
   showCheckWhenSelected?: boolean | undefined;
-  density?: 'default' | 'compact' | undefined;
+  /** `touch` is FigCraft's "M Chip": a 36px pill for coarse-pointer filter rows. */
+  density?: 'default' | 'compact' | 'touch' | undefined;
   tone?: 'default' | 'neutral' | 'outline' | undefined;
   className?: string | undefined;
 }
@@ -27,6 +28,10 @@ export interface ChoiceChipGroupProps {
 /**
  * Interactive chip group built on `Button` + `Badge`, shared across harness
  * selection and recent folder quick-picks.
+ *
+ * Active chips use one monochrome language: the `selected` button variant for
+ * `outline` tone, the primary fill otherwise. Badges stay `outline` in both
+ * states so a count such as `T1` remains legible on an inactive chip.
  */
 export function ChoiceChipGroup({
   items,
@@ -39,6 +44,7 @@ export function ChoiceChipGroup({
   tone = 'default',
   className,
 }: ChoiceChipGroupProps) {
+  const outlineTone = tone === 'outline';
   return (
     <fieldset
       data-slot="choice-chip-group"
@@ -51,8 +57,8 @@ export function ChoiceChipGroup({
           <Button
             key={item.id}
             type="button"
-            variant={active && tone !== 'outline' ? 'default' : 'ghost'}
-            size="xs"
+            variant={active ? (outlineTone ? 'selected' : 'default') : 'ghost'}
+            size={density === 'compact' ? 'xs' : density === 'touch' ? 'default' : 'sm'}
             shape="pill"
             disabled={disabled}
             aria-pressed={active}
@@ -60,15 +66,15 @@ export function ChoiceChipGroup({
             onClick={() => onSelect(item.id)}
             className={cn(
               'min-w-0 max-w-full shadow-none transition-[color,background-color,border-color,transform] coarse:before:-inset-y-1.5',
-              tone === 'outline' ? 'border border-border' : 'border border-transparent',
+              outlineTone ? (active ? '' : 'border border-border') : 'border border-transparent',
               density === 'compact'
-                ? `h-7 min-h-0 gap-1 px-2.5 py-0.5 type-control-compact`
-                : `h-8 min-h-0 gap-1.5 px-3 py-1 coarse:h-9 type-control`,
+                ? 'min-h-0 gap-1 px-2.5 py-0.5 coarse:h-11 type-control-compact'
+                : density === 'touch'
+                  ? 'min-h-0 gap-1.5 px-4 py-1 coarse:h-11 type-control'
+                  : 'min-h-0 gap-1.5 px-3 py-1 coarse:h-11 type-control',
               active
-                ? tone === 'outline'
-                  ? 'border-brand bg-brand-soft text-foreground hover:bg-brand-soft/80'
-                  : ''
-                : tone === 'outline'
+                ? ''
+                : outlineTone
                   ? 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
                   : tone === 'neutral'
                     ? 'bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
@@ -85,12 +91,12 @@ export function ChoiceChipGroup({
             <span className="min-w-0 truncate">{item.label}</span>
             {item.badge === undefined ? null : (
               <Badge
-                variant={active ? 'outline' : 'secondary'}
+                variant="outline"
                 size="sm"
                 className={cn(
                   active &&
-                    (tone === 'outline'
-                      ? 'border-brand/40 text-foreground'
+                    (outlineTone
+                      ? 'border-foreground/40 text-foreground'
                       : 'border-primary-foreground/30 text-primary-foreground'),
                 )}
               >

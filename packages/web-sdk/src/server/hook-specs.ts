@@ -47,6 +47,7 @@ import type {
   CoordRunDto,
   CoordStateEntryDto,
 } from '../contracts/coordination.ts';
+import type { DelegationDto } from '../contracts/delegation.ts';
 import type { PromptReference } from '../contracts/prompt-reference.ts';
 import type {
   AgentBeforeLaunchPayload,
@@ -607,6 +608,8 @@ export const HOOK_SPECS = {
   'coord.beforeRunCreate': defineHook<CoordBeforeRunCreatePayload>({ kind: 'before' }),
   'coord.afterRunCreate': defineHook<{ run: CoordRunDto }>({ kind: 'after' }),
   'coord.onRunClosed': defineHook<{ run: CoordRunDto }>({ kind: 'notify' }),
+  'delegation.created': defineHook<{ delegation: DelegationDto }>({ kind: 'notify' }),
+  'delegation.settled': defineHook<{ delegation: DelegationDto }>({ kind: 'notify' }),
   'coord.beforeStateWrite': defineHook<CoordBeforeStateWritePayload>({ kind: 'before' }),
   'coord.afterStateWrite': defineHook<{ entry: CoordStateEntryDto }>({ kind: 'after' }),
   'coord.beforeStateDelete': defineHook<CoordBeforeStateDeletePayload>({ kind: 'before' }),

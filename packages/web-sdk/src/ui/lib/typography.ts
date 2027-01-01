@@ -6,16 +6,22 @@
  * registry exposes their stable class names. Families are limited to
  * `--ui-font-sans` and `--ui-font-mono`; roles own size, weight, leading,
  * tracking, and case so feature code never composes ad-hoc typography stacks.
+ * Only the `code*` roles are monospace: they are for code and shell text.
  */
 export const TYPOGRAPHY_ROLES = {
   hero: 'type-hero',
+  display: 'type-display',
+  'display-compact': 'type-display-compact',
   'page-title': 'type-page-title',
   'dialog-title': 'type-dialog-title',
+  'settings-title': 'type-settings-title',
   'section-title': 'type-section-title',
   'section-title-compact': 'type-section-title-compact',
   body: 'type-body',
   'body-secondary': 'type-body-secondary',
   caption: 'type-caption',
+  'dialog-description': 'type-dialog-description',
+  'alert-feedback': 'type-alert-feedback',
   label: 'type-label',
   control: 'type-control',
   'control-compact': 'type-control-compact',

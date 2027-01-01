@@ -29,7 +29,8 @@ export function PaneHeading({
       data-slot="pane-heading"
       className={cn('flex flex-wrap items-start justify-between gap-2', className)}
     >
-      <div className="min-w-0">
+      {/* A fixed basis lets long descriptions wrap in place instead of pushing the action to a new row. */}
+      <div className="min-w-0 flex-1 basis-60">
         <Heading
           className={cn(
             'text-foreground',

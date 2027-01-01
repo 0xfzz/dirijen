@@ -23,14 +23,16 @@ import { isCommitSha, isRepoPath } from '../src/contracts/git-types.ts';
 import {
   buildPromptReference,
   composePromptWithReferences,
-  insertReferenceToken,
   mentionHeader,
   mentionRange,
   mentionReference,
   referencePath,
+} from '../src/contracts/prompt-reference.ts';
+import {
+  insertReferenceToken,
   removeReferenceToken,
   uniqueReference,
-} from '../src/contracts/prompt-reference.ts';
+} from '../src/contracts/prompt-reference-text.ts';
 import { definePluginServerContext } from '../src/server/context.ts';
 import { createServerHookPipeline } from '../src/server/hooks.ts';
 import {

@@ -6,6 +6,7 @@ import { ListFrame } from './list-frame.tsx';
 export interface FactItem {
   label: string;
   value: string;
+  /** Monospace by default (paths, IDs, model names); pass `false` for prose values. */
   mono?: boolean;
   copyable?: boolean;
   /** Full value for the tooltip when `value` is a shortened reading. */
@@ -25,14 +26,16 @@ export function FactList({
   items,
   className,
   density = 'default',
+  variant = 'framed',
 }: {
   items: readonly FactItem[];
   className?: string;
   density?: 'default' | 'compact';
+  variant?: 'framed' | 'bare';
 }) {
   const compact = density === 'compact';
   return (
-    <ListFrame as="dl" data-slot="fact-list" className={className}>
+    <ListFrame as="dl" variant={variant} data-slot="fact-list" className={className}>
       {items.map((item) => (
         <div
           key={item.label}
@@ -43,7 +46,7 @@ export function FactList({
             title={item.hint ?? item.value}
             className={cn(
               'flex min-w-0 items-center justify-end gap-1.5 text-right tabular-nums text-foreground',
-              item.mono === true ? 'type-identifier' : compact ? 'type-caption' : 'type-body-secondary',
+              item.mono !== false ? 'type-identifier' : compact ? 'type-caption' : 'type-body-secondary',
             )}
           >
             <span className="truncate">{item.value}</span>
@@ -51,12 +54,9 @@ export function FactList({
               <CopyButton
                 text={item.copyValue ?? item.value}
                 label={`Copy ${item.label}`}
+                size="2xs"
                 iconSize={compact ? 11 : 12}
-                className={cn(
-                  'shrink-0',
-                  compact &&
-                    'h-6 min-h-0 px-1 text-muted-foreground touch-or-compact:h-auto touch-or-compact:min-h-9 touch-or-compact:px-1.5',
-                )}
+                className={cn('shrink-0 touch-or-compact:min-h-11', compact && 'text-muted-foreground')}
               />
             ) : null}
           </dd>

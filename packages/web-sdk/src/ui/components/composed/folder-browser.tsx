@@ -80,14 +80,14 @@ function FolderEntryRow({ entry, isPicked, onOpen, onSelect }: FolderEntryRowPro
         data-folder-open="true"
         onClick={() => onOpen(entry.path)}
         title={`Open ${entry.path}`}
-        className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal coarse:min-h-11"
+        className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal touch-or-compact:min-h-11"
       >
         {entry.isWorktree ? (
           <GitBranch size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         ) : (
           <FolderSimple size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
-        <span className="min-w-0 flex-1 truncate text-foreground type-label">{entry.name}</span>
+        <span className="min-w-0 flex-1 truncate text-foreground type-identifier">{entry.name}</span>
         {entry.isWorktree ? (
           <Badge variant="outline" size="sm" className="shrink-0">
             worktree
@@ -104,7 +104,7 @@ function FolderEntryRow({ entry, isPicked, onOpen, onSelect }: FolderEntryRowPro
         aria-pressed={isPicked}
         onClick={() => onSelect(entry.path)}
         className={cn(
-          'shrink-0',
+          'shrink-0 touch-or-compact:size-9',
           isPicked ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
         )}
       >
@@ -182,6 +182,12 @@ export function FolderBrowser({
   }, [data?.entries, filter]);
 
   const currentSelected = data !== null && selectedSet.has(data.path);
+  const refreshing = loading && data !== null;
+  const trimmedNewName = newName.trim();
+  const createPreviewPath =
+    data !== null && trimmedNewName !== ''
+      ? `${data.path.endsWith('/') ? data.path : `${data.path}/`}${trimmedNewName}`
+      : null;
 
   const submitCreate = (): void => {
     if (createDir === undefined || data === null || creatingBusy) return;
@@ -220,6 +226,7 @@ export function FolderBrowser({
           onClick={() => {
             if (data?.parent) visit(data.parent);
           }}
+          className="touch-or-compact:size-9"
         >
           <ArrowUp size={14} aria-hidden="true" />
         </IconButton>
@@ -230,14 +237,21 @@ export function FolderBrowser({
           onClick={() => {
             if (data) visit(data.home);
           }}
+          className="touch-or-compact:size-9"
         >
           <House size={14} aria-hidden="true" />
         </IconButton>
         <div
-          className="min-w-32 flex-1 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 text-muted-foreground type-identifier"
+          className="flex min-w-32 flex-1 items-center gap-2 select-none rounded-lg bg-muted/65 px-2.5 py-1.5 text-muted-foreground type-identifier"
           title={data?.path ?? initialPath ?? ''}
+          aria-busy={refreshing ? true : undefined}
         >
-          <span className="line-clamp-2 break-all">{data ? data.path : 'Loading…'}</span>
+          <span className="min-w-0 flex-1 line-clamp-2 break-all">{data ? data.path : 'Loading…'}</span>
+          {refreshing ? (
+            <span role="status" className="shrink-0 text-muted-foreground type-caption">
+              Reading…
+            </span>
+          ) : null}
         </div>
         {data === null ? null : (
           <Button
@@ -245,7 +259,7 @@ export function FolderBrowser({
             variant={currentSelected ? 'secondary' : 'outline'}
             size="xs"
             onClick={() => onSelect(data.path)}
-            className="shrink-0 gap-1"
+            className="shrink-0 gap-1 touch-or-compact:h-9"
           >
             {currentSelected ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
             <span>{currentSelected ? 'Added' : selectCurrentLabel}</span>
@@ -275,7 +289,7 @@ export function FolderBrowser({
               setNewName('');
               setCreateError(null);
             }}
-            className="shrink-0 gap-1.5 coarse:h-11"
+            className="shrink-0 gap-1.5 touch-or-compact:h-11"
           >
             {creating ? <X size={13} aria-hidden="true" /> : <FolderPlus size={13} aria-hidden="true" />}
             <span>{creating ? 'Cancel' : 'New folder'}</span>
@@ -292,37 +306,44 @@ export function FolderBrowser({
             event.stopPropagation();
             submitCreate();
           }}
-          className="flex items-center gap-1.5"
+          className="space-y-1"
         >
-          <Input
-            autoFocus
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                setCreating(false);
-                setNewName('');
-              }
-            }}
-            placeholder="New folder name…"
-            aria-label="New folder name"
-            spellCheck={false}
-            autoComplete="off"
-            disabled={creatingBusy}
-            className="h-8 min-w-0 flex-1 text-ui-sm touch-or-compact:text-ui-xl coarse:h-11"
-            aria-invalid={createError !== null ? true : undefined}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            loading={creatingBusy}
-            disabled={newName.trim() === '' || creatingBusy}
-            className="coarse:h-11"
-          >
-            {creatingBusy ? 'Creating…' : 'Create'}
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Input
+              autoFocus
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setCreating(false);
+                  setNewName('');
+                }
+              }}
+              placeholder="New folder name…"
+              aria-label="New folder name"
+              spellCheck={false}
+              autoComplete="off"
+              disabled={creatingBusy}
+              className="h-8 min-w-0 flex-1 text-ui-sm touch-or-compact:h-11 touch-or-compact:text-ui-xl"
+              aria-invalid={createError !== null ? true : undefined}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              loading={creatingBusy}
+              disabled={trimmedNewName === '' || creatingBusy}
+              className="touch-or-compact:h-11"
+            >
+              {creatingBusy ? 'Creating…' : 'Create'}
+            </Button>
+          </div>
+          {createPreviewPath !== null ? (
+            <p className="truncate px-1 text-muted-foreground type-caption">
+              Creates <span className="text-foreground type-identifier">{createPreviewPath}</span>
+            </p>
+          ) : null}
         </form>
       ) : null}
 
@@ -335,7 +356,7 @@ export function FolderBrowser({
               variant="outline"
               size="xs"
               onClick={() => visit(request.path)}
-              className="shrink-0"
+              className="shrink-0 touch-or-compact:h-9"
             >
               Retry
             </Button>
@@ -350,27 +371,73 @@ export function FolderBrowser({
           <Skeleton className="h-7 w-full" />
         </div>
       ) : visibleEntries.length === 0 ? (
-        <div className="py-4 text-center text-muted-foreground type-caption">
-          {filter.trim() !== '' ? 'No matching subfolders.' : 'No subfolders inside this directory.'}
+        <div
+          aria-busy={refreshing ? true : undefined}
+          className={cn(
+            'space-y-2 py-4 text-center text-muted-foreground type-caption',
+            refreshing && 'opacity-65 transition-opacity',
+          )}
+        >
+          <p>{filter.trim() !== '' ? 'No matching subfolders.' : 'No subfolders inside this directory.'}</p>
+          {filter.trim() === '' && (data?.parent || (createDir !== undefined && !creating)) ? (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {data?.parent ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    if (data.parent) visit(data.parent);
+                  }}
+                  className="gap-1 touch-or-compact:h-9"
+                >
+                  <ArrowUp size={12} aria-hidden="true" />
+                  <span>Go up</span>
+                </Button>
+              ) : null}
+              {createDir !== undefined && !creating ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={loading || data === null || creatingBusy}
+                  onClick={() => {
+                    setCreating(true);
+                    setNewName('');
+                    setCreateError(null);
+                  }}
+                  className="gap-1 touch-or-compact:h-9"
+                >
+                  <FolderPlus size={12} aria-hidden="true" />
+                  <span>New folder</span>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : (
-        <ScrollArea className="max-h-64 rounded-xl bg-card">
-          <ListFrame
-            as="ul"
-            variant="bare"
-            onKeyDown={(event) => handleFolderListKeyDown(event, data?.parent, visit)}
-          >
-            {visibleEntries.map((entry) => (
-              <FolderEntryRow
-                key={entry.path}
-                entry={entry}
-                isPicked={selectedSet.has(entry.path)}
-                onOpen={visit}
-                onSelect={onSelect}
-              />
-            ))}
-          </ListFrame>
-        </ScrollArea>
+        // The frame sits outside the scroll viewport so its border stays put while the rows scroll.
+        <ListFrame variant="framed">
+          <ScrollArea aria-busy={refreshing ? true : undefined} className="max-h-64">
+            <div className={cn(refreshing && 'opacity-65 transition-opacity')}>
+              <ListFrame
+                as="ul"
+                variant="bare"
+                onKeyDown={(event) => handleFolderListKeyDown(event, data?.parent, visit)}
+              >
+                {visibleEntries.map((entry) => (
+                  <FolderEntryRow
+                    key={entry.path}
+                    entry={entry}
+                    isPicked={selectedSet.has(entry.path)}
+                    onOpen={visit}
+                    onSelect={onSelect}
+                  />
+                ))}
+              </ListFrame>
+            </div>
+          </ScrollArea>
+        </ListFrame>
       )}
     </div>
   );

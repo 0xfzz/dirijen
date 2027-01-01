@@ -11,12 +11,17 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --breakpoint-compact: 721px;
+  --breakpoint-compact: 1024px;
   --breakpoint-wide: 900px;
+  /* Fixed Dirijen mark colours: the logo keeps these in both themes. */
+  --color-mark-tile: #18181b;
+  --color-mark-edge: rgb(255 255 255 / 0.18);
+  --color-mark-baton: #2563eb;
+  --color-mark-tip: #ffffff;
 }
 
 @custom-variant touch-or-compact {
-  @media (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  @media (pointer: coarse), (max-width: 1023px), (max-height: 500px) and (orientation: landscape) {
     @slot;
   }
 }
@@ -47,6 +52,11 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-panel: var(--surface-panel);
+  --color-bubble-user: var(--bubble-user);
   --color-input: var(--input);
   --color-control: var(--control);
   --color-control-hover: var(--control-hover);
@@ -128,6 +138,7 @@
   --text-ui-md: var(--ui-text-md);
   --text-ui-lg: var(--ui-text-lg);
   --text-ui-xl: var(--ui-text-xl);
+  --text-ui-settings: var(--ui-text-settings);
   --text-ui-2xl: var(--ui-text-2xl);
   --text-ui-display: var(--ui-text-display);
   --text-ui-hero: var(--ui-text-hero);
@@ -198,6 +209,24 @@
   text-wrap: balance;
 }
 
+/* Display heading for empty-state hero copy (24px, tighter than body leading). */
+@utility type-display {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-display);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+/* Phone-width display heading: 22px on a 27px line, the compact home title. */
+@utility type-display-compact {
+  font-family: var(--ui-font-sans);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 27px;
+  text-wrap: balance;
+}
+
 @utility type-page-title {
   font-family: var(--ui-font-sans);
   font-size: var(--ui-text-xl);
@@ -211,6 +240,13 @@
   font-size: var(--ui-text-xl);
   font-weight: 600;
   line-height: var(--ui-leading-tight);
+}
+
+@utility type-settings-title {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-settings);
+  font-weight: 600;
+  line-height: 21px;
 }
 
 @utility type-section-title {
@@ -246,6 +282,22 @@
   font-size: var(--ui-text-xs);
   font-weight: 400;
   line-height: var(--ui-leading-body);
+}
+
+/* FigCraft feedback Alert: 12px medium label on a 15px line box. */
+@utility type-alert-feedback {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 500;
+  line-height: 15px;
+}
+
+/* FigCraft dialog description: 12px with a 16px line box. */
+@utility type-dialog-description {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
+  font-weight: 400;
+  line-height: 16px;
 }
 
 @utility type-label {
@@ -331,19 +383,19 @@
   font-family: var(--ui-font-mono);
   font-size: 0.88em;
   font-weight: 400;
-  line-height: 1.375;
+  line-height: var(--ui-leading-code);
 }
 
 @utility type-identifier {
-  font-family: var(--ui-font-mono);
+  font-family: var(--ui-font-sans);
   font-size: var(--ui-text-xs);
   font-weight: 400;
   line-height: var(--ui-leading-tight);
 }
 
 @utility type-kbd {
-  font-family: var(--ui-font-mono);
-  font-size: var(--ui-text-2xs);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-xs);
   font-weight: 500;
   line-height: 1;
 }
@@ -501,4 +553,8 @@
     animation: none;
     background-image: none;
   }
+}
+
+@utility shadow-elev-composer {
+  box-shadow: var(--elev-composer);
 }

@@ -69,10 +69,13 @@ export function ActionMenuItems({
   location,
   scope: explicitScope,
   leadingSeparator = true,
+  fallbackIcon = null,
 }: {
   readonly location: string;
   readonly scope?: ScopeSnapshot | undefined;
   readonly leadingSeparator?: boolean;
+  /** Reserves the leading icon slot and labels icon-less contributed actions. */
+  readonly fallbackIcon?: ReactNode | undefined;
 }) {
   const { runtime, resolvedScope, state, items } = useActionItems(location, explicitScope);
 
@@ -103,7 +106,12 @@ export function ActionMenuItems({
                   void runtime.commands.execute(spec.commandId, args, resolvedScope);
                 }}
               >
-                {icon !== null ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
+                <span
+                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  {icon ?? fallbackIcon}
+                </span>
                 <span className="min-w-0 flex-1 truncate type-control">{label}</span>
                 {spec.shortcutHint ? (
                   <span className="text-muted-foreground type-kbd">{spec.shortcutHint}</span>

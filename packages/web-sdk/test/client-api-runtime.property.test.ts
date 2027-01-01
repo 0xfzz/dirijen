@@ -6,6 +6,7 @@ import { createClient } from '../src/client/index.ts';
 import { describeError } from '../src/client/runtime/errors.ts';
 import { createHttpTransport, query, WireError } from '../src/client/runtime/http-transport.ts';
 import {
+  COMPACT_VIEWPORT_WIDTH,
   getViewportWidth,
   isCoarsePointer,
   isCompactViewport,
@@ -43,7 +44,7 @@ test('client/runtime/errors & responsive: describeError, viewport checks, and En
       fc.integer({ min: 100, max: 2000 }),
       fc.constantFrom<'portrait' | 'landscape'>('portrait', 'landscape'),
       (w, h, orient) => {
-        const expected = w <= 720 || (orient === 'landscape' && h <= 500);
+        const expected = w <= COMPACT_VIEWPORT_WIDTH || (orient === 'landscape' && h <= 500);
         assert.equal(isCompactViewport(w, h, orient), expected);
         assert.equal(isWideViewport(w), w >= 900);
       },
@@ -149,15 +150,15 @@ test('client/runtime/storage & shell-layout: memory, browser, error tolerance, a
 
   // Shell layout invalid payloads & round-trip property
   assert.equal(loadShellLayout(mem), null);
-  writeJsonStorage(mem, 'dirijen-web:shell-layout:v1', []);
+  writeJsonStorage(mem, 'dirijen-web:shell-layout:v2', []);
   assert.equal(loadShellLayout(mem), null);
-  writeJsonStorage(mem, 'dirijen-web:shell-layout:v1', { version: 99, sizes: { a: 50 } });
+  writeJsonStorage(mem, 'dirijen-web:shell-layout:v2', { version: 99, sizes: { a: 50 } });
   assert.equal(loadShellLayout(mem), null);
-  writeJsonStorage(mem, 'dirijen-web:shell-layout:v1', { version: 1, sizes: null });
+  writeJsonStorage(mem, 'dirijen-web:shell-layout:v2', { version: 1, sizes: null });
   assert.equal(loadShellLayout(mem), null);
-  writeJsonStorage(mem, 'dirijen-web:shell-layout:v1', { version: 1, sizes: {} });
+  writeJsonStorage(mem, 'dirijen-web:shell-layout:v2', { version: 1, sizes: {} });
   assert.equal(loadShellLayout(mem), null);
-  writeJsonStorage(mem, 'dirijen-web:shell-layout:v1', { version: 1, sizes: { a: 200 } });
+  writeJsonStorage(mem, 'dirijen-web:shell-layout:v2', { version: 1, sizes: { a: 200 } });
   assert.equal(loadShellLayout(mem), null);
   saveShellLayout(mem, { a: -5 }); // skips invalid sizes cleanly
 

@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import React from 'react';
 import {
-  AGENT_AVATAR_DURATION_MIN_MS,
-  AGENT_AVATAR_DURATION_SPREAD_MS,
   COLLAPSIBLE_UNMOUNT_MS,
   COMPACTION_RECOVERY_MAX_TOKENS,
   COPY_FEEDBACK_MS,
@@ -21,6 +19,7 @@ import {
   SELECT_TYPEAHEAD_TIMEOUT_MS,
   SHELL_LAYOUT_BOUNDS,
   SHELL_LAYOUT_DEFAULT_SIZES,
+  SHELL_LAYOUT_MIN_SIZES_PX,
   SHELL_LAYOUT_PANEL_IDS,
   TOAST_AUTO_DISMISS_MS,
 } from '../src/client/runtime/client-config.ts';
@@ -79,8 +78,6 @@ test('client config, storage keys, and viewport constants preserve existing valu
   assert.equal(COPY_FEEDBACK_MS, 1_500);
   assert.equal(COLLAPSIBLE_UNMOUNT_MS, 200);
   assert.equal(SELECT_TYPEAHEAD_TIMEOUT_MS, 500);
-  assert.equal(AGENT_AVATAR_DURATION_MIN_MS, 2_150);
-  assert.equal(AGENT_AVATAR_DURATION_SPREAD_MS, 750);
   assert.equal(GIT_PANEL_POLL_INTERVAL_MS, 30_000);
   assert.equal(PWA_UPDATE_INTERVAL_MS, 60_000);
   assert.equal(RECALL_DEFAULT_MAX_TOKENS, 1_200);
@@ -90,7 +87,8 @@ test('client config, storage keys, and viewport constants preserve existing valu
   assert.equal(INSPECTOR_SPLIT_MIN_WIDTH, 640);
 
   assert.deepEqual(SHELL_LAYOUT_PANEL_IDS, { sessions: 'sessions', main: 'main', detail: 'detail' });
-  assert.deepEqual(SHELL_LAYOUT_DEFAULT_SIZES, { sessions: 20, detail: 38 });
+  // FigCraft desktop split at 1440px (sidebar 248px, inspector 340.5px).
+  assert.deepEqual(SHELL_LAYOUT_DEFAULT_SIZES, { sessions: 17.2, detail: 23.7 });
   assert.deepEqual(SHELL_LAYOUT_BOUNDS, {
     sessions: { min: 14, max: 34 },
     detail: { min: 20, max: 72 },
@@ -99,7 +97,7 @@ test('client config, storage keys, and viewport constants preserve existing valu
 
   assert.equal(CLIENT_STORAGE_PREFIX, 'dirijen-web:');
   assert.equal(clientStorageKey('x'), 'dirijen-web:x');
-  assert.equal(SHELL_LAYOUT_STORAGE_KEY, 'dirijen-web:shell-layout:v1');
+  assert.equal(SHELL_LAYOUT_STORAGE_KEY, 'dirijen-web:shell-layout:v2');
   assert.equal(DEFAULT_AUTH_CHANNEL_NAME, 'dirijen-web:auth');
   assert.equal(DEFAULT_AUTH_LOCK_NAME, 'dirijen-web:auth-refresh');
   assert.equal(PLUGIN_STORAGE_PREFIX, 'dirijen:plugin:');
@@ -114,11 +112,12 @@ test('client config, storage keys, and viewport constants preserve existing valu
   assert.equal(storage.getItem(SHELL_LAYOUT_STORAGE_KEY), '{"version":1,"sizes":{"sessions":42}}');
   assert.deepEqual(loadShellLayout(storage), { sessions: 42 });
 
-  assert.equal(COMPACT_VIEWPORT_WIDTH, 720);
+  assert.equal(COMPACT_VIEWPORT_WIDTH, 1023);
   assert.equal(SHORT_LANDSCAPE_HEIGHT, 500);
   assert.equal(TABLET_VIEWPORT_WIDTH, 768);
   assert.equal(WIDE_VIEWPORT_WIDTH, 900);
-  assert.equal(SPLIT_PANEL_VIEWPORT_WIDTH, 1_040);
+  assert.equal(SPLIT_PANEL_VIEWPORT_WIDTH, 1_200);
+  assert.deepEqual(SHELL_LAYOUT_MIN_SIZES_PX, { sessions: 240, detail: 320, main: 440 });
 });
 
 test('describeError preserves WireError hints and delegates other values to the protocol fallback', () => {
@@ -212,12 +211,16 @@ test('UI geometry matches dialog classes and shared floating math', () => {
 test('AttachmentStrip classification uses canonical file-kind helpers', () => {
   assert.equal(attachmentFileKind({ name: 'photo.tiff' }), 'image');
   assert.equal(attachmentFileKind({ name: 'photo.heic' }), 'image');
-  assert.equal(attachmentFileKind({ name: 'diagram.svg' }), 'text');
+  // Regression: an SVG with an image MIME must render as a thumbnail, not a code-file icon.
+  assert.equal(attachmentFileKind({ name: 'diagram.svg' }), 'image');
+  assert.equal(attachmentFileKind({ name: 'diagram.svg', mediaType: 'image/svg+xml' }), 'image');
+  assert.equal(attachmentFileKind({ name: 'diagram.svg', mediaType: 'text/plain' }), 'text');
+  assert.equal(attachmentFileKind({ name: 'app.ts', mediaType: 'text/plain' }), 'text');
   assert.equal(attachmentFileKind({ name: 'data.tsv' }), 'csv');
   assert.equal(attachmentFileKind({ name: 'blob', mediaType: 'image/png' }), 'image');
   assert.equal(attachmentFileKind({ name: 'blob', mediaType: 'text/plain; charset=utf-8' }), 'text');
   assert.equal(isImageAttachment({ name: 'photo.jxl' }), true);
-  assert.equal(isImageAttachment({ name: 'diagram.svg' }), false);
+  assert.equal(isImageAttachment({ name: 'diagram.svg' }), true);
   assert.equal(isImageAttachment({ name: 'blob', mediaType: 'image/jpeg' }), true);
   assert.equal(React.isValidElement(renderFileGlyph({ name: 'photo.tiff' })), true);
   assert.equal(React.isValidElement(renderFileGlyph({ name: 'doc.pdf' })), true);

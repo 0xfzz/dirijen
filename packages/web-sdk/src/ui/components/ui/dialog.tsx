@@ -104,9 +104,9 @@ function Dialog({
           <div
             aria-hidden="true"
             data-slot="dialog-grabber"
-            className="hidden shrink-0 justify-center pt-2 pb-0.5 touch-or-compact:flex"
+            className="hidden shrink-0 justify-center pt-2 pb-1 touch-or-compact:flex"
           >
-            <span className="h-1 w-9 rounded-full bg-border" />
+            <span className="h-1 w-10 rounded-full bg-muted-foreground/35" />
           </div>
         ) : null}
         {children}
@@ -115,12 +115,17 @@ function Dialog({
   );
 }
 
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+function DialogHeader({
+  className,
+  borderless = false,
+  ...props
+}: React.ComponentProps<"div"> & { readonly borderless?: boolean }) {
   return (
     <div
       data-slot="dialog-header"
       className={cn(
         "flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3 touch-or-compact:px-3 touch-or-compact:py-2",
+        borderless && "border-b-0",
         className,
       )}
       {...props}
@@ -179,12 +184,20 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
+function DialogFooter({
+  className,
+  borderless = false,
+  ...props
+}: React.ComponentProps<"div"> & { readonly borderless?: boolean }) {
   return (
     <div
       data-slot="dialog-footer"
       className={cn(
+        // Buttons keep their own `size`; forcing h-8 here broke the 44px mobile touch target.
         "flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-or-compact:px-3 touch-or-compact:py-2 touch-or-compact:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+        // Design: some dialog shells draw no footer divider (FigCraft Dialog Shell).
+        borderless &&
+          "border-t-0 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] touch-or-compact:pt-0 touch-or-compact:pb-[max(1rem,env(safe-area-inset-bottom))]",
         className,
       )}
       {...props}

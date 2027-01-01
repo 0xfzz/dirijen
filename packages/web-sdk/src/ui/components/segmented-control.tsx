@@ -90,7 +90,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={cn(
         SEGMENTED_TRACK,
-        fullWidth ? 'grid grid-cols-(--segmented-cols) gap-1' : 'inline-flex flex-wrap items-center gap-0.5',
+        fullWidth ? 'grid grid-cols-(--segmented-cols) gap-1' : 'inline-flex flex-nowrap items-center gap-1',
         className,
       )}
       style={
@@ -103,8 +103,8 @@ export function SegmentedControl<T extends string>({
         const active = option.value === value;
         const itemDisabled = disabled || option.disabled === true;
         const tabStop = segmentedTabStop(active, hasMatch, index, itemDisabled);
-        const typeClass = size === 'xs' ? 'type-control-compact' : 'type-control';
-        const heightClass = size === 'xs' ? 'h-7 coarse:h-9 py-0.5' : 'h-8 coarse:h-10 py-1';
+        const typeClass = size === 'xs' ? 'type-control-compact font-normal' : 'type-control';
+        const heightClass = size === 'xs' ? 'h-6.5 coarse:h-11 py-0' : 'h-8 coarse:h-11 py-1';
         const paddingClass = fullWidth
           ? size === 'xs'
             ? 'px-1.5'
@@ -114,7 +114,8 @@ export function SegmentedControl<T extends string>({
             : 'px-3';
         const widthClass = fullWidth ? 'w-full' : '';
         const stateClass = active
-          ? 'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border hover:bg-control dark:hover:bg-secondary'
+          ? // Mirrors SEGMENTED_THUMB_ACTIVE; kept literal because require-static-classes cannot trace imported tokens on Button.
+            'bg-control text-foreground shadow-elev-1 dark:bg-secondary dark:ring-1 dark:ring-border hover:bg-control dark:hover:bg-secondary'
           : 'text-muted-foreground hover:bg-transparent hover:text-foreground';
         return (
           <Button
@@ -129,7 +130,7 @@ export function SegmentedControl<T extends string>({
             title={option.title ?? option.label}
             onClick={() => selectValue(option.value)}
             className={cn(
-              'min-h-0 min-w-0 rounded-md transition-[color,background-color,box-shadow]',
+              'min-h-0 min-w-0 rounded-lg transition-[color,background-color,box-shadow]',
               typeClass,
               heightClass,
               paddingClass,

@@ -1,5 +1,6 @@
 import { toError } from '@dirijen/protocol';
 import type { ReactNode } from 'react';
+import { isProtectedSurface } from '../../contracts/surfaces.ts';
 import type { PluginLayer } from '../../plugins/manifest.ts';
 import { pluginLayerRank } from '../../shared/extension-registry.ts';
 import { createObservableStore } from '../../shared/observable-store.ts';
@@ -40,6 +41,8 @@ export interface PluginUiRegistry {
   getSnapshot(): number;
   registerComponentOverride(registration: ComponentOverrideRegistration): () => void;
   getComponentOverrides(targetId: string): readonly ComponentOverrideRegistration[];
+  /** Changes only when this target's overrides change. */
+  versionOf(targetId: string): number;
   registerSlotItem(item: SlotItem): () => void;
   getSlotItems(slotId: string, context: unknown, onError?: SlotItemErrorReporter): readonly SlotItem[];
   dispose(): void;
@@ -63,10 +66,16 @@ function evaluateWhen(item: SlotItem, context: unknown, onError?: SlotItemErrorR
 export function createPluginUiRegistry(): PluginUiRegistry {
   const componentOverrides = new Map<string, ComponentOverrideRegistration[]>();
   const slotItems = new Map<string, SlotItem[]>();
+  const targetVersions = new Map<string, number>();
   let versionStore = createObservableStore(0, { dedupe: true });
 
   const emitRuntimeChange = (): void => {
     versionStore.update((current) => current + 1);
+  };
+
+  const emitTargetChange = (targetId: string): void => {
+    targetVersions.set(targetId, (targetVersions.get(targetId) ?? 0) + 1);
+    emitRuntimeChange();
   };
 
   return {
@@ -75,19 +84,21 @@ export function createPluginUiRegistry(): PluginUiRegistry {
     },
     getSnapshot: () => versionStore.getSnapshot(),
     registerComponentOverride(registration) {
+      if (isProtectedSurface(registration.targetId)) return () => undefined;
       const list = componentOverrides.get(registration.targetId) ?? [];
       list.push(registration);
       componentOverrides.set(registration.targetId, list);
-      emitRuntimeChange();
+      emitTargetChange(registration.targetId);
       return () => {
         const current = componentOverrides.get(registration.targetId);
         if (!current) return;
         const next = current.filter((entry) => entry !== registration);
         if (next.length === 0) componentOverrides.delete(registration.targetId);
         else componentOverrides.set(registration.targetId, next);
-        emitRuntimeChange();
+        emitTargetChange(registration.targetId);
       };
     },
+    versionOf: (targetId) => targetVersions.get(targetId) ?? 0,
     getComponentOverrides(targetId) {
       return [...(componentOverrides.get(targetId) ?? [])].sort(
         (a, b) =>
@@ -117,6 +128,7 @@ export function createPluginUiRegistry(): PluginUiRegistry {
     },
     dispose() {
       componentOverrides.clear();
+      targetVersions.clear();
       slotItems.clear();
       const nextVersion = versionStore.getSnapshot() + 1;
       versionStore.dispose();

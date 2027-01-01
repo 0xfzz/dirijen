@@ -1,6 +1,6 @@
 import { Check, Copy } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { COPY_FEEDBACK_MS } from '../../client/runtime/client-config.ts';
+import { COPY_FEEDBACK_MS } from '../../shared/ui-timing.ts';
 import { copyToClipboard } from '../lib/format.ts';
 import { cn } from '../lib/utils.ts';
 import { useToast } from './composed/toast-provider.tsx';
@@ -18,7 +18,11 @@ export interface CopyButtonProps {
   /** Optional transient toast message after copying. */
   toastMessage?: string | undefined;
   iconSize?: number | undefined;
+  /** Button height and padding; `2xs` suits dense rows such as fact lists. */
+  size?: '2xs' | 'xs' | 'sm' | undefined;
   disabled?: boolean | undefined;
+  /** The mark alone, for corners of a code block; `label` still names it. */
+  iconOnly?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -35,7 +39,9 @@ export function CopyButton({
   copiedText = 'Copied',
   toastMessage,
   iconSize = 12,
+  size = 'xs',
   disabled = false,
+  iconOnly = false,
   className,
 }: CopyButtonProps) {
   const toast = useToast();
@@ -73,25 +79,25 @@ export function CopyButton({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
+        size={size}
         data-slot="copy-button"
         disabled={disabled}
         aria-label={copied ? `${label} (${copiedText})` : label}
         title={label}
         onClick={handleCopy}
         className={cn(
-          'inline-grid h-7 min-h-0 place-items-center px-2 py-0.5 text-muted-foreground hover:text-foreground [&>*]:col-start-1 [&>*]:row-start-1',
+          'inline-grid place-items-center text-muted-foreground hover:text-foreground [&>*]:col-start-1 [&>*]:row-start-1',
           'type-control-compact',
           className,
         )}
       >
         <span className={cn('inline-flex items-center gap-1', copied && 'invisible')}>
           <Copy size={iconSize} aria-hidden="true" />
-          <span>{idleText}</span>
+          {iconOnly ? null : <span>{idleText}</span>}
         </span>
         <span className={cn('inline-flex items-center gap-1', !copied && 'invisible')}>
           <Check size={iconSize} className="text-positive" aria-hidden="true" />
-          <span>{copiedText}</span>
+          {iconOnly ? null : <span>{copiedText}</span>}
         </span>
       </Button>
       <span role="status" aria-live="polite" className="sr-only">

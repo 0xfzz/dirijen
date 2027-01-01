@@ -13,6 +13,7 @@ import { type AttentionApi, createAttentionApi } from './attention.ts';
 import { type AuthApi, createAuthApi } from './auth.ts';
 import { type ApiCall, createWireCall, createWireCallWithHeaders } from './call.ts';
 import { type CoordinationApi, createCoordinationApi } from './coordination.ts';
+import { createDelegationApi, type DelegationApi } from './delegations.ts';
 import {
   createEventsApi,
   type EventStreamHandlers,
@@ -74,6 +75,7 @@ export type {
   BootstrapResponse,
   ClientOptions,
   CoordinationApi,
+  DelegationApi,
   EventStream,
   EventStreamHandlers,
   EventStreamOptions,
@@ -97,6 +99,7 @@ export {
   createAttentionApi,
   createAuthApi,
   createCoordinationApi,
+  createDelegationApi,
   createEventsApi,
   createFilesApi,
   createGitApi,
@@ -125,6 +128,7 @@ export interface WireClient
     Omit<SystemApi, 'bootstrap'>,
     AdapterApi,
     CoordinationApi,
+    DelegationApi,
     WorkspaceApi,
     PaneApi,
     AttachmentsApi,
@@ -172,6 +176,7 @@ export function createClient(options: ClientOptions = {}): CreatedWireClient {
     ...system,
     ...createAdapterApi(transport),
     ...createCoordinationApi(transport),
+    ...createDelegationApi(transport),
     ...createWorkspaceApi(transport),
     ...createPaneApi(transport),
     ...createAttachmentsApi(transport),

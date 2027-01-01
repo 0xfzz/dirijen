@@ -21,16 +21,28 @@ const alertVariants = cva(
         default: "rounded-xl px-3 py-2.5",
         compact: "rounded-lg px-2.5 py-1.5 text-ui-xs",
         strip: "rounded-none border-x-0 border-t-0 border-b px-3 py-1 text-ui-xs",
+        // FigCraft "Alert": 12px medium label inside a 12px-radius, 12px-padded box.
+        feedback: "items-center rounded-xl px-3 py-3 gap-3 [&>svg]:mt-0 type-alert-feedback",
       },
     },
+    // Tinted text applies at every size so the same variant reads the same in any grid.
+    compoundVariants: [
+      { variant: "info", class: "text-info" },
+      { variant: "success", class: "text-positive" },
+      { variant: "warning", class: "text-warning" },
+      { variant: "destructive", class: "text-destructive" },
+    ],
     defaultVariants: { variant: "default", size: "default" },
   },
 );
 
+type AlertSize = NonNullable<VariantProps<typeof alertVariants>["size"]>;
+const AlertSizeContext = React.createContext<AlertSize>("default");
+
 function Alert({
   className,
   variant,
-  size,
+  size = "default",
   role,
   action,
   onDismiss,
@@ -45,31 +57,34 @@ function Alert({
   }) {
   const resolvedRole =
     role ?? (variant === "destructive" || variant === "warning" ? "alert" : "status");
+  const resolvedSize: AlertSize = size ?? "default";
   return (
-    <div
-      data-slot="alert"
-      role={resolvedRole}
-      className={cn(alertVariants({ variant, size }), className)}
-      {...props}
-    >
-      {children}
-      {action === undefined && onDismiss === undefined ? null : (
-        <div className="ml-auto flex shrink-0 items-center gap-1 self-center">
-          {action}
-          {onDismiss === undefined ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={dismissLabel}
-              onClick={onDismiss}
-            >
-              <X size={14} aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+    <AlertSizeContext.Provider value={resolvedSize}>
+      <div
+        data-slot="alert"
+        role={resolvedRole}
+        className={cn(alertVariants({ variant, size: resolvedSize }), className)}
+        {...props}
+      >
+        {children}
+        {action === undefined && onDismiss === undefined ? null : (
+          <div className="ml-auto flex shrink-0 items-center gap-1 self-center">
+            {action}
+            {onDismiss === undefined ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={dismissLabel}
+                onClick={onDismiss}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </AlertSizeContext.Provider>
   );
 }
 
@@ -84,7 +99,14 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function AlertDescription({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="alert-description" className={cn("min-w-0 flex-1", 'type-body-secondary', className)} {...props} />;
+  const size = React.useContext(AlertSizeContext);
+  return (
+    <div
+      data-slot="alert-description"
+      className={cn("min-w-0 flex-1", size === "feedback" ? "type-alert-feedback" : "type-body-secondary", className)}
+      {...props}
+    />
+  );
 }
 
 export { Alert, AlertDescription, AlertTitle, alertVariants };

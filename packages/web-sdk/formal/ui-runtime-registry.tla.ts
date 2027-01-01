@@ -2,7 +2,8 @@
  * DIRECT — exercises the web-sdk UI surface that plugins render through:
  * `packages/web-sdk/src/ui/runtime/plugin-runtime-registry.ts`
  * (`registerComponentOverride`/`getComponentOverrides` priority+pluginId
- * ordering and idempotent unregister, `registerSlotItem`/`getSlotItems`
+ * ordering and idempotent unregister, refusal of protected targets, per-target
+ * `versionOf` scoping, `registerSlotItem`/`getSlotItems`
  * order+id ordering, `when` filtering with per-item error isolation,
  * `subscribePluginUiRuntime`/`getPluginUiRuntimeSnapshot` version emission),
  * `packages/web-sdk/src/ui/lib/typography.ts` (role -> utility mapping is total
@@ -83,6 +84,14 @@ const unregisterHigh = ui.registerComponentOverride({
   mode: 'replace',
   priority: 1,
   pluginId: 'b',
+});
+// A protected target takes no override and emits nothing.
+ui.registerComponentOverride({
+  id: 'blocked',
+  targetId: 'app.login',
+  mode: 'disable',
+  priority: 9,
+  pluginId: 'a',
 });
 const unregisterSlotLate = ui.registerSlotItem({
   id: 'late',
@@ -194,6 +203,12 @@ export const overridePriorityOrderHolds = () => {
   if (list.length < 2) return true;
   return (list[0]?.priority ?? 0) > (list[1]?.priority ?? 0);
 };
+
+export const protectedTargetStaysUntouched = () =>
+  ui.getComponentOverrides('app.login').length === 0 && ui.versionOf('app.login') === 0;
+
+export const targetVersionsAreScoped = () =>
+  ui.versionOf('other') === 0 && ui.versionOf('btn') >= 2 && ui.versionOf('btn') <= ui.getSnapshot();
 
 export const disposeRemovedExactlyLow = () => !lowDisposed || lowRemovalOk;
 

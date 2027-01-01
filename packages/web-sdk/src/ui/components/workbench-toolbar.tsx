@@ -16,9 +16,9 @@ export interface WorkbenchToolbarProps {
  * Container-query toolbar for remote workbenches.
  *
  * Containers at `>= 480px` keep one flat row; below that the session row stays
- * on top with actions wrapping as a right-aligned second row. Layout keys off
- * `@container/workbench` so the same rules hold in a 389px inspector inside a
- * desktop viewport.
+ * on top with actions wrapping as a right-aligned second row. The toolbar owns
+ * its own `@container/toolbar` wrapper: a container query only sees ancestors,
+ * so keying off the page's workbench would measure the wrong width in narrow hosts.
  */
 export function WorkbenchToolbar({
   leading,
@@ -28,22 +28,24 @@ export function WorkbenchToolbar({
   className,
 }: WorkbenchToolbarProps) {
   return (
-    <div
-      role="toolbar"
-      aria-label={ariaLabel}
-      data-slot="workbench-toolbar"
-      className={cn(
-        'flex min-h-9 shrink-0 flex-col gap-1 border-b border-border bg-background/95 px-2 py-1.5 @min-[480px]/workbench:flex-row @min-[480px]/workbench:items-center @min-[480px]/workbench:gap-1.5',
-        className,
-      )}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-1">
-        {leading}
-        <div className="min-w-0 flex-1">{primary}</div>
+    <div className="@container/toolbar shrink-0">
+      <div
+        role="toolbar"
+        aria-label={ariaLabel}
+        data-slot="workbench-toolbar"
+        className={cn(
+          'flex min-h-9 shrink-0 flex-col gap-1 border-b border-border bg-background/95 px-2 py-1.5 @min-[480px]/toolbar:flex-row @min-[480px]/toolbar:items-center @min-[480px]/toolbar:gap-1.5',
+          className,
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          {leading}
+          <div className="min-w-0 flex-1">{primary}</div>
+        </div>
+        {actions === undefined ? null : (
+          <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
+        )}
       </div>
-      {actions === undefined ? null : (
-        <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
-      )}
     </div>
   );
 }

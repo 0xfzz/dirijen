@@ -10,14 +10,8 @@ import {
   BUILTIN_PROMPT_REFERENCE_KINDS,
   buildPromptReference,
   composePromptWithReferences,
-  insertReferenceToken,
   isCoordinationTargetReference,
-  moveReferenceToken,
-  orderPromptReferences,
   relativeReferencePath,
-  removeReferenceToken,
-  segmentPromptText,
-  uniqueReference,
 } from '../src/contracts/prompt-reference.ts';
 import {
   formatPromptReferencesContext,
@@ -27,6 +21,14 @@ import {
   recoverPromptReferencesFromText,
   registerPromptReferenceKind,
 } from '../src/contracts/prompt-reference-kinds.ts';
+import {
+  insertReferenceToken,
+  moveReferenceToken,
+  orderPromptReferences,
+  removeReferenceToken,
+  segmentPromptText,
+  uniqueReference,
+} from '../src/contracts/prompt-reference-text.ts';
 import {
   buildRecipeMentionReference,
   parseRecipeMentionBlock,

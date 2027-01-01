@@ -7,7 +7,6 @@ import {
   FilePdf,
   FileText,
   Image as ImageIcon,
-  SpinnerGap,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
@@ -23,6 +22,7 @@ import { cn } from '../../lib/utils.ts';
 import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../ui/dialog.tsx';
+import { Spinner } from '../ui/spinner.tsx';
 
 export interface AttachmentStripItem {
   key: string;
@@ -52,10 +52,11 @@ function effectiveMediaType(item: Pick<AttachmentStripItem, 'name' | 'mediaType'
 
 /** Canonical attachment classification backed by `contracts/file-kind.ts`. */
 export function attachmentFileKind(item: Pick<AttachmentStripItem, 'name' | 'mediaType'>): FileKind {
+  const mime = effectiveMediaType(item).toLowerCase();
+  // Declared image types win over the extension: `.svg` classifies as source text but is a thumbnail.
+  if (mime.startsWith('image/')) return 'image';
   const classified = classifyFile(item.name);
   if (classified !== 'binary') return classified;
-  const mime = effectiveMediaType(item).toLowerCase();
-  if (mime.startsWith('image/')) return 'image';
   if (mime === 'application/pdf') return 'pdf';
   if (mime === 'text/csv') return 'csv';
   if (mime.startsWith('text/') || mime.startsWith('application/json') || mime.startsWith('application/xml')) {
@@ -201,7 +202,7 @@ function ImageAttachmentItem({
           role="status"
           className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80"
         >
-          <SpinnerGap size={18} className="animate-spin text-foreground" aria-hidden="true" />
+          <Spinner size={18} tone="foreground" />
           <span className="sr-only">{`Uploading ${item.name}`}</span>
         </div>
       ) : null}
@@ -260,8 +261,8 @@ function FileAttachmentItem({
       data-attachment-kind="file"
       onKeyDown={(event) => handleAttachmentKeyDown(event, { onRemove, itemKey: item.key, index, total })}
       className={cn(
-        'group/att flex max-w-60 min-w-38 items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 transition-colors duration-(--duration-fast)',
-        item.error ? 'bg-destructive-soft' : 'hover:bg-accent/55',
+        'group/att flex max-w-60 min-w-38 items-center gap-2.5 rounded-xl border px-2.5 py-2 transition-colors duration-(--duration-fast)',
+        item.error ? 'border-destructive/75 bg-destructive-soft' : 'border-border bg-card hover:bg-accent/55',
       )}
     >
       <div
@@ -271,7 +272,7 @@ function FileAttachmentItem({
         )}
       >
         {item.uploading ? (
-          <SpinnerGap size={17} className="animate-spin text-foreground" aria-hidden="true" />
+          <Spinner size={17} tone="foreground" />
         ) : item.error ? (
           <WarningCircle size={17} aria-hidden="true" />
         ) : (

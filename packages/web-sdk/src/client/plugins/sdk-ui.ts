@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react';
+import { isProtectedSurface } from '../../contracts/surfaces.ts';
 import type {
   DisplayNodeRenderer,
   DisplayNodeRendererRegistrationOptions,
   DisplayTranslator,
 } from '../../display/types.ts';
 import { contributeInspectorPanel, type InspectorPanelRegistration } from './inspector-panels.ts';
+import { rejectProtectedSurface } from './protected-surfaces.ts';
 import type { SdkFactoryContext } from './sdk-build.ts';
 import type { ClientPluginSdk } from './sdk-types.ts';
 import type { DirijenTheme } from './theme-registry.ts';
@@ -54,6 +57,7 @@ function createUiRegistrars(ctx: SdkFactoryContext): {
   const registerComponentOverrideInternal = (registration: ComponentOverrideInput): (() => void) => {
     if (!gate.requireFeature('ui.registerComponentOverride')) return gate.withheld;
     const owner = registration.pluginId ?? pluginId;
+    if (isProtectedSurface(registration.targetId)) return rejectProtectedSurface(ctx, registration.targetId);
     return track(
       runtime.ui.registerComponentOverride({
         id: runtime.nextId(`${owner}:${registration.targetId}`),
@@ -87,6 +91,16 @@ function createUiRegistrars(ctx: SdkFactoryContext): {
   return { registerComponentOverrideInternal, registerSlotItemInternal };
 }
 
+/**
+ * Props are typed at the plugin's call site only; the registry stores every
+ * override untyped and `<Overridable>` or the surface supplies the real props.
+ */
+function eraseProps<P extends Record<string, unknown>>(
+  component: (props: P) => ReactNode,
+): (props: Record<string, unknown>) => ReactNode {
+  return component as (props: Record<string, unknown>) => ReactNode;
+}
+
 /** UI overrides, slots, wrappers, and inspector panels namespace factory. */
 export function createUiApi(ctx: SdkFactoryContext): UiApi {
   const points = ctx.runtime.extensions.points;
@@ -98,14 +112,14 @@ export function createUiApi(ctx: SdkFactoryContext): UiApi {
       registerComponentOverrideInternal({
         targetId,
         mode: 'wrap',
-        wrapper,
+        wrapper: eraseProps(wrapper),
         ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
       }),
     replace: (targetId, component, opts) =>
       registerComponentOverrideInternal({
         targetId,
         mode: 'replace',
-        component,
+        component: eraseProps(component),
         ...(opts?.priority !== undefined ? { priority: opts.priority } : {}),
       }),
     disable: (targetId, opts) =>

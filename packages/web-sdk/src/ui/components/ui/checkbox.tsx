@@ -45,7 +45,7 @@ function Checkbox({
         data-slot="checkbox"
         data-state={indeterminate ? "indeterminate" : isChecked ? "checked" : "unchecked"}
         className={cn(
-          "peer relative size-4 shrink-0 cursor-pointer appearance-none rounded-sm border transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) ease-(--ease-standard) outline-none before:content-[''] before:absolute before:-inset-1 coarse:active:scale-90 focus-visible:border-ring focus-visible:ring-ring/20 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-50 coarse:before:-inset-3.5",
+          "peer relative size-4 shrink-0 cursor-pointer appearance-none rounded-sm border transition-[color,background-color,border-color,box-shadow,transform] duration-(--duration-fast) ease-(--ease-standard) outline-none before:content-[''] before:absolute before:-inset-1 coarse:active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:border-ring aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-60 coarse:before:-inset-3.5",
           filled ? "border-primary bg-primary shadow-none hover:brightness-105" : CHOICE_CONTROL_SURFACE,
           className,
         )}

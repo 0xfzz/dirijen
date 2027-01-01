@@ -12,7 +12,7 @@ export function clientStorageKey(suffix: string): string {
   return `${CLIENT_STORAGE_PREFIX}${suffix}`;
 }
 
-export const SHELL_LAYOUT_STORAGE_KEY = clientStorageKey('shell-layout:v1');
+export const SHELL_LAYOUT_STORAGE_KEY = clientStorageKey('shell-layout:v2');
 
 /** Legacy-compatible namespace for plugin KV cached in browser localStorage. */
 export const PLUGIN_STORAGE_PREFIX = 'dirijen:plugin:';

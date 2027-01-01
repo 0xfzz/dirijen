@@ -5,12 +5,14 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils.ts';
 
 const kbdVariants = cva(
-  `inline-flex items-center justify-center rounded border border-border bg-muted/60 text-muted-foreground type-kbd`,
+  // type-kbd fixes one face for every size; keycaps must not change family between sizes.
+  `inline-flex items-center justify-center rounded border border-border bg-surface-subtle text-muted-foreground type-kbd`,
   {
     variants: {
       size: {
-        sm: 'h-5 min-w-5 px-1',
-        md: 'h-6 min-w-12 px-2 py-1 text-ui-xs text-foreground',
+        // FigCraft "Kbd": 20px cap with 8px horizontal padding.
+        sm: 'h-5 min-w-5 px-2',
+        md: 'h-6 min-w-12 px-2 py-1',
       },
     },
     defaultVariants: { size: 'sm' },

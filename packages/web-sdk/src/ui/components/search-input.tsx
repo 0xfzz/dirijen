@@ -13,7 +13,9 @@ export interface SearchInputProps
   clearLabel?: string | undefined;
   trailingHint?: ReactNode | undefined;
   wrapperClassName?: string | undefined;
-  size?: 'xs' | 'sm' | undefined;
+  /** `subtle` sits on white/card surfaces; `control` is framed for tinted `bg-sidebar` rails. */
+  surface?: 'subtle' | 'control' | undefined;
+  size?: 'xs' | 'sm' | 'default' | undefined;
 }
 
 /**
@@ -28,6 +30,7 @@ export function SearchInput({
   trailingHint,
   wrapperClassName,
   className,
+  surface = 'subtle',
   size = 'sm',
   type = 'search',
   enterKeyHint = 'search',
@@ -69,8 +72,10 @@ export function SearchInput({
         }}
         size={size}
         className={cn(
-          'border-transparent bg-secondary pl-8 shadow-none hover:border-control-border/60 hover:bg-secondary/90 focus-visible:border-ring focus-visible:bg-control compact:text-ui-sm touch-or-compact:h-9 coarse:h-11 touch-or-compact:text-ui-xl',
-          size === 'xs' ? 'h-7' : 'h-8',
+          'pl-8 shadow-none focus-visible:border-ring compact:text-ui-sm touch-or-compact:h-9 coarse:h-11 touch-or-compact:text-ui-xl',
+          surface === 'control'
+            ? 'border-control-border bg-control hover:border-control-border-hover hover:bg-control-hover focus-visible:bg-control'
+            : 'border-transparent bg-secondary hover:border-control-border/60 hover:bg-secondary/90 focus-visible:bg-control',
           value !== '' || showHint ? 'pr-9' : 'pr-3',
           className,
         )}

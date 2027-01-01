@@ -11,6 +11,8 @@ export interface OptionListItemProps
   selected?: boolean | undefined;
   disabled?: boolean | undefined;
   onClick: () => void;
+  /** Leading glyph. `null` reserves the 16px slot so mixed lists keep their labels aligned. */
+  icon?: ReactNode | null | undefined;
   trailing?: ReactNode | undefined;
   className?: string | undefined;
 }
@@ -26,6 +28,7 @@ export function OptionListItem({
   selected = false,
   disabled = false,
   onClick,
+  icon,
   trailing,
   className,
   ...props
@@ -50,10 +53,20 @@ export function OptionListItem({
       {...props}
       className={cn(
         'h-auto min-h-9 w-full select-none items-start justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-normal whitespace-normal touch-or-compact:min-h-11 touch-or-compact:py-2',
+        // A one-line row centres in its touch height; a two-line row reads from the top.
+        description === undefined && 'items-center',
         selected ? 'bg-accent font-medium text-foreground' : 'text-foreground',
         className,
       )}
     >
+      {icon === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+        >
+          {icon}
+        </span>
+      )}
       <div className="min-w-0 flex-1">
         <div title={label} className="truncate touch-or-compact:text-ui-md">
           {label}

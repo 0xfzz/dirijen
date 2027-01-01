@@ -13,6 +13,7 @@ export const UI_TEXT_SIZE_TOKENS = [
   'ui-md',
   'ui-lg',
   'ui-xl',
+  'ui-settings',
   'ui-2xl',
   'ui-display',
   'ui-hero',

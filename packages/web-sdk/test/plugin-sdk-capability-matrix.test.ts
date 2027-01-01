@@ -124,11 +124,11 @@ const exerciseFeature = async (
     return accepted(sdk.pages.register({ id: `${tag}:page`, path: `${tag}/page`, render: () => null }));
   }
   if (feature === 'extensions.contribute') {
-    const point = runtime.extensions.points.crewBadge;
+    const point = runtime.extensions.points.coordinationEventFormatter;
     return accepted(
       sdk.extensions.contribute(point, {
-        id: `${tag}:badge`,
-        spec: { id: `${tag}:badge`, render: () => null },
+        id: `${tag}:formatter`,
+        spec: { id: `${tag}:formatter`, category: 'state', match: () => false, title: () => 'x' },
       }),
     );
   }
@@ -294,15 +294,15 @@ test('namespace factories preserve layer wiring, node renderers, and runtime iso
 
     sdkA.theme.injectCssLayer('.a{}', 'shared-layer');
     sdkA.commands.register({ id: 'shared.cmd', title: 'A', handler: () => 'a' });
-    sdkA.extensions.contribute(runtimeA.extensions.points.crewBadge, {
-      id: 'shared.badge',
-      spec: { id: 'shared.badge', render: () => null },
+    sdkA.extensions.contribute(runtimeA.extensions.points.coordinationEventFormatter, {
+      id: 'shared.formatter',
+      spec: { id: 'shared.formatter', category: 'state', match: () => false, title: () => 'x' },
     });
     assert.equal(runtimeA.theme.getInjectedCssLayers().has('shared-layer'), true);
     assert.equal(runtimeB.theme.getInjectedCssLayers().has('shared-layer'), false);
     assert.equal(runtimeA.commands.get('shared.cmd')?.title, 'A');
     assert.equal(runtimeB.commands.get('shared.cmd'), undefined);
-    assert.equal(runtimeB.extensions.points.crewBadge.find('shared.badge'), undefined);
+    assert.equal(runtimeB.extensions.points.coordinationEventFormatter.find('shared.formatter'), undefined);
 
     sdkA.disposeAll();
     assert.equal(runtimeA.theme.getInjectedCssLayers().has('shared-layer'), false);

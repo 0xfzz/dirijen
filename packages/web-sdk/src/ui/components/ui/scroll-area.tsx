@@ -50,14 +50,14 @@ function ScrollBar({
       data-slot="scroll-area-scrollbar"
       orientation={orientation}
       className={cn(
-        "flex touch-none select-none p-px opacity-55 transition-opacity duration-(--duration-fast) hover:opacity-100 group-hover/scroll:opacity-100 touch-or-compact:hidden",
+        "flex touch-none select-none p-px opacity-75 transition-opacity duration-(--duration-fast) hover:opacity-100 group-hover/scroll:opacity-100 touch-or-compact:hidden",
         orientation === "vertical" && "h-full w-2 border-transparent",
         orientation === "horizontal" && "h-2 flex-col border-transparent",
         className,
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.ScrollAreaThumb data-slot="scroll-area-thumb" className="relative flex-1 rounded-full bg-border" />
+      <ScrollAreaPrimitive.ScrollAreaThumb data-slot="scroll-area-thumb" className="relative flex-1 rounded-full bg-muted-foreground/30" />
     </ScrollAreaPrimitive.ScrollAreaScrollbar>
   );
 }

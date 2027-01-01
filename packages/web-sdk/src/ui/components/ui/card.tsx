@@ -11,6 +11,8 @@ const cardVariants = cva("group/card rounded-xl bg-card text-card-foreground", {
     variant: {
       default: "",
       outlined: "border border-border",
+      // Outlined from md up; borderless and transparent below, so mobile sheets don't nest a frame.
+      "responsive-outlined": "border border-border max-md:border-0 max-md:bg-transparent max-md:shadow-none",
       elevated: "shadow-elev-1",
     },
     surface: {
@@ -23,7 +25,8 @@ const cardVariants = cva("group/card rounded-xl bg-card text-card-foreground", {
       xl: "rounded-xl",
     },
     interactive: {
-      true: "cursor-pointer outline-none transition-colors hover:border-border hover:bg-surface-subtle focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-within:ring-[3px] focus-within:ring-ring/50",
+      // No focus-within ring: a focused child control must not light up the whole card border.
+      true: "cursor-pointer outline-none transition-colors hover:border-border hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-ring/60",
       false: "",
     },
   },
@@ -122,7 +125,11 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
+function CardFooter({
+  className,
+  bordered = false,
+  ...props
+}: React.ComponentProps<"div"> & { bordered?: boolean | undefined }) {
   const { padding } = React.useContext(CardSurfaceContext);
   return (
     <div
@@ -134,6 +141,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
           : padding === "compact"
             ? "p-3 group-has-[>[data-slot=card-header]]/card:pt-0"
             : "p-4 group-has-[>[data-slot=card-header]]/card:pt-0",
+        bordered && "border-t border-border pt-3",
         className,
       )}
       {...props}

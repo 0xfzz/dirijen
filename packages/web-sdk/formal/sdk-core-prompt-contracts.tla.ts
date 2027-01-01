@@ -23,25 +23,18 @@
  */
 
 import { createDirijenBlockPrompt, parseDirijenPromptBlock } from '../src/contracts/prompt-block.ts';
-import type { PromptReference, PromptTextSegment } from '../src/contracts/prompt-reference.ts';
+import type { PromptReference } from '../src/contracts/prompt-reference.ts';
 import {
   buildAgentProfileTargetReference,
   buildAgentSessionTargetReference,
   buildPromptReference,
   composePromptTitle,
   composePromptWithReferences,
-  findReferenceTokenIndex,
-  insertReferenceToken,
   isCoordinationTargetReference,
   mentionHeader,
   mentionRange,
   mentionReference,
-  moveReferenceToken,
-  orderPromptReferences,
   referencePath,
-  removeReferenceToken,
-  segmentPromptText,
-  uniqueReference,
 } from '../src/contracts/prompt-reference.ts';
 import {
   formatPromptReferencesContext,
@@ -52,6 +45,16 @@ import {
   recoverPromptReferencesFromText,
   registerPromptReferenceKind,
 } from '../src/contracts/prompt-reference-kinds.ts';
+import {
+  findReferenceTokenIndex,
+  insertReferenceToken,
+  moveReferenceToken,
+  orderPromptReferences,
+  type PromptTextSegment,
+  removeReferenceToken,
+  segmentPromptText,
+  uniqueReference,
+} from '../src/contracts/prompt-reference-text.ts';
 
 type CaseId =
   | 'reference_path'

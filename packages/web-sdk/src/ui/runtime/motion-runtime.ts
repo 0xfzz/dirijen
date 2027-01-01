@@ -5,7 +5,7 @@
  * runtime creation, so SSR renders stay isolated and side-effect free.
  */
 
-import { MOTION_MAX_SEEN_KEYS } from '../../client/runtime/client-config.ts';
+import { MOTION_MAX_SEEN_KEYS } from '../../shared/ui-timing.ts';
 
 const ANIMATIONS_ATTRIBUTE = 'data-animations';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';

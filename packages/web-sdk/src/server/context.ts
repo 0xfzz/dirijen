@@ -43,6 +43,7 @@ import type {
   PluginRecipeProvider,
   PluginRecipesAccess,
 } from '../contracts/coordination.ts';
+import type { DelegationDto } from '../contracts/delegation.ts';
 import type { PluginKvScope } from '../contracts/plugins.ts';
 import type { PromptReferenceKindSpec } from '../contracts/prompt-reference-kinds.ts';
 import type { HttpError } from '../shared/http-error.ts';
@@ -123,6 +124,8 @@ export interface PluginCoordinationView {
     state?: string;
   }): Promise<readonly CoordParticipantDto[]>;
   messagesForSession(sessionId: string): Promise<readonly CoordMessageDto[]>;
+  /** Tasks the chat delegated to other chats, or was delegated. */
+  delegations(sessionId: string): Promise<readonly DelegationDto[]>;
   runs(filter?: {
     cwd?: string;
     state?: CoordRunState;

@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { DELEGATION_STATES } from '../../contracts/delegation.ts';
 import { PLUGIN_AUTO_MODES } from '../../contracts/plugin-auto.ts';
 import { RECIPE_SOURCES } from '../../contracts/recipe-mentions.ts';
 import { logEntrySchema, sessionSchema } from './wire-core-schemas.ts';
@@ -480,3 +481,23 @@ export const worktreeCreateDecoder = schemaDecoder(
     subworkspace: subworkspaceSchema,
   }),
 );
+
+export const delegationSchema = v.object({
+  id: str,
+  sourceSessionId: str,
+  targetSessionId: str,
+  clientRequestId: str,
+  brief: str,
+  includeContext: boolean,
+  state: v.picklist(DELEGATION_STATES),
+  turnId: nullableStr,
+  turnSeq: v.nullable(num),
+  resultSummary: nullableStr,
+  resultTruncated: boolean,
+  error: nullableStr,
+  consumedAt: v.nullable(num),
+  createdAt: num,
+  updatedAt: num,
+});
+export const delegationDecoder = schemaDecoder(v.object({ delegation: delegationSchema }));
+export const delegationsDecoder = schemaDecoder(v.object({ delegations: v.array(delegationSchema) }));

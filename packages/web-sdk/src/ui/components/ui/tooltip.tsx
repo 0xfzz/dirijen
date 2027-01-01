@@ -34,12 +34,11 @@ function Tooltip(props: React.ComponentProps<typeof TooltipPrimitive.Root>) {
   return hasProvider ? content : <TooltipPrimitive.Provider>{content}</TooltipPrimitive.Provider>;
 }
 
-function TooltipTrigger({
-  ref,
-  onPointerDown,
-  onPointerEnter,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+// Never `preventDefault` a pointer event here: triggers are composed with menu
+// triggers (`asChild`), which treat a cancelled `pointerdown` as "do not open".
+// Touch-only devices hide the bubble through `[@media(any-hover:hover)]`; `hover`
+// alone would also hide it on hybrid laptops whose primary pointer is touch.
+function TooltipTrigger({ ref, ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
   const ctx = React.useContext(TooltipAnchorContext);
   const setAnchor = ctx?.setAnchor;
   const mergedRef = React.useCallback(
@@ -50,21 +49,7 @@ function TooltipTrigger({
     },
     [ref, setAnchor],
   );
-  return (
-    <TooltipPrimitive.Trigger
-      ref={mergedRef}
-      onPointerDown={(event) => {
-        onPointerDown?.(event);
-        // Prevent Radix tooltip activation/aria-describedby on touch taps.
-        if (event.pointerType === "touch") event.preventDefault();
-      }}
-      onPointerEnter={(event) => {
-        onPointerEnter?.(event);
-        if (event.pointerType === "touch") event.preventDefault();
-      }}
-      {...props}
-    />
-  );
+  return <TooltipPrimitive.Trigger {...props} ref={mergedRef} />;
 }
 
 function TooltipContent({
@@ -81,7 +66,7 @@ function TooltipContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-(--z-popover) hidden max-w-[calc(100vw-16px)] select-none whitespace-normal rounded-md border bg-popover px-2 py-1 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter) [@media(hover:hover)]:block",
+          "z-(--z-popover) hidden popover-max-w-sm select-none whitespace-normal rounded-md border bg-popover px-2 py-1 text-popover-foreground shadow-elev-2 transition-[opacity,transform] duration-(--duration-fast) ease-(--ease-enter) [@media(any-hover:hover)]:block",
           'type-caption',
           className,
         )}

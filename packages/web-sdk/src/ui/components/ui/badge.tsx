@@ -6,8 +6,12 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../../lib/utils.ts";
 
+// `sm` is kept as an alias of `default`; the two were identical, so one string serves both.
+const BADGE_SIZE_DEFAULT = "h-5 gap-1 px-2 py-0";
+
 const badgeVariants = cva(
-  `inline-flex select-none items-center rounded-md border transition-colors type-badge`,
+  // No font-weight here: type-badge owns the 500 weight, and a later font-normal used to override it.
+  `inline-flex select-none items-center border transition-colors type-badge`,
   {
     variants: {
       variant: {
@@ -25,18 +29,22 @@ const badgeVariants = cva(
         outline: "border-border text-foreground",
       },
       size: {
-        xs: "h-4 gap-0.5 px-1 py-0",
-        default: "gap-1 px-2 py-0.5",
-        sm: "h-5 gap-1 px-1.5 py-0",
+        // 16px was too short for the mono and icon-bearing content it is used with.
+        xs: "h-5 gap-0.5 px-1.5 py-0",
+        // FigCraft "Badge": 20px pill with 8px inset; pair with shape="pill".
+        default: BADGE_SIZE_DEFAULT,
+        sm: BADGE_SIZE_DEFAULT,
         status: "h-6 gap-1.5 rounded-full px-2.5 py-0",
         count: "h-5 min-w-5 justify-center gap-0.5 rounded-full px-1.5 py-0 tabular-nums",
       },
       shape: {
-        default: "",
+        default: "rounded-full",
         pill: "rounded-full",
+        rounded: "rounded-md",
       },
       mono: {
-        true: "type-code",
+        // type-identifier: 1.3 line-height fits the fixed-height capsule, unlike type-code's 1.6.
+        true: "type-identifier",
         false: "",
       },
     },
@@ -78,7 +86,7 @@ function Badge({
             event.stopPropagation();
             onRemove();
           }}
-          className="relative -mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-current opacity-65 transition-colors hover:bg-foreground/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 before:absolute before:-inset-1 before:content-[''] coarse:before:-inset-3.5"
+          className="relative -mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-current opacity-65 transition-colors hover:bg-foreground/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring before:absolute before:-inset-1 before:content-[''] coarse:before:-inset-3.5"
         >
           <X size={9} aria-hidden="true" />
         </button>

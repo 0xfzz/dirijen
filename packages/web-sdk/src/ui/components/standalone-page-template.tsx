@@ -69,7 +69,7 @@ export function StandalonePageTemplate({
       variant={compactHeader ? 'ghost' : 'secondary'}
       size={compactHeader ? 'xs' : 'sm'}
       onClick={onBack}
-      className="shrink-0 gap-1.5"
+      className="shrink-0 gap-1.5 touch-or-compact:min-h-11 touch-or-compact:min-w-11"
     >
       <ArrowLeft size={14} aria-hidden="true" />
       {backShortLabel === undefined ? (
@@ -86,7 +86,9 @@ export function StandalonePageTemplate({
   const heading = (
     <div className="flex min-w-0 flex-1 items-center gap-2 compact:gap-2.5">
       {back}
-      {icon === undefined ? null : <span className="shrink-0 text-muted-foreground">{icon}</span>}
+      {icon === undefined ? null : (
+        <span className="shrink-0 text-muted-foreground max-compact:hidden">{icon}</span>
+      )}
       <div className="min-w-0">
         <h1 className="min-w-0 truncate text-foreground type-page-title">{title}</h1>
         {description === undefined ? null : (
@@ -101,7 +103,7 @@ export function StandalonePageTemplate({
           </p>
         )}
       </div>
-      {meta}
+      {meta === undefined || meta === null ? null : <div className="shrink-0 whitespace-nowrap">{meta}</div>}
     </div>
   );
 

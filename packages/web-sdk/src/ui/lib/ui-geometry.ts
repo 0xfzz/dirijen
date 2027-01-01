@@ -6,7 +6,7 @@
  * tests against those literal class names.
  */
 
-export const DIALOG_SIZES = ['sm', 'default', 'wide'] as const;
+export const DIALOG_SIZES = ['sm', 'default', 'wide', 'card', 'pane'] as const;
 export type DialogSize = (typeof DIALOG_SIZES)[number];
 
 /** Dialog width and viewport height caps in px. */
@@ -14,6 +14,8 @@ export const DIALOG_SIZE_GEOMETRY = {
   sm: { width: 420, maxHeight: 560 },
   default: { width: 560, maxHeight: 640 },
   wide: { width: 780, maxHeight: 720 },
+  card: { width: 376, maxHeight: 640 },
+  pane: { width: 488, maxHeight: 640 },
 } as const satisfies Record<DialogSize, { readonly width: number; readonly maxHeight: number }>;
 
 /** Literal Tailwind classes for each dialog size (kept in sync with `DIALOG_SIZE_GEOMETRY`). */
@@ -22,6 +24,9 @@ export const DIALOG_SIZE_CLASSES = {
   default:
     'w-[min(560px,calc(100vw-32px))] max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
   wide: 'w-[min(780px,calc(100vw-32px))] max-h-[min(720px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
+  // FigCraft Dialog Shell card widths: 376px form cards, 488px pane template picker.
+  card: 'w-[min(376px,calc(100vw-32px))] max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
+  pane: 'w-[min(488px,calc(100vw-32px))] max-h-[min(640px,calc(var(--app-viewport-height,100dvh)-32px))] rounded-xl',
 } as const satisfies Record<DialogSize, string>;
 
 export const SHEET_SIDE_WIDTH_PX = { left: 320, right: 640 } as const;

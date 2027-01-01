@@ -32,6 +32,8 @@ export function EmptyState({
   variant = 'default',
   titleMono = false,
   shortcuts,
+  iconTile = true,
+  centerOnCompact = false,
   children,
   className,
 }: {
@@ -44,6 +46,10 @@ export function EmptyState({
   variant?: EmptyStateVariant;
   titleMono?: boolean | undefined;
   shortcuts?: readonly EmptyStateShortcut[] | undefined;
+  /** Sheet variant only: `false` renders the icon bare at 16px instead of the 44px tile. */
+  iconTile?: boolean | undefined;
+  /** List variant only: centres the copy in compact viewports (phone sidebars). */
+  centerOnCompact?: boolean | undefined;
   children?: ReactNode;
   className?: string;
 }) {
@@ -60,7 +66,10 @@ export function EmptyState({
           'flex shrink-0 items-center justify-center',
           isWatermark && 'text-muted-foreground/30 [&_svg]:size-7',
           isList && 'text-muted-foreground/70 [&_svg]:size-4',
-          isSheet && 'size-11 rounded-xl border border-border bg-muted/20 text-foreground [&_svg]:size-6',
+          isSheet &&
+            iconTile &&
+            'size-11 rounded-xl border border-border bg-muted/20 text-foreground [&_svg]:size-6',
+          isSheet && !iconTile && 'text-foreground [&_svg]:size-4',
           variant === 'default' &&
             'size-10 rounded-xl border border-border bg-muted/20 text-muted-foreground',
         )}
@@ -90,6 +99,7 @@ export function EmptyState({
       className={cn(
         'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col',
         isList ? 'items-start px-2.5 py-4 text-left' : 'items-center text-center',
+        isList && centerOnCompact && 'max-compact:items-center max-compact:py-14 max-compact:text-center',
         isWatermark && 'gap-2 px-6 py-6',
         isSheet && 'max-w-md gap-2.5 rounded-xl border border-border bg-muted/15 px-6 py-8',
         variant === 'default' && (isCompact ? 'gap-2 px-4 py-6' : 'gap-2.5 px-6 py-10'),
@@ -112,9 +122,9 @@ export function EmptyState({
       )}
       {action === undefined ? null : <div className="mt-1.5">{action}</div>}
       {shortcuts === undefined || shortcuts.length === 0 || !isWatermark ? null : (
-        <div className="mt-3 w-full max-w-xs space-y-1.5 max-compact:hidden">
+        <div className="mt-3 w-full max-w-60 space-y-1.5 max-compact:hidden">
           {shortcuts.map((shortcut) => (
-            <div key={shortcut.label} className="flex items-center justify-between gap-3">
+            <div key={shortcut.label} className="flex items-center justify-center gap-3">
               <span className={cn('text-muted-foreground', 'type-caption')}>{shortcut.label}</span>
               <span className="flex shrink-0 items-center gap-1">
                 {shortcut.keys.map((key) => (

@@ -109,6 +109,7 @@ export function Field({
         {hideLabel ? null : (
           <Label
             htmlFor={controlId}
+            size="default"
             className="flex items-center gap-1 text-foreground touch-or-compact:text-ui-md"
           >
             <span>{label}</span>

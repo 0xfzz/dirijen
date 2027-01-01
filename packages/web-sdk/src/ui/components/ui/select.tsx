@@ -86,8 +86,18 @@ function collectItems(children: React.ReactNode, out: ParsedOption[]): void {
   });
 }
 
+/** Trigger heights match the `Input` sizes so form rows line up. */
+export type SelectSize = "xs" | "sm" | "default";
+
+const SELECT_SIZE_CLASS: Record<SelectSize, string> = {
+  xs: "h-7",
+  sm: "h-8",
+  default: "h-9",
+};
+
 export interface SelectProps
   extends Omit<React.ComponentProps<"button">, "value" | "defaultValue" | "onChange" | "children"> {
+  size?: SelectSize | undefined;
   id?: string | undefined;
   value?: string | undefined;
   defaultValue?: string | undefined;
@@ -148,6 +158,7 @@ function Select({
   searchPlaceholder = "Search…",
   disabled = false,
   align = "start",
+  size = "default",
   className,
   wrapperClassName,
   contentClassName,
@@ -512,7 +523,7 @@ function Select({
           }
         }}
         className={cn(
-          `flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 py-1 pl-3 pr-2.5 text-left touch-or-compact:min-h-9 touch-or-compact:text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none type-control ${FIELD_CONTROL_SURFACE}`,
+          `flex ${SELECT_SIZE_CLASS[size]} w-full cursor-pointer select-none items-center justify-between gap-2 py-1 pl-3 pr-2.5 text-left touch-or-compact:min-h-9 touch-or-compact:text-ui-md outline-none coarse:min-h-11 data-[state=open]:border-ring data-[state=open]:bg-control-hover data-[state=open]:ring-[3px] data-[state=open]:ring-ring/20 disabled:pointer-events-none type-control font-normal read-only:!bg-control read-only:!text-foreground ${FIELD_CONTROL_SURFACE}`,
           className,
         )}
       >

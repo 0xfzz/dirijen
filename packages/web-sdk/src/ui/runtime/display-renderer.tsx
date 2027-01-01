@@ -254,7 +254,8 @@ function CardNode({
 }) {
   const hasHeader = node.title !== undefined || node.description !== undefined;
   return (
-    <Card data-node="card">
+    // Outlined, not the default fill: a nested card on a bg-background surface would otherwise vanish.
+    <Card data-node="card" variant="outlined">
       {hasHeader ? (
         <CardHeader className="gap-1 pb-3">
           {node.title !== undefined ? <CardTitle>{node.title}</CardTitle> : null}

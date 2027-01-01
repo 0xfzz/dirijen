@@ -64,24 +64,16 @@ export const promptReferenceExtensionPoint = createLegacyExtensionPoint(
   () => getDefaultClientRuntime().extensions.points.promptReference,
 );
 
+export const sessionDropActionExtensionPoint = createLegacyExtensionPoint(
+  () => getDefaultClientRuntime().extensions.points.sessionDropAction,
+);
+
 export const completionProviderExtensionPoint = createLegacyExtensionPoint(
   () => getDefaultClientRuntime().extensions.points.completionProvider,
 );
 
 export const settingsSectionExtensionPoint = createLegacyExtensionPoint(
   () => getDefaultClientRuntime().extensions.points.settingsSection,
-);
-
-export const crewWorldExtensionPoint = createLegacyExtensionPoint(
-  () => getDefaultClientRuntime().extensions.points.crewWorld,
-);
-
-export const crewBadgeExtensionPoint = createLegacyExtensionPoint(
-  () => getDefaultClientRuntime().extensions.points.crewBadge,
-);
-
-export const avatarPackExtensionPoint = createLegacyExtensionPoint(
-  () => getDefaultClientRuntime().extensions.points.avatarPack,
 );
 
 export const coordinationEventFormatterExtensionPoint = createLegacyExtensionPoint(
@@ -141,6 +133,9 @@ export const ExtensionPoints = {
   get promptReference() {
     return promptReferenceExtensionPoint;
   },
+  get sessionDropAction() {
+    return sessionDropActionExtensionPoint;
+  },
   get command() {
     return commandExtensionPoint;
   },
@@ -158,15 +153,6 @@ export const ExtensionPoints = {
   },
   get toolRenderer() {
     return toolRendererExtensionPoint;
-  },
-  get crewWorld() {
-    return crewWorldExtensionPoint;
-  },
-  get crewBadge() {
-    return crewBadgeExtensionPoint;
-  },
-  get avatarPack() {
-    return avatarPackExtensionPoint;
   },
   get coordinationEventFormatter() {
     return coordinationEventFormatterExtensionPoint;

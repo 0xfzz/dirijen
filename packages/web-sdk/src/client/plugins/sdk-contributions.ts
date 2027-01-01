@@ -2,6 +2,7 @@ import type { PaneTemplateSpec } from '../../contracts/api.ts';
 import type { ExtensionContributionInput, ExtensionPoint } from '../../shared/extension-registry.ts';
 import type { OverlayPageSpec } from './extension-points.ts';
 import { contributePaneTemplate } from './pane-templates.ts';
+import { protectedContributionSurface, rejectProtectedSurface } from './protected-surfaces.ts';
 import type { SdkFactoryContext } from './sdk-build.ts';
 import type { ClientPluginSdk } from './sdk-types.ts';
 import type { SessionFilterExtension, SessionSortExtension } from './session-ext.ts';
@@ -99,6 +100,8 @@ export function createPagesApi(ctx: SdkFactoryContext): PagesApi {
   return {
     register: (spec: OverlayPageSpec, opts?: { readonly order?: number; readonly priority?: number }) => {
       if (!gate.requireFeature('pages.register')) return gate.withheld;
+      const shadowed = protectedContributionSurface(point.descriptor.id, spec.id);
+      if (shadowed !== undefined) return rejectProtectedSurface(ctx, shadowed);
       return track(
         point.contribute({
           id: spec.id,
@@ -134,6 +137,8 @@ export function createExtensionsApi(ctx: SdkFactoryContext): ExtensionsApi {
         const list = Array.isArray(capReq) ? capReq : [capReq];
         if (!gate.requireCapabilities('extensions.contribute', list)) return gate.withheld;
       }
+      const shadowed = protectedContributionSurface(pointId, input.id);
+      if (shadowed !== undefined) return rejectProtectedSurface(ctx, shadowed);
       return track(
         point.contribute({
           ...(input as ExtensionContributionInput<TSpec, TContext>),

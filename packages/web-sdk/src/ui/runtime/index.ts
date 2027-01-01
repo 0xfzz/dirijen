@@ -6,3 +6,4 @@ export * from './plugin-error-boundary.tsx';
 export * from './plugin-error-runtime.ts';
 export * from './plugin-runtime.ts';
 export * from './plugin-runtime-registry.ts';
+export * from './surface.ts';

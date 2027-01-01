@@ -3,17 +3,26 @@
 //
 // CSS cannot import TypeScript, so the matching token/media-query literals live
 // in `ui/styles/plugin-tokens.css` (and host `styles/globals.css`) —
-// `--breakpoint-compact: 721px`, `--breakpoint-wide: 900px`, and the
+// `--breakpoint-compact: 1024px`, `--breakpoint-wide: 900px`, and the
 // `compact`/`wide`/`touch-or-compact` custom variants. `test/ui-token-parity.test.ts`
 // fails if these TypeScript constants and the CSS literals drift apart.
 // `TABLET_VIEWPORT_WIDTH` and `SPLIT_PANEL_VIEWPORT_WIDTH` are JS-only layout
 // thresholds with no corresponding Tailwind token.
 
-import { COMPACT_VIEWPORT_WIDTH, SHORT_LANDSCAPE_HEIGHT, WIDE_VIEWPORT_WIDTH } from './client-config.ts';
+import {
+  COMPACT_VIEWPORT_WIDTH,
+  SHELL_DOCKED_SIDEBAR_MIN_WIDTH,
+  SHORT_LANDSCAPE_HEIGHT,
+  SPLIT_PANEL_VIEWPORT_WIDTH,
+  TABLET_VIEWPORT_WIDTH,
+  WIDE_VIEWPORT_WIDTH,
+} from './client-config.ts';
 
 export {
   COMPACT_VIEWPORT_WIDTH,
+  COORDINATION_TABLE_MIN_WIDTH,
   INSPECTOR_SPLIT_MIN_WIDTH,
+  SHELL_DOCKED_SIDEBAR_MIN_WIDTH,
   SHORT_LANDSCAPE_HEIGHT,
   SPLIT_PANEL_VIEWPORT_WIDTH,
   TABLET_VIEWPORT_WIDTH,
@@ -63,6 +72,45 @@ export function isWideViewport(width = getViewportWidth()): boolean {
 /** Compact viewports use overlay drawers instead of docked resizable panels. */
 export function isCompactViewport(width: number, height: number, orientation: ViewportOrientation): boolean {
   return width <= COMPACT_VIEWPORT_WIDTH || (orientation === 'landscape' && height <= SHORT_LANDSCAPE_HEIGHT);
+}
+
+/**
+ * How the three-region shell presents its side panels. Width decides how many
+ * columns fit; the pointer decides whether a narrow desktop window may keep the
+ * sidebar docked (44px touch controls do not fit a 240px column).
+ */
+export type ShellMode = 'regular' | 'medium-docked' | 'medium' | 'compact';
+
+export type ShellSidePresentation = 'docked' | 'overlay';
+
+export interface ShellModeSpec {
+  readonly sidebar: ShellSidePresentation;
+  readonly inspector: ShellSidePresentation;
+}
+
+export const SHELL_MODE_SPECS: Readonly<Record<ShellMode, ShellModeSpec>> = {
+  regular: { sidebar: 'docked', inspector: 'docked' },
+  'medium-docked': { sidebar: 'docked', inspector: 'overlay' },
+  medium: { sidebar: 'overlay', inspector: 'overlay' },
+  compact: { sidebar: 'overlay', inspector: 'overlay' },
+};
+
+export interface ShellViewport {
+  readonly width: number;
+  readonly height: number;
+  readonly coarsePointer: boolean;
+}
+
+export function resolveShellMode({ width, height, coarsePointer }: ShellViewport): ShellMode {
+  if (width < TABLET_VIEWPORT_WIDTH || (width > height && height <= SHORT_LANDSCAPE_HEIGHT)) return 'compact';
+  if (width >= SPLIT_PANEL_VIEWPORT_WIDTH) return 'regular';
+  if (!coarsePointer && width >= SHELL_DOCKED_SIDEBAR_MIN_WIDTH) return 'medium-docked';
+  return 'medium';
+}
+
+/** A phone held upright raises the inspector from the bottom; every other overlay slides in from the right. */
+export function inspectorOverlaySide(mode: ShellMode, width: number, height: number): 'bottom' | 'right' {
+  return mode === 'compact' && height >= width ? 'bottom' : 'right';
 }
 
 /**

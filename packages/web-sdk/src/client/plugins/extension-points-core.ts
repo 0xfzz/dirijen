@@ -6,8 +6,6 @@
 import type { ReactNode } from 'react';
 import type {
   CoordinationRecipeDto,
-  CoordParticipantDto,
-  CoordRunDto,
   FileKind,
   RecipeEditorContext,
   RecipeRunViewContext,
@@ -204,6 +202,44 @@ export function createPromptReferenceExtensionPoint(
   });
 }
 
+/** The chat being dragged, or picked, onto a composer. */
+export interface SessionDropSource {
+  readonly sessionId: string;
+  readonly adapterId: string;
+  readonly title: string;
+  readonly cwd?: string | undefined;
+  /** It is the chat that owns the composer. */
+  readonly current: boolean;
+  readonly archived: boolean;
+}
+
+/**
+ * One thing dropping a chat on the composer can do. Built-ins register Delegate
+ * and Recall at `layer: 'builtin'`; a plugin adds its own zone with
+ * `sdk.extensions.contribute('composer.sessionDropAction', ...)`.
+ */
+export interface SessionDropActionSpec {
+  readonly id: string;
+  readonly order?: number | undefined;
+  readonly label: (source: SessionDropSource) => string;
+  readonly hint: string;
+  /** Why this action cannot take the chat, or `null` when it can. */
+  readonly refusal?: ((source: SessionDropSource) => string | null) | undefined;
+  /** The reference inserted into the prompt. */
+  readonly toReference: (source: SessionDropSource) => PromptReference | null;
+}
+
+export function createSessionDropActionExtensionPoint(
+  registry: ExtensionPointRegistry,
+): ExtensionPoint<SessionDropActionSpec> {
+  return registry.create<SessionDropActionSpec>({
+    id: 'composer.sessionDropAction',
+    capability: ['ui:contribute', 'ui:slots'],
+    dedupeById: true,
+    sort: (a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || a.id.localeCompare(b.id),
+  });
+}
+
 export interface InputCompletionMatch {
   readonly start: number;
   readonly end: number;
@@ -283,141 +319,6 @@ export function createSettingsSectionExtensionPoint(
     capability: ['ui:pages', 'ui:contribute'],
     dedupeById: true,
     sort: (a, b) => layerRank(a.layer) - layerRank(b.layer) || a.order - b.order || a.id.localeCompare(b.id),
-  });
-}
-
-export type CrewWorldArcStyle = 'beam' | 'dashed' | 'sparkle' | 'paper-plane';
-export type CrewWorldLayoutPreset = 'studio' | 'orbit' | 'campfire';
-
-export interface CrewWorldBackdropContext {
-  readonly worldId: string;
-  readonly motion: 'lively' | 'calm' | 'still';
-  readonly surface: 'dock' | 'world';
-}
-
-export interface CrewStageParticipantSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly role: string;
-  readonly kind: 'coordinator' | 'peer' | 'subagent';
-  readonly state: string;
-  readonly parentId: string | null;
-  readonly depth: number;
-  readonly hasWorkspace: boolean;
-}
-
-export interface CrewStageLayoutContext {
-  readonly worldId: string;
-  readonly participants: readonly CrewStageParticipantSummary[];
-  readonly run?: CoordRunDto | null | undefined;
-}
-
-export interface CrewStageLayerContext {
-  readonly worldId: string;
-  readonly motion: 'lively' | 'calm' | 'still';
-  readonly participants: readonly CrewStageParticipantSummary[];
-  readonly positions: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
-  readonly run?: CoordRunDto | null | undefined;
-  readonly phaseLabel?: string | null | undefined;
-}
-
-/** Declarative stage world / skin for the interactive agent lifecycle surface. */
-export interface CrewWorldSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly shortLabel?: string | undefined;
-  readonly description?: string | undefined;
-  /** Optional class applied to the stage surface for plugin-provided CSS skins. */
-  readonly className?: string | undefined;
-  readonly arcStyle?: CrewWorldArcStyle | undefined;
-  /** Spatial layout preset used by the expanded crew stage. */
-  readonly layoutPreset?: CrewWorldLayoutPreset | undefined;
-  /** Custom node layout resolver returning normalized percentage coordinates keyed by participant id. */
-  readonly layout?:
-    | ((ctx: CrewStageLayoutContext) => Readonly<Record<string, { readonly x: number; readonly y: number }>>)
-    | undefined;
-  /** When true this world is eligible to satisfy the user's "Ambient Scene Match" choice. */
-  readonly ambient?: boolean | undefined;
-  /** Optional rich backdrop rendered behind the stage/dock by plugin worlds. */
-  readonly renderBackdrop?: ((ctx: CrewWorldBackdropContext) => ReactNode) | undefined;
-  /** Optional overlay layer rendered inside the expanded world stage container. */
-  readonly renderStageLayer?: ((ctx: CrewStageLayerContext) => ReactNode) | undefined;
-  readonly order?: number | undefined;
-}
-
-export function createCrewWorldExtensionPoint(
-  registry: ExtensionPointRegistry,
-): ExtensionPoint<CrewWorldSpec> {
-  return registry.create<CrewWorldSpec>({
-    id: 'coordination.crewWorld',
-    capability: ['ui:contribute'],
-    dedupeById: true,
-    sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-  });
-}
-
-export interface CrewBadgeContext {
-  readonly surface: 'dock' | 'world';
-  readonly participant: CoordParticipantDto;
-  readonly run?: CoordRunDto | null | undefined;
-  readonly stateCount?: number | undefined;
-  readonly compact?: boolean | undefined;
-}
-
-export interface CrewBadgeSpec {
-  readonly id: string;
-  readonly when?: ((ctx: CrewBadgeContext) => boolean) | undefined;
-  readonly render: (ctx: CrewBadgeContext) => ReactNode;
-  readonly order?: number | undefined;
-}
-
-export function createCrewBadgeExtensionPoint(
-  registry: ExtensionPointRegistry,
-): ExtensionPoint<CrewBadgeSpec> {
-  return registry.create<CrewBadgeSpec>({
-    id: 'coordination.crewBadge',
-    capability: ['ui:contribute'],
-    dedupeById: true,
-    sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
-  });
-}
-
-export interface AgentAvatarPackBodySpec {
-  readonly id: string;
-  readonly label: string;
-  readonly path: string;
-  readonly eyeOffsetY: number;
-}
-
-export interface AgentAvatarPackEyeSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly render: (eyeColor: string, bodyColor: string) => ReactNode;
-}
-
-export interface AgentAvatarPackPaletteSpec {
-  readonly id: string;
-  readonly label: string;
-  readonly bodyColor: string;
-  readonly eyeColor: string;
-}
-
-export interface AgentAvatarPackSpec {
-  readonly id: string;
-  readonly bodies?: readonly AgentAvatarPackBodySpec[] | undefined;
-  readonly eyes?: readonly AgentAvatarPackEyeSpec[] | undefined;
-  readonly palettes?: readonly AgentAvatarPackPaletteSpec[] | undefined;
-  readonly order?: number | undefined;
-}
-
-export function createAvatarPackExtensionPoint(
-  registry: ExtensionPointRegistry,
-): ExtensionPoint<AgentAvatarPackSpec> {
-  return registry.create<AgentAvatarPackSpec>({
-    id: 'coordination.avatarPack',
-    capability: ['ui:contribute'],
-    dedupeById: true,
-    sort: (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id),
   });
 }
 
@@ -509,15 +410,13 @@ export interface ClientExtensionPoints {
   readonly filePreviewer: ExtensionPoint<FilePreviewContributionSpec>;
   readonly completionProvider: ExtensionPoint<InputCompletionProviderSpec>;
   readonly promptReference: ExtensionPoint<PromptReferencePresentationSpec>;
+  readonly sessionDropAction: ExtensionPoint<SessionDropActionSpec>;
   readonly command: ExtensionPoint<CommandDefinition>;
   readonly commandInterceptor: ExtensionPoint<CommandInterceptorSpec>;
   readonly keybinding: ExtensionPoint<KeybindingRegistration>;
   readonly action: ExtensionPoint<ActionContributionSpec>;
   readonly changeExtractor: ExtensionPoint<PluginChangeExtractor<unknown, unknown>>;
   readonly toolRenderer: ExtensionPoint<ToolRendererSpec>;
-  readonly crewWorld: ExtensionPoint<CrewWorldSpec>;
-  readonly crewBadge: ExtensionPoint<CrewBadgeSpec>;
-  readonly avatarPack: ExtensionPoint<AgentAvatarPackSpec>;
   readonly coordinationEventFormatter: ExtensionPoint<CoordinationEventFormatterSpec>;
   readonly recipeEditor: ExtensionPoint<RecipeEditorSpec>;
   readonly recipeRunView: ExtensionPoint<RecipeRunViewSpec>;
@@ -540,15 +439,13 @@ export function createClientExtensionPoints(registry: ExtensionPointRegistry): C
     filePreviewer: createFilePreviewerExtensionPoint(registry),
     completionProvider: createCompletionProviderExtensionPoint(registry),
     promptReference: createPromptReferenceExtensionPoint(registry),
+    sessionDropAction: createSessionDropActionExtensionPoint(registry),
     command: createCommandExtensionPoint(registry),
     commandInterceptor: createCommandInterceptorExtensionPoint(registry),
     keybinding: createKeybindingExtensionPoint(registry),
     action: createActionExtensionPoint(registry),
     changeExtractor: createChangeExtractorExtensionPoint(registry),
     toolRenderer: createToolRendererExtensionPoint(registry),
-    crewWorld: createCrewWorldExtensionPoint(registry),
-    crewBadge: createCrewBadgeExtensionPoint(registry),
-    avatarPack: createAvatarPackExtensionPoint(registry),
     coordinationEventFormatter: createCoordinationEventFormatterExtensionPoint(registry),
     recipeEditor: createRecipeEditorExtensionPoint(registry),
     recipeRunView: createRecipeRunViewExtensionPoint(registry),

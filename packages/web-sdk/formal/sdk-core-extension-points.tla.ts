@@ -27,11 +27,8 @@ const commandExtensionPoint = ExtensionPoints.command;
 const commandInterceptorExtensionPoint = ExtensionPoints.commandInterceptor;
 const keybindingExtensionPoint = ExtensionPoints.keybinding;
 const composerInterceptorExtensionPoint = ExtensionPoints.composerInterceptor;
-const avatarPackExtensionPoint = ExtensionPoints.avatarPack;
 const completionProviderExtensionPoint = ExtensionPoints.completionProvider;
 const coordinationEventFormatterExtensionPoint = ExtensionPoints.coordinationEventFormatter;
-const crewBadgeExtensionPoint = ExtensionPoints.crewBadge;
-const crewWorldExtensionPoint = ExtensionPoints.crewWorld;
 const filePreviewerExtensionPoint = ExtensionPoints.filePreviewer;
 const overlayPageExtensionPoint = ExtensionPoints.overlayPage;
 const promptReferenceExtensionPoint = ExtensionPoints.promptReference;
@@ -70,9 +67,6 @@ const evaluate = (id: CaseId): boolean => {
       ExtensionPoints.keybinding === keybindingExtensionPoint &&
       ExtensionPoints.action === actionContributionExtensionPoint &&
       ExtensionPoints.changeExtractor === changeExtractorExtensionPoint &&
-      ExtensionPoints.crewWorld === crewWorldExtensionPoint &&
-      ExtensionPoints.crewBadge === crewBadgeExtensionPoint &&
-      ExtensionPoints.avatarPack === avatarPackExtensionPoint &&
       ExtensionPoints.coordinationEventFormatter === coordinationEventFormatterExtensionPoint;
     const shared = [
       inspectorPanelExtensionPoint,
@@ -93,9 +87,6 @@ const evaluate = (id: CaseId): boolean => {
       keybindingExtensionPoint,
       actionContributionExtensionPoint,
       changeExtractorExtensionPoint,
-      crewWorldExtensionPoint,
-      crewBadgeExtensionPoint,
-      avatarPackExtensionPoint,
       coordinationEventFormatterExtensionPoint,
     ];
     const capabilitiesPresent = shared.every(
@@ -114,9 +105,6 @@ const evaluate = (id: CaseId): boolean => {
       promptReferenceExtensionPoint.descriptor.id === 'composer.promptReference' &&
       completionProviderExtensionPoint.descriptor.id === 'input.completionProvider' &&
       settingsSectionExtensionPoint.descriptor.id === 'settings.section' &&
-      crewWorldExtensionPoint.descriptor.id === 'coordination.crewWorld' &&
-      crewBadgeExtensionPoint.descriptor.id === 'coordination.crewBadge' &&
-      avatarPackExtensionPoint.descriptor.id === 'coordination.avatarPack' &&
       coordinationEventFormatterExtensionPoint.descriptor.id === 'coordination.journal.formatter'
     );
   }

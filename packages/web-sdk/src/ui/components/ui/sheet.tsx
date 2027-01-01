@@ -31,8 +31,51 @@ const sheetVariants = cva(
         right: SHEET_SIDE_CLASSES.right,
         left: SHEET_SIDE_CLASSES.left,
       },
+      /**
+       * `content` hugs intrinsic content up to 85dvh with FigCraft's 24px top
+       * radius for bottom/compact mobile sheets. `tall` is that same sheet held
+       * at a fixed height, so a filtering list does not move its search field.
+       */
+      size: {
+        default: "",
+        content: "",
+        tall: "",
+      },
+      /** Side-panel widths; `sidebar` for navigation rails, `inspector` for detail panes. */
+      width: {
+        default: "",
+        sidebar: "",
+        inspector: "",
+      },
     },
-    defaultVariants: { side: "bottom" },
+    compoundVariants: [
+      {
+        side: "bottom",
+        size: "content",
+        className:
+          "h-auto max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top))))] rounded-t-3xl",
+      },
+      {
+        side: "bottom",
+        size: "tall",
+        className:
+          "h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top))))] max-h-none rounded-t-3xl",
+      },
+      {
+        side: "responsive",
+        size: "content",
+        className:
+          "touch-or-compact:h-auto touch-or-compact:max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-max(0.75rem,env(safe-area-inset-top))))] touch-or-compact:rounded-t-3xl",
+      },
+      // On phones navigation is a page of its own, not a drawer over the chat.
+      { side: ["left", "right"], width: "sidebar", className: "w-[min(360px,88vw)] max-md:w-full max-md:border-r-0" },
+      {
+        side: ["left", "right"],
+        width: "inspector",
+        className: "w-[min(420px,92vw)] touch-or-compact:w-[min(420px,92vw)] max-md:w-full",
+      },
+    ],
+    defaultVariants: { side: "bottom", size: "default", width: "default" },
   },
 );
 
@@ -52,6 +95,8 @@ function Sheet({
   open,
   onOpenChange,
   side,
+  size,
+  width,
   dismissible = true,
   dismissOnBackdrop,
   role = "dialog",
@@ -116,6 +161,7 @@ function Sheet({
   if (!open) return null;
 
   const resolvedSide = side ?? "bottom";
+  const resolvedSize = size ?? "default";
   const showGrabber = resolvedSide === "bottom" || resolvedSide === "responsive";
 
   return (
@@ -127,10 +173,11 @@ function Sheet({
       data-modal-root
       data-state="open"
       data-side={resolvedSide}
+      data-size={resolvedSize}
       aria-modal="true"
       aria-labelledby={props["aria-labelledby"] ?? (titleMounted ? titleId : undefined)}
       aria-describedby={props["aria-describedby"] ?? (descriptionMounted ? descriptionId : undefined)}
-      className={cn(sheetVariants({ side }), className)}
+      className={cn(sheetVariants({ side, size, width }), className)}
       onCancel={(event) => handleCancel(event, onCancel)}
       {...props}
     >
@@ -149,7 +196,7 @@ function Sheet({
               resolvedSide === "responsive" ? "hidden touch-or-compact:flex" : "flex",
             )}
           >
-            <span className="h-1 w-9 rounded-full bg-border" />
+            <span className="h-1 w-10 rounded-full bg-muted-foreground/35" />
           </div>
         ) : null}
         {children}

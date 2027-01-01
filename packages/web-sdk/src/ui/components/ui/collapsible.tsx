@@ -83,7 +83,9 @@ const collapsibleTriggerVariants = cva(
     variants: {
       variant: {
         default: "",
-        subtle: `mb-1 font-medium text-muted-foreground hover:text-foreground type-caption`,
+        subtle: "font-medium text-muted-foreground hover:text-foreground type-caption",
+        // Full-width disclosure row for list-like headers (sidebar groups, settings sections).
+        row: "flex w-full min-h-8 items-center gap-2 rounded-md px-2 py-1 text-left text-foreground hover:bg-muted/30 type-control touch-or-compact:min-h-11",
       },
     },
     defaultVariants: { variant: "default" },

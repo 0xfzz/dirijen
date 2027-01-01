@@ -17,6 +17,7 @@ import type {
   AdapterSummary,
   Block,
   Message,
+  MessageCoordinationTarget,
   MessagePromptReference,
   MessageSessionMention,
   Session,
@@ -112,6 +113,8 @@ export interface DisplayContext {
   readonly sessionMentions?: readonly MessageSessionMention[];
   /** File/selection/diff references carried by the message around an inline block. */
   readonly promptReferences?: readonly MessagePromptReference[];
+  /** Delegation targets carried by the prompt around an inline block. */
+  readonly coordinationTargets?: readonly MessageCoordinationTarget[];
   /** Diff blocks linked to a tool call inside the same message. */
   readonly linkedDiffs?: readonly DisplayLinkedDiff[];
 }

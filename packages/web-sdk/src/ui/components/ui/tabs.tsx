@@ -13,9 +13,10 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         solid: SEGMENTED_TRACK,
-        plain: "rounded-none bg-transparent p-0",
-        line:
-          "rounded-none border-b border-border bg-transparent px-0 [mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)]",
+        plain: "rounded-none bg-transparent p-0 data-[overflow=true]:scroll-fade-r",
+        line: "rounded-none border-b border-border bg-transparent px-0 data-[overflow=true]:scroll-fade-r",
+        // Vertical icon/nav rail: stacks triggers and scrolls on the block axis.
+        rail: "w-full max-w-none flex-col items-stretch overflow-x-hidden overflow-y-auto rounded-none bg-transparent p-0",
       },
     },
     defaultVariants: { variant: "solid" },
@@ -33,6 +34,7 @@ const tabsTriggerVariants = cva(
           "rounded-md text-muted-foreground hover:text-foreground data-[state=active]:text-foreground",
         line:
           "h-9 min-h-9 rounded-none border-b-2 border-transparent bg-transparent px-2 py-1 text-ui-xs shadow-none touch-or-compact:h-11 touch-or-compact:min-h-11 hover:bg-muted/30 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:ring-0",
+        rail: "w-full justify-start rounded-md text-muted-foreground hover:bg-muted/30 hover:text-foreground data-[state=active]:bg-control data-[state=active]:text-foreground data-[state=active]:shadow-elev-1 dark:data-[state=active]:bg-secondary dark:data-[state=active]:ring-1 dark:data-[state=active]:ring-border",
       },
       size: {
         default: "min-h-7 px-2.5 py-1 touch-or-compact:min-h-9",
@@ -59,6 +61,30 @@ interface TabsContextValue {
 interface TabsListContextValue {
   variant: TabsVariant;
   size: TabsSize;
+}
+
+/**
+ * True when the element's content is wider than its box. Re-measured on every
+ * render because tabs can be added without resizing the list; the observer
+ * covers box resizes (window or panel width changes).
+ */
+function useHorizontalOverflow(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [overflowing, setOverflowing] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el !== null) setOverflowing(el.scrollWidth > el.clientWidth + 1);
+  });
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setOverflowing(el.scrollWidth > el.clientWidth + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+
+  return overflowing;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -123,6 +149,7 @@ function TabsList({
 }: TabsListProps) {
   const ctx = React.useContext(TabsContext);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const overflowing = useHorizontalOverflow(listRef);
   const isVertical = ariaOrientation === "vertical";
   const listCtx = React.useMemo<TabsListContextValue>(
     () => ({ variant: variant ?? "solid", size: size ?? "default" }),
@@ -187,6 +214,7 @@ function TabsList({
         role="tablist"
         aria-orientation={ariaOrientation}
         data-variant={listCtx.variant}
+        data-overflow={overflowing ? "true" : "false"}
         className={cn(tabsListVariants({ variant }), className)}
         onKeyDown={handleKeyDown}
         {...props}

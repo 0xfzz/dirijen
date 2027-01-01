@@ -31,13 +31,19 @@ export function useKeyboardCollapseViewport(options: {
   const minCollapseDelta = options.minCollapseDelta ?? DEFAULT_KEYBOARD_MIN_COLLAPSE_DELTA;
   const [viewportHeight, setViewportHeight] = useState(readVisualViewportHeight);
   const baselineHeightRef = useRef(readVisualViewportHeight());
+  const baselineWidthRef = useRef(typeof window === 'undefined' ? 0 : window.innerWidth);
 
   useEffect(() => {
     if (!options.enabled || typeof window === 'undefined') return;
     const syncViewport = (): void => {
       const next = readVisualViewportHeight();
       setViewportHeight(next);
-      baselineHeightRef.current = nextKeyboardBaseline(baselineHeightRef.current, next, options.focused);
+      // A keyboard never changes the width, so a new width is a rotation: start over from it.
+      const rotated = window.innerWidth !== baselineWidthRef.current;
+      baselineWidthRef.current = window.innerWidth;
+      baselineHeightRef.current = rotated
+        ? next
+        : nextKeyboardBaseline(baselineHeightRef.current, next, options.focused);
     };
     syncViewport();
     window.addEventListener('resize', syncViewport);

@@ -1,5 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { getViewportWidth, matchesMediaQuery, TOUCH_OR_COMPACT_MEDIA_QUERY } from '../runtime/responsive.ts';
+import {
+  getViewportWidth,
+  inspectorOverlaySide,
+  isCoarsePointer,
+  matchesMediaQuery,
+  resolveShellMode,
+  type ShellMode,
+  TOUCH_OR_COMPACT_MEDIA_QUERY,
+} from '../runtime/responsive.ts';
 import { compactViewportFromEnv, minWidthMediaQuery } from './hook-policy.ts';
 
 // Browser edge for the shared compact-viewport decision. The policy itself is
@@ -41,12 +49,34 @@ function readTouchOrCompact(): boolean {
   return matchesMediaQuery(TOUCH_OR_COMPACT_MEDIA_QUERY);
 }
 
-/** `true` when the shell must use overlay drawers instead of docked panels. */
+function readShellMode(): ShellMode {
+  return resolveShellMode({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    coarsePointer: isCoarsePointer(),
+  });
+}
+
+function readInspectorOverlaySide(): 'bottom' | 'right' {
+  return inspectorOverlaySide(readShellMode(), window.innerWidth, window.innerHeight);
+}
+
+/** Which side panels are docked and which overlay, from width, height and pointer. */
+export function useShellMode(): ShellMode {
+  return useSyncExternalStore(subscribe, readShellMode, () => 'regular' as const);
+}
+
+/** Edge an overlaid inspector enters from. */
+export function useInspectorOverlaySide(): 'bottom' | 'right' {
+  return useSyncExternalStore(subscribe, readInspectorOverlaySide, () => 'right' as const);
+}
+
+/** `true` on narrow (<= 1023px) or short-landscape viewports, where content uses its compact layout. */
 export function useCompactViewport(): boolean {
   return useSyncExternalStore(subscribe, readCompactViewport, () => false);
 }
 
-/** `true` on coarse touch devices, compact widths (<= 720px), or short landscape viewports. */
+/** `true` on coarse touch devices, compact widths (<= 1023px), or short landscape viewports. */
 export function useTouchOrCompact(): boolean {
   return useSyncExternalStore(subscribe, readTouchOrCompact, () => false);
 }

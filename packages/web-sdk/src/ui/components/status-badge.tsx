@@ -5,6 +5,7 @@ import { cn } from '../lib/utils.ts';
 import { Badge } from './ui/badge.tsx';
 
 export type StatusTone = 'neutral' | 'info' | 'pending' | 'success' | 'warning' | 'danger';
+export type StatusDotTone = StatusTone | 'ws-rose';
 
 const TONE_FG: Record<StatusTone, string> = {
   neutral: 'text-muted-foreground',
@@ -15,13 +16,14 @@ const TONE_FG: Record<StatusTone, string> = {
   danger: 'text-destructive',
 };
 
-const DOT_CLASS: Record<StatusTone, string> = {
-  neutral: 'bg-subtle-foreground',
+const DOT_CLASS: Record<StatusDotTone, string> = {
+  neutral: 'bg-muted-foreground',
   info: 'bg-info',
   pending: 'bg-info',
   success: 'bg-positive',
   warning: 'bg-warning',
   danger: 'bg-destructive',
+  'ws-rose': 'bg-(--ws-3-accent)',
 };
 
 const BADGE_VARIANT: Record<
@@ -70,15 +72,15 @@ export function StatusGlyph({
   const className = cn('shrink-0', TONE_FG[tone]);
   switch (tone) {
     case 'success':
-      return <CheckCircle size={13} className={className} aria-hidden="true" />;
+      return <CheckCircle size={11} className={className} aria-hidden="true" />;
     case 'warning':
-      return <WarningCircle size={13} className={className} aria-hidden="true" />;
+      return <WarningCircle size={11} className={className} aria-hidden="true" />;
     case 'danger':
-      return <WarningOctagon size={13} className={className} aria-hidden="true" />;
+      return <WarningOctagon size={11} className={className} aria-hidden="true" />;
     case 'info':
-      return <CircleNotch size={13} className={cn(className, pulse && 'animate-spin')} aria-hidden="true" />;
+      return <CircleNotch size={11} className={cn(className, pulse && 'animate-spin')} aria-hidden="true" />;
     case 'pending':
-      return <Clock size={13} className={className} aria-hidden="true" />;
+      return <Clock size={11} className={className} aria-hidden="true" />;
     default:
       return null;
   }
@@ -97,12 +99,14 @@ export function StatusDot({
   className,
   ...props
 }: {
-  tone?: StatusTone;
+  tone?: StatusDotTone;
   pulse?: boolean;
-  size?: 'xs' | 'sm' | 'default';
+  size?: 'xs' | 'sm' | 'label' | 'default';
   className?: string;
 } & Omit<ComponentProps<'span'>, 'children' | 'className'>) {
-  const box = size === 'xs' ? 'size-1.5' : size === 'sm' ? 'size-2' : 'size-2.5';
+  // `label` is FigCraft's 7px dot that sits beside a 12px label.
+  const box =
+    size === 'xs' ? 'size-1.5' : size === 'sm' ? 'size-2' : size === 'label' ? 'size-1.75' : 'size-2.5';
   return (
     <span aria-hidden="true" className={cn('relative inline-flex shrink-0', box, className)} {...props}>
       {pulse ? <span className={cn('pi-halo absolute inset-0 rounded-full', DOT_CLASS[tone])} /> : null}

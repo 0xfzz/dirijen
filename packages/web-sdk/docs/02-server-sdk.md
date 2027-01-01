@@ -60,6 +60,7 @@ Handlers have signature `(payload, next) => Promise<payload>`. Calling `next(mod
 | `adapter.before*`, `adapter.after*` (`Install`, `Enable`, `Disable`, `Reload`, `Probe`, `Login`, `UpdateSettings`, `Uninstall`, `IntegrationInstall`) | Managed harness & built-in tool control-plane lifecycle (`routes/adapters.ts`) |
 | `sessions.beforeSearch`, `sessions.afterSearch`, `sessions.beforeRecall`, `sessions.afterRecall`, `sessions.beforeView`, `sessions.afterView`, `recall.beforeInject`, `recall.afterInject` | Session search, recall, view shaping, and prompt-recall injection (`routes/sessions.ts`, `routes/recall.ts`) |
 | `coord.before*`, `coord.after*` (`Spawn`, `Message`, `Integrate`, `Cancel`, `RunCreate`, `StateWrite`, `StateDelete`, `CatalogUpsert`, `CatalogRemove`), `coord.onSettled`, `coord.beforeEscalate`, `coord.onRunClosed` | Multi-agent coordination lifecycle (`routes/coordination.ts`) |
+| `delegation.created`, `delegation.settled` | Notifications for a task one chat delegated to another. `created` fires when the chat is named, with an empty `brief` until the agent hands it over. `clientState.coordination.delegations(sessionId)` reads a chat's tasks. |
 | `messages.beforeRespond` | Message list response shaping (`GET /api/sessions/:id/messages`) |
 | `agentTools.beforeExecute`, `agentTools.afterExecute` | Host plugin agent-tool dispatch: before can veto or rewrite `args`; after observes completion and may rewrite `result` |
 | `events.onPublish` | SSE stream item publication (`GET /api/events`) |

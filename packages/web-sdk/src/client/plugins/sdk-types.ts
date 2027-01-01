@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import type { PaneTemplateSpec, StreamItem, UploadedAttachment } from '../../contracts/api.ts';
 import type { PromptReference } from '../../contracts/prompt-reference.ts';
+import type { SurfacePropsOf } from '../../contracts/surfaces.ts';
 import type { DisplayAdapter } from '../../display/registry.ts';
 import type {
   DisplayNodeRenderer,
@@ -134,14 +136,17 @@ export interface ClientPluginSdk {
       readonly when?: SlotItem['when'];
       readonly render: SlotItem['render'];
     }) => () => void;
-    wrap: (
-      targetId: string,
-      wrapper: NonNullable<ComponentOverrideRegistration['wrapper']>,
+    /** Protected surfaces reject wrap, replace and disable; see `listSurfaces()`. */
+    wrap: <Id extends string>(
+      targetId: Id,
+      wrapper: (
+        props: SurfacePropsOf<Id> & { Original: (props: Partial<SurfacePropsOf<Id>>) => ReactNode },
+      ) => ReactNode,
       options?: { readonly priority?: number },
     ) => () => void;
-    replace: (
-      targetId: string,
-      component: NonNullable<ComponentOverrideRegistration['component']>,
+    replace: <Id extends string>(
+      targetId: Id,
+      component: (props: SurfacePropsOf<Id>) => ReactNode,
       options?: { readonly priority?: number },
     ) => () => void;
     disable: (targetId: string, options?: { readonly priority?: number }) => () => void;

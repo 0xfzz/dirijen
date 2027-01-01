@@ -128,7 +128,7 @@ test('PluginsApi is wired into WireClient and issues expected control-plane requ
 test('responsive helpers are SSR-safe without window and expose breakpoint constants', () => {
   assert.equal(TABLET_VIEWPORT_WIDTH, 768);
   assert.equal(WIDE_VIEWPORT_WIDTH, 900);
-  assert.equal(SPLIT_PANEL_VIEWPORT_WIDTH, 1040);
+  assert.equal(SPLIT_PANEL_VIEWPORT_WIDTH, 1_200);
   assert.equal(getViewportWidth(1024), 1024);
   assert.equal(matchesMediaQuery('(min-width: 768px)', false), false);
   assert.equal(isCoarsePointer(), false);
