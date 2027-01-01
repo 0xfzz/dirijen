@@ -29,7 +29,7 @@ const SCRIPT_DIR = import.meta.dir;
 const CAPTION_LINE = /^\*\*(.+?)\*\*\s*$/;
 const DIAGRAM_ID = /^([A-Z]+-\d+)/;
 
-/** Advisory readability heuristics (SKILL.md §2 & §3). */
+/** Advisory readability heuristics (SKILL.md §5). */
 const READABILITY = {
   maxCssWidth: 1600,
   maxCssHeight: 2000,
@@ -315,7 +315,7 @@ async function runChecks(targets: readonly string[], writePreviews: boolean): Pr
   }
   if (writePreviews && previews.length > 0) {
     console.log(
-      `Mermaid OK (${totalBlocks} diagram(s)). Next: visually inspect every temporary preview above for readability (SKILL.md §3 rule 4).`,
+      `Mermaid OK (${totalBlocks} diagram(s)). Next: visually inspect every temporary preview above for readability (SKILL.md §5).`,
     );
   } else {
     console.log(`Mermaid check OK: ${totalBlocks} diagram(s) across ${targets.length} file(s).`);

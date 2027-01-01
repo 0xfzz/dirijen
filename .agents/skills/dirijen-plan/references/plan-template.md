@@ -1,10 +1,20 @@
 # Plan template
 
-Copy into `.artifact/{YYYY-MM-DD}-{HHMM}-{name}.md`. Keep the section order — agents navigate by these headings. Delete diagram sections whose trigger does not match (see the UML selection matrix in `SKILL.md`); never delete the always-required ones. After drafting, run `bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts .artifact/<plan>.md` and visually inspect every temporary preview until all diagrams are clean and readable — no PNG files are stored in `.artifact/`.
+The skeleton for every plan. Copy it into `.artifact/{YYYY-MM-DD}-{HHMM}-{name}.md` and keep the section order. Only **What changes** depends on the type:
+
+| Type | What goes in "What changes" |
+|---|---|
+| `feature` | the block below |
+| `ui` | the blocks in [ui-plan.md](ui-plan.md) |
+| `bugfix` | the blocks in [bugfix-plan.md](bugfix-plan.md) |
+
+After drafting, run `bun .agents/skills/dirijen-plan/scripts/check-diagrams.ts .artifact/<plan>.md` and open every preview.
 
 ````markdown
 ---
 plan: add-session-tags
+type: feature            # feature | ui | bugfix
+size: medium             # small | medium | large
 version: v1
 status: in-review        # draft | in-review | approved | executing | done
 created: 2026-12-25 14:30
@@ -14,30 +24,28 @@ skills: [dirijen-execute, dirijen-frontend]
 
 # Add session tags
 
-## Changelog
+## Review card
 
-| Version | Time | Type | Change | Why | Affects |
-|---|---|---|---|---|---|
-| `v1` | 2026-12-25 14:30 | Added | Initial plan | — | all |
+**Problem:** you cannot group or find related sessions.
+**After this:** you can tag a session and filter the list by tag.
+**Stays the same:** session order and search.
+**Size:** medium · 3 tasks · web and runtime · needs a server restart: yes
+**Risk:** low. A new table; removing the feature leaves sessions untouched.
 
-## Overview
+**Your decisions**
 
-<!-- ≤ 5 sentences: what changes, why it matters, what success looks like. -->
+| ID | Question | Recommended | Other choices |
+|---|---|---|---|
+| `DEC-01` | Where are tags saved? | A. On the server | B. In the browser |
 
-## Glossary
+**Look closely at:** the migration on an existing database.
+**Assumptions:** tag names are case-insensitive.
 
-| Term | Meaning |
-|---|---|
+**Reply with:** `approve`, a different choice such as `DEC-01: B`, or a comment.
 
-## Boundaries
+## What changes
 
-| Always | Ask first | Never |
-|---|---|---|
-| Follow `dirijen-execute` gate | Adding a dependency | Touch `packages/protocol` wire types |
-
-## Before / after
-
-**DG-01 · Component · What changes in tag persistence (before vs after)**
+**DG-01 · Component · Where tags live, before and after**
 
 ```mermaid
 flowchart LR
@@ -45,93 +53,86 @@ flowchart LR
     classDef removed fill:#ffebee,stroke:#c62828,stroke-dasharray:5 5,color:#b71c1c
 
     subgraph Before["Before"]
-        bA["Web client"] -->|"reads/writes"| bB[("localStorage")]:::removed
+        bA["Web client"] -->|"reads/writes"| bB[("localStorage<br/>[Removed]")]:::removed
     end
     subgraph After["After"]
-        aA["Web client"] -->|"POST /tags"| aB["Server route"]:::added
-        aB -->|"SQL"| aC[("SQLite")]:::added
+        aA["Web client"] -->|"POST /tags"| aB["Server route<br/>[Added]"]:::added
+        aB -->|"SQL"| aC[("SQLite<br/>[Added]")]:::added
     end
 ```
 
-## Design
-
-<!-- One block per matching UML type. Caption line stating the question, Mermaid diagram, ≤ 3 sentences. -->
-
-**DG-02 · Sequence · How a tag is validated and saved**
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant UI as Web client
-    participant API as Server route
-    UI->>API: POST /sessions/:id/tags
-    API-->>UI: 201 Created
-```
+<!-- Then one block per UML type whose trigger matches: caption, diagram, ≤ 3 sentences. -->
 
 ## Decisions
 
 | ID | Status | Choice | Why (one line) | Since |
 |---|---|---|---|---|
-| `DEC-01` | Proposed | A (Recommended) | … | `v1` |
+| `DEC-01` | Proposed | A (Recommended) | tags must follow you across devices | `v1` |
 
-**DEC-01 · Decision · Where do tags persist?**
+**DEC-01 · Decision · Where are tags saved?**
 
 ```mermaid
 flowchart LR
     classDef recommended fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1
     classDef rejected fill:#f5f5f5,stroke:#757575,stroke-dasharray:5 5,color:#616161
 
-    DEC01{"DEC-01<br/>Where do tags persist?"}
+    DEC01{"DEC-01<br/>Where are tags saved?"}
     optA["A. SQLite table<br/>[Recommended]"]:::recommended
-    optB["B. Client localStorage"]:::rejected
+    optB["B. Browser storage"]:::rejected
 
-    DEC01 -->|"queryable; needs migration"| optA
-    DEC01 -->|"not shared across devices"| optB
+    DEC01 -->|"shared; needs migration"| optA
+    DEC01 -->|"one device only"| optB
 ```
 
-## Master progress tracker
+## Boundaries
 
-| Task ID | Wave | Deliverable | Files / targets | Status | Verify |
-|---|---|---|---|---|---|
-| `T-01` | 1 | … | `path/to/file.ts` | `[ ] Pending` | `bun test …` |
+| Always | Ask first | Never |
+|---|---|---|
+| Follow the `dirijen-execute` gate | Adding a dependency | Change `packages/protocol` wire types |
 
-## Execution waves
+**Not doing:** tag colours, bulk tagging.
 
-**DG-0N · Activity · Execution order and verification gate**
+## Tasks
 
-```mermaid
-flowchart TD
-    startNode(("Start")) --> T01["T-01<br/>Deliverable"] --> gate{"bun run verify<br/>green?"}
-    gate -->|"yes"| doneNode((("Done")))
-    gate -->|"no"| T01
-```
+| Task ID | Wave | Deliverable | Covers | Files / targets | Status | Verify |
+|---|---|---|---|---|---|---|
+| `T-01` | 1 | … | `DG-01` | `path/to/file.ts` | `[ ] Pending` | `bun test …` |
 
-## Acceptance criteria
+<!-- With 4+ tasks or parallel waves, add an activity diagram containing every T-NN. -->
+
+## Checks
+
+**Automated**
 
 - [ ] `bun run verify` exits 0
-- [ ] <binary, observable outcome per task>
 
-## Review questions
+**You check**
 
-1. `DEC-01`: accept option A (Recommended)?
+- [ ] Open a session, add the tag `review`, reload: the tag is still there.
 
 ## Execution & sync log
 
-<!-- Append per task: Task ID, command, trimmed output, deviations. -->
+<!-- Per task: Task ID, command, trimmed real output, deviations. -->
+
+## Changelog
+
+| Version | Time | Type | Change | Why | Affects |
+|---|---|---|---|---|---|
+| `v1` | 2026-12-25 14:30 | Added | Initial plan | — | all |
 ````
 
-## Section checklist for agents
+## Section checklist
 
 | Section | Required | Machine hook |
 |---|---|---|
-| Frontmatter | Always | `version`, `status`, `skills` |
-| Changelog | Always | newest-first rows; `version` matches frontmatter |
-| Overview, Glossary, Boundaries | Always | — |
-| Before / after | Always | `DG-01` with `subgraph Before` and `subgraph After` |
-| Design | Per matrix | `DG-NN` captions with Mermaid blocks |
-| Decisions | Always (may be "none") | `DEC-NN` table row **and** diagram |
-| Master progress tracker | Always | `T-NN` + status token |
-| Execution waves | Always | activity diagram containing every `T-NN` |
-| Acceptance criteria | Always | checkboxes, binary |
-| Review questions | While `status: in-review` | one per open `DEC-NN` |
-| Execution & sync log | From `status: executing` | per-task entries |
+| Frontmatter | Always | `type`, `size`, `version`, `status`, `skills` |
+| Review card | Always | every open `DEC-NN` listed |
+| What changes | Always | type-specific IDs (`DG-NN`, `UI-NN`, `B-NN`, `U-NN`) |
+| Decisions | When there is one | `DEC-NN` table row **and** diagram |
+| Boundaries | `medium` and `large` | includes **Not doing** |
+| Tasks | Always | `T-NN`, **Covers**, status token |
+| Checks | Always | **Automated** and **You check** checkboxes |
+| Execution & sync log | From `executing` | per-task entries |
+| Changelog | Always, last | newest first; `version` matches frontmatter |
+
+A glossary may follow the review card when the plan needs terms the reader may not know.

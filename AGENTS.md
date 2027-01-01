@@ -19,7 +19,7 @@ Write straightforward, swappable, maintainable code—never one-off, tightly cou
 - **Interface-First & Swappable Implementations (Ports & Adapters):** Depend on narrow, explicitly typed interfaces/ports (e.g., sliced API ports like `PaneApi`/`WorkspaceApi`, `KeyValueStorage`, `StateStore`, `FilePreviewAdapter`) rather than concrete implementations, globals (`window.localStorage`, `document`), or third-party SDK internals. Any library-specific UI engine, storage backend, viewer, or layout provider must sit behind an adapter boundary so it can be replaced cleanly while keeping the interface intact.
 - **Declarative Registries Over Closed Conditionals:** Model variants (layout templates, file previewers, tool extractors, route modules) as data-driven registries (`Spec` + `Registry`) with a single uniform interpreter instead of multi-file `switch` / `if-else` trees or hardcoded JSX branches over closed string unions.
 - **Plugin-First Extensibility (Open/Closed Surface):** Do not close off new features from the plugin system:
-  - **Client UI:** Wrap major screens, headers, toolbars, sidebar sections, empty states, and dialogs with `<Overridable>`, expose extension points via `<Slot>`, and route domain cards/previews through `<DisplayTarget>` (`DisplayAdapter`) and SDK registries so plugins can wrap, replace, or extend behavior without core edits.
+  - **Client UI:** Declare every screen region (panel, dialog, card, row, toolbar) with `defineSurface` (`bun run check:surfaces` enforces it), expose extension points via `<Slot>`, and route domain cards/previews through `<DisplayTarget>` (`DisplayAdapter`) and SDK registries so plugins can wrap, replace, or extend behavior without core edits.
   - **Server Routes & State:** Wire `ServerHookPipeline` (`hooks.run(...)`) into resource mutations/lifecycles, expose needed read-only queries on `PluginClientState` in `@dirijen/web-sdk`, and avoid closed request validation schemas when variants can be plugin-registered.
 - **Small Focused Units & Low Coupling:** Keep components, services, and hooks single-purpose with shallow nesting. Extract state orchestration, debouncing, persistence sync, and viewport/gesture handling into focused hooks instead of bloated multi-concern components with 20+ props.
 - **DRY & Abstraction Principle:** Avoid duplicating logic, drag/drop handlers, validation, or repeated expressions; extract one shared helper or hook.
@@ -52,9 +52,9 @@ Follow any package-level `AGENTS.md` and `README.md` instructions when working i
 
 ### Skills separation
 
-- **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-plugin`, `dirijen-recall`) synced verbatim into `packages/runtime/src/skills/assets/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
+- **Built-in app skills (`skills/`):** Canonical end-user skills (`dirijen-agent`, `dirijen-participant`, `dirijen-plugin`, `dirijen-recall`) synced verbatim into `packages/runtime/src/skills/assets/` via `bun run --cwd packages/cli skills:sync`. See [`skills/README.md`](skills/README.md).
 - **Maintainer dev skills (`.agents/skills/`):** Repository workflow skills only — never bundled into `@dirijen/cli`:
-  - `dirijen-plan` — Plan → Verify → Human Review → Execute → Sync Document (`.artifact/YYYY-MM-DD-HHMM-name.md`), diagram-first with Mermaid UML diagrams, diagrammed decisions, readability verification, and a mandatory plan changelog.
+  - `dirijen-plan` — plans for features, UI/UX improvements, and bug fixes (`.artifact/YYYY-MM-DD-HHMM-name.md`): a one-screen review card, Mermaid diagrams or text wireframes, diagrammed decisions, readability verification, human review before execution, and a mandatory plan changelog.
   - `dirijen-execute` — 5-layer quality gate (static/smell, `tsc`, unit, `fast-check`, `tla-ts`) and commit/changeset rules.
   - `dirijen-frontend` — design system, `@dirijen/web-sdk/ui` primitives, 100% gallery coverage, motion/theme parity, extensibility, and client boundaries.
 

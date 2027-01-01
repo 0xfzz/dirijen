@@ -17,19 +17,28 @@ Reference: [`packages/web/docs/04-ui-and-design-system.md`](../../../packages/we
 ## 1. Reuse `@dirijen/web-sdk/ui` atomic primitives
 
 Compose from existing layers — never hand-roll controls:
-- **Atoms** (`packages/web-sdk/src/ui/components/ui/`): `Button`, `Input`, `Textarea`, `Select`, `Card`, `Badge`, `Alert`, `Dialog`, `Sheet`, `Popover`, `Tabs`, `Tooltip`, `Kbd`, `Skeleton`, etc.
-- **Molecules** (`packages/web-sdk/src/ui/components/`): `Field`, `SearchInput`, `IconButton`, `CopyButton`, `StatusBadge`/`StatusDot`, `SegmentedControl`, `ChoiceChipGroup`, `OptionListItem`, `EmptyState`, `FactList`, `ListFrame`, `PaneHeading`.
-- **Organisms** (`packages/web-sdk/src/ui/components/composed/`): `AgentAvatar`, `AttachmentStrip`, `FolderBrowser`, `SchemaSettingsForm`, `ToastProvider`/`useToast`.
+- **Atoms** (`packages/web-sdk/src/ui/components/ui/`): `Button`, `Input`, `Textarea`, `Select`, `Card`, `Badge`, `Alert`, `Dialog`, `Sheet`, `Popover`, `Tabs`, `Tooltip`, `Kbd`, `Skeleton`, `Spinner`, etc.
+- **Molecules** (`packages/web-sdk/src/ui/components/`): `Field`, `SearchInput`, `IconButton`, `CopyButton`, `StatusBadge`/`StatusDot`, `SegmentedControl`, `ChoiceChipGroup`, `OptionListItem`, `EmptyState`, `FactList`, `ListFrame`, `PaneHeading`, `LoadingState`, `PanelHeaderBar`, `WorkbenchToolbar`, `WorkbenchMetaBar`, `WorkbenchAlert`.
+- **Organisms** (`packages/web-sdk/src/ui/components/composed/`): `AttachmentStrip`, `FolderBrowser`, `SchemaSettingsForm`, `ToastProvider`/`useToast`.
 - **Templates** (`packages/web/src/client/templates/`): `StandalonePageTemplate`, `ManagerPageTemplate`, `SettingsPaneTemplate`, `InspectorPanelTemplate`.
 
 **Disallowed outside `ui/` primitives:** raw `<button>`, `<input>`, `<select>`, `<option>`, `<textarea>`, `<label>`, `<dialog>`, `<details>`, `<summary>`, `<hr>`, raw `<div role="alert">`, raw UI `<svg>`, and non-Phosphor icon packs. Use **`@phosphor-icons/react`** exclusively.
 
+**Panel states:** use `Spinner` for busy indicators (never `SpinnerGap` + `animate-spin`), `LoadingState` for a captioned loading block, and `PanelHeaderBar` for a panel or previewer action strip. These own their spacing: pick a `size`/`justify`/`gap` variant rather than passing padding classes.
+
+**React 19:** take `ref` as a prop; no `forwardRef`. Join conditional classes with `cn`, not template strings.
+
 New primitives in `packages/web-sdk/src/ui/components/ui/*.tsx` must import `cn` from `@dirijen/web-sdk/ui` and expose `data-slot="..."`. Do not add `.oxlintrc.json` restyle/inline-style/arbitrary-value exceptions unless strictly required (canvas, virtualizer, dynamic geometry).
+
+## Parsers and data boundaries
+
+- Never call `marked`, `@speed-highlight/core`, `diff`, `papaparse`, or `pdfjs-dist` from a component: go through `packages/web/src/client/lib/engines/`. Import the PDF adapter only from the lazy previewer.
+- Never cast `JSON.parse` output. Use `parseJsonWith` with a `valibot` schema from `packages/web/src/client/lib/boundary-schemas.ts`.
 
 ## 2. Semantic design-token discipline
 
 - **Colors & surfaces:** Use semantic `@theme` tokens (`bg-card`, `bg-surface-subtle`, `bg-surface-panel`, `border-border`, `border-border-subtle`, `text-foreground`, `text-muted-foreground`, `text-destructive`). Never hardcode hex/`rgb()`/`hsl()`, `bg-white`/`bg-black` outside primitives, or retired border-opacity ladders.
-- **Typography:** Use semantic `type-*` roles (`type-hero`, `type-page-title`, `type-body`, `type-caption`, `type-label`, `type-control*`, `type-code*`, `type-identifier`, `type-kbd`, `type-dense-table`). Never use raw `text-xs/sm/base/lg/...`, `font-sans`/`font-mono`, `leading-*`, `tracking-*`, `uppercase`, `font-bold`, or sub-11px sizes.
+- **Typography:** Use semantic `type-*` roles (`type-hero`, `type-page-title`, `type-body`, `type-caption`, `type-label`, `type-control*`, `type-code*`, `type-identifier`, `type-kbd`, `type-dense-table`). Only `type-code*` is monospace, for code and shell text; paths, ids, names and shortcuts use sans roles. Never use raw `text-xs/sm/base/lg/...`, `font-sans`/`font-mono`, `leading-*`, `tracking-*`, `uppercase`, `font-bold`, or sub-11px sizes.
 - **Elevation & chrome:** Use `shadow-elev-1/2/3` only. Avoid retired `shadow-*` utilities, inset white highlights, `backdrop-blur` in shared chrome, left-accent borders on cards/callouts, and hand-rolled count pills.
 - **Plugin CSS isolation:** Build plugin styles via `buildPlugin()` against `@dirijen/web-sdk/styles/plugin-tokens.css` inside `@layer dirijen-plugins`, using plugin-prefixed classes allowed in that plugin's `.oxlintrc.json`.
 
@@ -45,7 +54,7 @@ Every new or changed primitive, shared composite, template, or workspace surface
 
 ## 5. Plugin-first extensibility & client boundaries
 
-- **Open/closed surfaces:** Wrap major screens, headers, toolbars, sidebar sections, empty states, and dialogs with `<Overridable id="...">`; expose `<Slot id="..." />` and `<ActionBar />` / `<ActionMenuItems />`; route domain cards/previews through `<DisplayTarget>` / `DisplayRenderer`.
+- **Open/closed surfaces:** Declare every screen region (panel, dialog, card, row, toolbar) with `defineSurface('area.name', Component)` and add the id to the catalog in `packages/web-sdk/src/contracts/surfaces.ts`. `bun run check:surfaces` fails on an exported component that is neither a surface nor listed with a reason in `scripts/surface-exemptions.json`. Approval prompts, the login screen and the plugin manager stay protected: no surface inside them. Also expose `<Slot id="..." />` and `<ActionBar />` / `<ActionMenuItems />`; route domain cards/previews through `<DisplayTarget>` / `DisplayRenderer`.
 - **Strict client boundary:** `packages/web/src/client/**` may only import from `@dirijen/web-sdk/*` — never `@dirijen/protocol`, `@dirijen/platform`, `@dirijen/runtime`, or concrete adapter/plugin packages (`check-client-boundary.ts`).
 - **Shared hooks/stores:** Reuse `useAsyncResource`, `useStreamLoader`, `useNow`, `createObservableStore`, `lib/storage-keys.ts`, and `describeError` instead of duplicating retry effects, timers, or raw `window.localStorage` calls.
 

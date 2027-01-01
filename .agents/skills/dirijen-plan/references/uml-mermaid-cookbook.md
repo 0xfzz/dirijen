@@ -2,6 +2,36 @@
 
 Copy-ready Mermaid for all 14 UML diagram types, plus Before/After, Decision, and ER diagrams. Every block passes official `mermaid.parse()` and renders cleanly in GitHub, VS Code, and `scripts/check-diagrams.ts`. Replace labels; keep the shape and semantic class conventions.
 
+## Selection matrix
+
+All 14 UML types ([GeeksforGeeks UML introduction](https://www.geeksforgeeks.org/system-design/unified-modeling-language-uml-introduction/), [OMG UML 2.5.1](https://www.omg.org/spec/UML/2.5.1/About-UML)), plus ER. A `large` plan draws every type whose trigger matches; smaller plans draw only what the reader needs, plus these:
+
+| Plan | Always draw |
+|---|---|
+| `feature`, `medium` or `large` | Before / after structure |
+| `bugfix`, `medium` or `large` | Cause chain |
+| `ui` | none; wireframes replace the structure diagram |
+| any plan with a decision | one decision diagram per `DEC-NN` |
+| any plan with 4+ tasks or parallel waves | activity diagram of the execution waves |
+
+| Family | Diagram | Mermaid type | Draw it when the plan… | When required |
+|---|---|---|---|---|
+| Behavioral | **Activity** | `flowchart TD` | has execution waves, a multi-step algorithm, or branching logic | 4+ tasks or parallel waves |
+| Behavioral | **Use case** | `flowchart LR` | adds or changes what a user, agent, or plugin can do | When user-visible capability changes |
+| Behavioral | **Sequence** | `sequenceDiagram` | adds or changes a request flow, hook pipeline, protocol message, or async turn | When ≥ 2 components exchange messages |
+| Behavioral | **State machine** | `stateDiagram-v2` | touches an FSM, lifecycle, lease, queue, or anything with a `formal/*.tla.ts` model | When state transitions change |
+| Behavioral | **Communication** | `flowchart LR` | needs to show *who links to whom* with numbered message order more than timing | Instead of sequence for wide, shallow fan-out |
+| Behavioral | **Timing** | `gantt` | depends on timeouts, debounce, polling intervals, TTLs, or ordering windows | When a duration or deadline is part of correctness |
+| Behavioral | **Interaction overview** | `flowchart TD` | strings several sequence diagrams together behind decisions | When ≥ 3 sequence diagrams exist |
+| Structural | **Class** | `classDiagram` | adds or changes interfaces, ports, adapters, `Spec` + `Registry` types | When a type contract changes |
+| Structural | **Object** | `classDiagram` | needs a concrete example instance (fixture, config, wire payload) | When an example clarifies a class diagram |
+| Structural | **Component** | `flowchart LR` | changes package boundaries, ports/adapters wiring, or plugin slots | When dependencies between modules change |
+| Structural | **Composite structure** | `flowchart LR` | changes the internal parts/ports of one component (e.g. a server's hook pipeline) | When internals of a single unit are rewired |
+| Structural | **Package** | `flowchart TD` | moves files between packages or changes `@dirijen/*` import direction | When layering or workspace dependencies change |
+| Structural | **Deployment** | `flowchart LR` | changes processes, runtimes, ports, files on disk, or CLI/server/browser topology | When runtime topology changes |
+| Structural | **Profile** | `classDiagram` | introduces new stereotypes/vocabulary (plugin manifest kinds, new `Spec` families) | Rare; only for new extension vocabulary |
+| Data (non-UML) | **ER** | `erDiagram` | changes a SQLite schema, migration, or persisted record shape | When persisted data shape changes |
+
 ## Shared conventions
 
 | Concept | Mermaid construct | Why (Moody / C4) |
@@ -56,7 +86,7 @@ flowchart LR
 
 Pair with one Decision log row: `| DEC-01 | Accepted | A | Queryable filter beats migration cost | v2 |`.
 
-## Before / after comparison (always required)
+## Before / after comparison (feature plans)
 
 Use two peer `subgraph` blocks inside one `flowchart LR` so reviewers compare old vs new in a single glance.
 
@@ -77,9 +107,9 @@ flowchart LR
 
 ## Behavioral diagrams (7 UML types)
 
-### 1. Activity — execution waves (always required)
+### 1. Activity — execution waves (4+ tasks or parallel waves)
 
-Every `T-NN` from the Master progress tracker appears as a node.
+Every `T-NN` from the Tasks table appears as a node.
 
 ```mermaid
 flowchart TD
