@@ -198,17 +198,22 @@ test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown tex
   await browser.pressKey('Escape');
   await browser.clickSelector('button[aria-label="Create conversation"]');
   await browser.waitFor(
-    () => browser.evaluate<boolean>(`document.querySelector('[role="dialog"]') === null`),
+    () =>
+      browser.evaluate<boolean>(
+        `document.querySelector('[role="dialog"]') === null && Boolean(document.querySelector('[data-ui="composer-input"]'))`,
+      ),
     {
-      label: 'New chat dialog closes',
+      label: 'New chat dialog closes and session composer mounts',
     },
   );
 
   await browser.clickSelector('button[aria-label="Show inspector"]');
-  await browser.waitFor(() =>
-    browser.evaluate<boolean>(
-      `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
-    ),
+  await browser.waitFor(
+    () =>
+      browser.evaluate<boolean>(
+        `Boolean(document.querySelector('[data-ui="inspector-tab"][data-panel-id="files"]'))`,
+      ),
+    { label: 'Inspector files tab mounts' },
   );
   await browser.clickSelector('[data-ui="inspector-tab"][data-panel-id="files"]');
 

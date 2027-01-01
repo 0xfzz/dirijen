@@ -188,10 +188,26 @@ function App() {
       setEvents(null);
       return;
     }
-    const hub = createEventHub(client);
+    let hub = createEventHub(client);
     runtime.transport.setEvents(hub);
     setEvents(hub);
+    // Close the SSE socket on navigation/bfcache entry so Chromium does not hold
+    // dead HTTP/1.1 connection slots across reloads (6-per-origin limit).
+    const onPageHide = (): void => {
+      runtime.transport.setEvents(null);
+      hub.close();
+    };
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (!event.persisted) return;
+      hub = createEventHub(client);
+      runtime.transport.setEvents(hub);
+      setEvents(hub);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       runtime.transport.setEvents(null);
       hub.close();
     };
