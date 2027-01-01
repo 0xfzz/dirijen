@@ -241,8 +241,11 @@
   --destructive-soft: #f7e7e4;
   --destructive-border: color-mix(in oklab, var(--destructive) 10%, transparent);
   --brand: #2563eb;
-  /* Baton accent on the inverted Dirijen brand tile (bright cyan on dark tile). */
-  --dirijen-baton: #38bdf8;
+  /* Dirijen logo, as in assets/dirijen-icon.svg. */
+  --mark-tile: #f4f4f6;
+  --mark-edge: #d4d4d8;
+  --mark-figure: #18181b;
+  --dirijen-baton: #0284c7;
   /* Active-pane accent. One vivid hue is reserved for "this is the pane you are
    * talking to"; everything else stays on the neutral ladder so focus always
    * wins the eye. */
@@ -384,8 +387,10 @@
   --destructive-soft: #3c292a;
   --destructive-border: color-mix(in oklab, var(--destructive) 10%, transparent);
   --brand: #60a5fa;
-  /* Baton accent on the inverted Dirijen brand tile (deep sky on light tile). */
-  --dirijen-baton: #0284c7;
+  --mark-tile: #17171a;
+  --mark-edge: #2e2e36;
+  --mark-figure: #fafafa;
+  --dirijen-baton: #38bdf8;
   --brand-foreground: #191919;
   --brand-soft: color-mix(in srgb, var(--brand) 14.12%, var(--card));
   --globe-dot-base: color-mix(in oklab, var(--brand) 30%, transparent);
@@ -645,11 +650,10 @@ html[data-animations="off"] textarea:-webkit-autofill:focus {
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-soft: var(--brand-soft);
-  /* Fixed Dirijen mark colours: the logo keeps these in both themes. */
-  --color-mark-tile: #18181b;
-  --color-mark-edge: rgb(255 255 255 / 0.18);
-  --color-mark-baton: #2563eb;
-  --color-mark-tip: #ffffff;
+  --color-mark-tile: var(--mark-tile);
+  --color-mark-edge: var(--mark-edge);
+  --color-mark-figure: var(--mark-figure);
+  --color-mark-baton: var(--dirijen-baton);
   --color-diagram-bg: var(--diagram-bg);
   --color-diagram-fg: var(--diagram-fg);
   --color-image-overlay-bg: var(--image-overlay-bg);

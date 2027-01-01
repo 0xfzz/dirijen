@@ -13,11 +13,6 @@
 @theme {
   --breakpoint-compact: 1024px;
   --breakpoint-wide: 900px;
-  /* Fixed Dirijen mark colours: the logo keeps these in both themes. */
-  --color-mark-tile: #18181b;
-  --color-mark-edge: rgb(255 255 255 / 0.18);
-  --color-mark-baton: #2563eb;
-  --color-mark-tip: #ffffff;
 }
 
 @custom-variant touch-or-compact {
@@ -99,6 +94,10 @@
   --color-info-foreground: var(--info-foreground);
   --color-info-soft: var(--info-soft);
   --color-info-border: var(--info-border);
+  --color-mark-tile: var(--mark-tile);
+  --color-mark-edge: var(--mark-edge);
+  --color-mark-figure: var(--mark-figure);
+  --color-mark-baton: var(--dirijen-baton);
   --color-positive: var(--positive);
   --color-positive-foreground: var(--positive-foreground);
   --color-positive-soft: var(--positive-soft);
