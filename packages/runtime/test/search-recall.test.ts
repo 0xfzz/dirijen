@@ -220,7 +220,7 @@ test('search — ranked hits, snippets, filters, deletion, reopen with backfill'
   // Wipe the index rows directly, so the next open must rebuild them from the
   // retained log (the backfill path for a database that predates the index).
   const raw = openSqlDatabase(join(dir, 'dirijen.db'));
-  raw.exec('DELETE FROM core_session_search; DELETE FROM core_search_chunks;');
+  raw.exec('DELETE FROM core_search_words; DELETE FROM core_search_refs;');
   raw.close();
 
   const reopened = createStore(ctx, { dir });

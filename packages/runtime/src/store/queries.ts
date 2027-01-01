@@ -10,9 +10,8 @@ export const STORE_SQL = {
   countAttention: 'SELECT COUNT(*) AS n FROM core_attention',
   countEvents: 'SELECT COUNT(*) AS n FROM core_events',
   selectEventDataRows: 'SELECT data_json FROM core_events ORDER BY seq ASC',
-  countSearchChunks: 'SELECT COUNT(*) AS n FROM core_search_chunks',
-  sourceCounts: 'SELECT source, COUNT(*) AS n FROM core_search_chunks GROUP BY source',
-  searchIndexVersion: "SELECT value FROM core_meta WHERE key = 'search_index_version'",
+  countSearchChunks: 'SELECT COUNT(*) AS n FROM core_search_refs',
+  searchIndexVersion: "SELECT value FROM core_meta WHERE key = 'search_words_version'",
   dropLegacyHandoff: 'DROP INDEX IF EXISTS idx_core_handoffs_source; DROP TABLE IF EXISTS core_handoffs;',
   upsertSession: 'INSERT OR REPLACE INTO core_sessions (id, data_json, updated_at) VALUES (?, ?, ?)',
   deleteSession: 'DELETE FROM core_sessions WHERE id = ?',
@@ -30,18 +29,39 @@ export const STORE_SQL = {
     'DELETE FROM core_events WHERE session_id IS ? AND seq <= (SELECT seq FROM core_events WHERE session_id IS ? ORDER BY seq DESC LIMIT 1 OFFSET ?)',
   trimDeletedSessionEvents:
     "DELETE FROM core_events WHERE seq IN (SELECT seq FROM core_events WHERE session_id IN (SELECT session_id FROM core_events WHERE event_type = 'session.deleted') ORDER BY seq DESC LIMIT -1 OFFSET ?)",
-  searchInsert:
-    'INSERT INTO core_session_search (session_id, seq, role, title, cwd, body) VALUES (?, ?, ?, ?, ?, ?)',
-  searchDeleteChunk: 'DELETE FROM core_session_search WHERE session_id = ? AND seq = ?',
-  searchDeleteSession: 'DELETE FROM core_session_search WHERE session_id = ?',
-  chunkUpsert:
-    'INSERT OR REPLACE INTO core_search_chunks (session_id, seq, role, content, block_type, source) VALUES (?, ?, ?, ?, ?, ?)',
-  chunkDeleteSession: 'DELETE FROM core_search_chunks WHERE session_id = ?',
-  chunkList: 'SELECT session_id, seq, role, content FROM core_search_chunks ORDER BY session_id, seq',
+  sharedPut: 'INSERT OR IGNORE INTO core_shared_values (hash, data) VALUES (?, ?)',
+  sharedGet: 'SELECT data FROM core_shared_values WHERE hash = ?',
+  sharedHashes: 'SELECT hash FROM core_shared_values',
+  sharedDelete: 'DELETE FROM core_shared_values WHERE hash = ?',
+  sharedReferrers:
+    'SELECT data_json FROM core_sessions WHERE instr(data_json, \'"$shared"\') > 0 UNION ALL SELECT data_json FROM core_events WHERE instr(data_json, \'"$shared"\') > 0',
+  refId: 'SELECT id FROM core_search_refs WHERE session_id = ? AND seq = ?',
+  refInsert: 'INSERT INTO core_search_refs (session_id, seq, role) VALUES (?, ?, ?)',
+  refUpdate: 'UPDATE core_search_refs SET role = ? WHERE id = ?',
+  refHasMessages: 'SELECT 1 FROM core_search_refs WHERE session_id = ? AND seq > 0 LIMIT 1',
+  refSessionIds: 'SELECT DISTINCT session_id FROM core_search_refs',
+  refDeleteSession: 'DELETE FROM core_search_refs WHERE session_id = ?',
+  wordsInsert: 'INSERT INTO core_search_words (rowid, title, cwd, body) VALUES (?, ?, ?, ?)',
+  wordsDelete: 'DELETE FROM core_search_words WHERE rowid = ?',
+  wordsDeleteSession:
+    'DELETE FROM core_search_words WHERE rowid IN (SELECT id FROM core_search_refs WHERE session_id = ?)',
+  keptUpsert:
+    'INSERT OR REPLACE INTO core_kept_messages (session_id, seq, role, block_type, content) VALUES (?, ?, ?, ?, ?)',
+  keptText: 'SELECT content FROM core_kept_messages WHERE session_id = ? AND seq = ?',
+  keptSession:
+    'SELECT session_id, seq, role, block_type, content FROM core_kept_messages WHERE session_id = ? ORDER BY seq',
+  keptSessionIds: 'SELECT DISTINCT session_id FROM core_kept_messages',
+  keptDeleteSession: 'DELETE FROM core_kept_messages WHERE session_id = ?',
   search:
-    'SELECT session_id, seq, role, body, bm25(core_session_search) AS rank FROM core_session_search WHERE core_session_search MATCH ? ORDER BY rank ASC LIMIT ?',
+    'SELECT r.session_id AS session_id, r.seq AS seq, r.role AS role, bm25(core_search_words) AS rank FROM core_search_words JOIN core_search_refs r ON r.id = core_search_words.rowid WHERE core_search_words MATCH ? ORDER BY rank ASC LIMIT ?',
+  // Tables of databases written before the words-only index. Nothing writes to
+  // them; transcript cleanup empties and drops them.
+  legacyText: 'SELECT content FROM core_search_chunks WHERE session_id = ? AND seq = ?',
+  legacySession:
+    'SELECT session_id, seq, role, block_type, content FROM core_search_chunks WHERE session_id = ? ORDER BY seq',
+  legacySessionIds: 'SELECT DISTINCT session_id FROM core_search_chunks',
+  legacyDeleteSession: 'DELETE FROM core_search_chunks WHERE session_id = ?',
+  legacyWordsDeleteSession: 'DELETE FROM core_session_search WHERE session_id = ?',
   metaGet: 'SELECT value FROM core_meta WHERE key = ?',
   metaSet: 'INSERT OR REPLACE INTO core_meta (key, value) VALUES (?, ?)',
-  clearSearch: 'DELETE FROM core_session_search',
-  clearChunks: 'DELETE FROM core_search_chunks',
 } as const;

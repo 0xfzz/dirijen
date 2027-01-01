@@ -23,7 +23,9 @@ import type {
   ViewPointer,
 } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
-import { Cause, Duration, Effect } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import { awaitWithSignal, recallAbortError, throwIfAborted } from './recall/abort.ts';
 import { DEFAULT_REDACTOR, type Redactor } from './redact.ts';
 import {
@@ -38,6 +40,8 @@ export interface RecallRuntimeDeps {
   listSessions(): Session[];
   getSession(id: string): Session | undefined;
   searchStore(query: SessionSearchQuery): SessionSearchHit[];
+  /** Whether the search index holds this session's messages, not only its title. */
+  hasIndexedText?(sessionId: string): boolean;
   projectedMessages(id: string): Message[];
   headSeq(id: string): number;
   loadNative(session: Session, signal?: AbortSignal): Promise<Message[] | undefined>;
@@ -103,7 +107,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
 
   const loadTranscript = async (
     session: Session,
-    opts: { source?: RecallSource; signal?: AbortSignal } = {},
+    opts: { source?: RecallSource; signal?: AbortSignal; transient?: boolean } = {},
   ): Promise<{ messages: Message[]; source: RecallSource; headSeq: number }> => {
     throwIfAborted(opts.signal);
     const headSeq = deps.headSeq(session.id);
@@ -123,7 +127,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       throwIfAborted(opts.signal);
       if (loaded !== undefined && loaded.length > 0) {
         native = loaded;
-        rememberNativeTranscript(nativeCache, session.id, stamp, loaded);
+        if (opts.transient !== true) rememberNativeTranscript(nativeCache, session.id, stamp, loaded);
       }
     }
     if (
@@ -137,7 +141,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
 
   const compileFor = async (
     session: Session,
-    opts: { source?: RecallSource; redact?: boolean; signal?: AbortSignal } = {},
+    opts: { source?: RecallSource; redact?: boolean; signal?: AbortSignal; transient?: boolean } = {},
   ): Promise<CompiledTranscript> => {
     const loaded = await loadTranscript(session, opts);
     throwIfAborted(opts.signal);
@@ -147,6 +151,7 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
       projectionHeadSeq: loaded.headSeq,
       source: loaded.source,
       redact: opts.redact ?? true,
+      ...(opts.transient === true ? { transient: true } : {}),
       ...(deps.redactor !== undefined ? { redactor: deps.redactor } : {}),
     });
   };

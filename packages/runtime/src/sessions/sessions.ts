@@ -159,6 +159,7 @@ export function createSessions(opts: SessionsOptions): Sessions {
       listSessions: () => store.allSessions(),
       getSession: (id) => store.getSession(id),
       searchStore: (query) => store.search(query),
+      hasIndexedText: (id) => store.hasIndexedText?.(id) ?? false,
       projectedMessages: (id) => projectedMessages(id, {}),
       headSeq: (id) => bus.lastSeqFor(id),
       loadNative: loadNativeMessages,

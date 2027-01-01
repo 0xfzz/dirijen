@@ -17,7 +17,11 @@ import {
 import { stringifyValue } from './text.ts';
 
 /** Bumped when index extraction/columns change; a mismatch triggers one rebuild. */
-export const SEARCH_INDEX_VERSION = 2;
+export const SEARCH_INDEX_VERSION = 3;
+
+/** Quick search finds prompts, replies and titles; regex search reads transcripts. */
+export const isQuickSearchBlock = (blockType: string | null | undefined): boolean =>
+  blockType === 'text' || blockType === 'session';
 
 interface ExtractedText {
   text: string;

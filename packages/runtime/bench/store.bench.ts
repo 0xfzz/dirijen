@@ -1,6 +1,7 @@
 /**
- * Store write throughput: event `append`, synchronous `putSession`, and the
- * coalesced `touchSession` path (many touches, one transaction).
+ * Store write throughput: event `append`, synchronous `putSession`, the
+ * coalesced `touchSession` path (many touches, one transaction), and indexing
+ * one searchable event into a large index (fails above its limit).
  * Synthetic ids only; writes go to a temporary state dir, removed at the end.
  * Run with `bun run bench` in packages/runtime.
  */
@@ -8,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { createCtx } from '@dirijen/platform';
+import { createCtx, openSqlDatabase } from '@dirijen/platform';
 import type { Session, StreamItem } from '@dirijen/protocol';
 import { createStore } from '../src/store.ts';
 
@@ -100,4 +101,62 @@ try {
 } finally {
   await store.close();
   await rm(dir, { recursive: true, force: true });
+}
+
+/** One indexed event must cost the same however large the index has grown. */
+const INDEXED_ROWS = 70_000;
+const INDEX_P50_LIMIT_MS = 0.3;
+
+const largeDir = await mkdtemp(join(tmpdir(), 'dirijen-index-bench-'));
+const seeded = createStore(ctx, { dir: largeDir });
+await seeded.load();
+seeded.putSession(benchSession('ses_bench_store'));
+await seeded.close();
+const raw = openSqlDatabase(join(largeDir, 'dirijen.db'));
+raw.exec(`
+  BEGIN;
+  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${INDEXED_ROWS})
+  INSERT INTO core_search_refs (id, session_id, seq, role)
+    SELECT i + 1000, 'ses_bench_store', i + 1000, 'assistant' FROM n;
+  INSERT INTO core_search_words (rowid, title, cwd, body)
+    SELECT id, '', '/workspace/bench', 'synthetic reply number ' || seq || ' about caching and retries'
+    FROM core_search_refs WHERE id > 1000;
+  COMMIT;
+`);
+raw.close();
+
+const large = createStore(ctx, { dir: largeDir });
+await large.load();
+try {
+  const indexSamples: number[] = [];
+  for (let i = 0; i < 500; i += 1) {
+    const seq = 1_000_000 + i;
+    const event: StreamItem = {
+      stream: 'runtime',
+      seq,
+      at: seq,
+      sessionId: 'ses_bench_store',
+      event: {
+        type: 'prompt.submitted',
+        sessionId: 'ses_bench_store',
+        turnId: `turn_${i}`,
+        text: `synthetic prompt ${i} about caching`,
+      },
+    };
+    const start = performance.now();
+    large.append(event);
+    indexSamples.push(performance.now() - start);
+  }
+  report(`append and index at ${INDEXED_ROWS} rows (p50 limit ${INDEX_P50_LIMIT_MS}ms)`, indexSamples);
+  const p50 = percentileMs(
+    [...indexSamples].sort((a, b) => a - b),
+    50,
+  );
+  if (p50 > INDEX_P50_LIMIT_MS) {
+    console.error(`indexing one event is over its limit: ${p50.toFixed(3)}ms`);
+    process.exitCode = 1;
+  }
+} finally {
+  await large.close();
+  await rm(largeDir, { recursive: true, force: true });
 }

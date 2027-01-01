@@ -137,17 +137,19 @@ const makeDeps = (warnings: { count: number }): Record<string, unknown> => {
           },
         }
       : null;
-  const chunkListStmt = metadataOnly
+  const texts = metadataOnly
     ? null
     : {
-        all: () => chunkRows,
+        textAt: (sessionId: string, seq: number) =>
+          chunkRows.find((row) => row.session_id === sessionId && row.seq === seq)?.content ?? '',
+        rowsOf: (sessionId: string) => chunkRows.filter((row) => row.session_id === sessionId),
       };
-  const db = searchStmt !== null || chunkListStmt !== null ? {} : null;
+  const db = searchStmt !== null || texts !== null ? {} : null;
   return {
     sessions,
     db,
     searchStmt,
-    chunkListStmt,
+    texts,
     logWarning: () => {
       warnings.count += 1;
     },
@@ -180,7 +182,8 @@ export const searchResultsRespectContract = () => {
           ? ['s1']
           : filterKind === 'cwd'
             ? ['s1']
-            : ['s2', 's1'];
+            : // s1 also matches on its title line, so it scores above the newer s2.
+              ['s1', 's2'];
     const expected = expectedAll.slice(0, expectedLimit());
     return ids.length === expected.length && ids.every((id, index) => id === expected[index]);
   }
@@ -235,21 +238,8 @@ export const recallStatsReportsConfiguration = () => {
   if (statsKind === 'rows') {
     db = {
       prepare: (sql: string) => {
-        if (
-          sql.includes('COUNT(*) AS n FROM core_search_chunks\n') ||
-          sql.includes('FROM core_search_chunks')
-        ) {
-          if (sql.includes('GROUP BY source')) {
-            return {
-              all: () => [
-                { source: 'dirijen-log', n: 7 },
-                { source: 'native:a1', n: 2 },
-              ],
-            };
-          }
-          return { get: () => ({ n: 9 }) };
-        }
-        if (sql.includes('search_index_version')) return { get: () => ({ value: '2' }) };
+        if (sql.includes('FROM core_search_refs')) return { get: () => ({ n: 9 }) };
+        if (sql.includes('search_words_version')) return { get: () => ({ value: '3' }) };
         return { all: () => [], get: () => undefined };
       },
     };
@@ -271,9 +261,8 @@ export const recallStatsReportsConfiguration = () => {
     return (
       stats.sessions === 2 &&
       stats.chunks === 9 &&
-      stats.indexVersion === 2 &&
-      stats.sources?.['dirijen-log'] === 7 &&
-      stats.sources?.['native:a1'] === 2
+      stats.indexVersion === 3 &&
+      stats.sources?.['dirijen-log'] === 9
     );
   }
   return stats.sessions === 2 && stats.chunks === 0 && stats.sources === undefined;

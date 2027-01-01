@@ -54,6 +54,27 @@ and `attention.answer` (returns `'not_supported'`) are no-ops; state-creating op
 `adapters.login` and `installIntegration` report they were not performed; `close()` only releases
 the observer's connection.
 
+## Search and storage
+
+Message text belongs to the harness. SQLite keeps only what Dirijen adds:
+
+| Table | Holds |
+|---|---|
+| `core_search_refs` + `core_search_words` | a contentless FTS5 index of prompts, replies and titles: words, no text |
+| `core_kept_messages` | text whose harness cannot give it back, zstd-compressed when long |
+| `core_shared_values` | large harness lists (commands, models) once, by hash |
+
+Quick search finds prompts, replies and titles, by whole word or prefix. Excerpts
+come from the transcript. Regex search reads transcripts, so it also covers
+thinking and tool text.
+
+A database written before this layout holds a copy of every message. With
+`transcriptCleanup: true` (the web server sets it) the runtime writes
+`dirijen.db.backup`, then removes those copies one session at a time, keeping any
+text the harness transcript lacks. A session whose transcript cannot be read is
+left as it is and retried at the next start. Older versions of Dirijen do not
+read the new index: restore the backup before going back.
+
 ## Engine at a glance
 
 | Area | Source | Responsibility |
@@ -64,7 +85,7 @@ the observer's connection.
 | Event bus | `bus.ts`, `ring-buffer.ts` | Ordered event stream, bounded in-memory tails (one per session plus one across sessions), lag notices, optional `oldestRetained` boundary. Replays after an evicted prefix are incomplete by definition, not silently lossless. |
 | Attention & policy | `attention.ts`, `policy.ts` | Idempotent/generation-guarded attention routing and most-restrictive-wins policy rules with the chaining guard. |
 | Transcript & views | `transcript.ts`, `views/*` | Pure event-log projection (`project`) and compiled recall views (full/brief/adaptive/transposed with pointers). |
-| Persistence | `store.ts`, `store-*`, `store/*` | SQLite tables (`core_sessions`, `core_attention`, `core_events`), shared `openStateDatabase` bootstrap, migrations, locking, coalesced writes, per-session retention with delta compaction, FTS5 search + regex/chunk fallback. |
+| Persistence | `store.ts`, `store-*`, `store/*` | SQLite tables (`core_sessions`, `core_attention`, `core_events`), shared `openStateDatabase` bootstrap, migrations, locking, coalesced writes, per-session retention with delta compaction, words-only FTS5 search (see [Search and storage](#search-and-storage)). |
 | Recall | `recall.ts`, `recall/*`, `recall-runtime*.ts` | Explicit session references, VCC views/workflow guidance (authoritative lossless full view, lossy summaries, fresh verification, exact citations), bounded context, `RecallPolicy` ranking/budget/search limits with deterministic `now`, host-configurable `RecallInstructions`, pointers, redaction. |
 | Skills & session MCP | `skills/*`, `sessions/session/{mcp-surface,skill-preload}.ts` | Canonical bundled built-in + dynamic `dirijen-recipe-*` skill assets, deterministic frontmatter-preserving rendering/selection, strict `skill://dirijen/` resource URIs, one-time `<dirijen_skills>` index (one line per skill) + trigger-based prompt/queued/steer injection reset on compaction, removal of that injected context from replayed native history, memory-only capability-gated host MCP merge with sanitized `mcpStatus`. |
 | Media & redaction | `media.ts`, `redact.ts` | Tool-event media ingestion into content-addressed `ToolMediaRef`s under `<stateDir>/media`; inline-binary defense-in-depth redaction; ordered rule-registry secret redaction with injectable custom rules. |

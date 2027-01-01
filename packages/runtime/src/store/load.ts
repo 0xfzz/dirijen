@@ -4,6 +4,7 @@
  */
 import {
   closeOwnedResources,
+  ensureColumn,
   openStateDatabase,
   type SqlDatabase,
   type SqlDriver,
@@ -16,7 +17,13 @@ import { SEARCH_INDEX_VERSION } from '../store-search.ts';
 import { type StateLock, secureDbPermissions } from './lock.ts';
 import { STORE_SQL } from './queries.ts';
 import { decodeAttentionRows, decodeSessionRows } from './rows.ts';
-import { emptyStoreStatements, prepareStoreStatements, type StoreDatabase } from './statements.ts';
+import type { SharedValues } from './shared-values.ts';
+import {
+  emptyStoreStatements,
+  prepareStoreStatements,
+  type StoreDatabase,
+  tableNames,
+} from './statements.ts';
 
 export interface StoreLoadState {
   readonly ctx: AdapterCtx;
@@ -28,6 +35,7 @@ export interface StoreLoadState {
   readonly sqlDriver?: SqlDriver | undefined;
   readonly stateLock: StateLock;
   readonly database: StoreDatabase;
+  readonly shared: SharedValues;
   readonly sessions: Map<string, Session>;
   readonly requests: Map<string, PendingAttention>;
   readonly rebuildIndex: () => RecallStats;
@@ -76,15 +84,8 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
       });
       database.handle = handle;
       database.db = handle.db;
-      existingTables = new Set(
-        (handle.db.prepare(STORE_SQL.selectTableNames).all() as Array<{ name: string }>).map(
-          (row) => row.name,
-        ),
-      );
-      database.statements = prepareStoreStatements(handle.db, {
-        readOnly: true,
-        existingTables,
-      });
+      existingTables = tableNames(handle.db);
+      database.statements = prepareStoreStatements(handle.db, { readOnly: true });
     } else {
       await ctx.fs.mkdir(state.dir);
       if (!state.unlocked) {
@@ -95,18 +96,8 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
         path: dbPath,
         ...driverOpt,
         schemaSql: CORE_SCHEMA_SQL,
-        steps: [
-          // Additive columns for databases created before Recall 2.0.
-          { kind: 'column', table: 'core_search_chunks', column: 'block_type', definition: 'TEXT' },
-          {
-            kind: 'column',
-            table: 'core_search_chunks',
-            column: 'source',
-            definition: "TEXT NOT NULL DEFAULT 'dirijen-log'",
-          },
-          // Drop the removed capsule table from pre-existing databases.
-          { kind: 'sql', sql: STORE_SQL.dropLegacyHandoff },
-        ],
+        // Drop the removed capsule table from pre-existing databases.
+        steps: [{ kind: 'sql', sql: STORE_SQL.dropLegacyHandoff }],
         createDirectory: false,
         fs: stateDbFs,
         checkpointOnClose: false,
@@ -114,6 +105,10 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
       database.handle = handle;
       database.db = handle.db;
       await secureDbPermissions(ctx, dbPath);
+      // Databases created before Recall 2.0 lack a column the cleanup reads.
+      if (tableNames(handle.db).has('core_search_chunks')) {
+        ensureColumn(handle.db, 'core_search_chunks', 'block_type', 'TEXT');
+      }
       const statements = prepareStoreStatements(handle.db, { readOnly: false });
       database.statements = statements;
       if (
@@ -134,13 +129,16 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
         insertEventStmt: statements.insertEvent,
       });
       state.trimEvents();
+      state.shared.collectGarbage();
     }
 
     const db = database.db;
     if (!db) return;
 
     if (!state.readOnly || existingTables.has('core_sessions')) {
-      const sessionRows = db.prepare(STORE_SQL.selectSessionRows).all() as Array<{ data_json: string }>;
+      const sessionRows = (db.prepare(STORE_SQL.selectSessionRows).all() as Array<{ data_json: string }>).map(
+        (row) => ({ data_json: state.shared.expand(row.data_json) }),
+      );
       for (const [id, session] of decodeSessionRows(sessionRows, (msg) => ctx.log.warn({ msg }))) {
         state.sessions.set(id, session);
       }
@@ -157,7 +155,7 @@ export async function loadStoreState(state: StoreLoadState): Promise<void> {
     // changes, or when a database predates the index entirely (no chunks).
     if (!state.readOnly && state.sessions.size > 0) {
       try {
-        const versionRow = database.statements.metaGet?.get('search_index_version') as
+        const versionRow = database.statements.metaGet?.get('search_words_version') as
           | { value: string }
           | undefined;
         const version = versionRow ? Number(versionRow.value) : 0;

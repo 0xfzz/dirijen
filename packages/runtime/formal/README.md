@@ -37,7 +37,8 @@ Added during the 100%-module-coverage audit; every uncovered runtime source modu
 
 - `session-config.tla.ts` (**DIRECT**) — `normalise`, `byRecency`, `assertConfigValue`; 60 states, pass.
 - `session-filter.tla.ts` (**DIRECT**) — `matches` filter dimensions and multi-state union; 192 states, pass.
-- `store-schema.tla.ts` (**DIRECT**) — `CORE_SCHEMA_SQL` idempotency/identity/PRAGMA contract; 4 states, pass.
+- `store-schema.tla.ts` (**DIRECT**) — `CORE_SCHEMA_SQL` idempotency, log/index keys, contentless index and PRAGMA contract; 4 states, pass.
+- `transcript-cleanup.tla.ts` (**MIXED**) — DIRECT `store/transcript-compare.ts`, MODELED step order of `store/transcript-cleanup.ts` with crashes: no old row is lost, nothing is removed before the backup, an unreadable harness leaves rows in place, held rows are not kept twice; one session, two rows.
 - `store-attention.tla.ts` (**DIRECT**) — `putAttentionInMemory` map/upsert contract; 12 states, pass.
 - `store-rows.tla.ts` (**DIRECT**) — `decodeSessionRows`/`decodeAttentionRows`/stream row decoders, malformed typed warnings/defaults (legacy rows keep an unlearned `availableEfforts` absent rather than defaulting to `[]`); 10 states, pass.
 - `store-validators.tla.ts` (**DIRECT**) — persisted record guards/decoders, optional tool-activity fields, optional unlearned `availableEfforts`, typed `INVALID_RECORD` parse failures, and defaults; 12 states, pass.

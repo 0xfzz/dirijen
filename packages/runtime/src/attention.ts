@@ -21,7 +21,11 @@ import type {
   AttentionRequest,
   PendingAttention,
 } from '@dirijen/protocol';
-import { Clock, Context, Deferred, Duration, Effect } from 'effect';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import { planAttentionWait } from './attention/deadline.ts';
 import { buildAttentionRequest, type RaiseInput } from './attention/request.ts';
 import type { Bus } from './bus.ts';

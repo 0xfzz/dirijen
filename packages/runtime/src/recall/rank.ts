@@ -22,7 +22,7 @@ export interface RecallSearchDeps {
   readonly deps: RecallRuntimeDeps;
   readonly compileFor: (
     session: Session,
-    opts?: { source?: RecallSource; redact?: boolean },
+    opts?: { source?: RecallSource; redact?: boolean; transient?: boolean },
   ) => Promise<CompiledTranscript>;
   /** Resolved policy defaults; direct callers inherit {@link DEFAULT_RECALL_POLICY}. */
   readonly policy?: Partial<RecallPolicy>;
@@ -36,25 +36,75 @@ export interface RecallSearchRuntime {
   readonly withNow: (query: SessionSearchQuery) => SessionSearchQuery;
 }
 
+/** What a snippet says when neither Dirijen nor the harness still has the text. */
+const noTranscript = (hit: SessionSearchHit): string =>
+  `${hit.title ?? hit.cwd}: transcript no longer available`;
+
+const redactSnippets = (
+  runtime: RecallSearchRuntime,
+  hit: SessionSearchHit,
+  snippets: readonly SessionSnippet[],
+): SessionSnippet[] =>
+  snippets.map((snippet) => ({
+    ...snippet,
+    excerpt: runtime.redactor.redact(snippet.excerpt || noTranscript(hit)).text,
+  }));
+
+/**
+ * Excerpt the snippets the index returned without text. Event `seq` does not
+ * survive into a harness transcript, so fall back to the role, then to any match.
+ */
+function excerptFromTranscript(
+  compiled: CompiledTranscript,
+  snippets: readonly SessionSnippet[],
+  terms: readonly string[],
+): SessionSnippet[] {
+  const lines = compiled.nodes.flatMap((node) =>
+    node.searchable ? node.content.map((text) => ({ node, text })) : [],
+  );
+  const matching = lines.filter(({ text }) => {
+    const lower = text.toLowerCase();
+    return terms.some((term) => lower.includes(term.toLowerCase()));
+  });
+  // Stemmed matches ("running" finds "run") contain no term verbatim.
+  const pool = matching.length > 0 ? matching : lines.filter(({ text }) => text.trim() !== '');
+  const used = new Set<number>();
+  return snippets.map((snippet) => {
+    if (snippet.excerpt !== '') return snippet;
+    const free = (test: (entry: (typeof pool)[number]) => boolean): number =>
+      pool.findIndex((entry, index) => !used.has(index) && test(entry));
+    let found = free((entry) => entry.node.seq === snippet.seq);
+    if (found < 0) found = free((entry) => entry.node.role === snippet.role);
+    if (found < 0) found = free(() => true);
+    const line = pool[found];
+    if (line === undefined) return snippet;
+    used.add(found);
+    return { ...snippet, excerpt: excerptAround(line.text, [...terms]) };
+  });
+}
+
 async function enrichKeywordHit(
   runtime: RecallSearchRuntime,
   hit: SessionSearchHit,
+  terms: readonly string[],
 ): Promise<SessionSearchHit> {
-  const redactedSnippets = hit.snippets.map((snippet) => ({
-    ...snippet,
-    excerpt: runtime.redactor.redact(snippet.excerpt).text,
-  }));
   const session = runtime.deps.getSession(hit.sessionId);
-  if (session === undefined) return { ...hit, snippets: redactedSnippets };
+  if (session === undefined) return { ...hit, snippets: redactSnippets(runtime, hit, hit.snippets) };
   try {
-    const compiled = await runtime.compileFor(session);
-    const snippets: SessionSnippet[] = redactedSnippets.map((snippet) => {
-      const located = pointerForSnippet(compiled, snippet.seq, snippet.excerpt);
-      return { ...snippet, ...located };
-    });
+    let compiled = await runtime.compileFor(session);
+    let filled = excerptFromTranscript(compiled, hit.snippets, terms);
+    // The event log may have dropped the turn the harness still has.
+    if (filled.some((snippet) => snippet.excerpt === '') && session.nativeId !== null) {
+      compiled = await runtime.compileFor(session, { source: `native:${session.adapterId}` });
+      filled = excerptFromTranscript(compiled, filled, terms);
+    }
+    const snippets: SessionSnippet[] = redactSnippets(runtime, hit, filled).map((snippet) => ({
+      ...snippet,
+      ...pointerForSnippet(compiled, snippet.seq, snippet.excerpt),
+    }));
     return { ...hit, snippets };
   } catch {
-    return { ...hit, snippets: redactedSnippets };
+    return { ...hit, snippets: redactSnippets(runtime, hit, hit.snippets) };
   }
 }
 
@@ -73,17 +123,15 @@ async function keywordSearch(
   const minScore = query.minScore;
   const filtered = minScore === undefined ? hits : hits.filter((hit) => hit.score >= minScore);
   const enriched: SessionSearchHit[] = [];
+  const terms = queryTerms(query.q);
   for (const hit of filtered.slice(0, runtime.policy.keywordFetchLimit)) {
-    const item = await enrichKeywordHit(runtime, hit);
+    const item = await enrichKeywordHit(runtime, hit, terms);
     if (minScore !== undefined && item.score < minScore) continue;
     enriched.push(item);
   }
   const tail = filtered.slice(runtime.policy.keywordFetchLimit).map((hit) => ({
     ...hit,
-    snippets: hit.snippets.map((snippet) => ({
-      ...snippet,
-      excerpt: runtime.redactor.redact(snippet.excerpt).text,
-    })),
+    snippets: redactSnippets(runtime, hit, hit.snippets),
   }));
   return [...enriched, ...tail];
 }
@@ -115,7 +163,7 @@ async function regexSearch(
     scanned += 1;
     if (scanned > runtime.policy.regexScanStop && hits.length >= limit) break;
     try {
-      const compiled = await runtime.compileFor(session);
+      const compiled = await runtime.compileFor(session, { transient: true });
       const matches = findMatches(compiled, regex);
       if (matches.length === 0) continue;
       const score = matches.reduce((total, match) => total + match.lines.length, 0);
@@ -175,7 +223,10 @@ async function searchRecall(
     .filter((session) => {
       if (existing.has(session.id)) return false;
       if (session.nativeId === null) return false;
+      // The index already searched these. Adopted sessions have history from
+      // before Dirijen saw them, so their transcripts are still read.
       if (!session.adopted && runtime.deps.projectedMessages(session.id).length > 0) return false;
+      if (!session.adopted && runtime.deps.hasIndexedText?.(session.id) === true) return false;
       return matchesSessionSearchQuery(session, timed, {
         useScope: timed.scope !== undefined,
         normalizeCwd: true,
@@ -185,7 +236,10 @@ async function searchRecall(
     .slice(0, runtime.policy.nativeSearchCandidateLimit);
   for (const session of nativeCandidates) {
     try {
-      const compiled = await runtime.compileFor(session, { source: `native:${session.adapterId}` });
+      const compiled = await runtime.compileFor(session, {
+        source: `native:${session.adapterId}`,
+        transient: true,
+      });
       const termsLower = terms;
       const matches: Array<{ node: (typeof compiled.nodes)[number]; line: string; lineNumber: number }> = [];
       for (const node of compiled.nodes) {

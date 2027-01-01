@@ -22,6 +22,7 @@ import { createRegistry } from './registry.ts';
 import { type HostSurface, hostSurfaceOptions } from './sessions/gate/host-surface.ts';
 import { maxTurnSequence } from './sessions/session/turn-id.ts';
 import { createSessions } from './sessions/sessions.ts';
+import { hasNativeHistory, scheduleTranscriptCleanup } from './store/schedule-cleanup.ts';
 import { createStore, defaultStateDir, type Store } from './store.ts';
 
 /** Runtime-injectable options extending public `DirijenOptions` with internal ports. */
@@ -42,6 +43,11 @@ export interface DirijenRuntimeOptions extends DirijenOptions, HostSurface {
   mediaLimits?: Partial<import('./config/limits.ts').MediaLimits>;
   /** Search index/cap overrides. */
   searchLimits?: Partial<import('./config/limits.ts').SearchLimits>;
+  /**
+   * Once open, remove the message copies an older database holds (after a
+   * backup, session by session). Long-lived hosts turn this on.
+   */
+  transcriptCleanup?: boolean;
   /** View cache/truncation/pattern limits. */
   viewLimits?: Partial<import('./config/limits.ts').ViewLimits>;
   /** Transcript projection caps (projector cache size, iterator cleanup timeout). */
@@ -53,6 +59,14 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
   const stateDir = opts.stateDir ?? defaultStateDir(ctx);
   const mediaStore = opts.mediaStore ?? createStateMediaStore(stateDir);
 
+  // Core ships no harness. Wrappers arrive as constructed `AgentAdapter` values;
+  // a later registration of the same id wins. Built before the store, which
+  // asks whether a harness can return a session's text.
+  const registry = createRegistry();
+  for (const adapter of opts.adapters ?? []) {
+    registry.register(adapter as AgentAdapter, 'user');
+  }
+
   const store =
     opts.store ??
     createStore(ctx, {
@@ -62,6 +76,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
       ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
       ...(opts.recallPolicy !== undefined ? { recallPolicy: opts.recallPolicy } : {}),
       ...(opts.searchLimits !== undefined ? { searchLimits: opts.searchLimits } : {}),
+      keepsText: (session) => !hasNativeHistory(registry, session),
     });
   const readOnly = store.readonly === true || opts.readOnly === true;
   await store.load();
@@ -83,13 +98,6 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
   const restoredTurnSequence = maxTurnSequence(priorLog);
 
   const policy = createPolicy();
-
-  // Core ships no harness. Wrappers arrive as constructed `AgentAdapter` values;
-  // a later registration of the same id wins.
-  const registry = createRegistry();
-  for (const adapter of opts.adapters ?? []) {
-    registry.register(adapter as AgentAdapter, 'user');
-  }
 
   const router = createAttentionRouter({ ctx, store, bus, policy });
 
@@ -142,6 +150,14 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
   // observer must not rewrite that history — recovery publishes and writes.
   if (!readOnly) await sessions.recover();
 
+  const stopCleanup =
+    !readOnly && opts.transcriptCleanup === true
+      ? scheduleTranscriptCleanup(ctx, store, registry, {
+          stateDir,
+          ...(opts.env !== undefined ? { env: opts.env } : {}),
+        })
+      : undefined;
+
   return createFacade({
     ctx,
     store,
@@ -152,7 +168,10 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
     sessions,
     env: opts.env,
     readOnly,
-    ...(processes !== undefined ? { onClose: processes.detach } : {}),
+    onClose: () => {
+      stopCleanup?.();
+      processes?.detach();
+    },
   });
 }
 

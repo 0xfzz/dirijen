@@ -32,6 +32,8 @@ import { countTokens } from './tokenizer.ts';
 const MAX_CACHE = RUNTIME_DEFAULTS.views.compiledCacheEntries;
 
 export interface CompileTranscriptInput {
+  /** One pass of a scan over many sessions: compile without keeping the result. */
+  readonly transient?: boolean;
   sessionId: string;
   messages: readonly Message[];
   projectionHeadSeq: number;
@@ -134,6 +136,7 @@ export function createTranscriptCompiler(opts: TranscriptCompilerOptions = {}): 
       return cached.compiled;
     }
     const compiled = buildTranscriptIr(normalized);
+    if (input.transient === true) return compiled;
     cache.set(key, { sessionId: normalized.sessionId, compiled });
     while (cache.size > maxEntries) {
       const oldest = cache.keys().next().value;

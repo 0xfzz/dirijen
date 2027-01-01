@@ -1,36 +1,68 @@
 /**
  * Prepared statements for the core store. Both read-only and writable opens
- * prepare from the same `STORE_SQL` literals; read-only opens only expose the
- * statements backed by tables that actually exist.
+ * prepare from the same `STORE_SQL` literals, and only for tables that exist.
  */
 import type { SqlDatabase, SqlStatement, StateDatabase } from '@dirijen/platform';
 import { STORE_SQL } from './queries.ts';
 
-export interface StoreStatements {
-  upsertSession: SqlStatement | null;
-  deleteSession: SqlStatement | null;
-  upsertAttention: SqlStatement | null;
-  deleteAttentionForSession: SqlStatement | null;
-  insertEvent: SqlStatement | null;
-  readLog: SqlStatement | null;
-  eventSessionIds: SqlStatement | null;
-  sessionEventsAfter: SqlStatement | null;
-  updateEvent: SqlStatement | null;
-  deleteEvent: SqlStatement | null;
-  trimSessionEvents: SqlStatement | null;
-  trimDeletedSessionEvents: SqlStatement | null;
-  search: SqlStatement | null;
-  searchInsert: SqlStatement | null;
-  searchDeleteChunk: SqlStatement | null;
-  searchDeleteSession: SqlStatement | null;
-  chunkUpsert: SqlStatement | null;
-  chunkDeleteSession: SqlStatement | null;
-  chunkList: SqlStatement | null;
-  metaGet: SqlStatement | null;
-  metaSet: SqlStatement | null;
-  clearSearch: SqlStatement | null;
-  clearChunks: SqlStatement | null;
-}
+type Key = keyof typeof STORE_SQL;
+
+/** Statements needed to write, by the table each one needs. */
+const WRITE_STATEMENTS = [
+  'upsertSession',
+  'deleteSession',
+  'upsertAttention',
+  'deleteAttentionForSession',
+  'insertEvent',
+  'eventSessionIds',
+  'sessionEventsAfter',
+  'updateEvent',
+  'deleteEvent',
+  'trimSessionEvents',
+  'trimDeletedSessionEvents',
+  'metaSet',
+  'refInsert',
+  'refUpdate',
+  'refSessionIds',
+  'refDeleteSession',
+  'wordsInsert',
+  'wordsDelete',
+  'wordsDeleteSession',
+  'keptUpsert',
+  'keptDeleteSession',
+  'sharedPut',
+  'sharedHashes',
+  'sharedDelete',
+  'sharedReferrers',
+] as const satisfies readonly Key[];
+
+const READ_STATEMENTS = {
+  readLog: 'core_events',
+  metaGet: 'core_meta',
+  sharedGet: 'core_shared_values',
+  refId: 'core_search_refs',
+  refHasMessages: 'core_search_refs',
+  search: 'core_search_words',
+  keptText: 'core_kept_messages',
+  keptSession: 'core_kept_messages',
+  keptSessionIds: 'core_kept_messages',
+} as const satisfies Partial<Record<Key, string>>;
+
+/** Present only in databases written before the words-only index. */
+const LEGACY_STATEMENTS = {
+  legacyText: 'core_search_chunks',
+  legacySession: 'core_search_chunks',
+  legacySessionIds: 'core_search_chunks',
+  legacyDeleteSession: 'core_search_chunks',
+  legacyWordsDeleteSession: 'core_session_search',
+} as const satisfies Partial<Record<Key, string>>;
+
+type StatementName =
+  | (typeof WRITE_STATEMENTS)[number]
+  | keyof typeof READ_STATEMENTS
+  | keyof typeof LEGACY_STATEMENTS;
+
+export type StoreStatements = Record<StatementName, SqlStatement | null>;
 
 export interface StoreDatabase {
   db: SqlDatabase | null;
@@ -39,76 +71,29 @@ export interface StoreDatabase {
 }
 
 export function emptyStoreStatements(): StoreStatements {
-  return {
-    upsertSession: null,
-    deleteSession: null,
-    upsertAttention: null,
-    deleteAttentionForSession: null,
-    insertEvent: null,
-    readLog: null,
-    eventSessionIds: null,
-    sessionEventsAfter: null,
-    updateEvent: null,
-    deleteEvent: null,
-    trimSessionEvents: null,
-    trimDeletedSessionEvents: null,
-    search: null,
-    searchInsert: null,
-    searchDeleteChunk: null,
-    searchDeleteSession: null,
-    chunkUpsert: null,
-    chunkDeleteSession: null,
-    chunkList: null,
-    metaGet: null,
-    metaSet: null,
-    clearSearch: null,
-    clearChunks: null,
-  };
+  const names = [...WRITE_STATEMENTS, ...Object.keys(READ_STATEMENTS), ...Object.keys(LEGACY_STATEMENTS)];
+  return Object.fromEntries(names.map((name) => [name, null])) as StoreStatements;
 }
 
-export interface PrepareStoreStatementsOptions {
-  readonly readOnly: boolean;
-  /** Tables present in a read-only database; ignored for writable opens. */
-  readonly existingTables?: ReadonlySet<string>;
+export function tableNames(db: SqlDatabase): Set<string> {
+  const rows = db.prepare(STORE_SQL.selectTableNames).all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
 }
 
 export function prepareStoreStatements(
   db: SqlDatabase,
-  opts: PrepareStoreStatementsOptions,
+  opts: { readonly readOnly: boolean },
 ): StoreStatements {
-  if (opts.readOnly) {
-    const tables = opts.existingTables ?? new Set<string>();
-    return {
-      ...emptyStoreStatements(),
-      readLog: tables.has('core_events') ? db.prepare(STORE_SQL.readLog) : null,
-      metaGet: tables.has('core_meta') ? db.prepare(STORE_SQL.metaGet) : null,
-      search: tables.has('core_session_search') ? db.prepare(STORE_SQL.search) : null,
-      chunkList: tables.has('core_search_chunks') ? db.prepare(STORE_SQL.chunkList) : null,
-    };
+  const statements = emptyStoreStatements();
+  const tables = tableNames(db);
+  const optional = opts.readOnly ? READ_STATEMENTS : {};
+  if (!opts.readOnly) {
+    for (const name of [...WRITE_STATEMENTS, ...(Object.keys(READ_STATEMENTS) as StatementName[])]) {
+      statements[name] = db.prepare(STORE_SQL[name]);
+    }
   }
-  return {
-    upsertSession: db.prepare(STORE_SQL.upsertSession),
-    deleteSession: db.prepare(STORE_SQL.deleteSession),
-    upsertAttention: db.prepare(STORE_SQL.upsertAttention),
-    deleteAttentionForSession: db.prepare(STORE_SQL.deleteAttentionForSession),
-    insertEvent: db.prepare(STORE_SQL.insertEvent),
-    readLog: db.prepare(STORE_SQL.readLog),
-    eventSessionIds: db.prepare(STORE_SQL.eventSessionIds),
-    sessionEventsAfter: db.prepare(STORE_SQL.sessionEventsAfter),
-    updateEvent: db.prepare(STORE_SQL.updateEvent),
-    deleteEvent: db.prepare(STORE_SQL.deleteEvent),
-    trimSessionEvents: db.prepare(STORE_SQL.trimSessionEvents),
-    trimDeletedSessionEvents: db.prepare(STORE_SQL.trimDeletedSessionEvents),
-    search: db.prepare(STORE_SQL.search),
-    searchInsert: db.prepare(STORE_SQL.searchInsert),
-    searchDeleteChunk: db.prepare(STORE_SQL.searchDeleteChunk),
-    searchDeleteSession: db.prepare(STORE_SQL.searchDeleteSession),
-    chunkUpsert: db.prepare(STORE_SQL.chunkUpsert),
-    chunkDeleteSession: db.prepare(STORE_SQL.chunkDeleteSession),
-    chunkList: db.prepare(STORE_SQL.chunkList),
-    metaGet: db.prepare(STORE_SQL.metaGet),
-    metaSet: db.prepare(STORE_SQL.metaSet),
-    clearSearch: db.prepare(STORE_SQL.clearSearch),
-    clearChunks: db.prepare(STORE_SQL.clearChunks),
-  };
+  for (const [name, table] of Object.entries({ ...optional, ...LEGACY_STATEMENTS })) {
+    if (tables.has(table)) statements[name as StatementName] = db.prepare(STORE_SQL[name as Key]);
+  }
+  return statements;
 }

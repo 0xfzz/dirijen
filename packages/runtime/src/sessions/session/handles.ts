@@ -12,7 +12,16 @@ import type {
   SessionLaunch,
 } from '@dirijen/protocol';
 import { DirijenError } from '@dirijen/protocol';
-import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, FiberMap, Option, Scope } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import * as FiberMap from 'effect/FiberMap';
+import * as Option from 'effect/Option';
+import * as Scope from 'effect/Scope';
 import {
   DEFAULT_HANDLE_OPEN_TIMEOUT_MS,
   DEFAULT_IDLE_HANDLE_TTL_MS,

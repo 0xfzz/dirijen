@@ -5,7 +5,9 @@
 
 import type { AdapterCtx, AgentAdapter, AgentEvent, Session, Turn } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
-import { Cause, Duration, Effect } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
 import type { Bus } from '../../bus.ts';
 import {
   DEFAULT_TRANSCRIPT_LIMITS,

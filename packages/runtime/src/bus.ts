@@ -21,7 +21,10 @@
  */
 import type { AgentEvent, DirijenEvent, EventFilter, RuntimeEvent, StreamItem } from '@dirijen/protocol';
 import { toDirijenEvent } from '@dirijen/protocol';
-import { Effect, Exit, Option, Queue } from 'effect';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
+import * as Queue from 'effect/Queue';
 import { compactionGap } from './bus/resume-gap.ts';
 import { DEFAULT_HISTORY_LIMIT, RUNTIME_DEFAULTS } from './defaults.ts';
 import { RingBuffer } from './ring-buffer.ts';

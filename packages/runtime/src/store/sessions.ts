@@ -1,8 +1,8 @@
 /**
  * In-memory session aggregate operations shared by the runtime store.
  */
-import type { SqlStatement } from '@dirijen/platform';
 import type { PendingAttention, Session } from '@dirijen/protocol';
+import type { StoreStatements } from './statements.ts';
 
 export interface SessionMaps {
   readonly sessions: Map<string, Session>;
@@ -42,18 +42,14 @@ export function sessionRequestsOf(
   return [...requests.values()].filter((record) => record.request.sessionId === sessionId);
 }
 
-export function deleteSessionRows(
-  id: string,
-  statements: {
-    readonly deleteAttentionForSession: SqlStatement | null;
-    readonly deleteSession: SqlStatement | null;
-    readonly deleteSearchSession: SqlStatement | null;
-    readonly deleteChunkSession: SqlStatement | null;
-  },
-): void {
+export function deleteSessionRows(id: string, statements: StoreStatements): void {
   if (statements.deleteAttentionForSession === null || statements.deleteSession === null) return;
   statements.deleteAttentionForSession.run(id);
   statements.deleteSession.run(id);
-  statements.deleteSearchSession?.run(id);
-  statements.deleteChunkSession?.run(id);
+  // Words go first: they are found through the refs.
+  statements.wordsDeleteSession?.run(id);
+  statements.refDeleteSession?.run(id);
+  statements.keptDeleteSession?.run(id);
+  statements.legacyDeleteSession?.run(id);
+  statements.legacyWordsDeleteSession?.run(id);
 }

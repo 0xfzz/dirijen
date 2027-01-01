@@ -8,6 +8,7 @@ import type { AdapterCtx, StreamItem } from '@dirijen/protocol';
 import { RUNTIME_DEFAULTS } from '../defaults.ts';
 import { compactDeltaRuns } from './delta-compaction.ts';
 import { decodeStreamItemRows } from './rows.ts';
+import type { SharedValues } from './shared-values.ts';
 import type { StoreDatabase } from './statements.ts';
 
 const COMPACTED_THROUGH_KEY = 'events_compacted_through';
@@ -15,6 +16,7 @@ const COMPACTED_THROUGH_KEY = 'events_compacted_through';
 export interface EventRetentionDeps {
   readonly ctx: Pick<AdapterCtx, 'log'>;
   readonly database: StoreDatabase;
+  readonly shared: SharedValues;
   /** Newest events kept per session (runtime-global events form their own group). */
   readonly retain: number;
 }
@@ -31,7 +33,7 @@ export interface EventRetention {
 }
 
 export function createEventRetention(deps: EventRetentionDeps): EventRetention {
-  const { ctx, database, retain } = deps;
+  const { ctx, database, retain, shared } = deps;
   const interval = Math.max(RUNTIME_DEFAULTS.store.pruneMinInterval, Math.floor(retain / 2));
   /** Appends per session since its last pass. */
   const pending = new Map<string | null, number>();
@@ -54,14 +56,14 @@ export function createEventRetention(deps: EventRetentionDeps): EventRetention {
   const compact = (sessionId: string | null): void => {
     const { sessionEventsAfter, updateEvent, deleteEvent, metaSet } = database.statements;
     if (!sessionEventsAfter || !updateEvent || !deleteEvent || !metaSet) return;
-    const rows = sessionEventsAfter.all(sessionId, compactedUpTo.get(sessionId) ?? 0) as Array<{
-      data_json: string;
-    }>;
+    const rows = (
+      sessionEventsAfter.all(sessionId, compactedUpTo.get(sessionId) ?? 0) as Array<{ data_json: string }>
+    ).map((row) => ({ data_json: shared.expand(row.data_json) }));
     const items = decodeStreamItemRows(rows, (msg) => ctx.log.warn({ msg }));
     let through = compactedThrough();
     const absorbed = new Set<number>();
     for (const run of compactDeltaRuns(items, RUNTIME_DEFAULTS.store.deltaMaxChars)) {
-      updateEvent.run(JSON.stringify(run.item), run.item.seq);
+      updateEvent.run(shared.itemJson(run.item), run.item.seq);
       for (const seq of run.absorbed) {
         deleteEvent.run(seq);
         absorbed.add(seq);

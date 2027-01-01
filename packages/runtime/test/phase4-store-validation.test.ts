@@ -219,9 +219,13 @@ test('store search — regex mode works like recall and delta chunks coalesce th
       (error: unknown) => (error as { code?: string }).code === 'INVALID_STATE',
     );
 
-    // Coalesced deltas became searchable chunks; thinking remains separate.
+    // Coalesced deltas became searchable chunks. Quick search covers prompts and
+    // replies; thinking and tool text are for regex search.
     assert.ok(store.search({ q: 'delta part two' }).some((hit) => hit.sessionId === 's1'));
-    assert.ok(store.search({ q: 'thought chunk' }).some((hit) => hit.sessionId === 's1'));
+    assert.deepEqual(store.search({ q: 'thought chunk' }), []);
+    assert.ok(
+      store.search({ q: '', mode: 'regex', pattern: 'thought chunk' }).some((hit) => hit.sessionId === 's1'),
+    );
     assert.equal(store.search({ mode: 'keyword', q: '' }).length, 2, 'empty query lists recent sessions');
   } finally {
     await store.close();

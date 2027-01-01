@@ -25,6 +25,7 @@ import { createSqlPromptJournal } from './store/prompt-journal.ts';
 import { createEventRetention } from './store/retention.ts';
 import { decodeStreamItemRows } from './store/rows.ts';
 import { createSearchIndexer } from './store/search-index.ts';
+import { createSearchTextSource } from './store/search-text.ts';
 import {
   deleteSessionInMemory,
   deleteSessionRows,
@@ -32,7 +33,13 @@ import {
   sessionRequestsOf,
   touchSessionInMemory,
 } from './store/sessions.ts';
+import { createSharedValues } from './store/shared-values.ts';
 import { emptyStoreStatements, type StoreDatabase } from './store/statements.ts';
+import {
+  type CleanupReport,
+  type LoadCleanupTranscript,
+  runTranscriptCleanup,
+} from './store/transcript-cleanup.ts';
 import { eventMeta } from './store-migrate.ts';
 import { collectRecallStats, runSessionSearch } from './store-search-query.ts';
 
@@ -43,6 +50,8 @@ export interface Store {
   readonly promptJournal?: PromptQueueJournal;
   /** Keyword/regex search over the session index (empty query = most recent first). */
   search(query: SessionSearchQuery): SessionSearchHit[];
+  /** Whether the search index holds this session's messages, not only its title. */
+  hasIndexedText?(sessionId: string): boolean;
   putSession(session: Session): void;
   /**
    * Mark a session dirty for a coalesced write: rapid touches (usage,
@@ -77,8 +86,13 @@ export interface Store {
   close(): Promise<void>;
   /** Local recall/search index diagnostics. */
   recallStats(): RecallStats;
-  /** Rebuild the derived FTS/chunk index from the retained event log. */
+  /** Rebuild the derived search index from what Dirijen still holds. */
   rebuildSearchIndex(): RecallStats;
+  /**
+   * Remove message copies left by an older index, after backing the database up
+   * and checking each session against its harness transcript.
+   */
+  cleanupTranscripts?(load: LoadCleanupTranscript): Promise<CleanupReport>;
 }
 
 export interface StoreOptions {
@@ -99,6 +113,11 @@ export interface StoreOptions {
   recallPolicy?: Partial<import('./recall/config.ts').RecallPolicy>;
   /** Search index/cap overrides. */
   searchLimits?: Partial<import('./config/limits.ts').SearchLimits>;
+  /**
+   * Whether the store must keep a session's message text for search. Return
+   * `false` only when the session's harness can give the text back. Default: keep.
+   */
+  keepsText?: (session: Session | undefined) => boolean;
 }
 
 const DB_FILE = 'dirijen.db';
@@ -130,8 +149,15 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
 
   const sessionMaps = { sessions, requests, dirtySessions };
   const stateLock = createStateLock(ctx, dir, file(LOCK));
-  const indexer = createSearchIndexer({ ctx, sessions, readOnly, database });
-  const retention = createEventRetention({ ctx, database, retain });
+  const indexer = createSearchIndexer({
+    ctx,
+    sessions,
+    readOnly,
+    database,
+    keepsText: opts.keepsText ?? (() => true),
+  });
+  const shared = createSharedValues(database);
+  const retention = createEventRetention({ ctx, database, retain, shared });
 
   const coalesced = createCoalescedSessionWriter({
     ctx,
@@ -146,7 +172,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       db.exec('BEGIN IMMEDIATE;');
       try {
         for (const session of dirty) {
-          statements.upsertSession.run(session.id, JSON.stringify(session), session.updatedAt);
+          statements.upsertSession.run(session.id, shared.sessionJson(session), session.updatedAt);
           indexer.indexSessionMeta(session);
         }
         db.exec('COMMIT;');
@@ -170,7 +196,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
           sessions,
           db: database.db,
           searchStmt: database.statements.search,
-          chunkListStmt: database.statements.chunkList,
+          texts: createSearchTextSource(database),
           logWarning: (msg, error) => ctx.log.warn({ msg, error: String(error) }),
         },
         query,
@@ -181,12 +207,14 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       );
     },
 
+    hasIndexedText: (id) => database.statements.refHasMessages?.get(id) != null,
+
     putSession(session) {
       if (readOnly) return;
       putSessionInMemory(sessionMaps, session, (next) => {
         const { statements } = database;
         if (!closed && statements.upsertSession) {
-          statements.upsertSession.run(next.id, JSON.stringify(next), next.updatedAt);
+          statements.upsertSession.run(next.id, shared.sessionJson(next), next.updatedAt);
           indexer.indexSessionMeta(next);
         }
       });
@@ -203,15 +231,8 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     deleteSession(id) {
       if (readOnly) return;
       deleteSessionInMemory(sessionMaps, id);
-      if (!closed) {
-        const { statements } = database;
-        deleteSessionRows(id, {
-          deleteAttentionForSession: statements.deleteAttentionForSession,
-          deleteSession: statements.deleteSession,
-          deleteSearchSession: statements.searchDeleteSession,
-          deleteChunkSession: statements.chunkDeleteSession,
-        });
-      }
+      indexer.forgetSession(id);
+      if (!closed) deleteSessionRows(id, database.statements);
     },
 
     putRequest(record) {
@@ -226,7 +247,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
       const { db, statements } = database;
       if (readOnly || closed || !db || !statements.insertEvent) return;
       const { sessionId, eventType } = eventMeta(item);
-      statements.insertEvent.run(item.seq, sessionId, item.stream, eventType, JSON.stringify(item));
+      statements.insertEvent.run(item.seq, sessionId, item.stream, eventType, shared.itemJson(item));
       indexer.indexItem(item);
       retention.recordAppend(item);
     },
@@ -234,7 +255,9 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     async readLog() {
       const readLogStmt = database.statements.readLog;
       if (!readLogStmt) return [];
-      const rows = readLogStmt.all(retain) as Array<{ data_json: string }>;
+      const rows = (readLogStmt.all(retain) as Array<{ data_json: string }>).map((row) => ({
+        data_json: shared.expand(row.data_json),
+      }));
       return decodeStreamItemRows(rows, (msg) => ctx.log.warn({ msg }));
     },
 
@@ -251,6 +274,7 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
         sqlDriver: opts.sqlDriver,
         stateLock,
         database,
+        shared,
         sessions,
         requests,
         rebuildIndex: () => indexer.rebuild(),
@@ -265,6 +289,19 @@ export function createStore(ctx: AdapterCtx, opts: StoreOptions): Store {
     rebuildSearchIndex(): RecallStats {
       if (readOnly) return store.recallStats();
       return indexer.rebuild();
+    },
+
+    async cleanupTranscripts(load) {
+      if (readOnly) return { cleaned: 0, kept: 0, unreadable: 0 };
+      return runTranscriptCleanup({
+        ctx,
+        database,
+        dbPath: file(DB_FILE),
+        sessions,
+        load,
+        isClosed: () => closed,
+        reindex: () => indexer.rebuild(),
+      });
     },
 
     async flush() {

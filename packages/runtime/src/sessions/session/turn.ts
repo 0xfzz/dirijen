@@ -23,7 +23,10 @@ import type {
   Turn,
 } from '@dirijen/protocol';
 import { DirijenError, errorMessage } from '@dirijen/protocol';
-import { Cause, Deferred, Effect, Fiber } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import { attentionTimeout } from '../../attention/deadline.ts';
 import {
   type AttentionRouter,

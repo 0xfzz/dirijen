@@ -849,7 +849,7 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
 
     // Inject corrupt rows & clear chunks for backfill test
     const db = createDefaultSqlDriver().open(join(fakeDriverDir, 'dirijen.db'));
-    db.exec(`DELETE FROM core_search_chunks;`);
+    db.exec(`DELETE FROM core_search_words; DELETE FROM core_search_refs;`);
     db.prepare('INSERT INTO core_sessions VALUES (?, ?, ?)').run('bad1', '{corrupt', 1);
     db.prepare('INSERT INTO core_sessions VALUES (?, ?, ?)').run('bad2', JSON.stringify({ wrong: true }), 1);
     db.prepare('INSERT INTO core_attention VALUES (?, ?, ?)').run('a_b1', 's1', '{corrupt');
@@ -963,7 +963,7 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
           exec: (sql: string) => inner.exec(sql),
           close: () => inner.close(),
           prepare(sql: string) {
-            if (failCountQuery && sql.includes('COUNT(*) AS n FROM core_search_chunks')) {
+            if (failCountQuery && sql.includes('COUNT(*) AS n FROM core_search_refs')) {
               throw new Error('outer backfill query fail');
             }
             const stmt = inner.prepare(sql);
@@ -972,7 +972,7 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
               all: (...a: unknown[]) => stmt.all(...a),
               run: (...a: unknown[]) => {
                 if (failUpsert && sql.includes('INTO core_sessions')) throw new Error('upsert fail');
-                if (failChunkInsert && sql.includes('INTO core_search_chunks')) throw new Error('chunk fail');
+                if (failChunkInsert && sql.includes('INTO core_search_refs')) throw new Error('chunk fail');
                 return stmt.run(...a);
               },
             };
@@ -1024,7 +1024,7 @@ test('store & store-migrate cover legacy migration, malformed rows, FTS fallback
 
     // Reopen with empty chunks + failChunkInsert -> inner backfill catch + clean line 729 exit
     const flakyDb = createDefaultSqlDriver().open(join(errDir, 'dirijen.db'));
-    flakyDb.exec('DELETE FROM core_search_chunks;');
+    flakyDb.exec('DELETE FROM core_search_words; DELETE FROM core_search_refs;');
     flakyDb.close();
     failUpsert = false;
     failChunkInsert = true;
