@@ -1,5 +1,8 @@
 /**
  * Sliding-window per-IP and global failed authentication rate limiter.
+ *
+ * An attempt whose password is still being checked holds a place in both limits,
+ * so requests sent all at once cannot each get a guess.
  */
 
 interface RateBucket {
@@ -7,8 +10,25 @@ interface RateBucket {
   lockedUntil: number;
 }
 
+/** A refusal, or a held place that ends in exactly one of the three calls. */
+export type LoginAttempt =
+  | { readonly allowed: false; readonly retryAfterSeconds: number }
+  | {
+      readonly allowed: true;
+      readonly succeed: () => void;
+      readonly fail: (now?: number) => void;
+      /** Give the place back without a verdict; does nothing after one. */
+      readonly release: () => void;
+    };
+
+/** One attempt stays possible after a lockout ends, even with old failures in the window. */
+const hasRoom = (inFlight: number, failures: number, limit: number): boolean =>
+  inFlight < Math.max(1, limit - failures);
+
 export class LoginRateLimiter {
   private readonly perIp = new Map<string, RateBucket>();
+  private readonly inFlight = new Map<string, number>();
+  private inFlightTotal = 0;
   private readonly globalBucket: RateBucket = { failures: [], lockedUntil: 0 };
   private readonly maxPerIp: number;
   private readonly maxGlobal: number;
@@ -64,6 +84,46 @@ export class LoginRateLimiter {
     }
 
     return { allowed: true };
+  }
+
+  /** Admit a password check, counting it against the limits until it settles. */
+  beginAttempt(clientIp: string, now?: number): LoginAttempt {
+    const check = this.checkAllowed(clientIp, now);
+    if (!check.allowed) return check;
+
+    const held = this.inFlight.get(clientIp) ?? 0;
+    const failures = this.perIp.get(clientIp)?.failures.length ?? 0;
+    if (
+      !hasRoom(held, failures, this.maxPerIp) ||
+      !hasRoom(this.inFlightTotal, this.globalBucket.failures.length, this.maxGlobal)
+    ) {
+      return { allowed: false, retryAfterSeconds: 1 };
+    }
+    this.inFlight.set(clientIp, held + 1);
+    this.inFlightTotal += 1;
+
+    let open = true;
+    const close = (): boolean => {
+      if (!open) return false;
+      open = false;
+      const left = (this.inFlight.get(clientIp) ?? 1) - 1;
+      if (left > 0) this.inFlight.set(clientIp, left);
+      else this.inFlight.delete(clientIp);
+      this.inFlightTotal -= 1;
+      return true;
+    };
+    return {
+      allowed: true,
+      succeed: () => {
+        if (close()) this.recordSuccess(clientIp);
+      },
+      fail: (at) => {
+        if (close()) this.recordFailure(clientIp, at);
+      },
+      release: () => {
+        close();
+      },
+    };
   }
 
   recordFailure(clientIp: string, now = Date.now()): void {

@@ -369,24 +369,28 @@ export async function createAuthService(options: AuthOptions = {}): Promise<Auth
     authenticateRequest,
 
     async login({ password: candidate, delivery, clientIp }) {
-      const check = rateLimiter.checkAllowed(clientIp);
-      if (!check.allowed) {
+      // Taken before the first await: a burst must not outrun the limit.
+      const attempt = rateLimiter.beginAttempt(clientIp);
+      if (!attempt.allowed) {
         throw new HttpError(
           429,
           'RATE_LIMITED',
-          `too many failed login attempts; retry after ${check.retryAfterSeconds}s`,
-          `Retry after ${check.retryAfterSeconds} seconds`,
-          { 'retry-after': String(check.retryAfterSeconds) },
+          `too many failed login attempts; retry after ${attempt.retryAfterSeconds}s`,
+          `Retry after ${attempt.retryAfterSeconds} seconds`,
+          { 'retry-after': String(attempt.retryAfterSeconds) },
         );
       }
 
-      const ok = await passwordHasher.verify(candidate, passwordSalt, expectedDigest);
-      if (!ok) {
-        rateLimiter.recordFailure(clientIp);
-        throw new HttpError(401, 'AUTH_INVALID_CREDENTIALS', 'invalid passphrase');
+      try {
+        const ok = await passwordHasher.verify(candidate, passwordSalt, expectedDigest);
+        if (!ok) {
+          attempt.fail();
+          throw new HttpError(401, 'AUTH_INVALID_CREDENTIALS', 'invalid passphrase');
+        }
+        attempt.succeed();
+      } finally {
+        attempt.release();
       }
-
-      rateLimiter.recordSuccess(clientIp);
       const now = Date.now();
       pruneExpiredFamilies(now);
 

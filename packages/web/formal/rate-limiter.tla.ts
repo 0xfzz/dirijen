@@ -14,7 +14,8 @@
  * seconds; failures older than the window no longer accumulate; reaching the
  * global threshold locks all IPs; success clears only that IP bucket.
  * Exclusions: HTTP/auth route integration, IP map eviction >1000 entries,
- * real clock drift, concurrent calls.
+ * real clock drift, concurrent calls
+ * (`rate-limiter-inflight.tla.ts`).
  */
 import { LoginRateLimiter } from '../src/server/auth/rate-limiter.ts';
 
