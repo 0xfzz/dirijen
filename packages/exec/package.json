@@ -22,7 +22,7 @@
     "@dirijen/harness-kit": "workspace:^",
     "@dirijen/platform": "workspace:^",
     "@dirijen/protocol": "workspace:^",
-    "effect": "4.2.1"
+    "effect": "4.2.3"
   },
   "devDependencies": {
     "@dirijen/runtime": "workspace:^",
