@@ -45,7 +45,7 @@ Added during the 100%-module-coverage audit; every uncovered runtime source modu
 - `store-search-query.tla.ts` (**DIRECT**) — `runSessionSearch` keyword/FTS/fallback, regex over chunks/metadata, filter/limit/warning paths and `collectRecallStats`; 1,536 states, pass.
 - `recall-digest.tla.ts` (**DIRECT**) — `digestFromView` shared truncation suffix/maxChars min clamp/metadata; 256 states, pass.
 - `recall.tla.ts` (**DIRECT**) — `buildDigest` selection (aroundSeq/query/lastTurns), rendering, header, truncation; 42 states, pass.
-- `recall-context.tla.ts` (**DIRECT**) — recall instruction/context block rendering, compact default and host-configured instructions/tool names, explicit marker, deduped headers, query suffix, untrusted escaping, turn-1/turn-2+ single-note `prepareRecallContext`, host instruction injection, and redaction; 288 states, pass.
+- `recall-context.tla.ts` (**DIRECT**) — recall instruction/context block rendering, compact default and host-configured instructions/tool names, explicit marker, deduped headers, pointer-only Inspect hint with no digest summary, untrusted escaping, turn-1/turn-2+ single-note `prepareRecallContext`, host instruction injection, and redaction; 288 states, pass.
 - `recall-abort.tla.ts` (**DIRECT**) — abort error reason/default, sync abort, `awaitWithSignal` outcomes; 45 states, pass.
 - `recall-helpers.tla.ts` (**DIRECT**) — recall barrel exports plus `types.ts` type contract; 3 states, pass.
 - `recall-gather.tla.ts` (**DIRECT**) — `createGather` explicit/auto/recovery/filter/dedupe/provider/ranker fail-open/abort/maxSessions/recall-policy deterministic `now` + explicit `now` override/custom-redactor paths; 600 states, pass.

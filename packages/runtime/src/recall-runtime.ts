@@ -371,8 +371,8 @@ export function createRecallRuntime(deps: RecallRuntimeDeps, defaultConfig?: Rec
     };
     const baseContext =
       fallback !== undefined
-        ? `${buildContext(filtered, redactor, policy.instructions)}\n\n${fallback}`
-        : buildContext(filtered, redactor, policy.instructions);
+        ? `${buildContext(filtered, policy.instructions)}\n\n${fallback}`
+        : buildContext(filtered, policy.instructions);
     const prepared = prepareRecallContext({
       sessionId: input.session.id,
       scope: filtered.scope,
