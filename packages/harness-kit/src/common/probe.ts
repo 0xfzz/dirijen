@@ -120,7 +120,9 @@ function resolveProbeFilePath(
     const rel = spec.path.replace(/^~\/[^/]+\//, '').replace(/^~\//, '');
     return join(override, rel);
   }
-  return spec.path.replace(/^~/, home);
+  if (spec.path === '~') return home;
+  if (spec.path.startsWith('~/')) return join(home, spec.path.slice(2));
+  return spec.path;
 }
 
 async function evaluateAuthSpec(

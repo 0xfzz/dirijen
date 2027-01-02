@@ -311,7 +311,7 @@
     "packages/harness-kit/src/transport/stdio-process.ts": "86afd6fd3b13"
   },
   "packages/harness-kit/formal/probe.tla.ts": {
-    "packages/harness-kit/src/common/probe.ts": "4d79b4ab849a"
+    "packages/harness-kit/src/common/probe.ts": "7bca3f0f9391"
   },
   "packages/harness-kit/formal/stdio-process.tla.ts": {
     "packages/harness-kit/src/transport/stdio-process.ts": "86afd6fd3b13"
