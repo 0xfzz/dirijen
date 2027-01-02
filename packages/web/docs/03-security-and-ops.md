@@ -41,13 +41,15 @@ Implemented in `src/server/auth.ts`, `src/server/security-headers.ts`, and `src/
 | `prompt_history` | Workspace/session prompt history |
 | `auth_config`, `auth_families` | JWT signing secret and rotating refresh-token families |
 | `attachments` | Uploaded attachment metadata, stored path, and explicit workspace root |
+| `prompt_requests` | Each prompt request id with its state, so a retried request is not run twice |
+| `web_settings` | Host-wide settings saved as JSON (for example the OpenUI toggle) |
 | `plugins` | Discovered/installed plugin registry (`source_type`, `source_path`, `version`, `enabled`, `load_order`, `priority_override`, `granted_caps_json`, `status`, `last_error`) |
 | `plugin_settings` | Schema-validated per-plugin settings JSON |
 | `plugin_migrations` | Versioned plugin migration ledger (`plugin_id`, `version`, `applied_at`) |
 | `plugin_kv` | Scoped per-plugin KV (`global`, `workspace:<id>`, `session:<id>`), exposed to server plugins via `ctx.db` and `storage:kv`-granted client plugins via `/api/plugins/:id/kv` |
 | `adapter_harnesses` | Managed harness registry (`id`, `source_type`, `source_path`, `enabled`, `settings_json`, probe/status metadata) |
 
-Core stores sessions, attention requests, and the event log in `core_*` tables inside the same file, and `@dirijen/coordination` stores runs, participants, messages, events, leases, workspaces, catalog, and shared state in `coord_*` tables (`coord_runs`, `coord_participants`, `coord_messages`, `coord_events`, `coord_leases`, `coord_workspaces`, `coord_catalog`, `coord_state`).
+Core stores sessions, attention requests, and the event log in `core_*` tables inside the same file, and `@dirijen/coordination` stores runs, participants, messages, events, leases, workspaces, catalog, and shared state in `coord_*` tables (`coord_runs`, `coord_participants`, `coord_messages`, `coord_events`, `coord_leases`, `coord_workspaces`, `coord_catalog`, `coord_state`, `coord_budgets`, `coord_usage_cursors`, `coord_delegations`).
 
 ## Configuration & CLI Flags
 
@@ -63,6 +65,9 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--trust-proxy` | `DIRIJEN_WEB_TRUST_PROXY` | `false` | Honor `X-Forwarded-*` proxy headers |
 | `--trust-local-code` | — (flag only) | `false` | Approve local plugins/adapters and the repository's `.dirijen/worktree.json` at their current contents (see below) |
 | `--skip-integration-hooks` | — (flag only) | `false` | Integrate participant work without git hooks |
+| `--run-token-budget` | — (flag only) | unlimited | Tokens each coordination run may spend; [details](../../coordination/docs/06-spend-budgets.md) |
+| `--run-cost-budget` | — (flag only) | unlimited | USD each coordination run may spend, with the same rules |
+| — | `DIRIJEN_WEB_PLUGIN_HOOK_TIMEOUT_MS` | `15000` | Longest a plugin lifecycle hook may run |
 | — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the trusted bundled `builtin` plugin tier; workspace/user plugins stay skipped |
 | `--web-root` | — | `packages/web/public` | Folder of built client files to serve; command line only |

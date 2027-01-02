@@ -99,6 +99,23 @@ flowchart BT
 | Engine | `@dirijen/runtime`, `@dirijen/coordination` | Runs sessions, turns, events, attention, transcripts, storage, search, recall, and multi-agent coordination primitives. |
 | Apps and extensions | `@dirijen/cli`, `@dirijen/web`, `@dirijen/web-sdk`, `@dirijen/plugin-annotation`, `plugins/*` | User-facing products, the shared web/plugin SDK, optional plugin annotation UI infrastructure, and workspace plugins built on the layers below. |
 
+### Packages
+
+| Package | What it does |
+|---|---|
+| [`@dirijen/protocol`](packages/protocol) | The shared contract and types every other package depends on. No I/O or runtime logic. |
+| [`@dirijen/platform`](packages/platform) | OS, SQLite, and media-store bindings for Bun. |
+| [`@dirijen/harness-kit`](packages/harness-kit) | Shared transport-neutral toolkit for harness adapters and toolkits (probe, event queue, JSON-RPC stdio, MCP, integrations, commands). |
+| [`@dirijen/exec`](packages/exec) | The exec (NDJSON/stdio) wrapper builder and adapter helper toolkit. |
+| [`@dirijen/acp`](packages/acp) | The Agent Client Protocol (ACP) toolkit for wrapper authors. |
+| [`@dirijen/plugin-annotation`](packages/plugin-annotation) | Optional image-annotation toolkit for plugins (geometry, history, canvas editor, prompt serialization). |
+| [`@dirijen/runtime`](packages/runtime) | The engine: sessions, turns, events, attention requests, transcript projection, tool-media ingestion, persistence, search, and recall. |
+| [`@dirijen/coordination`](packages/coordination) | Composable multi-agent coordination primitives (participant, mailbox, journal, broker, authority, workspace, watch, attention bridge, agent catalog). |
+| [`@dirijen/adapter-*`](packages) | One wrapper per harness, such as Claude Code, Codex, OpenCode, Antigravity, Pi, and Command Code. |
+| [`@dirijen/cli`](packages/cli) | The `dirijen` terminal client, one-shot runner, conformance runner, and unified stdio MCP server (`dirijen mcp`). |
+| [`@dirijen/web`](packages/web) | A browser chat UI and HTTP/SSE server built on the runtime. |
+| [`@dirijen/web-sdk`](packages/web-sdk) | SDK for building web plugins and UI extensions. |
+
 ## 3. The adapter boundary
 
 An adapter is a value passed to the runtime. It implements a single port (`AgentAdapter`) and opens a session object (`AgentSession`) that turns a prompt into a stream of protocol events.

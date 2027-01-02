@@ -2,7 +2,7 @@
 
 Browser plugins run as bundled ESM modules loaded by `@dirijen/web` against the shared host module shim (`globalThis.__DIRIJEN_HOST__`), so React hooks, context providers, theme tokens, and registries are never duplicated.
 
-## `ClientPluginSdk` (`src/client/plugins/context.ts`)
+## `ClientPluginSdk` (`src/client/plugins/sdk-types.ts`)
 
 Each client plugin entrypoint (`export function activate(sdk: ClientPluginSdk)` or `export default { activate }` returning an optional cleanup callback) receives a scoped SDK that tracks every registration for automatic cleanup via `sdk.disposeAll()` on disable/unload. The host automatically wraps every rendered plugin `<Slot />`, `<Overridable />`, inspector panel, and overlay page inside `<PluginProvider sdk={sdk}>`, giving nested components immediate access via React hooks:
 
@@ -68,7 +68,7 @@ The host app addresses state by path, not by query string: `/session/<sessionId>
   - `mode: 'disable'` suppresses rendering (returns `null`).
   - `mode: 'replace'` substitutes the highest-priority replacement component.
   - `mode: 'wrap'` nests wrappers outermost-first; each wrapper receives `{ Original, ...props }` where `<Original {...nextProps} />` merges `nextProps` over the current ones and delegates to the next override down the chain, ultimately to the host fallback.
-  - Wraps host `fallback(props)` inside a stable `OverridableFallbackHost` so inline arrow closures do not remount child overlays/dialogs on re-renders.
+  - Wraps host `fallback(props)` inside a stable component (`override-chain.ts`) so inline arrow closures do not remount child overlays/dialogs on re-renders.
   - Isolates overrides in `<PluginErrorBoundary>` with a recovery card and host `Disable plugin` button (`setPluginUiHandlers`).
 
 ## Interface-C Client Runtime (`@dirijen/web-sdk/client`)

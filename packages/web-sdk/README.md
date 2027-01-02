@@ -1,6 +1,6 @@
 # `@dirijen/web-sdk`
 
-Shared contracts, plugin lifecycle/runtime APIs, generalized extension primitives (`ExtensionPoint`, `ScopeTree`, `CommandBus`, `HostStore`, `ActionMenuItems`/`ActionBar`, reactive `PluginStorage`), the Unified Display IR, canonical tool display/media contracts, and the reusable UI kit & client ports shared by `@dirijen/web` and external Dirijen plugins (dependency inversion).
+Shared contracts, plugin lifecycle/runtime APIs, generalized extension primitives (`ExtensionPoint`, `ScopeTree`, `CommandBus`, `HostStore`, `ActionMenuItems`/`ActionBar`, reactive `PluginStorageAccess`), the Unified Display IR, canonical tool display/media contracts, and the reusable UI kit & client ports shared by `@dirijen/web` and external Dirijen plugins (dependency inversion).
 
 ## Package Layout
 
@@ -19,7 +19,7 @@ packages/web-sdk/
 └─ src/
    ├─ index.ts          isomorphic contracts, Display IR types, manifest vocabulary, `createExtensionPoint`
    ├─ adapters/         adapter manifest schema and helpers
-   ├─ contracts/        shared wire & domain types (`api.ts`, `plugins.ts`, `adapters.ts`, `attachments.ts`, `coordination.ts`, `coordination-mentions.ts`, `file-kind.ts`, `git-types.ts`, `prompt-block.ts`, `prompt-reference.ts`, `prompt-reference-kinds.ts`, `slot-context.ts`, `version.ts`, `vocabularies.ts`)
+   ├─ contracts/        shared wire & domain types (API, plugins, adapters, coordination, prompt references, surfaces, vocabularies)
    ├─ shared/           `ExtensionPoint` registry (`extension-registry.ts`), `HttpError`, settings validation
    ├─ display/          Display IR types & translator adapter registry
    ├─ plugins/          manifest schema + shared manifest reader, plugin API/asset path helpers, protected-route registry, trust policy, lifecycle FSM/guards, topological load-order resolver
@@ -28,10 +28,10 @@ packages/web-sdk/
    ├─ client/
    │  ├─ api/           segmented interface-C HTTP/SSE API ports (`coordination.ts`, `panes.ts`, `plugins.ts`, `sessions.ts`, `workspaces.ts`, ...)
    │  ├─ hooks/         React viewport & layout hooks (`@dirijen/web-sdk/client/hooks`, `@dirijen/web-sdk/client/hooks/*`)
-   │  ├─ plugins/       `ClientPluginSdk`, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `KeybindingRegistry`, `ActionContribution`, `HostStore`, `PluginStorage`
+   │  ├─ plugins/       `ClientPluginSdk`, `ExtensionPoints`, `ScopeTree`, `CommandBus`, `KeybindingRegistry`, `ActionContribution`, `HostStore`, `PluginStorageAccess`
    │  └─ runtime/       transport, error formatting, storage, viewport & shell layout persistence
    └─ ui/
-      ├─ components/    17 molecules/composites + `composed/` organisms + `ui/` (27 primitive files)
+      ├─ components/    molecules/composites + `composed/` organisms + `ui/` primitives
       ├─ lib/           `utils.ts` (`cn`, `resolvePortalContainer`), `format.ts`, `control-classes.ts`, `schema-validation.ts`, `typography.ts`
       ├─ styles/        `plugin-tokens.css` (standalone `@theme`, variant & shared utility mappings for external plugin CSS builds)
       └─ runtime/       `DisplayRenderer`, `<Slot />`, `<Overridable />`, `<ActionBar />`, `<ActionMenuItems />`, `<ScopeProvider />`, `PluginErrorBoundary`

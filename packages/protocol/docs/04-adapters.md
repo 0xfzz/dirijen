@@ -313,10 +313,10 @@ accept either inline JSON or staged temp files (`file`).
 import type { ToolNormalizerSpec } from '@dirijen/harness-kit';
 
 const tools: ToolNormalizerSpec = {
-  classify: ({ name, kind }) => {
+  classify: ({ name }) => {
     if (name === 'list_files') return { operation: 'list', label: 'List files' };
     if (name === 'run_shell') return { operation: 'shell', label: 'Shell' };
-    return kind === undefined ? undefined : { operation: kind === 'execute' ? 'shell' : kind };
+    return undefined; // fall back to the built-in mapping from `kind`
   },
   describeInput: (input, classified) => {
     const record = input as Record<string, unknown> | undefined;

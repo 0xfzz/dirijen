@@ -154,7 +154,7 @@ import { museSpec } from './muse-spec.ts';
 const dirijen = await createDirijen({ adapters: [defineExecAdapter(museSpec)] });
 
 const info = await dirijen.adapters.get('muse');
-console.log(info.probe?.installed, info.probe?.version);   // true 1.0.0
+if (info.probe?.installed) console.log(info.probe.version); // 1.0.0
 
 const session = await dirijen.sessions.create({
   adapterId: 'muse',

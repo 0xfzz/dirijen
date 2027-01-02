@@ -10,6 +10,8 @@ Plugins declare metadata in `dirijen.plugin.json` (optional `{ manifest }` wrapp
 |---|---|---|
 | `id` | Yes | Unique URL-safe ID matching `^[a-z0-9][a-z0-9-]*$` |
 | `displayName` | Yes | Human-readable title |
+| `description` | No | One-line summary of the plugin |
+| `version` | No | Plugin version; discovery fills it from `package.json#version` when omitted |
 | `apiVersion` | Yes | Target semver range checked against host API version (`*`, `^x.y.z`, `~x.y.z`, `>=x.y.z`, or exact `x.y.z`) |
 | `layer` | No | `'kernel' \| 'builtin' \| 'harness' \| 'user' \| 'override'` (default inferred from discovery source) |
 | `priority` | No | Signed integer tie-breaker within a layer (higher runs outermost) |
@@ -35,16 +37,20 @@ Plugins declare metadata in `dirijen.plugin.json` (optional `{ manifest }` wrapp
 | `hooks:core` *(privileged)* | Subscribing to `ServerHookPipeline` core lifecycle hooks; granted only to trusted sources |
 | `harness:provider` *(privileged)* | Registering custom `HarnessProvider` instances via `ctx.harness.registerProvider`; granted only to trusted sources |
 | `db:own-tables` *(privileged)* | Running custom SQLite migrations (`scopedDb.migrate`) or accessing raw `ctx.db`; granted only to trusted sources |
+| `agent:tools` | Registering agent-callable tools and guides (`ctx.agentTools`) with only this plugin's scoped state |
+| `agent:session` *(privileged)* | Adding MCP servers and environment variables to new agent sessions (`ctx.agentSession`) |
+| `coordination:drive` *(privileged)* | Opening coordination runs and spawning agents (`ctx.coordinationDrive`), which spends the user's model budget |
+| `host:process`, `host:fs`, `host:net` *(privileged)* | Host process, filesystem and network ports (`ctx.host`) |
 
 ## Generalized Extension Primitives (`shared/` + `client/plugins/`)
 
 Instead of per-widget escape hatches, Dirijen organizes host extensibility around six primitives shared by built-ins (`layer: 'builtin', priority: 0`) and plugins (`layer: 'user'`, etc.):
 
 1. **`ExtensionPoint<TSpec, TContext>` (`src/shared/extension-registry.ts`):** Unified reactive registry backing overlay pages (`ui.page`), sidebar tabs (`sidebar.view`), inspector panels (`inspector.panel`), file previewers (`file.previewer`), completion providers (`input.completionProvider`), pane templates (`pane.template`), session filters/sorts, composer interceptors, thread event folders, themes, and server transcript markdown formatters (`transcript.markdownFormatter`). Higher-priority registrations override matching IDs cleanly and restore underneath on dispose.
-2. **Hierarchical `ScopeTree` & `ScopedCapabilities` (`src/client/plugins/scope-tree.ts`):** `<ScopeProvider>` propagates `{ workspaceId, paneId, paneSlotIndex, sessionId, surface }` and focus transitions down React trees so capabilities (`TextBufferCapabilityToken`, `TranscriptViewportCapabilityToken`, `PaneGridCapabilityToken`, `InspectorCapabilityToken`) resolve strictly to the active or targeted pane instead of broadcasting globally.
+2. **Hierarchical `ScopeTree` & `ScopedCapabilityRegistry` (`src/client/plugins/scope-tree.ts`):** `<ScopeProvider>` propagates `{ workspaceId, paneId, paneSlotIndex, sessionId, surface }` and focus transitions down React trees so capabilities (`TextBufferCapabilityToken`, `TranscriptViewportCapabilityToken`, `PaneGridCapabilityToken`, `InspectorCapabilityToken`) resolve strictly to the active or targeted pane instead of broadcasting globally.
 3. **`HostStore` & ambient React context (`src/client/plugins/host-store.ts`, `react-context.ts`):** Read-only reactive client projection (`sdk.store`, `useHostStore`) plus automatically mounted `<PluginProvider sdk={sdk}>` (`usePluginSdk()`, `useScope()`) across all plugin UI entrypoints.
 4. **Declarative `<ActionBar>` & `<ActionMenuItems>` (`actions.ts`, `plugin-actions.tsx`):** Menu and toolbar locations populated cleanly by `CommandDefinition`s (`sdk.actions.contribute`).
-5. **Isomorphic reactive `PluginStorage` & `PluginSettings` (`storage.ts`):** Synchronizes SQLite `plugin_settings` and `plugin_kv` with SSE (`plugin.settingsUpdated`, `plugin.kv.updated`) so pure-UI stateful plugins need no `server.ts`.
+5. **Isomorphic reactive `PluginStorageAccess` & `PluginSettingsAccess` (`storage.ts`):** Synchronizes SQLite `plugin_settings` and `plugin_kv` with SSE (`plugin.settingsUpdated`, `plugin.kv.updated`) so pure-UI stateful plugins need no `server.ts`.
 6. **Standalone packaging & live SSE lifecycle:** `buildPlugin()` compiles plugin TSX Tailwind v4 utilities into `dist/styles.css` (`@layer dirijen-plugins`), shims all browser `@dirijen/web-sdk/*` subpaths and shared Phosphor `IconContext`, and `plugin.lifecycle` SSE + `?rev=<hash>` cache-busting enable hot load/unload across open tabs.
 
 ## Discovery & Load-Order Resolution (`src/plugins/resolver.ts`)

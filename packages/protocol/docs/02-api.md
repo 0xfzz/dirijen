@@ -70,10 +70,17 @@ sessions/processes, flushes state, and releases the `stateDir` lock.
 await dirijen.adapters.list();                      // AdapterInfo[]
 await dirijen.adapters.get('agy');                  // AdapterInfo (throws ADAPTER_NOT_FOUND)
 await dirijen.adapters.register(adapter);           // add one at runtime
+await dirijen.adapters.unregister('agy');           // boolean (refuses while sessions are live, unless { force })
+await dirijen.adapters.refresh('agy');              // re-probe and drop cached runtime state
 await dirijen.adapters.models('agy');               // Model[]  — see 06
 await dirijen.adapters.models('agy', { refresh: true });
 await dirijen.adapters.login('codex');              // { ok, detail } (gated by capabilities.login)
 await dirijen.adapters.listNative('claude', { cwd }); // NativeSessionInfo[] (gated by session.importable)
+await dirijen.adapters.quota('claude');             // QuotaWindow[]; [] = cannot or did not report
+await dirijen.adapters.commands('claude', { cwd }); // slash commands and skills, before a session exists
+await dirijen.adapters.mcpServers('claude', { cwd });           // configured MCP servers
+await dirijen.adapters.inspectIntegrations('claude', opts);     // are host skills/MCP servers installed?
+await dirijen.adapters.installIntegration('claude', opts);      // persist one into the harness's config
 ```
 
 `AdapterInfo` is the adapter's public description plus a live `probe`:
@@ -198,6 +205,20 @@ prompt still rejects *this call*, before anything starts.
 | `close(id)` | Ends the session and its process group. |
 | `delete(id)` | Closes/stops the session and removes its persisted record. Its events stay in the log, within the [retention](./07-operations.md#a-bounded-log) budget shared by deleted sessions. |
 | `messages(id, opts?)` | The transcript — see below. |
+| `snapshot(id, opts?)` | Projected messages plus the newest retained `headSeq`, in one read. |
+| `prepare(id, { warmup? })` | Load pre-turn metadata (commands, MCP servers, context window, optionally the live handshake). |
+| `mcpServers(id, { refresh? })` | MCP servers discovered or live-reported for this session. |
+
+### Search and recall
+
+| Method | Notes |
+|---|---|
+| `search(query)` | Search past sessions by keyword or safe regex; ranked hits with pointers and snippets. |
+| `view(id, opts?)` | Compile one session into a `full`, `brief`, `adaptive` or `transposed` view with stable line pointers. |
+| `recall(id, opts?)` | A compact, budget-bounded digest of one session's transcript. |
+| `resolvePointer(pointer, opts?)` | Resolve a line pointer, marking stale versions instead of guessing. |
+| `recallPreview(id, opts?)` | Recall candidates for a draft query, without injecting anything. |
+| `recallStats()` / `rebuildRecallIndex()` | Index diagnostics, and a rebuild of the derived index from the event log. |
 
 `Session` fields you will actually read:
 
@@ -352,9 +373,11 @@ type DirijenEvent = AgentEvent & {
 
 That is what a transcript is rebuilt from (FR-9).
 
+`lastSeq(sessionId?)` returns the newest retained sequence.
+
 ### The runtime event types
 
-Where the 29 `AgentEvent`s are what a **harness** emits, these 20 `RuntimeEvent`s
+Where the 29 `AgentEvent`s are what a **harness** emits, these `RuntimeEvent`s
 are the runtime's own bookkeeping. They arrive on the `runtime` stream of
 `subscribe`, and `history()` replays them too (the store appends them next to the
 agent events, so their order is faithful):
