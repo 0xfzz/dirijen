@@ -171,10 +171,20 @@ test('property: messagesFromExport never throws on arbitrary JSON and stamps eve
   );
 });
 
+test('messagesFromExport drops a user message that is only markup', () => {
+  const doc = { messages: [{ id: 'msg_0', type: 'user', content: [{ type: 'text', text: '<A>' }] }] };
+  assert.deepEqual(messagesFromExport(doc, SESSION_ID), []);
+});
+
 test('property: messagesFromExport maps v2 user/assistant roles and preserves text/thinking part order', async () => {
   const partArb = fc.record({
     type: fc.constantFrom('text', 'reasoning', 'step-start'),
-    text: fc.oneof(fc.constant(''), fc.string({ minLength: 1, maxLength: 8 })),
+    // Plain text only: a user part that is all markup is dropped on purpose
+    // (asserted below), and this property is about roles and order.
+    text: fc.oneof(
+      fc.constant(''),
+      fc.string({ minLength: 1, maxLength: 8 }).map((text) => text.replace(/[<>]/g, '_')),
+    ),
   });
   const entryArb = fc.record({
     roleType: fc.constantFrom('user', 'assistant', 'system', 'other'),
@@ -224,7 +234,11 @@ test('property: messagesFromExport legacy fallback maps only user to user and pr
   const entryArb = fc.record({
     role: fc.option(fc.constantFrom('user', 'assistant', 'system', ''), { nil: undefined }),
     created: fc.integer({ min: 0, max: 1_000_000 }),
-    texts: fc.array(fc.string({ minLength: 1, maxLength: 8 }), { minLength: 1, maxLength: 4 }),
+    // Plain text only, for the same reason as the property above.
+    texts: fc.array(
+      fc.string({ minLength: 1, maxLength: 8 }).map((text) => text.replace(/[<>]/g, '_')),
+      { minLength: 1, maxLength: 4 },
+    ),
   });
 
   await fc.assert(
