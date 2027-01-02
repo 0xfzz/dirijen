@@ -11,9 +11,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import type { ByteStream } from '@dirijen/protocol';
 import * as fc from 'fast-check';
@@ -28,6 +28,7 @@ import {
   isProcessAlive,
   openSqlDatabase,
 } from '../src/index.ts';
+import { assertMode } from './host-paths.ts';
 import { fcParams } from './setup-fc.ts';
 
 async function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -127,7 +128,7 @@ test('property: createFs atomic writes, appends, locks, chmodIfExists, and error
             await fs.write(target, content);
           }
           assert.equal(await fs.read(target), writes[writes.length - 1]);
-          assert.equal((await stat(target)).mode & 0o777, 0o600);
+          await assertMode(target, 0o600);
           assert.deepEqual(await readdir(join(dir, 'nested')), ['state.txt']);
         },
       ),
@@ -138,12 +139,12 @@ test('property: createFs atomic writes, appends, locks, chmodIfExists, and error
     const existingDir = join(dir, 'tighten');
     await fs.mkdir(existingDir);
     await fs.mkdir(existingDir);
-    assert.equal((await stat(existingDir)).mode & 0o777, 0o700);
+    await assertMode(existingDir, 0o700);
 
     const permFile = join(existingDir, 'perm.txt');
     await fs.write(permFile, 'hi');
     await fs.chmodIfExists(permFile, 0o640);
-    assert.equal((await stat(permFile)).mode & 0o777, 0o640);
+    await assertMode(permFile, 0o640);
     await fs.chmodIfExists(join(existingDir, 'absent.txt'), 0o600);
     assert.equal(await fs.size(permFile), 2);
     assert.equal(await fs.exists(permFile), true);
@@ -236,7 +237,7 @@ test('createLogger writes formatted stderr when unquiet and respects onLog and q
 test('which searches PATH (skipping empty segments) and literal paths', async () => {
   const origPath = process.env['PATH'];
   try {
-    process.env['PATH'] = `::${origPath ?? ''}`;
+    process.env['PATH'] = `${delimiter}${delimiter}${origPath ?? ''}`;
     assert.ok(await which('node'));
     delete process.env['PATH'];
     assert.equal(await which('node'), null);
@@ -379,7 +380,8 @@ test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and
   assert.equal(s1, s2);
   const stubbornCode = await s1;
   assert.equal(stubbornCode, -1);
-  assert.ok(warnLogs.length >= 1);
+  // Windows ends the process on SIGTERM, so there is nothing to escalate there.
+  if (process.platform !== 'win32') assert.ok(warnLogs.length >= 1);
 
   // 5. Explicit kill() and AbortSignal (both live and pre-aborted).
   const liveAbort = new AbortController();
@@ -441,6 +443,26 @@ test('spawnChild handles piped I/O, inherit mode, missing binaries, signals, and
   await sleep(20);
   Reflect.apply(epipeChild.write, epipeChild, [undefined]);
   assert.equal(await epipeChild.exited, 0);
+});
+
+/** Open descriptors of this process under `dir`; only Linux lists them. */
+async function openHandlesUnder(dir: string): Promise<number> {
+  const links = await readdir('/proc/self/fd');
+  const targets = await Promise.all(links.map((fd) => readlink(`/proc/self/fd/${fd}`).catch(() => '')));
+  return targets.filter((target) => target.startsWith(dir)).length;
+}
+
+test('SQLite close releases the file even while a prepared statement is still referenced', async () => {
+  await withTempDir(async (dir) => {
+    const db = openSqlDatabase(join(dir, 'held.db'));
+    db.exec('PRAGMA journal_mode = WAL; CREATE TABLE items (id INTEGER); INSERT INTO items VALUES (1)');
+    const held = db.prepare('SELECT id FROM items');
+    held.get();
+    db.close();
+    // Windows proves this by itself: removing `dir` fails with EBUSY while a handle is open.
+    if (process.platform === 'linux') assert.equal(await openHandlesUnder(dir), 0);
+    assert.throws(() => held.get());
+  });
 });
 
 test('SQLite drivers cover bun:sqlite, readonly mode, and null->undefined misses', async () => {

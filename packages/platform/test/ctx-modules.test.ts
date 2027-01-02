@@ -1,13 +1,14 @@
 /** Unit tests for the `@dirijen/platform` `ctx/*` capabilities, against a real temp directory. */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLogger, sleep, which } from '../src/ctx/env.ts';
 import { createFs } from '../src/ctx/fs.ts';
 import { createGlobMatcher, globToRegExp, randomHex, randomId, randomToken } from '../src/index.ts';
+import { assertMode } from './host-paths.ts';
 
 async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-ctx-'));
@@ -25,7 +26,7 @@ test('fs — write is atomic and owner-only, and leaves no temp file behind', as
     await fs.write(file, 'one');
     await fs.write(file, 'two');
     assert.equal(await fs.read(file), 'two');
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    await assertMode(file, 0o600);
     assert.deepEqual(await readdir(join(dir, 'nested')), ['a.json']);
   });
 });
@@ -80,6 +81,23 @@ test('which — finds a real command and a literal path, and null for the rest',
     assert.equal(await which(file), file);
     assert.equal(await which(join(dir, 'missing')), null);
   });
+});
+
+test('which — on Windows tries PATHEXT, and prefers it to an extensionless script', async () => {
+  const dir = join('/tools');
+  const present = new Set(['node', 'node.exe', 'run.cmd', 'plain'].map((name) => join(dir, name)));
+  const fs = {
+    access: async (path: string) => {
+      if (!present.has(path)) throw new Error('ENOENT');
+    },
+  };
+  const env = { PATH: dir };
+  assert.equal(await which('node', env, fs, 'win32'), join(dir, 'node.exe'));
+  assert.equal(await which('run.cmd', env, fs, 'win32'), join(dir, 'run.cmd'));
+  assert.equal(await which('run', { ...env, PATHEXT: '.CMD' }, fs, 'win32'), join(dir, 'run.cmd'));
+  assert.equal(await which('plain', env, fs, 'win32'), join(dir, 'plain'));
+  assert.equal(await which('node', env, fs, 'linux'), join(dir, 'node'));
+  assert.equal(await which('run', env, fs, 'linux'), null);
 });
 
 test('logger — an injected sink wins, and quiet silences the default', () => {

@@ -21,6 +21,7 @@ import {
   isSafeMediaType,
   sniffRasterMediaType,
 } from '../src/media.ts';
+import { withPosixPaths } from './host-paths.ts';
 
 const PNG_INPUT = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const WEBP_OUTPUT = new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2]);
@@ -210,7 +211,7 @@ test('media store creates missing parent dirs and fsyncs before rename', async (
   };
   const store = createMediaStore({
     dir: '/state/media',
-    fs: fakeFs as unknown as FileSystem,
+    fs: withPosixPaths(fakeFs) as unknown as FileSystem,
     transcoder: fakeTranscoder(),
   });
   const stored = await store.put({ data: PNG_INPUT, mediaType: 'image/png' });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import {
   APP_VERSION,
@@ -262,7 +263,7 @@ test('resolveStateDir precedence matches CLI/runtime/web semantics', () => {
       homeDir: '/home/explicit',
       cwd,
     }),
-    '/workspace/rel/flag',
+    resolve('/workspace/rel/flag'),
   );
   // Blank flag falls through to env, which resolves relative to cwd.
   assert.equal(
@@ -272,47 +273,53 @@ test('resolveStateDir precedence matches CLI/runtime/web semantics', () => {
       homeDir: '/home/explicit',
       cwd,
     }),
-    '/workspace/env-state',
+    resolve('/workspace/env-state'),
   );
   // Absolute env path ignores cwd.
-  assert.equal(resolveStateDir({ env: { DIRIJEN_STATE_DIR: '/var/lib/dirijen' }, cwd }), '/var/lib/dirijen');
+  assert.equal(
+    resolveStateDir({ env: { DIRIJEN_STATE_DIR: '/var/lib/dirijen' }, cwd }),
+    resolve('/var/lib/dirijen'),
+  );
   // Blank env falls back to <home>/.dirijen; explicit homeDir wins over env home.
   assert.equal(
     resolveStateDir({ env: { HOME: '/home/user', DIRIJEN_STATE_DIR: '   ' }, cwd }),
-    '/home/user/.dirijen',
+    resolve('/home/user/.dirijen'),
   );
-  assert.equal(resolveStateDir({ env: homeEnv, homeDir: '/home/explicit', cwd }), '/home/explicit/.dirijen');
-  assert.equal(resolveStateDir({ env: { USERPROFILE: '/win/home' }, cwd }), '/win/home/.dirijen');
+  assert.equal(
+    resolveStateDir({ env: homeEnv, homeDir: '/home/explicit', cwd }),
+    resolve('/home/explicit/.dirijen'),
+  );
+  assert.equal(resolveStateDir({ env: { USERPROFILE: '/win/home' }, cwd }), resolve('/win/home/.dirijen'));
   // No cwd still resolves absolute home paths.
-  assert.equal(resolveStateDir({ env: homeEnv }), '/home/user/.dirijen');
+  assert.equal(resolveStateDir({ env: homeEnv }), resolve('/home/user/.dirijen'));
   // Missing home and env throws a typed error instead of guessing.
   assert.throws(() => resolveStateDir({ cwd }), EnvError);
-  assert.equal(INDEX_RESOLVE_STATE_DIR({ env: homeEnv, cwd }), '/home/user/.dirijen');
+  assert.equal(INDEX_RESOLVE_STATE_DIR({ env: homeEnv, cwd }), resolve('/home/user/.dirijen'));
 });
 
 test('legacy state-dir helpers return canonical plus read-only .ansambel candidates', () => {
   const resolution = resolveStateDirs({ env: { HOME: '/home/user' } });
   assert.deepEqual(resolution, {
-    canonical: '/home/user/.dirijen',
-    legacy: '/home/user/.ansambel',
-    candidates: ['/home/user/.dirijen', '/home/user/.ansambel'],
+    canonical: resolve('/home/user/.dirijen'),
+    legacy: resolve('/home/user/.ansambel'),
+    candidates: [resolve('/home/user/.dirijen'), resolve('/home/user/.ansambel')],
   });
   assert.deepEqual(legacyStateDirs({ flag: '/workspace/.dirijen' }), [
-    '/workspace/.dirijen',
-    '/workspace/.ansambel',
+    resolve('/workspace/.dirijen'),
+    resolve('/workspace/.ansambel'),
   ]);
   assert.deepEqual(legacyStateDirs({ flag: '/workspace/custom-state' }), [
-    '/workspace/custom-state',
-    '/workspace/.ansambel',
+    resolve('/workspace/custom-state'),
+    resolve('/workspace/.ansambel'),
   ]);
-  assert.equal(legacyStateDirFor('/home/user/.dirijen'), '/home/user/.ansambel');
-  assert.equal(legacyStateDirFor('/home/user/.ansambel'), '/home/user/.ansambel');
+  assert.equal(legacyStateDirFor('/home/user/.dirijen'), resolve('/home/user/.ansambel'));
+  assert.equal(legacyStateDirFor('/home/user/.ansambel'), resolve('/home/user/.ansambel'));
 
   // When the canonical root is already the legacy name, candidates are deduped.
   assert.deepEqual(resolveStateDirs({ flag: '/workspace/.ansambel' }), {
-    canonical: '/workspace/.ansambel',
-    legacy: '/workspace/.ansambel',
-    candidates: ['/workspace/.ansambel'],
+    canonical: resolve('/workspace/.ansambel'),
+    legacy: resolve('/workspace/.ansambel'),
+    candidates: [resolve('/workspace/.ansambel')],
   });
 });
 

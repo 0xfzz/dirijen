@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { createNodeFileSystem, type FileEntry, type FileSystem } from '../src/fs.ts';
 import { createWorkspaceFsService, WorkspaceFsError } from '../src/workspace-fs.ts';
+import { withPosixPaths } from './host-paths.ts';
 
 test('workspace-fs service uses the injected filesystem port', async () => {
   const real = createNodeFileSystem();
@@ -20,8 +22,7 @@ test('workspace-fs service uses the injected filesystem port', async () => {
     ['/workspace/home/repo', []],
   ]);
   let created = '';
-  const fs: FileSystem = {
-    ...real,
+  const fake: Pick<FileSystem, 'stat' | 'readdir' | 'mkdir'> = {
     stat: async (path) => {
       if (entries.has(path)) {
         return {
@@ -44,6 +45,7 @@ test('workspace-fs service uses the injected filesystem port', async () => {
       entries.set(path, []);
     },
   };
+  const fs: FileSystem = { ...real, ...withPosixPaths(fake) };
 
   const service = createWorkspaceFsService({
     fs,
@@ -55,7 +57,7 @@ test('workspace-fs service uses the injected filesystem port', async () => {
   });
 
   const listed = await service.listDirectoryFolders();
-  assert.equal(listed.home, '/workspace/home');
+  assert.equal(listed.home, resolve('/workspace/home'));
   assert.deepEqual(
     listed.entries.map((entry) => entry.name),
     ['repo'],
@@ -63,7 +65,7 @@ test('workspace-fs service uses the injected filesystem port', async () => {
 
   const made = await service.createDirectory('/workspace/home', 'new');
   assert.equal(created, '/workspace/home/new');
-  assert.equal(made.path, '/workspace/home/new');
+  assert.equal(made.path, resolve('/workspace/home/new'));
 
   await assert.rejects(
     () => service.createDirectory('/workspace/home', 'repo'),

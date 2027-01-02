@@ -29,12 +29,18 @@ test('a pin holds only for the approved digest, and a corrupt store approves not
 
 test('a shell command reports its status and output tail, and is stopped at the deadline', async () => {
   const options = { cwd: tmpdir(), env: { PATH: process.env['PATH'], GREETING: 'hi' }, timeoutMs: 10_000 };
-  const failed = await runShellCommand('echo "$GREETING"; echo oops >&2; exit 7', options);
+  const windows = process.platform === 'win32';
+  const failing = windows
+    ? 'echo %GREETING%& echo oops 1>&2& exit 7'
+    : 'echo "$GREETING"; echo oops >&2; exit 7';
+  const failed = await runShellCommand(failing, options);
   assert.equal(failed.exitCode, 7);
   assert.equal(failed.timedOut, false);
   assert.match(failed.output, /hi/);
   assert.match(failed.output, /oops/);
-  const slow = await runShellCommand('sleep 30', { ...options, timeoutMs: 200 });
+  // Windows stops only `cmd.exe`, not its children, so keep that child short.
+  const slowCommand = windows ? 'ping -n 3 127.0.0.1 >NUL' : 'sleep 30';
+  const slow = await runShellCommand(slowCommand, { ...options, timeoutMs: 200 });
   assert.equal(slow.timedOut, true);
   assert.notEqual(slow.exitCode, 0);
 });

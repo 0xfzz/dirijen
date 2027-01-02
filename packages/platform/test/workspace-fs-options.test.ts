@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { createNodeFileSystem, type FileEntry, type FileStat, type FileSystem } from '../src/fs.ts';
 import type { GitExecOptions, GitRunner } from '../src/git.ts';
@@ -8,6 +9,7 @@ import {
   DEFAULT_WORKSPACE_SKIP_DIRS,
   type WorkspaceFsOptions,
 } from '../src/workspace-fs.ts';
+import { posixKey, withPosixPaths } from './host-paths.ts';
 
 type Kind = 'dir' | 'file';
 
@@ -60,12 +62,11 @@ function makeWorld(opts: {
     return found;
   };
   const base = createNodeFileSystem();
-  const fs: FileSystem = {
-    ...base,
+  const fake: Pick<FileSystem, 'stat' | 'realpath' | 'lstat' | 'readdir' | 'mkdir'> = {
     stat: async (path: string) => statOf(path),
     realpath: async (path: string) => {
       statOf(path);
-      return path;
+      return resolve(path);
     },
     lstat: async (path: string) => statOf(path),
     readdir: (async (path: string, options?: { readonly withFileTypes?: boolean }) => {
@@ -74,6 +75,7 @@ function makeWorld(opts: {
     }) as FileSystem['readdir'],
     mkdir: async () => {},
   };
+  const fs: FileSystem = { ...base, ...withPosixPaths(fake) };
   const gitCalls: GitCall[] = [];
   const git: GitRunner = {
     exec: async (cwd: string | undefined, args: readonly string[], execOpts?: GitExecOptions) => {
@@ -83,7 +85,7 @@ function makeWorld(opts: {
         timeoutMs: execOpts?.timeoutMs,
         maxBytes: execOpts?.maxBytes,
       });
-      const stdout = opts.git === undefined ? null : opts.git(cwd);
+      const stdout = opts.git === undefined ? null : opts.git(cwd === undefined ? undefined : posixKey(cwd));
       if (stdout === null) return { ok: false, code: 'timeout', message: 'fake git failed' };
       return { ok: true, exitCode: 0, stdout, stderr: '', truncated: false };
     },

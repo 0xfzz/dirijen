@@ -14,7 +14,7 @@ export interface RawStatement {
 export interface RawDatabase {
   prepare(sql: string): RawStatement;
   exec(sql: string): void;
-  close(): void;
+  close(throwOnError?: boolean): void;
 }
 
 export type SqliteDatabaseCtor = new (path: string, opts?: { readonly?: boolean }) => RawDatabase;
@@ -41,7 +41,9 @@ export function wrapRawDatabase(raw: RawDatabase): SqlDatabase {
       raw.exec(sql);
     },
     close(): void {
-      raw.close();
+      // A plain close keeps the files open until every statement is garbage-collected,
+      // and Windows then refuses to delete them. `true` releases them now.
+      raw.close(true);
     },
   };
 }

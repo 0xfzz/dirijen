@@ -1,5 +1,5 @@
 /** Small capabilities that need no state: command lookup, cancellable sleep, line streams, logging. */
-import { delimiter, join } from 'node:path';
+import { delimiter, extname, join } from 'node:path';
 import type { AdapterCtx, ByteStream, CtxOptions, FileSystem } from '@dirijen/protocol';
 import { nodeFileSystem } from '../fs.ts';
 import { LineSplitter } from './line-splitter.ts';
@@ -29,6 +29,21 @@ const isReachable = (fs: Pick<FileSystem, 'access'>, path: string): Promise<bool
   );
 
 /**
+ * File names to try for `cmd`. Windows runs `node.exe` for `node`, so `PATHEXT`
+ * comes before the bare name, which there is often a shell script beside it.
+ */
+function commandNames(
+  cmd: string,
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform,
+): readonly string[] {
+  if (platform !== 'win32') return [cmd];
+  const extensions = (env['PATHEXT'] || '.COM;.EXE;.BAT;.CMD').toLowerCase().split(';').filter(Boolean);
+  const named = extensions.map((extension) => `${cmd}${extension}`);
+  return extensions.includes(extname(cmd).toLowerCase()) ? [cmd, ...named] : [...named, cmd];
+}
+
+/**
  * Resolve a command to a path: as given if it has a slash, else the first match
  * on `env.PATH`. Uses the injected filesystem port and honors injected env.
  */
@@ -36,16 +51,20 @@ export async function which(
   cmd: string,
   env: Record<string, string | undefined> = process.env,
   fs: Pick<FileSystem, 'access'> = nodeFileSystem,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<string | null> {
   if (cmd.includes('/') || cmd.includes('\\')) {
     return (await isReachable(fs, cmd)) ? cmd : null;
   }
   const pathEnv = env['PATH'] ?? '';
   if (pathEnv === '') return null;
+  const names = commandNames(cmd, env, platform);
   for (const dir of pathEnv.split(delimiter)) {
     if (dir === '') continue;
-    const candidate = join(dir, cmd);
-    if (await isReachable(fs, candidate)) return candidate;
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (await isReachable(fs, candidate)) return candidate;
+    }
   }
   return null;
 }

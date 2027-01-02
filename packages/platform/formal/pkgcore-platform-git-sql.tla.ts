@@ -143,8 +143,8 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       exec: (sql: string) => {
         events.push(`exec:${sql}`);
       },
-      close: () => {
-        events.push('close');
+      close: (throwOnError?: boolean) => {
+        events.push(`close:${throwOnError}`);
       },
     };
     const db = wrapRawDatabase(raw);
@@ -158,7 +158,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     if (runResult.changes !== 1 || runResult.lastInsertRowid !== 2) return false;
     db.exec('PRAGMA x');
     db.close();
-    return events.join('|') === 'prepare:SELECT ?|get:miss|get:hit|all:many|run:r|exec:PRAGMA x|close';
+    return events.join('|') === 'prepare:SELECT ?|get:miss|get:hit|all:many|run:r|exec:PRAGMA x|close:true';
   }
   if (id === 'sqlite_lazy_readonly' || id === 'sqlite_default_factory' || id === 'sqlite_open_injected') {
     const opens: string[] = [];

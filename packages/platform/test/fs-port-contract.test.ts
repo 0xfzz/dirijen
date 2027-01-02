@@ -5,7 +5,7 @@
  * filesystem.
  */
 import assert from 'node:assert/strict';
-import { dirname, join, normalize } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { test } from 'node:test';
 import type {
   CpOptions,
@@ -22,6 +22,10 @@ import { readJsonFile, readJsonFileSync, writeJsonAtomic } from '../src/json-fil
 import { createMediaStore, type ImageTranscoderPort } from '../src/media.ts';
 import { resolveContainedEntry } from '../src/module-loader.ts';
 import { createWorkspaceFsService } from '../src/workspace-fs.ts';
+import { posixKey } from './host-paths.ts';
+
+const { dirname, join } = posix;
+const normalize = (path: string): string => posix.normalize(posixKey(path));
 
 const enoent = (path: string): NodeJS.ErrnoException =>
   Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
@@ -157,7 +161,7 @@ class MemoryFileSystem implements FileSystem {
   }
 
   async realpath(path: string): Promise<string> {
-    return normalize(path);
+    return resolve(normalize(path));
   }
 
   async mkdir(path: string, options?: MkdirOptions): Promise<void> {
@@ -317,7 +321,7 @@ class MemoryFileSystem implements FileSystem {
   }
 
   realpathSync(path: string): string {
-    return normalize(path);
+    return resolve(normalize(path));
   }
 
   statSync(
@@ -352,7 +356,7 @@ test('FileSystem contract: fake satisfies platform workspace/media/json/module c
     ['repo'],
   );
   const created = await workspace.createDirectory('/mem/work', 'fresh');
-  assert.equal(created.path, '/mem/work/fresh');
+  assert.equal(created.path, resolve('/mem/work/fresh'));
   const files = await workspace.listWorkspaceFiles({ cwd: '/mem/work', query: 'fresh' });
   assert.ok(files.files.some((entry) => entry.relPath === 'fresh'));
 
@@ -372,6 +376,6 @@ test('FileSystem contract: fake satisfies platform workspace/media/json/module c
   await media.delete(stored.mediaId);
   assert.equal(await media.has(stored.mediaId), false);
 
-  assert.equal(resolveContainedEntry('/mem/work', 'repo', fs), '/mem/work/repo');
+  assert.equal(resolveContainedEntry('/mem/work', 'repo', fs), resolve('/mem/work/repo'));
   assert.equal(resolveContainedEntry('/mem/work', '../home', fs), null);
 });
