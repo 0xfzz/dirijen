@@ -54,7 +54,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "@speed-highlight/core": "^2.2.3",
     "class-variance-authority": "^0.7.1",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "effect": "4.2.1",
     "hono": "^4.13.23",
     "marked": "^18.4.0",
