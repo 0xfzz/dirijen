@@ -3,7 +3,7 @@ name: Nightly
 # The slow checks. `formal` runs every model, including the ones a push did not
 # touch; unlike the push job, a model that cannot finish fails here, so
 # inconclusive ones do not pile up. `coverage` fails when a package drops below
-# its recorded floor.
+# its recorded floor. `audit` catches advisories published since the last push.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -28,6 +28,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - run: bun run formal
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: 'false'
+          install: 'false'
+      - run: bun run check:deps
 
   coverage:
     runs-on: ubuntu-latest

@@ -53,7 +53,7 @@ bun run dev      # development copy on http://127.0.0.1:8789
 | Before calling work done | `bun run verify` | check, typecheck, all tests |
 | After changing code a formal model covers | `bun run formal:affected` | needs Node 26; see [`FORMAL.md`](FORMAL.md) |
 
-Work on a branch, open a pull request, and merge once `ci-ok` is green. CI runs in stages: static checks, typecheck and a dependency audit (`bun run check:deps`) first, then the tests on Linux, macOS and Windows, with the formal models alongside; `ci-ok` summarizes them all. Every night it runs all formal models and the coverage floors. After raising a package's coverage, record it with `bun run test:coverage:strict <package> --write-baseline`.
+Work on a branch, open a pull request, and merge once `ci-ok` is green. CI runs in stages: static checks, typecheck and a dependency audit (`bun run check:deps`) first, then the tests on Linux, macOS and Windows, with the formal models alongside; `ci-ok` summarizes them all. Every night it runs all formal models, the coverage floors, and the dependency audit. After raising a package's coverage, record it with `bun run test:coverage:strict <package> --write-baseline`.
 
 Commits follow Conventional Commits, and user-facing changes need a changeset (`bun run changeset`; preview with `bun run version:status`). The rules are in [`AGENTS.md`](AGENTS.md).
 

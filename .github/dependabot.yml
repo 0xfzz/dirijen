@@ -1,17 +1,20 @@
-# Monthly, minor and patch only. Major upgrades need code changes, so they are
-# done by hand; security fixes still arrive at any time.
+# Weekly, a week after a release, so a broken or hijacked one has time to be
+# pulled. Minor and patch updates come grouped; a major upgrade usually needs code
+# changes, so it gets its own pull request.
+#
+# Dependabot opens no security updates for Bun. The `audit` job (every push, pull
+# request and night) is what reports a vulnerable package.
 version: 2
 updates:
   - package-ecosystem: bun
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 3
+      interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore(deps)
     ignore:
-      - dependency-name: '*'
-        update-types: ['version-update:semver-major']
       # The model checker: a release can change the rule syntax of every model.
       - dependency-name: tla
     # One pull request per group, so one bad update does not hold back the rest.
@@ -30,7 +33,9 @@ updates:
   - package-ecosystem: github-actions
     directories: ['/', '/.github/actions/*']
     schedule:
-      interval: monthly
+      interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore(ci)
     groups:
