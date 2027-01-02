@@ -1,23 +1,36 @@
-# Weekly dependency pull requests. Minor and patch updates come grouped in one.
+# Monthly, minor and patch only. Major upgrades need code changes, so they are
+# done by hand; security fixes still arrive at any time.
 version: 2
 updates:
   - package-ecosystem: bun
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
     commit-message:
       prefix: chore(deps)
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # The model checker: a release can change the rule syntax of every model.
+      - dependency-name: tla
+    # One pull request per group, so one bad update does not hold back the rest.
     groups:
-      bun-minor-patch:
+      # New linter releases report and reformat differently.
+      tooling:
+        patterns: ['@biomejs/biome', 'oxlint', 'knip', 'typescript']
         update-types: [minor, patch]
-        # The model checker changes what the formal models prove, so it is
-        # reviewed on its own.
-        exclude-patterns: [tla]
+      ui:
+        patterns: ['@radix-ui/*', 'radix-ui']
+        update-types: [minor, patch]
+      libraries:
+        patterns: ['*']
+        update-types: [minor, patch]
   # Actions are pinned to commit ids; this keeps the pins current.
   - package-ecosystem: github-actions
-    directory: /
+    directories: ['/', '/.github/actions/*']
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: chore(ci)
     groups:
