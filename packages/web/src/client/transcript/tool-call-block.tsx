@@ -34,6 +34,7 @@ import {
   type ToolCallBlock,
 } from './tool-presenter.ts';
 import { TranscriptBlockCollapsible } from './transcript-block-card.tsx';
+import { useChangeExtractorVersion } from './use-change-extractors.ts';
 
 type DiffBlock = Extract<Block, { type: 'diff' }>;
 
@@ -71,7 +72,7 @@ function showStatusBadge(status: ToolCallBlock['status'], failedWithExit: boolea
   return status !== 'ok' && !failedWithExit;
 }
 
-export function OperationIcon({ operation }: { operation: ToolOperation }) {
+function OperationIcon({ operation }: { operation: ToolOperation }) {
   const Icon = TOOL_OPERATION_PRESENTERS[operation]?.icon ?? TOOL_OPERATION_PRESENTERS.other.icon;
   return <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />;
 }
@@ -443,7 +444,11 @@ function CanonicalToolCallView({
   live?: boolean | undefined;
   autoOpenFailed?: boolean | undefined;
 }) {
-  const model = useMemo(() => resolveCanonicalToolModel(block, sessionId), [block, sessionId]);
+  const extractors = useChangeExtractorVersion();
+  const model = useMemo(() => {
+    void extractors;
+    return resolveCanonicalToolModel(block, sessionId);
+  }, [block, sessionId, extractors]);
   const { spec, adapterId, session } = useToolRenderer(block, model, sessionId);
   const frame: CanonicalToolFrame = { block, model, sessionId, live, autoOpenFailed, adapterId, session };
   // Touch shows a settled call as a full-width step row; a plugin renderer keeps its own card.

@@ -18,10 +18,9 @@ import {
 } from '@dirijen/web-sdk/ui';
 import { ArrowsClockwise, CheckCircle, Plus, WarningCircle } from '@phosphor-icons/react';
 import { type FormEvent, useId, useRef } from 'react';
-import { LocalInstallPanel } from '../settings/local-install-panel.tsx';
 import type { PluginInstalledResult } from './use-plugins-manager.ts';
 
-export interface PluginInstallCardProps {
+interface PluginInstallCardProps {
   readonly installPath: string;
   readonly installError: string | null;
   readonly overwriteInstall: boolean;
@@ -341,51 +340,5 @@ export function PluginInstallDialog({
         />
       </DialogFooter>
     </Dialog>
-  );
-}
-
-export function PluginInstallCard({
-  installPath,
-  installError,
-  overwriteInstall,
-  preview,
-  previewing = false,
-  installing,
-  onInstallPathChange,
-  onInstallBlur,
-  onOverwriteChange,
-  onRunInstall,
-  onClose,
-}: PluginInstallCardProps) {
-  return (
-    <LocalInstallPanel
-      title="Install plugin"
-      description="Inspect requested capabilities before installing a plugin directory, or a package already installed on this host."
-      pathLabel="Plugin directory or package name"
-      pathPlaceholder="e.g. /opt/dirijen-plugins/my-plugin or @scope/my-plugin"
-      inputId="plugin-install-path"
-      overwriteId="plugin-install-overwrite"
-      installPath={installPath}
-      installError={installError}
-      overwriteInstall={overwriteInstall}
-      preview={
-        preview === null
-          ? null
-          : {
-              id: preview.id,
-              displayName: preview.displayName,
-              version: preview.version,
-              tags: preview.capabilities,
-              emptyTagLabel: 'No elevated capabilities',
-            }
-      }
-      previewing={previewing}
-      installing={installing}
-      onInstallPathChange={onInstallPathChange}
-      onInstallBlur={onInstallBlur}
-      onOverwriteChange={onOverwriteChange}
-      onRunInstall={onRunInstall}
-      onClose={onClose}
-    />
   );
 }

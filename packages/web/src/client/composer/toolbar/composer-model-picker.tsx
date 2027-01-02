@@ -21,9 +21,9 @@ import { HarnessGlyph } from '../../lib/harness-meta.tsx';
 import { liveEffortLabel, liveModelLabel, modelLabel } from '../../lib/live-values.ts';
 import { availability } from '../../thread/controls/capability.ts';
 import type { ControlProps } from '../../thread/controls/control-props.ts';
-import { EffortPickerBody, effortLevelsOf } from '../../thread/controls/effort-control.tsx';
+import { ComposerEffort, effortLevelsOf } from '../../thread/controls/effort-control.tsx';
 import { ModePickerBody } from '../../thread/controls/mode-control.tsx';
-import { ModelPickerBody } from '../../thread/controls/model-control.tsx';
+import { ComposerModel } from '../../thread/controls/model-control.tsx';
 import { useModelsList } from '../../thread/controls/use-models-list.ts';
 import type { useContextReading } from './composer-context-meter.tsx';
 
@@ -134,7 +134,7 @@ function ComposerModelPickerView({
   const panel = (
     <SettingsTabs
       model={
-        <ModelPickerBody
+        <ComposerModel
           client={client}
           session={session}
           adapter={adapter}
@@ -149,7 +149,7 @@ function ComposerModelPickerView({
       thinking={
         effortLevels.length > 0 ? (
           <div data-ui="composer-model-effort">
-            <EffortPickerBody client={client} session={session} adapter={adapter} heading={false} />
+            <ComposerEffort client={client} session={session} adapter={adapter} />
           </div>
         ) : null
       }

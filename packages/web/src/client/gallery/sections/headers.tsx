@@ -2,11 +2,9 @@ import type { SessionGitContext } from '@dirijen/web-sdk';
 import { useState } from 'react';
 import { PanelLauncher } from '../../panels/panel-launcher.tsx';
 import { ConversationActionsMenu } from '../../thread/conversation-actions-menu.tsx';
-import { SessionCwdContextBarView } from '../../thread/cwd-context-pill.tsx';
 import { ThreadHeaderView } from '../../thread/thread-header.tsx';
 import { WorkspacePaneBar } from '../../thread/workspace-pane-bar.tsx';
 import {
-  GALLERY_CWD,
   GALLERY_GIT_CONTEXT,
   GALLERY_SESSION,
   GALLERY_SESSION_ID,
@@ -47,7 +45,6 @@ export function HeadersSection() {
             showShellControls={false}
             paneNumber={2}
           />
-          <SessionCwdContextBarView cwd={GALLERY_CWD} gitContext={GALLERY_GIT_CONTEXT} onRefresh={noAnswer} />
           <div className="flex flex-wrap items-center gap-2">
             <PanelLauncher hasSession activePanel={null} waitingCount={2} onToggle={noAnswer} />
             <ConversationActionsMenu

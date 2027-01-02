@@ -31,8 +31,7 @@
  * is equivalent to full lex for extensions/link-ref tails, returns retained
  * token identity from the cache, and the cache never exceeds 64 entries.
  * Exclusions: React block components, markdown/code-highlight rendering,
- * change-extractor plugin registry side effects (ensureDefaultChangeExtractors
- * is not invoked), real filesystem/git I/O, syntax highlighter engines.
+ * plugin change extractors (none is registered here), real filesystem/git I/O, syntax highlighter engines.
  */
 import type { Block, Message } from '@dirijen/web-sdk';
 import {

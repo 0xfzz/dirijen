@@ -1,9 +1,9 @@
 /**
  * @deprecated Legacy vendor payload change extractors for logs/blocks without
- * canonical `ToolActivity.changes`; kept registered for old transcripts and
- * plugin `changeExtractor` compatibility.
+ * canonical `ToolActivity.changes`; kept for old transcripts and plugin
+ * `changeExtractor` compatibility.
  */
-import { type PluginChangeExtractor, registerChangeExtractor } from '@dirijen/web-sdk/client';
+import { listRegisteredChangeExtractors, type PluginChangeExtractor } from '@dirijen/web-sdk/client';
 import {
   EDIT_TOOL_NAMES,
   NON_FILE_CHANGE_KINDS,
@@ -31,7 +31,13 @@ import {
   pickString,
   WRITE_CONTENT_KEYS,
 } from './partial-json.ts';
-import type { ChangeExtractor, DiffLine, FileChangeEntry, ToolCallBlock } from './types.ts';
+import type {
+  ChangeExtractor,
+  DiffLine,
+  FileChangeEntry,
+  NormalizedToolCallContext,
+  ToolCallBlock,
+} from './types.ts';
 
 export { EDIT_TOOL_NAMES, normalizeToolName };
 
@@ -208,22 +214,38 @@ export const defaultChangeExtractors: readonly ChangeExtractor[] = [
   },
 ];
 
-let builtinsRegistered = false;
+/** A plugin extractor that cannot break the transcript: a throw counts as "not mine". */
+function guarded(
+  extractor: PluginChangeExtractor<FileChangeEntry, NormalizedToolCallContext>,
+): ChangeExtractor {
+  return {
+    id: extractor.id,
+    extract: (context) => {
+      try {
+        return [...extractor.extract(context)];
+      } catch (error) {
+        console.warn(`change extractor "${extractor.id}" failed: ${String(error)}`);
+        return [];
+      }
+    },
+  };
+}
 
 /**
- * Self-host the built-in extractors on the same registry plugins contribute to.
+ * The extractors to try, in order; the first that returns entries wins.
  *
- * Before this, the transcript read a private array, so a plugin could not add a
- * harness's payload shape without editing `@dirijen/web`. Now an adapter's wrapper
- * can register its own extractor and win, and the built-ins remain the fallback.
+ * Plugin extractors run first and the built-ins are the fallback. A plugin that
+ * reuses a built-in id replaces it, and a negative priority runs after them. The
+ * built-ins stay out of the registry, so load order cannot change the result.
  */
-export function ensureDefaultChangeExtractors(): void {
-  if (builtinsRegistered) return;
-  builtinsRegistered = true;
-  for (const extractor of defaultChangeExtractors) {
-    registerChangeExtractor(extractor as PluginChangeExtractor<unknown, unknown>, {
-      pluginId: 'host',
-      layer: 'builtin',
-    });
-  }
+export function activeChangeExtractors(): readonly ChangeExtractor[] {
+  const plugins = listRegisteredChangeExtractors<FileChangeEntry, NormalizedToolCallContext>();
+  if (plugins.length === 0) return defaultChangeExtractors;
+  const replaced = new Set(plugins.map((extractor) => extractor.id));
+  const isFallback = (extractor: { readonly priority?: number }): boolean => (extractor.priority ?? 0) < 0;
+  return [
+    ...plugins.filter((extractor) => !isFallback(extractor)).map(guarded),
+    ...defaultChangeExtractors.filter((extractor) => !replaced.has(extractor.id)),
+    ...plugins.filter(isFallback).map(guarded),
+  ];
 }

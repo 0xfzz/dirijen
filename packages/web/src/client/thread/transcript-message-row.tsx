@@ -38,6 +38,7 @@ import { useModelName } from '../hooks/use-model-catalogue.ts';
 import { formatUsageSummary } from '../lib/context-usage.ts';
 import { loadPromptInComposer } from '../lib/prompt-drafts.ts';
 import { BlockView } from '../transcript/block-view.tsx';
+import { useChangeExtractorVersion } from '../transcript/use-change-extractors.ts';
 import { registerActivityGroupReveal } from './activity-group-reveal.ts';
 import { MessageContextStrip } from './transcript/message-context-strip.tsx';
 import { useTapToReveal } from './transcript/use-tap-reveal.ts';
@@ -84,6 +85,8 @@ function ActivityGroup({
   autoOpenFailed?: boolean | undefined;
   appearKey?: string | undefined;
 }) {
+  // The summary counts changed files, which plugins can teach the transcript to see.
+  useChangeExtractorVersion();
   const summary = summarizeActivityGroup(blocks);
   const { failedCount: failed, running, unsettled, thinkingCount, toolCount } = summary;
   const hasAttention = running || unsettled || (failed > 0 && autoOpenFailed);

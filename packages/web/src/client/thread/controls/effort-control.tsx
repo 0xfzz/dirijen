@@ -1,11 +1,8 @@
 import type { Session } from '@dirijen/web-sdk';
 import type { SessionApi } from '@dirijen/web-sdk/client';
-import { defineSurface, OptionListItem, Popover, PopoverContent, PopoverTrigger } from '@dirijen/web-sdk/ui';
+import { defineSurface, OptionListItem } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { Brain, CaretDown } from '@phosphor-icons/react';
-import { useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import { liveEffortLabel } from '../../lib/live-values.ts';
 import { handleRovingItemFocus, handleRovingListKeyDown } from '../../lib/roving-focus.ts';
 import { useAction } from './action.ts';
 import { availability } from './capability.ts';
@@ -51,7 +48,7 @@ export function effortLevelsOf(
   return adapter?.effort?.levels ?? [];
 }
 
-export interface EffortPickerBodyProps extends ControlProps<Pick<SessionApi, 'setEffort'>> {
+interface EffortPickerBodyProps extends ControlProps<Pick<SessionApi, 'setEffort'>> {
   onApplied?: (() => void) | undefined;
   /** False inside a tab, which already names the section. */
   heading?: boolean | undefined;
@@ -62,7 +59,7 @@ function currently(current: string | null, reported: string | null): string | un
   return current === null && reported !== null ? `Currently ${reported}` : undefined;
 }
 
-export const EffortPickerBody = defineSurface('session.effortPicker', EffortPickerBodyView);
+const EffortPickerBody = defineSurface('session.effortPicker', EffortPickerBodyView);
 
 /**
  * The thinking/effort selector body, shared by the composer effort pill.
@@ -153,59 +150,9 @@ function EffortPickerBodyView({
   );
 }
 
-/**
- * The effort pill in the composer toolbar, next to the model pill: how hard
- * the next message thinks, always visible WHEN the current model offers
- * adjustable levels. A model without a thinking level (some harnesses report only
- * `off` for a non-reasoning model) renders nothing — no disabled control
- * for a knob that does not exist.
- */
-export function EffortChip(props: ControlProps<Pick<SessionApi, 'setEffort'>>) {
-  if (effortLevelsOf(props.session, props.adapter).length === 0) return null;
-  return <EffortChipSurface {...props} />;
-}
+/** The composer's thinking-level control; plugins replace or wrap it as `composer.effort`. */
+export const ComposerEffort = defineSurface('composer.effort', ComposerEffortView);
 
-const EffortChipSurface = defineSurface('composer.effort', EffortChipView);
-
-function EffortChipView({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setEffort'>>) {
-  const [open, setOpen] = useState(false);
-  const gate = availability(adapter, 'effort');
-  const blocked = !gate.available;
-  const label = liveEffortLabel(session);
-  const heading = thoughtOption(session)?.name ?? 'Thinking level';
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        variant="ghost"
-        size="xs"
-        shape="pill"
-        data-ui="composer-effort-trigger"
-        aria-label={`${heading}: ${label}`}
-        title={blocked && gate.reason !== null ? gate.reason : `${heading}: ${label}`}
-        className={cn(
-          'hidden h-7 max-w-32 shrink px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 touch-or-compact:max-w-40 @[480px]/thread:inline-flex',
-          blocked ? 'opacity-70' : '',
-        )}
-      >
-        <Brain size={13} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
-        <span className="truncate text-foreground">{label}</span>
-        <CaretDown size={11} className="shrink-0 opacity-70" aria-hidden="true" />
-      </PopoverTrigger>
-
-      <PopoverContent
-        side="top"
-        align="start"
-        data-ui="composer-effort-panel"
-        className="w-64 popover-max-w-sm p-3"
-      >
-        <EffortPickerBody
-          client={client}
-          session={session}
-          adapter={adapter}
-          onApplied={() => setOpen(false)}
-        />
-      </PopoverContent>
-    </Popover>
-  );
+function ComposerEffortView({ client, session, adapter }: ControlProps<Pick<SessionApi, 'setEffort'>>) {
+  return <EffortPickerBody client={client} session={session} adapter={adapter} heading={false} />;
 }

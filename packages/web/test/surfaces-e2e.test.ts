@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildPlugin } from '@dirijen/web-sdk/dev';
 import type { PluginSource } from '../src/server/plugins/discovery.ts';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
+import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession } from './helpers.ts';
 
 const CLIENT = `
@@ -15,19 +16,18 @@ export function activate(sdk: ClientPluginSdk) {
   sdk.ui.wrap('thread.header', ({ Original }) => <Original title="Retitled by plugin" />);
   sdk.ui.replace('sidebar.header', () => <p data-testid="own-header">Plugin header</p>);
   sdk.ui.replace('page.plugins', () => <p data-testid="fake-manager">Not the manager</p>);
+  sdk.ui.replace('thread.cwdBar', ({ cwd }) => <p data-testid="own-cwd">{String(cwd)}</p>);
+  sdk.ui.replace('composer.modelChip', ({ session }) => (
+    <p data-testid="own-model">{String((session as { id: string }).id)}</p>
+  ));
+  sdk.ui.replace('composer.effort', () => <p data-testid="own-effort">Plugin thinking level</p>);
   if (window.location.search.includes('hideRoot=1')) sdk.ui.disable('app.root');
 }
 `;
 
 test('a built plugin edits, replaces and disables surfaces; protected ones and safe mode hold', async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const pluginsRoot = await mkdtemp(join(tmpdir(), 'dirijen-e2e-surfaces-'));
   t.after(() => rm(pluginsRoot, { recursive: true, force: true }));
@@ -48,8 +48,15 @@ test('a built plugin edits, replaces and disables surfaces; protected ones and s
   const built = await buildPlugin({ root: pluginDir });
   assert.equal(built.ok, true, built.error);
 
+  // Declared levels, so the composer offers a Thinking tab.
+  const base = demoSpec({ fast: true, noPermission: true });
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
+    spec: {
+      ...base,
+      effortLevels: [{ id: 'low', name: 'Low' }],
+      launch: { ...base.launch, effort: { flag: '--effort' } },
+    },
     pluginSources: [{ type: 'workspace', dir: pluginsRoot } satisfies PluginSource],
   });
   const browser = await BrowserPage.launch(binary);
@@ -69,6 +76,12 @@ test('a built plugin edits, replaces and disables surfaces; protected ones and s
         label: 'replaced sidebar header and edited thread title',
       },
     );
+
+    await browser.waitFor(() => has('[data-testid="own-cwd"]'), { label: 'replaced thread.cwdBar' });
+    await browser.clickSelector('[data-ui="composer-model-trigger"]');
+    await browser.waitFor(() => has('[data-testid="own-model"]'), { label: 'replaced composer.modelChip' });
+    await browser.clickButtonByText('Thinking', { rootSelector: '[data-ui="composer-model-panel"]' });
+    await browser.waitFor(() => has('[data-testid="own-effort"]'), { label: 'replaced composer.effort' });
 
     await browser.goto(`${booted.server.url}/plugins`);
     await browser.waitFor(() => shows('Installed plugins'), { label: 'the real plugin manager' });

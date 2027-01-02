@@ -7,6 +7,7 @@ import {
   splitLines,
 } from './change-extractors/diff-lines.ts';
 import {
+  activeChangeExtractors,
   cleanPathFromTitle,
   defaultChangeExtractors,
   EDIT_TOOL_NAMES,
@@ -141,7 +142,7 @@ export function fileChangesFromDiffBlocks(diffs: readonly DiffBlock[] | undefine
  */
 export function extractFileChangesFromToolCall(
   block: ToolCallBlock,
-  extractors: readonly ChangeExtractor[] = defaultChangeExtractors,
+  extractors: readonly ChangeExtractor[] = activeChangeExtractors(),
   linkedDiffs?: readonly DiffBlock[],
 ): FileChangeEntry[] {
   if (isExplicitlyNonFileTool(block)) return [];

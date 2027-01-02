@@ -5,6 +5,7 @@
  * Uses Node 22's built-in `WebSocket` and locally installed Chromium/Chrome
  * binaries (including Playwright's cached headless shell when present).
  */
+import assert from 'node:assert/strict';
 import { type ChildProcessByStdio, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -56,6 +57,20 @@ export function findChromiumBinary(): string | null {
     if (cacheHit !== null) return cacheHit;
   }
 
+  return null;
+}
+
+/**
+ * The browser a test should drive, or `null` after marking the test skipped.
+ * With `DIRIJEN_REQUIRE_E2E=1` (set in CI) a missing browser fails the test.
+ */
+export function requireChromium(t: { skip(message?: string): void }): string | null {
+  const binary = findChromiumBinary();
+  if (binary !== null) return binary;
+  if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
+    assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
+  }
+  t.skip('No Chromium binary installed locally');
   return null;
 }
 

@@ -22,7 +22,6 @@
     "plugins/agent-access/agent-access-panel.tsx#PluginAgentAccess",
     "plugins/manager-page.tsx#PluginsManagerPage",
     "plugins/plugin-card.tsx#PluginCard",
-    "plugins/plugin-install-card.tsx#PluginInstallCard",
     "plugins/plugin-install-card.tsx#PluginInstallDialog",
     "settings/extension-row.tsx#ExtensionRow",
     "settings/local-install-panel.tsx#LocalInstallPanel",
@@ -48,8 +47,7 @@
     "templates/workspace-shell-template.tsx#WorkspaceShellTemplate",
     "thread/thread-header.tsx#ThreadHeader",
     "thread/thread-header.tsx#ThreadHeaderView",
-    "thread/transcript/message-context-strip.tsx#MessageContextStrip",
-    "transcript/header-folder-branch.tsx#HeaderFolderBranchView"
+    "thread/transcript/message-context-strip.tsx#MessageContextStrip"
   ],
   "gate or data container whose visible output is a surface": [
     "attention/inbox/inbox-section.tsx#AttentionInboxSection",
@@ -66,8 +64,6 @@
     "settings/settings-panes.tsx#SettingsSectionFrame",
     "shell-dialogs.tsx#ShellDialogs",
     "sidebar/pane-section.tsx#PaneSection",
-    "thread/controls/effort-control.tsx#EffortChip",
-    "thread/cwd-context-pill.tsx#SessionCwdContextBar",
     "thread/new-session/effort-pill.tsx#EffortPill",
     "thread/new-session/onboarding-subpanel.tsx#OnboardingSubpanel",
     "thread/transcript/view-parts.tsx#TranscriptEmptyPlaceholder",
@@ -115,7 +111,6 @@
     "transcript/tool-bodies/structured-bodies.tsx#SearchBody",
     "transcript/tool-bodies/structured-bodies.tsx#ShellStructuredBody",
     "transcript/tool-bodies/structured-bodies.tsx#ToolContentList",
-    "transcript/tool-call-block.tsx#OperationIcon",
     "transcript/tool-call-block.tsx#ToolCallBlockView",
     "transcript/tool-call-block.tsx#ToolCardShell",
     "transcript/tool-step-view.tsx#ToolStepView",

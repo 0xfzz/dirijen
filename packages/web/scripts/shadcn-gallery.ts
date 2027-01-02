@@ -22,7 +22,6 @@ export const REQUIRED_WORKSPACE_GALLERY_COMPONENTS = new Set([
   'PaneSection',
   'PaneTemplatePreview',
   'ThreadHeaderView',
-  'SessionCwdContextBarView',
   'WorkspacePaneBar',
   'DetailPanel',
   'OverviewPanel',

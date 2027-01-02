@@ -10,7 +10,7 @@ import { formatGitBranchLabel, useSessionGitContext } from '../hooks/use-git-con
  * hash, dirty count and ahead/behind tokens stay in the git surfaces; the header
  * only names where the conversation runs.
  */
-export function HeaderFolderBranchView({
+function HeaderFolderBranchView({
   cwd,
   branchLabel,
   className,
@@ -58,6 +58,33 @@ export function HeaderFolderBranchView({
 
 export const HeaderFolderBranch = defineSurface('thread.folderBranch', HeaderFolderBranchBody);
 
+/** The folder and branch itself; plugins replace or wrap it as `thread.cwdBar`. */
+const ThreadCwdBar = defineSurface('thread.cwdBar', ThreadCwdBarView);
+
+function ThreadCwdBarView({
+  cwd,
+  gitContext,
+  compact = false,
+  className,
+}: {
+  readonly cwd: string;
+  readonly gitContext: SessionGitContext | null | undefined;
+  /** Split-pane headers: one line of text, without the icons. */
+  readonly compact?: boolean | undefined;
+  /** Re-reads the git state; absent when the caller supplied `gitContext`. */
+  readonly onRefresh?: (() => void) | undefined;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <HeaderFolderBranchView
+      cwd={cwd}
+      branchLabel={formatGitBranchLabel(gitContext ?? undefined)}
+      className={className}
+      plain={compact}
+    />
+  );
+}
+
 /** Git-aware header line; takes git context from the hook when the caller has none. */
 function HeaderFolderBranchBody({
   session,
@@ -72,14 +99,7 @@ function HeaderFolderBranchBody({
 }) {
   if (gitContext === undefined)
     return <ConnectedHeaderFolderBranch session={session} className={className} plain={plain} />;
-  return (
-    <HeaderFolderBranchView
-      cwd={session.cwd}
-      branchLabel={formatGitBranchLabel(gitContext ?? undefined)}
-      className={className}
-      plain={plain}
-    />
-  );
+  return <ThreadCwdBar cwd={session.cwd} gitContext={gitContext} compact={plain} className={className} />;
 }
 
 function ConnectedHeaderFolderBranch({
@@ -91,13 +111,14 @@ function ConnectedHeaderFolderBranch({
   readonly className?: string | undefined;
   readonly plain?: boolean | undefined;
 }) {
-  const { gitContext } = useSessionGitContext(session);
+  const { gitContext, refresh } = useSessionGitContext(session);
   return (
-    <HeaderFolderBranchView
+    <ThreadCwdBar
       cwd={session.cwd}
-      branchLabel={formatGitBranchLabel(gitContext)}
+      gitContext={gitContext}
+      compact={plain}
+      onRefresh={refresh}
       className={className}
-      plain={plain}
     />
   );
 }

@@ -1,32 +1,19 @@
 import type { Model } from '@dirijen/web-sdk';
-import type { AdapterApi, SessionApi } from '@dirijen/web-sdk/client';
-import {
-  Button,
-  defineSurface,
-  IconButton,
-  Input,
-  LoadingState,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@dirijen/web-sdk/ui';
+import type { SessionApi } from '@dirijen/web-sdk/client';
+import { Button, defineSurface, IconButton, Input, LoadingState } from '@dirijen/web-sdk/ui';
 import { cn } from '@dirijen/web-sdk/ui/utils';
-import { ArrowsClockwise, CaretDown } from '@phosphor-icons/react';
+import { ArrowsClockwise } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useSessionSync } from '../../hooks/app-context.tsx';
-import { HarnessGlyph } from '../../lib/harness-meta.tsx';
-import { liveEffortLabel, liveModelLabel, modelLabel } from '../../lib/live-values.ts';
 import { useAction, useStaged } from './action.ts';
 import { availability } from './capability.ts';
 import type { ControlProps } from './control-props.ts';
 import { DisabledReason } from './control-section.tsx';
-import { EffortPickerBody, effortLevelsOf } from './effort-control.tsx';
 import { ModelSearchList } from './model-picker.tsx';
 import { type Refusal, RefusalNotice } from './refusal.tsx';
-import { useModelsList } from './use-models-list.ts';
 
 export interface ModelPickerBodyProps extends ControlProps<Pick<SessionApi, 'setModel'>> {
-  /** The catalogue, loaded by `ModelChip` so the pill can name the harness default. */
+  /** The catalogue, loaded by the composer picker so its trigger can name the harness default. */
   models: readonly Model[] | undefined;
   listing: boolean;
   listRefusal: Refusal | null;
@@ -36,13 +23,13 @@ export interface ModelPickerBodyProps extends ControlProps<Pick<SessionApi, 'set
   compact?: boolean | undefined;
 }
 
-export const ModelPickerBody = defineSurface('session.modelPicker', ModelPickerBodyView);
+const ModelPickerBody = defineSurface('session.modelPicker', ModelPickerBodyView);
 
 /**
- * The model-selector body inside the composer model pill (`ModelChip`): one
- * code path for picking models. Presentational — the catalogue list is owned
- * by the chip (it also feeds the pill's label), so opening the popover never
- * refetches what the toolbar already knows.
+ * The model-selector body inside the composer model picker: one code path for
+ * picking models. Presentational — the catalogue list is owned by the picker
+ * (it also feeds the trigger's label), so opening it never refetches what the
+ * toolbar already knows.
  */
 function ModelPickerBodyView({
   client,
@@ -203,97 +190,5 @@ function ModelPickerBodyView({
   );
 }
 
-export const ModelChip = defineSurface('composer.modelChip', ModelChipView);
-
-/**
- * The model pill in the composer toolbar: the current model, always visible,
- * opening the picker popover. Choosing the model for the next message is a
- * per-turn decision, so it lives in the toolbar itself — never behind the
- * session-details gear, which only displays what this session is.
- */
-function ModelChipView({
-  client,
-  session,
-  adapter,
-  compactMerged = false,
-}: ControlProps<Pick<SessionApi, 'setModel' | 'setEffort'> & Pick<AdapterApi, 'adapterModels'>> & {
-  readonly compactMerged?: boolean | undefined;
-}) {
-  const [open, setOpen] = useState(false);
-  const gate = availability(adapter, 'selectModel');
-  const blocked = !gate.available;
-  const listable = adapter?.models.listable ?? false;
-
-  // The catalogue is also the source of the harness's default model, so it is
-  // loaded on mount rather than only when the popover opens: the pill names
-  // the default from the first paint instead of falling back to a phrase.
-  const { models, listing, listRefusal, refresh } = useModelsList(client, session.adapterId, listable);
-
-  const defaultModel = models?.find((model) => model.default) ?? models?.[0];
-  const displayLabel = modelLabel(models, liveModelLabel(session, defaultModel?.id));
-  const effortLevels = effortLevelsOf(session, adapter);
-  const hasEffort = effortLevels.length > 0;
-  const effortLabel = liveEffortLabel(session);
-  const modelAndEffort =
-    hasEffort && effortLabel.trim() !== '' ? `${displayLabel} · ${effortLabel}` : displayLabel;
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        variant="ghost"
-        size="xs"
-        shape="pill"
-        data-ui="composer-model-trigger"
-        aria-label={`Model: ${modelAndEffort}`}
-        title={blocked && gate.reason !== null ? gate.reason : `Model: ${modelAndEffort}`}
-        className={cn(
-          'h-7 min-w-0 max-w-full shrink gap-2 pr-2 pl-1 text-ui-xs font-medium text-muted-foreground hover:text-foreground touch-or-compact:h-9 @[420px]/thread:max-w-44 @[480px]/thread:inline-flex @[480px]/thread:max-w-52 @[480px]/thread:flex-none',
-          'flex-1 @[480px]/thread:flex-none',
-          blocked ? 'opacity-70' : '',
-        )}
-      >
-        <HarnessGlyph adapterId={session.adapterId} size={14} className="shrink-0 text-muted-foreground/80" />
-        <span className="min-w-0 truncate text-foreground">{displayLabel}</span>
-        {hasEffort ? (
-          <>
-            <span aria-hidden="true" className="shrink-0 text-subtle-foreground @[480px]/thread:hidden">
-              ·
-            </span>
-            <span className="shrink-0 truncate text-ui-xs font-normal text-muted-foreground @[480px]/thread:hidden">
-              {effortLabel}
-            </span>
-          </>
-        ) : null}
-        <CaretDown size={10} className="shrink-0 opacity-70" aria-hidden="true" />
-      </PopoverTrigger>
-
-      <PopoverContent
-        side="top"
-        align="start"
-        data-ui="composer-model-panel"
-        className="w-72 popover-max-w-sm p-3"
-      >
-        <ModelPickerBody
-          client={client}
-          session={session}
-          adapter={adapter}
-          models={models}
-          listing={listing}
-          listRefusal={listRefusal}
-          onRefresh={refresh}
-          onApplied={() => setOpen(false)}
-        />
-        {hasEffort && compactMerged ? (
-          <div data-ui="composer-model-effort" className="mt-3 border-t border-border pt-2.5">
-            <EffortPickerBody
-              client={client}
-              session={session}
-              adapter={adapter}
-              onApplied={() => setOpen(false)}
-            />
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  );
-}
+/** The composer's model selector; plugins replace or wrap it as `composer.modelChip`. */
+export const ComposerModel = defineSurface('composer.modelChip', ModelPickerBody);
