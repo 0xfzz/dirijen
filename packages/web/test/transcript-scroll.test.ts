@@ -860,6 +860,9 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
+  // The older page is held until the reader is parked at the wall. On a timer it
+  // could arrive just before a wheel step, which then moved the row being measured.
+  const olderPage = Promise.withResolvers<void>();
   const spec = {
     ...demoSpec({ fast: true, noPermission: true }),
     nativeSessions: async () => [
@@ -868,7 +871,7 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
     nativeHistory: async (opts: { cursor?: string }) => {
       calls.push(opts.cursor);
       const page = Number(opts.cursor ?? 1);
-      if (page > 1) await new Promise((resolve) => setTimeout(resolve, 450));
+      if (page > 1) await olderPage.promise;
       return {
         messages: Array.from({ length: 60 }, (_, index) => virtualNativeMessage(page, index)),
         ...(page < 2 ? { nextCursor: '2' } : {}),
@@ -923,24 +926,7 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
         };
       })()`);
 
-    let sawLoadingAtWall = false;
-    let wallRow: string | null = null;
-    let wallTop: number | null = null;
-    let arrived = false;
-    for (let step = 0; step < 90; step += 1) {
-      const state = await readState();
-      if (state.loading) {
-        sawLoadingAtWall = true;
-        assert.equal(state.scrollTop, 0, 'loading blocks the reader at the top wall');
-        if (wallRow === null) {
-          wallRow = state.visibleRow;
-          wallTop = state.cardTop;
-        }
-      }
-      if (!state.loading && calls.length >= 2 && state.scrollTop > 0) {
-        arrived = true;
-        break;
-      }
+    const wheelUp = async () => {
       await browser.send('Input.dispatchMouseEvent', {
         type: 'mouseWheel',
         x: 640,
@@ -949,10 +935,28 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
         deltaY: -300,
       });
       await new Promise((resolve) => setTimeout(resolve, 40));
+    };
+    for (let step = 0; step < 90 && !(await readState()).loading; step += 1) await wheelUp();
+    // Keep pushing against the wall: the reader must not get past it.
+    for (let push = 0; push < 5; push += 1) {
+      const state = await readState();
+      assert.equal(state.loading, true, 'the delayed older page keeps the loading wall visible');
+      assert.equal(state.scrollTop, 0, 'loading blocks the reader at the top wall');
+      await wheelUp();
     }
-    assert.equal(sawLoadingAtWall, true, 'the delayed older page kept the loading wall visible');
-    assert.equal(arrived, true, 'the prepended page arrives while preserving the top reading row');
+    const wall = await readState();
+    const wallRow = wall.visibleRow;
+    const wallTop = wall.cardTop;
     assert.notEqual(wallRow, null, 'a reading row is visible at the wall while loading');
+    olderPage.resolve();
+    await browser.waitFor(
+      async () => {
+        const state = await readState();
+        return !state.loading && state.scrollTop > 0;
+      },
+      { label: 'the prepended page arrives while preserving the top reading row' },
+    );
+    assert.ok(calls.length >= 2, 'the older page was requested');
     await new Promise((resolve) => setTimeout(resolve, 220));
     const settled = await readState();
     assert.equal(settled.loading, false);
@@ -993,6 +997,7 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
     assert.deepEqual(calls, [undefined, '2'], 'only the next older page is requested');
     assert.deepEqual(browser.errors, [], 'no runtime errors while loading at the top wall');
   } finally {
+    olderPage.resolve();
     await browser.close();
     await booted.dispose();
   }
