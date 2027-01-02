@@ -19,7 +19,7 @@ Use this skill whenever implementing a change, bug fix, or new feature in the Di
 
 - **Layer 1:** `check` includes `check:dead-code`. Delete what it reports instead of adding suppressions.
 - **Layer 4:** round-trip or comparison with a reference > idempotence > invariant > "does not crash". A test proves nothing if it repeats the implementation, or if `fc.pre` or `.filter` discards most inputs; build valid inputs in the generator instead.
-- **Layer 5:** `formal:affected` runs the models that import or cite what you changed. CI runs the same on a push, and every model nightly. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
+- **Layer 5:** `formal:affected` runs the models that import or cite what you changed. CI runs the same on a pull request and on `main`, and every model nightly. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
 
 ## Keep formal models current
 

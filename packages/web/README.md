@@ -167,7 +167,7 @@ never cached. Registration is skipped for the `--watch` build.
 
 ## Interface C & UI surfaces
 
-142 HTTP/SSE routes mounted across 19 route modules through `src/server/wire.ts` and `src/server/routes/*`.
+156 HTTP/SSE routes mounted through `src/server/wire.ts` and `src/server/routes/`.
 Core-backed routes map cleanly onto interface B (enforced by `test/wire-parity.test.ts`,
 which explicitly exempts utility/client-owned routes for `/api/health`, `/api/auth/*`,
 `/api/logs*`, `/api/fs/*`, `/api/workspaces*`, `/api/panes*`, `/api/attachments*`, `/api/media/:id`,
@@ -255,7 +255,7 @@ the package in the repo with a frontend build step (`packages/protocol` and
   - Refresh tokens are opaque 256-bit secrets stored SHA-256 hashed in the `auth_families` table of `<stateDir>/dirijen.db`, rotated single-use on every `/api/auth/refresh`, with reuse detection that revokes the entire session family.
   - Browser clients receive strict `HttpOnly` cookies (`dirijen_rt` `SameSite=Strict` on `/api/auth`, `dirijen_at` `SameSite=Lax` on `/api`, `Secure` when HTTPS / `--trust-proxy`) with CSRF same-origin / `Sec-Fetch-Site` enforcement on cookie mutations and single-flight multi-tab refresh coordination (`BroadcastChannel` + Web Locks); non-browser API callers can request explicit `tokenDelivery: 'json'` separation.
 - **Login rate limiting & hardened headers**: per-IP + global failed-attempt rate limiting (`429 RATE_LIMITED`), strict CSP (`script-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/*`.
-- **Same origin & safe rendering**: all routes under `/api/*` (including unknown paths) are gated before routing so `404` probing is impossible; static serving is confined to `public/`; agent-emitted strings render strictly as text nodes.
+- **Same origin & safe rendering**: all routes under `/api/*` (including unknown paths) are gated before routing so `404` probing is impossible; static serving is confined to the web root (`public/` unless `--web-root`); agent-emitted strings render strictly as text nodes.
 
 ## Tests
 
@@ -294,7 +294,7 @@ parity guard.
 |---|---|
 | [`docs/00-index.md`](./docs/00-index.md) | Documentation index for `@dirijen/web`. |
 | [`docs/01-architecture.md`](./docs/01-architecture.md) | Microkernel composition, boundaries (`R1`–`R4`), server modules, and client feature layout. |
-| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (142 routes across 19 modules), SSE framing, wire parity, media route, and plugin routing. |
+| [`docs/02-interface-c.md`](./docs/02-interface-c.md) | Full Interface C route inventory (156 routes), SSE framing, wire parity, media route, and plugin routing. |
 | [`docs/03-security-and-ops.md`](./docs/03-security-and-ops.md) | Auth (`scrypt`, HS256 JWT, rotating refresh), CSP/headers, SQLite schema, CLI/env flags, and testing. |
 | [`docs/04-ui-and-design-system.md`](./docs/04-ui-and-design-system.md) | Design system tokens, motion primitives/preference, `@layer dirijen-plugins`, `lint-shadcn.ts`, `/__ui-gallery`, Display IR, and `/plugins`. |
 | [`docs/05-remote-deployment.md`](./docs/05-remote-deployment.md) | Latency-first proxy/CDN contract for remote access and single-request bootstrap. |

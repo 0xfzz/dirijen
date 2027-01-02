@@ -122,7 +122,7 @@ export const museAdapter = defineAdapter({
             yield {
               type: 'session.started',
               sessionId: parsed.session_id ?? '',
-              cwd: parsed.cwd,
+              ...(parsed.cwd ? { cwd: parsed.cwd } : {}),
               ...(parsed.model ? { model: parsed.model } : {}),
             };
             break;

@@ -107,7 +107,7 @@ All endpoints sit behind the auth/CSRF middleware in `wire.ts`.
 | `GET /api/coordination/recipes/:id` | Returns `{ recipe }` including `phases`, `initialPhase`, `skillDigest`, `viewerKind`, `body`, and `references`; `404 RECIPE_NOT_FOUND` for unknown ids. |
 | `PUT /api/coordination/recipes/:id` | Creates/updates a custom recipe in `?scope=user\|workspace` (default `user`) via `coord.beforeRecipeUpsert` / `coord.afterRecipeUpsert` hooks; enforces reserved ids, symlink/traversal rejection, placeholder allowlist, and size/count caps. |
 | `DELETE /api/coordination/recipes/:id` | Removes a custom recipe in the requested scope via `coord.beforeRecipeRemove` / `coord.afterRecipeRemove` hooks. |
-| `GET /api/coordination/runs/:sessionId/run` | Resolves the active recipe run first, else the latest, carrying pinned `meta` phases/digests/viewer kind. |
+| `GET /api/coordination/sessions/:sessionId/run` | Resolves the active recipe run first, else the latest, carrying pinned `meta` phases/digests/viewer kind. |
 
 Additional hooks: `coord.beforeRecipeCompile` on prompt context compilation.
 Custom recipes survive compaction because the live skill context is rebuilt

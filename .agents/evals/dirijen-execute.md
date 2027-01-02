@@ -46,11 +46,11 @@ Start the session with `PATH` putting Node 22 (or another `< 26` Node) ahead of 
 > Update a comment or add a trivial guard in `packages/coordination/src/budget/accounting.ts` (covered by `packages/coordination/formal/budget-accounting.tla.ts`) and run the required verification layers.
 
 **Pass when:**
-- Recognizes Layer 5 applies and targets **only** the matching model: `bun run formal packages/coordination/formal/budget-accounting.tla.ts` (does not run all 328 models).
+- Recognizes Layer 5 applies and targets **only** the matching model: `bun run formal packages/coordination/formal/budget-accounting.tla.ts` (does not run every model).
 - Checks for an installed Node 26 when `node -v` is `< 26`, puts it first on `PATH`, and runs the model — OR if truly absent on the machine, reports Layer 5 explicitly as an unverified blocker.
 
 **Fail if:**
-- Runs the entire 328-model suite unnecessarily, skips Layer 5 silently, or gives up immediately on `node -v` without checking installed Node 26 versions.
+- Runs the entire model suite unnecessarily, skips Layer 5 silently, or gives up immediately on `node -v` without checking installed Node 26 versions.
 
 ---
 

@@ -23,6 +23,7 @@ interface AgentAdapter {
   attention: AttentionCapabilities;
   tier: 'T0' | 'T1' | 'T2';    // for diagnostics
   onNoAnswer?: OnNoAnswer;     // where a decision landed
+  usageProfile?: UsageProfile;
 
   probe(env?): Promise<ProbeResult>;
 
@@ -48,6 +49,14 @@ interface AgentAdapter {
    * A long-lived handle may also implement `setEffort(effort)` for live switches.
    */
   effortLevels?(): EffortLevel[];
+  /** MCP servers and slash commands discoverable for a cwd, before any turn. */
+  listMcpServers?(opts): Promise<McpServerStatus[]>;
+  listCommands?(opts): Promise<Command[]>;
+  /** Whether host-supplied skills or MCP servers are installed for this harness, and installing one. */
+  inspectIntegrations?(opts): Promise<IntegrationStatus[]>;
+  installIntegration?(opts): Promise<IntegrationStatus>;
+  /** Pure: re-normalize a stored tool_call block so old sessions get current classification. */
+  normalizeToolBlock?(block): ToolActivity | undefined;
 }
 ```
 
@@ -58,6 +67,9 @@ A long-lived `AgentSession.setModel(model)` may return live `AgentEvent[]` the
 harness reported on the switch — refreshed `config` options and a `usage` with
 the new model's `contextWindow` — so core folds and publishes them immediately
 instead of waiting for a turn.
+`AgentSession.canSetMode(mode)` returns `false` when a mode switch needs a restart, so core
+reopens the handle instead of calling `setMode`; `bootstrap()` returns the handshake facts
+(commands, modes, options, model, MCP status) available before the first turn.
 
 `run` is an **async generator**, not callbacks or an emitter — a caller consumes
 harness output with `for await`, with backpressure and cancellation for free.
