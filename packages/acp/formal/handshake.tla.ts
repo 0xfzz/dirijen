@@ -27,7 +27,7 @@
  * `modes.set` / `forkMethod` parameter builders, `establishSession` Exit/Cause
  * unwrapping, and `resolveAcpArgv` / `sameLaunchArgs` pure helpers.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Stage =
   | 'unset'

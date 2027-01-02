@@ -17,7 +17,7 @@
  * shaping/tail-quiet/lifetime hold (`turn.tla.ts`), handshake order
  * (`handshake.tla.ts`), abort listener mechanics, exact error text.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'idle' | 'handshaking' | 'turning' | 'done' | 'failed';
 

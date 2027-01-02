@@ -22,7 +22,7 @@
  * bearer middleware, scrypt password check, SQL transaction/persist ordering,
  * `logout` (family delete by id/token hash).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import type { TokenDelivery } from '../src/server/auth/store.ts';
 
 type Time = 0 | 1 | 2 | 3;

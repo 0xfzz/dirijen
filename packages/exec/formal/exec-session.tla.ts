@@ -18,7 +18,7 @@
  * interruptions, `setMode` mode translation, close semantics (separate model),
  * concurrent send/control (source notes a turn never runs during a control operation).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type SendOutcome = 'none' | 'completed' | 'fatal_error' | 'eof' | 'aborted';
 type SendEventEffect =

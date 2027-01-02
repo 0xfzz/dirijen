@@ -29,6 +29,6 @@
   },
   "devDependencies": {
     "fast-check": "5.0.1",
-    "tla": "0.0.37"
+    "tla-ts": "0.0.37"
   }
 }

@@ -42,7 +42,7 @@
  */
 
 import type { Message } from '@dirijen/web-sdk';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   captureScrollAnchor,
   focusSettleScrollTop,

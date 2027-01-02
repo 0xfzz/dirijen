@@ -29,7 +29,7 @@
  * (separate `state-schemas.tla.ts`), `getDraft` malformed references_json
  * warning path, `createdAt = Date.now()` fallback values.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type WorkspaceId = 'w1' | 'w2';
 type SessionId = 's1' | 's2';

@@ -35,7 +35,7 @@
  * transactions (`store-tx.tla.ts`).
  * @covers packages/coordination/src/store.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type StoreSource =
   'none' | 'owned_path' | 'owned_memory' | 'injected_db' | 'readonly_path' | 'readonly_injected';

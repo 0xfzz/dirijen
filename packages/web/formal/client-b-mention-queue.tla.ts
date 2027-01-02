@@ -17,7 +17,7 @@
  * @covers packages/web/src/client/lib/mention-queue.ts
  * @covers packages/web/src/client/lib/composer-mention.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   allocateMentionRequestId,
   appendMentionItem,

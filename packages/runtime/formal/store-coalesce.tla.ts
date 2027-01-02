@@ -24,7 +24,7 @@
  */
 
 import type { PendingAttention, Session } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { deleteSessionInMemory, putSessionInMemory, touchSessionInMemory } from '../src/store/sessions.ts';
 
 type Op = 'none' | 'put' | 'touch' | 'delete' | 'flush';

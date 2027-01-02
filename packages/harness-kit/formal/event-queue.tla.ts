@@ -11,7 +11,7 @@
  * No constraints or symmetry reductions.
  * Exclusions: AbortSignal/Deferred wake mechanics, `next()` promise rejection payload.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Item = 'a' | 'b';
 

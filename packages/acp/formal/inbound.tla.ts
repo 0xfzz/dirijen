@@ -41,7 +41,7 @@
  *
  * @covers packages/acp/src/transport/inbound.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type FrameCase =
   | 'malformed_envelope'

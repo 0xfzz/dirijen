@@ -22,7 +22,7 @@
  * parent/root validation beyond the modeled dependency root, journal/hook/
  * parent-wake emissions, queued-brief payload bytes, dispatch timers.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   canTransitionParticipant,
   isActiveSlotState,

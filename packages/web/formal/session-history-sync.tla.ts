@@ -46,7 +46,7 @@
  */
 
 import type { Message } from '@dirijen/web-sdk';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { assembleSnapshotMessages } from '../src/client/thread/history-window.ts';
 
 type ItemSeq = 4 | 5 | 6;

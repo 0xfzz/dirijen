@@ -15,7 +15,7 @@
  * Exclusions: `store.ts` `indexItem` ignoring empty text, FTS/chunk writes,
  * flushDelta's index side effects.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { appendPendingDelta, type PendingDelta } from '../src/store/deltas.ts';
 
 type Kind = 'none' | 'text' | 'thinking';

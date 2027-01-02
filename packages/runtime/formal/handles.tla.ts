@@ -27,7 +27,7 @@
  */
 
 import type { McpServerSpec } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { HOST_MCP_SERVER_NAME, mergeSessionMcpServers } from '../src/sessions/session/mcp-surface.ts';
 
 type SessionId = 's1' | 's2' | 's3';

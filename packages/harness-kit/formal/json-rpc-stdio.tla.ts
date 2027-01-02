@@ -21,7 +21,7 @@
  * fibers, child stop/graceful-exit waiting, key reuse after cleanup, and
  * `createCoreCliRunner`.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Slot = 'k1' | 'k2';
 type Key = Slot | 'none';

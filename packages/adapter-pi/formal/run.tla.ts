@@ -29,7 +29,7 @@
  *
  * @covers packages/adapter-pi/src/pi.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'idle' | 'opening' | 'sending' | 'closing' | 'done' | 'open_failed';
 type SignalPreset = 'none' | 'present';

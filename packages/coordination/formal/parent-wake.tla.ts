@@ -36,7 +36,7 @@
  * duplicate-eventSeq items in one buffer, exact prompt string (format model).
  * @covers packages/coordination/src/parent-wake.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Preset =
   | 'coordinator'

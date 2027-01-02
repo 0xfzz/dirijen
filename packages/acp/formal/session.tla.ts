@@ -23,7 +23,7 @@
  * exact timeout durations/error text, background inbound handler close, Effect
  * fiber internals, `runAcp` one-shot process cleanup (`run.tla.ts`).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'spawned' | 'setup_pending' | 'ready' | 'failed';
 type SetupOutcome = 'pending' | 'ok' | 'error' | 'exit' | 'timeout';

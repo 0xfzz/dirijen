@@ -16,7 +16,7 @@
  * @covers packages/web/src/client/lib/shell-signal-state.ts
  * @covers packages/web/src/client/lib/shell-signals.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   type CrossPanelFileTarget,
   consumePendingParticipant,

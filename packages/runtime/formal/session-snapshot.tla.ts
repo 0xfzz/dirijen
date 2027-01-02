@@ -43,7 +43,7 @@
  */
 
 import type { Message, StreamItem } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { project } from '../src/transcript.ts';
 
 type SessionId = 's1' | 's2';

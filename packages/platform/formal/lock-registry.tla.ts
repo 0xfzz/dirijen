@@ -15,7 +15,7 @@
  * (`packages/runtime/src/store/lock.ts`), liveness OS probing (delegated to the
  * shared `isProcessAlive` implementation), lock-file permissions.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type LockKey = 'lock-a' | 'lock-b';
 type ActionTag = 'none' | 'choose_key' | 'claim_a' | 'claim_b' | 'release_a' | 'release_b';

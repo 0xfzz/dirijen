@@ -34,7 +34,7 @@
  * `adapterId`/`turnId` filter fields, `close()` wake behavior, real
  * async backpressure, `stream.lagged` items published as data.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Seq = 1 | 2 | 3;
 type SeqCounter = 0 | 1 | 2 | 3;

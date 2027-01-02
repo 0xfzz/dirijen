@@ -40,7 +40,7 @@
  * interruption (Effect clock), console warnings.
  * @covers packages/coordination/src/host.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'none' | 'active' | 'closed';
 type TokenState = 'none' | 'empty' | 'valid';

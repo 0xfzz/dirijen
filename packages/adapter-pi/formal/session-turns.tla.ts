@@ -28,7 +28,7 @@
  * shell/compact channels, process exit (`session-exit.tla.ts`), exact queue
  * waiter wakeups (the cancellation close is abstracted to `cancelled`).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type GeneratorState = 'stopped' | 'open' | 'cancelled' | 'finished';
 type ActiveChannel = 'none' | 't1' | 't2';

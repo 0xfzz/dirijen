@@ -22,7 +22,7 @@
  * post-open session behavior/exit (`app-server-exit.tla.ts`,
  * `app-server-session.tla.ts`), short-lived list/models/quota connects.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'spawned' | 'initializing' | 'thread_request' | 'ready' | 'failed';
 type LaunchMode = 'new' | 'resume' | 'fork' | 'fork+resume';

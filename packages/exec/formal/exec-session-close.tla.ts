@@ -14,7 +14,7 @@
  * startup-failure cleanup before both resources are acquired, concurrent
  * operations after close, Effect runtime internals.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Counter = 0 | 1 | 2;
 

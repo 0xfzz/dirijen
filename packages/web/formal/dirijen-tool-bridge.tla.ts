@@ -56,7 +56,7 @@
  * or plugin runs, generation > 2, token reissue after both tokens are spent,
  * and exact error payload/nextStep text.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Mode = 'init' | 'auth' | 'wait' | 'plugin';
 type SessionId = 's1' | 's2';

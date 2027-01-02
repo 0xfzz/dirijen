@@ -21,7 +21,7 @@
 
 import type { AdapterSource, AgentAdapter } from '@dirijen/protocol';
 import { CONTRACT_VERSION } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { createRegistry, type Registry } from '../src/registry.ts';
 
 type Id = 'a' | 'b';

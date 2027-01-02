@@ -43,7 +43,7 @@
  */
 
 import type { Message } from '@dirijen/web-sdk';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { mergeOlderMessages } from '../src/client/thread/fold.ts';
 import { assembleSnapshotMessages, mergeOlderPage } from '../src/client/thread/history-window.ts';
 
