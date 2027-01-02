@@ -105,8 +105,14 @@ const CHECK_LAYOUT_EXPR = `(() => {
       issues.push('header-overflow:' + header.scrollWidth + '>' + header.clientWidth);
     }
     const h1 = header.querySelector('h1');
-    if (h1 && h1.getBoundingClientRect().width < 48) {
-      issues.push('title-squished:' + Math.round(h1.getBoundingClientRect().width));
+    if (h1) {
+      const hs = getComputedStyle(h1);
+      const srOnly =
+        hs.position === 'absolute' &&
+        (hs.clip === 'rect(0px, 0px, 0px, 0px)' || hs.clipPath === 'inset(50%)');
+      if (!srOnly && h1.getBoundingClientRect().width < 48) {
+        issues.push('title-squished:' + Math.round(h1.getBoundingClientRect().width));
+      }
     }
     const buttons = [];
     for (const btn of header.querySelectorAll('button, a')) {
