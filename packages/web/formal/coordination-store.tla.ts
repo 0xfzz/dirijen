@@ -37,7 +37,7 @@ import type {
   CoordMessageDto,
   CoordParticipantDto,
 } from '@dirijen/web-sdk/client';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   isPendingMessage,
   pendingMessages,

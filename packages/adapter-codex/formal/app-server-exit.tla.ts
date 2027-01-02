@@ -16,7 +16,7 @@
  * `activeTurn` id and attention (app-server-session.tla.ts), close before exit,
  * RPC exit codes/message text.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type QueueState = 'open' | 'idle_failed' | 'fatal_error_pending' | 'turn_completed_pending' | 'exited_empty';
 type NextResult = 'none' | 'fatal_error' | 'turn_completed' | 'queue_error';

@@ -19,7 +19,7 @@
  */
 
 import type { Session } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { createEventReducer } from '../src/sessions/session/reducer.ts';
 
 type SState = 'idle' | 'working' | 'blocked';

@@ -23,7 +23,7 @@
  * Exclusions: actual JSON decoding/validators, fs read/line streaming, SQL
  * transaction rollback/throw, search backfill, session recovery after load.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Bit = 0 | 1;
 type Scenario =

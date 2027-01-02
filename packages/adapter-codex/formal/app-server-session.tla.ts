@@ -17,7 +17,7 @@
  * (`rules.tla.ts` maps them), exit/queue cleanup (`app-server-exit.tla.ts`),
  * exact DirijenError construction/text for `steer` and `next()`.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type SendPhase = 'idle' | 'requesting' | 'active' | 'completed' | 'start_failed' | 'aborted';
 type AttentionMode = 'none' | 'without_on_request' | 'with_on_request';

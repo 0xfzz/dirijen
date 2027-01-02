@@ -11,7 +11,7 @@
  * Exclusions: zero/NaN capacities beyond constructor clamping, iterator
  * internals.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { RingBuffer } from '../src/ring-buffer.ts';
 
 type Value = 1 | 2 | 3;

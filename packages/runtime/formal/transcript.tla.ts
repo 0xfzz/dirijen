@@ -15,7 +15,7 @@
  */
 
 import type { StreamItem } from '@dirijen/protocol';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { project } from '../src/transcript.ts';
 
 type RuntimeItem = Extract<StreamItem, { stream: 'runtime' }>;

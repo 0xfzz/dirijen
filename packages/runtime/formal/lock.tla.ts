@@ -21,7 +21,7 @@
  * `readJsonFrom` parsing specifics beyond torn/empty, two runtime processes
  * racing between attempts (loop modeled atomically per acquire).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type LockFile = 'absent' | 'own' | 'foreign_alive' | 'foreign_dead' | 'torn';
 type Scenario = 'fresh' | 'own_unheld' | 'own_held' | 'foreign_dead' | 'foreign_alive' | 'torn';

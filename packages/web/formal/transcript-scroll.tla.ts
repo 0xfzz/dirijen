@@ -62,7 +62,7 @@
  * anchor restoration (separate `virtual-transcript.tla.ts`), pinned-pill
  * rendering.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   autoFollowOnScroll,
   detectUserScrollUpDecision,

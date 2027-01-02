@@ -14,7 +14,7 @@
         "knip": "6.59.0",
         "oxlint": "1.100.0",
         "oxlint-tsgolint": "7.1.2000",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
         "typescript": "7.1.2",
       },
     },
@@ -31,7 +31,7 @@
       "devDependencies": {
         "@dirijen/runtime": "workspace:^",
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/adapter-agy": {
@@ -74,7 +74,7 @@
       "devDependencies": {
         "@dirijen/runtime": "workspace:^",
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/adapter-commandcode": {
@@ -115,7 +115,7 @@
       "devDependencies": {
         "@dirijen/runtime": "workspace:^",
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/adapter-pi": {
@@ -129,7 +129,7 @@
       "devDependencies": {
         "@dirijen/runtime": "workspace:^",
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/cli": {
@@ -147,7 +147,7 @@
       },
       "devDependencies": {
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/coordination": {
@@ -162,7 +162,7 @@
       },
       "devDependencies": {
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/exec": {
@@ -177,7 +177,7 @@
       "devDependencies": {
         "@dirijen/runtime": "workspace:^",
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
         "typescript": "7.1.2",
       },
     },
@@ -193,7 +193,7 @@
       },
       "devDependencies": {
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/platform": {
@@ -205,7 +205,7 @@
       },
       "devDependencies": {
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/plugin-annotation": {
@@ -240,7 +240,7 @@
       },
       "devDependencies": {
         "fast-check": "5.0.1",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
       },
     },
     "packages/web": {
@@ -284,7 +284,7 @@
         "happy-dom": "21.0.4",
         "oxc-minify": "0.165.1",
         "tailwindcss": "^4.3.5",
-        "tla": "0.0.37",
+        "tla-ts": "0.0.37",
         "typescript": "7.1.2",
       },
     },
@@ -1448,7 +1448,7 @@
 
     "tinyglobby": ["tinyglobby@0.2.17", "", { "dependencies": { "fdir": "^6.5.0", "picomatch": "^4.0.4" } }, "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g=="],
 
-    "tla": ["tla@0.0.37", "", { "dependencies": { "@typescript/typescript6": "6.0.2" }, "bin": { "tla": "dist/cli.js" } }, "sha512-Ed354Og8l7xPbQamiVqwdWOgoVhNfmEl2q3WmCKi3qjgMHh0gtIEzSSHa1vp/xZH2GrMRW0KNXesQTKHoxF6dQ=="],
+    "tla-ts": ["tla-ts@0.0.37", "", { "dependencies": { "@typescript/typescript6": "6.0.2" }, "bin": { "tla": "dist/cli.js" } }, "sha512-VN0mEes+tftYaKNp2h7kZ/xN9NsfwzOVtyyK1M2SozQvsFVUZrJzjWv2KHgfT3bl0FUkAKzXhVYtn1r2aYA1LA=="],
 
     "trim-lines": ["trim-lines@3.0.1", "", {}, "sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg=="],
 

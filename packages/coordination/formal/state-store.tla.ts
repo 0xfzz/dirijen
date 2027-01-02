@@ -34,7 +34,7 @@
  */
 
 import type { SqlDatabase, SqlRunResult } from '@dirijen/platform';
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { createStateStore as createServiceStateStore } from '../src/state-store.ts';
 import { createStateStore as createSqlStateStore } from '../src/store/state.ts';
 import { CoordError, type CoordStateEntry, type ParticipantId } from '../src/types.ts';

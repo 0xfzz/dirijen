@@ -45,7 +45,7 @@
  * sleeps/iterator cleanup, `sessionTokenCache`/authority revocation,
  * spawn/direct `prompt()` paths.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { canTransitionParticipant, isTerminalParticipantState } from '../src/participant/fsm.ts';
 import type { ParticipantState } from '../src/types.ts';
 import {

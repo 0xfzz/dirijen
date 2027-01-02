@@ -130,7 +130,9 @@ const git = (root: string, args: readonly string[]): string | undefined => {
 
 const checkerVersion = (packageJson: string | undefined): string | undefined => {
   if (packageJson === undefined) return undefined;
-  return (JSON.parse(packageJson) as { devDependencies?: Record<string, string> }).devDependencies?.['tla'];
+  return (JSON.parse(packageJson) as { devDependencies?: Record<string, string> }).devDependencies?.[
+    'tla-ts'
+  ];
 };
 
 export interface ChangeSet {

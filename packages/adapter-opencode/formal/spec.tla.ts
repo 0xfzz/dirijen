@@ -27,7 +27,7 @@
  *
  * @covers packages/adapter-opencode/src/opencode.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Scenario =
   | 'stream_machine'

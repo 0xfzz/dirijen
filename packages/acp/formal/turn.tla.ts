@@ -18,7 +18,7 @@
  * quiet-tail step), actual millisecond constants, `taskLiveness` PID polling,
  * RPC pending rejection, transcript rendering.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Lifetime = 'none' | 'open' | 'ok' | 'cancelled';
 type Reply = 'pending' | 'ok' | 'error';

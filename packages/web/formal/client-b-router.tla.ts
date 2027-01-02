@@ -64,7 +64,7 @@ class SearchParamsShim {
 }
 (globalThis as unknown as { URLSearchParams: typeof SearchParamsShim }).URLSearchParams = SearchParamsShim;
 
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   canonicalHref,
   parseRoute,

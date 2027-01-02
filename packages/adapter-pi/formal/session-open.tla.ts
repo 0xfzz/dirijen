@@ -31,7 +31,7 @@
  * classification, event handlers attached after open (`session-exit.tla.ts`),
  * model/effort switching.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'spawned' | 'awaiting_state' | 'fetching_caps' | 'ready' | 'failed';
 type Reason = 'ok' | 'missing_session_id' | 'rpc_error';

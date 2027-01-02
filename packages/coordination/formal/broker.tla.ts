@@ -45,7 +45,7 @@
  * seeds the built-in table plus the custom namespace; `COORD_METHODS` remains
  * the legacy built-in snapshot checked not to contain the custom method).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import { COORD_METHODS, dispatchCoordRequest, MethodRegistry } from '../src/broker/dispatch.ts';
 import { CoordError, type LeaseClaims } from '../src/types.ts';
 

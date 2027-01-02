@@ -27,7 +27,7 @@ updates:
         patterns: ['*']
         # The model checker gets its own pull request: a release can change
         # what the formal models prove.
-        exclude-patterns: ['tla']
+        exclude-patterns: ['tla-ts']
         update-types: [minor, patch]
   # Actions are pinned to commit ids; this keeps the pins current.
   - package-ecosystem: github-actions

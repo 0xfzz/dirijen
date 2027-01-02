@@ -1,10 +1,10 @@
 # Formal verification (TLA-ts)
 
-This repository checks selected stateful and security-sensitive logic with [TLA-ts](https://tla-ts.com/) (pinned `tla@0.0.37`). The workflow follows the official docs ([llms.txt](https://tla-ts.com/llms.txt), [coding agents](https://tla-ts.com/docs/coding-agents.md), [separate models](https://tla-ts.com/docs/separate-models.md), [types and bounds](https://tla-ts.com/docs/types-and-bounds.md), [invariants and checks](https://tla-ts.com/docs/invariants.md), [limits](https://tla-ts.com/docs/limits.md), [CLI](https://tla-ts.com/docs/cli.md), [continuous integration](https://tla-ts.com/docs/continuous-integration.md)) and the t3code community pattern ([aidenybai/t3code#1](https://github.com/aidenybai/t3code/pull/1)).
+This repository checks selected stateful and security-sensitive logic with [TLA-ts](https://tla-ts.com/) (pinned `tla-ts@0.0.37`). The workflow follows the official docs ([llms.txt](https://tla-ts.com/llms.txt), [coding agents](https://tla-ts.com/docs/coding-agents.md), [separate models](https://tla-ts.com/docs/separate-models.md), [types and bounds](https://tla-ts.com/docs/types-and-bounds.md), [invariants and checks](https://tla-ts.com/docs/invariants.md), [limits](https://tla-ts.com/docs/limits.md), [CLI](https://tla-ts.com/docs/cli.md), [continuous integration](https://tla-ts.com/docs/continuous-integration.md)) and the t3code community pattern ([aidenybai/t3code#1](https://github.com/aidenybai/t3code/pull/1)).
 
 ## Run
 
-TLA-ts runs its TypeScript checker on Node 26, so Node 26 must be on `PATH` when checking models. The root `tla` devDependency provides the binary; each package whose models import `TLA` declares it too.
+TLA-ts runs its TypeScript checker on Node 26, so Node 26 must be on `PATH` when checking models. The root `tla-ts` devDependency provides the `tla` binary; each package whose models import `TLA` declares it too.
 
 ```bash
 bun install
@@ -50,7 +50,7 @@ Put model state in top-level `let` declarations in the model file so state is tr
 - **actions** that mutate that state and become branches of `Next`;
 - **invariants**: zero-argument functions returning `true` in every state;
 - **checks**: functions TLA-ts calls in every state that must not throw (they may return a non-boolean value or take parameters);
-- **temporal properties** when a rule is about steps or fairness, not a one-state invariant: `import { TLA } from 'tla'`, then `export const name = TLA.always((before) => …)` for a rule on every step (`before` is the state before it), or `TLA.eventually`, `TLA.leadsTo`, and `TLA.fair(action)`. See [temporal properties](https://tla-ts.com/docs/temporal-properties).
+- **temporal properties** when a rule is about steps or fairness, not a one-state invariant: `import { TLA } from 'tla-ts'`, then `export const name = TLA.always((before) => …)` for a rule on every step (`before` is the state before it), or `TLA.eventually`, `TLA.leadsTo`, and `TLA.fair(action)`. See [temporal properties](https://tla-ts.com/docs/temporal-properties).
 
 Prefer modeling the real production module directly: import the actual module in `[name].tla.ts`, expose bounded actions whose parameters are finite literal unions at the relevant boundary values, and assert an independent oracle invariant that computes the expected property separately from the implementation path under test. This is the t3code pattern: production module imported/bundled into the model, bounded action, independent invariant, explicit scope limits. When the production module cannot be loaded by TLA-ts's Node realm (for example it pulls `node:crypto`, `node:readline`, host filesystem I/O, or exceeds TLA-ts program limits), write a separate `MODELED` `[name].tla.ts` that mirrors the rules and cites the source functions; mark models `DIRECT`/`MODELED`/`MIXED` in the header and package README.
 

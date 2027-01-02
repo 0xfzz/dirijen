@@ -22,7 +22,7 @@
  * spawn failure timing, send/control behavior (`exec-session.tla.ts`), Effect
  * runtime internals.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'idle' | 'config_acquired' | 'process_acquiring' | 'ready' | 'failed' | 'closed';
 

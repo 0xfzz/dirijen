@@ -22,7 +22,7 @@
  * `replyErrorMessage` helper in `transport/protocol.ts` (modeled by
  * `protocol.tla.ts`); error taxonomy tags remain unchanged here.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 let pending = 0;
 let nextId = 0;

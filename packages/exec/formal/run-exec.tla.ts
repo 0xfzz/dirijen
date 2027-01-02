@@ -21,7 +21,7 @@
  * (`compile-rules.tla.ts` models the rule engine), process-tree stop
  * escalation, stderr drain timing, attachment temp files.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'idle' | 'running' | 'completed' | 'failed';
 

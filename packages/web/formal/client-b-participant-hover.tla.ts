@@ -18,7 +18,7 @@
  * @covers packages/web/src/client/lib/participant-hover-state.ts
  * @covers packages/web/src/client/lib/participant-hover-store.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 import {
   hoverAfterClear,
   hoverAfterSet,

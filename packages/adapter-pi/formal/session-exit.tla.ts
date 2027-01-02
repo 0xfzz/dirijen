@@ -21,7 +21,7 @@
  * (`events.tla.ts`), attention/UI requests, abort, concurrent sends, exact
  * error text, close-before-exit.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type ActivePhase = 'idle' | 'prompt_pending' | 'streaming';
 type QueueState = 'open' | 'idle_failed' | 'fatal_error_pending' | 'turn_completed_pending' | 'exited_empty';

@@ -17,7 +17,7 @@
  * result construction fields (`nativeId`, `stopReason` fallback), `AbortSignal`
  * forwarding, `onNoAnswer` defaulting.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Runtime = 'absent' | 'open' | 'closed';
 type PolicyPhase = 'none' | 'pending' | 'applied' | 'skipped' | 'failed';

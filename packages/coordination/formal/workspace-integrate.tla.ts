@@ -32,7 +32,7 @@
  * journal events, `participant.workspace` store copy update, `fromParticipantId`
  * stacking, knowledge of distinct `rootCwd` keys (one lock key modeled).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Worker = 'w1' | 'w2';
 type Phase = 'idle' | 'checked' | 'running' | 'done';

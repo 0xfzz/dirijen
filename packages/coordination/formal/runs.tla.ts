@@ -24,7 +24,7 @@
  * Exclusions: SQL schema/transactions, real journal ordering, hook payload
  * details, metadata persistence, run listing filters.
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type RunState = 'active' | 'completed' | 'failed' | 'cancelled';
 type Op = 'none' | 'toggle' | 'create' | 'create_again' | 'update' | 'close';

@@ -26,7 +26,7 @@
  *
  * @covers packages/acp/src/transport/turn.ts
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type Phase = 'idle' | 'holding' | 'waiting' | 'woken' | 'timed_out' | 'expired' | 'aborted' | 'done';
 type TimerStatus = 'none' | 'armed' | 'cleared' | 'fired';

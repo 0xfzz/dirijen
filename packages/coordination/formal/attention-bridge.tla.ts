@@ -27,7 +27,7 @@
  * (covered by pure rules tests), concurrent replies (first-answer-wins is
  * represented by the single status transition).
  */
-import { TLA } from 'tla';
+import { TLA } from 'tla-ts';
 
 type ActiveState = 'running' | 'waiting' | 'blocked';
 type MsgStatus = 'none' | 'pending' | 'answered' | 'expired';
