@@ -43,7 +43,8 @@
  * (collapsing double spaces on modified lines) only when present, dedupe session ids and
  * cap context refs at 5, default empty prompt to `See referenced session.`
  * with syntheticSessionText; `resolveDefaultPermissionMode` returns bypass
- * only when adapter declares it and swallows list errors; materialize merges
+ * only when adapter declares it and swallows list errors; materialize drops
+ * session refs from promptReferences chips (they ride sessionMentions), merges
  * explicit + recovered refs deduped by kind/path/name (slice 10), derives
  * relPath only when different, sets `See referenced context.` when only
  * non-session refs remain with blank text, imports native sessions falling
@@ -451,6 +452,14 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
   }
   if (id === 'materialize_merge_dedupe_and_order') {
     const explicit = [
+      {
+        id: 's1',
+        kind: 'session',
+        name: 'Fix auth bug',
+        detail: 'ses_1',
+        path: 'ses_1',
+        token: '@session:Fix-auth-bug',
+      },
       { id: 'r1', kind: 'file', name: 'a.ts', detail: 'd', path: '/cwd/a.ts', token: '@a' },
       { id: 'r2', kind: 'file', name: 'b.ts', detail: 'd', path: '/cwd/b.ts', token: '' },
     ];
@@ -458,9 +467,10 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
       { id: 'r1', kind: 'file', name: 'a.ts', detail: 'd', path: '/cwd/a.ts', token: '@a' },
       { id: 'r3', kind: 'file', name: 'c.ts', detail: 'd', path: '/cwd/c.ts', token: '@c' },
     ];
+    const explicitNonSession = explicit.filter((ref) => ref.kind !== 'session');
     const seen = new Set<string>();
-    const merged: typeof explicit = [];
-    for (const ref of [...explicit, ...recovered]) {
+    const merged: typeof explicitNonSession = [];
+    for (const ref of [...explicitNonSession, ...recovered]) {
       const key = `${ref.kind}\0${ref.path}\0${ref.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -478,6 +488,7 @@ const evaluate = async (id: CaseId): Promise<boolean> => {
     }));
     return (
       merged.length === 3 &&
+      !toMessage.some((ref) => ref.kind === 'session') &&
       toMessage[0]?.token === '@a' &&
       toMessage[1]?.['token'] === undefined &&
       toMessage[2]?.relPath === 'c.ts'

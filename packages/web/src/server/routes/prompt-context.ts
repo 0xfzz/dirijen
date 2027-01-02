@@ -207,7 +207,8 @@ function parseNonSessionReferences(
   const parsed: PromptReference[] = [];
   for (const raw of references ?? []) {
     const reference = parsePromptReferenceWire(raw);
-    if (reference !== null) parsed.push(reference);
+    // Session mentions ride sessionMentions; keeping them here renders a duplicate chip.
+    if (reference !== null && reference.kind !== 'session') parsed.push(reference);
   }
   return parsed;
 }

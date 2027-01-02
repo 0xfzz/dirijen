@@ -258,6 +258,47 @@ test('plugin prompt references sanitize metadata and ignore unsafe payloads', as
   assert.equal(dropped.referencedContext, undefined);
 });
 
+test('session references stay out of promptReferences chips', async () => {
+  const resolved = await materializeSessionContextReferences(
+    {} as never,
+    {} as never,
+    { cwd: '/workspace' } as never,
+    'Continue @session:Fix-auth-bug what is this',
+    [
+      {
+        id: 'session:ses_source',
+        kind: 'session',
+        name: 'Fix auth bug',
+        detail: 'ses_source',
+        token: '@session:Fix-auth-bug',
+        path: 'ses_source',
+        sessionId: 'ses_source',
+        adapterId: 'agy',
+        context: 'agy',
+        serialized: '@session:Fix-auth-bug',
+      },
+      {
+        id: 'ref_file',
+        kind: 'file',
+        name: 'app.ts',
+        detail: '/workspace/app.ts',
+        token: '@app.ts',
+        path: '/workspace/app.ts',
+        serialized: '/workspace/app.ts',
+      },
+    ],
+  );
+  assert.equal(resolved.text, 'Continue what is this');
+  assert.deepEqual(resolved.sessionMentions, [
+    { sessionId: 'ses_source', title: 'Fix auth bug', adapterId: 'agy' },
+  ]);
+  assert.deepEqual(
+    resolved.promptReferences.map((ref) => ref.kind),
+    ['file'],
+    'session mentions render only through sessionMentions, not as duplicate prompt-reference chips',
+  );
+});
+
 test('legacy inline prompt reference blocks become chips and stay in outbound context', async (t) => {
   registerWidgetReferenceKind(t);
   const widgetBlock = [
