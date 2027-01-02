@@ -1,5 +1,11 @@
 name: CI
 
+# Stages, left to right:
+#   1. quick checks   static, typecheck, audit
+#   2. tests          test-web, test-rest, cross-platform   (after static and typecheck)
+#   3. summary        ci-ok, the one check to require before merging
+# The formal jobs run beside them, on their own.
+
 on:
   push:
     branches: [main]
@@ -15,20 +21,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ---- 1. Quick checks ------------------------------------------------------
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Lint PR commit messages
         if: github.event_name == 'pull_request'
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
@@ -38,56 +39,87 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
       - run: bun run typecheck
 
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: 'false'
+          install: 'false'
+      - run: bun run check:deps
+
+  # ---- 2. Tests -------------------------------------------------------------
   test-web:
+    needs: [static, typecheck]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       # A missing browser fails the browser tests instead of skipping them.
       DIRIJEN_REQUIRE_E2E: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
       - run: bun run --cwd packages/web test
 
   test-rest:
+    needs: [static, typecheck]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
       - run: bun run test:fast
 
-  audit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  # Process groups, paths and shells differ per OS. The full gate stays on Linux;
+  # this runs the packages that touch the OS, plus a web smoke test.
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    needs: [static, typecheck]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun run check:deps
+      # Windows runners would otherwise check out CRLF; the tree is LF (.editorconfig).
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: install
+        uses: ./.github/actions/setup
+      # Each suite runs even when an earlier one failed, so one run shows every break.
+      - name: Platform tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/platform test
+      - name: Exec tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/exec test
+      - name: Coordination workspace tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/coordination
+        run: bun test --timeout 30000 ./test/*workspace*.test.ts ./test/integration*.test.ts
+      - name: Web smoke test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --cwd packages/web test:smoke
+      - name: Web crash recovery
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: packages/web
+        run: bun test --timeout 90000 ./test/crash-recovery.test.ts
+
+  # ---- Formal models -------------------------------------------------------
+  # `formal` may depend only on `formal-plan`. The planner counts a skipped
+  # `formal` as passed, so skipping it because another job failed would mark
+  # models as checked that never ran.
 
   # Decide the base commit (last push whose formal jobs all passed, so canceled
   # or failed runs are automatically re-checked on the next push) and how many
@@ -105,12 +137,13 @@ jobs:
       total: ${{ steps.plan.outputs.total }}
       shards: ${{ steps.plan.outputs.shards }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup
         with:
-          bun-version-file: .bun-version
+          node: 'false'
+          install: 'false'
       - id: plan
         run: bun scripts/plan-formal-shards.ts "--since=$BASE"
         env:
@@ -138,72 +171,22 @@ jobs:
       # Stop starting models in time to report what did not run.
       DIRIJEN_FORMAL_BUDGET_SECONDS: '900'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # With no usable base (a new branch, rewritten history, or no prior green
       # formal run) the zero SHA makes `formal:affected` check every model.
       - run: bun run formal:affected "--since=${BASE:-0000000000000000000000000000000000000000}"
         env:
           BASE: ${{ needs.formal-plan.outputs.base }}
 
-  # Process groups, paths and shells differ per OS. The full gate stays on Linux;
-  # this runs the packages that touch the OS, plus a web smoke test.
-  cross-platform:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # Windows runners would otherwise check out CRLF; the tree is LF (.editorconfig).
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - id: install
-        run: bun install --frozen-lockfile
-      # Each suite runs even when an earlier one failed, so one run shows every break.
-      - name: Platform tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --cwd packages/platform test
-      - name: Exec tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --cwd packages/exec test
-      - name: Coordination workspace tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        working-directory: packages/coordination
-        run: bun test --timeout 30000 ./test/*workspace*.test.ts ./test/integration*.test.ts
-      - name: Web smoke test
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --cwd packages/web test:smoke
-      - name: Web crash recovery
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        working-directory: packages/web
-        run: bun test --timeout 90000 ./test/crash-recovery.test.ts
-
-  # The one check branch protection needs: it fails when any job above failed or
-  # was cancelled. A `formal` job skipped because no model is affected is fine.
+  # ---- 3. Summary -----------------------------------------------------------
+  # Fails when any job above failed or was cancelled. A `formal` job skipped
+  # because no model is affected is fine.
   ci-ok:
     if: ${{ always() }}
-    needs: [static, typecheck, test-web, test-rest, audit, formal-plan, formal, cross-platform]
+    needs: [static, typecheck, audit, test-web, test-rest, cross-platform, formal-plan, formal]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
