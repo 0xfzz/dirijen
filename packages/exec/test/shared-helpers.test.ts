@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx } from '@dirijen/platform';
 import {
@@ -80,7 +81,7 @@ test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId 
     which: async () => '/usr/bin/node',
     fs: {
       ...base.fs,
-      exists: async (p: string) => p === '/fake/home/.tool/auth.json',
+      exists: async (p: string) => p === join('/fake/home', '.tool', 'auth.json'),
       write: async (path: string, data: string) => {
         written.push({ path, data });
       },
@@ -114,7 +115,7 @@ test('probeWith and stageJsonFile route env, homeDir, tmpDir, pid, and randomId 
   }
 
   const stagedPath = await stageJsonFile(ctx, { ok: true }, 'mcp');
-  assert.equal(stagedPath, '/fake/tmp/dirijen-mcp-777-uuid-1234.json');
+  assert.equal(stagedPath, join('/fake/tmp', 'dirijen-mcp-777-uuid-1234.json'));
   assert.deepEqual(written, [{ path: stagedPath, data: '{"ok":true}' }]);
 });
 

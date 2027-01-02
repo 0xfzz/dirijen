@@ -15,7 +15,8 @@ test('adapter loading really imports valid links, invalidates edited caches, and
   const moduleLoaderUrl = pathToFileURL(resolve(repoRoot, 'packages/platform/src/module-loader.ts')).href;
   const source = `
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { importAdapterModule, resolveAdapterExports } from ${JSON.stringify(loaderUrl)};
@@ -33,7 +34,7 @@ await writeFile(outside, moduleSource('outside'));
 await symlink(entry, alias);
 await symlink(outside, join(dir, 'outside-link.mjs'));
 const resolved = resolveContainedEntry(dir, './alias.mjs');
-assert.equal(resolved, await realpath(entry));
+assert.equal(resolved, realpathSync(entry));
 assert.equal(resolveContainedEntry(dir, './outside-link.mjs'), null);
 const firstModule = await importAdapterModule(alias);
 const first = await resolveAdapterExports(firstModule);

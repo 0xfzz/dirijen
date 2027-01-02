@@ -20,6 +20,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { AttentionRequestDraft, RunOptions } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
 import { type Node, SyntaxKind } from 'typescript/ast';
@@ -268,14 +269,14 @@ test('C — no code in the generic packages names a specific harness', async () 
   // The protocol and runtime shipped no harness: a harness may only be named in its own wrapper package.
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
-    new URL('../src/', import.meta.url).pathname,
-    new URL('../../protocol/src/', import.meta.url).pathname,
-    new URL('../../runtime/src/', import.meta.url).pathname,
-    new URL('../../coordination/src/', import.meta.url).pathname,
-    new URL('../../acp/src/', import.meta.url).pathname,
-    new URL('../../harness-kit/src/', import.meta.url).pathname,
-    new URL('../../protocol/test/', import.meta.url).pathname,
-    new URL('../../runtime/test/', import.meta.url).pathname,
+    fileURLToPath(new URL('../src/', import.meta.url)),
+    fileURLToPath(new URL('../../protocol/src/', import.meta.url)),
+    fileURLToPath(new URL('../../runtime/src/', import.meta.url)),
+    fileURLToPath(new URL('../../coordination/src/', import.meta.url)),
+    fileURLToPath(new URL('../../acp/src/', import.meta.url)),
+    fileURLToPath(new URL('../../harness-kit/src/', import.meta.url)),
+    fileURLToPath(new URL('../../protocol/test/', import.meta.url)),
+    fileURLToPath(new URL('../../runtime/test/', import.meta.url)),
   ];
 
   async function collect(dir: string): Promise<string[]> {
@@ -301,14 +302,14 @@ test('C — no code in the generic packages names a specific harness', async () 
 test('C1 — not even a comment in the generic packages names a harness', async () => {
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
-    new URL('../src/', import.meta.url).pathname,
-    new URL('../../protocol/src/', import.meta.url).pathname,
-    new URL('../../runtime/src/', import.meta.url).pathname,
-    new URL('../../coordination/src/', import.meta.url).pathname,
-    new URL('../../acp/src/', import.meta.url).pathname,
-    new URL('../../harness-kit/src/', import.meta.url).pathname,
-    new URL('../../protocol/test/', import.meta.url).pathname,
-    new URL('../../runtime/test/', import.meta.url).pathname,
+    fileURLToPath(new URL('../src/', import.meta.url)),
+    fileURLToPath(new URL('../../protocol/src/', import.meta.url)),
+    fileURLToPath(new URL('../../runtime/src/', import.meta.url)),
+    fileURLToPath(new URL('../../coordination/src/', import.meta.url)),
+    fileURLToPath(new URL('../../acp/src/', import.meta.url)),
+    fileURLToPath(new URL('../../harness-kit/src/', import.meta.url)),
+    fileURLToPath(new URL('../../protocol/test/', import.meta.url)),
+    fileURLToPath(new URL('../../runtime/test/', import.meta.url)),
   ];
   const offenders: string[] = [];
   for (const SRC of SRCS) {
@@ -344,12 +345,12 @@ test('C2 — the guard catches the evasions a text regex missed', () => {
 test('C3 — dual-runtime packages (protocol, runtime, exec, acp) contain no static bun: imports', async () => {
   const { readdir, readFile } = await import('node:fs/promises');
   const SRCS = [
-    new URL('../src/', import.meta.url).pathname,
-    new URL('../../protocol/src/', import.meta.url).pathname,
-    new URL('../../runtime/src/', import.meta.url).pathname,
-    new URL('../../coordination/src/', import.meta.url).pathname,
-    new URL('../../acp/src/', import.meta.url).pathname,
-    new URL('../../harness-kit/src/', import.meta.url).pathname,
+    fileURLToPath(new URL('../src/', import.meta.url)),
+    fileURLToPath(new URL('../../protocol/src/', import.meta.url)),
+    fileURLToPath(new URL('../../runtime/src/', import.meta.url)),
+    fileURLToPath(new URL('../../coordination/src/', import.meta.url)),
+    fileURLToPath(new URL('../../acp/src/', import.meta.url)),
+    fileURLToPath(new URL('../../harness-kit/src/', import.meta.url)),
   ];
   const offenders: string[] = [];
   for (const SRC of SRCS) {

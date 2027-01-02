@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createCtx } from '@dirijen/platform';
 import type { Dirijen } from '@dirijen/protocol';
 import type { DirijenError } from '@dirijen/protocol/adapter';
@@ -15,7 +16,7 @@ import { createDirijen } from '@dirijen/runtime';
 import { openExecSession } from '../src/adapters/exec-session.ts';
 import { defineExecAdapter, type ExecAdapterSpec, type Line, str } from '../src/index.ts';
 
-const AGENT = new URL('./harness/session-agent.mjs', import.meta.url).pathname;
+const AGENT = fileURLToPath(new URL('./harness/session-agent.mjs', import.meta.url));
 
 const persistentSpec = (opts: { nativeSessions?: boolean } = {}): ExecAdapterSpec => ({
   id: 'pers',

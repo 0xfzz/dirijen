@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { Dirijen } from '@dirijen/protocol';
 import type { RunOptions } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
@@ -28,7 +29,7 @@ import {
   type ExecAdapterSpec,
 } from '../src/index.ts';
 
-const FAKE_AGENT = new URL('./harness/fake-agent.mjs', import.meta.url).pathname;
+const FAKE_AGENT = fileURLToPath(new URL('./harness/fake-agent.mjs', import.meta.url));
 
 const BASE: RunOptions = {
   sessionId: 's',
